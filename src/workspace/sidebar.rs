@@ -90,8 +90,10 @@ pub(super) fn second_line_ink(status: Option<mark::Status>, theme: Theme) -> gpu
 /// The mark of a row: the card of the pane that speaks for its tab, and with more than one pane in the tab a card or two behind it, which show over it as
 /// the edges of a pile do (`model::cards_behind`), in every look (m2 of A681 took the look out of the rule; the one stack of the strip in the list's shape,
 /// 20 x 20 with a peek of 3). Nothing else of the row changes: the pile is drawn in the room the card has. `in_front` is whether the work of the row's tab is told
-/// by the live line of the Thread in front (`Workspace::line_up_in_front`): then the mark of that work stands still (A829).
-fn side_mark(row: &Row, status: Option<mark::Status>, number: Option<gpui_kit::AnyElement>, lift: f32, in_front: bool, theme: Theme) -> gpui_kit::AnyElement {
+/// by the live line of the Thread in front (`Workspace::line_up_in_front`): then the mark of that work stands still (A829). `shown` is how far a program of the tab says it has got,
+/// where one does (b3330): the pie of it takes the place of the dots of the work.
+#[allow(clippy::too_many_arguments)]
+fn side_mark(row: &Row, status: Option<mark::Status>, number: Option<gpui_kit::AnyElement>, lift: f32, in_front: bool, shown: Option<crate::progress::Shown>, theme: Theme) -> gpui_kit::AnyElement {
     // A pile is a row of two panes or more (`is_stacked`, the tab's sign); how many cards stand behind it is told from its panes (`cards_behind`).
     let cards = if model::is_stacked(row) { model::cards_behind(row.panes) } else { 0 };
     // The list knows how many panes the tab holds and not which, so a card behind is a card with no picture. The mark's column stays the 20 points of one
@@ -101,7 +103,7 @@ fn side_mark(row: &Row, status: Option<mark::Status>, number: Option<gpui_kit::A
     let pile = mark::stack::stack(mark::stack::LIST, 1 + cards, |slot| {
         if slot.depth == 0 {
             // While Cmd is held the number of the key that goes to the tab hangs out of the card's corner (`tab_numbers`).
-            tab_pulse::tile_at(slot.place, row.tint, row.face.clone(), status, theme, ("side-mark", row.tab), row.place, row.colour, in_front)
+            tab_pulse::tile_at(slot.place, row.tint, row.face.clone(), status, theme, ("side-mark", row.tab), row.place, row.colour, in_front, shown)
                 .when_some(number.take(), |tile, number| tile.child(number))
                 .into_any_element()
         } else {
@@ -1168,7 +1170,7 @@ impl Workspace {
     /// The percent that a program of the tab says it has got (`OSC 9;4`): the pane that speaks for the tab first, then the others. None where
     /// no program of it says a number.
     fn tab_percent(&self, leaves: &[PaneId], lead: Option<PaneId>, cx: &gpui_kit::App) -> Option<u8> {
-        lead.into_iter().chain(leaves.iter().copied()).find_map(|id| self.panes.get(&id)?.terminal.read(cx).progress()?.0.number())
+        self.tab_progress(leaves, lead, cx).and_then(|shown| shown.number())
     }
 
     /// The tabs as the rows of the sidebar: what each says, as the strip knows it.
@@ -1507,7 +1509,8 @@ impl Workspace {
             .flatten()
             .map(|build| self.counted_card(build));
         // The mark of the row. A helper, wherever its row stands, says who began it when its mark is rested on.
-        let mark = side_mark(row, status, number.map(|number| tab_numbers::chip(ix, number, self.sidebar.numbers.press(), theme)), self.tab_lift(id), self.line_up_in_front(ix, cx), theme);
+        let shown = self.tabs.get(ix).and_then(|tab| self.tab_progress(&self.float.panes(tab), Some(self.naming_pane(tab)), cx));
+        let mark = side_mark(row, status, number.map(|number| tab_numbers::chip(ix, number, self.sidebar.numbers.press(), theme)), self.tab_lift(id), self.line_up_in_front(ix, cx), shown, theme);
         let mark = match began {
             Some(who) => probe::named(
                 div()

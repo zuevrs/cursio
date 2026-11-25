@@ -77,7 +77,9 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     ("src/workspace/empty_window.rs", "repeat 1", "-", "the ripple of the window that has no tab: no agent in it"),
     ("src/workspace/float/frame.rs", "-", "head 1", "the head of a floating pane asks the rule"),
     ("src/workspace/pane_view.rs", "-", "head 1", "the head of a pane asks the rule"),
-    ("src/workspace/tab_pulse.rs", "-", "tab 3", "the card of a tab asks the rule for its dots and for its plate that breathes"),
+    // b3330 (his A1065a, a new row): the head of the card of a tab at work has the dots of that work before its line where no program says a number, so it asks the rule too.
+    ("src/workspace/tab_facts.rs", "-", "tab 1", "the head of the card of a tab at work has the dots of its work before the line that says how it stands, and asks the rule for them"),
+    ("src/workspace/tab_pulse.rs", "-", "tab 2", "the card of a tab asks the rule for its dots (or the pie of a number a program says) and for its plate that breathes"),
 ];
 
 /// How many times a call named `name` stands in a program.

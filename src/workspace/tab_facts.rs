@@ -1010,7 +1010,11 @@ impl Render for FactsCard {
             let loud = row.tone != facts::Tone::Calm;
             head = head.note(SharedString::from(row.value)).note_ink(tone_ink(row.tone, quiet, &theme)).note_lines(if loud { 4 } else { 2 });
             if let Some(status) = self.head_status {
-                head = head.note_dot(status.colour(theme));
+                head = match status {
+                    // A tab at work: the pie of the number a program of it says with the number beside it, or the sign of the work where none says one (b3330).
+                    mark::Status::Working => head.note_sign(self.work_sign(cx)),
+                    other => head.note_dot(other.colour(theme)),
+                };
             }
         } else if let Some(hint) = self.hint.clone() {
             head = head.note(hint).note_ink(widgets::tip_hint(theme)).note_lines(2);
@@ -1037,6 +1041,23 @@ impl Render for FactsCard {
             move || format!("tab-card-{tab}"),
         )
         .into_any_element()
+    }
+}
+
+impl FactsCard {
+    /// What stands before the line of how a tab at work stands, in the head: the pie of the number that a program of the tab says, with the number beside it, or else the sign of the work.
+    /// The card is its own view and reads the window for what the tab's programs say each time it is drawn, so that the pie follows the program.
+    fn work_sign(&self, cx: &gpui_kit::App) -> gpui_kit::AnyElement {
+        use gpui_kit::IntoElement as _;
+        let theme = self.theme;
+        let (shown, in_front) = self.workspace.upgrade().map_or((None, false), |workspace| {
+            let workspace = workspace.read(cx);
+            (workspace.card_progress(self.tab, cx), workspace.line_up_in_front(self.tab, cx))
+        });
+        match shown.filter(|shown| crate::progress_bar::pie::fraction(*shown).is_some()) {
+            Some(shown) => crate::progress_bar::pie::sign(shown, &theme, &format!("card-{}", self.tab)).into_any_element(),
+            None => crate::work_motion::dots(crate::work_motion::Place::Tab, in_front, theme, ("tab-card-sign", self.tab as u64)),
+        }
     }
 }
 

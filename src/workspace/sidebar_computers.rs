@@ -579,7 +579,7 @@ impl Workspace {
             .when(far.veiled, |this| {
                 this.opacity(controls::DISABLED).child(probe::named(div().absolute().size(px(0.0)), move || format!("side-far-veiled-{ix}-{place}")))
             })
-            .child(side_mark(&Row { tab: unique, ..row.clone() }, status, chip, 0.0, false, theme))
+            .child(side_mark(&Row { tab: unique, ..row.clone() }, status, chip, 0.0, false, None, theme))
             .child(words);
         div().mx(px(SIDE)).flex_none().child(probe::named(body, move || format!("side-far-tab-{ix}-{place}"))).into_any_element()
     }

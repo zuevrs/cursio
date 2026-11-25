@@ -93,6 +93,7 @@ pub struct Row {
     note_max: Option<f32>,
     note_ink: Option<Hsla>,
     note_dot: Option<Hsla>,
+    note_sign: Option<AnyElement>,
     note_lines: Option<usize>,
     note_name: Option<String>,
     note_tabular: bool,
@@ -112,6 +113,7 @@ impl Row {
             note_max: None,
             note_ink: None,
             note_dot: None,
+            note_sign: None,
             note_lines: None,
             note_name: None,
             note_tabular: false,
@@ -176,6 +178,13 @@ impl Row {
         self
     }
 
+    /// This sign before the quiet line, in the place of a dot: what the head of a tab's card puts there for a tab at work, the pie of its number or the dots that travel, which is
+    /// the dot of the state that moves. It stands where the dot does and takes its own width.
+    pub fn note_sign(mut self, sign: impl IntoElement) -> Self {
+        self.note_sign = Some(sign.into_any_element());
+        self
+    }
+
     /// The quiet line is cut after this many lines, with an ellipsis (what an agent said last).
     pub fn note_lines(mut self, lines: usize) -> Self {
         self.note_lines = Some(lines);
@@ -190,7 +199,7 @@ impl Row {
 
     /// The row, drawn in this theme.
     pub fn build(self, theme: &Theme) -> Div {
-        let Row { lead, title, note, tail, stem, lead_part, note_max, note_ink, note_dot, note_lines, note_name, note_tabular, note_beside } = self;
+        let Row { lead, title, note, tail, stem, lead_part, note_max, note_ink, note_dot, note_sign, note_lines, note_name, note_tabular, note_beside } = self;
         let two = note.is_some();
         // The quiet line stands under a small sign, flush with its left edge; beside a plate or a mark it stands under the title.
         let flush = two && lead.is_plain();
@@ -223,14 +232,15 @@ impl Row {
                 .when_some(note_lines, |this, lines| this.line_clamp(lines).text_ellipsis())
                 .text_color(note_ink.unwrap_or(theme.text_dim))
                 .child(note);
-            // A dot before the words sits on the first line of them, whatever the lines that follow.
-            let body = match note_dot {
-                Some(colour) => div()
+            // A dot (or a sign that moves) before the words sits on the first line of them, whatever the lines that follow.
+            let leading = note_sign.or_else(|| note_dot.map(|colour| crate::widgets::dot(colour, DOT).into_any_element()));
+            let body = match leading {
+                Some(leading) => div()
                     .w_full()
                     .flex()
                     .items_start()
                     .gap(px(design::XS + 1.0))
-                    .child(div().flex_none().h(px(NOTE_LINE)).flex().items_center().child(crate::widgets::dot(colour, DOT)))
+                    .child(div().flex_none().h(px(NOTE_LINE)).flex().items_center().child(leading))
                     .child(text.flex_1()),
                 None if beside => text,
                 None => text.w_full(),

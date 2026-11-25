@@ -7,6 +7,8 @@
 
 use super::*;
 use crate::mark::Status;
+use crate::progress::Shown;
+use crate::progress_bar::pie;
 use std::time::Duration;
 
 /// The cycle, how clear the tile is at the lowest, and the steps in one half of a cycle.
@@ -26,12 +28,23 @@ pub(super) fn opacity(ix: usize, since: Duration) -> f32 {
     if falling { 1.0 - (1.0 - LOW) * step } else { LOW + (1.0 - LOW) * step }
 }
 
+/// What stands at the corner of a tab's card while its agent is at work: the pie of the number that a program of the tab says, where one does (b3330), else the dots of the work
+/// (`work_motion::dots` for a tab). A number is a fact and not a motion, so the pie is drawn for the tab in front and where motion is not wanted too.
+fn at_work(in_front: bool, shown: Option<Shown>, theme: Theme, id: gpui_kit::ElementId) -> gpui_kit::AnyElement {
+    use crate::work_motion::{self, Place};
+    match shown.filter(|shown| pie::fraction(*shown).is_some()) {
+        Some(shown) => div().flex_none().child(pie::view(shown, &theme, &id.to_string(), work_motion::MARK)).into_any_element(),
+        None => work_motion::dots(Place::Tab, in_front, theme, id),
+    }
+}
+
 /// The tile of the tab at place `ix` of the row as it is drawn, for a card of `place` (`build147`: the front card of a stack is 24 x 20 and the one of a pile in the
 /// list is 20 x 20 with cards behind it): `mark::tile_at` itself while the tab is not at work, or where motion is not wanted, else the plate breathing at its moment of
 /// the wave, with the dots of `mark::tile_with` (the same size, the same corner) over it. A card that breathes fades whole, its rim with it. `colour` is whether the
 /// icon shows its colour (`tab_icon_colour`: `mark::colour_shows`). `in_front` is whether the Thread of the tab is the one in front with its live line up
 /// (`Workspace::line_up_in_front`, A829): then its mark is a still dot and its plate does not breathe, because the one line of the Thread tells the work; a
-/// tab that is not in front keeps the loader turning and its plate in the wave (`work_motion::moves_for`).
+/// tab that is not in front keeps the loader turning and its plate in the wave (`work_motion::moves_for`). `shown` is how far a program of the tab says it has got, where one does: the
+/// pie of it takes the place of the dots at the corner (b3330). Only the list gives one; the strip gives none, since it says the number with the ring on the card (b3328).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn tile_at(
     place: widgets::Place,
@@ -43,6 +56,7 @@ pub(super) fn tile_at(
     ix: usize,
     colour: bool,
     in_front: bool,
+    shown: Option<Shown>,
 ) -> gpui_kit::Div {
     use crate::work_motion::{self, Place};
     // The grid's Mark column: a state whose mark is turned off has no dot on the tile, and with `tab_status` off no tab has one (`notify::marks`).
@@ -50,10 +64,10 @@ pub(super) fn tile_at(
     let id = id.into();
     let breathes = status == Some(Status::Working) && widgets::moves() && !widgets::step_mode() && work_motion::moves_for(Place::Tab, in_front);
     if !breathes {
-        return mark::tile_at(place, tint, face, status, theme, colour, move || work_motion::dots(Place::Tab, in_front, theme, id));
+        return mark::tile_at(place, tint, face, status, theme, colour, move || at_work(in_front, shown, theme, id));
     }
     let plate = widgets::brand_card_in(place, tint, face, None, colour, theme).opacity(opacity(ix, widgets::clock_elapsed()));
-    let working = div().absolute().top(px(-mark::WORKING_OUT)).right(px(-mark::WORKING_OUT)).child(work_motion::dots(Place::Tab, in_front, theme, id));
+    let working = div().absolute().top(px(-mark::WORKING_OUT)).right(px(-mark::WORKING_OUT)).child(at_work(in_front, shown, theme, id));
     div().relative().flex_none().w(px(place.w)).h(px(place.h)).rounded(px(place.radius)).child(plate).child(working)
 }
 
@@ -62,6 +76,20 @@ impl Workspace {
     /// of `tab_icon_colour` (`mark::colour_shows`), asked for the strip, the list of tabs and the overview alike.
     pub(super) fn tab_in_colour(&self, ix: usize, front_pane: bool) -> bool {
         mark::colour_shows(self.config.tab_icon_colour, ix == self.active, front_pane)
+    }
+
+    /// How far the programs of a tab say they have got (`OSC 9;4`): what the first of them that says a number shows, the pane that speaks for the tab (`lead`) first, then the others.
+    /// None where no program of it says a number: a program that goes round and cannot say how far has the dots of the work, not a pie.
+    pub(super) fn tab_progress(&self, leaves: &[PaneId], lead: Option<PaneId>, cx: &gpui_kit::App) -> Option<Shown> {
+        lead.into_iter()
+            .chain(leaves.iter().copied())
+            .find_map(|id| self.panes.get(&id)?.terminal.read(cx).progress().map(|(shown, _)| shown).filter(|shown| shown.number().is_some()))
+    }
+
+    /// How far the programs of the tab at `ix` say they have got, for the head of its card (`tab_facts`): the card is a view of its own and asks the window each time it is drawn.
+    pub(super) fn card_progress(&self, ix: usize, cx: &gpui_kit::App) -> Option<Shown> {
+        let tab = self.tabs.get(ix)?;
+        self.tab_progress(&self.float.panes(tab), Some(self.naming_pane(tab)), cx)
     }
 
     /// Whether the Thread in `pane` has its live line up (`chat_ui::line_stands`): at work, ready, not asking, not waiting to try again, its computer

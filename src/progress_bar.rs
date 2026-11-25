@@ -9,6 +9,8 @@ use crate::scale::px;
 use gpui_kit::{Div, Hsla, Styled as _, div, relative};
 use std::time::Duration;
 
+pub mod pie;
+
 /// What the bar is called to a script and to the tests: one for each pane.
 pub fn name(pane: u32) -> String {
     format!("pane-progress-{pane}")
