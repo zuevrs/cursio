@@ -681,6 +681,8 @@ mod queue_room;
 mod interactions_room_over;
 // What is being typed survives what the program of the pane tells the window now and told it not before.
 mod interactions_new_events;
+// A message taken back to be changed, when the program of the pane ends while it is in the field.
+mod interactions_edit_over;
 
 // The agent's own helpers as ONE shut line under the programs that a command left, which opens into rows with no Stop (b2648).
 mod tray_own;
