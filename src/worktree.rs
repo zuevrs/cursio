@@ -3599,9 +3599,9 @@ mod tests {
         // and a Terminal child when `--terminal` or a command with flags is given.
         for (wanted, expected_name, expected_acp) in [
             // fix153 t1: the card pins the version of the adapter (`PACKAGE@VERSION`), so the line it starts with names it.
-            ("claude", "Claude Code", "npx -y @agentclientprotocol/claude-agent-acp@0.102.0"),
-            ("Claude Code", "Claude Code", "npx -y @agentclientprotocol/claude-agent-acp@0.102.0"),
-            ("codex", "Codex", "npx -y @agentclientprotocol/codex-acp@2.6.0"),
+            ("claude", "Claude Code", "npx -y @agentclientprotocol/claude-agent-acp@0.112.0"),
+            ("Claude Code", "Claude Code", "npx -y @agentclientprotocol/claude-agent-acp@0.112.0"),
+            ("codex", "Codex", "npx -y @agentclientprotocol/codex-acp@2.12.0"),
             ("omp", "omp", "omp --mode rpc"),
             ("pi", "pi", "npx -y pi-acp@0.0.34"),
             ("opencode", "OpenCode", "opencode acp"),

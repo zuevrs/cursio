@@ -208,7 +208,7 @@ fn a_claude_start_is_given_the_persons_own_mode_in_a_flag_only_where_the_dialog_
         row("a line with a pipe", "claude | tee out.txt\r"),
         row("a line that runs the program through another", "env FOO=1 claude\r"),
         row("a folder for the agent's files named by the line itself is not read here", "CLAUDE_CONFIG_DIR=/tmp/elsewhere claude\r"),
-        row("a Thread (the adapter asks no such thing)", "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- npx -y @agentclientprotocol/claude-agent-acp@0.102.0\r"),
+        row("a Thread (the adapter asks no such thing)", "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- npx -y @agentclientprotocol/claude-agent-acp@0.112.0\r"),
         row("another agent", "codex resume abc-1\r"),
         row("a program that only has the name in it", "my-claude --resume abc-1\r"),
         row("a shell", "zsh\r"),

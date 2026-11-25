@@ -7,10 +7,15 @@
 //!
 //! The facts of three files are from 2026-10-29: `omp 18.13.3`, `dsh 0.1.5-rc.2` (its adapter is `deepseek-harness-acp 0.0.1`) and `pi-acp 0.0.34`. pi was
 //! not signed in, so its adapter REFUSED `session/new` and said no mode and no option: its file is that refusal and nothing more, and the tests below say so
-//! in words instead of passing for pi by comparing nothing. The two files of the adapters that the cards were MOVED to are from 2026-11-10:
+//! in words instead of passing for pi by comparing nothing. The two files of the adapters that the cards were MOVED to were from 2026-11-10:
 //! `claude-agent-acp 0.102.0` (Claude Code 2.1.295) and `codex-acp 2.6.0` (codex-cli 0.166.0); the frames that 2026-10-29 read from their older versions
-//! (`claude-agent-acp 0.99.0`, `codex-acp 2.3.0`) are kept where they were recorded (`acp/tests/wires/`). The new frames differ from the old ones in one
+//! (`claude-agent-acp 0.99.0`, `codex-acp 2.3.0`) are kept where they were recorded (`acp/tests/wires/`). The new frames differed from the old ones in one
 //! thing: Claude's session now starts in `auto`.
+//!
+//! The cards moved again and the two files were read again on 2026-11-25: `claude-agent-acp 0.112.0` (Claude Code 2.1.330) and `codex-acp 2.12.0`
+//! (codex-cli 0.166.0). Their modes, models and levels are the same; what moved is the ORDER of `configOptions` (model, effort, the extra switch, mode; Codex:
+//! model, reasoning effort, Fast mode, mode, collaboration mode) and the category of Codex's Fast mode (`speed`, it was `model_config`), so nothing of the Thread
+//! may read an option by its place.
 //!
 //! What is tied: (1) the files hold ids and names only; (2) every mode that an agent offers has a row in its card, and an option that only looks
 //! like a mode is named in `NOT_POWER_MODES` with the reason it is none; (3) every row that a card has and its agent does not offer is named in
@@ -39,8 +44,8 @@ struct Real {
 }
 
 const REAL: [Real; 5] = [
-    Real { vendor: VendorId::Claude, who: "Claude", file: "claude.json", text: include_str!("fixtures/claude.json"), version: "0.102.0", program_has: "2.1.295", read_on: "2026-11-10" },
-    Real { vendor: VendorId::Codex, who: "Codex", file: "codex.json", text: include_str!("fixtures/codex.json"), version: "2.6.0", program_has: "0.166.0", read_on: "2026-11-10" },
+    Real { vendor: VendorId::Claude, who: "Claude", file: "claude.json", text: include_str!("fixtures/claude.json"), version: "0.112.0", program_has: "2.1.330", read_on: "2026-11-25" },
+    Real { vendor: VendorId::Codex, who: "Codex", file: "codex.json", text: include_str!("fixtures/codex.json"), version: "2.12.0", program_has: "0.166.0", read_on: "2026-11-25" },
     Real { vendor: VendorId::Omp, who: "omp", file: "omp.json", text: include_str!("fixtures/omp.json"), version: "18.13.3", program_has: "18.13.3", read_on: "2026-10-29" },
     Real { vendor: VendorId::Dsh, who: "dsh", file: "dsh.json", text: include_str!("fixtures/dsh.json"), version: "0.0.1", program_has: "0.1.5-rc.2", read_on: "2026-10-29" },
     Real { vendor: VendorId::Pi, who: "pi", file: "pi.json", text: include_str!("fixtures/pi.json"), version: "0.0.34", program_has: "pi", read_on: "2026-10-29" },

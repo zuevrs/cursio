@@ -1170,8 +1170,8 @@ mod tests {
         // Claude Code and Codex are as they were, and have a chat through the adapters of the ACP registry.
         assert_eq!((by("Claude Code").command.as_str(), by("Codex").command.as_str()), ("claude", "codex"));
         // fix153 t1: the card pins the version of the adapter (`PACKAGE@VERSION`), so the line it starts with names it.
-        assert_eq!(by("Claude Code").twin.as_deref().and_then(acp_command_of), Some("npx -y @agentclientprotocol/claude-agent-acp@0.102.0"));
-        assert_eq!(by("Codex").twin.as_deref().and_then(acp_command_of), Some("npx -y @agentclientprotocol/codex-acp@2.6.0"));
+        assert_eq!(by("Claude Code").twin.as_deref().and_then(acp_command_of), Some("npx -y @agentclientprotocol/claude-agent-acp@0.112.0"));
+        assert_eq!(by("Codex").twin.as_deref().and_then(acp_command_of), Some("npx -y @agentclientprotocol/codex-acp@2.12.0"));
         assert_eq!((by("Claude Code").programs(), by("Codex").programs()), (vec!["claude", "npx"], vec!["codex", "npx"]));
         // The chat is the same as the one that a session is gone back to as, but for the session.
         for (product, name) in [
@@ -1569,13 +1569,13 @@ mod tests {
                 &["claude"],
                 &cfg,
                 &all,
-                StartLine::Thread(acp!("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp@0.102.0").into()),
+                StartLine::Thread(acp!("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp@0.112.0").into()),
             ),
             (
                 &["codex"],
                 &cfg,
                 &all,
-                StartLine::Thread(acp!("Codex", "npx -y @agentclientprotocol/codex-acp@2.6.0").into()),
+                StartLine::Thread(acp!("Codex", "npx -y @agentclientprotocol/codex-acp@2.12.0").into()),
             ),
             (&["omp"], &cfg, &all, StartLine::Thread(acp!("omp", "omp --mode rpc").into())),
             (&["opencode"], &cfg, &all, StartLine::Thread(acp!("OpenCode", "opencode acp").into())),
@@ -1586,7 +1586,7 @@ mod tests {
                 &["CLAUDE"],
                 &cfg,
                 &all,
-                StartLine::Thread(acp!("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp@0.102.0").into()),
+                StartLine::Thread(acp!("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp@0.112.0").into()),
             ),
             // Two or more words, or a single word with spaces, or flags.
             (&["claude", "--resume"], &cfg, &all, StartLine::AsGiven("claude --resume".into())),

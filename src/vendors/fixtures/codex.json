@@ -1,9 +1,9 @@
 {
   "_facts": {
     "agent": "@agentclientprotocol/codex-acp",
-    "version": "2.6.0",
+    "version": "2.12.0",
     "program": "codex-cli 0.166.0",
-    "read": "2026-11-10, a free ACP probe: initialize and session/new, never a prompt",
+    "read": "2026-11-25, a free ACP probe: initialize and session/new, never a prompt",
     "keeps": "ids and names only: no paths, no descriptions, no model names (the models are written model-a and model-b; the ids of `models.availableModels` are not kept)"
   },
   "sessionId": "session-a",
@@ -17,16 +17,6 @@
     ]
   },
   "configOptions": [
-    {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "agent", "options": [
-      {"value": "read-only", "name": "Read-only"},
-      {"value": "workspace-write", "name": "Workspace access"},
-      {"value": "agent", "name": "Auto review"},
-      {"value": "agent-full-access", "name": "Full access"}
-    ]},
-    {"id": "collaboration_mode", "name": "Collaboration mode", "category": "collaboration_mode", "type": "select", "currentValue": "default", "options": [
-      {"value": "default", "name": "Default"},
-      {"value": "plan", "name": "Plan"}
-    ]},
     {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "model-a", "options": [
       {"value": "model-a", "name": "model-a"},
       {"value": "model-b", "name": "model-b"}
@@ -39,6 +29,16 @@
       {"value": "max", "name": "Max"},
       {"value": "ultra", "name": "Ultra"}
     ]},
-    {"id": "fast-mode", "name": "Fast mode", "category": "model_config", "type": "boolean", "currentValue": false}
+    {"id": "fast-mode", "name": "Fast mode", "category": "speed", "type": "boolean", "currentValue": false},
+    {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "agent", "options": [
+      {"value": "read-only", "name": "Read-only"},
+      {"value": "workspace-write", "name": "Workspace access"},
+      {"value": "agent", "name": "Auto review"},
+      {"value": "agent-full-access", "name": "Full access"}
+    ]},
+    {"id": "collaboration_mode", "name": "Collaboration mode", "category": "collaboration_mode", "type": "select", "currentValue": "default", "options": [
+      {"value": "default", "name": "Default"},
+      {"value": "plan", "name": "Plan"}
+    ]}
   ]
 }

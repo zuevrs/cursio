@@ -56,9 +56,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     tui_binary: "codex",
     binaries: &["codex", "codex-acp"],
     aliases: &[],
-    // Pinned to the adapter whose frame was read from the real Codex on 2026-11-10 (`fixtures/codex.json`); a version moves by a commit that brings its frame (`docs/RELEASE.md`).
+    // Pinned to the adapter whose frame was read from the real Codex on 2026-11-25 (`fixtures/codex.json`); a version moves by a commit that brings its frame (`docs/RELEASE.md`).
     // Its `initialize` has one session capability more since 2.6.0, `title`, which nothing here reads (a title that an agent sends is read from its `session_info_update`).
-    default_acp_command: Some("npx -y @agentclientprotocol/codex-acp@2.6.0"),
+    default_acp_command: Some("npx -y @agentclientprotocol/codex-acp@2.12.0"),
     starts_as_thread: false,
     requires_base_binary_on_path: false,
     initial_prompt_flag: Some(""),
@@ -127,7 +127,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // path). Right after a let-go the daemon may hold the session for about a minute: the wake waits it out as any resume does
     // (`held_by_another`).
     wake: super::wake::Wake::Load,
-    // The adapter says `mcpCapabilities.http` (`http yes, sse no`: read with 2.3.0 on 2026-10-29 08:47 and said the same by the 2.6.0 that is pinned now): it takes a tool
+    // The adapter says `mcpCapabilities.http` (`http yes, sse no`: read with 2.3.0 on 2026-10-29 08:47 and said the same by 2.6.0 and by the 2.12.0 that is pinned now): it takes a tool
     // server at an address, and it starts programs all the same (`refuses_programs` stays false, so the person's Library programs go beside the
     // address). The address is the one way in that leads back to the Thread, and the question tool is only there.
     tools_door: super::ToolsDoor::Http,

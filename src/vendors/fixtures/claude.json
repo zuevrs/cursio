@@ -1,9 +1,9 @@
 {
   "_facts": {
     "agent": "@agentclientprotocol/claude-agent-acp",
-    "version": "0.102.0",
-    "program": "claude 2.1.295",
-    "read": "2026-11-10, a free ACP probe: initialize and session/new, never a prompt",
+    "version": "0.112.0",
+    "program": "claude 2.1.330",
+    "read": "2026-11-25, a free ACP probe: initialize and session/new, never a prompt",
     "keeps": "ids and names only: no paths, no descriptions, no model names (the models are written model-a and model-b)"
   },
   "sessionId": "session-a",
@@ -18,13 +18,6 @@
     ]
   },
   "configOptions": [
-    {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "auto", "options": [
-      {"value": "default", "name": "Manual"},
-      {"value": "acceptEdits", "name": "Accept edits"},
-      {"value": "plan", "name": "Plan"},
-      {"value": "auto", "name": "Auto"},
-      {"value": "bypassPermissions", "name": "Bypass permissions"}
-    ]},
     {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "model-a", "options": [
       {"value": "model-a", "name": "model-a"},
       {"value": "model-b", "name": "model-b"}
@@ -37,6 +30,13 @@
       {"value": "xhigh", "name": "Xhigh"},
       {"value": "max", "name": "Max"}
     ]},
-    {"id": "ultracode", "name": "Ultracode", "category": "model_config", "type": "boolean", "currentValue": false}
+    {"id": "ultracode", "name": "Ultracode", "category": "model_config", "type": "boolean", "currentValue": false},
+    {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "auto", "options": [
+      {"value": "default", "name": "Manual"},
+      {"value": "acceptEdits", "name": "Accept edits"},
+      {"value": "plan", "name": "Plan"},
+      {"value": "auto", "name": "Auto"},
+      {"value": "bypassPermissions", "name": "Bypass permissions"}
+    ]}
   ]
 }
