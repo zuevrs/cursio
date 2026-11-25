@@ -2681,3 +2681,166 @@ Closed {n} agent. Bring them back on the Board.	Закрыт {n} агент. В�
 Started	Запущено
 Ended	Завершено
 Starting	Запуск
+# src/family.rs
+Starting: {stage}	Запуск: {stage}
+End this	Завершить этого
+End this and the agent it started	Завершить этого и запущенного им агента	Завершить этого и запущенных им агентов	Завершить этого и запущенных им агентов
+Starting agents from an agent is turned off.	Запуск агентов из агента выключен.
+An agent that another agent started may not start agents of its own.	Агент, запущенный другим агентом, не может запускать собственных агентов.
+This agent is too far down a chain of agents to start another.	Этот агент слишком глубоко в цепочке агентов, чтобы запускать ещё одного.
+This agent has as many helpers at work or still open as it may.	У этого агента столько помощников в работе или ещё открытых, сколько ему можно.
+This agent has 1 helper at work or still open, as many as it may.	У этого агента 1 помощник в работе или ещё открыт — это максимум.
+Agents may start agents {levels} levels down, no further.	Глубина цепочки агентов — не больше {levels}: дальше агенты запускать нельзя.
+This agent has {count} helpers at work or still open, as many as it may.	У этого агента помощников в работе или ещё открытых: {count} — это максимум.
+# src/manager.rs
+{state} in {span}	{state} за {span}
+{n} needs you	{n} ждёт вас	{n} ждут вас	{n} ждут вас
+{count} working	работает: {count}
+{count} failed	с ошибкой: {count}
+{count} done	готово: {count}
+nothing running	ничего не запущено
+{n} time	{n} раз	{n} раза	{n} раз
+agent {pane}	агент {pane}
+# src/rail/peek.rs
+{} finished	завершено: {}
+{name} and {} more	{name} и ещё {}
+# src/rail.rs
+last seen {}	последний раз на связи: {}
+not reached yet	ещё не удалось связаться
+It had no agents then	Тогда у него не было агентов
+It had {n} agent then	Тогда у него был {n} агент	Тогда у него было {n} агента	Тогда у него было {n} агентов
+It had 1 agent then, and it waited for you	Тогда у него был 1 агент, и он ждал вас
+It had {n} agent then, {waiting} of them waiting for you	Тогда у него был {n} агент, из них ждали вас: {waiting}	Тогда у него было {n} агента, из них ждали вас: {waiting}	Тогда у него было {n} агентов, из них ждали вас: {waiting}
+Nothing is known of it yet	О нём пока ничего не известно
+Cursio waits for you to put that right	Cursio ждёт, пока вы это исправите
+Cursio asks again by itself	Cursio сам спросит снова
+Unreachable	Недоступен
+Week	Неделя
+Month	Месяц
+{name} is unreachable	{name} недоступен
+{name} needs you	{name} ждёт вас
+{name} is working	{name} работает
+{name} is done	{name}: готово
+{name} is idle	{name} простаивает
+{name} failed	{name}: ошибка
+Home	Домашняя папка
+{which} limit {percent}% left	Лимит {which}: осталось {percent}%
+{which} limit {}%	Лимит {which}: {}%
+Priority	Приоритет
+Order	Порядок
+Keep the order of the panes	Сохранять порядок панелей
+Put what needs you first	Сначала то, что ждёт вас
+{n} helper	{n} помощник	{n} помощника	{n} помощников
+on {machine}	на {machine}
+Not sent to {}{on}: {why}	Не отправлено в {}{on}: {why}
+Not sent to {}{on}: {why}. Will try again.	Не отправлено в {}{on}: {why}. Будет ещё одна попытка.
+Unmarking “{rest}”	Снимаю отметку «{rest}»
+Unmarking “{rest}” for {title}	Снимаю отметку «{rest}» для {title}
+Marking “{rest}”	Отмечаю «{rest}»
+Marking “{rest}” for {title}	Отмечаю «{rest}» для {title}
+Sending the answers	Отправка ответов
+Sending the answers to {title}	Отправка ответов для {title}
+Going on to the next question	Переход к следующему вопросу
+Going on to the next question in {title}	Переход к следующему вопросу в {title}
+Sending “{label}”	Отправка «{label}»
+Sending “{label}” to {title}	Отправка «{label}» в {title}
+What waits for you is in this tab	Всё, что ждёт вас, — в этой вкладке
+No agent waits for you	Ни один агент вас не ждёт
+in {place}	в {place}
+(finished)	(завершено)
+(failed)	(с ошибкой)
+{} of {} waiting: {}{place}{machine}{kind}	{} из {} ждут: {}{place}{machine}{kind}
+Open in Thread	Открыть в Треде
+Open in Cursio	Открыть в Cursio
+Drop it in its reply	Перетащите в его ответ
+# src/rail_ui/chips.rs
+Session cost	Стоимость сессии
+# src/rail_ui/runs.rs
+Mark read	Отметить прочитанным
+Automations	Автоматизации
+Mark all read	Отметить все прочитанными
+and {hidden} more	и ещё {hidden}
+enter open the newest · e mark all read · esc	enter — открыть новейшую · e — отметить все прочитанными · esc
+enter open the newest · esc	enter — открыть новейшую · esc
+# src/rail_ui.rs
+Reply	Ответить
+Your own answer	Свой ответ
+Reply to {}	Ответить {}
+Cursio can’t see how {which} is	Cursio не видит, как дела у {which}
+Set it up, and it says when it works, asks or is done	Настройте его, и он сообщит, когда работает, спрашивает или закончил
+Set it up, and it says when it works or is done; a question is read off its screen	Настройте его, и он сообщит, когда работает или закончил; вопрос считывается с его экрана
+{which} is set up, but this one began before	{which} настроен, но этот запущен раньше
+Start it again, and it says how it is, and shows its subagents	Запустите его снова, и он сообщит, как дела, и покажет своих субагентов
+Set up	Настроить
+{percent}% left	осталось {percent}%
+You	Вы
+Waiting for you · {nth} of {of}	Ждёт вас · {nth} из {of}
+Waiting for you · {others}	Ждёт вас · {others}
++{left} more	+ещё {left}
+Unpin	Открепить
+Pin	Закрепить
+Unmute	Снять заглушение
+Mute	Заглушить
+It does not pull the rail open	Не раскрывает ленту
+Muted	Заглушён
+Order of the rail	Порядок ленты
+Put rail away	Убрать ленту
+Stays away until more agents need you	Остаётся скрытой, пока вы не понадобитесь другим агентам
+Dismiss	Скрыть
+Continue here	Продолжить здесь
+Open computer	Открыть компьютер
+Take it back	Забрать обратно
+Seen	Просмотрено
+# src/shell/board_answer.rs
+Not sent: that computer is not open	Не отправлено: этот компьютер не открыт
+Not sent	Не отправлено
+# src/waiting.rs
+Permission	Разрешение
+Question	Вопрос
+Plan	План
+Sign-in	Вход
+the rail	ленты
+Already answered from the rail: {label}	Уже отвечено из ленты: {label}
+That is not one of the choices	Такого варианта нет среди предложенных
+Nothing to say	Сказать нечего
+option {}	вариант {}
+# src/workspace/card/family_rows.rs
+Manager: if stuck	Менеджер: если застрял
+Manager: never	Менеджер: никогда
+Tell the Manager: every end	Сообщать Менеджеру: о каждом завершении
+Tell the Manager: only when stuck	Сообщать Менеджеру: только если застрял
+Tell the Manager: never	Сообщать Менеджеру: никогда
+{means} Open Settings, Agents.	{means} Откройте Настройки, Агенты.
+Open Settings, Agents.	Откройте Настройки, Агенты.
+Open parent	Открыть родительского агента
+Mark as read	Отметить как прочитанное
+Mark as unread	Отметить как непрочитанное
+# src/workspace/helper_doors.rs
+To tab	Во вкладку
+Began by {name}	Запустил {name}
+A press goes to it	Нажатие ведёт к нему
+Break pane out to a tab	Вынести панель во вкладку
+It is listed under its Manager's row	Он указан под строкой своего Менеджера
+# src/workspace/managers.rs
+This Cursio server was started by an older app. Quit Cursio with “Quit and End All Panes” and open it again to use managers.	Этот сервер Cursio запущен более старым приложением. Завершите Cursio командой «Завершить, остановив все панели» и откройте снова, чтобы пользоваться менеджерами.
+Needs a newer server: Quit and End All Panes, then open Cursio again	Нужен более новый сервер: «Завершить, остановив все панели», затем снова откройте Cursio
+Add to Manager…	Добавить к Менеджеру…
+Brief this Manager	Дать задание этому Менеджеру
+Unmark this Manager	Снять отметку Менеджера
+Marked as a Manager	Отмечен как Менеджер
+Manager mark taken away	Отметка Менеджера снята
+The brief is on its line: read it, then send	Задание в его строке: прочитайте и отправьте
+It could not be marked as a Manager	Не удалось отметить его как Менеджера
+There is no Manager to add it to	Нет Менеджера, к которому это можно добавить
+Not added: that agent is gone	Не добавлено: этого агента уже нет
+Not added: that Manager is gone	Не добавлено: этого Менеджера уже нет
+Not added: {} is not a Manager any more	Не добавлено: {} больше не Менеджер
+{child} is under {lead} already	{child} уже подчинён {lead}
+Not added: {lead} is under {child}	Не добавлено: {lead} подчинён {child}
+{} is under {} now	{} теперь подчинён {}
+Not added to {lead}: {}	Не добавлено к {lead}: {}
+Not added to {lead}, so it is no Manager again	Не добавлено к {lead}, поэтому он снова не Менеджер
+Manager	Менеджер
+The agents it starts report to it	Запускаемые им агенты подчиняются ему
+# src/workspace/overview/board.rs
+Answer	Ответить
