@@ -3,6 +3,9 @@
 
 use crate::chat;
 
+mod efforts;
+pub use efforts::ModelRange;
+
 /// Maximum character count on a footer setting chip before truncation with an ellipsis. It is the room of a chip where no row says how much there is (the lists, the rail's
 /// line); the model's chip in the card's row takes the room that its row has (`CHIP_ROOM`).
 pub const CHIP_WORDS: usize = 22;
@@ -116,6 +119,9 @@ pub struct ModelControl {
     /// The values that the agent itself recommends for the model and for how much it thinks, `(setting id, value)` (`Footer::recommend`, AIR `recommendedValue`): each is a value of
     /// the rows or the levels of this control. Empty where the agent says none, which is every agent but Claude Code and Codex, and then `Recommended` is where the agent's card puts it.
     pub recommended: Vec<(String, String)>,
+    /// What each model of the agent says of its own levels of effort before it is picked (`Footer::efforts`, AIR `reasoningEfforts`): the menu says each as a quiet range after the model's name.
+    /// Only the models that say any are here; empty for every agent whose bridge says none, which is every agent but Claude Code and Codex.
+    pub efforts: Vec<ModelRange>,
 }
 
 impl ModelControl {
@@ -723,6 +729,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             forced: None,
             ran: None,
             recommended: Vec::new(),
+            efforts: Vec::new(),
         })
     } else if !who.is_empty() {
         Some(ModelControl {
@@ -741,6 +748,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             forced: None,
             ran: None,
             recommended: Vec::new(),
+            efforts: Vec::new(),
         })
     } else {
         None
@@ -1472,6 +1480,9 @@ mod chip_room_tests;
 mod place_tests;
 
 #[cfg(test)]
+mod efforts_tests;
+
+#[cfg(test)]
 mod tests {
     use super::fixtures;
     use crate::vendors::omp::OMP_DEFAULT_MODE_NOTE;
@@ -1604,6 +1615,7 @@ mod tests {
                     forced: None,
                     ran: None,
                     recommended: Vec::new(),
+                    efforts: Vec::new(),
                 }),
                 mode: Some(ModeControl {
                     id: "mode".into(),
@@ -1757,6 +1769,7 @@ mod tests {
                     forced: None,
                     ran: None,
                     recommended: Vec::new(),
+                    efforts: Vec::new(),
                 }),
                 mode: None,
                 others: vec![],

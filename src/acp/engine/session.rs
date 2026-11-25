@@ -1192,6 +1192,7 @@ impl Engine {
         }
         self.settings = settings;
         self.air_recommended(said, out);
+        self.air_efforts(said, out);
         self.told_settings(out);
     }
 

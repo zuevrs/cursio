@@ -1,5 +1,5 @@
 //! What the AIR extensions add to what an agent says while a session runs (`acp::air`): the goal of the session, what the person writes next, the agent's own record of a
-//! failure, the value it recommends for a setting. Each is read by its exact key and is heard only where the agent said it; an agent with none of them goes the way it always went.
+//! failure, the value it recommends for a setting, the levels of effort that each of its models has. Each is read by its exact key and is heard only where the agent said it; an agent with none of them goes the way it always went.
 
 use super::*;
 
@@ -121,6 +121,25 @@ impl Engine {
         };
         if held != values.as_slice() {
             self.window(out, chat::Event::Recommended { values });
+        }
+    }
+
+    // ---- the levels of effort that each model has
+
+    /// The levels of effort that each model of the agent says it has (`_meta.jetbrains.air.reasoningEfforts` on the entries of the model option), told to the window when they are not what it
+    /// was told last. The model option is the one that the footer takes for it, the first that is of the category `model` or is called `model` (`chat_options::footer`), and an answer that has
+    /// no list of options says nothing of it. No capability is named for this to be heard: an agent that says none gives an empty table, which is what a window holds before it hears.
+    pub(super) fn air_efforts(&mut self, said: &Value, out: &mut Vec<Out>) {
+        let Some(options) = said.get("configOptions").and_then(Value::as_array) else {
+            return;
+        };
+        let table = options.iter().find(|option| text(option, "category") == Some("model") || text(option, "id") == Some("model")).map_or_else(Vec::new, air::efforts_in);
+        let held = match &self.chat.efforts {
+            Some(chat::Event::Efforts { table: held }) => held.as_slice(),
+            _ => &[],
+        };
+        if held != table.as_slice() {
+            self.window(out, chat::Event::Efforts { table });
         }
     }
 }
