@@ -612,7 +612,11 @@ impl Element for TerminalElement {
                 cursor: live.then(|| term.grid().cursor.point.line.0.max(0) as usize),
             }
         };
-        let shift = (shift + self.view.update(cx, |view, _| view.glide.offset(seen, now))).min(cell_h - 0.01);
+        // The cut to under a row goes with the glide and with nothing else: where a drag of the pane's size leaves an offset, the offset and the wheel's shift together stay under a row
+        // (the glide keeps its own part under one the same way). A pane that is not being dragged has no offset, and its shift is the wheel's own, whole: a pull past the top of the
+        // history is up to `smooth::MOST_PULL` points, which is more than a row.
+        let slid = self.view.update(cx, |view, _| view.glide.offset(seen, now));
+        let shift = if slid == 0.0 { shift } else { (shift + slid).min(cell_h - 0.01) };
         // A size that the program was not told yet, while `smooth_resize` holds it back, is told by a frame that comes when the size has stood still: this asks for that frame (b3500).
         if let Some(wait) = terminal.read(cx).size_wait() {
             self.view.update(cx, |view, cx| view.wake_ground(wait, cx));
