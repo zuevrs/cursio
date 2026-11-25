@@ -1187,11 +1187,13 @@ impl States {
 
     /// A button as the states draw them, without what it does, filled as `fills` say: `tone_fills` of a tone (raised, on the list's own ground; sunken, on a card that
     /// is raised itself: the band of an ended Thread, where in light a raised button is as white as the card) or `design::primary` for the one thing to do, which is
-    /// what the first way of the card of a Thread that did not open is (Cursor's card has one bright pill and the rest as words; b2587).
+    /// what the first way of the card of a Thread that did not open is (Cursor's card has one bright pill and the rest as words; b2587). The one thing to do is given its fill
+    /// to the button itself as well: the kit lays the colour of a custom button on what is under it at a fifth of its strength, which left its label on a washed pill that it
+    /// could hardly be read on (`cards::error_button_as` and `widgets::on_picked` do the same).
     fn look_button_as(&self, name: impl Into<SharedString>, label: &'static str, fills: design::Fills, cx: &mut Context<Self>) -> Button {
         let name: SharedString = name.into();
         let look = ButtonCustomVariant::new(cx).color(fills.fill).foreground(fills.ink).hover(fills.hover).active(fills.pressed);
-        Button::new(name.clone())
+        let button = Button::new(name.clone())
             .label(label)
             .custom(look)
             .with_size(Size::Small)
@@ -1201,7 +1203,8 @@ impl States {
             .text_size(px(ROW))
             .font_weight(FontWeight::MEDIUM)
             .tab_stop(true)
-            .key_context(crate::controls::stop_context(name))
+            .key_context(crate::controls::stop_context(name));
+        if fills == design::primary(&self.look.theme) { button.bg(fills.fill) } else { button }
     }
 
     /// A button with its name for the scripts, which says what the person chose.
@@ -2693,3 +2696,5 @@ mod restart_cards_tests;
 mod node_words_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod node_words_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod primary_pill_tests;
