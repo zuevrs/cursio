@@ -41,6 +41,10 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+/// The variable that asks a scripted run for the stand-in for the person's pages (the window's native pane has it: `stand_in`): a scene sets it in its header.
+#[cfg(all(feature = "offscreen", target_os = "macos"))]
+pub(crate) const STAND_IN_VARIABLE: &str = "CURSIO_NATIVE_STAND_IN";
+
 /// What a web view tells the window: these are the Mac's (Windows' are below). Only a system's web view makes one (`create`), and no test of the window does: it, `Refusal` and the window's way of hearing it are there and nowhere else,
 /// so that the GUI check of a system with no web view yet, its tests included, finds no `dead_code` in them (b2374). What the tests do read (`Change`, the pick's messages) is behind
 /// `any(target_os = "macos", test)`.
