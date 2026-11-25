@@ -499,11 +499,12 @@ impl Workspace {
         let head_group = SharedString::from(format!("pane-head-{id}"));
         let held_open = self.head_held_open(id) || self.head_pointed_at(id);
         let buttons = if held_open { SharedString::from(controls::NO_GROUP) } else { head_group.clone() };
-        // What the pane is picked up by, as the name of any pane is: carried to another tab, or against another pane. The tile is drawn at rest where something else does not already say which tab
-        // this is (`tile::tile_at_rest`: the pane's own strip, or the window's list or strip); where nothing does it comes with the pointer on the head, clear and not gone, so it is still what the pane
-        // is picked up by, and the address does not move (`head_plan` keeps its room). It is whole where the head is held whole: a menu of the head is open, or the address is typed in (`editing`).
+        // What the pane is picked up by, as the name of any pane is: carried to another tab, or against another pane. The tile is drawn at rest only where the window names its tabs
+        // (`window_names_its_tabs`: the list is shown, or the strip along the top is), whether the pane has a strip of its own or not; with the list put away it comes with the pointer on the head,
+        // clear and not gone, so it is still what the pane is picked up by, and the address does not move (`head_plan` keeps its room). It is whole where the head is held whole: a menu of the head
+        // is open, or the address is typed in (`editing`).
         let editing = holds && self.browser_address_has_keyboard(window, cx);
-        let tile_kept = held_open || editing || tile::tile_at_rest(self.browser_strip_drawn(), self.window_names_its_tabs(window));
+        let tile_kept = held_open || editing || self.window_names_its_tabs(window);
         let mark = probe::named(
             probe::named(
                 super::super::pane_view::with_head(
