@@ -7,7 +7,7 @@ const KEY: &str = "ghp_0123456789abcdefghijklmnopqrstuvwxyz";
 
 #[test]
 fn a_key_after_an_escape_is_taken_out_as_it_is_after_a_space() {
-    for escape in ["\\n", "\\t", "\\r\\n", "%20", "%0A", "\u{1b}[0m", "\u{1b}[1;32m"] {
+    for escape in ["\\n", "\\t", "\\r\\n", "\\b", "\\f", "%20", "%0A", "\u{1b}[0m", "\u{1b}[1;32m"] {
         let text = format!("line one{escape}{KEY}{escape}end");
         assert_eq!(redact(&text), format!("line one{escape}{GONE}{escape}end"), "{escape:?}");
     }
