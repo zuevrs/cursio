@@ -828,3 +828,5 @@ mod keep_all_key;
 mod edit_nearest;
 // A choice of several that is sent with nothing ticked sends the empty list; a choice of one and the keys are as they were.
 mod ask_empty_ticks;
+// The character that AltGr types ticks no row of the question that waits and goes to the words of the message; Control and a digit still tick the row.
+mod ask_altgr;

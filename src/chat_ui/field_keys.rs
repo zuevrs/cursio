@@ -44,6 +44,17 @@ pub(super) fn altgr_types(pc: bool, keys: &Keystroke) -> bool {
     pc && held.control && held.alt && !held.platform && !held.function && keys.key_char.as_deref().is_some_and(|typed| typed.chars().any(|ch| !ch.is_control() && !ch.is_whitespace()))
 }
 
+/// The row of the question that waits which a press picks from the field (`Control-1` to `Control-9`, and `Option-1` to `Option-9` where Option is held alone): the key is one digit with Control or Alt
+/// held and neither Command nor Shift. The AltGr key of a PC keyboard is no part of it: the digit key under it types `{`, `[`, `]` or `#` on the layouts that have those there (`altgr_types`).
+pub(super) fn picks_row(pc: bool, keys: &Keystroke) -> Option<usize> {
+    let held = &keys.modifiers;
+    if !(held.control || held.alt) || held.platform || held.shift || altgr_types(pc, keys) {
+        return None;
+    }
+    let [digit @ b'1'..=b'9'] = keys.key.as_bytes() else { return None };
+    Some(usize::from(digit - b'1'))
+}
+
 /// The level after the one that is in use, round to the first after the last: none where there is no other level to go to, and the first where the agent has not said which one is in use.
 pub(super) fn next_level(rows: &[Pick]) -> Option<&Pick> {
     if rows.len() < 2 {

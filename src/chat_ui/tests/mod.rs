@@ -239,3 +239,5 @@ mod key_steps;
 mod nearest_message;
 // The AltGr key of a PC keyboard types a character: the card of a question that waits gives it to the person's message and not to the keys that Control and Alt name.
 mod altgr_ask_card;
+// The digit key under AltGr types a character, and picks no row of the question that waits from the field.
+mod altgr_digit_pick;

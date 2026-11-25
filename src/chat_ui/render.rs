@@ -1480,17 +1480,12 @@ impl ChatView {
                         cx.stop_propagation();
                     }
                     // Control-1..9 (or Option-1..9) picks a row of the question that waits without leaving the field.
-                    if (keys.modifiers.control || keys.modifiers.alt)
-                        && !keys.modifiers.platform
-                        && !keys.modifiers.shift
-                        && let Some(digit) = keys.key.as_bytes().first().copied().filter(|_| keys.key.len() == 1 && (b'1'..=b'9').contains(&keys.key.as_bytes()[0]))
+                    if let Some(at) = field_keys::picks_row(crate::keymap::windows::windows_keys(), keys)
+                        && this.ask_reaches(at, cx)
                     {
-                        let at = (digit - b'1') as usize;
-                        if this.ask_reaches(at, cx) {
-                            this.ask.draft.keys = true;
-                            this.ask_act(ask_card::Act::Row(at), window, cx);
-                            cx.stop_propagation();
-                        }
+                        this.ask.draft.keys = true;
+                        this.ask_act(ask_card::Act::Row(at), window, cx);
+                        cx.stop_propagation();
                     }
                     // Option-H hides the card of the question that waits, and shows it again (`ask_card::HIDE`); with no question it is the key of a letter.
                     if keys.key == "h" && keys.modifiers.alt && !keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.shift && this.ask_toggle_shut(window, cx) {
