@@ -33,9 +33,9 @@ struct ServerRow {
 /// reads as the program missing: the programs that are missing have no chip, and the note under the list says "Not found".
 fn chip_words(agent: Who, has: &Has) -> String {
     match has {
-        Has::Not => format!("Give to {}", agent.title()),
-        Has::Installed => format!("Given to {}", agent.title()),
-        Has::Different(_) => format!("Changed in {}", agent.title()),
+        Has::Not => tr_f!("Give to {}", agent.title()),
+        Has::Installed => tr_f!("Given to {}", agent.title()),
+        Has::Different(_) => tr_f!("Changed in {}", agent.title()),
     }
 }
 
@@ -68,15 +68,18 @@ fn preview_sentence(args: &[String], lines: &[(String, bool)], changes: bool) ->
     }
     let agent = Who::all().iter().copied().find(|who| who.word() == agent)?.title();
     if !changes {
-        return Some("Nothing would change.".to_string());
+        return Some(tr!("Nothing would change.").to_string());
     }
-    let noun = if kind == "server" { "MCP server" } else { kind };
+    let noun = if kind == "server" { tr!("MCP server") } else { kind };
     Some(if verb == "install" {
         // A skill is made as a link to the folder that the library keeps: no copy of it is made.
-        let how = if kind == "skill" && lines.iter().any(|(text, _)| text.contains("would link")) { " (a link; nothing is copied)" } else { "" };
-        format!("{agent} will be given the {noun} {name}{how}. Nothing else changes.")
+        if kind == "skill" && lines.iter().any(|(text, _)| text.contains("would link")) {
+            tr_f!("{agent} will be given the {noun} {name} (a link; nothing is copied). Nothing else changes.", agent = agent, noun = noun, name = name)
+        } else {
+            tr_f!("{agent} will be given the {noun} {name}. Nothing else changes.", agent = agent, noun = noun, name = name)
+        }
     } else {
-        format!("The {noun} {name} will be taken back from {agent}. Nothing else changes.")
+        tr_f!("The {noun} {name} will be taken back from {agent}. Nothing else changes.", noun = noun, name = name, agent = agent)
     })
 }
 
@@ -189,9 +192,9 @@ impl Snapshot {
 /// What each field of a form asks for, by the kind of thing the form makes.
 fn hints(kind: store::Kind) -> [&'static str; 3] {
     match kind {
-        store::Kind::Prompt => ["Name, like fix-bug", "The text, with {{variables}} (\\n is a new line)", "A line about it"],
-        store::Kind::Skill => ["Name, like review", "A folder with a SKILL.md, like ~/skills/review", "Or its instructions, in a line"],
-        store::Kind::Server => ["Name, like files", "A program and its words, or an address (https://...)", "NAME=VALUE for its environment or headers, if any"],
+        store::Kind::Prompt => [tr!("Name, like fix-bug"), tr!("The text, with {{variables}} (\\n is a new line)"), tr!("A line about it")],
+        store::Kind::Skill => [tr!("Name, like review"), tr!("A folder with a SKILL.md, like ~/skills/review"), tr!("Or its instructions, in a line")],
+        store::Kind::Server => [tr!("Name, like files"), tr!("A program and its words, or an address (https://...)"), tr!("NAME=VALUE for its environment or headers, if any")],
     }
 }
 
@@ -199,14 +202,14 @@ fn hints(kind: store::Kind) -> [&'static str; 3] {
 /// something of (a test asks `form_args`), and the server is a program that any Mac with `npx` can run.
 pub(super) fn example_of(kind: store::Kind) -> &'static str {
     match kind {
-        store::Kind::Prompt => "Explain what {{file}} does in five lines.",
+        store::Kind::Prompt => tr!("Explain what {{file}} does in five lines."),
         store::Kind::Skill => "~/skills/review",
         store::Kind::Server => "npx -y @modelcontextprotocol/server-memory",
     }
 }
 
 /// The block of the page that holds the form: what an Add of a card brings into view, and what a search lists it as.
-const FORM: &str = "Add to the library";
+const FORM: &str = tr_const!("Add to the library");
 
 fn field(hint: &'static str, theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Entity<Field> {
     cx.new(|cx| Field::new(hint, theme, 13.0, window, cx))
@@ -223,13 +226,13 @@ fn expand_home(path: &str) -> String {
 /// The command a form is, as `cursio library` takes it, or what is missing.
 fn form_args(kind: store::Kind, name: &str, first: &str, second: &str) -> Result<Vec<String>, String> {
     if name.is_empty() {
-        return Err("It needs a name: letters, digits and - only".to_string());
+        return Err(tr!("It needs a name: letters, digits and - only").to_string());
     }
     let mut args = vec!["add".to_string(), kind.word().to_string(), name.to_string()];
     match kind {
         store::Kind::Prompt => {
             if first.is_empty() {
-                return Err("A prompt needs its text".to_string());
+                return Err(tr!("A prompt needs its text").to_string());
             }
             args.extend(["--text".to_string(), first.replace("\\n", "\n")]);
             if !second.is_empty() {
@@ -242,7 +245,7 @@ fn form_args(kind: store::Kind, name: &str, first: &str, second: &str) -> Result
             } else if !second.is_empty() {
                 args.extend(["--text".to_string(), second.replace("\\n", "\n")]);
             } else {
-                return Err("A skill needs a folder to copy, or its instructions".to_string());
+                return Err(tr!("A skill needs a folder to copy, or its instructions").to_string());
             }
         }
         store::Kind::Server => {
@@ -256,7 +259,7 @@ fn form_args(kind: store::Kind, name: &str, first: &str, second: &str) -> Result
             if !remote {
                 let command = store::split_words(first)?;
                 if command.is_empty() {
-                    return Err("A server needs a program to start, or an address to reach".to_string());
+                    return Err(tr!("A server needs a program to start, or an address to reach").to_string());
                 }
                 // What follows `--` is the program and its words, as typed.
                 args.push("--".to_string());
@@ -400,7 +403,7 @@ impl SettingsView {
         self.library_form_kind(kind, window, cx);
         let focus = self.library.name.read(cx).focus.clone();
         window.focus(&focus, cx);
-        self.library.bring.set(Some(FORM));
+        self.library.bring.set(Some(tr!(FORM)));
         cx.notify();
     }
 
@@ -556,9 +559,9 @@ impl SettingsView {
             agent.word().to_string(),
         ];
         let title = if take {
-            format!("Take the {} {name} back from {}", kind.word(), agent.title())
+            tr_f!("Take the {} {name} back from {}", kind.word(), agent.title(), name = name)
         } else {
-            format!("Give the {} {name} to {}", kind.word(), agent.title())
+            tr_f!("Give the {} {name} to {}", kind.word(), agent.title(), name = name)
         };
         self.library_ask(title, args, cx);
     }
@@ -606,18 +609,18 @@ impl SettingsView {
         let mut items: Vec<Item> = Vec::new();
         if let Some(preview) = &self.library.preview {
             items.push(Item::Block {
-                label: "A change to look at",
+                label: tr!("A change to look at"),
                 words: "library preview dry run apply cancel files change look",
                 body: self
-                    .library_card("Look before it is done", &preview.title, &preview.lines, Some(preview.changes), preview.sentence.as_deref(), cx)
+                    .library_card(tr!("Look before it is done"), &preview.title, &preview.lines, Some(preview.changes), preview.sentence.as_deref(), cx)
                     .into_any_element(),
             });
         } else if !self.library.said.is_empty() {
             let bad = self.library.said.iter().any(|(_, bad)| *bad);
             items.push(Item::Block {
-                label: "What was done",
+                label: tr!("What was done"),
                 words: "library done said result",
-                body: self.library_card(if bad { "It could not be done" } else { "Done" }, "", &self.library.said, None, None, cx).into_any_element(),
+                body: self.library_card(if bad { tr!("It could not be done") } else { tr!("Done") }, "", &self.library.said, None, None, cx).into_any_element(),
             });
         }
         for problem in &self.library.problems {
@@ -641,9 +644,9 @@ impl SettingsView {
         let sure = self.library.sure.as_ref().is_some_and(|(sure_kind, sure_name)| *sure_kind == kind && sure_name == name);
         // What is said while it waits for the second press: a skill or a server is taken back from the agents too.
         let label = match (sure, kind) {
-            (false, _) => "Remove",
-            (true, store::Kind::Prompt) => "Sure?",
-            (true, _) => "Sure? Takes it back too",
+            (false, _) => tr!("Remove"),
+            (true, store::Kind::Prompt) => tr!("Sure?"),
+            (true, _) => tr!("Sure? Takes it back too"),
         };
         let id = format!("library-remove-{}-{name}", kind.word());
         let own = name.to_string();
@@ -661,7 +664,7 @@ impl SettingsView {
     pub(super) fn library_card(&self, caption: &str, title: &str, lines: &[(String, bool)], apply: Option<bool>, sentence: Option<&str>, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
-        let close = if apply == Some(true) { "Cancel" } else { "Close" };
+        let close = if apply == Some(true) { tr!("Cancel") } else { tr!("Close") };
         let details = self.library.details;
         let lines_shown = sentence.is_none() || details;
         div()
@@ -705,7 +708,7 @@ impl SettingsView {
                     .gap(px(controls::SM))
                     .when(apply == Some(true), |row| {
                         row.child(named(
-                            widgets::button("library-apply", "Apply", Kind::Primary, theme)
+                            widgets::button("library-apply", tr!("Apply"), Kind::Primary, theme)
                                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.library_apply(cx))),
                             || "library-apply".to_string(),
                         ))
@@ -717,7 +720,7 @@ impl SettingsView {
                     ))
                     .when(sentence.is_some(), |row| {
                         row.child(named(
-                            widgets::button("library-details", if details { "Hide details" } else { "Details" }, Kind::Quiet, theme).on_click(
+                            widgets::button("library-details", if details { tr!("Hide details") } else { tr!("Details") }, Kind::Quiet, theme).on_click(
                                 cx.listener(|this, _: &ClickEvent, _, cx| {
                                     this.library.details = !this.library.details;
                                     cx.notify();
@@ -731,7 +734,7 @@ impl SettingsView {
 
     pub(super) fn library_form(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
-        let kinds = [(store::Kind::Prompt, "Prompt"), (store::Kind::Skill, "Skill"), (store::Kind::Server, "MCP server")];
+        let kinds = [(store::Kind::Prompt, tr!("Prompt")), (store::Kind::Skill, tr!("Skill")), (store::Kind::Server, tr!("MCP server"))];
         let chips: Vec<AnyElement> = kinds
             .into_iter()
             .map(|(kind, label)| {
@@ -767,12 +770,12 @@ impl SettingsView {
                     .items_center()
                     .justify_between()
                     .gap(px(6.0))
-                    .child(controls::settings_section_header("New", "", &theme).w_auto().flex_1())
+                    .child(controls::settings_section_header(tr!("New"), "", &theme).w_auto().flex_1())
                     .child(div().flex().items_center().gap(px(6.0)).children(chips)),
             )
             .child(div().flex().items_center().gap(px(8.0)).child(name).child(first))
             .child(div().flex().items_center().gap(px(8.0)).child(second).child(named(
-                widgets::button("library-add", "Add", if ready { Kind::Primary } else { Kind::Secondary }, theme)
+                widgets::button("library-add", tr!("Add"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.library_add(window, cx))),
                 || "library-add".to_string(),
             )))
@@ -783,8 +786,8 @@ impl SettingsView {
             .flex_none()
             .flex()
             .child(named(
-                widgets::button("library-import", "Look at what agents have", Kind::Secondary, self.theme).on_click(cx.listener(
-                    |this, _: &ClickEvent, _, cx| this.library_ask("Take in what the agents have".to_string(), vec!["import".to_string()], cx),
+                widgets::button("library-import", tr!("Look at what agents have"), Kind::Secondary, self.theme).on_click(cx.listener(
+                    |this, _: &ClickEvent, _, cx| this.library_ask(tr!("Take in what the agents have").to_string(), vec!["import".to_string()], cx),
                 )),
                 || "library-import".to_string(),
             ))

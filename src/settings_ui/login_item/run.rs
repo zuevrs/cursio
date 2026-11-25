@@ -165,7 +165,7 @@ mod native {
 
     /// The words for a status of the registry that is not success.
     fn why(said: i32) -> String {
-        format!("the registry said no ({})", io_words::why(&std::io::Error::from_raw_os_error(said)))
+        tr_f!("the registry said no ({})", io_words::why(&std::io::Error::from_raw_os_error(said)))
     }
 
     /// The bytes of the value `name` of `key` below `root` that are of the kinds `flags` allows: none where the key or the value is not there. Nothing is written.

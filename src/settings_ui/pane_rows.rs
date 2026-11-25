@@ -7,25 +7,25 @@ use crate::config::{FADE_STEPS, FadeInactive, FocusBorderAnimation, FocusBorderC
 
 /// What the row of autobalance says under its title, and the words a search for it goes by.
 pub(super) const AUTOBALANCE: (&str, &str) = (
-    "Evens out a tab's panes whenever one opens or closes, but for a divider that you dragged: it stays where you put it",
+    tr_const!("Evens out a tab's panes whenever one opens or closes, but for a divider that you dragged: it stays where you put it"),
     "autobalance auto balance equalize even same size equal split pane panes resize open close new automatic share width height divider drag",
 );
 
 /// The row of the fade of the panes that do not have the keyboard.
 pub(super) const FADE: (&str, &str) = (
-    "Draws the panes that do not have the keyboard less clear: Surface is the frame and head, Content is what is in the pane",
+    tr_const!("Draws the panes that do not have the keyboard less clear: Surface is the frame and head, Content is what is in the pane"),
     "fade inactive panes dim dimmed dull surface content both frame head background text screen terminal thread unfocused focus front back less clear",
 );
 
 /// The row of how much the fade takes away.
 pub(super) const FADE_AMOUNT: (&str, &str) = (
-    "How much of a faded pane is taken away; it does nothing while no pane is set to fade",
+    tr_const!("How much of a faded pane is taken away; it does nothing while no pane is set to fade"),
     "fade amount strength light medium strong opacity dim how much",
 );
 
 /// The row of the fade of every pane while the window is not in front.
 pub(super) const FADE_WINDOW: (&str, &str) = (
-    "Draws every pane less clear while another window or app is in front",
+    tr_const!("Draws every pane less clear while another window or app is in front"),
     "fade window inactive background unfocused behind other app away all panes dim",
 );
 
@@ -39,22 +39,22 @@ pub(super) const BORDER_OPACITY_WORDS: &str = "focus border highlight opacity tr
 
 /// The rows of the line round the pane that has the keyboard: its colour from the theme, a colour of the palette, how thick it is, and how it moves.
 pub(super) const BORDER_COLOUR: (&str, &str) = (
-    "The colour of the line round the pane that has the keyboard: the theme's own, its accent, or its text colour",
+    tr_const!("The colour of the line round the pane that has the keyboard: the theme's own, its accent, or its text colour"),
     "focus border highlight active pane edge outline line colour color accent text default theme keyboard front",
 );
 pub(super) const BORDER_PALETTE: (&str, &str) = (
-    "Or a colour of the terminal's palette instead",
+    tr_const!("Or a colour of the terminal's palette instead"),
     "focus border highlight active pane edge outline line colour color palette red green yellow blue magenta cyan hue",
 );
 pub(super) const BORDER_STRENGTH: (&str, &str) = (
-    "How thick that line is: one, two or three points",
+    tr_const!("How thick that line is: one, two or three points"),
     "focus border highlight active pane edge outline line strength thickness width thin normal strong thick",
 );
 /// The last words are Rex's "Animations are disabled by the Reduce Motion option in System Settings": the line is at the new pane at once wherever
 /// the window moves less (`focus_border.rs`, `widgets::moves`), and a person who chose Fade or Glide and sees nothing move is told why. The words
 /// of the search have `reduce motion`.
 pub(super) const BORDER_ANIMATION: (&str, &str) = (
-    "How that line goes from one pane to the next: Fade crosses over, Glide slides, None moves it at once, and so does Reduce motion in System Settings",
+    tr_const!("How that line goes from one pane to the next: Fade crosses over, Glide slides, None moves it at once, and so does Reduce motion in System Settings"),
     "focus border highlight active pane edge outline line animate animation motion fade glide slide move none reduce motion system settings accessibility",
 );
 
@@ -67,9 +67,9 @@ pub(super) fn border_animation_about() -> &'static str {
 /// `border_animation_about` for a system that is Windows (`windows`) or is not: the system is a parameter so that one test says both.
 pub(super) fn border_animation_about_as(windows: bool) -> &'static str {
     if windows {
-        "How that line goes from one pane to the next: Fade crosses over, Glide slides, None moves it at once, and so does the setting of the system for less motion"
+        tr!("How that line goes from one pane to the next: Fade crosses over, Glide slides, None moves it at once, and so does the setting of the system for less motion")
     } else {
-        BORDER_ANIMATION.0
+        tr!(BORDER_ANIMATION.0)
     }
 }
 
@@ -85,7 +85,7 @@ pub(super) const PANE_BUTTONS_REST_WORDS: &str = "pane head header buttons tools
 
 /// The row of focus that follows the pointer.
 pub(super) const FOCUS_MOUSE: (&str, &str) = (
-    "A pane gets the keyboard when the pointer moves over it, without a click",
+    tr_const!("A pane gets the keyboard when the pointer moves over it, without a click"),
     "focus follows mouse pointer hover cursor over pane keyboard click without sloppy focus move",
 );
 
@@ -107,7 +107,7 @@ impl SettingsView {
         let autobalance = self.switch("autobalance-panes", self.config.autobalance_panes, Pick::AutobalancePanes, cx);
         let fade = self.segments(
             "fade-inactive",
-            &[("None", FadeInactive::None), ("Surface", FadeInactive::Surface), ("Content", FadeInactive::Content), ("Both", FadeInactive::Both)],
+            &[(tr!("None"), FadeInactive::None), (tr!("Surface"), FadeInactive::Surface), (tr!("Content"), FadeInactive::Content), (tr!("Both"), FadeInactive::Both)],
             self.config.fade_inactive,
             Pick::FadeInactive,
             cx,
@@ -165,23 +165,23 @@ impl SettingsView {
             cx,
         );
         vec![
-            Item::Heading("Panes"),
-            self.row("Keep panes even", AUTOBALANCE.0, AUTOBALANCE.1, autobalance),
+            Item::Heading(tr!("Panes")),
+            self.row(tr!("Keep panes even"), tr!(AUTOBALANCE.0), AUTOBALANCE.1, autobalance),
             self.row(tr!("Pane buttons at rest"), tr!(PANE_BUTTONS_REST_ABOUT), PANE_BUTTONS_REST_WORDS, rest),
             self.row(tr!("Smooth resizing"), tr!(SMOOTH_RESIZE.0), SMOOTH_RESIZE.1, smooth),
             self.row(tr!("Terminal anchoring"), tr!(GRID_ANCHOR.0), GRID_ANCHOR.1, anchor),
-            self.row("Fade panes that are not in front", FADE.0, FADE.1, fade),
-            self.row("Amount of the fade", FADE_AMOUNT.0, FADE_AMOUNT.1, amount),
-            self.row("Fade panes when the window is in the back", FADE_WINDOW.0, FADE_WINDOW.1, window),
-            Item::Heading("Pane in front"),
+            self.row(tr!("Fade panes that are not in front"), tr!(FADE.0), FADE.1, fade),
+            self.row(tr!("Amount of the fade"), tr!(FADE_AMOUNT.0), FADE_AMOUNT.1, amount),
+            self.row(tr!("Fade panes when the window is in the back"), tr!(FADE_WINDOW.0), FADE_WINDOW.1, window),
+            Item::Heading(tr!("Pane in front")),
             self.row(tr!("Highlight the pane in front"), tr!(BORDER_ON_ABOUT), BORDER_ON_WORDS, line_switch),
-            self.row("Line round the pane in front", BORDER_COLOUR.0, BORDER_COLOUR.1, colour),
-            self.row("Palette colour for the line", BORDER_PALETTE.0, BORDER_PALETTE.1, palette),
-            self.row("Strength of the line", BORDER_STRENGTH.0, BORDER_STRENGTH.1, strength),
+            self.row(tr!("Line round the pane in front"), tr!(BORDER_COLOUR.0), BORDER_COLOUR.1, colour),
+            self.row(tr!("Palette colour for the line"), tr!(BORDER_PALETTE.0), BORDER_PALETTE.1, palette),
+            self.row(tr!("Strength of the line"), tr!(BORDER_STRENGTH.0), BORDER_STRENGTH.1, strength),
             self.row(tr!("Opacity of the line"), tr!(BORDER_OPACITY_ABOUT), BORDER_OPACITY_WORDS, opacity),
-            self.row("Movement of the line", border_animation_about(), BORDER_ANIMATION.1, animation),
+            self.row(tr!("Movement of the line"), border_animation_about(), BORDER_ANIMATION.1, animation),
             self.row(tr!("Rim light on the line"), tr!(BORDER_SHEEN_ABOUT), BORDER_SHEEN_WORDS, sheen),
-            self.row("Focus follows mouse", FOCUS_MOUSE.0, FOCUS_MOUSE.1, follows),
+            self.row(tr!("Focus follows mouse"), tr!(FOCUS_MOUSE.0), FOCUS_MOUSE.1, follows),
         ]
     }
 

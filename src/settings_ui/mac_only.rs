@@ -34,7 +34,7 @@ use super::{Item, Page};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The one line that stands where the control of such a setting would, the same for each of them.
-pub(super) const NOT_ON_WINDOWS: &str = "Not available on Windows";
+pub(super) const NOT_ON_WINDOWS: &str = tr_const!("Not available on Windows");
 
 /// A setting whose control does nothing where the system is Windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,13 +66,13 @@ impl MacOnly {
     ];
 
     /// The title of its row, as the page says it and as the search is matched against it.
-    pub(super) const fn title(self) -> &'static str {
+    pub(super) fn title(self) -> &'static str {
         match self {
-            MacOnly::MenuBarClick => "Click on the menu bar icon",
-            MacOnly::RegionKey => "Point at the screen",
-            MacOnly::Dictation => "Dictation",
-            MacOnly::SecureKeyboardEntry => "Secure Keyboard Entry",
-            MacOnly::PasswordPrompts => "Protect password prompts",
+            MacOnly::MenuBarClick => tr!("Click on the menu bar icon"),
+            MacOnly::RegionKey => tr!("Point at the screen"),
+            MacOnly::Dictation => tr!("Dictation"),
+            MacOnly::SecureKeyboardEntry => tr!("Secure Keyboard Entry"),
+            MacOnly::PasswordPrompts => tr!("Protect password prompts"),
         }
     }
 
@@ -89,8 +89,8 @@ impl MacOnly {
 
     /// What stands where its control does, on a system that is `windows` or is not: the one line on Windows, and nothing (the control as it was)
     /// anywhere else. The system is a parameter so that one test says both.
-    pub(super) const fn line(self, windows: bool) -> Option<&'static str> {
-        if windows { Some(NOT_ON_WINDOWS) } else { None }
+    pub(super) fn line(self, windows: bool) -> Option<&'static str> {
+        if windows { Some(tr!(NOT_ON_WINDOWS)) } else { None }
     }
 }
 
@@ -101,15 +101,15 @@ impl MacOnly {
 /// there. Each is `(the page, the title of the row)`, the title as the page says it. (The icon itself and the login item were here until
 /// `build300_win_long_tail_window_place`: Windows has both now, `tray.rs` and `login_item/run.rs`.)
 const ABSENT: [(Page, &str); 10] = [
-    (Page::Terminal, "Secure Keyboard Entry"),
-    (Page::Terminal, "Protect password prompts"),
+    (Page::Terminal, tr_const!("Secure Keyboard Entry")),
+    (Page::Terminal, tr_const!("Protect password prompts")),
     // The colour space of a window's layer is the Mac's own (`macos::set_display_p3`); a Windows window has no such choice to make (b3498).
     (Page::Terminal, tr_const!("Use Display P3")),
-    (Page::Shortcuts, MacOnly::MenuBarClick.title()),
+    (Page::Shortcuts, tr_const!("Click on the menu bar icon")),
     // The keys of the rail's tiles are registered with the Mac's own call, like the keys above that work from any app; on Windows there is none to switch.
-    (Page::Rail, "Keys for the tiles"),
+    (Page::Rail, tr_const!("Keys for the tiles")),
     // The soft tap on the trackpad is the Mac's own call too (`NSHapticFeedbackManager`); a Windows page has nothing to tap with.
-    (Page::Rail, "Taps for the pull"),
+    (Page::Rail, tr_const!("Taps for the pull")),
     // The Focus that the tone keeps quiet in is the Mac's own (`INFocusStatusCenter`, `macos::focus_is_on`); Windows has no answer to give.
     (Page::Notifications, tr_const!("Stay quiet in a Focus")),
     // Whether the window opens when Cursio starts is kept on a Mac only (b3493): where a PC has no icon that always brings the window back, so it always opens it (`shell/launch.rs`).

@@ -69,7 +69,7 @@ pub struct LoginItemRow {
 pub fn login_item_row(status: LoginItemStatus) -> LoginItemRow {
     match status {
         LoginItemStatus::NotRegistered => LoginItemRow {
-            title: "Open Cursio at login",
+            title: tr!("Open Cursio at login"),
             detail: "",
             checked: false,
             enabled: true,
@@ -77,7 +77,7 @@ pub fn login_item_row(status: LoginItemStatus) -> LoginItemRow {
             describe: "off",
         },
         LoginItemStatus::Enabled => LoginItemRow {
-            title: "Open Cursio at login",
+            title: tr!("Open Cursio at login"),
             detail: "",
             checked: true,
             enabled: true,
@@ -85,24 +85,24 @@ pub fn login_item_row(status: LoginItemStatus) -> LoginItemRow {
             describe: "on",
         },
         LoginItemStatus::RequiresApproval => LoginItemRow {
-            title: "Open Cursio at login",
-            detail: "Needs your approval in System Settings \u{2192} Login Items",
+            title: tr!("Open Cursio at login"),
+            detail: tr!("Needs your approval in System Settings \u{2192} Login Items"),
             checked: false,
             enabled: true,
             show_open_settings: true,
             describe: "requires approval",
         },
         LoginItemStatus::NotFound => LoginItemRow {
-            title: "Open Cursio at login",
-            detail: "Available when Cursio is in Applications",
+            title: tr!("Open Cursio at login"),
+            detail: tr!("Available when Cursio is in Applications"),
             checked: false,
             enabled: false,
             show_open_settings: false,
             describe: "unavailable",
         },
         LoginItemStatus::Failed => LoginItemRow {
-            title: "Open Cursio at login",
-            detail: "Move Cursio to Applications to open it at login",
+            title: tr!("Open Cursio at login"),
+            detail: tr!("Move Cursio to Applications to open it at login"),
             checked: false,
             enabled: false,
             show_open_settings: false,
@@ -115,14 +115,14 @@ pub fn login_item_row(status: LoginItemStatus) -> LoginItemRow {
 /// (it runs from the folder of a build) has no launcher for the registry to name. A value that Settings turned off (Apps, Startup) is the PC's `RequiresApproval`: the switch
 /// stands off and works, and pressed on it turns the value on again, so there is no button that opens another place. A refusal of the registry leaves the switch to be pressed again.
 fn pc_row(status: LoginItemStatus) -> LoginItemRow {
-    const STARTS: &str = "Starts Cursio when you sign in to Windows";
-    let row = |detail, checked, enabled, describe| LoginItemRow { title: "Open Cursio at login", detail, checked, enabled, show_open_settings: false, describe };
+    const STARTS: &str = tr_const!("Starts Cursio when you sign in to Windows");
+    let row = |detail, checked, enabled, describe| LoginItemRow { title: tr!("Open Cursio at login"), detail, checked, enabled, show_open_settings: false, describe };
     match status {
-        LoginItemStatus::NotRegistered => row(STARTS, false, true, "off"),
-        LoginItemStatus::Enabled => row(STARTS, true, true, "on"),
-        LoginItemStatus::RequiresApproval => row("Turned off in Windows Settings, under Apps \u{2192} Startup. Press the switch to turn it on again", false, true, "requires approval"),
-        LoginItemStatus::NotFound => row("Available when Cursio is installed with its setup", false, false, "unavailable"),
-        LoginItemStatus::Failed => row("Windows did not let Cursio change what starts when you sign in", false, true, "failed"),
+        LoginItemStatus::NotRegistered => row(tr!(STARTS), false, true, "off"),
+        LoginItemStatus::Enabled => row(tr!(STARTS), true, true, "on"),
+        LoginItemStatus::RequiresApproval => row(tr!("Turned off in Windows Settings, under Apps \u{2192} Startup. Press the switch to turn it on again"), false, true, "requires approval"),
+        LoginItemStatus::NotFound => row(tr!("Available when Cursio is installed with its setup"), false, false, "unavailable"),
+        LoginItemStatus::Failed => row(tr!("Windows did not let Cursio change what starts when you sign in"), false, true, "failed"),
     }
 }
 
@@ -248,7 +248,7 @@ fn fake_set_enabled(enable: bool) -> Result<LoginItemStatus, String> {
         FakeLoginItem::NotFound => Ok(LoginItemStatus::NotFound),
         FakeLoginItem::FailOnChange | FakeLoginItem::Failed => {
             state.mode = FakeLoginItem::Failed;
-            Err("Move Cursio to Applications to open it at login".to_string())
+            Err(tr!("Move Cursio to Applications to open it at login").to_string())
         }
     })
 }
@@ -294,7 +294,7 @@ fn system_set_enabled(enable: bool) -> Result<LoginItemStatus, String> {
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = enable;
-        Err("Available when Cursio is in Applications".to_string())
+        Err(tr!("Available when Cursio is in Applications").to_string())
     }
 }
 
@@ -372,7 +372,7 @@ impl SettingsView {
         );
         if row.show_open_settings {
             let open_button = named(
-                widgets::button("login-item-settings", "Open login items", Kind::Secondary, self.theme)
+                widgets::button("login-item-settings", tr!("Open login items"), Kind::Secondary, self.theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_login_item_settings(cx))),
                 || "login-item-settings".to_string(),
             );

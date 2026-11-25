@@ -10,7 +10,7 @@ use super::*;
 use std::cell::{Cell, RefCell};
 
 /// What the way to the config file is called: the link at the foot of the list of pages.
-pub(super) const FILE_LINK: &str = "Open config file";
+pub(super) const FILE_LINK: &str = tr_const!("Open config file");
 
 /// A key on the list of pages: the page that it goes to from the one at `at` of `count`, or nothing when the key is not the
 /// list's. The arrows go round (the last page is followed by the first, as they always have), Home and End go to the ends: the one
@@ -173,7 +173,7 @@ impl SettingsView {
     /// keyboard. `on` is the tone of what it stands on, `id` what a script calls it. `shared` is for the row of the wide list,
     /// where the way to the docs stands beside it: the same words with less room round them.
     pub(super) fn config_link(&self, id: &'static str, on: Tone, shared: bool, cx: &mut Context<Self>) -> AnyElement {
-        let link = FootLink { id, on, picture: assets::FILE_CONFIG, name: FILE_LINK, hint: None, word: true, leaves: false, shared };
+        let link = FootLink { id, on, picture: assets::FILE_CONFIG, name: tr!(FILE_LINK), hint: None, word: true, leaves: false, shared };
         self.foot_link(link, |cx| cx.emit(SettingsEvent::OpenFile), cx)
     }
 
