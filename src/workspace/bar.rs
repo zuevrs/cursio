@@ -557,6 +557,8 @@ impl Workspace {
                 // unless that is a page beside a Thread or a Terminal, which names nothing and would show its neutral plus there (b1444).
                 let naming = self.naming_pane(tab);
                 badges.sort_by_key(|badge| badge.pane != naming);
+                // The pane that has a state that wants the person is brought in front of the card of the pane that names the tab (`tab_stack::promote`, b3329).
+                super::tab_stack::promote(&mut badges);
                 // The tab has one mark for how it stands, the pane's that most wants a look, and it is on the card in front.
                 let status = mark::Status::most_pressing(badges.iter().map(|badge| badge.status()));
                 let group = SharedString::from(format!("tab-{}", tab.id));

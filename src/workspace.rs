@@ -1568,6 +1568,9 @@ mod lean_ghost_tests;
 mod close_ask;
 #[cfg(all(test, feature = "offscreen"))]
 mod close_ask_tests;
+// The pane that has a state that wants the person comes to the front of its tab's stack in the strip (`tab_stack::promote`, b3329).
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_stack_promote_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
