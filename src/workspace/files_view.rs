@@ -75,12 +75,12 @@ impl Place {
 
     /// The line of the funnel's menu of the sessions, for the choice of this place.
     pub(super) fn this(&self) -> &'static str {
-        if self.repository { "This project" } else { "This folder" }
+        if self.repository { tr!("This project") } else { tr!("This folder") }
     }
 
     /// What the list of sessions says when this place has none.
     pub(super) fn no_sessions(&self) -> &'static str {
-        if self.repository { "No sessions in this project" } else { "No sessions in this folder" }
+        if self.repository { tr!("No sessions in this project") } else { tr!("No sessions in this folder") }
     }
 }
 
@@ -378,15 +378,18 @@ impl Workspace {
             let why = Why::said(trouble, mono.clone());
             let failed = if self.machine.is_some() && crate::far::is_older(trouble) {
                 // It answered: it is the Cursio there that is older, and no asking again mends that. Putting this one there does.
-                let title = format!("The Cursio on {} is older than this one", self.machine.as_deref().unwrap_or("that computer"));
-                let update = Way::new("files-update-there", "Update there", cx.listener(|this, _: &ClickEvent, _, cx| {
+                let title = match self.machine.as_deref() {
+            Some(machine) => tr_f!("The Cursio on {machine} is older than this one", machine = machine),
+            None => tr!("The Cursio on that computer is older than this one").to_string(),
+        };
+                let update = Way::new("files-update-there", tr!("Update there"), cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.computer_do(crate::settings_ui::Computing::Update, cx)
                 }));
                 StateBlock::failed(Room::Panel, title, why, update, &theme)
             } else {
                 let title = match &self.machine {
-                    Some(machine) => format!("The files on {machine} did not load"),
-                    None => "The files did not load".to_string(),
+                    Some(machine) => tr_f!("The files on {machine} did not load", machine = machine),
+                    None => tr!("The files did not load").to_string(),
                 };
                 let again = Way::retry("files-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.files_again(cx)));
                 StateBlock::failed(Room::Panel, title, why, again, &theme)
@@ -398,13 +401,13 @@ impl Workspace {
             _ if view == card::View::Changes => self.card_changes(rect.w, rect.h, window, cx),
             None => match (&self.machine, &self.files.trouble) {
                 (Some(machine), None) if self.far.is_some() => {
-                    block(Phase::Loading, format!("Reading {machine}\u{2026}")).into_any_element()
+                    block(Phase::Loading, tr_f!("Reading {machine}\u{2026}", machine = machine)).into_any_element()
                 }
                 (Some(machine), None) => card::computer_gone(machine, "files", "files-open-computers", theme, cx).into_any_element(),
                 (Some(_), Some(_)) => div().flex_1().min_h_0().children(trouble).into_any_element(),
-                (None, _) => block(Phase::Empty, "Open a folder to see its files".to_string())
+                (None, _) => block(Phase::Empty, tr!("Open a folder to see its files").to_string())
                     .icon(assets::FOLDER)
-                    .action("files-go-to-project", card::GO_TO_PROJECT, cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
+                    .action("files-go-to-project", tr!(card::GO_TO_PROJECT), cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
                     .named("state-files-nofolder")
                     .into_any_element(),
             },
@@ -417,9 +420,9 @@ impl Workspace {
                         .flex_1()
                         .min_h_0()
                         .child(if reading {
-                            block(Phase::Loading, "Reading the files\u{2026}".to_string()).into_any_element()
+                            block(Phase::Loading, tr!("Reading the files\u{2026}").to_string()).into_any_element()
                         } else {
-                            block(Phase::Empty, format!("No file matches \u{201c}{query}\u{201d}")).icon(assets::SEARCH).into_any_element()
+                            block(Phase::Empty, tr_f!("No file matches \u{201c}{query}\u{201d}", query = query)).icon(assets::SEARCH).into_any_element()
                         })
                         .into_any_element()
                 } else {
@@ -765,13 +768,13 @@ impl Workspace {
 /// What the line above the rows of what was found says: how many files go with what was typed, that the rows are the best of
 /// more, and that the rest of the project is still being read.
 fn found_said(shown: usize, all: usize, reading: bool) -> String {
-    let files = |count: usize| if count == 1 { "1 file".to_string() } else { format!("{} files", crate::diff::thousands(count)) };
+    let files = |count: usize| tr_n!(count, "{count} file", "{count} files", count = crate::diff::thousands(count));
     let (shown_said, all_said) = (crate::diff::thousands(shown), crate::diff::thousands(all));
     match (shown < all, reading) {
         (false, false) => files(all),
-        (true, false) => format!("The best {shown_said} of {all_said} files"),
-        (false, true) => format!("{} so far \u{b7} reading the rest\u{2026}", files(all)),
-        (true, true) => format!("The best {shown_said} of {all_said} so far \u{b7} reading the rest\u{2026}"),
+        (true, false) => tr_f!("The best {shown_said} of {all_said} files", shown_said = shown_said, all_said = all_said),
+        (false, true) => tr_f!("{files} so far \u{b7} reading the rest\u{2026}", files = files(all)),
+        (true, true) => tr_f!("The best {shown_said} of {all_said} so far \u{b7} reading the rest\u{2026}", shown_said = shown_said, all_said = all_said),
     }
 }
 
