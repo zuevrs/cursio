@@ -17,9 +17,10 @@ use crate::design::{self, Tone};
 /// How tall a chip is: 30 points, as high as the capsules of the floating taskbar of Rex Beta (his A1046d; it was 26). It holds words, so it is a rectangle of the ladder of corners.
 /// The ladder steps from `design::R_SMALL` to `R_CONTROL` at 28 points and the chip keeps the small corner it had, because that item moved the numbers and nothing else.
 pub(in crate::workspace) const CHIP_H: f32 = 30.0;
-/// How wide a chip is, and the least it is made when the room is short.
-pub(in crate::workspace) const CHIP_W: f32 = 148.0;
-pub(in crate::workspace) const CHIP_MIN_W: f32 = 96.0;
+/// How wide a chip is, and the least it is made when the room is short: 176 and 76 points, as the capsules of the floating taskbar of Rex Beta are made (`FloatingTaskbarLayout`; ours were 148 and 96, b4150).
+/// Its height of 30, the gap of 8 and the inset of 12 were the taskbar's already.
+pub(in crate::workspace) const CHIP_W: f32 = 176.0;
+pub(in crate::workspace) const CHIP_MIN_W: f32 = 76.0;
 /// The air between two chips, and between a chip and a float that stands beside it: 8 points, the gap of the same taskbar (his A1046d; it was 6).
 pub(in crate::workspace) const CHIP_GAP: f32 = 8.0;
 /// How wide the `+N` chip is: a sign and a digit or two.
@@ -393,8 +394,9 @@ mod tests {
 
     #[test]
     fn a_narrow_row_shares_its_room_and_no_chip_is_less_than_the_least() {
-        // 3 chips at the least width and their gaps are 304 points: a row of 330 shares what is left, and each chip is still wider than the least.
-        let area = Rect::new(0.0, 0.0, 330.0 + 2.0 * INSET, 400.0);
+        // A row that holds 3 chips at the least width with their gaps, and not 3 at the most: it shares what is left, and each chip is still wider than the least and narrower than the most.
+        let (least, most) = (3.0 * CHIP_MIN_W + 2.0 * CHIP_GAP, 3.0 * CHIP_W + 2.0 * CHIP_GAP);
+        let area = Rect::new(0.0, 0.0, (least + most) / 2.0 + 2.0 * INSET, 400.0);
         let plan = plan(area, 3, &[]).expect("a strip");
         assert_eq!(plan.more, None, "all three fit");
         assert!(plan.chips.iter().all(|chip| chip.w < CHIP_W && chip.w >= CHIP_MIN_W), "{:?}", plan.chips);
@@ -427,8 +429,7 @@ mod tests {
         let between = plan_of(2, &[bottom_left(), bottom_right()]);
         assert_eq!((between.chips.len(), between.more), (2, None), "two chips fit in the middle");
         assert!(placed(&between).iter().all(|rect| !crosses(*rect, bottom_left()) && !crosses(*rect, bottom_right())));
-        // The stretch is 1000 - 24 - 2 * 380 - 2 * 8 = 200 wide: two chips at the least width and their gap are 200 (they just fit), three need 304, and one chip with the `+2` chip is what
-        // it holds (the room was 204 at a gap of 6, where two chips fitted with 6 to spare).
+        // The stretch is 1000 - 24 - 2 * 380 - 2 * 8 = 200 wide: two chips at the least width and their gap fit in it, and three do not, so that one chip with the `+2` chip is what it holds.
         let three = plan_of(3, &[bottom_left(), bottom_right()]);
         assert_eq!(three.chips.len(), 1, "{three:?}");
         assert_eq!(three.more.map(|(count, _)| count), Some(2));
@@ -437,18 +438,22 @@ mod tests {
 
     #[test]
     fn what_does_not_fit_is_one_more_chip_in_the_same_row_and_never_a_second_row() {
-        let narrow = Rect::new(0.0, 0.0, 280.0, 600.0);
+        // The room, inside the insets, that `chips` chips need at the least width with their gaps, and that the same number of chips and the `+N` chip need. The widths are the constants' (b4150 moved them).
+        let all_least = |chips: usize| chips as f32 * CHIP_MIN_W + chips.saturating_sub(1) as f32 * CHIP_GAP;
+        let with_more = |chips: usize| chips as f32 * (CHIP_MIN_W + CHIP_GAP) + MORE_W;
+        // One point short of the room that all three need.
+        let narrow = Rect::new(0.0, 0.0, all_least(3) - 1.0 + 2.0 * INSET, 600.0);
         let plan = plan(narrow, 3, &[]).expect("a strip");
-        let (count, more) = plan.more.expect("three chips do not fit in 256 points");
+        let (count, more) = plan.more.expect("three chips do not fit in the room that they need, less a point");
         assert_eq!(count, 3 - plan.chips.len(), "the `+N` is exactly the chips that were left out");
         assert_eq!(more.w, MORE_W);
         assert!(plan.chips.iter().all(|chip| chip.y == more.y && chip.y == 0.0 && chip.h == CHIP_H && chip.w >= CHIP_MIN_W), "one row: {plan:?}");
         assert!(more.x >= plan.chips.last().map_or(0.0, |chip| chip.right() + CHIP_GAP) - 0.01, "the `+N` chip stands after the last chip");
         assert!(plan.row.right() <= narrow.right() - INSET + 0.01 && plan.row.x >= INSET, "inside the insets: {plan:?}");
-        // The narrower the room, the fewer chips stand: the number that does is the most the room holds, and the rest is the `+N`.
+        // The narrower the room, the fewer chips stand: the number that does is the most the room holds, and the rest is the `+N`. Each room here is just what that number of chips needs.
         let mut fit = Vec::new();
-        for width in [150.0, 200.0, 280.0, 360.0] {
-            let plan = super::plan(Rect::new(0.0, 0.0, width, 600.0), 3, &[]).expect("a strip");
+        for room in [with_more(0), with_more(1), with_more(2), all_least(3)] {
+            let plan = super::plan(Rect::new(0.0, 0.0, room + 2.0 * INSET, 600.0), 3, &[]).expect("a strip");
             fit.push((plan.chips.len(), plan.more.map(|(count, _)| count)));
         }
         assert_eq!(fit, vec![(0, Some(3)), (1, Some(2)), (2, Some(1)), (3, None)]);
@@ -476,7 +481,7 @@ mod tests {
 
     #[test]
     fn a_chip_over_the_line_that_is_typed_on_is_see_through_for_a_while() {
-        let chip = Rect::new(12.0, 700.0, 148.0, CHIP_H);
+        let chip = Rect::new(12.0, 700.0, CHIP_W, CHIP_H);
         let typing = Rect::new(20.0, 706.0, 8.0, 16.0);
         assert_eq!(clearness_of(chip, Some(typing), Some(100)), model::SEE_THROUGH);
         assert_eq!(clearness_of(chip, Some(typing), Some(SEE_THROUGH_MS)), 1.0, "clear again after the last key");
