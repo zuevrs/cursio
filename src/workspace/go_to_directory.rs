@@ -14,7 +14,7 @@ fn nothing() -> String {
 
 /// What a window of another computer says: the folders that are remembered are this Mac's.
 fn not_here() -> String {
-    tr!("The folders to go to are this Mac's: a window of another computer lists none.").to_string()
+    tr_f!("The folders to go to are {}'s: a window of another computer lists none.", crate::this_computer::in_a_sentence())
 }
 
 /// The line that takes a shell into `folder`: `cd` with the name quoted for the shell (`os_shell::Typed`), without the line break that runs it. None when the name of the

@@ -4,7 +4,7 @@
 //! test's own. No shell, no agent and no pty is used.
 
 use super::float_window_tests::{run, settle};
-use super::recent_path_list::{FOLDERS_NOT_HERE, NO_FOLDERS};
+use super::recent_path_list::{NO_FOLDERS, folders_not_here};
 use super::recent_paths_window_tests::{fresh, give_the_keyboard, palette_is_open, place, press, said, sent_to, set_folder, teach, the_keyboard_is_in, titles};
 use super::*;
 use gpui_kit::TestAppContext;
@@ -172,5 +172,5 @@ fn a_window_of_another_computer_lists_none_of_this_macs_folders_and_does_not_off
     assert!(!offered(cx, &workspace), "the palette does not list it");
     press(cx, handle, "cmd-g");
     let told = said(cx, &workspace);
-    assert!(told.contains("0 results") && told.contains(FOLDERS_NOT_HERE), "{told}");
+    assert!(told.contains("0 results") && told.contains(&folders_not_here()), "{told}");
 }
