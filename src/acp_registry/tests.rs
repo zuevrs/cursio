@@ -71,18 +71,69 @@ fn curl_saying(dir: &Path, text: &[u8]) -> PathBuf {
     curl(dir, &format!("cat '{}/answer'", dir.display()))
 }
 
-#[cfg(unix)]
+/// The `curl` of a Windows, where a shell script is no program, is a program of the test's own that the compiler of the tests builds: it writes down how it was asked in `calls` beside it
+/// as `curl` above does (a batch file would read the `=` of `=https` as the end of a word, and the test asks for the words as they were given), and then says what is in the file `answer`
+/// beside it or, where there is a file `exit` with a number in it, ends with that code and says nothing.
+#[cfg(windows)]
+const CURL_SOURCE: &str = r#"
+use std::io::Write;
+
+fn main() {
+    let dir = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+    let mut calls = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("calls")).unwrap();
+    for word in std::env::args().skip(1) {
+        writeln!(calls, "{word}").unwrap();
+    }
+    writeln!(calls, "--end").unwrap();
+    drop(calls);
+    if let Ok(code) = std::fs::read_to_string(dir.join("exit")) {
+        std::process::exit(code.trim().parse().unwrap());
+    }
+    let body = std::fs::read(dir.join("answer")).unwrap_or_default();
+    let _ = std::io::stdout().lock().write_all(&body);
+}
+"#;
+
+/// The stand-in `curl` of a Windows in `dir`: built there once, whatever it is asked to say after.
+#[cfg(windows)]
+fn curl_program(dir: &Path) -> PathBuf {
+    let program = dir.join("curl.exe");
+    if !program.exists() {
+        crate::testkit::stage_windows::built(dir, "curl.exe", "registry-curl", CURL_SOURCE).expect("a compiler to build the stand-in with");
+    }
+    program
+}
+
+/// A `curl` that says what is in the file `answer` of its folder.
+#[cfg(windows)]
+fn curl_saying(dir: &Path, text: &[u8]) -> PathBuf {
+    std::fs::write(dir.join("answer"), text).unwrap();
+    let _ = std::fs::remove_file(dir.join("exit"));
+    curl_program(dir)
+}
+
+/// A `curl` that says nothing and ends with the code `code`, as one does that cannot reach the address (6) or that was refused (22).
+fn curl_failing(dir: &Path, code: i32) -> PathBuf {
+    #[cfg(unix)]
+    {
+        curl(dir, &format!("exit {code}"))
+    }
+    #[cfg(windows)]
+    {
+        std::fs::write(dir.join("exit"), code.to_string()).unwrap();
+        curl_program(dir)
+    }
+}
+
 fn runs(dir: &Path) -> usize {
     std::fs::read_to_string(dir.join("calls")).map_or(0, |calls| calls.lines().filter(|line| *line == "--end").count())
 }
 
-#[cfg(unix)]
 fn asked_with(dir: &Path) -> Vec<String> {
     let calls = std::fs::read_to_string(dir.join("calls")).unwrap();
     calls.lines().take_while(|line| *line != "--end").map(str::to_string).collect()
 }
 
-#[cfg(unix)]
 fn address(curl: PathBuf) -> Source {
     Source::Address { curl, address: ADDRESS.to_string() }
 }
@@ -102,7 +153,6 @@ fn the_address_is_one_https_file_on_the_official_host_and_the_cache_is_a_day() {
     assert_eq!(MOST_BYTES, 1024 * 1024);
 }
 
-#[cfg(unix)]
 #[test]
 fn curl_is_asked_in_the_one_way_of_the_other_looks_and_with_no_redirect_cookie_or_setting_file() {
     let dir = folder("acp-registry-words");
@@ -116,11 +166,10 @@ fn curl_is_asked_in_the_one_way_of_the_other_looks_and_with_no_redirect_cookie_o
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn a_curl_that_fails_or_is_not_there_is_no_network() {
     let dir = folder("acp-registry-fails");
-    assert_eq!(fetch(&address(curl(&dir, "exit 22"))), Err(Why::NoNetwork));
+    assert_eq!(fetch(&address(curl_failing(&dir, 22))), Err(Why::NoNetwork));
     assert_eq!(fetch(&address(dir.join("no-such-curl"))), Err(Why::NoNetwork));
     assert_eq!(fetch(&Source::File(dir.join("no-such-file"))), Err(Why::NoNetwork));
 }
@@ -128,7 +177,6 @@ fn a_curl_that_fails_or_is_not_there_is_no_network() {
 // ---- one mebibyte ----------------------------------------------------------------------------------------------------
 
 /// A made-up registry padded with spaces to exactly `size` bytes.
-#[cfg(unix)]
 fn padded_to(size: usize) -> Vec<u8> {
     let mut bytes = text_of(&made_up());
     assert!(bytes.len() < size);
@@ -136,7 +184,6 @@ fn padded_to(size: usize) -> Vec<u8> {
     bytes
 }
 
-#[cfg(unix)]
 #[test]
 fn a_file_of_one_mebibyte_is_read_and_one_byte_more_is_too_big() {
     let dir = folder("acp-registry-size");
@@ -150,7 +197,6 @@ fn a_file_of_one_mebibyte_is_read_and_one_byte_more_is_too_big() {
     assert_eq!(fetch(&address(fits)).map(|body| body.len()), Ok(most));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_cache_that_has_grown_past_the_cap_is_not_read() {
     let dir = folder("acp-registry-cache-size");
@@ -158,7 +204,7 @@ fn a_cache_that_has_grown_past_the_cap_is_not_read() {
     let mut text = format!("{{\"fetched\":{NOW},\"registry\":{}}}", String::from_utf8(text_of(&made_up())).unwrap()).into_bytes();
     text.resize(MOST_BYTES as usize + 4096, b' ');
     std::fs::write(&cache, &text).unwrap();
-    let nobody = curl(&dir, "exit 22");
+    let nobody = curl_failing(&dir, 22);
     let look = look(&address(nobody), &cache, NOW, THIS);
     assert!(look.registry.rows.is_empty(), "a swollen file is no copy");
     assert_eq!(look.trouble, Some(Why::NoNetwork));
@@ -463,7 +509,6 @@ fn what_is_typed_narrows_the_rows_to_the_ones_that_have_every_word_in_them_in_an
 
 // ---- the cache and the day ----------------------------------------------------------------------------------------
 
-#[cfg(unix)]
 #[test]
 fn a_copy_that_is_less_than_a_day_old_is_read_and_nothing_is_asked() {
     let dir = folder("acp-registry-fresh");
@@ -484,7 +529,6 @@ fn a_copy_that_is_less_than_a_day_old_is_read_and_nothing_is_asked() {
     assert_eq!(runs(&dir), 1, "no request inside the day");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_copy_that_is_a_day_old_is_asked_for_again_and_replaced() {
     let dir = folder("acp-registry-stale");
@@ -503,13 +547,12 @@ fn a_copy_that_is_a_day_old_is_asked_for_again_and_replaced() {
     assert_eq!(kept.registry, again.registry);
 }
 
-#[cfg(unix)]
 #[test]
 fn with_no_network_the_old_copy_is_shown_with_its_age_and_it_is_not_thrown_away() {
     let dir = folder("acp-registry-offline");
     let cache = dir.join("acp-registry.json");
     look(&address(curl_saying(&dir, &text_of(&made_up()))), &cache, NOW, THIS);
-    let off = address(curl(&dir, "exit 6"));
+    let off = address(curl_failing(&dir, 6));
     let three_days = 3 * FRESH_FOR;
     let seen = look(&off, &cache, NOW + three_days, THIS);
     assert_eq!((seen.asked, seen.age, seen.trouble), (true, Some(three_days), Some(Why::NoNetwork)));
@@ -519,18 +562,16 @@ fn with_no_network_the_old_copy_is_shown_with_its_age_and_it_is_not_thrown_away(
     assert_eq!((later.age, later.registry.rows.len()), (Some(three_days + 100), 3));
 }
 
-#[cfg(unix)]
 #[test]
 fn with_no_network_and_no_copy_there_is_nothing_but_the_word_that_there_is_no_network() {
     let dir = folder("acp-registry-nothing");
     let cache = dir.join("acp-registry.json");
-    let seen = look(&address(curl(&dir, "exit 6")), &cache, NOW, THIS);
+    let seen = look(&address(curl_failing(&dir, 6)), &cache, NOW, THIS);
     assert_eq!((seen.asked, seen.age, seen.trouble), (true, None, Some(Why::NoNetwork)));
     assert!(seen.registry.rows.is_empty());
     assert!(!cache.exists(), "nothing is kept for an answer that did not come");
 }
 
-#[cfg(unix)]
 #[test]
 fn an_answer_that_is_not_a_registry_is_told_and_is_never_kept_so_it_cannot_stand_for_a_day() {
     let dir = folder("acp-registry-wrong");
@@ -546,7 +587,6 @@ fn an_answer_that_is_not_a_registry_is_told_and_is_never_kept_so_it_cannot_stand
     assert!(!cache.exists());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_wrong_answer_leaves_the_good_old_copy_where_it_was_and_shows_it() {
     let dir = folder("acp-registry-keeps");
@@ -558,7 +598,6 @@ fn a_wrong_answer_leaves_the_good_old_copy_where_it_was_and_shows_it() {
     assert_eq!(std::fs::read(&cache).unwrap(), before);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_copy_that_is_damaged_or_dated_in_the_future_is_no_copy() {
     let dir = folder("acp-registry-damaged");
@@ -574,6 +613,7 @@ fn a_copy_that_is_damaged_or_dated_in_the_future_is_no_copy() {
     }
 }
 
+// Stays on Unix: what is asserted is the mode of the file, `0o600`, which only a Unix has (the twin below asserts the rest).
 #[cfg(unix)]
 #[test]
 fn the_copy_is_one_file_whole_that_only_the_person_may_read_and_it_names_the_time_it_was_made() {
@@ -585,6 +625,19 @@ fn the_copy_is_one_file_whole_that_only_the_person_may_read_and_it_names_the_tim
     assert_eq!(kept["fetched"], NOW);
     assert_eq!(kept["registry"], made_up());
     assert_eq!(std::fs::metadata(&cache).unwrap().permissions().mode() & 0o777, 0o600);
+    let names: Vec<String> = std::fs::read_dir(cache.parent().unwrap()).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(names, ["acp-registry.json"], "nothing is left beside it");
+}
+
+#[cfg(windows)]
+#[test]
+fn the_copy_is_one_file_whole_and_it_names_the_time_it_was_made_on_windows() {
+    let dir = folder("acp-registry-file");
+    let cache = dir.join("deeper").join("acp-registry.json");
+    look(&address(curl_saying(&dir, &text_of(&made_up()))), &cache, NOW, THIS);
+    let kept: Value = serde_json::from_slice(&std::fs::read(&cache).unwrap()).unwrap();
+    assert_eq!(kept["fetched"], NOW);
+    assert_eq!(kept["registry"], made_up());
     let names: Vec<String> = std::fs::read_dir(cache.parent().unwrap()).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert_eq!(names, ["acp-registry.json"], "nothing is left beside it");
 }
