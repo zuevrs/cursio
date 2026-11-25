@@ -1522,6 +1522,9 @@ mod palette_ctrl_jk_tests;
 // Mute tab in the palette: the row that fits the tab in front, and one switch with the line of the tab's menu (b4152).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_mute_palette_tests;
+// The fold of a Computer's heading, kept for the next run as the folds of the Sessions groups are (b4162).
+#[cfg(all(test, feature = "offscreen"))]
+mod computer_fold_kept_tests;
 // What a pane is given for its size being dragged: the look the file names, and the look it takes when the setting moves with the window open.
 #[cfg(all(test, feature = "offscreen"))]
 mod resize_look_window_tests;
