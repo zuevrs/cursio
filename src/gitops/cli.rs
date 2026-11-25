@@ -1363,7 +1363,6 @@ mod tests {
         assert_eq!((code, said["error"]["kind"].as_str()), (1, Some("no_identity")));
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_pull_request_and_its_checks_are_asked_of_gh_and_a_new_one_is_made_from_the_command_line() {
         let Some(place) = Place::new("clipr") else { return };
@@ -1407,7 +1406,6 @@ mod tests {
         assert_eq!(said["url"], "https://github.com/o/r/pull/6");
     }
 
-    #[cfg(unix)]
     #[test]
     fn what_a_pull_request_tells_an_agent_is_asked_by_two_verbs_in_the_words_it_would_be_told_in_and_as_data() {
         let Some(place) = Place::new("clireport") else { return };
@@ -1437,7 +1435,6 @@ mod tests {
         assert!(answer(&args(&["--help"])).1.contains("ci-report") && answer(&args(&["--help"])).1.contains("pr-comments"));
     }
 
-    #[cfg(unix)]
     #[test]
     fn an_issue_and_a_pull_request_that_someone_wrote_are_read_by_number_or_address_and_a_hostile_name_never_reaches_gh() {
         let Some(place) = Place::new("cliitem") else { return };

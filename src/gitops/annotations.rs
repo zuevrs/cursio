@@ -116,7 +116,6 @@ fn one_line(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(unix)]
     use super::super::tests::Place;
     use super::*;
 
@@ -173,7 +172,6 @@ mod tests {
         assert_eq!(path_of("not an address"), None);
     }
 
-    #[cfg(unix)]
     #[test]
     fn one_call_of_gh_api_reads_the_annotations_of_the_job_that_the_link_names() {
         let Some(place) = Place::new("annotations-job") else { return };
@@ -189,7 +187,6 @@ mod tests {
         assert_eq!(place.gh_args(), [["api", "--hostname", "ghe.example.com", "repos/acme/widgets/check-runs/2/annotations?per_page=50"]]);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_check_that_is_no_job_asks_nothing_and_what_goes_wrong_is_said_as_it_is() {
         let Some(place) = Place::new("annotations-wrong") else { return };

@@ -79,7 +79,6 @@ pub fn pull_of<'a>(list: &'a [Pull], branch: &str) -> Option<&'a Pull> {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(unix)]
     use super::super::tests::Place;
     use super::*;
 
@@ -142,7 +141,6 @@ mod tests {
         assert_eq!(list[2].url, None, "an empty link is none");
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_question_to_gh_is_one_list_of_the_newest_of_every_state_and_a_gh_that_says_no_is_told_in_its_own_words() {
         let Some(place) = Place::new("project_pulls") else { return };

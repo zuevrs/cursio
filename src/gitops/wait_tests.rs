@@ -2,19 +2,14 @@
 //! own (`Place::fake_gh`), and so is the clock: it says that as much time has passed as the wait has slept, and between
 //! one ask and the next it changes what `gh` will say, so that no test sleeps.
 
-#[cfg(unix)]
 use super::tests::Place;
 use super::wait::{Clock, Early, Ended, Waited, timeout_of, wait};
-#[cfg(unix)]
 use super::wait::tell_time;
 use super::*;
 use serde_json::json;
-#[cfg(unix)]
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
-#[cfg(unix)]
 use std::fs;
-#[cfg(unix)]
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -51,7 +46,6 @@ fn secs(seconds: u64) -> Duration {
 }
 
 /// What the stand-in `gh` says to one ask.
-#[cfg(unix)]
 enum Says {
     Out(String),
     Fails(&'static str, i32),
@@ -59,7 +53,6 @@ enum Says {
 
 /// What the stand-in of `Place::fake_gh` says from now on: the files that `Place::gh_says` writes, for a clock that has
 /// no `Place` to call it on.
-#[cfg(unix)]
 fn says(dir: &Path, said: &Says) {
     let (out, err, code) = match said {
         Says::Out(out) => (out.as_str(), "", 0),
@@ -72,7 +65,6 @@ fn says(dir: &Path, said: &Says) {
 
 /// What `gh pr view --json` prints for pull request #7: how it stands, and its checks, each by its name and how it stands
 /// (`pass`, `fail`, or `run` for one that is not done).
-#[cfg(unix)]
 fn view(state: &str, checks: &[(&str, &str)]) -> Says {
     let rollup: Vec<Value> = checks
         .iter()
@@ -94,19 +86,16 @@ fn view(state: &str, checks: &[(&str, &str)]) -> Says {
     )
 }
 
-#[cfg(unix)]
 fn no_pull_request() -> Says {
     Says::Fails("no pull requests found for branch \"feature\"", 1)
 }
 
 /// How a run ended: the status, what was printed, and what was complained of.
-#[cfg(unix)]
 type Ran = (i32, String, String);
 
 /// Runs `cursio git --root REPO WORDS` against a `gh` that says `answers[0]` to its first ask, `answers[1]` to its second
 /// and so on (the last to every ask after), with a clock that the test tells. Gives how it ended, and how long each sleep
 /// was asked for.
-#[cfg(unix)]
 fn waits(place: &Place, repo: &Path, answers: Vec<Says>, late: Option<Duration>, words: &[&str]) -> (Ran, Vec<Duration>) {
     let dir = place.dir.clone();
     says(&dir, &answers[0]);
@@ -121,7 +110,6 @@ fn waits(place: &Place, repo: &Path, answers: Vec<Says>, late: Option<Duration>,
 }
 
 /// A project with a `gh` that is the test's own.
-#[cfg(unix)]
 fn project(name: &str) -> Option<(Place, PathBuf)> {
     let place = Place::new(name)?;
     let repo = place.repo("p");
@@ -129,19 +117,16 @@ fn project(name: &str) -> Option<(Place, PathBuf)> {
     Some((place, repo))
 }
 
-#[cfg(unix)]
 fn one_json(out: &str) -> Value {
     assert_eq!(out.lines().count(), 1, "one line of JSON: {out:?}");
     serde_json::from_str(out).unwrap()
 }
 
 /// The names of what an object says, in the order it says them.
-#[cfg(unix)]
 fn keys(said: &Value) -> Vec<&str> {
     said.as_object().unwrap().keys().map(String::as_str).collect()
 }
 
-#[cfg(unix)]
 #[test]
 fn a_wait_asks_again_while_a_check_is_pending_and_returns_when_none_is_with_how_long_it_took() {
     let Some((place, repo)) = project("waitpass") else { return };
@@ -166,7 +151,6 @@ fn a_wait_asks_again_while_a_check_is_pending_and_returns_when_none_is_with_how_
     assert_eq!(out, "the checks have ended after 30 s: all passed\nchecks are passing\n  passed    build\n  passed    test\n");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_check_that_failed_ends_the_wait_at_once_while_another_still_runs_and_the_words_say_which_failed_first_and_what_ran_on() {
     let Some((place, repo)) = project("waitfail") else { return };
@@ -212,7 +196,6 @@ fn a_check_that_failed_ends_the_wait_at_once_while_another_still_runs_and_the_wo
     assert_eq!(lead, "the checks have ended: 5 failed (ab, c, d, and 2 more)", "a stranger's words are made safe, three are named");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_failure_seen_at_the_first_ask_ends_the_wait_with_no_sleep_and_the_words_leave_the_time_out() {
     let Some((place, repo)) = project("waitfirst") else { return };
@@ -231,7 +214,6 @@ fn a_failure_seen_at_the_first_ask_ends_the_wait_with_no_sleep_and_the_words_lea
     assert_eq!(said["stopped_early"], json!({"failed_first": "build", "still_running": ["test", "lint"]}));
 }
 
-#[cfg(unix)]
 #[test]
 fn several_that_failed_and_several_that_ran_on_are_named_three_at_a_time_in_words_that_are_made_safe() {
     let Some((place, repo)) = project("waitmany") else { return };
@@ -267,7 +249,6 @@ fn several_that_failed_and_several_that_ran_on_are_named_three_at_a_time_in_word
     assert_eq!(early.as_object().unwrap().len(), 2, "who failed with the first is `checks`'s to say: {early}");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_failure_of_gh_ends_the_wait_at_once_with_the_words_it_has_today() {
     let Some((place, repo)) = project("waitgh") else { return };
@@ -291,7 +272,6 @@ fn a_failure_of_gh_ends_the_wait_at_once_with_the_words_it_has_today() {
     assert_eq!((code, err.as_str(), slept.len(), place.gh_args().len()), (1, "cursio git: gh is not signed in: run gh auth login\n", 0, 1));
 }
 
-#[cfg(unix)]
 #[test]
 fn checks_that_are_never_done_end_at_the_time_given_with_the_last_snapshot_and_how_long_it_was() {
     let Some((place, repo)) = project("waittimeout") else { return };
@@ -310,7 +290,6 @@ fn checks_that_are_never_done_end_at_the_time_given_with_the_last_snapshot_and_h
     assert_eq!(out, "still pending after 40 s\n1 check pending\n  pending   build\n  passed    test\n");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_branch_with_no_pull_request_is_told_at_once_and_never_waited_for() {
     let Some((place, repo)) = project("waitnone") else { return };
@@ -326,7 +305,6 @@ fn a_branch_with_no_pull_request_is_told_at_once_and_never_waited_for() {
     assert!(slept.is_empty());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_pull_request_that_is_merged_or_closed_ends_the_wait_even_when_its_checks_look_pending() {
     let Some((place, repo)) = project("waitclosed") else { return };
@@ -345,7 +323,6 @@ fn a_pull_request_that_is_merged_or_closed_ends_the_wait_even_when_its_checks_lo
     assert_eq!((code, said["ended"].clone(), said["waited"].clone(), slept.len()), (4, "closed".into(), 15.into(), 1));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_pull_request_with_no_checks_or_checks_that_github_does_not_word_is_not_waited_for_nor_called_a_pass() {
     let Some((place, repo)) = project("waitnothing") else { return };
@@ -366,7 +343,6 @@ fn a_pull_request_with_no_checks_or_checks_that_github_does_not_word_is_not_wait
     assert_eq!(said["checks"]["summary"], json!({"state": "unknown"}));
 }
 
-#[cfg(unix)]
 #[test]
 fn the_time_given_is_one_second_at_the_least_and_half_an_hour_at_the_most() {
     let Some((place, repo)) = project("waitclamp") else { return };
@@ -386,7 +362,6 @@ fn the_time_given_is_one_second_at_the_least_and_half_an_hour_at_the_most() {
     assert_eq!((slept.len(), place.gh_args().len()), (3, 4));
 }
 
-#[cfg(unix)]
 #[test]
 fn without_wait_nothing_changes_and_a_timeout_or_a_bad_one_is_refused_before_gh_is_asked() {
     let Some((place, repo)) = project("waitplain") else { return };

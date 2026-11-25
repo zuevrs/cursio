@@ -957,10 +957,8 @@ mod repo_env_tests;
 
 #[cfg(test)]
 mod tests {
-    #[cfg(unix)]
     use super::super::tests::Place;
     use super::*;
-    #[cfg(unix)]
     use std::fs;
 
     /// What `gh pr view --json ...` prints for a pull request, with the checks it is given.
@@ -1166,8 +1164,32 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// The same lookup on a system where a file is a program by its ending and not by a mode (`os_exec::program_names`): a file that has no ending is not the program, as a
+    /// file that has no mode to be run is not on a Unix, and the folders of a path are cut at the letter that system uses.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_is_the_first_on_the_path_that_has_an_ending_it_can_be_run_by() {
+        let scratch = crate::testkit::scratch::Scratch::new("gitops-find-program");
+        let dir = scratch.create().to_path_buf();
+        for folder in ["first", "second", "extra", "plain"] {
+            fs::create_dir_all(dir.join(folder)).unwrap();
+        }
+        for folder in ["first", "second", "extra"] {
+            crate::testkit::stage_windows::batch(&dir.join(folder), "gh", "exit /b 0");
+        }
+        // A file that is not to be run is not the program.
+        fs::write(dir.join("plain/gh"), "text").unwrap();
+        let (first, second, plain, extra) = (dir.join("first"), dir.join("second"), dir.join("plain"), dir.join("extra"));
+        let path = |dirs: &[&Path]| dirs.iter().map(|dir| dir.display().to_string()).collect::<Vec<_>>().join(";");
+        assert_eq!(find_program("gh", &path(&[&first, &second]), &[]), Some(first.join("gh.cmd")), "first on the path is run, by the ending it has");
+        assert_eq!(find_program("gh", &path(&[&plain, &second, &first]), &[]), Some(second.join("gh.cmd")));
+        assert_eq!(find_program("gh", &format!(";{}", first.display()), &[]), Some(first.join("gh.cmd")), "an empty place is skipped");
+        assert_eq!(find_program("gh", &path(&[&plain]), &[extra.display().to_string()]), Some(extra.join("gh.cmd")), "then the usual places");
+        assert_eq!(find_program("gh", &path(&[&plain]), &[]), None);
+        assert_eq!(find_program("gh-not-here", &path(&[&first]), &[]), None);
+    }
+
     /// A project with the stand-in `gh` of a test in front of it.
-    #[cfg(unix)]
     fn project(name: &str) -> Option<(Place, PathBuf)> {
         let place = Place::new(name)?;
         let repo = place.repo("r");
@@ -1175,7 +1197,6 @@ mod tests {
         Some((place, repo))
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_pull_request_of_the_branch_is_asked_of_gh_with_the_fields_the_card_needs() {
         let Some((place, repo)) = project("ghview") else { return };
@@ -1234,7 +1255,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_github_repositories_of_a_folder_are_those_of_its_remotes_once_each() {
         let Some((place, repo)) = project("ghrepos") else { return };
@@ -1259,7 +1279,6 @@ mod tests {
         assert_eq!(from_a_computer.state, "", "and a server that does not say it is still read");
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_pull_request_is_made_with_the_title_and_body_given_and_its_address_comes_back() {
         let Some((place, repo)) = project("ghcreate") else { return };
@@ -1330,7 +1349,6 @@ mod tests {
         assert!(matches!(parse_item(r#"{"title":"no number"}"#, ItemKind::Issue), Err(Error::GhFailed { .. })));
     }
 
-    #[cfg(unix)]
     #[test]
     fn an_issue_and_a_pull_request_are_asked_of_gh_as_arguments_and_what_goes_wrong_is_said_in_a_line() {
         let Some((place, repo)) = project("ghitem") else { return };
