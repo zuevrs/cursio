@@ -518,7 +518,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     display_name: "Antigravity",
     chip_label: "Antigravity",
     tui_binary: "agy",
-    // The registry's server program is the same one that `agy acp` runs: it is `agy_acp_server.par` where it is downloaded as a zip.
+    // The public registry (antigravity-acp 1.5.0) starts `./agy_acp_server.par` with NO argument on a Mac (`--uid=` on Linux, `agy_acp_server.exe` on Windows) out of the zip that it downloads. That it is the
+    // program that `agy acp` runs was believed and NOT seen: no run put the two side by side, so the three names stay here and `agy acp` is what a Thread starts, the one form that was SEEN to answer
+    // `initialize` and `session/new` (1.5.11 and 1.5.14). The check that is owed starts both and keeps the one that answers; this line changes only then.
     binaries: &["agy", "agy_acp_server", "agy_acp_server.par"],
     aliases: &["antigravity-cli", "antigravity cli", "google antigravity"],
     // Answered `initialize` in a real run of 1.5.11 (protocol 1, `loadSession`, `list`, `resume`, `close`); no page of the agent names ACP.
