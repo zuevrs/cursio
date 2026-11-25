@@ -1,13 +1,20 @@
 //! Antigravity's `agy acp` through the engine, one scene at a time, from the frames that a stand-in of it sends. What is KNOWN is the answer to `initialize`: a real 1.5.11 gave
-//! it, and `real_initialize` has its facts (the names of three of the four ways to sign in were kept; the fourth, `gemini-api-key`, is its id). What is ASSUMED is that every
-//! method after it is the protocol's own: the scenes below name the thing that the first signed-in turn of the real program has to confirm, and a scene that a real turn shows
-//! to be wrong is mended to the real frames, never loosened.
+//! it, and `real_initialize` has its facts (the names of three of the four ways to sign in were kept; the fourth, `gemini-api-key`, is its id), and the modes that its `session/new`
+//! listed (`MODES`). What is ASSUMED is that every other method after it is the protocol's own: the scenes below name the thing that the first signed-in turn of the real program has
+//! to confirm, and a scene that a real turn shows to be wrong is mended to the real frames, never loosened.
 
 use super::*;
 use crate::vendors::VendorId;
 
-/// The four modes of the program, in the words of its own pages (`default`, `accept-edits`, `auto`, `plan`): the ids that a session is ASSUMED to list.
-const MODES: [&str; 4] = ["default", "accept-edits", "auto", "plan"];
+/// The three modes that a real `agy acp` 1.5.11 listed in the answer to `session/new` (`default`, `accept-edits`, `plan`): the ids that a session lists. Its `--mode` flag takes a
+/// fourth word, `auto`, which that list did not name (MENDED to the real list: the stand-in said four, as the pages of the program do for its flag).
+const MODES: [&str; 3] = ["default", "accept-edits", "plan"];
+
+/// The modes that the card of the program says a real `session/new` listed: the rows of its table of modes (`mode_power`) that were SEEN there, and not the row of `auto`, which says
+/// that the list did not name it.
+fn modes_that_a_real_session_listed() -> Vec<&'static str> {
+    VendorId::Antigravity.spec().power.mode_power.iter().filter(|row| row.why.starts_with("SEEN in the `session/new`")).map(|row| row.id).collect()
+}
 
 /// How a Thread starts it: the program and its subcommand, under its own name (the engine finds the card by either).
 fn agy() -> Options {
@@ -34,7 +41,7 @@ fn real_initialize(id: u64) -> Value {
     }})
 }
 
-/// The stand-in's answer to `session/new`: the session, and its four modes.
+/// The stand-in's answer to `session/new`: the session, and its three modes.
 fn new_session(id: u64) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "result": {"sessionId": "s1", "modes": {
         "currentModeId": "default",
@@ -138,7 +145,16 @@ fn a_session_asked_for_with_nobody_signed_in_offers_the_four_ways_and_goes_on_wi
 }
 
 #[test]
-fn its_four_modes_are_a_setting_that_the_window_is_told_and_a_choice_asks_the_agent_to_change_it() {
+fn the_modes_that_a_session_of_the_stand_in_lists_are_the_ones_that_a_real_session_listed_and_none_that_only_a_flag_takes() {
+    let real = modes_that_a_real_session_listed();
+    assert_eq!(real, ["default", "accept-edits", "plan"], "the card says which rows of its table of modes a real `session/new` named: {real:?}");
+    assert_eq!(MODES.to_vec(), real, "the stand-in lists the modes that the real program listed, no more and no fewer");
+    let mode = settings_told(&signed_in().heard()).into_iter().find(|setting| setting.category == "mode").expect("a setting for the mode");
+    assert_eq!(mode.choices.iter().map(|choice| choice.value.as_str()).collect::<Vec<_>>(), real, "and the Thread offers those, which is what a session of the real one lists");
+}
+
+#[test]
+fn its_three_modes_are_a_setting_that_the_window_is_told_and_a_choice_asks_the_agent_to_change_it() {
     let mut talk = signed_in();
     let mode = settings_told(&talk.heard()).into_iter().find(|setting| setting.category == "mode").expect("a setting for the mode");
     assert_eq!(mode.current, "default");
