@@ -231,6 +231,8 @@ mod tips_facts;
 mod branch_unworked;
 // The words of a call of computer use: which calls are one, what its row and the line over the field say, the caption of its picture and the place of the pointer (b3377).
 mod computer_row;
+// The card of the windows that the agent looks at: which picture is of which window, what stands in front, how many windows and for how long (his A1105).
+mod computer_card;
 // Which titles of a call name the picture of a page: the call of the Puppeteer server that takes one is such a title, and a picture of the screen is not.
 mod page_picture_names;
 // Where a key that steps a list goes: after the one that is on, round to the first, over the places that are passed (b3576, b3589).
