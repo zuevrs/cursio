@@ -1262,7 +1262,7 @@ pub trait VendorAcpQuirks: Send + Sync {
 
     /// How long this agent's adapter takes to answer `initialize` after it is started, where that was measured with the real adapter and is long
     /// enough to be worth paying before a person asks for it (`build226`; `workspace/warm.rs` holds one adapter of the agent while its own screen is
-    /// quiet, and the next Thread takes it). Claude Code's adapter answered in 0.53 s and OpenCode in 2.5 s (measured on 2026-11-10). `None` is the
+    /// quiet, and the next Thread takes it). Claude Code's adapter answered in 0.53 s and OpenCode in 2.5 s (measured on 2026-11-10), Cursor Agent's in 1.31 s (2026-11-25). `None` is the
     /// default and means never warm: an agent that answers at once (omp, about 0.1 s) or whose time was not written down is never started ahead, and Codex
     /// is never held either whatever its time (its adapter is started with a socket of its own for each start, `codex_bridge`), so a new number comes only
     /// with a measurement.
@@ -1274,7 +1274,7 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// `workspace::warm::SCREEN_HOLD`), and not only after the screen has been quiet for two seconds and for three minutes (fix471, his A986b: a person who types on
     /// OpenCode's screen, reads its answer and goes back to the Thread comes back before any quiet that its screen has, and paid the whole 3.65 s of `initialize` after the
     /// press). The adapter is asked `initialize` and nothing else; the Thread that comes back loads the session on it. It needs a `warm_initialize` time as well, which is
-    /// what says that holding one is worth its memory, so a card that says true here and has none (Cursor Agent: its time was never measured) holds nothing yet. False
+    /// what says that holding one is worth its memory, so a card that says true here and has none holds nothing. False
     /// for every other agent: the others are held after a quiet, as before.
     fn warm_on_screen(&self) -> bool {
         false

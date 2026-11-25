@@ -7,6 +7,7 @@ use std::time::Duration;
 
 const CLAUDE: Product = Product::Claude;
 const OPENCODE: Product = Product::OpenCode;
+const CURSOR: Product = Product::Cursor;
 const CODEX: Product = Product::Codex;
 const OMP: Product = Product::Omp;
 
@@ -158,8 +159,10 @@ fn the_card_must_say_the_wait_is_worth_a_process() {
 fn the_cards_say_what_was_measured_and_no_other_card_says_anything() {
     assert_eq!(CLAUDE.spec().acp_quirks.warm_initialize(), Some(Duration::from_millis(530)), "Claude Code's adapter answered in 0.53 s");
     assert_eq!(OPENCODE.spec().acp_quirks.warm_initialize(), Some(Duration::from_millis(2500)), "OpenCode answered in 2.5 s");
+    // Mended to the new fact (the measurement of 2026-11-25): Cursor Agent's adapter answered in 1.31 s, and this list of the cards that say a number had two names.
+    assert_eq!(CURSOR.spec().acp_quirks.warm_initialize(), Some(Duration::from_millis(1310)), "Cursor Agent answered in 1.31 s");
     for product in Product::all() {
-        if *product != CLAUDE && *product != OPENCODE {
+        if *product != CLAUDE && *product != OPENCODE && *product != CURSOR {
             assert_eq!(product.spec().acp_quirks.warm_initialize(), None, "{product:?}: no number of its own is written down, so it is never held");
         }
     }

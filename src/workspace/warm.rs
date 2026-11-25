@@ -12,7 +12,7 @@
 //! or the folder is not the last one's any more, and none is started once the last Thread is older than `UNUSED_AFTER`: a person who has not opened another in
 //! that time is not about to.
 //!
-//! An agent whose card says `warm_on_screen` (OpenCode; Cursor Agent too once its `initialize` has a time) is not waited for to be quiet: a person who types on its
+//! An agent whose card says `warm_on_screen` (OpenCode and Cursor Agent) is not waited for to be quiet: a person who types on its
 //! screen, reads the answer and goes back to the Thread comes back before any quiet that the screen has (fix471, his A986b: 3.65 s of `initialize` paid after the press
 //! on a screen that was never quiet for two seconds). The adapter is started at the first look at its screen and held for `SCREEN_HOLD`; it goes with the pane as every
 //! other does (`Why::NoScreen`), and its times are the only thing that changes.
