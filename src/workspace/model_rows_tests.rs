@@ -102,6 +102,15 @@ fn height_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>, row: &crate
     cx.update(|cx| workspace.read(cx).side_row_height(row, cx))
 }
 
+/// Time passes and the window is drawn: a row that was given a line or lost one has come to its height.
+fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    let time = std::time::Duration::from_millis(600);
+    cx.executor().advance_clock(time);
+    crate::widgets::advance_clock(time);
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+}
+
 fn tabs() -> Vec<(&'static str, Vec<PaneId>)> {
     vec![("Claude Code", vec![SONNET]), ("Codex", vec![CODEX]), ("shell", vec![SHELL]), ("bare", vec![BARE])]
 }
@@ -125,6 +134,8 @@ fn the_default_choice_has_no_line_and_every_row_is_the_height_it_always_was(cx: 
 #[gpui_kit::test]
 fn with_the_model_a_thread_says_its_agent_and_model_and_is_as_tall_as_the_eye_row(cx: &mut TestAppContext) {
     let (_guard, handle, workspace, _clock) = open(cx, ListRows::WithModel, false, tabs());
+    // Mended to the new fact (b3336): a row that is given its line opens over a short time, so the list is read after it has.
+    settle(cx, handle);
     let rows = rows(cx, &workspace);
     assert_eq!(line_of(cx, &workspace, &rows[0]).as_deref(), Some("Claude Code, Sonnet 5.5"));
     assert_eq!(line_of(cx, &workspace, &rows[1]).as_deref(), Some("Codex, Haiku 5"), "each Thread says its own agent and its own model");
@@ -189,6 +200,8 @@ fn the_eye_keeps_its_own_second_line_and_a_row_with_facts_gets_no_third(cx: &mut
 #[gpui_kit::test]
 fn a_row_keeps_its_height_while_its_name_is_typed_and_the_line_is_not_drawn_then(cx: &mut TestAppContext) {
     let (_guard, handle, workspace, _clock) = open(cx, ListRows::WithModel, false, tabs());
+    // Mended to the new fact (b3336): a row that is given its line opens over a short time, so the list is read after it has.
+    settle(cx, handle);
     let tall = row_height(true, false);
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.start_rename(0, window, cx))).expect("the window is open");
     let boxes = spots(cx, handle, "side-");

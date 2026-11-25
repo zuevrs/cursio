@@ -806,6 +806,10 @@ mod sort_tests;
 // The sections of the person's own in the list (`list_memory`): which tabs a section holds and where its group stands.
 #[cfg(test)]
 mod section_tests;
+// The parts of a tab's row glide when the row changes its form: its height, the line under its name and the lines of its busy panes (b3336).
+pub mod morph;
+#[cfg(test)]
+mod morph_tests;
 #[cfg(test)]
 mod wheel_tests;
 // The clock of a glance, and what the drawer and the pill do with one.

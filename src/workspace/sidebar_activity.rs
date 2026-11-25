@@ -11,8 +11,10 @@
 //! What it cannot be here: GPUI makes one window of ours, so a kept card is no window of the system's: it stays inside the window and goes with it. Only the tabs of the computer in front
 //! are listed; another computer's tabs are in the eye of that computer's own window.
 
+use super::sidebar::row_height;
 use super::*;
 use crate::design::{self, Tone, card as anatomy};
+use crate::sidebar::morph::{Detail, Parts, Shape};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -293,9 +295,17 @@ impl Workspace {
                 for (n, at) in group.rows.iter().enumerate() {
                     let row = &rows[*at];
                     any = true;
-                    let two = model::each_of(row).is_empty();
-                    let line = self.side_row(row, two, afters[*at].as_deref(), tab_hook::RowLook::default(), None, crate::sidebar_nest::nest_of(group, n), window, cx);
-                    let under = (self.side_each_height(row) > 0.0).then(|| self.side_each(row, window, cx));
+                    // The card draws its rows at rest, in the eye's form (a tab that lists its busy panes is its name on one line with the lines under it): the glides of a row between its forms
+                    // are the vertical list's own (`row_morph.rs`), and a card that is drawn when it is asked for has no frame before it to glide from.
+                    let each = self.side_each_height(row);
+                    let shape = if each > 0.0 {
+                        Shape { row: row_height(false, false), detail: Detail::None, each }
+                    } else {
+                        Shape { row: row_height(true, false), detail: Detail::State, each }
+                    };
+                    let parts = Parts::resting(shape);
+                    let line = self.side_row(row, parts, afters[*at].as_deref(), tab_hook::RowLook::default(), None, crate::sidebar_nest::nest_of(group, n), window, cx);
+                    let under = (each > 0.0).then(|| self.side_each(row, &parts, window, cx));
                     body = body.child(self.activity_row(row.tab, row.front, line, under, cx));
                 }
             }
