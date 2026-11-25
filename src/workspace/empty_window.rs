@@ -281,9 +281,9 @@ impl Workspace {
         let thread_first = self.config.new_tab() == crate::config::NewTabOpens::Thread;
         let (first_keys, other_keys) = empty_keys(thread_first, crate::keymap::live::keys_or);
         let (first, second) = if thread_first {
-            (("New Thread", first_keys), ("New Terminal", other_keys, "empty-new-terminal", Command::NewTerminal))
+            ((tr!("New Thread"), first_keys), (tr!("New Terminal"), other_keys, "empty-new-terminal", Command::NewTerminal))
         } else {
-            (("New Terminal", first_keys), ("New Thread", other_keys, "empty-new-thread", Command::NewChat))
+            ((tr!("New Terminal"), first_keys), (tr!("New Thread"), other_keys, "empty-new-thread", Command::NewChat))
         };
         let mark = div()
             .relative()
@@ -312,7 +312,7 @@ impl Workspace {
         // The third thing, quieter than the two: a word with nothing round it until it is pointed at, for a person who begins with an address.
         let repository_button = probe::named(
             // words-allow: The owner's own words for the command (b873, R24), as the palette says them: the person begins with a repository's address
-            widgets::button("empty-open-repository", "Open repository\u{2026}", widgets::Kind::Quiet, theme)
+            widgets::button("empty-open-repository", tr!("Open repository\u{2026}"), widgets::Kind::Quiet, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.run_command(Command::OpenRepository, window, cx))),
             || "empty-open-repository".into(),
         );
@@ -329,7 +329,7 @@ impl Workspace {
                         .text_size(px(15.0))
                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                         .text_color(theme.text)
-                        .child("No tabs open"),
+                        .child(tr!("No tabs open")),
                 )
                 // What happened first, then what to do (`empty_window_bar::EVERY_TAB_CLOSED`, Tern's words).
                 .child(
@@ -338,7 +338,7 @@ impl Workspace {
                         .text_center()
                         .text_size(px(12.5))
                         .text_color(theme.text_dim)
-                        .child(format!("{EVERY_TAB_CLOSED} Start a Thread to work with an agent, or a Terminal for a shell")),
+                        .child(format!("{} {}", tr!(EVERY_TAB_CLOSED), tr!("Start a Thread to work with an agent, or a Terminal for a shell"))),
                 )
                 .child(div().mt(px(8.0)).flex().items_center().gap(px(10.0)).child(first_button).child(second_button))
                 // The way back for the tab that was closed, quiet under the two buttons that make a new one (there is none to give back: no button).

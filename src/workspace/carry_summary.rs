@@ -20,7 +20,7 @@ struct Old {
 }
 
 /// What the palette says when the Thread has no message of the person's to carry on from.
-const NOTHING_ASKED: &str = "Nothing was asked in this Thread yet: there is nothing to carry on from";
+const NOTHING_ASKED: &str = tr_const!("Nothing was asked in this Thread yet: there is nothing to carry on from");
 
 impl Workspace {
     /// The Thread of the pane `id`, as far as a new session of it needs it; none for a pane that is not one.
@@ -43,12 +43,12 @@ impl Workspace {
         // A turn that goes on would be cut off by the new session, and what it has said so far is not yet the end of it: the same refusal as
         // the arrow that goes back to a message.
         if old.working {
-            let notice = Product::named(&old.who).map(super::handoff::working_notice).unwrap_or_else(|| "This agent is still at work: wait for the turn to end, or stop it first".to_string());
+            let notice = Product::named(&old.who).map(super::handoff::working_notice).unwrap_or_else(|| tr!("This agent is still at work: wait for the turn to end, or stop it first").to_string());
             return self.say(id, notice, true, cx);
         }
         match carry_summary::of_rows(&old.items, &old.who, &old.folder) {
             Some(text) => self.carry_on_in_place(id, text, window, cx),
-            None => self.say(id, NOTHING_ASKED.to_string(), false, cx),
+            None => self.say(id, tr!(NOTHING_ASKED).to_string(), false, cx),
         }
     }
 
@@ -61,8 +61,9 @@ impl Workspace {
         let kept = carry_summary::kept_rows(&old.items);
         let carry = self.panes.get(&id).and_then(|pane| pane.chat.as_ref().map(|chat| chat.read(cx).carry_over(cx)));
         let Some(new) = self.new_chat_in_place(id, window, cx) else {
-            let who = if old.who.trim().is_empty() { "this agent" } else { old.who.trim() };
-            return self.say(id, format!("A new session of {who} did not start"), true, cx);
+            let who = old.who.trim();
+            let said = if who.is_empty() { tr!("A new session of this agent did not start").to_string() } else { tr_f!("A new session of {who} did not start", who = who) };
+            return self.say(id, said, true, cx);
         };
         let cwd = self.panes.get(&new).and_then(|pane| pane.terminal.read(cx).cwd.clone()).unwrap_or(old.folder);
         if let Some(pane) = self.panes.get(&new) {

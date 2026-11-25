@@ -26,7 +26,7 @@ const SAME_LIMIT: i64 = 600;
 pub(crate) const APART: Duration = Duration::from_secs(2);
 
 /// The line of the window when nothing that a limit stopped is left to go on.
-pub(crate) const NOTHING_STOPPED: &str = "No Thread is waiting at a limit";
+pub(crate) const NOTHING_STOPPED: &str = tr_const!("No Thread is waiting at a limit");
 
 /// The line of the window when no Thread that a restart cut is left to go on (`continue_all_cut`).
 pub(crate) const NOTHING_CUT: &str = tr_const!("No Thread is waiting to go on after the restart");
@@ -168,7 +168,7 @@ impl Workspace {
     pub(super) fn continue_all_stopped(&mut self, cx: &mut Context<Self>) {
         let group = self.stopped_by_limits(cx);
         if group.is_empty() {
-            self.notice(NOTHING_STOPPED, true, cx);
+            self.notice(tr!(NOTHING_STOPPED), true, cx);
         } else if let Err(declined) = self.continue_these(group, cx) {
             self.notice(declined.words(), true, cx);
         }

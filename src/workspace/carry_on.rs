@@ -91,7 +91,7 @@ pub(crate) fn decide(
     let label = product
         .map(|p| p.name().to_string())
         .or_else(|| tabs::non_empty(Some(saved.agent.as_str())).map(str::to_string))
-        .unwrap_or_else(|| "Agent".to_string());
+        .unwrap_or_else(|| tr!("Agent").to_string());
 
     let custom_acp = saved
         .command
@@ -310,22 +310,22 @@ pub(crate) fn pointer_waits_in_kept_rows(session: &str) -> bool {
 
 pub(crate) fn guess_only_note(label: &str) -> String {
     let hint = crate::terminal::open_sessions_hint();
-    format!(
-        "{label} was running here before the restart (no session ID was reported) \u{2014} {hint} to pick a session."
+    tr_f!(
+        "{label} was running here before the restart (no session ID was reported) \u{2014} {hint} to pick a session.", label = label, hint = hint
     )
 }
 
 pub(crate) fn missing_command_note(label: &str, binary: &str) -> String {
     let hint = crate::terminal::open_sessions_hint();
-    format!(
-        "{label} could not be resumed (`{binary}` was not found on PATH) \u{2014} install `{binary}` or {hint}."
+    tr_f!(
+        "{label} could not be resumed (`{binary}` was not found on PATH) \u{2014} install `{binary}` or {hint}.", label = label, binary = binary, hint = hint
     )
 }
 
 pub(crate) fn missing_session_note(label: &str, session: &str) -> String {
     let hint = crate::terminal::open_sessions_hint();
-    format!(
-        "{label} could not resume session {session} (the session is gone) \u{2014} {hint} to pick another session."
+    tr_f!(
+        "{label} could not resume session {session} (the session is gone) \u{2014} {hint} to pick another session.", label = label, session = session, hint = hint
     )
 }
 
@@ -422,7 +422,7 @@ impl Workspace {
                 }
                 None
             }
-            (None, None) => Some(crate::chat_states::NOT_RESUMED_UNKNOWN),
+            (None, None) => Some(tr!(crate::chat_states::NOT_RESUMED_UNKNOWN)),
         };
         if let Some(words) = said {
             terminal.update(cx, |terminal, cx| terminal.note(words, cx));
@@ -452,7 +452,7 @@ impl Workspace {
                 self.begin_again_keeping_held(id, window, cx, |this, window, cx| this.replace_pane(id, format!("{line}\r"), cwd, None, window, cx));
                 None
             }
-            (None, None) => Some(crate::chat_states::NOT_RESUMED_UNKNOWN),
+            (None, None) => Some(tr!(crate::chat_states::NOT_RESUMED_UNKNOWN)),
         };
         if let Some(words) = said {
             terminal.update(cx, |terminal, cx| terminal.note(words, cx));
@@ -748,7 +748,7 @@ impl Workspace {
             }
             let who = tabs::non_empty(Some(chat.who.as_str()))
                 .or_else(|| terminal.agent_name())
-                .unwrap_or("Agent")
+                .unwrap_or(tr!("Agent"))
                 .to_string();
             let product = Product::named(&who);
             let session = chat
@@ -798,7 +798,7 @@ impl Workspace {
             if let Some(held) = pane.switching.as_ref() {
                 let who = tabs::non_empty(Some(held.agent.as_str()))
                     .or_else(|| terminal.agent_name())
-                    .unwrap_or("Agent");
+                    .unwrap_or(tr!("Agent"));
                 let product = Product::named(who);
                 let agent = product
                     .map(|p| p.name().to_string())
@@ -845,7 +845,7 @@ impl Workspace {
             .map(|p| p.name().to_string())
             .or_else(|| status_agent.map(str::to_string))
             .or_else(|| process.map(|p| self.program_name(p)))
-            .unwrap_or_else(|| "Agent".to_string());
+            .unwrap_or_else(|| tr!("Agent").to_string());
         let session = terminal
             .session()
             .map(str::to_string)
@@ -963,7 +963,7 @@ impl Workspace {
     pub(super) fn resume_last_session_agents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.pending_carry_on.is_empty() {
             if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
-                self.say(id, "No saved agents from the last session to resume".to_string(), false, cx);
+                self.say(id, tr!("No saved agents from the last session to resume").to_string(), false, cx);
             }
             return;
         }

@@ -28,12 +28,12 @@ impl Zone {
     /// The one word that the box says.
     pub(super) fn word(self) -> &'static str {
         match self {
-            Zone::Beside(Side::Left) => "Left",
-            Zone::Beside(Side::Right) => "Right",
-            Zone::Beside(Side::Up) => "Top",
-            Zone::Beside(Side::Down) => "Bottom",
-            Zone::Swap => "Swap",
-            Zone::Float(_) => "Pop out",
+            Zone::Beside(Side::Left) => tr!("Left"),
+            Zone::Beside(Side::Right) => tr!("Right"),
+            Zone::Beside(Side::Up) => tr!("Top"),
+            Zone::Beside(Side::Down) => tr!("Bottom"),
+            Zone::Swap => tr!("Swap"),
+            Zone::Float(_) => tr!("Pop out"),
         }
     }
 

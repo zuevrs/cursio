@@ -24,7 +24,7 @@ pub(in crate::workspace) const MOST_TURNS: usize = 50;
 pub(in crate::workspace) const WORDS_MOST: usize = 56;
 
 /// What is said of a turn whose checkpoints are not there any more (the words of `chat_checkpoint::read`).
-const GONE: &str = "The checkpoint of this turn is gone: it was cleared away, or the project's git was changed.";
+const GONE: &str = tr_const!("The checkpoint of this turn is gone: it was cleared away, or the project's git was changed.");
 
 /// A turn that was kept, as a line of the picker's menu has it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -130,7 +130,7 @@ pub(in crate::workspace) fn shown(listed: &[Kept]) -> bool {
 
 /// What the picker calls the turn `n` of those that were kept up to `newest`: `Turn 3 of 7`.
 pub(in crate::workspace) fn label(n: u32, newest: u32) -> String {
-    format!("Turn {n} of {newest}")
+    tr_f!("Turn {n} of {newest}", n = n, newest = newest)
 }
 
 /// One file that a turn changed, as the rows of the picked turn have it.
@@ -158,7 +158,7 @@ pub(in crate::workspace) fn read(turn: &Turn) -> Result<Read, String> {
     let turns = checkpoint::turns(&turn.root, &turn.scope).map_err(|error| error.to_string())?;
     let found = turns.into_iter().find(|one| one.n == turn.n);
     let (Some(start), Some(end)) = (found.as_ref().and_then(|one| one.start.as_ref()), found.as_ref().and_then(|one| one.end.as_ref())) else {
-        return Err(GONE.to_string());
+        return Err(tr!(GONE).to_string());
     };
     let changes = checkpoint::turn_diff(&turn.root, &start.tree, &end.tree).map_err(|error| error.to_string())?;
     // The counts are a courtesy: a file is listed without them when git cannot say.
@@ -217,17 +217,16 @@ pub(in crate::workspace) fn step(listed: &[Kept], from: Option<u32>, older: bool
 /// (a mode, say).
 pub(in crate::workspace) fn nothing_to_show(kind: checkpoint::ChangeKind) -> &'static str {
     match kind {
-        checkpoint::ChangeKind::Renamed => "The file was only moved: its lines are the same.",
-        _ => "The turn changed this file, but not in a line that can be shown.",
+        checkpoint::ChangeKind::Renamed => tr!("The file was only moved: its lines are the same."),
+        _ => tr!("The turn changed this file, but not in a line that can be shown."),
     }
 }
 
 /// How many files a turn changed, as the menu of the picker says it.
 pub(in crate::workspace) fn files_words(files: usize) -> String {
     match files {
-        0 => "no files".to_string(),
-        1 => "1 file".to_string(),
-        many => format!("{many} files"),
+        0 => tr!("no files").to_string(),
+        files => tr_n!(files, "{n} file", "{n} files"),
     }
 }
 

@@ -65,7 +65,7 @@ impl Depth {
 
 /// What the quiet row over the stashes says: `Stashes · 3`, and `100+` where the list was cut to the most that is asked for.
 pub(in crate::workspace) fn stashes_words(count: usize) -> String {
-    format!("Stashes \u{b7} {}", crate::diff::at_least(count, count >= gitops::stash::MOST_STASHES))
+    tr_f!("Stashes \u{b7} {count}", count = crate::diff::at_least(count, count >= gitops::stash::MOST_STASHES))
 }
 
 /// A title in the quotes of a sentence.
@@ -76,9 +76,9 @@ pub(super) fn quoted(title: &str) -> String {
 /// What the note under the facts says after something was put aside, brought back or let go.
 pub(in crate::workspace) fn note_of(what: &Do, value: &Value) -> Option<String> {
     match what {
-        Do::StashSave => field::<Stash>(value, "stash").map(|stash| format!("Put {} aside", quoted(&stash.title()))),
-        Do::StashApply(_) => field::<Stash>(value, "stash").map(|stash| format!("Brought {} back; it is still in the list", quoted(&stash.title()))),
-        Do::StashDrop(_) => field::<Stash>(value, "dropped").map(|stash| format!("Dropped {}", quoted(&stash.title()))),
+        Do::StashSave => field::<Stash>(value, "stash").map(|stash| tr_f!("Put {title} aside", title = quoted(&stash.title()))),
+        Do::StashApply(_) => field::<Stash>(value, "stash").map(|stash| tr_f!("Brought {title} back; it is still in the list", title = quoted(&stash.title()))),
+        Do::StashDrop(_) => field::<Stash>(value, "dropped").map(|stash| tr_f!("Dropped {title}", title = quoted(&stash.title()))),
         _ => super::ship_tags::note_of(what, value),
     }
 }
@@ -88,8 +88,8 @@ pub(in crate::workspace) fn note_of(what: &Do, value: &Value) -> Option<String> 
 /// write over are named as the reason. Other errors are told as the panel tells them.
 pub(in crate::workspace) fn problem_words(what: &Do, error: &gitops::Error) -> Option<String> {
     match (what, error) {
-        (Do::StashApply(_), gitops::Error::Conflicts) => Some("The stash clashes with what has changed since: the clashes are in the files now, to be settled like any other.".to_string()),
-        (Do::StashApply(_), gitops::Error::Dirty { .. }) => Some("Some files that the stash changes have changes of their own: commit or discard those first.".to_string()),
+        (Do::StashApply(_), gitops::Error::Conflicts) => Some(tr!("The stash clashes with what has changed since: the clashes are in the files now, to be settled like any other.").to_string()),
+        (Do::StashApply(_), gitops::Error::Dirty { .. }) => Some(tr!("Some files that the stash changes have changes of their own: commit or discard those first.").to_string()),
         _ => None,
     }
 }
@@ -109,8 +109,8 @@ pub(in crate::workspace) enum Line {
 /// The lines of the menu of a stash: the words, the name that the scripts know it by, and whether it can be chosen now (one thing is done at a time).
 pub(in crate::workspace) fn stash_lines(stash: &Stash, idle: bool) -> Vec<(Line, &'static str, &'static str, bool)> {
     vec![
-        (Line::Apply(stash.oid.clone()), "Apply", "ship-stash-apply", idle),
-        (Line::Drop(stash.oid.clone()), "Drop\u{2026}", "ship-stash-drop", idle),
+        (Line::Apply(stash.oid.clone()), tr!("Apply"), "ship-stash-apply", idle),
+        (Line::Drop(stash.oid.clone()), tr!("Drop\u{2026}"), "ship-stash-drop", idle),
     ]
 }
 
@@ -193,7 +193,7 @@ impl Workspace {
                 .text_size(px(11.5))
                 .text_color(theme.text_dim)
                 .hover_tone(&theme, Tone::Raised)
-                .tooltip(widgets::tip("Changes put aside", Some(if open { "Press to put the list away" } else { "Press to list them" }), None, theme))
+                .tooltip(widgets::tip(tr!("Changes put aside"), Some(if open { tr!("Press to put the list away") } else { tr!("Press to list them") }), None, theme))
                 .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, controls::ICON_SMALL, theme.text_faint))
                 .child(SharedString::from(stashes_words(all.len())))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.depth_toggle_stashes(cx))),
@@ -204,7 +204,10 @@ impl Workspace {
             let mut rows = div().id("ship-stash-rows").flex_none().flex().flex_col().max_h(px(ROW * SHOWN as f32)).overflow_y_scroll();
             for (ix, stash) in all.iter().enumerate() {
                 let oid = stash.oid.clone();
-                let on = format!("on {}", stash.branch.as_deref().unwrap_or("no branch"));
+                let on = match stash.branch.as_deref() {
+                    Some(branch) => tr_f!("on {branch}", branch = branch),
+                    None => tr!("on no branch").to_string(),
+                };
                 rows = rows.child(probe::named(
                     div()
                         .id(("ship-stash", ix))
@@ -229,10 +232,10 @@ impl Workspace {
         if let Some(stash) = depth.dropping.as_ref().and_then(|oid| all.iter().find(|stash| &stash.oid == oid)) {
             column = column.child(
                 notice(theme, true)
-                    .child(SharedString::from(format!(
-                        "Drop {}? It is gone from the list, and only its hash ({}) can bring it back.",
-                        quoted(&stash.title()),
-                        stash.short
+                    .child(SharedString::from(tr_f!(
+                        "Drop {title}? It is gone from the list, and only its hash ({hash}) can bring it back.",
+                        title = quoted(&stash.title()),
+                        hash = stash.short
                     )))
                     .child(
                         div()
@@ -240,12 +243,12 @@ impl Workspace {
                             .flex_wrap()
                             .gap(px(design::SM))
                             .child(probe::named(
-                                foot_button("ship-stash-drop-yes", "Drop it", true, idle, theme)
+                                foot_button("ship-stash-drop-yes", tr!("Drop it"), true, idle, theme)
                                     .when(idle, |button| button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.depth_drop(window, cx)))),
                                 || "ship-stash-drop-yes".to_string(),
                             ))
                             .child(probe::named(
-                                foot_button("ship-stash-drop-no", "Keep it", false, true, theme)
+                                foot_button("ship-stash-drop-no", tr!("Keep it"), false, true, theme)
                                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_cancel(window, cx))),
                                 || "ship-stash-drop-no".to_string(),
                             )),
@@ -345,7 +348,7 @@ impl Workspace {
             Line::CopyTag(name) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(name));
                 if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
-                    self.say(id, "Copied".to_string(), false, cx);
+                    self.say(id, tr!("Copied").to_string(), false, cx);
                 }
             }
             Line::DeleteTag(name) => self.depth_ask(|depth| depth.tags.deleting = Some(name), window, cx),
