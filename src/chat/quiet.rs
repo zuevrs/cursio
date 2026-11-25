@@ -9,7 +9,8 @@
 //! - FORM: a line is MACHINE SPEECH when most of its tokens are machine-shaped (`TOKEN_FORMS`: an address with a scheme, a path, a name with `__` or `::`,
 //!   `key=value`, a hash or an id, an identifier with an underscore, a pair of names joined by a colon, the punctuation of JSON), or when it is the fact
 //!   of a device (`LINE_FORMS`), and in both cases it has no sentence in it: a run of `CLAUSE` plain words reads as a clause, and a line that has one
-//!   is said to a person, whatever else stands in it.
+//!   is said to a person, whatever else stands in it. One shape is the speaker's own label and so no sentence either: the roster of an agent's tool commands
+//!   (`Tool commands: removed mcp__a_x`, omp 19.1.0 and later, `is_tool_roster`).
 //! - CHANNEL: what the agent flagged as an error (`bad`) is never read here, and a plain note that comes right after one is that failure's detail
 //!   (`chat_states::failure_of`, the card of an ended Thread), so it is left alone as well. Every maker that passes an agent's text through ends in the
 //!   one place that asks (`ChatLog::apply`), so no maker has a rule of its own: only the agent's own flag lets such a line speak.
@@ -170,6 +171,20 @@ fn is_device_fact(line: &str) -> bool {
     label.strip_suffix("://:").is_some_and(is_known_scheme) && tokens.nth(1).is_some()
 }
 
+/// `Tool commands: added <names>; removed <names>`: the roster of an agent's tool commands, which omp 19.1.0 and later word where 19.0.0 said the same of its
+/// devices (a real omp's `notice` of the source `toolCommands`, 2026-11-25). The label is the speaker, as a device's address is, so the plain words of `Tool
+/// commands: removed` are no sentence; what follows the label is one or two parts, each `added` or `removed` and then names with no space in them, so a sentence
+/// that only begins with the label (`Tool commands: added the new ones and removed the old`) is a person's. Names that are MCP tools mounting are read
+/// before this (`mounts::read`) and make the note of the servers.
+fn is_tool_roster(line: &str) -> bool {
+    let Some(parts) = line.strip_prefix(super::mounts::COMMANDS) else { return false };
+    parts.split(';').count() <= 2
+        && parts.split(';').all(|part| {
+            let part = part.trim();
+            part.strip_prefix("added ").or_else(|| part.strip_prefix("removed ")).is_some_and(|names| names.split(',').all(|name| !name.trim().is_empty() && !name.trim().contains(char::is_whitespace)))
+        })
+}
+
 // ---- the decision --------------------------------------------------------------------------------------------------------------------
 
 /// Whether a token is a plain word: letters, with an apostrophe or a hyphen inside, and no shape of machine speech.
@@ -217,7 +232,7 @@ fn unbracketed(text: &str) -> &str {
 /// Whether a line is machine speech: not said to a person, by its form alone.
 pub(crate) fn is_machine_speech(text: &str) -> bool {
     let line = crate::graphemes::head_bytes(unbracketed(text), READ_BYTES);
-    !has_sentence(line) && (LINE_FORMS.iter().any(|form| (form.is)(line)) || mostly_machine(line))
+    is_tool_roster(line) || (!has_sentence(line) && (LINE_FORMS.iter().any(|form| (form.is)(line)) || mostly_machine(line)))
 }
 
 /// The one line that a thought in brackets is, without them: what the bridge makes of a status of an extension (`\n[key: words]\n`). None for any other
