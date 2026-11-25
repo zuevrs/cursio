@@ -25,6 +25,7 @@ pub mod text_folding_pairs;
 mod fuzz;
 mod fuzz_git;
 pub mod stage;
+pub mod stage_windows;
 pub mod scratch;
 pub mod scale;
 pub mod wall;
