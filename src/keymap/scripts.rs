@@ -43,16 +43,21 @@ pub struct Script {
 impl Script {
     /// What it does, in the words of the page and the question: `Runs ~/bin/thing in the background`.
     pub fn says(&self) -> String {
-        format!("Runs {} {}", self.line, in_words(self.place))
+        // One whole sentence for each place, not the verb and `in_words` put together: a language has its own order for them.
+        match self.place {
+            Place::Background => tr_f!("Runs {} in the background", self.line),
+            Place::Pane => tr_f!("Runs {} in a new pane beside this one", self.line),
+            Place::NewTerminal => tr_f!("Runs {} in a new Terminal tab", self.line),
+        }
     }
 }
 
 /// Where it runs, in words that follow a verb: `in the background`.
 pub fn in_words(place: Place) -> &'static str {
     match place {
-        Place::Background => "in the background",
-        Place::Pane => "in a new pane beside this one",
-        Place::NewTerminal => "in a new Terminal tab",
+        Place::Background => tr!("in the background"),
+        Place::Pane => tr!("in a new pane beside this one"),
+        Place::NewTerminal => tr!("in a new Terminal tab"),
     }
 }
 
@@ -146,7 +151,7 @@ pub fn words_of(line: &str) -> Result<Vec<String>, String> {
                     match letters.next() {
                         Some('\'') => break,
                         Some(inside) => word.push(inside),
-                        None => return Err("a ' is never closed".to_string()),
+                        None => return Err(tr!("a ' is never closed").to_string()),
                     }
                 }
             }
@@ -161,10 +166,10 @@ pub fn words_of(line: &str) -> Result<Vec<String>, String> {
                                 word.push('\\');
                                 word.push(other);
                             }
-                            None => return Err("a \" is never closed".to_string()),
+                            None => return Err(tr!("a \" is never closed").to_string()),
                         },
                         Some(inside) => word.push(inside),
-                        None => return Err("a \" is never closed".to_string()),
+                        None => return Err(tr!("a \" is never closed").to_string()),
                     }
                 }
             }
@@ -184,7 +189,7 @@ pub fn words_of(line: &str) -> Result<Vec<String>, String> {
         words.push(word);
     }
     if words.first().is_none_or(|program| program.is_empty()) {
-        return Err("the line has no program in it".to_string());
+        return Err(tr!("the line has no program in it").to_string());
     }
     Ok(words)
 }
@@ -213,31 +218,40 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
     for entry in &keys.runs.runs {
         let who = who_of(entry);
         if let Err(why) = words_of(&entry.run) {
-            out.push(format!("{who}: {why}: it is left out"));
+            out.push(tr_f!("{who}: {why}: it is left out", who = who, why = why));
             continue;
         }
         let mut held: Vec<Chord> = Vec::new();
         for word in &entry.keys {
             match Chord::parse(word) {
-                Some(chord) if !may_run(&chord) => out.push(format!(
+                Some(chord) if !may_run(&chord) => out.push(tr_f!(
                     "{who}: {word} is a key that is typed with: a key that runs a program holds {}, or is a function key: it is left out",
-                    crate::os_words::held_with()
+                    crate::os_words::held_with(),
+                    who = who,
+                    word = word
                 )),
                 Some(chord) if held.iter().any(|known| same_key(known) == same_key(&chord)) => {
-                    out.push(format!("{who}: {word} is there twice: once is enough"));
+                    out.push(tr_f!("{who}: {word} is there twice: once is enough", who = who, word = word));
                 }
                 Some(chord) => held.push(chord),
                 None => out.push(match Token::parse(word) {
-                    Some(_) => format!(
+                    Some(_) => tr_f!(
                         "{who}: {word} is not one key: a key that runs a program is one chord, like {}, not a sequence, a key after the prefix or a double tap: it is left out",
-                        crate::os_words::example_chord("cmd-shift-u")
+                        crate::os_words::example_chord("cmd-shift-u"),
+                        who = who,
+                        word = word
                     ),
-                    None => format!("{who}: {word} is not a key (they are written like {}): it is left out", crate::os_words::example_chord("cmd-shift-u")),
+                    None => tr_f!(
+                        "{who}: {word} is not a key (they are written like {}): it is left out",
+                        crate::os_words::example_chord("cmd-shift-u"),
+                        who = who,
+                        word = word
+                    ),
                 }),
             }
         }
         if held.is_empty() {
-            out.push(format!("{who} has no key that works: it is left out"));
+            out.push(tr_f!("{who} has no key that works: it is left out", who = who));
         }
     }
     out.extend(clashes(keys));
@@ -256,17 +270,17 @@ fn clashes(keys: &KeysConfig) -> Vec<String> {
             for row in table::all().iter().filter(|row| row.contexts().any(|context| edit::overlap(context, CONTEXT))) {
                 let has = edit::tokens_of(row, keys).iter().any(|token| matches!(token, Token::Chord(held) if same_key(held) == key));
                 if has {
-                    out.push(format!("key_run \"{}\" and {} both have {}: only one of them runs", script.name, row.words, chord.glyphs()));
+                    out.push(tr_f!("key_run \"{}\" and {} both have {}: only one of them runs", script.name, tr!(row.words), chord.glyphs()));
                 }
             }
             for other in scripts.iter().filter(|other| other.at > script.at) {
                 if other.keys.iter().any(|held| same_key(held) == key) {
-                    out.push(format!("key_run \"{}\" and \"{}\" both have {}: only one of them runs", script.name, other.name, chord.glyphs()));
+                    out.push(tr_f!("key_run \"{}\" and \"{}\" both have {}: only one of them runs", script.name, other.name, chord.glyphs()));
                 }
             }
             for (id, _, words) in super::modes::entries(keys) {
                 if words.iter().filter_map(|word| Chord::parse(word)).any(|held| same_key(&held) == key) {
-                    out.push(format!("key_run \"{}\" and keys.{id} both have {}: only one of them runs", script.name, chord.glyphs()));
+                    out.push(tr_f!("key_run \"{}\" and keys.{id} both have {}: only one of them runs", script.name, chord.glyphs(), id = id));
                 }
             }
         }

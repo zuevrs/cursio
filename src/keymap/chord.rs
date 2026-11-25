@@ -179,7 +179,9 @@ impl Chord {
     }
 }
 
-/// How a key is written in a shortcut on a PC: a letter in capitals, a named key by the word on its cap.
+/// How a key is written in a shortcut on a PC: a letter in capitals, a named key by the word on its cap. The caps are printed in Latin letters whatever the language of the window is
+/// (`Enter`, `Esc`, `Del`, and `Ctrl`, `Alt` and `Shift` in `Mods::pc_words`), and a button of the window says some of these words too (a row of the language's table for `Delete` would change the
+/// button with the key); `Space` is the one word that a window of another language says in its own, as `hotkey::pc_label` does for the same key.
 pub fn pc_key(key: &str) -> String {
     match key {
         "up" => "Up".into(),
@@ -195,14 +197,14 @@ pub fn pc_key(key: &str) -> String {
         "pagedown" => "PgDn".into(),
         "home" => "Home".into(),
         "end" => "End".into(),
-        "space" => "Space".into(),
+        "space" => tr!("Space").into(),
         "insert" => "Ins".into(),
         "menu" => "Menu".into(),
         other => other.to_uppercase(),
     }
 }
 
-/// How a key is drawn in a shortcut: a letter in capitals, an arrow as its arrow, and the others by their words.
+/// How a key is drawn in a shortcut: a letter in capitals, an arrow as its arrow, and the others by their words (`Space` in the language of the window, as `pc_key` says it).
 pub fn key_glyph(key: &str) -> String {
     match key {
         "up" => "↑".into(),
@@ -218,7 +220,7 @@ pub fn key_glyph(key: &str) -> String {
         "pagedown" => "⇟".into(),
         "home" => "↖".into(),
         "end" => "↘".into(),
-        "space" => "Space".into(),
+        "space" => tr!("Space").into(),
         "insert" => "Ins".into(),
         "menu" => "Menu".into(),
         "-" => "−".into(),

@@ -306,3 +306,11 @@ Animation is currently disabled	Анимация сейчас отключена
 Move to window	Переместить в окно
 Cursio could not open a window for this agent	Cursio не смог открыть окно для этого агента
 Only an agent can be taken out into a window of its own	В отдельное окно можно вынести только агента
+
+# The key table and what is said of a person's keys and of the file that was read again (src/keymap/table.rs, presets.rs, edit.rs; `i18n_other_b`), one row for each kind of text that had to be put behind the language by hand and that src/keymap/table/language_tests.rs, src/keymap/presets/language_tests.rs and src/keymap/edit/language_tests.rs read in Russian: the text of a const, a counted noun and a sentence with holes
+More commands	Другие команды
+Reopen closed tab	Вернуть закрытую вкладку
+Read {n} key from your config	Прочитана {n} клавиша из файла настроек	Прочитано {n} клавиши из файла настроек	Прочитано {n} клавиш из файла настроек
+Read {n} key from your config, {left} left out	Прочитана {n} клавиша из файла настроек, пропущено: {left}	Прочитано {n} клавиши из файла настроек, пропущено: {left}	Прочитано {n} клавиш из файла настроек, пропущено: {left}
+Not added: {other} has this key	Не добавлено: эта клавиша уже есть у команды «{other}»
+keys.{id} is not a command: it is left out	keys.{id} — не команда, строка пропущена

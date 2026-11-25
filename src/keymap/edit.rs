@@ -121,7 +121,7 @@ impl Token {
     pub fn glyphs(&self) -> String {
         match self {
             Token::Chord(chord) => chord.glyphs(),
-            Token::Chain(chord) => format!("Prefix {}", chord.glyphs()),
+            Token::Chain(chord) => tr_f!("Prefix {}", chord.glyphs()),
             Token::Double(tap) => tap.twice(),
             Token::Sequence(chords) => chords.iter().map(Chord::glyphs).collect::<Vec<_>>().join(" "),
         }
@@ -283,7 +283,7 @@ pub fn hear(press: &Keystroke, layout: Option<&Layout>) -> Heard {
     let chord = Chord::new(mods, key);
     let chord = layout.map_or_else(|| chord.clone(), |layout| layout.spelled(&chord));
     if Chord::parse(&chord.unparse()).as_ref() != Some(&chord) {
-        return Heard::Refused("That key cannot be used for a shortcut");
+        return Heard::Refused(tr!("That key cannot be used for a shortcut"));
     }
     Heard::Chord(chord)
 }
@@ -293,8 +293,12 @@ pub fn hear(press: &Keystroke, layout: Option<&Layout>) -> Heard {
 fn hold_words(pc: bool) -> &'static str {
     let keys = |mods: Mods| if pc { mods.pc_words() } else { mods.mac_glyphs() };
     let (cmd, ctrl, alt) = (keys(Mods { cmd: true, ..Mods::NONE }), keys(Mods { ctrl: true, ..Mods::NONE }), keys(Mods { alt: true, ..Mods::NONE }));
-    let rest = "with the key: a plain key goes to the program in the pane";
-    super::live::kept(if pc { format!("Hold {ctrl} or {alt} {rest}") } else { format!("Hold {cmd}, {ctrl} or {alt} {rest}") })
+    // One whole sentence for each system, so that a language puts the keys where its own sentence has them.
+    super::live::kept(if pc {
+        tr_f!("Hold {ctrl} or {alt} with the key: a plain key goes to the program in the pane", ctrl = ctrl, alt = alt)
+    } else {
+        tr_f!("Hold {cmd}, {ctrl} or {alt} with the key: a plain key goes to the program in the pane", cmd = cmd, ctrl = ctrl, alt = alt)
+    })
 }
 
 /// What a chord costs the programs in a pane, in a sentence, when it is one that they use: Control with a letter is what a shell and an editor are
@@ -306,7 +310,7 @@ pub fn care(token: &Token) -> Option<String> {
         let plain = !first.mods.cmd && !first.mods.ctrl && !first.mods.alt && first.is_char_key();
         let costly = !first.mods.cmd && ((first.mods.ctrl && first.is_char_key()) || (first.mods.alt && !first.mods.ctrl));
         return (costly || plain).then(|| {
-            format!(
+            tr_f!(
                 "{} starts a sequence, so a shell or an editor in a pane gets it after a short wait, or when the next key is none of the sequence's",
                 first.glyphs()
             )
@@ -316,7 +320,7 @@ pub fn care(token: &Token) -> Option<String> {
     let Token::Chord(chord) = token else { return None };
     let costly = !chord.mods.cmd && ((chord.mods.ctrl && chord.is_char_key()) || (chord.mods.alt && !chord.mods.ctrl));
     costly.then(|| {
-        format!(
+        tr_f!(
             "{} is a key that a shell or an editor in a pane uses too. The window takes it, so the program does not get it",
             chord.glyphs()
         )
@@ -651,28 +655,29 @@ pub fn wait_words(row: &Row, keys: &KeysConfig) -> Option<String> {
     let mut told: Vec<String> = Vec::new();
     for wait in waits(keys) {
         if wait.short.id == row.id {
-            told.push(format!(
+            told.push(tr_f!(
                 "{} is also the start of {} ({}): Cursio waits a moment for the next key, and this runs when none comes",
                 path_glyphs(&wait.short_path),
                 path_glyphs(&wait.long_path),
-                wait.long.words
+                tr!(wait.long.words)
             ));
         } else if wait.long.id == row.id {
-            told.push(format!(
+            told.push(tr_f!(
                 "{} starts like the key of {}, which now waits a moment for another key before it runs",
                 path_glyphs(&wait.long_path),
-                wait.short.words
+                tr!(wait.short.words)
             ));
         }
     }
     let first = told.first()?.clone();
-    Some(if told.len() == 1 { first } else { format!("{first}. {} more like it", told.len() - 1) })
+    // English says the same two words for one more and for several, and a language that does not has the three forms of its count.
+    Some(if told.len() == 1 { first } else { tr_n!(told.len() - 1, "{first}. {n} more like it", "{first}. {n} more like it", first = first) })
 }
 
 /// What a row says under its name when one of its keys is a sequence: how it is pressed, in words. None for a row that has none.
 pub fn sequence_words(row: &Row, keys: &KeysConfig) -> Option<String> {
     let token = tokens_of(row, keys).into_iter().find(Token::is_sequence)?;
-    Some(format!("{}: press the keys one after another, with no more than a second and a half between them", token.glyphs()))
+    Some(tr_f!("{}: press the keys one after another, with no more than a second and a half between them", token.glyphs()))
 }
 
 /// Two commands that have the same key after the prefix: the pair and the key.
@@ -731,7 +736,7 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
         if let Some(key) = super::send::key_of(id) {
             // An entry that types a key (`send.rs`): the key has to be one that `cursio keys` knows, and its words are chords.
             if !super::send::is_key(key) {
-                out.push(format!("keys.{id}: \"{key}\" is not a key to type (they are written like ctrl-u, alt-b or f5): it is left out"));
+                out.push(tr_f!("keys.{id}: \"{key}\" is not a key to type (they are written like ctrl-u, alt-b or f5): it is left out", id = id, key = key));
                 continue;
             }
             for word in words {
@@ -740,31 +745,51 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
                 }
                 out.push(match Token::parse(word) {
                     // A key after the prefix and a double tap are keys of a command, and an entry that types a key takes one chord at a time.
-                    Some(_) => format!(
+                    Some(_) => tr_f!(
                         "keys.{id}: \"{word}\" is more than one chord: an entry that types a key takes single chords, like {}: it is left out",
-                        crate::os_words::example_chord("cmd-shift-u")
+                        crate::os_words::example_chord("cmd-shift-u"),
+                        id = id,
+                        word = word
                     ),
-                    None => format!("keys.{id}: \"{word}\" is not a key (they are written like {}): it is left out", crate::os_words::example_chord("cmd-shift-u")),
+                    None => tr_f!(
+                        "keys.{id}: \"{word}\" is not a key (they are written like {}): it is left out",
+                        crate::os_words::example_chord("cmd-shift-u"),
+                        id = id,
+                        word = word
+                    ),
                 });
             }
             continue;
         }
         let Some(row) = row_of(id) else {
             out.push(match nearest(id) {
-                Some(near) => format!("keys.{id} is not a command (did you mean {near}?)"),
-                None => format!("keys.{id} is not a command: it is left out"),
+                Some(near) => tr_f!("keys.{id} is not a command (did you mean {near}?)", id = id, near = near),
+                None => tr_f!("keys.{id} is not a command: it is left out", id = id),
             });
             continue;
         };
         if !row.rebindable {
-            out.push(format!("keys.{id} is the system's own and keeps its key"));
+            out.push(tr_f!("keys.{id} is the system's own and keeps its key", id = id));
             continue;
         }
         for word in words {
             if Token::parse(word).is_none() {
                 out.push(match Token::too_long(word) {
-                    Some(count) => format!("keys.{id}: \"{word}\" is {count} chords one after another and a sequence has at most {SEQUENCE_MOST}: it is left out"),
-                    None => format!("keys.{id}: \"{word}\" is not a key (they are written like {}): it is left out", crate::os_words::example_chord("cmd-shift-p")),
+                    // Never one chord, so English has only the many form; a language that counts by three forms has all of them.
+                    Some(count) => tr_n!(
+                        count,
+                        "keys.{id}: \"{word}\" is {n} chord one after another and a sequence has at most {most}: it is left out",
+                        "keys.{id}: \"{word}\" is {n} chords one after another and a sequence has at most {most}: it is left out",
+                        id = id,
+                        word = word,
+                        most = SEQUENCE_MOST
+                    ),
+                    None => tr_f!(
+                        "keys.{id}: \"{word}\" is not a key (they are written like {}): it is left out",
+                        crate::os_words::example_chord("cmd-shift-p"),
+                        id = id,
+                        word = word
+                    ),
                 });
             }
         }
@@ -772,13 +797,13 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
     if let Some(prefix) = &keys.prefix
         && Chord::parse(prefix).is_none()
     {
-        out.push(format!("keymap_prefix: \"{prefix}\" is not a key (it is written like ctrl-b): chains are off"));
+        out.push(tr_f!("keymap_prefix: \"{prefix}\" is not a key (it is written like ctrl-b): chains are off", prefix = prefix));
     }
     for (first, second, chord) in clashes(keys) {
-        out.push(format!("{} and {} both have {}: only one of them runs", first.words, second.words, chord.glyphs()));
+        out.push(tr_f!("{} and {} both have {}: only one of them runs", tr!(first.words), tr!(second.words), chord.glyphs()));
     }
     for (id, row, chord) in send_clashes(keys) {
-        out.push(format!("keys.{id} and {} both have {}: in a terminal pane the entry is heard first", row.words, chord.glyphs()));
+        out.push(tr_f!("keys.{id} and {} both have {}: in a terminal pane the entry is heard first", tr!(row.words), chord.glyphs(), id = id));
     }
     out.extend(super::modes::problems(keys));
     out.extend(super::scripts::problems(keys));
@@ -786,25 +811,28 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
     let prefix = super::chains::prefix_of(keys);
     for row in table::all().iter().filter(|row| row.rebindable) {
         if prefix.is_none() && keys.rows.contains_key(row.id) && tokens_of(row, keys).iter().any(Token::is_chain) {
-            out.push(format!("keys.{}: a key after the prefix, and keymap_prefix is not set: it does nothing", row.id));
+            out.push(tr_f!("keys.{}: a key after the prefix, and keymap_prefix is not set: it does nothing", row.id));
         }
     }
     for (first, second, chord) in chain_clashes(keys) {
-        out.push(format!("{} and {} both have {} after the prefix: only one of them runs", first.words, second.words, chord.glyphs()));
+        out.push(tr_f!("{} and {} both have {} after the prefix: only one of them runs", tr!(first.words), tr!(second.words), chord.glyphs()));
     }
     for (first, second, path) in sequence_clashes(keys) {
-        out.push(format!("{} and {} both have {}: only one of them runs", first.words, second.words, path_glyphs(&path)));
+        out.push(tr_f!("{} and {} both have {}: only one of them runs", tr!(first.words), tr!(second.words), path_glyphs(&path)));
     }
     for (first, second, tap) in double_clashes(keys) {
-        out.push(format!("{} and {} both have a double tap of {}: only one of them runs", first.words, second.words, tap.glyph()));
+        out.push(tr_f!("{} and {} both have a double tap of {}: only one of them runs", tr!(first.words), tr!(second.words), tap.glyph()));
     }
     if let Some(prefix) = &prefix {
         let token = Token::Chord(prefix.clone());
         for row in table::all().iter().filter(|row| row.rebindable && row.contexts().any(|context| overlap(context, "Terminal"))) {
             if tokens_of(row, keys).iter().any(|held| same_token(held) == same_token(&token)) {
-                out.push(format!("{} is the prefix and also a key of {}: in a terminal pane the prefix is heard first", prefix.glyphs(), row.words));
+                out.push(tr_f!("{} is the prefix and also a key of {}: in a terminal pane the prefix is heard first", prefix.glyphs(), tr!(row.words)));
             }
         }
     }
     out
 }
+
+#[cfg(test)]
+mod language_tests;
