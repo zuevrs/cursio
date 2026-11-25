@@ -121,17 +121,10 @@ pub(super) struct Native {
     marked: Vec<u32>,
     /// Whether the page's script is picking an element now.
     picking: bool,
-    /// What the window last believed of the pick and of the page, as told to the host (`believed_words`): told again only when it changes.
-    believed: Option<(bool, bool, bool, bool, bool)>,
+    /// What the window last believed of the pick and of the page, as told to the host (`Believed::words`): told again only when it changes.
+    believed: Option<web::Believed>,
     /// The rows under the address field (`native_pane/suggest.rs`).
     suggest: suggest::Suggest,
-}
-
-/// What the window believes of the pick and of the page, as the lines of its log say it: whether the picker is on, whether the page's script was told to pick, whether the page is drawn, whether
-/// the pane has the focus, and whether the window counts itself in front (the count that the pill of the corner asks: a window that counts itself away brings no pill, whatever the system says).
-fn believed_words((picking, script, drawn, focused, in_front): (bool, bool, bool, bool, bool)) -> String {
-    let yes = |on: bool| if on { "yes" } else { "no" };
-    format!("pick {} and the page's script {}, page drawn {}, pane focused {}, the window counts itself in front {}", yes(picking), yes(script), yes(drawn), yes(focused), yes(in_front))
 }
 
 #[cfg(test)]
@@ -491,10 +484,10 @@ impl Workspace {
         }
         let pick = drawn && picking;
         // What the window believes is told to the host when it changes, before anything is written with it: the host's own lines (a press outside the page) put it beside what the system says.
-        let believed = (picking, pick, drawn, page_has, crate::notify::window_active(window));
+        let believed = web::Believed { picking, script: pick, drawn, focused: page_has, in_front: crate::notify::window_active(window) };
         if native.believed != Some(believed) {
             native.believed = Some(believed);
-            native.host.believes(&believed_words(believed));
+            native.host.believes(&believed.words());
         }
         if pick != native.picking {
             native.picking = pick;
@@ -505,10 +498,9 @@ impl Workspace {
                 native.host.script(native.current, picker::STOP);
             }
             // The pick's two moments are told in the window's log, each with what the window believes and what the system says (a window that took no press after a pick has its state here).
-            let moment = if pick { "on" } else { "off" };
-            window_says(&format!("pick {moment}: the window believes {}", believed_words(believed)));
+            window_says(&web::pick_line(pick, &web::believes_line(believed)));
             for fact in native.host.facts() {
-                window_says(&format!("pick {moment}: {fact}"));
+                window_says(&web::pick_line(pick, &fact));
             }
         }
         if numbers != native.marked {
