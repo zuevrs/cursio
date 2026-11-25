@@ -62,6 +62,21 @@ fn a_row_taller_than_the_window_is_in_sight_from_its_top_and_the_head_keeps_it_t
 }
 
 #[test]
+fn a_row_that_fits_the_window_with_less_than_the_lead_to_spare_stands_so_that_its_foot_is_in_sight_too() {
+    // His A1085j: a frame of 415 in a body of 435 (the page of an agent in a window of 900 by 700 with the room of the wider sheet) stood the lead of 24 under the top, and its foot 4 points
+    // under the foot of the window. 113 to spare in the window of these tests: the lead, as always.
+    assert_eq!(aim(seen(300.0, 1500.0), row(1000.0, 415.0), LEAD), Aim::Offset(130.0 + LEAD - 1000.0));
+    // 8 to spare: 8 under the top, and the foot at the foot of the window.
+    assert_eq!(aim(seen(300.0, 1500.0), row(1000.0, 520.0), LEAD), Aim::Offset(130.0 + 8.0 - 1000.0));
+    // A row as high as the window is flush with its top.
+    assert_eq!(aim(seen(300.0, 1500.0), row(1000.0, 528.0), LEAD), Aim::Offset(130.0 - 1000.0));
+    // The case itself, which the walk over every row found: the whole frame is in sight where the page puts it.
+    let body = Seen { top: 237.0, height: 435.0, most: 2000.0, group: Some(900.0) };
+    let Aim::Offset(offset) = aim(body, row(1500.0, 415.0), LEAD) else { panic!("the head of the group does not show the frame, so the page is set to it") };
+    assert!(in_sight(1500.0 + offset, 415.0, 237.0, 435.0), "the whole frame is in sight: the page is set to {offset}");
+}
+
+#[test]
 fn a_group_that_the_page_does_not_have_is_no_reason_to_keep_the_head() {
     let lost = Seen { group: None, ..seen(0.0, 1000.0) };
     assert_eq!(aim(lost, row(400.0, 59.0), LEAD), Aim::Offset(130.0 + LEAD - 400.0));
