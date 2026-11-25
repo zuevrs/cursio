@@ -2859,6 +2859,68 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// The same on Windows, where a file has no mode to keep and a link to a file asks for a right that an account may not hold (where it has none, the two links are not made, and
+    /// that is said). A folder of the new worktree that leads out of it is a junction here, which asks for no right, and the paths that climb or begin elsewhere are spelt as
+    /// Windows spells them.
+    #[cfg(windows)]
+    #[test]
+    fn files_are_carried_over_never_over_another_and_never_out_of_the_project_whichever_way_the_path_is_spelt_on_windows() {
+        let dir = folder("carry");
+        let (top, new) = (dir.join("top"), dir.join("new"));
+        fs::create_dir_all(top.join("web")).unwrap();
+        fs::create_dir_all(new.join("web")).unwrap();
+        fs::write(top.join(".env"), "A=1\n").unwrap();
+        fs::write(top.join("web/.env.local"), "B=2\n").unwrap();
+        fs::write(top.join(".npmrc"), "x=1\n").unwrap();
+        fs::write(new.join(".npmrc"), "mine=1\n").unwrap();
+        fs::write(dir.join("outside.txt"), "not yours\n").unwrap();
+        let links = crate::os_fs::symlink(r"..\outside.txt", top.join("link-out")).is_ok() && crate::os_fs::symlink(".env", top.join("link-in")).is_ok();
+        if !links {
+            println!("SKIPPED: the links to a file in the files that are carried: this account has no right to make one");
+        }
+        fs::write(top.join("big"), vec![b'x'; (MOST_COPIED + 1) as usize]).unwrap();
+        fs::create_dir_all(top.join("folder")).unwrap();
+        // A folder of the new worktree that leads out of it (a link that git checked out).
+        let away = dir.join("away");
+        fs::create_dir_all(&away).unwrap();
+        crate::os_fs::link_folder(&away, &new.join("leak")).unwrap();
+        fs::create_dir_all(top.join("leak")).unwrap();
+        fs::write(top.join("leak/.env"), "C=3\n").unwrap();
+
+        let climbing = ["../outside.txt", ".git/config", r"..\outside.txt", r".git\config", r"C:\outside.txt", r"\outside.txt"];
+        let list: Vec<String> = [".env", "web/.env.local", ".npmrc", "link-out", "link-in", "big", "folder", "leak/.env", "gone"]
+            .iter()
+            .chain(&climbing)
+            .map(|name| name.to_string())
+            .collect();
+        let done = carry_env(&top, &new, &list);
+        let mut copied = vec![".env", "web/.env.local"];
+        if links {
+            copied.push("link-in");
+        }
+        assert_eq!(done.copied, copied, "{done:?}");
+        assert_eq!(fs::read_to_string(new.join(".env")).unwrap(), "A=1\n");
+        assert_eq!(fs::read_to_string(new.join("web/.env.local")).unwrap(), "B=2\n");
+        let why = |name: &str| done.skipped.iter().find(|(skipped, _)| skipped == name).map(|(_, why)| why.clone()).unwrap_or_default();
+        if links {
+            // A link that stays in the project is the file it leads to.
+            assert_eq!(fs::read_to_string(new.join("link-in")).unwrap(), "A=1\n");
+            assert!(!new.join("link-in").is_symlink());
+            assert!(why("link-out").contains("leaves the project"), "{:?}", done.skipped);
+        }
+        assert_eq!(fs::read_to_string(new.join(".npmrc")).unwrap(), "mine=1\n", "a file that is there is not written over");
+        assert!(why(".npmrc").contains("there already"), "{:?}", done.skipped);
+        assert!(why("big").contains("too big"));
+        assert!(why("folder").contains("not a file"));
+        for name in climbing {
+            assert!(why(name).contains("not a path inside"), "{name}: {:?}", done.skipped);
+        }
+        assert!(why("leak/.env").contains("leaves it"), "{:?}", done.skipped);
+        assert!(!away.join(".env").exists(), "nothing was written outside the task");
+        assert!(why("gone").contains("not there"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn what_git_lists_of_worktrees_is_read_block_by_block() {
         let text = "worktree /p/app\nHEAD aaaa\nbranch refs/heads/main\n\nworktree /p/app-worktrees/fix\nHEAD bbbb\nbranch refs/heads/cursio/fix\nlocked busy\n\nworktree /p/loose\nHEAD cccc\ndetached\nprunable gone\n";
@@ -3033,6 +3095,23 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// The same on Windows: what someone made first is a file of the person's own (a link to one asks for a right that an account may not hold), and a log has no mode to be private by.
+    #[cfg(windows)]
+    #[test]
+    fn the_log_of_a_setup_is_a_new_file_of_its_own_and_not_one_that_someone_made_first_on_windows() {
+        let dir = folder("log");
+        let old_name = dir.join(format!("cursio-setup-t-{}.log", std::process::id()));
+        fs::write(&old_name, "keep").unwrap();
+        let log = private_log_in(&dir, "t");
+        assert_ne!(log, old_name, "the name is the one that was known before");
+        let meta = fs::symlink_metadata(&log).unwrap();
+        assert!(meta.is_file() && meta.len() == 0, "it is a new file: {meta:?}");
+        // Another is another, and what was there first was not touched.
+        assert_ne!(private_log_in(&dir, "t"), log);
+        assert_eq!(fs::read_to_string(&old_name).unwrap(), "keep");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_link_on_the_way_in_the_task_is_looked_at_before_a_folder_is_made_through_it() {
@@ -3060,6 +3139,34 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// The same on Windows, with the junctions that a folder is linked by there (they ask for no right, and git checks out a link to a folder as one).
+    #[cfg(windows)]
+    #[test]
+    fn a_link_on_the_way_in_the_task_is_looked_at_before_a_folder_is_made_through_it_on_windows() {
+        let dir = folder("carry-link");
+        let (top, new, outside) = (dir.join("top"), dir.join("new"), dir.join("outside"));
+        fs::create_dir_all(top.join("linked/sub")).unwrap();
+        fs::write(top.join("linked/sub/.env"), "A=1\n").unwrap();
+        fs::create_dir_all(top.join("inside/deep")).unwrap();
+        fs::write(top.join("inside/deep/.env"), "B=2\n").unwrap();
+        fs::create_dir_all(&new).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        // A link of the project's files that leaves the task, as git has checked it out in the new folder.
+        crate::os_fs::link_folder(&outside, &new.join("linked")).unwrap();
+        let carried = carry_env(&top, &new, &["linked/sub/.env".to_string()]);
+        assert!(carried.copied.is_empty(), "{carried:?}");
+        assert!(carried.skipped.len() == 1 && carried.skipped[0].1.contains("link that leaves"), "{carried:?}");
+        assert!(!outside.join("sub").exists(), "a folder was made outside the task");
+        assert!(fs::read_dir(&outside).unwrap().next().is_none(), "something was made outside the task");
+        // A link that stays in the task is followed, and a folder that is not there yet is made.
+        fs::create_dir_all(new.join("real")).unwrap();
+        crate::os_fs::link_folder(&new.join("real"), &new.join("inside")).unwrap();
+        let carried = carry_env(&top, &new, &["inside/deep/.env".to_string()]);
+        assert_eq!(carried.copied, ["inside/deep/.env"], "{carried:?}");
+        assert_eq!(fs::read_to_string(new.join("real/deep/.env")).unwrap(), "B=2\n");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_worktree_whose_folder_has_a_line_break_in_its_name_is_listed_by_that_name() {
@@ -3079,6 +3186,19 @@ mod tests {
         assert_eq!(entries[1].path, odd, "{entries:?}");
         assert_eq!(entries[1].branch.as_deref(), Some("oddly"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The same read of what git says with `-z`, with the paths as git spells them on Windows (a drive, and `/`). No folder can have a line break in its name there, so no worktree is made with one:
+    /// the text is the path of a worktree that was made elsewhere.
+    #[cfg(windows)]
+    #[test]
+    fn a_path_with_a_line_break_in_what_git_lists_is_one_path_and_makes_no_line_that_says_a_branch_on_windows() {
+        let text = "worktree C:/a/b\nbranch refs/heads/spoofed\0HEAD 1111\0branch refs/heads/real\0\0worktree C:/c\0HEAD 2222\0detached\0\0";
+        let raws = parse_list_z(text);
+        assert_eq!(raws.len(), 2);
+        assert_eq!(raws[0].path, PathBuf::from("C:/a/b\nbranch refs/heads/spoofed"));
+        assert_eq!((raws[0].branch.as_deref(), raws[0].head.as_str()), (Some("real"), "1111"));
+        assert_eq!((raws[1].path.as_path(), raws[1].branch.as_deref()), (Path::new("C:/c"), None));
     }
 
     #[cfg(unix)]
@@ -3111,6 +3231,32 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// The same on Windows: the setup is run by the shell that the machine has (PowerShell or `cmd`), so the command is one that both read, `cmd` called for what is its own.
+    #[cfg(windows)]
+    #[test]
+    fn the_command_line_runs_the_setup_of_the_projects_file_only_when_it_is_asked_to_on_windows() {
+        let Some((dir, top)) = repository("cli-setup") else { return };
+        // `.cursio/worktree.toml` is a file of the repository: whoever wrote it, its command is not run with no yes.
+        fs::create_dir_all(top.join(".cursio")).unwrap();
+        fs::write(top.join(SETTINGS), "setup = 'cmd /c \"echo ran> setup-ran.txt\"'\n").unwrap();
+        let repo = top.to_str().unwrap();
+        let words = |list: &[&str]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
+        let tasks = dir.join("app-worktrees");
+        // Without the flag the task is made and the command is left.
+        assert_eq!(new_task_in(&Config::default(), &words(&["plain", "--repo", repo])), Ok(0));
+        assert!(tasks.join("plain/web/file.txt").exists(), "the task is made");
+        assert!(!tasks.join("plain/setup-ran.txt").exists(), "the project's command was run with no yes");
+        // `--no-setup` is still taken, and changes nothing.
+        assert_eq!(new_task_in(&Config::default(), &words(&["no", "--no-setup", "--repo", repo])), Ok(0));
+        assert!(!tasks.join("no/setup-ran.txt").exists());
+        // With the flag it is run; and a person who says both is not run.
+        assert_eq!(new_task_in(&Config::default(), &words(&["asked", "--setup", "--repo", repo])), Ok(0));
+        assert_eq!(fs::read_to_string(tasks.join("asked/setup-ran.txt")).unwrap().trim(), "ran");
+        assert_eq!(new_task_in(&Config::default(), &words(&["both", "--setup", "--no-setup", "--repo", repo])), Ok(0));
+        assert!(!tasks.join("both/setup-ran.txt").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_hook_that_leaves_something_running_does_not_hold_the_new_task_up() {
@@ -3131,6 +3277,29 @@ mod tests {
         assert!(made.path.join("web/file.txt").exists(), "the worktree is there");
         assert!(took < crate::testkit::slack_below(Duration::from_secs(9), Duration::from_secs(12)), "making the task waited for what the hook left running: {took:?}");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The same on Windows: the hook is a script of the `sh` that Git for Windows has (which is what runs a hook there, whatever the file is called), and its leftover is a `sleep`
+    /// of that `sh`, which holds git's output open as it does anywhere. The folder the leftover began in is held by it until it ends, and is taken away when it has.
+    #[cfg(windows)]
+    #[test]
+    fn a_hook_that_leaves_something_running_does_not_hold_the_new_task_up_on_windows() {
+        let Some((dir, top)) = repository("held") else { return };
+        let hooks = top.join(".git/hooks");
+        crate::testkit::stage_windows::shell_script(&hooks.join("post-checkout"), "#!/bin/sh\nsleep 12 &\n");
+        git_ok(&top, &["config", "core.hooksPath", &hooks.to_string_lossy().replace('\\', "/")]);
+        let planned = plan_with(&look(&top).unwrap(), "held", None).unwrap();
+        let began = Instant::now();
+        let made = create(&planned).unwrap();
+        let took = began.elapsed();
+        assert!(made.path.join("web/file.txt").exists(), "the worktree is there");
+        assert!(took < crate::testkit::slack_below(Duration::from_secs(9), Duration::from_secs(12)), "making the task waited for what the hook left running: {took:?}");
+        for _ in 0..60 {
+            if fs::remove_dir_all(&dir).is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
     }
 
     fn plan_again(project: &Project, name: &str) -> Result<Plan, String> {
@@ -3362,6 +3531,65 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// The same on Windows, with the shell that it has (`cmd`, as the setup of a person is run by it where PowerShell is not found).
+    #[cfg(windows)]
+    #[test]
+    fn the_setup_runs_in_the_new_folder_with_its_words_kept_and_a_time_on_windows() {
+        let dir = folder("setup");
+        let (top, new) = (dir.join("top"), dir.join("new"));
+        fs::create_dir_all(&top).unwrap();
+        fs::create_dir_all(&new).unwrap();
+        let cmd = crate::os_shell::cmd_program();
+        let flags = crate::os_shell::command_args(&cmd);
+        let done = run_setup(&cmd, &flags, &new, &top, "t", "cd & echo %CURSIO_TASK% %CURSIO_ROOT% %CURSIO_WORKTREE% & echo oops 1>&2", Duration::from_secs(20), &Stop::default());
+        let Setup::Done { log, .. } = done else { panic!("{done:?}") };
+        let said = fs::read_to_string(&log).unwrap();
+        assert!(said.starts_with("$ cd &"), "{said}");
+        assert!(said.contains(&format!("{}\r\n", new.display())), "it ran in the new folder: {said}");
+        assert!(said.contains(&format!("t {} {}", top.display(), new.display())), "{said}");
+        assert!(said.contains("oops"), "what it says on the error line is kept too");
+        // It ended badly: how, and where its words are.
+        let failed = run_setup(&cmd, &flags, &new, &top, "t", "echo trouble & exit 3", Duration::from_secs(20), &Stop::default());
+        let Setup::Failed { why, log, .. } = failed else { panic!("{failed:?}") };
+        assert_eq!(why, "it ended with 3");
+        assert!(fs::read_to_string(log).unwrap().contains("trouble"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The same on Windows of what a setup that does not end in time leaves: it, and what it started in the background, are ended. What it started says that it began (`began`), and is
+    /// to leave another file (`still-here`) once its count is out: the file is not there when the group was ended. When it had not begun in time the same is run again.
+    #[cfg(windows)]
+    #[test]
+    fn a_setup_that_does_not_end_in_time_is_ended_with_what_it_started_on_windows() {
+        let dir = folder("setup-late");
+        let (top, new) = (dir.join("top"), dir.join("new"));
+        fs::create_dir_all(&top).unwrap();
+        fs::create_dir_all(&new).unwrap();
+        let (began, marker) = (new.join("began"), new.join("still-here"));
+        let cmd = crate::os_shell::cmd_program();
+        let flags = crate::os_shell::command_args(&cmd);
+        let line = "start /b cmd /c \"type nul > began & ping -n 4 127.0.0.1 > nul & type nul > still-here\" & ping -n 31 127.0.0.1 > nul";
+        let mut ended = false;
+        for _ in 0..3 {
+            let _ = fs::remove_file(&began);
+            let _ = fs::remove_file(&marker);
+            let started = Instant::now();
+            let late = run_setup(&cmd, &flags, &new, &top, "t", line, Duration::from_millis(1500), &Stop::default());
+            let Setup::Failed { why, .. } = late else { panic!("{late:?}") };
+            assert!(why.starts_with("it did not end in"), "{why}");
+            assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(30)), "it was not waited for");
+            if !began.exists() {
+                continue;
+            }
+            std::thread::sleep(Duration::from_millis(3500));
+            assert!(!marker.exists(), "what it started in the background went with it");
+            ended = true;
+            break;
+        }
+        assert!(ended, "what the setup started in the background had not begun in three runs");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     /// The number that a stand-in setup wrote of itself (`echo $$`): the leader of its group, since it has a session of its own.
     #[cfg(unix)]
     fn leader_said_in(file: &Path) -> i32 {
@@ -3451,6 +3679,52 @@ mod tests {
         assert!(best < STOP_GRACE, "Cancel waited for the setup, and the better of two calls took {best:?}");
     }
 
+    /// The same on Windows: what the setup started is a copy of `ping` that has a long count, so that it is told by its image from every other, and the call comes back
+    /// within the grace as the group is ended at once there (Windows has no hang-up for it to hear).
+    #[cfg(windows)]
+    #[test]
+    fn a_setup_that_is_asked_to_stop_is_ended_with_what_it_started_and_the_call_comes_back_at_once_on_windows() {
+        let mut best = Duration::MAX;
+        for _ in 0..2 {
+            let dir = folder("stopsetup");
+            let (top, new) = (dir.join("top"), dir.join("new"));
+            fs::create_dir_all(&top).unwrap();
+            fs::create_dir_all(&new).unwrap();
+            let sleeper = crate::testkit::stage_windows::copy_of_system_program(&dir, "sleeper.exe", "PING.EXE");
+            let stop = Stop::default();
+            let (answer, heard) = std::sync::mpsc::channel();
+            let (asking, command, home, there) = (stop.clone(), format!("\"{}\" -n 60 127.0.0.1 > nul", sleeper.display()), new.clone(), top.clone());
+            std::thread::spawn(move || {
+                let cmd = crate::os_shell::cmd_program();
+                let flags = crate::os_shell::command_args(&cmd);
+                let _ = answer.send(run_setup(&cmd, &flags, &home, &there, "t", &command, Duration::from_secs(120), &asking));
+            });
+            let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
+            while !crate::testkit::stage_windows::runs(&sleeper) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert!(crate::testkit::stage_windows::runs(&sleeper), "the stand-in setup is running");
+            let asked = Instant::now();
+            stop.ask();
+            let done = heard.recv_timeout(crate::testkit::slack_below(Duration::from_secs(5), Duration::from_secs(30))).expect("the setup was not ended by the request");
+            best = best.min(asked.elapsed());
+            let Setup::Stopped { command, log } = done else { panic!("{done:?}") };
+            assert!(command.contains("sleeper.exe"), "{command}");
+            assert!(fs::read_to_string(&log).unwrap().contains("(stopped"), "the log says that it was stopped");
+            let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(2));
+            while crate::testkit::stage_windows::runs(&sleeper) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert!(!crate::testkit::stage_windows::runs(&sleeper), "what the setup started is still running");
+            let _ = fs::remove_dir_all(&dir);
+            if best < STOP_GRACE {
+                break;
+            }
+        }
+        assert!(best < STOP_GRACE, "Cancel waited for the setup, and the better of two calls took {best:?}");
+    }
+
+    // Stays on Unix: the hang-up that the setup ignores (`trap '' HUP TERM`) is a signal, and Windows has none: the group of a setup is ended at once there.
     #[cfg(unix)]
     #[test]
     fn a_setup_that_ignores_the_hang_up_is_killed_after_a_moment_with_what_it_started() {
@@ -3545,6 +3819,39 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// The same on Windows, with the shell that the machine has (the setup begins by making a file in the new folder, which says that it runs).
+    #[cfg(windows)]
+    #[test]
+    fn a_stop_asked_while_the_setup_of_a_task_runs_ends_it_and_keeps_the_worktree_and_its_branch_on_windows() {
+        let Some((dir, top)) = repository("stopduring") else { return };
+        fs::create_dir_all(top.join(".cursio")).unwrap();
+        fs::write(top.join(SETTINGS), "setup = 'cmd /c \"type nul > began & ping -n 60 127.0.0.1 > nul\"'\n").unwrap();
+        let project = look(&top).unwrap();
+        let plan = plan_with(&project, "during", None).unwrap();
+        let stop = Stop::default();
+        let made = make_files_unless(&plan, &stop).unwrap();
+        let began = made.path.join("began");
+        let (answer, heard) = std::sync::mpsc::channel();
+        let (again, asked_to) = (plan.clone(), stop.clone());
+        std::thread::spawn(move || {
+            let _ = answer.send(make_setup_unless(&again, made, &asked_to));
+        });
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(20));
+        while !began.exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(began.exists(), "the setup is running");
+        let asked = Instant::now();
+        stop.ask();
+        let made = heard.recv_timeout(crate::testkit::slack_below(Duration::from_secs(5), Duration::from_secs(30))).expect("the setup was not ended by the request");
+        assert!(asked.elapsed() < crate::testkit::slack_below(Duration::from_secs(5), Duration::from_secs(30)), "Cancel waited {:?}", asked.elapsed());
+        assert!(matches!(made.setup, Setup::Stopped { .. }), "{:?}", made.setup);
+        assert!(made.path.exists(), "the worktree is kept");
+        assert!(git_ok(&top, &["worktree", "list", "--porcelain"]).contains("during"), "git still lists it");
+        assert!(!git_ok(&top, &["branch", "--list", "cursio/during"]).is_empty(), "its branch is kept");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_task_made_with_a_project_file_that_says_a_setup_runs_it_after_the_files_are_there() {
@@ -3560,6 +3867,45 @@ mod tests {
         let project = look(&top).unwrap();
         assert_eq!(project.carry, [".env", "secrets.json"], "what climbs or is git's own is not even offered");
         assert_eq!(project.setup.as_deref(), Some("cat .env > setup-saw-env.txt; echo ready"));
+        let plan = plan_with(&project, "with-setup", None).unwrap();
+        // Not asked for: not run.
+        let skipped = {
+            let mut other = plan.clone();
+            other.name = "no-setup".into();
+            other.branch = "cursio/no-setup".into();
+            other.path = dir.join("app-worktrees/no-setup");
+            make(&other, false).unwrap()
+        };
+        assert_eq!(skipped.setup, Setup::Nothing);
+        assert!(!skipped.path.join("setup-saw-env.txt").exists());
+        let made = make(&plan, true).unwrap();
+        assert!(matches!(made.setup, Setup::Done { .. }), "{:?}", made.setup);
+        assert_eq!(fs::read_to_string(made.path.join("setup-saw-env.txt")).unwrap(), "TOKEN=secret\n", "the files were there first");
+        assert!(made.path.join("secrets.json").exists());
+        // The words of the setup are in git's folder for the task, and not among its files.
+        let entries = list(&top).unwrap();
+        let task = entries.iter().find(|entry| entry.name == "with-setup").unwrap();
+        assert_eq!(task.copied, [".env", "secrets.json"]);
+        assert!(git_dir_of(&task.path).unwrap().join(SETUP_LOG).exists());
+        assert!(!task.path.join(SETUP_LOG).exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The same on Windows, with the setup read by the shell that the machine has: `cmd` is called for the line that is its own (`type` of the `.env` that was carried).
+    #[cfg(windows)]
+    #[test]
+    fn a_task_made_with_a_project_file_that_says_a_setup_runs_it_after_the_files_are_there_on_windows() {
+        let Some((dir, top)) = repository("project-file") else { return };
+        fs::create_dir_all(top.join(".cursio")).unwrap();
+        fs::write(top.join("secrets.json"), "{}").unwrap();
+        fs::write(
+            top.join(SETTINGS),
+            "copy = [\"secrets.json\", \"../escape\", \".git/config\", \"..\\\\escape\", '.git\\config']\nsetup = 'cmd /c \"type .env > setup-saw-env.txt & echo ready\"'\n",
+        )
+        .unwrap();
+        let project = look(&top).unwrap();
+        assert_eq!(project.carry, [".env", "secrets.json"], "what climbs or is git's own is not even offered");
+        assert_eq!(project.setup.as_deref(), Some("cmd /c \"type .env > setup-saw-env.txt & echo ready\""));
         let plan = plan_with(&project, "with-setup", None).unwrap();
         // Not asked for: not run.
         let skipped = {
@@ -3879,6 +4225,39 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// The same on Windows: a link to a file is made where the account may make one (a list that is a link is not followed), and the list that names the way out names it as Windows spells it too.
+    #[cfg(windows)]
+    #[test]
+    fn a_worktreeinclude_that_is_a_link_or_names_the_way_out_takes_nothing_of_it_and_says_why_on_windows() {
+        let Some((dir, top)) = repository("include-out") else { return };
+        fs::write(dir.join("elsewhere"), ".env*\ncerts/\n").unwrap();
+        fs::create_dir_all(top.join("certs")).unwrap();
+        fs::write(top.join("certs/ca.pem"), "CA\n").unwrap();
+        fs::write(top.join(".env.production"), "PROD=1\n").unwrap();
+        // A link, even to a good list that stands elsewhere, is not followed.
+        if crate::os_fs::symlink(dir.join("elsewhere"), top.join(include::FILE)).is_ok() {
+            let project = look(&top).unwrap();
+            assert_eq!(project.carry, [".env"], "only what a task takes by itself");
+            assert!(project.caches.is_empty() && project.include_folders.is_empty());
+            assert!(project.trouble.as_deref().unwrap().contains(".worktreeinclude is not a plain file"), "{:?}", project.trouble);
+            fs::remove_file(top.join(include::FILE)).unwrap();
+        } else {
+            println!("SKIPPED: the list that is a link: this account has no right to make a link to a file");
+        }
+        // A list that names the way out, what is above the project and git's own folder names nothing of it.
+        fs::write(dir.join("outside.txt"), "not yours\n").unwrap();
+        fs::write(top.join(include::FILE), "../outside.txt\n/outside.txt\n**/outside.txt\n.git/\n.git/config\nC:/outside.txt\n..\\outside.txt\n.git\\config\n..\n").unwrap();
+        let project = look(&top).unwrap();
+        assert_eq!(project.carry, [".env"]);
+        assert!(project.caches.is_empty() && project.include_folders.is_empty());
+        assert_eq!(project.trouble, None);
+        let made = make(&plan_with(&project, "out", None).unwrap(), false).unwrap();
+        assert_eq!(made.carried.copied, [".env"]);
+        assert!(made.path.join(".git").is_file(), "git's own pointer to the task is as git left it");
+        assert!(!made.path.join("outside.txt").exists(), "what is above the project is not brought in");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     /// A project with what `.claude` keeps for itself, which git does not have, and a `.worktreeinclude` that takes it with a task. The
     /// project's own `.gitignore` says that git counts both files, whatever the global ignore list of the machine that runs this names
     /// (a developer's often has `.claude/settings.local.json`: a clean machine, which is where it went wrong, does not).
@@ -3915,6 +4294,33 @@ mod tests {
         assert_eq!(digest_of(&dir.join("plain")).as_deref(), Some(digest_of_bytes(b"{}\n").as_str()));
         crate::os_fs::symlink(dir.join("plain"), dir.join("link")).unwrap();
         assert_eq!(digest_of(&dir.join("link")), None, "a link is none of what was copied");
+        assert_eq!(digest_of(&dir), None, "nor is a folder");
+        assert_eq!(digest_of(&dir.join("gone")), None);
+        fs::write(dir.join("big"), vec![b'x'; MOST_COPIED as usize + 1]).unwrap();
+        assert_eq!(digest_of(&dir.join("big")), None, "nor is a file that is bigger than these are");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The same on Windows: a link to a file is tried where the account may make one, and a junction is the link to a folder that asks for no right.
+    #[cfg(windows)]
+    #[test]
+    fn a_digest_is_the_same_in_every_build_and_tells_what_was_written_on_windows() {
+        // Known values of FNV-1a, with the count in front.
+        assert_eq!(digest_of_bytes(b""), "0-cbf29ce484222325");
+        assert_eq!(digest_of_bytes(b"a"), "1-af63dc4c8601ec8c");
+        assert_eq!(digest_of_bytes(b"foobar"), "6-85944171f73967e8");
+        assert_ne!(digest_of_bytes(b"{}\n"), digest_of_bytes(b"{ }\n"));
+        let dir = folder("digest");
+        fs::write(dir.join("plain"), "{}\n").unwrap();
+        assert_eq!(digest_of(&dir.join("plain")).as_deref(), Some(digest_of_bytes(b"{}\n").as_str()));
+        if crate::os_fs::symlink(dir.join("plain"), dir.join("link")).is_ok() {
+            assert_eq!(digest_of(&dir.join("link")), None, "a link is none of what was copied");
+        } else {
+            println!("SKIPPED: the link to a file in the digest: this account has no right to make one");
+        }
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        crate::os_fs::link_folder(&dir.join("sub"), &dir.join("junction")).unwrap();
+        assert_eq!(digest_of(&dir.join("junction")), None, "a link to a folder is none of what was copied");
         assert_eq!(digest_of(&dir), None, "nor is a folder");
         assert_eq!(digest_of(&dir.join("gone")), None);
         fs::write(dir.join("big"), vec![b'x'; MOST_COPIED as usize + 1]).unwrap();
@@ -4034,6 +4440,41 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// The same on Windows, where a copy has no mode to come back with, and the link on the way that leaves the task is a junction.
+    #[cfg(windows)]
+    #[test]
+    fn only_the_copies_that_git_counts_are_taken_out_and_they_come_back_as_they_were_on_windows() {
+        let Some((dir, top)) = repository_with_claude("manifest-aside") else { return };
+        let project = look(&top).unwrap();
+        let made = make(&plan_with(&project, "aside", None).unwrap(), false).unwrap();
+        // One that the task committed (git has it now), one that the `.gitignore` of the project names (`.env`), and the one that is left.
+        git_ok(&made.path, &["add", "-f", ".env.production"]);
+        git_ok(&made.path, &["commit", "-q", "-m", "keep it"]);
+        let (task, _) = task_named(&top, "aside");
+        let aside = set_aside_copies(&task);
+        let root = crate::os_fs::canonical(&made.path).unwrap();
+        let taken: Vec<&Path> = aside.iter().map(|copy| copy.path.strip_prefix(&root).unwrap()).collect();
+        assert_eq!(taken, [Path::new(".claude/settings.local.json")], "git counts this one and no other");
+        assert!(!made.path.join(".claude/settings.local.json").exists());
+        assert!(made.path.join(".env.production").exists() && made.path.join(".env").exists(), "a committed copy and an ignored one stay");
+        assert_eq!(git_ok(&made.path, &["status", "--porcelain", "--untracked-files=all"]), "", "git has nothing left to refuse the removal for");
+        put_back_copies(&aside);
+        assert_eq!(fs::read_to_string(made.path.join(".claude/settings.local.json")).unwrap(), "{\"permissions\": []}\n");
+        // One that is there again is not written over.
+        fs::write(made.path.join(".claude/settings.local.json"), "newer").unwrap();
+        put_back_copies(&aside);
+        assert_eq!(fs::read_to_string(made.path.join(".claude/settings.local.json")).unwrap(), "newer");
+        // A link on the way that leaves the task takes nothing out of it: the file it leads to is not touched.
+        let outside = dir.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("settings.local.json"), "{\"permissions\": []}\n").unwrap();
+        fs::remove_dir_all(made.path.join(".claude")).unwrap();
+        crate::os_fs::link_folder(&outside, &made.path.join(".claude")).unwrap();
+        assert!(set_aside_copies(&task).is_empty());
+        assert!(outside.join("settings.local.json").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[cfg(unix)]
     #[test]
     fn copies_that_were_taken_out_come_back_when_git_still_says_no() {
@@ -4056,6 +4497,34 @@ mod tests {
         let copy = made.path.join(".claude/settings.local.json");
         assert_eq!(fs::read_to_string(&copy).unwrap(), "{\"permissions\": []}\n");
         assert_eq!(fs::metadata(&copy).unwrap().permissions().mode() & 0o7777, 0o640);
+        assert_eq!(fs::read_to_string(made.path.join(".env.production")).unwrap(), "PROD=1\n");
+        assert!(made.path.join("cloned/cache.bin").exists());
+        assert_eq!(list(&top).unwrap().len(), 2, "the task is still there for git");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The same on Windows, where a copy has no mode to come back with.
+    #[cfg(windows)]
+    #[test]
+    fn copies_that_were_taken_out_come_back_when_git_still_says_no_on_windows() {
+        let Some((dir, top)) = repository_with_claude("manifest-back") else { return };
+        let project = look(&top).unwrap();
+        let made = make(&plan_with(&project, "refused", None).unwrap(), false).unwrap();
+        // A folder that is said to have been cloned to the task, with a file in it that git does not have: the state of the task does
+        // not count it, and git does, so it refuses what the state allowed.
+        let admin = git_dir_of(&made.path).unwrap();
+        let mut marker = read_marker(&admin).unwrap();
+        marker.copied.push("cloned".to_string());
+        write_marker(&admin, &marker).unwrap();
+        fs::create_dir_all(made.path.join("cloned")).unwrap();
+        fs::write(made.path.join("cloned/cache.bin"), "x").unwrap();
+        let (task, main) = task_named(&top, "refused");
+        assert_eq!(state_of(&task, &main).changed, 0);
+        let said = archive(&top, &made.path, Mode::Remove).unwrap();
+        assert!(!said.removed && said.kept.as_deref().unwrap().contains("untracked"), "{said:?}");
+        // What was taken out is back, and nothing else was touched.
+        let copy = made.path.join(".claude/settings.local.json");
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "{\"permissions\": []}\n");
         assert_eq!(fs::read_to_string(made.path.join(".env.production")).unwrap(), "PROD=1\n");
         assert!(made.path.join("cloned/cache.bin").exists());
         assert_eq!(list(&top).unwrap().len(), 2, "the task is still there for git");
