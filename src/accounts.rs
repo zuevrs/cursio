@@ -1900,6 +1900,10 @@ mod tests {
             plan: None,
         };
         assert_eq!(QuotaStatus::from_limits(&warn_limits, now), QuotaStatus::Warning);
+        // The warning begins at 80 used: a window that is at 80 is one, and one a little under it is not.
+        let at = |used: f32| Limits { five_hour: Some(Window { used, resets_at: now + 3600 }), ..ok_limits.clone() };
+        assert_eq!(QuotaStatus::from_limits(&at(80.0), now), QuotaStatus::Warning);
+        assert_eq!(QuotaStatus::from_limits(&at(79.9), now), QuotaStatus::Ok);
 
         let exhausted_limits = Limits {
             five_hour: Some(Window { used: 100.0, resets_at: now + 1800 }),
