@@ -151,18 +151,23 @@ pub(super) struct ListGap {
     pub(super) closing: bool,
     /// How much of the hole each place had when `at` was chosen, from the one before.
     from: Vec<(HoleAt, f32)>,
+    /// How much of the hole each place is going to have: the whole of it at `at` while the carry is on, and the shares of `home` once it is given up.
+    end: Vec<(HoleAt, f32)>,
+    /// The places that the carried rows were taken from, and the share of each: where the hole closes to when the carry is given up, so that the rows between them are where the list puts them when
+    /// the gap is over. One place for rows that stood side by side, a place for each stretch of a block that did not (`standing_in`).
+    home: Vec<(HoleAt, f32)>,
     since: Instant,
 }
 
 impl ListGap {
     pub(super) fn new(carried: Vec<u64>, order: Vec<u64>, own: HoleAt, now: Instant) -> Self {
-        ListGap { carried, order, at: own.clone(), from: vec![(own.clone(), 1.0)], own, drop: None, closing: false, since: now }
+        ListGap { carried, order, at: own.clone(), from: vec![(own.clone(), 1.0)], end: vec![(own.clone(), 1.0)], home: vec![(own.clone(), 1.0)], own, drop: None, closing: false, since: now }
     }
 
     /// The carried rows stood in these `places` when they were picked up (`own_places`): the hole begins in each of them, as high as the rows that stood there, and the list closes it to the one at `own`
     /// by gliding, as it does for a hole that moves. The rows between two that are carried and are not neighbours keep their places in the first frame.
     pub(super) fn standing_in(self, places: Vec<(HoleAt, f32)>) -> Self {
-        ListGap { from: places, ..self }
+        ListGap { from: places.clone(), home: places, ..self }
     }
 
     /// How far along its way the last change is: 0 at its start, 1 at its end, and 1 at once where motion is not wanted.
@@ -176,15 +181,17 @@ impl ListGap {
     }
 
     fn share_at(&self, slot: &HoleAt, t: f32) -> f32 {
-        let start = self.from.iter().find(|(known, _)| known == slot).map_or(0.0, |(_, share)| *share);
-        let end = if *slot == self.at { 1.0 } else { 0.0 };
+        let share_in = |places: &[(HoleAt, f32)]| places.iter().find(|(known, _)| known == slot).map_or(0.0, |(_, share)| *share);
+        let (start, end) = (share_in(&self.from), share_in(&self.end));
         start + (end - start) * t
     }
 
     pub(super) fn shares_at(&self, t: f32) -> Vec<(HoleAt, f32)> {
         let mut slots: Vec<&HoleAt> = self.from.iter().map(|(slot, _)| slot).collect();
-        if !slots.contains(&&self.at) {
-            slots.push(&self.at);
+        for (slot, _) in &self.end {
+            if !slots.contains(&slot) {
+                slots.push(slot);
+            }
         }
         slots.into_iter().map(|slot| (slot.clone(), self.share_at(slot, t))).filter(|(_, share)| *share > SHARE_LEAST).collect()
     }
@@ -203,21 +210,44 @@ impl ListGap {
 
     pub(super) fn aim_at(&mut self, slot: HoleAt, drop: Option<(u64, bool)>, now: Instant, t: f32) -> bool {
         self.drop = drop;
-        if slot == self.at {
+        // Going where it is going already is no change; a hole that is on its way home, to the places of the rows that were carried, is going to no one place.
+        if slot == self.at && self.end.len() == 1 && self.end[0].0 == slot {
             return false;
         }
         self.from = self.shares_at(t);
-        self.at = slot;
+        self.at = slot.clone();
+        self.end = vec![(slot, 1.0)];
         self.since = now;
         true
     }
 
-    /// The carry is over and no tab moved: the hole goes back to its own place. It says whether there is still something to draw (the hole on its way, or already there and
-    /// about to be let go of, which the caller does by the next frame).
+    /// The carry is over and no tab moved: the hole goes back to the places that the carried rows were taken from (`home`), by the move of the hole itself, so that the rows between them are not
+    /// moved at the last: a block of rows that were not neighbours opens its hole in each of their places again, and the hole is over once the rows are where the list lays them out. It says
+    /// whether there is still something to draw (the hole on its way, or already there and about to be let go of, which the caller does by the next frame).
     pub(super) fn close(&mut self, now: Instant) -> bool {
         self.closing = true;
-        let own = self.own.clone();
-        self.aim(own, None, now) || self.sliding(now)
+        self.drop = None;
+        let on_the_way = self.end != self.home;
+        if on_the_way {
+            self.from = self.shares_at(self.progress(now));
+            self.at = self.own.clone();
+            self.end = self.home.clone();
+            self.since = now;
+        }
+        on_the_way || self.sliding(now)
+    }
+
+    /// A carry takes the gap up again while it is closing: the hole is to be one again, at the place that it was going to.
+    pub(super) fn reopen(&mut self, now: Instant) {
+        if !std::mem::take(&mut self.closing) {
+            return;
+        }
+        let one = vec![(self.at.clone(), 1.0)];
+        if self.end != one {
+            self.from = self.shares_at(self.progress(now));
+            self.end = one;
+            self.since = now;
+        }
     }
 }
 
@@ -378,7 +408,11 @@ impl Workspace {
             }
         });
         gap.own = own.clone();
-        gap.closing = false;
+        // A hole that goes home to one place goes to the place that is the rows' own now, as it did when it went to `own`.
+        if gap.home.len() == 1 {
+            gap.home = vec![(own.clone(), 1.0)];
+        }
+        gap.reopen(now);
         let covers = match self.hole_wanted(carry, hook, &listed, &carried, &gap.at, in_list) {
             Wanted::Keep => false,
             Wanted::Own => {

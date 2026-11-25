@@ -38,7 +38,7 @@ fn lines(cx: &mut TestAppContext, opened: &Opened) -> Vec<String> {
 }
 
 /// The place `rel` down a box, in the middle of its width.
-fn at(spot: [f32; 4], rel: f32) -> (f32, f32) {
+pub(super) fn at(spot: [f32; 4], rel: f32) -> (f32, f32) {
     (spot[0] + spot[2] * 0.5, spot[1] + spot[3] * rel)
 }
 
@@ -57,7 +57,7 @@ fn press(cx: &mut TestAppContext, opened: &Opened, (x, y): (f32, f32)) {
 }
 
 /// The pointer goes to the place, with the button down.
-fn glide(cx: &mut TestAppContext, opened: &Opened, (x, y): (f32, f32)) {
+pub(super) fn glide(cx: &mut TestAppContext, opened: &Opened, (x, y): (f32, f32)) {
     cx.update_window(opened.1, |_, window, cx| {
         let event = MouseMoveEvent { position: point(x, y), pressed_button: Some(MouseButton::Left), modifiers: Default::default() };
         window.dispatch_event(event.to_platform_input(), cx);
@@ -67,7 +67,7 @@ fn glide(cx: &mut TestAppContext, opened: &Opened, (x, y): (f32, f32)) {
 }
 
 /// The button is let go where the pointer is.
-fn release(cx: &mut TestAppContext, opened: &Opened, (x, y): (f32, f32)) {
+pub(super) fn release(cx: &mut TestAppContext, opened: &Opened, (x, y): (f32, f32)) {
     cx.update_window(opened.1, |_, window, cx| {
         let event = MouseUpEvent { button: MouseButton::Left, position: point(x, y), modifiers: Default::default(), click_count: 1 };
         window.dispatch_event(event.to_platform_input(), cx);
