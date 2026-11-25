@@ -10,7 +10,7 @@ use crate::railstatus::PanelFacts;
 use crate::sidebar::reveal::LightsSize;
 use crate::summon::Frame;
 use crate::theme::Appearance;
-use gpui_kit::Window;
+use gpui_kit::{Window, WindowId};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
 use objc2::{msg_send, sel, ClassType as _, MainThreadMarker};
@@ -1221,14 +1221,26 @@ pub struct PaneGlass {
 }
 
 /// What one window keeps of its layers: the view of each pane with what it was last given, so that a frame that changes nothing asks the system for nothing, and the tint they were made with.
-struct PaneLayers {
+/// `window` is GPUI's name for the window that made them, which is how they are found again when it closes (the window number is the system's and is gone with the window).
+struct PaneLayers<V> {
+    window: WindowId,
     tint: [f32; 4],
-    views: HashMap<u32, (Retained<NSView>, PaneGlass)>,
+    views: HashMap<u32, (V, PaneGlass)>,
 }
 
 thread_local! {
     /// The layers of glass under the panes of each window, by window number.
-    static PANE_GLASS: RefCell<HashMap<isize, PaneLayers>> = RefCell::new(HashMap::new());
+    static PANE_GLASS: RefCell<HashMap<isize, PaneLayers<Retained<NSView>>>> = RefCell::new(HashMap::new());
+}
+
+/// Takes everything that `window` kept in `all` out of it, and the views with it.
+fn forget_in<V>(all: &mut HashMap<isize, PaneLayers<V>>, window: WindowId) {
+    all.retain(|_, kept| kept.window != window);
+}
+
+/// What a window that has closed leaves behind is let go: the views of its panes' glass that the map held (`place_pane_glass`). The window is no longer there to ask for its number, so it is found by GPUI's name for it.
+pub fn forget_pane_glass(window: WindowId) {
+    PANE_GLASS.with(|all| forget_in(&mut all.borrow_mut(), window));
 }
 
 /// Gives each pane in `layers` a glass view of its own, under what GPUI paints and over the window's own glass, and takes away the view of every pane that is not in the list. `tint` is what
@@ -1257,9 +1269,14 @@ pub fn place_pane_glass(window: &Window, layers: &[PaneGlass], tint: [f32; 4]) {
     // SAFETY: GPUI's handle points at the window's live NSView, and this runs on the main thread, in the frame that draws the window.
     let gpui_view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
     let height = content.bounds().size.height;
+    let window_id = window.window_handle().window_id();
     PANE_GLASS.with(|all| {
         let mut all = all.borrow_mut();
-        let kept = all.entry(number).or_insert_with(|| PaneLayers { tint, views: HashMap::new() });
+        // A number that the system has handed to a new window since the one that kept this entry closed: what it kept is not this window's.
+        if all.get(&number).is_some_and(|kept| kept.window != window_id) {
+            all.remove(&number);
+        }
+        let kept = all.entry(number).or_insert_with(|| PaneLayers { window: window_id, tint, views: HashMap::new() });
         kept.views.retain(|pane, (view, _)| {
             let stays = layers.iter().any(|layer| layer.pane == *pane);
             if !stays {
@@ -1358,6 +1375,34 @@ mod tests {
         assert_eq!(Policy::from_number(objc2_app_kit::NSApplicationActivationPolicy::Regular.0 as i64), Some(Policy::Regular));
         assert_eq!(Policy::from_number(objc2_app_kit::NSApplicationActivationPolicy::Accessory.0 as i64), Some(Policy::Accessory));
         assert_eq!(Policy::from_number(objc2_app_kit::NSApplicationActivationPolicy::Prohibited.0 as i64), Some(Policy::Prohibited));
+    }
+
+    /// What a window kept of its pane glass, with a number standing where a view would.
+    fn kept_by(window: u64, views: &[u32]) -> PaneLayers<u8> {
+        let glass = PaneGlass { pane: 0, shape: Shape { x: 0.0, y: 0.0, w: 1.0, h: 1.0, radius: 0.0 }, alpha: 1.0 };
+        PaneLayers { window: WindowId::from(window), tint: [0.0; 4], views: views.iter().map(|pane| (*pane, (7, PaneGlass { pane: *pane, ..glass }))).collect() }
+    }
+
+    #[test]
+    fn the_glass_that_a_closed_window_kept_is_forgotten_and_no_other_windows_is() {
+        let mut all = HashMap::from([(10, kept_by(1, &[1, 2])), (11, kept_by(2, &[3]))]);
+        forget_in(&mut all, WindowId::from(1_u64));
+        assert!(!all.contains_key(&10), "the closed window's views are let go");
+        assert_eq!(all[&11].views.keys().copied().collect::<Vec<_>>(), [3], "another window keeps its own");
+        forget_in(&mut all, WindowId::from(1_u64));
+        assert_eq!(all.len(), 1, "forgetting a window twice, or one that kept nothing, changes nothing");
+        forget_in(&mut all, WindowId::from(2_u64));
+        assert!(all.is_empty());
+    }
+
+    #[test]
+    fn the_glass_is_found_by_the_window_that_made_it_even_when_the_system_has_reused_the_number() {
+        // Two windows that were given the same number one after the other: the entry under it is the second's, and closing the first (late) must not take it.
+        let mut all = HashMap::from([(10, kept_by(2, &[1]))]);
+        forget_in(&mut all, WindowId::from(1_u64));
+        assert!(all.contains_key(&10), "the number is the second window's now");
+        forget_in(&mut all, WindowId::from(2_u64));
+        assert!(all.is_empty());
     }
 }
 
