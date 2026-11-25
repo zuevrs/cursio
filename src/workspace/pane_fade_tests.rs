@@ -1,6 +1,6 @@
 //! What fades and when, as data (`pane_fade.rs`, item t2 of `build107_rex_p1a_panes_focus_and_fade`): no window, the clock is a number.
 
-use super::pane_fade::{AWAY_LINE, FADE_TIME, Facts, Fade, Looks, Rule, wanted};
+use super::pane_fade::{AWAY_LINE, FADE_TIME, Facts, Fade, Looks, Rule, driven, wanted};
 use crate::config::FadeInactive;
 use std::time::{Duration, Instant};
 
@@ -161,4 +161,16 @@ fn the_line_round_the_pane_in_front_is_quiet_only_in_a_window_that_a_person_has_
     // A script's offscreen window never gets the keyboard: it is in front for the line, or every picture of a split tab would show the quiet one.
     looks.window_is_in_front(false, true);
     assert_eq!(looks.line_strength(), 1.0, "a window that a script drives keeps the whole line");
+}
+
+#[test]
+fn a_scene_that_says_active_no_is_believed_and_one_that_says_nothing_keeps_the_whole_line() {
+    assert!(driven(true, None), "a script that has not said how the window stands: its offscreen window is in front for the line");
+    assert!(!driven(true, Some(false)) && !driven(true, Some(true)), "a script that said `active no` or `active yes` is believed");
+    assert!(!driven(false, None) && !driven(false, Some(false)), "and a window that no script drives has only its own state to tell it");
+    let mut looks = Looks::default();
+    looks.window_is_in_front(false, driven(true, Some(false)));
+    assert_eq!(looks.line_strength(), AWAY_LINE, "`active no`: the quiet line");
+    looks.window_is_in_front(false, driven(true, None));
+    assert_eq!(looks.line_strength(), 1.0, "a scene that says nothing: the whole line");
 }

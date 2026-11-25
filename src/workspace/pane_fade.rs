@@ -137,6 +137,12 @@ fn driven_by_a_script() -> bool {
     *DRIVEN.get_or_init(|| var("CURSIO_SCRIPT").is_ok())
 }
 
+/// Whether the line takes the window as in front for want of a word: a script drives it and has not said how it stands (`told` is `notify::pretended_active`). A scene that says `active no`
+/// is believed, and its pictures show the quiet line; one that says nothing keeps the whole one, as every picture of a split tab did before the line had a quiet state.
+pub(super) fn driven(script: bool, told: Option<bool>) -> bool {
+    script && told.is_none()
+}
+
 impl Looks {
     /// Looks at the panes of the tab in front once a frame: `wanted` is what each is to be now, `now` is the motion clock and `moves` whether the window
     /// has motion at all (it has not for reduced motion and in a scripted run, where a pane is at what it is to be at once).
@@ -163,7 +169,7 @@ impl Looks {
         self.moving
     }
 
-    /// Tells it whether the window is in front now: once a frame, before any pane or line is drawn. `driven` is whether a script drives the window (`driven_by_a_script`): its
+    /// Tells it whether the window is in front now: once a frame, before any pane or line is drawn. `driven` is whether a script drives the window and has not said how it stands (the function `driven`): its
     /// offscreen window never has the keyboard, so for the line it is in front, as it was before the line had a quiet state, and the pictures of every split tab keep it whole.
     pub(super) fn window_is_in_front(&mut self, in_front: bool, driven: bool) {
         self.away = !in_front && !driven;
@@ -213,7 +219,7 @@ impl Workspace {
             window: self.config.fade_window_inactive,
         };
         let in_front = crate::notify::window_active(window);
-        self.fades.window_is_in_front(in_front, driven_by_a_script());
+        self.fades.window_is_in_front(in_front, driven(driven_by_a_script(), crate::notify::pretended_active()));
         if rule.is_off() {
             self.fades.clear();
             return;

@@ -532,9 +532,13 @@ pub fn pretend_active(active: Option<bool>) {
     PRETEND.with(|slot| slot.set(value));
 }
 
-#[cfg(test)]
-fn pretended_active() -> Option<bool> {
-    match PRETEND.with(std::cell::Cell::get) {
+/// What a script has told the window about being in front (`active yes`, `active no`), or none where it has told nothing.
+pub fn pretended_active() -> Option<bool> {
+    #[cfg(not(test))]
+    let told = PRETEND.load(Ordering::Relaxed);
+    #[cfg(test)]
+    let told = PRETEND.with(std::cell::Cell::get);
+    match told {
         1 => Some(true),
         2 => Some(false),
         _ => None,
@@ -543,15 +547,7 @@ fn pretended_active() -> Option<bool> {
 
 /// Whether the window is the one the user is working in.
 pub fn window_active(window: &gpui_kit::Window) -> bool {
-    #[cfg(not(test))]
-    let pretend = PRETEND.load(Ordering::Relaxed);
-    #[cfg(test)]
-    let pretend = PRETEND.with(std::cell::Cell::get);
-    match pretend {
-        1 => true,
-        2 => false,
-        _ => window.is_window_active(),
-    }
+    pretended_active().unwrap_or_else(|| window.is_window_active())
 }
 
 /// How soon a pane may speak again: a program in a loop must not fill the
