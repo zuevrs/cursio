@@ -24,7 +24,6 @@ fn every_move_has_the_time_and_the_curve_that_tern_has() {
         assert_eq!(ours.curve, curve, "{what}: the curve");
     }
     assert_eq!(BELL, Duration::from_millis(500), "the bell lights a pane for half a second");
-    assert_eq!(PULSE_STEP, Duration::from_millis(200), "the pulse of the tabs runs along the row, 200 ms from tab to tab");
     assert_eq!((LIFT_OPACITY, PILE_DODGE_OPACITY, POCKET_GROWS_TO, CARD_ARRIVE_FROM), (0.5, 0.28, 1.45, 70.0));
     assert_eq!((HAND_RISE_POINTED, HAND_RISE_CHOSEN), (8.0, 16.0));
 }

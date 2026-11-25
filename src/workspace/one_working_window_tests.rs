@@ -263,5 +263,7 @@ fn a_tab_behind_that_works_is_what_keeps_the_window_drawing_at_the_pace_of_the_d
     let scene = open(cx, true);
     let asked = watch(cx, &scene.ws);
     let a_second = frames_drawn(cx, scene.handle, &asked, 60, 2);
-    assert!((8.0..=14.0).contains(&a_second), "one grid of dots turns at 12 a second, the one on the tab behind: the window was drawn {a_second} times a second");
+    // MENDED to the new fact (b3316): the mark of a tab at work is the sign of three dots that light one after the other, asked for at the pulse's 24 a second (the grid's 12 would show its
+    // light in steps), so the window that has one on a tab behind is drawn at that pace; the range is the one that `idle_frames_tests` gives what is meant to be 24.
+    assert!((15.0..=30.0).contains(&a_second), "one sign of three dots turns at 24 a second, the one on the tab behind: the window was drawn {a_second} times a second");
 }

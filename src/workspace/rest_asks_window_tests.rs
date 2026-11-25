@@ -15,7 +15,7 @@
 //! is at work asks by a timer, the same on a display of 60 and one of 120 hertz, and no callback is left for the next refresh: since A829 only the
 //! Thread asks, for its live line, which is the one thing that moves for the Thread in front (about 24 times a second; before, the dots of the tab
 //! and of the head and the dots and the words of the pill moved too: about 60 for the Thread and 23 for the window), and the window asks for nothing
-//! (a tab behind that works is what makes it ask, 12 times a second: `one_working_window_tests`); within a second of the turn's end it all stops.
+//! (a tab behind that works is what makes it ask, 24 times a second since b3316, which gave it a sign of three dots in place of the grid: `one_working_window_tests`); within a second of the turn's end it all stops.
 //!
 //! The window of seven tabs (the last test) asks for the next refresh for between 1.5 and 2.7 s of the stepped clock after it comes up, and for
 //! nothing after that, except that one screen is told every 1.7 s for as long as the test runs. The first was traced in fix139 (b405 a): it is

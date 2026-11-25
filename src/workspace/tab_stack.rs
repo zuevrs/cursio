@@ -141,9 +141,9 @@ impl Workspace {
         // like what moved when the keyboard went to another pane of the tab). A tab behind that beats (`tab_bounce`) is the one move left, and it is made for another tab.
         let cards = stack::stack(shape, panes, |slot| match badges.get(slot.depth) {
             Some(badge) if slot.depth == 0 => {
-                // The strip says a program's number with the ring on the card of the pane that says it (`ring_at`, b3328), so the dots at the corner of the front card stay the dots of the work and are
-                // not given the pie (`None`): the pie is the mark of that number in the list and in the head of a tab's card (b3330), where no ring stands on the card.
-                let tile = tab_pulse::tile_at(slot.place, badge.tint, badge.face.clone(), status, theme, ("tab-mark", tab_id), ix, colours[0], in_front, None)
+                // The strip says a program's number with the ring on the card of the pane that says it (`ring_at`, b3328), so the sign at the corner of the front card stays the sign of the work
+                // and is not given the pie (`None`): the pie is the mark of that number in the list and in the head of a tab's card (b3330), where no ring stands on the card.
+                let tile = tab_pulse::tile_at(slot.place, badge.tint, badge.face.clone(), status, theme, ("tab-mark", tab_id), colours[0], in_front, None)
                     .when_some(number, |tile, number| tile.child(tab_numbers::chip(ix, number, press, theme)))
                     .when_some(ring_at(0), |tile, ring| tile.child(ring));
                 front_door(slot.place, badge, swap_in(tab_id, badge.pane, self.sidebar.bounces.front_swaps(tab_id, badge.pane), tile))

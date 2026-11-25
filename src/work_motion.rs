@@ -8,6 +8,10 @@
 //! screen and a turn that waits to be sent again have no live line, so what tells them goes on moving; and the rail, which has no other word
 //! for it, turns the same dots as the tab's mark, so that the product has one kind of motion.
 //!
+//! The mark of a TAB at work is not the grid any more (b3316, his A1065a; Rex Beta tells the work of a tab by three small dots that light one after the other): `sign`, three dots of
+//! 3.5 points in the box of the grid, a turn in 1.2 s, each dot 0.2 s behind the one before it, coming in over 0.18 s. The grid stays where it was for the head, the pill, the
+//! rail and the marks of other agents. A tab's tile does not breathe either (`workspace::tab_pulse`): the sign is the one thing that moves for it.
+//!
 //! `moves_for` is the one rule, a plain function that a test reads; `dots` and `rail_dots` draw what it says. A thing that moves while an agent
 //! works is a `Place` here and a row in the table of `look_rules/motion_tests.rs` with its reason.
 //!
@@ -43,6 +47,21 @@ pub const LINE_MARK_STEPS: [[f32; 6]; 6] = [
     [0.0, 0.34, 0.0, 0.56, 1.0, 0.78],
     [0.0, 0.0, 1.0, 0.34, 0.78, 0.56],
 ];
+
+/// How many dots the sign of a tab at work has, how wide each is and how far apart they stand, in points. Three of 3.5 and the gap of 1.25 make 13 points in a box of 12: the half
+/// point at each end is only air.
+pub const SIGN_DOTS: usize = 3;
+pub const SIGN_DOT: f32 = 3.5;
+const SIGN_GAP: f32 = 1.25;
+/// How long the sign takes for one turn, how long a dot is behind the one before it, and how long the sign takes to come in when it first appears (Rex Beta's own numbers).
+pub const SIGN_TURN: Duration = Duration::from_millis(1200);
+const SIGN_LATE: Duration = Duration::from_millis(200);
+pub const SIGN_IN: Duration = Duration::from_millis(180);
+/// How clear a dot is at rest and at its height: it rises to the height by a quarter of the turn, falls back by the half, and rests for the other half.
+const SIGN_LOW: f32 = 0.3;
+const SIGN_HIGH: f32 = 0.85;
+const SIGN_UP: f32 = 0.25;
+const SIGN_DOWN: f32 = 0.5;
 
 /// Where the window tells that an agent works by something that can move.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,8 +142,8 @@ fn look_of(turns: bool) -> &'static str {
     if turns { "turning" } else { "still" }
 }
 
-/// The mark that stands at the corner of a tile, or beside a name, while its agent works: the grid of dots that turn where `moves_for` says so and motion is
-/// wanted (`widgets::moves`), else one still dot of the same colour in the same box (`widgets::still_dot`). Its probe name is `work-turning-ID` or
+/// The mark that stands at the corner of a tile, or beside a name, while its agent works: the grid of dots that turn (for a tab, the sign of three dots, `sign`) where `moves_for` says so and
+/// motion is wanted (`widgets::moves`), else one still dot of the same colour in the same box (`widgets::still_dot`). Its probe name is `work-turning-ID` or
 /// `work-still-ID` (`work-still-tab-mark-3`), so that a script and a window test read which of the two is drawn; every name of a mark begins with `work-`
 /// and is a picture of 12 points, which the walks of the hit areas (`chat_ui::hit_tests`, `workspace::rules_tests::hit_tests`) list as not pressed.
 pub fn dots(place: Place, in_front: bool, theme: Theme, id: impl Into<ElementId>) -> AnyElement {
@@ -133,14 +152,57 @@ pub fn dots(place: Place, in_front: bool, theme: Theme, id: impl Into<ElementId>
     // Less motion keeps a slow pulse of the dot's opacity where the grid would have turned (b3406); the name still says `still`, since nothing steps.
     let pulses = !widgets::moves() && moves_for(place, in_front);
     let label = id.clone();
-    let mark = if turns {
-        widgets::dot_grid(MARK, theme.working(), id)
-    } else if pulses {
-        widgets::quiet(widgets::still_dot_in(MARK, theme.working()), id)
-    } else {
-        widgets::still_dot(MARK, theme.working())
+    let mark = match (turns, place) {
+        (true, Place::Tab) => sign(theme.working(), id),
+        (true, _) => widgets::dot_grid(MARK, theme.working(), id),
+        (false, _) if pulses => widgets::quiet(widgets::still_dot_in(MARK, theme.working()), id),
+        (false, _) => widgets::still_dot(MARK, theme.working()),
     };
     crate::probe::named(div().flex_none().child(mark), move || format!("work-{}-{label}", look_of(turns))).into_any_element()
+}
+
+/// How clear dot `dot` (0 to 2, from the left) of the sign is `elapsed` into the motion clock: it rises from `SIGN_LOW` to `SIGN_HIGH` in the first quarter of its turn, falls back in the
+/// second and rests for the other half, each stage eased at both ends; and dot `n` is `n` times `SIGN_LATE` behind the first, so that the light goes along the row.
+pub fn sign_level(dot: usize, elapsed: Duration) -> f32 {
+    let turn = SIGN_TURN.as_nanos();
+    let late = SIGN_LATE.as_nanos() * dot as u128 % turn;
+    // A dot whose turn has not begun yet is in the end of the one before it, which is its rest.
+    let at = (elapsed.as_nanos() + turn - late) % turn;
+    let part = at as f32 / turn as f32;
+    let (from, to, share) = if part < SIGN_UP {
+        (SIGN_LOW, SIGN_HIGH, part / SIGN_UP)
+    } else if part < SIGN_DOWN {
+        (SIGN_HIGH, SIGN_LOW, (part - SIGN_UP) / (SIGN_DOWN - SIGN_UP))
+    } else {
+        (SIGN_LOW, SIGN_LOW, 0.0)
+    };
+    from + (to - from) * share * share * (3.0 - 2.0 * share)
+}
+
+/// The three dots of the sign as they stand at `elapsed`, in `colour`, in the box of the grid (`MARK`).
+fn sign_row(colour: Hsla, elapsed: Duration) -> Div {
+    div()
+        .flex_none()
+        .size(px(MARK))
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(SIGN_GAP))
+        .children((0..SIGN_DOTS).map(|dot| widgets::dot(colour.opacity(sign_level(dot, elapsed)), SIGN_DOT)))
+}
+
+/// The sign of a tab at work, drawn where `moves_for` says it moves: a frame is asked for by a timer, `Motion::PULSE_FPS` a second, for as long as it is drawn (the light goes along
+/// the row in 1.2 s, and the grid's 12 a second would show it in steps), and not in a run that steps motion by hand, which draws the step of its own clock. It comes in over `SIGN_IN`
+/// when it first appears, so that a tab that begins to work does not flash.
+pub fn sign(colour: Hsla, id: ElementId) -> AnyElement {
+    let row = sign_row(colour, widgets::clock_elapsed());
+    let alive = if widgets::step_mode() {
+        row.into_any_element()
+    } else {
+        let ask = Animation::new(SIGN_TURN).repeat().with_max_fps(widgets::Motion::paced(widgets::Motion::PULSE_FPS));
+        row.with_animation(ElementId::NamedChild(std::sync::Arc::new(id.clone()), "sign".into()), ask, |row, _| row).into_any_element()
+    };
+    widgets::eased(widgets::moves(), div().flex_none().child(alive), ElementId::NamedChild(std::sync::Arc::new(id), "sign-in".into()), SIGN_IN, |sign: Div, done| sign.opacity(done))
 }
 
 /// The same for the rail, which redraws itself at its own beats (a grid that asked its window for every frame would cost the app more than the rest of
@@ -296,6 +358,43 @@ mod tests {
         assert_eq!((at(634), at(791)), (4, 4));
         assert_eq!((at(792), at(949)), (5, 5));
         assert_eq!((at(950), at(1900), at(1900 + 159)), (0, 0, 1), "and it goes on, turn after turn");
+    }
+
+    fn turn(share: f32) -> Duration {
+        SIGN_TURN.mul_f32(share)
+    }
+
+    #[test]
+    fn a_dot_of_the_sign_rises_in_the_first_quarter_of_the_turn_falls_in_the_second_and_rests_for_the_other_half() {
+        assert_eq!(sign_level(0, turn(0.0)), SIGN_LOW);
+        assert!((sign_level(0, turn(0.25)) - SIGN_HIGH).abs() < 1e-5, "a quarter of the turn is the top: {}", sign_level(0, turn(0.25)));
+        assert!((sign_level(0, turn(0.5)) - SIGN_LOW).abs() < 1e-5, "and half of it is back at rest");
+        for share in [0.55, 0.6, 0.7, 0.8, 0.9, 0.99] {
+            assert_eq!(sign_level(0, turn(share)), SIGN_LOW, "at {share} of the turn the dot rests");
+        }
+        assert_eq!(sign_level(0, SIGN_TURN), sign_level(0, Duration::ZERO), "the turn comes round");
+    }
+
+    #[test]
+    fn each_dot_of_the_sign_is_behind_the_one_before_it_by_the_same_time() {
+        for millis in (0..2500).step_by(11) {
+            let at = Duration::from_millis(millis);
+            assert_eq!(sign_level(1, at + SIGN_LATE), sign_level(0, at), "{millis}");
+            assert_eq!(sign_level(2, at + SIGN_LATE * 2), sign_level(0, at), "{millis}");
+        }
+    }
+
+    #[test]
+    fn the_light_goes_along_the_row_from_the_first_dot_to_the_last_and_no_dot_leaves_its_range() {
+        let top = |at: Duration| (0..SIGN_DOTS).max_by(|a, b| sign_level(*a, at).total_cmp(&sign_level(*b, at))).expect("the sign has dots");
+        let peak = turn(0.25);
+        assert_eq!((top(peak), top(peak + SIGN_LATE), top(peak + SIGN_LATE * 2)), (0, 1, 2), "the brightest dot is the first, then the second, then the third");
+        for dot in 0..SIGN_DOTS {
+            for millis in (0..3000).step_by(7) {
+                let level = sign_level(dot, Duration::from_millis(millis));
+                assert!((SIGN_LOW - 1e-6..=SIGN_HIGH + 1e-6).contains(&level), "dot {dot} at {millis} ms is {level}");
+            }
+        }
     }
 
     #[test]

@@ -99,6 +99,16 @@ const ROWS: &[Row] = &[
         reason: "six steps in 950 ms are about 6 a second, so 12 a second shows each step in the frame it falls in and no refresh of the display is needed; it asks only while it is \
                  drawn (while the line speaks), where motion is wanted (`widgets::moves`) and the clock is not stepped by hand, and the grid of the same pace is `widgets.rs`'s",
     },
+    // His A1065a (b3316): the sign of a tab at work (`work_motion::sign`), three dots that light one after the other.
+    Row {
+        file: "src/work_motion.rs",
+        calls: 2,
+        what: "the sign of three dots that light one after the other over a tab that is at work, a turn in 1.2 s",
+        when: When::Seen,
+        rate: Rate::Timer(Motion::PULSE_FPS),
+        reason: "the light goes along three dots and the clearness of each dot changes in every frame of a 1.2 s turn, so the 12 a second of the grid would show it in steps and 24 does not; it asks \
+                 only while a tab at work is drawn, where motion is wanted (`widgets::moves`) and the clock is not stepped by hand, and by a timer, never at the refresh of the display",
+    },
     Row {
         file: "src/widgets/shimmer.rs",
         calls: 2,
@@ -775,6 +785,7 @@ fn the_rows_of_the_timers_are_the_numbers_of_the_code() {
     assert_eq!(asked("src/widgets.rs", "the pulse"), Some(Rate::Timer(Motion::PULSE_FPS)));
     assert_eq!(asked("src/widgets.rs", "the grid of dots"), Some(Rate::Timer(Motion::DOT_FPS)));
     assert_eq!(asked("src/work_motion.rs", "the mark of six dots"), Some(Rate::Timer(Motion::DOT_FPS)));
+    assert_eq!(asked("src/work_motion.rs", "the sign of three dots"), Some(Rate::Timer(Motion::PULSE_FPS)));
     assert_eq!(asked("src/widgets/shimmer.rs", "the word that shimmers"), Some(Rate::Timer(SHIMMER_FPS)));
     // The ripples of the window with no tab are pinned beside their own code (`empty_window_tests`): the pace of the pulse.
     assert_eq!(asked("src/workspace/empty_window.rs", "the ripples"), Some(Rate::Timer(Motion::PULSE_FPS)));
