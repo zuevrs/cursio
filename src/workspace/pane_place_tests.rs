@@ -272,8 +272,9 @@ fn a_pane_carried_over_a_row_it_may_join_shows_no_gap_and_a_drop_joins_that_tab(
     assert_eq!(leaves(cx, &view), [vec![ONE], vec![THIRD, TWO], vec![FOURTH], vec![FIFTH]], "the pane joined the tab of the row it was dropped on");
 }
 
-/// A window 900 points wide with sixteen tabs along the top, more than the strip holds: the first fifteen have one pane each and the last has `ONE` and `TWO` and is in front, so the strip
-/// has been scrolled to the end of its row.
+/// A window 1200 points wide with sixteen tabs along the top, more than the strip holds: the first fifteen have one pane each and the last has `ONE` and `TWO` and is in front, so the strip
+/// has been scrolled to the end of its row. It is wide enough for the strip to show three chips whatever stands around it: on a PC the caption buttons and the rest of the bar leave a strip
+/// of 347 points in a window of 900, which shows two chips, and the test needs two that are both in view and not the last.
 fn open_scrolled(cx: &mut TestAppContext) -> Scene {
     let (guard, handle, view) = window(cx, |window, cx| {
         crate::app::bind_keys(cx);
@@ -288,7 +289,7 @@ fn open_scrolled(cx: &mut TestAppContext) -> Scene {
         ws
     });
     cx.update_window(handle, |_, window, cx| {
-        window.resize(gpui_kit::size(gpui_kit::px(900.0), gpui_kit::px(700.0)));
+        window.resize(gpui_kit::size(gpui_kit::px(1200.0), gpui_kit::px(700.0)));
         window.bounds_changed(cx);
         window.render_frame(cx);
     })
