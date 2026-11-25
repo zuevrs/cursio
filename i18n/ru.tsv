@@ -327,3 +327,41 @@ thread chat newchat new agent conversation acp default start talk	тред ча�
 New task...	Новая задача...
 worktree copy task branch new git agent parallel own folder checkout feature isolated work start session separate	рабочее дерево копия задача ветка новая git агент параллельно отдельная папка изолированная работа сессия
 Resume Thread	Возобновить Тред
+
+# The new words of the window of the keys pack (b3940): the commands that open a list of values or ask for a number, the page of the keys and the values of the lists (src/palette.rs, src/workspace/setting_asks.rs, src/workspace/setting_lists.rs, src/keymap/table.rs)
+Show keyboard shortcuts	Показать сочетания клавиш
+Change line height...	Изменить высоту строки...
+Change Terminal font weight...	Изменить толщину шрифта терминала...
+Change sound volume...	Изменить громкость звука...
+Select Font Weight...	Выбрать толщину шрифта...
+Select Sound Volume...	Выбрать громкость звука...
+Weight	Толщина
+Terminal font weight	Толщина шрифта терминала
+Volume	Громкость
+Sound volume	Громкость звука
+Keys	Клавиши
+Search the keys of the window	Искать среди клавиш окна
+close	закрыть
+font weight style face bold boldness thin light regular medium heavy thickness stroke typography text terminal	шрифт толщина насыщенность начертание жирность жирный тонкий светлый обычный средний вес текст терминал
+line height spacing leading percent percentage adjustment adjust lines rows gap taller shorter space terminal font	высота строки межстрочный интервал отступ процент проценты поправка строки зазор выше ниже терминал шрифт
+sound volume loud louder quiet quieter softer silent tone tones bell beep ding notification notifications level audio	звук громкость громко громче тихо тише беззвучно тон сигнал звонок уведомление уведомления уровень аудио
+keyboard shortcuts shortcut keys key bindings keybindings chords hotkeys cheat sheet help reference list all show	клавиатура сочетания клавиш горячие привязки шпаргалка справка список все показать
+A line height moves from {least} to {most} percent	Высота строки меняется от {least} до {most} процентов
+Line height is now {percent}	Высота строки теперь {percent}
+Type a line height adjustment in percent, from {least} to {most} (0 is the spacing the font gives). Enter sets it, Esc leaves.	Введите поправку к высоте строки в процентах, от {least} до {most} (0 — интервал, который задаёт шрифт). Enter применяет, Esc отменяет.
+Type a number of percent	Введите число процентов
+{typed} is not a number of percent	{typed} — не число процентов
+{why}. Type it again, or press Esc to leave.	{why}. Введите ещё раз или нажмите Esc, чтобы выйти.
+Custom {number}	Своя {number}
+Regular	Обычная
+Medium	Средняя
+Quiet	Тихо
+Normal	Нормально
+Loud	Громко
+light thin	светлая тонкая лёгкая
+regular normal	обычная нормальная обычный
+medium	средняя средний
+custom number	своя число номер
+quiet softer low	тихо тише ниже
+normal default	нормально обычная стандартная умолчанию
+loud louder high	громко громче выше
