@@ -50,6 +50,21 @@ pub fn glow(elapsed: Duration, level: f32, breathes: bool) -> f64 {
     voice.max(DIM + (1.0 - DIM) * swell)
 }
 
+/// How many steps one breath is cut into for the system to animate: the dot's brightness at each, joined by straight lines, which at steps of 50 ms is the curve to the eye.
+pub const BREATH_STEPS: u32 = 40;
+
+/// The dot's brightness at each step of one breath, from its start to its end, for a voice at `level`: what `glow` says at that moment of the breath. The first and the last are the same, so
+/// that an animation that repeats them has no corner. The system is handed them once and draws the dot at every frame by itself, in place of a call for each (`Hud::breathe`).
+pub fn breath_frames(level: f32) -> Vec<f64> {
+    (0..=BREATH_STEPS).map(|step| glow(BREATH * step / BREATH_STEPS, level, true)).collect()
+}
+
+/// How far into its breath the dot is when the microphone has been open for `elapsed`, in seconds: an animation that is put on starts from here, so that one put on again because the voice
+/// changed goes on from where the dot was and not from the start of a breath.
+pub fn breath_offset(elapsed: Duration) -> f64 {
+    elapsed.as_secs_f64() % BREATH.as_secs_f64()
+}
+
 /// How a caption looks.
 pub fn look(caption: &Caption) -> Look {
     match caption {
@@ -78,10 +93,10 @@ pub use panel::Hud;
 
 #[cfg(target_os = "macos")]
 mod panel {
-    use super::{Dot, glow, look};
+    use super::{BREATH, Dot, breath_frames, breath_offset, glow, look};
     use crate::dictation::Caption;
     use objc2::rc::Retained;
-    use objc2::runtime::AnyClass;
+    use objc2::runtime::{AnyClass, AnyObject};
     use objc2::{MainThreadMarker, msg_send};
     use objc2_app_kit::{
         NSAutoresizingMaskOptions, NSBackingStoreType, NSColor, NSFont, NSGlassEffectView,
@@ -104,6 +119,10 @@ mod panel {
     const LIFT: f64 = 88.0;
     /// NSStatusWindowLevel: over ordinary windows and the Dock.
     const LEVEL: isize = 25;
+    /// What the breath on the dot's layer is called, so that a new one takes the place of the old.
+    const BREATH_KEY: &str = "breath";
+    /// How far the voice has to move from the level a breath was made for before the breath is made again: the breath is the brighter of the swell and the voice, so a new level is a new shape.
+    const LEVEL_STEP: f32 = 0.04;
 
     pub struct Hud {
         panel: Retained<NSPanel>,
@@ -113,6 +132,8 @@ mod panel {
         since: Cell<Option<Instant>>,
         /// The last level of the voice, for the moments between two reports of it.
         last_level: Cell<f32>,
+        /// The level that the breath now on the dot's layer was made for: none where no breath runs (a caption that is not listening, a dot that may not move, a layer that is not there).
+        breathing: Cell<Option<f32>>,
     }
 
     fn text(string: &str) -> Retained<NSString> {
@@ -167,6 +188,8 @@ mod panel {
             let content = NSView::initWithFrame(mtm.alloc(), rect);
             let dot = NSTextField::labelWithString(&text("●"), mtm);
             dot.setFont(Some(&NSFont::systemFontOfSize(DOT)));
+            // The breath of the dot is an animation of its layer (`breathe`), and a view has one only when it is asked to have it.
+            dot.setWantsLayer(true);
             let label = NSTextField::labelWithString(&text(""), mtm);
             label.setFont(Some(&NSFont::systemFontOfSize_weight(15.0, 0.23)));
             label.setLineBreakMode(NSLineBreakMode::ByTruncatingHead);
@@ -196,7 +219,7 @@ mod panel {
                 round(&blur, HEIGHT / 2.0);
                 panel.setContentView(Some(&blur));
             }
-            Hud { panel, dot, label, since: Cell::new(None), last_level: Cell::new(0.0) }
+            Hud { panel, dot, label, since: Cell::new(None), last_level: Cell::new(0.0), breathing: Cell::new(None) }
         }
 
         /// Shows what the caption says, in the middle of the bottom of the
@@ -223,6 +246,7 @@ mod panel {
             };
             self.dot.setTextColor(Some(&colour));
             self.dot.setAlphaValue(self.brightness());
+            self.breathe();
 
             let wanted = self.label.sizeThatFits(NSSize::new(MAX_TEXT, HEIGHT));
             let width = wanted.width.clamp(MIN_TEXT, MAX_TEXT).ceil();
@@ -253,18 +277,75 @@ mod panel {
             }
         }
 
-        /// The voice reports its level about fifteen times a second: the dot is brighter for it, and goes on breathing between the words.
+        /// The voice reports its level about fifteen times a second: the dot is brighter for it, and goes on breathing between the words. A breath that the system is running is made again only
+        /// when the voice has moved enough to change its shape; a dot that has none follows the voice at each report.
         pub fn level(&self, level: f32) {
-            if self.since.get().is_some() {
-                self.last_level.set(level);
-                self.dot.setAlphaValue(self.brightness());
+            if self.since.get().is_none() {
+                return;
+            }
+            self.last_level.set(level);
+            match self.breathing.get() {
+                Some(made_for) if (level - made_for).abs() < LEVEL_STEP => {}
+                Some(_) => self.breathe(),
+                None => self.dot.setAlphaValue(self.brightness()),
             }
         }
 
         pub fn hide(&self) {
             self.since.set(None);
             self.last_level.set(0.0);
+            self.stop_breath();
             self.panel.orderOut(None);
+        }
+
+        /// Puts the dot's breath on its layer as ONE animation that the system runs at every frame by itself (`breath_frames`, repeating, from where the breath is now), in place of a call for each
+        /// frame that would be as slow as the voice's reports; or takes it away, where the caption is not listening or the dot may not move. Where the layer or the classes are not there the dot
+        /// follows the voice at each report, as it did.
+        fn breathe(&self) {
+            let Some(since) = self.since.get().filter(|_| crate::widgets::moves()) else {
+                return self.stop_breath();
+            };
+            let (Some(animations), Some(numbers), Some(lists)) =
+                (AnyClass::get(c"CAKeyframeAnimation"), AnyClass::get(c"NSNumber"), AnyClass::get(c"NSMutableArray"))
+            else {
+                return self.stop_breath();
+            };
+            let level = self.last_level.get();
+            let frames = breath_frames(level);
+            // SAFETY: a layer-backed view's layer is a CALayer, and these are the calls of QuartzCore (which AppKit has loaded) with the types that its headers give them: `values` an array of
+            // numbers, the times in seconds (`double`), `repeatCount` a `float`. The objects made here are autoreleased and used within this call; the layer keeps the animation.
+            unsafe {
+                let layer: *mut AnyObject = msg_send![&*self.dot, layer];
+                if layer.is_null() {
+                    return self.stop_breath();
+                }
+                let list: *mut AnyObject = msg_send![lists, arrayWithCapacity: frames.len()];
+                for frame in &frames {
+                    let number: *mut AnyObject = msg_send![numbers, numberWithDouble: *frame];
+                    let _: () = msg_send![list, addObject: number];
+                }
+                let animation: *mut AnyObject = msg_send![animations, animationWithKeyPath: &*text("opacity")];
+                let _: () = msg_send![animation, setValues: list];
+                let _: () = msg_send![animation, setDuration: BREATH.as_secs_f64()];
+                let _: () = msg_send![animation, setRepeatCount: f32::INFINITY];
+                let _: () = msg_send![animation, setTimeOffset: breath_offset(since.elapsed())];
+                let _: () = msg_send![layer, addAnimation: animation, forKey: &*text(BREATH_KEY)];
+            }
+            self.breathing.set(Some(level));
+        }
+
+        /// Takes the breath off the dot's layer, if one is on it.
+        fn stop_breath(&self) {
+            if self.breathing.take().is_none() {
+                return;
+            }
+            // SAFETY: a layer-backed view's layer is a CALayer, which has `removeAnimationForKey:`.
+            unsafe {
+                let layer: *mut AnyObject = msg_send![&*self.dot, layer];
+                if !layer.is_null() {
+                    let _: () = msg_send![layer, removeAnimationForKey: &*text(BREATH_KEY)];
+                }
+            }
         }
     }
 }
@@ -337,6 +418,31 @@ mod tests {
             }
         }
         assert!((glow(BREATH / 3, 1.0, true) - 1.0).abs() < 1e-9, "a loud voice is as bright as the dot goes, whatever the breath");
+    }
+
+    #[test]
+    fn a_breath_given_to_the_system_is_the_curve_of_glow_and_comes_round_with_no_corner() {
+        let last = BREATH_STEPS as usize;
+        for level in [0.0_f32, 0.2, 0.6, 1.0] {
+            let frames = breath_frames(level);
+            assert_eq!(frames.len(), last + 1, "a step at each end of the breath and the ones between");
+            assert!((frames[0] - frames[last]).abs() < 1e-9, "one breath runs into the next: {frames:?}");
+            for (step, brightness) in frames.iter().enumerate() {
+                let now = BREATH * step as u32 / BREATH_STEPS;
+                assert!((brightness - glow(now, level, true)).abs() < 1e-12, "step {step} at {level}: what glow says at that moment");
+            }
+        }
+        assert!(breath_frames(1.0).iter().all(|frame| (frame - 1.0).abs() < 1e-9), "a loud voice holds the dot at full for the whole breath");
+        let silent = breath_frames(0.0);
+        let (dimmest, brightest) = (silent.iter().copied().fold(f64::MAX, f64::min), silent.iter().copied().fold(f64::MIN, f64::max));
+        assert!(dimmest >= DIM - 1e-9 && brightest <= 1.0 + 1e-9 && brightest - dimmest > 0.5, "a silent one lets it swell and fade across the range: {silent:?}");
+    }
+
+    #[test]
+    fn an_animation_that_is_put_on_starts_where_the_breath_is() {
+        assert_eq!(breath_offset(Duration::ZERO), 0.0);
+        assert!((breath_offset(BREATH * 3 + Duration::from_millis(500)) - 0.5).abs() < 1e-9, "three breaths and half a second in");
+        assert!(breath_offset(BREATH - Duration::from_millis(1)) < BREATH.as_secs_f64(), "never a whole breath: that is the start of the next");
     }
 
     #[test]
