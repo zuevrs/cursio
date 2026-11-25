@@ -4148,6 +4148,8 @@ pub struct OmpRpcBridge {
     pending_elicit: HashMap<u64, ExtensionUiRequest>,
     /// The picks that are still to be made for a list of ticks that a person has answered as one card, as omp asks the list again (`Picking`).
     picking: Option<Picking>,
+    /// A Stop was asked and the run that it stops has not ended: a form that the Stop cancels is no news for the Thread, because the line that ends the Stop says that the turn is over.
+    stopped: bool,
     /// The sign-in that a window began and omp has not ended: the page that omp opens belongs to it, and no other is sent behind it (`login_still_waiting`).
     login: Option<SignIn>,
     /// The entry of the session's tree that the open being made is to stand at (`leaf` of a `session/load` into the session omp is in): it is moved to before the messages are read
@@ -4337,6 +4339,7 @@ impl OmpRpcBridge {
             pending_goal_acp_id: None,
             pending_elicit: HashMap::new(),
             picking: None,
+            stopped: false,
             login: None,
             pending_leaf: None,
             leaf_text: None,
@@ -4728,6 +4731,7 @@ impl OmpRpcBridge {
                     }
                 }
                 "session/prompt" => {
+                    self.stopped = false;
                     let cmds = translate_prompt_params_to_rpc(&params, self.streaming);
                     for cmd in cmds {
                         match &cmd {
@@ -4776,6 +4780,7 @@ impl OmpRpcBridge {
                 }
                 "session/cancel" => {
                     self.stop_picking();
+                    self.stopped = true;
                     for cmd in translate_acp_to_rpc(&Message::Request { id: id.clone(), method, params }, self.streaming) {
                         self.send_cmd(cmd, &mut to_rpc);
                     }
@@ -4787,6 +4792,7 @@ impl OmpRpcBridge {
                 match method.as_str() {
                     "session/cancel" => {
                         self.stop_picking();
+                        self.stopped = true;
                         for cmd in translate_acp_to_rpc(&Message::Notice { method, params }, self.streaming) {
                             self.send_cmd(cmd, &mut to_rpc);
                         }
@@ -4939,7 +4945,7 @@ impl OmpRpcBridge {
                         // A form that failed on the way is cancelled as one that was given up: the turn of omp ends with it, and the Thread says so.
                         (ExtensionUiRequest::Form { id, .. }, Err(_)) => {
                             to_rpc.push(ExtensionUiResponse::cancelled(id.as_str()).to_json_line());
-                            to_engine.push(note_update(&self.session_id, "info", tr!(FORM_CANCELLED_WORDS)));
+                            self.say_form_cancelled(&mut to_engine);
                         }
                         _ => {
                             let ext_resp = match result {
@@ -4965,10 +4971,10 @@ impl OmpRpcBridge {
         };
         match crate::acp::omp_form::answered(html, retry.as_deref(), result) {
             Answered::Data(data) => to_rpc.push(ExtensionUiResponse::form(id.as_str(), data).to_json_line()),
-            // omp ends the turn at a form that was cancelled (it sends the model nothing more), so the Thread says that the question is over and the turn with it.
+            // omp ends the turn at a form that was cancelled (it sends the model nothing more), so the Thread says that the question is over and the turn with it, unless it was a Stop that cancelled it.
             Answered::Cancelled => {
                 to_rpc.push(ExtensionUiResponse::cancelled(id.as_str()).to_json_line());
-                to_engine.push(note_update(&self.session_id, "info", tr!(FORM_CANCELLED_WORDS)));
+                self.say_form_cancelled(to_engine);
             }
             Answered::Gave(words) => {
                 to_rpc.push(ExtensionUiResponse::cancelled(id.as_str()).to_json_line());
@@ -4987,6 +4993,13 @@ impl OmpRpcBridge {
                     None => to_rpc.push(ExtensionUiResponse::cancelled(id.as_str()).to_json_line()),
                 }
             }
+        }
+    }
+
+    /// The Thread's note that a form was cancelled and the turn with it. A Stop is told by the line that ends it, so a form that the Stop cancels adds no note to say it again.
+    fn say_form_cancelled(&self, to_engine: &mut Vec<Message>) {
+        if !self.stopped {
+            to_engine.push(note_update(&self.session_id, "info", tr!(FORM_CANCELLED_WORDS)));
         }
     }
 
@@ -5103,10 +5116,14 @@ impl OmpRpcBridge {
                         // Every event, each update as its increment only (`MessageUpdates`): a long answer is not written again whole with each word.
                         self.send_cmd(RpcCommand::SetEventFilter { events: None, message_updates: Some(MessageUpdates::Delta) }, &mut to_rpc);
                     }
-                    RpcEvent::AgentStart => self.streaming = true,
+                    RpcEvent::AgentStart => {
+                        self.streaming = true;
+                        self.stopped = false;
+                    }
                     RpcEvent::AgentEnd { messages } => {
                         self.streaming = false;
                         self.picking = None;
+                        self.stopped = false;
                         self.cancel_all_host_tools();
                         self.send_cmd(RpcCommand::GetSessionStats, &mut to_rpc);
                         if let Some(acp_id) = self.pending_prompt_acp_id.take() {

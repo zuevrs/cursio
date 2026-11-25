@@ -799,6 +799,30 @@ fn a_stop_answers_the_form_cancelled_and_omp_is_told_so() {
     assert!(talk.asks_is_empty());
 }
 
+/// A Stop is told by the line that ends it, so the form that it cancels brings no note that says the turn is over a second time. The engine tells omp to stop first and answers the
+/// card `cancelled` after it (`cancel_turn`), and the bridge goes by that order. A form of the run that follows, which the person lets go of, is told by the note again.
+#[test]
+fn a_stop_that_cancels_the_form_adds_no_note_to_the_line_that_says_stopped() {
+    let mut talk = thread();
+    let (mut bridge, id) = asked_of_engine(&mut talk, COMMON);
+    assert!(card_in(&talk.heard()).is_some());
+    let from = talk.sent.len();
+    talk.says(chat::Input::Cancel);
+    let (mut to_omp, mut notes) = (Vec::new(), Vec::new());
+    for line in talk.sent[from..].iter().filter(|sent| sent["method"] == "session/cancel" || (sent["id"] == id && sent.get("result").is_some())) {
+        let (lines, told) = bridge.from_engine(&line.to_string());
+        to_omp.extend(parsed(&lines));
+        notes.extend(notes_of(&told));
+    }
+    assert!(to_omp.contains(&json!({"type": "extension_ui_response", "id": "f1", "cancelled": true})), "omp is told that the form was cancelled: {to_omp:?}");
+    assert!(notes.is_empty(), "the line that ends the Stop says that the turn is over, and a note after it says it twice: {notes:?}");
+    bridge.from_rpc(&json!({"type": "agent_start"}).to_string());
+    let (_, told) = bridge.from_rpc(&frame("f2", COMMON));
+    let (id, _) = request_of(&told);
+    let (_, told) = bridge.from_engine(&reply(&id, json!({"action": "cancel"})));
+    assert_eq!(notes_of(&told).len(), 1, "a card that the person let go of is told by its note: {told:?}");
+}
+
 #[test]
 fn the_words_that_stand_around_a_field_are_in_the_card_that_the_person_reads() {
     let mut talk = thread();
