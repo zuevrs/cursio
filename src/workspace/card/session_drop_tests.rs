@@ -103,7 +103,9 @@ fn a_row_let_go_over_a_pane_goes_back_to_its_session_in_that_pane_and_opens_no_t
 fn the_pane_under_the_pointer_shows_the_box_that_says_what_a_drop_does_and_it_is_gone_when_the_pointer_leaves(cx: &mut TestAppContext) {
     let (_guard, handle, view) = the_window(cx);
     pick_up_row(cx, handle);
-    assert!(spots(cx, handle, "session-drop-box-").is_empty(), "the pointer is over the panel, and no pane shows a box");
+    assert!(spots(cx, handle, "session-drop-box-").is_empty(), "the pointer is over the card of the Sessions, and no pane shows a box, though the pane lies under the card");
+    // The card is a float over the panes (his A1089a: a window this narrow keeps the Sessions in the card of the strip, not in a panel beside the panes): the places that it takes are its own.
+    let card = middle(cx, handle, "sessions-card", "sessions-card");
     let zone = spots(cx, handle, "session-drop-")["session-drop-1"];
     let over = middle(cx, handle, "session-drop-", "session-drop-1");
     drag_to(cx, handle, over);
@@ -111,13 +113,13 @@ fn the_pane_under_the_pointer_shows_the_box_that_says_what_a_drop_does_and_it_is
     assert_eq!(boxes.keys().collect::<Vec<_>>(), vec!["session-drop-box-1"], "the pane that the pointer is over shows its box, and no other");
     let [x, y, w, h] = boxes["session-drop-box-1"];
     assert!(x > zone[0] && y > zone[1] && x + w < zone[0] + zone[2] && y + h < zone[1] + zone[3], "the box lies inside the card of the pane: {boxes:?} in {zone:?}");
-    // Back over the panel: the pane is left, and its box goes.
-    drag_to(cx, handle, (130.0, 400.0));
+    // Back over the card: the pane is left, and its box goes.
+    drag_to(cx, handle, card);
     assert!(spots(cx, handle, "session-drop-box-").is_empty(), "the pointer left the pane: no box");
-    // Back over the pane and let go over the panel: the carry ends with no drop, and the next one starts with no box.
+    // Back over the pane and let go over the card: the carry ends with no drop, and the next one starts with no box.
     drag_to(cx, handle, over);
     assert_eq!(spots(cx, handle, "session-drop-box-").len(), 1, "the pane shows its box again");
-    let_go(cx, handle, (130.0, 400.0));
+    let_go(cx, handle, card);
     assert!(spots(cx, handle, "session-drop-").is_empty(), "the carry is over: no pane takes a drop and none shows a box");
     pick_up_row(cx, handle);
     assert!(spots(cx, handle, "session-drop-box-").is_empty(), "a new carry shows no box until its pointer is over a pane");

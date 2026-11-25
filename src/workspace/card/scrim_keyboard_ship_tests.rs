@@ -4,7 +4,7 @@
 //! say `window.prevent_default()` (GPUI gives the focus to a tracked element after the element's own listeners) and the first test here must
 //! read the keyboard after it, as the test of the menu of marks does (`scrim_keyboard_tests.rs`, which has the helpers).
 
-use super::scrim_keyboard_tests::{Layer, at, assert_shortcuts_work, back_to_the_pane, drawn, press_at};
+use super::scrim_keyboard_tests::{Layer, at, assert_shortcuts_work, back_to_the_pane, drawn, press_at, put_the_sessions_card_away};
 use super::panel_foot_tests::Scaled;
 use super::scene_tests::{press, scene};
 use super::*;
@@ -12,8 +12,10 @@ use crate::workspace::popover_kit::{click, spots};
 use gpui_kit::{AnyWindowHandle, MouseButton, TestAppContext};
 
 /// The Files panel is open at the right and the sheet for a pull request lies over it, with the keyboard in it as it has it when it opens.
-/// GitHub is said not to be there, so that the sheet asks nothing of git or of the network away from the window.
+/// GitHub is said not to be there, so that the sheet asks nothing of git or of the network away from the window. The Sessions card, which the scene opens with, is put away first (his A1089a:
+/// it is a layer over the whole window that shuts at a press elsewhere, so a press beside the sheet would meet it first).
 fn open_the_sheet(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) -> Layer {
+    put_the_sessions_card_away(cx, handle, workspace);
     cx.update_window(handle, |_, window, cx| {
         workspace.update(cx, |ws, cx| {
             // The panel follows the folder that it already follows: it does not go to look for the folder of the pane.

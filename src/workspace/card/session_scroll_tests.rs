@@ -4,8 +4,6 @@
 //! sessions were at work).
 
 use super::*;
-use crate::workspace::popover_kit::{drawn};
-use gpui_kit::test::TestWindowExt as _;
 
 #[test]
 fn a_measured_section_is_seen_where_it_is_in_the_list() {

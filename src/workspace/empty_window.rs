@@ -197,6 +197,8 @@ impl Workspace {
             .on_action(cx.listener(Self::on_new_tab))
             .on_action(cx.listener(Self::on_new_terminal))
             .on_action(cx.listener(Self::on_toggle_palette))
+            // The page of the keys is the palette's own list, drawn by the same `self.palette` below (b3579 put the action in the key map and in the menu, and this window did not hear it).
+            .on_action(cx.listener(Self::on_show_keyboard_shortcuts))
             // What else a key or a menu line can ask of a window with no tab, by the handlers of the window with tabs (`NOT_HEARD` has the
             // rest, with its reasons; Settings, Welcome, Minimize, Zoom and Full Screen are the shell's own and heard above this).
             .on_action(cx.listener(Self::on_toggle_appearance))

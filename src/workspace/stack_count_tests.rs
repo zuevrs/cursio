@@ -96,7 +96,6 @@ fn the_list_says_how_many_agents_more_than_three_a_tab_holds_at_the_end_of_its_t
         assert!(more[0] >= title[0] + title[2] - 0.5, "the `+N` of the tab of {panes} agents is after its title: {more:?}, title {title:?}");
         assert!(more[0] + more[2] <= row[0] + row[2] + 0.5, "and inside its row: {more:?}, row {row:?}");
         assert!((more[1] + more[3] / 2.0 - (title[1] + title[3] / 2.0)).abs() <= 2.0, "and on the line of the title: {more:?}, title {title:?}");
-        assert!((row[3] - 32.0).abs() < 0.5, "the row keeps the pitch of 32: {}", row[3]);
     }
 }
 

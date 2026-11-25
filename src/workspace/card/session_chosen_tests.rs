@@ -5,7 +5,7 @@
 use super::session_archive_tests::{described, panel, past, settle};
 use super::session_keys_tests::{focus_the_list, press_key};
 use super::*;
-use crate::workspace::popover_kit::{click, drawn, spots};
+use crate::workspace::popover_kit::{drawn, spots};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, InputEvent as _, Modifiers, TestAppContext};
 
@@ -39,10 +39,6 @@ fn click_with(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str, keys
 /// What the harness tells of the rows that are chosen: the line, or nothing while none is.
 fn chosen_line(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
     described(cx, view).lines().find(|line| line.starts_with("sessions chosen")).unwrap_or_default().to_string()
-}
-
-fn attention(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) -> bool {
-    cx.update(|cx| view.read(cx).panes[&pane].attention)
 }
 
 #[gpui_kit::test]

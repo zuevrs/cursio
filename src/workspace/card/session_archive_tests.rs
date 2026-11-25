@@ -101,23 +101,6 @@ pub(super) fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     }
 }
 
-/// How many letters of `title` a box `room` points wide shows before its ellipsis, in the size and weight a title is set in.
-pub(super) fn letters_in(cx: &mut TestAppContext, handle: AnyWindowHandle, title: &str, room: f32) -> usize {
-    cx.update_window(handle, |_, window, _| {
-        let width = |text: &str| calm::text_width(window, text, 13.0, gpui_kit::FontWeight::MEDIUM);
-        let ellipsis = width("\u{2026}");
-        let mut letters = 0;
-        for (at, letter) in title.char_indices() {
-            if width(&title[..at + letter.len_utf8()]) + ellipsis > room {
-                break;
-            }
-            letters += 1;
-        }
-        letters
-    })
-    .expect("the window is open")
-}
-
 /// What the harness tells of the list of sessions (`sessions_describe`).
 pub(super) fn described(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
     cx.update(|cx| {

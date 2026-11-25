@@ -2,7 +2,7 @@
 //! that asked for the file (`file_beside.rs`). The card has no listener of a press, so no press can put it away: Esc and its cross do, and
 //! whichever way it goes, the keyboard is back in the pane and no shortcut is dead. See `scrim_keyboard_tests.rs`.
 
-use super::scrim_keyboard_tests::{Layer, back_to_the_pane, drawn, press_at};
+use super::scrim_keyboard_tests::{Layer, back_to_the_pane, drawn, press_at, put_the_sessions_card_away};
 use super::panel_foot_tests::Scaled;
 use super::scene_tests::{press, scene};
 use super::*;
@@ -23,8 +23,10 @@ fn conversation() -> Vec<crate::chat::Event> {
     ]
 }
 
-/// A change over the panes: a folder that git does not know, which says so and reads nothing away from the window. It has the keyboard.
+/// A change over the panes: a folder that git does not know, which says so and reads nothing away from the window. It has the keyboard. The Sessions card, which the scene opens with, is
+/// put away first (his A1089a: it is a layer over the whole window that shuts at a press elsewhere, so a press meant for the Thread or the card would meet it first).
 fn open_the_change(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) -> Layer {
+    put_the_sessions_card_away(cx, handle, workspace);
     cx.update_window(handle, |_, window, cx| {
         workspace.update(cx, |ws, cx| ws.card_peek(Change { path: "notes/".to_string(), mark: files::Mark::Untracked }, None, window, cx))
     })
@@ -38,8 +40,9 @@ fn open_the_change(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: 
 }
 
 /// A file of the project, over the panes, or beside the Thread of pane 1 when that is one that has the room. The file is not on the disk,
-/// which the card says. It has the keyboard.
+/// which the card says. It has the keyboard. The Sessions card is put away first, as for the change.
 fn open_the_file(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) -> Layer {
+    put_the_sessions_card_away(cx, handle, workspace);
     cx.update_window(handle, |_, window, cx| {
         workspace.update(cx, |ws, cx| {
             let root = ws.files.tree.as_ref().map(|tree| tree.root().to_path_buf()).expect("the stand-in tree");

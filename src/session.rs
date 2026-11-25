@@ -1526,15 +1526,6 @@ impl Session {
         };
     }
 
-    /// Says that `pane` wakes the pane that started it as `mode` says, as the server's `Info` does.
-    #[cfg(all(test, feature = "offscreen"))]
-    pub fn set_wake_for_test(&self, pane: u32, mode: crate::wire::WakeMode) {
-        match mode {
-            crate::wire::WakeMode::End => lock(&self.shared.wake_panes).remove(&pane),
-            other => lock(&self.shared.wake_panes).insert(pane, other),
-        };
-    }
-
     /// Says that `pane` has shown nothing for `minutes`, as the server's `Info` does.
     #[cfg(all(test, feature = "offscreen"))]
     pub fn set_quiet_for_test(&self, pane: u32, minutes: Option<u64>) {
