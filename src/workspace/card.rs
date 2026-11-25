@@ -23,6 +23,8 @@ mod preview;
 mod session_buttons;
 // The archives of the last seconds, for the key that takes one back (b3724).
 pub(in crate::workspace) mod session_archive_history;
+// Shift-Command-Z after an undo of an archive: the archive that was taken back last is put away again (b3604).
+mod session_redo;
 // The lines of the card on a row of an earlier session: the folder, the computer, the worktree, the agent and where it was read from (b3371).
 mod session_facts;
 mod session_marks;

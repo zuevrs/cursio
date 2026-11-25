@@ -733,6 +733,10 @@ pub enum Command {
     /// program marked and the paths of files that are there, the one nearest the foot of the screen first, and the one that is picked opens as a Command-click on it opens. Its key is
     /// Shift-Command-H (Alt-Shift-H on Windows): Cursor's own chord for it is `Go to a tab` here.
     OpenScreenLink,
+    /// Puts an archive away again that an Undo took back a moment ago (b3604, Rex Beta's `Redo`): the one taken back last, and then the one before it. It is listed only straight after an undo of
+    /// an archive (the Command-Z of the window or the Undo on the line) and while seven seconds have not gone by since, and a press of Archive in between takes it away (`workspace/card/session_redo.rs`).
+    /// Its key is Shift-Command-Z; a field that has the keyboard keeps its own.
+    Redo,
 }
 
 impl Command {
@@ -995,6 +999,7 @@ impl Command {
         Command::RecentTabsOldest,
         Command::MoveToWindow,
         Command::HardReload,
+        Command::Redo,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1261,6 +1266,7 @@ impl Command {
             Command::RecentTabsOldest => tr_const!("Recently used tabs, oldest first"),
             Command::MoveToWindow => tr_const!("Move to window"),
             Command::HardReload => tr_const!("Hard reload"),
+            Command::Redo => tr_const!("Redo"),
         }
     }
 
@@ -1580,6 +1586,7 @@ impl Command {
             Command::GlanceAtHeads => "glance-at-heads",
             Command::ShowKeyboardShortcuts => "show-keyboard-shortcuts",
             Command::HardReload => "hard-reload",
+            Command::Redo => "redo-archive",
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
             Command::Quit => "quit",
@@ -1986,6 +1993,7 @@ impl Command {
             Command::RecentTabsOldest => tr_const!("recent recently used tabs switch switcher mru oldest least earliest first back walk cycle jump ctrl shift tab hold"),
             Command::MoveToWindow => tr_const!("move window agent thread session separate own another second new detach pop out open screen monitor display"),
             Command::HardReload => tr_const!("hard reload refresh page browser cache bypass again server fresh shift"),
+            Command::Redo => tr_const!("redo again repeat undo undone archive archived put away session sessions list fold back last"),
         }
     }
 }

@@ -6,6 +6,10 @@
 //! A press that put several sessions away at once (`Archive all`, `Archive older sessions`: b3703, b3704) is ONE entry, a group: one Command-Z takes the whole group back, as one
 //! Undo of its line does.
 //!
+//! Shift-Command-Z puts an archive away again (b3604): the one that an undo took back LAST first, then the one taken back before it, so two undos are redone in the order they were done in
+//! the other way round. It is the step straight after an undo and nothing else: a new press of Archive empties what can be redone, and so do the seven seconds, which begin again with each
+//! undo and each redo.
+//!
 //! The history is a plain list of the presses (the sessions and how each stood before the press) with the moment the key stops; it knows no window, so
 //! that the rule is read and tried without one.
 
@@ -33,7 +37,9 @@ fn group_of(presses: &[Pressed<'_>]) -> Group {
 #[derive(Debug, Default)]
 pub(in crate::workspace) struct History {
     presses: Vec<Group>,
-    /// When the key stops taking them back: seven seconds after the last press of Archive or the last Command-Z that took one back.
+    /// What an undo took back and nothing has been done since, the one taken back last at the end: what Shift-Command-Z puts away again, newest undone first. A new press of Archive empties it.
+    undone: Vec<Group>,
+    /// When the key stops taking them back: seven seconds after the last press of Archive, the last Command-Z that took one back or the last Shift-Command-Z that put one away again.
     until: Option<Instant>,
 }
 
@@ -43,9 +49,21 @@ impl History {
         self.pressed_together(&[press], now);
     }
 
-    /// One press that put these sessions away together, at `now`: a single entry that the key takes back whole. None is no press.
+    /// One press that put these sessions away together, at `now`: a single entry that the key takes back whole. None is no press. A press is a new action, so what an undo had taken back is
+    /// no longer the step straight after it and cannot be redone.
     pub(in crate::workspace) fn pressed_together(&mut self, presses: &[Pressed<'_>], now: Instant) {
         self.forget_if_over(now);
+        if presses.is_empty() {
+            return;
+        }
+        self.undone.clear();
+        self.presses.push(group_of(presses));
+        self.until = Some(now + KEYS_FOR);
+    }
+
+    /// The sessions of a press that Shift-Command-Z put away again, at `now`: an entry that Command-Z takes back as it takes back any press of Archive. What is still to be redone stays as it was,
+    /// for a redo is no new action. None is no press.
+    pub(in crate::workspace) fn pressed_again(&mut self, presses: &[Pressed<'_>], now: Instant) {
         if presses.is_empty() {
             return;
         }
@@ -62,18 +80,43 @@ impl History {
         Some(press)
     }
 
-    /// The Undo of a line took back the press of this session that stood as `before`: the key has nothing to take back for it, or it would put the
-    /// session where the button had put it already and a Command-Z would be spent on that.
-    pub(in crate::workspace) fn taken_by_the_button(&mut self, press: Pressed<'_>) {
-        self.taken_together_by_the_button(&[press]);
+    /// The Command-Z that took the press `group` back put its sessions in the list again (`take_back` gave it, and the window did what it says for the sessions that were still away): it is
+    /// the step that Shift-Command-Z puts away again.
+    pub(in crate::workspace) fn took_back(&mut self, group: Group) {
+        if !group.is_empty() {
+            self.undone.push(group);
+        }
+    }
+
+    /// The Undo of a line took back the press of this session that stood as `before`, at `now`: the key has nothing to take back for it, or it would put the
+    /// session where the button had put it already and a Command-Z would be spent on that. An undo is an undo, so Shift-Command-Z puts it away again.
+    pub(in crate::workspace) fn taken_by_the_button(&mut self, press: Pressed<'_>, now: Instant) {
+        self.taken_together_by_the_button(&[press], now);
     }
 
     /// The Undo of the line of a press that put several sessions away took the whole press back: the same, for the group.
-    pub(in crate::workspace) fn taken_together_by_the_button(&mut self, presses: &[Pressed<'_>]) {
+    pub(in crate::workspace) fn taken_together_by_the_button(&mut self, presses: &[Pressed<'_>], now: Instant) {
         let group = group_of(presses);
         if let Some(at) = self.presses.iter().rposition(|kept| *kept == group) {
-            self.presses.remove(at);
+            let taken = self.presses.remove(at);
+            self.undone.push(taken);
+            self.until = Some(now + KEYS_FOR);
         }
+    }
+
+    /// The press that a Shift-Command-Z at `now` puts away again: the one that an undo took back last, with the sessions it had put away and how each stood before it (that is how each stands
+    /// now, unless something was done to it since). None when the seven seconds are over or nothing was taken back since the last press of Archive, which is a Shift-Command-Z for someone else.
+    /// The seven seconds begin again for what is still to be put away.
+    pub(in crate::workspace) fn forward(&mut self, now: Instant) -> Option<Group> {
+        self.forget_if_over(now);
+        let press = self.undone.pop()?;
+        self.until = Some(now + KEYS_FOR);
+        Some(press)
+    }
+
+    /// Whether a Shift-Command-Z at `now` has an undo to put away again: what the palette's row `Redo` is listed by.
+    pub(in crate::workspace) fn can_redo(&self, now: Instant) -> bool {
+        !self.undone.is_empty() && self.until.is_some_and(|until| now < until)
     }
 
     /// Whether a Command-Z at `now` has an archive to take back (what the tests of the rule ask).
@@ -86,6 +129,7 @@ impl History {
     fn forget_if_over(&mut self, now: Instant) {
         if self.until.is_some_and(|until| now >= until) {
             self.presses.clear();
+            self.undone.clear();
             self.until = None;
         }
     }
@@ -159,10 +203,10 @@ mod tests {
         let b = marks_after(&mut marks, "claude:b");
         history.pressed(Pressed { key: "claude:b", before: b }, start + Duration::from_secs(1));
 
-        history.taken_by_the_button(Pressed { key: "claude:b", before: b });
+        history.taken_by_the_button(Pressed { key: "claude:b", before: b }, start + Duration::from_millis(1_500));
         assert_eq!(keys_of(history.take_back(start + Duration::from_secs(2))), ["claude:a"], "the key goes on to the press before it");
         // A button that is pressed for a session that was never kept changes nothing.
-        history.taken_by_the_button(Pressed { key: "claude:zzz", before: Archiving::default() });
+        history.taken_by_the_button(Pressed { key: "claude:zzz", before: Archiving::default() }, start + Duration::from_secs(2));
         assert!(!history.waits(start + Duration::from_secs(3)), "nothing is left");
     }
 
@@ -199,7 +243,7 @@ mod tests {
         let mut history = History::default();
         history.pressed(Pressed { key: "claude:solo", before: single }, start);
         history.pressed_together(&pressed, start + Duration::from_secs(1));
-        history.taken_together_by_the_button(&pressed);
+        history.taken_together_by_the_button(&pressed, start + Duration::from_millis(1_500));
         assert_eq!(keys_of(history.take_back(start + Duration::from_secs(2))), ["claude:solo"]);
         assert!(!history.waits(start + Duration::from_secs(3)));
     }

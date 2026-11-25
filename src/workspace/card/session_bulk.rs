@@ -105,6 +105,12 @@ impl Workspace {
     /// Puts `keys` away from the list in ONE press: one write of the marks, one line with ONE Undo that puts them all back as they stood, and one entry in the history of the
     /// last seconds, which a Command-Z takes back whole. Nothing is done and nothing is said for none.
     pub(super) fn archive_sessions(&mut self, keys: Vec<String>, cx: &mut Context<Self>) {
+        self.archive_press(keys, false, cx);
+    }
+
+    /// `archive_sessions`, for a press that a Shift-Command-Z makes again when `again` (`session_redo.rs`, b3604): the same write, line and entry of the history, but what is still to be redone
+    /// is kept, for a redo is no new action and the one after it is still the step straight after an undo.
+    pub(super) fn archive_press(&mut self, keys: Vec<String>, again: bool, cx: &mut Context<Self>) {
         if keys.is_empty() {
             return;
         }
@@ -112,7 +118,11 @@ impl Workspace {
         self.mark_sessions(keys.into_iter().map(|key| (key, Edit::Archive(true))).collect(), cx);
         let said = archived_words(entries.len(), self.files.card.in_list.get());
         let pressed: Vec<Pressed<'_>> = entries.iter().map(|(key, before)| Pressed { key, before: *before }).collect();
-        self.files.card.archived_lately.pressed_together(&pressed, widgets::now());
+        if again {
+            self.files.card.archived_lately.pressed_again(&pressed, widgets::now());
+        } else {
+            self.files.card.archived_lately.pressed_together(&pressed, widgets::now());
+        }
         // One session is a press of Archive like any other, and its Undo is the one that a press of Archive has.
         let undo = if entries.len() == 1 {
             notice::Action::UndoArchive { key: entries[0].0.clone(), before: entries[0].1 }
@@ -127,7 +137,7 @@ impl Workspace {
     /// the key has nothing more to take back for that press.
     pub(in crate::workspace) fn undo_sessions_archive(&mut self, entries: Vec<(String, Archiving)>, cx: &mut Context<Self>) {
         let pressed: Vec<Pressed<'_>> = entries.iter().map(|(key, before)| Pressed { key, before: *before }).collect();
-        self.files.card.archived_lately.taken_together_by_the_button(&pressed);
+        self.files.card.archived_lately.taken_together_by_the_button(&pressed, widgets::now());
         self.mark_sessions(entries.into_iter().map(|(key, before)| (key, Edit::Archiving(before))).collect(), cx);
     }
 }

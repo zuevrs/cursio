@@ -826,7 +826,7 @@ impl Workspace {
     /// its agent's time and its pin give it, the fold counts one less, and what was done to its pin and its name since is left. It says
     /// nothing more: the row coming back is the answer. The key has nothing to take back for that press afterwards.
     pub(in crate::workspace) fn undo_session_archive(&mut self, key: &str, before: Archiving, cx: &mut Context<Self>) {
-        self.files.card.archived_lately.taken_by_the_button(session_archive_history::Pressed { key, before });
+        self.files.card.archived_lately.taken_by_the_button(session_archive_history::Pressed { key, before }, widgets::now());
         self.mark_session(key, Edit::Archiving(before), cx);
     }
 
@@ -842,7 +842,9 @@ impl Workspace {
             if still.is_empty() {
                 continue;
             }
-            self.mark_sessions(still.into_iter().map(|(key, before)| (key, Edit::Archiving(before))).collect(), cx);
+            self.mark_sessions(still.iter().cloned().map(|(key, before)| (key, Edit::Archiving(before))).collect(), cx);
+            // What was put back is what Shift-Command-Z puts away again (`session_redo.rs`).
+            self.files.card.archived_lately.took_back(still);
             // The line of that press is for the press that is gone: it goes with it, as it does when its own button is pressed.
             let line = if group.len() == 1 {
                 notice::Action::UndoArchive { key: group[0].0.clone(), before: group[0].1 }
@@ -3089,6 +3091,11 @@ mod session_hold_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_undo_keys_tests.rs"]
 mod session_undo_keys_tests;
+
+// Shift-Command-Z after an undo of an archive puts it away again (b3604): newest undone first, only straight after an undo, and the row `Redo` of the palette is listed by the same rule.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_redo_tests.rs"]
+mod session_redo_tests;
 
 // The card on every row of an earlier session lists its facts (b3371): the folder, the computer, the worktree, the agent with its model and where it was read from.
 #[cfg(all(test, feature = "offscreen"))]
