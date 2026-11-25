@@ -34,7 +34,7 @@ use crate::palette::Command;
 /// New Thread on computer (Option-Shift-Command-N, b3539) came with its key, so it is no command that had none: 89 + 1 = 90.
 /// Hard reload (b3811) is a command of its own with the key that Rename tab's handler used to answer with in a Browser pane, Shift-Command-R, and is the last of all: 90 + 1 = 91.
 /// Open a link on the screen (b3628) came with its key, `⇧⌘H`, and stands in this list for the same reason (its place is beside Quick Look, whose key is in the list too): 91 + 1 = 92.
-const OLD: [(Command, &str); 93] = [
+const OLD: &[(Command, &str)] = &[
     (Command::NewTab, "⌘T"),
     (Command::SplitRight, "⌘D"),
     (Command::SplitDown, "⇧⌘D"),
@@ -132,7 +132,7 @@ const OLD: [(Command, &str); 93] = [
 
 #[test]
 fn the_palette_says_the_keys_it_said_before() {
-    for (command, keys) in OLD {
+    for &(command, keys) in OLD {
         assert_eq!(command.shortcut(), Some(keys), "{}", command.title());
     }
 }
