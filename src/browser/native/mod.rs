@@ -182,6 +182,46 @@ pub enum Took {
     Move,
 }
 
+/// What the window believes of the pick and of the page, which its host is told when it changes (`Host::believes`) and which the lines of the window's log say beside what the system says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Believed {
+    /// The picker is on.
+    pub picking: bool,
+    /// The page's script was told to pick: the picker is on and a page is drawn to pick from.
+    pub script: bool,
+    /// The page is drawn.
+    pub drawn: bool,
+    /// The pane has the focus.
+    pub focused: bool,
+    /// The window counts itself in front: the count that the pill of the corner asks, so that a window that counts itself away brings no pill, whatever the system says.
+    pub in_front: bool,
+}
+
+impl Believed {
+    /// The belief in plain words, as the lines of the window's log say it.
+    pub fn words(self) -> String {
+        let yes = |on: bool| if on { "yes" } else { "no" };
+        format!(
+            "pick {} and the page's script {}, page drawn {}, pane focused {}, the window counts itself in front {}",
+            yes(self.picking),
+            yes(self.script),
+            yes(self.drawn),
+            yes(self.focused),
+            yes(self.in_front)
+        )
+    }
+}
+
+/// The line of the window's log for a moment of the pick, `on` or `off`, that says `said`. The words of the window's log are written here and not in the window's own files, which a person reads.
+pub fn pick_line(on: bool, said: &str) -> String {
+    format!("pick {}: {said}", if on { "on" } else { "off" })
+}
+
+/// What the window says of itself at such a moment.
+pub fn believes_line(believed: Believed) -> String {
+    format!("the window believes {}", believed.words())
+}
+
 /// What a system's web view is asked to do. One view for each tab of the person's, all in one place on the window (the page card's rectangle), one of them shown.
 pub trait Host {
     /// Puts the pages in `bounds` (the window's own points) and shows them, or hides them when there is nothing to put them in. Asked once for each frame that draws the page card
