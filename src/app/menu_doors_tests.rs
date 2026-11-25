@@ -157,13 +157,13 @@ fn a_pane_leaves_alt_f4_alt_space_alt_escape_and_control_escape_to_windows_and_w
     assert!(first.contains("left_to_the_system("), "the first line of the handler asks the question: {first}");
 }
 
-/// Close tab, the menu bar's line with Windows' own key (k8): Ctrl-F4 closes the tab of every Windows program that has tabs, beside Alt-Shift-W that the Mac's Command-Shift-W became; Ctrl-W
-/// is not it, for in a pane it is a shell's deletion of a word. The Mac's key is what it was.
+/// Close tab, the menu bar's line with Windows' own key (k8): Ctrl-F4 closes the tab of every Windows program that has tabs, beside Alt-Shift-W, the key that the PC's table has for it; Ctrl-W
+/// is not it, for in a pane it is a shell's deletion of a word. The Mac's key is Option-Command-W alone.
 #[test]
 fn close_tab_has_control_f4_on_windows_beside_its_first_chord_and_control_w_is_the_shells() {
     use crate::keymap::table::row_of;
     use crate::keymap::windows::home_chords;
     assert_eq!(home_chords("close-tab"), ["alt-shift-w", "ctrl-f4"]);
     assert!(!home_chords("close-tab").contains(&"ctrl-w") && !home_chords("close-pane").contains(&"ctrl-w"), "Ctrl-W is the shell's");
-    assert_eq!(row_of("close-tab").expect("a row").default_chords(), ["cmd-shift-w", "alt-cmd-w"], "a Mac: the first chord as it was, and Option-Command-W after it (b3527)");
+    assert_eq!(row_of("close-tab").expect("a row").default_chords(), ["alt-cmd-w"], "a Mac: Option-Command-W alone (b3822)");
 }

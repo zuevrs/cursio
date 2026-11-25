@@ -1,4 +1,4 @@
-//! The second chords of five commands (b3527 to b3531) against the real keymap, as GPUI matches a press in a context: each runs its command where the table says, the first
+//! The second chords of four commands (b3527 to b3531) against the real keymap, as GPUI matches a press in a context: each runs its command where the table says, the first
 //! chords still run theirs, the Terminal keeps Shift-Command-Up and Down for the output of its commands where the Thread has them for its ends, and with the palette open the
 //! window's own three do nothing. The table's rows are in `keymap/second_chords_tests.rs`.
 
@@ -12,10 +12,10 @@ fn run_by(cx: &mut TestAppContext, words: &str, context: &str) -> Option<String>
 }
 
 #[gpui_kit::test]
-fn close_tab_runs_on_option_command_w_and_still_on_shift_command_w_and_the_palette_keeps_both_quiet(cx: &mut TestAppContext) {
+fn close_tab_runs_on_option_command_w_alone_shift_command_w_is_the_windows_and_the_palette_keeps_the_tab_key_quiet(cx: &mut TestAppContext) {
     bound(cx);
     assert_eq!(run_by(cx, "alt-cmd-w", "Workspace").as_deref(), Some("cursio::CloseTab"));
-    assert_eq!(run_by(cx, "cmd-shift-w", "Workspace").as_deref(), Some("cursio::CloseTab"));
+    assert_eq!(run_by(cx, "cmd-shift-w", "Workspace").as_deref(), Some("cursio::CloseWindow"), "Shift-Command-W is the window's, in the window's own keys too");
     assert!(run_by(cx, "alt-cmd-w", "Palette").is_none(), "with the palette open the key does nothing to the tabs behind it");
 }
 

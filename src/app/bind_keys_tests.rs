@@ -161,8 +161,11 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // always was, one place later.
     // Mended again to the new fact in the Redo of an archive (b3604): two lines more, `cmd-shift-z` for Redo the last archive in the Workspace and its quiet line in the Palette, put after Undo
     // the last archive's where the table binds them: 316 + 2 = 318, and the last line is still the one that it always was, two places later.
+    // Mended again to the new fact in b3822 (Shift-Command-W is Close window's and Close tab has Option-Command-W alone): the line of `ctrl-cmd-w` for Close window is the line of `cmd-shift-w` now, in no
+    // context, and Close tab's two lines of `cmd-shift-w` (in the Workspace, and its quiet line in the Palette) are gone: 318 - 2 = 316 on the stack, and the last line is still the one that it always
+    // was, two places earlier.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 318);
+    assert_eq!(lines.len(), 316);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[310], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[308], "escape\tcursio::OfferClose\tOffering > Input");
 }

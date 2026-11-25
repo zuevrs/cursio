@@ -1,5 +1,5 @@
-//! The second chords of five commands of the Mac's table (b3527 to b3531), each beside the first, which stays the one that the palette, the menus and the first cell
-//! of the Keyboard page show: Option-Command-W for Close tab, Control-Shift-Page Up and Page Down for Move tab left and right, and Shift-Command-Up and Down for
+//! The second chords of four commands of the Mac's table (b3527 to b3531), each beside the first, which stays the one that the palette, the menus and the first cell
+//! of the Keyboard page show: Control-Shift-Page Up and Page Down for Move tab left and right, and Shift-Command-Up and Down for
 //! the start and the end of the Thread. They are second chords of the Mac's table only: a PC keeps its own lists (Control-Shift-Page Up and Down are Move tab
 //! up and down there), and the Terminal pane keeps Shift-Command-Up and Down for the output of its commands, which the Thread's context never shares a
 //! keyboard with. The keymap itself, as GPUI matches a press, is `app/second_chords_keys_tests.rs`.
@@ -16,13 +16,13 @@ fn chords(id: &str, context: &str) -> Vec<&'static str> {
 }
 
 #[test]
-fn close_tab_has_option_command_w_after_shift_command_w_and_the_first_is_the_one_that_is_shown() {
-    assert_eq!(chords("close-tab", "Workspace"), ["cmd-shift-w", "alt-cmd-w"]);
+fn close_tab_has_option_command_w_alone_and_is_shown_by_it() {
+    assert_eq!(chords("close-tab", "Workspace"), ["alt-cmd-w"]);
     assert_eq!(row_of("close-tab").expect("a row").hint, 0, "the chord that the palette and the menus show is the first");
     assert_eq!(home_chords("close-tab"), ["alt-shift-w", "ctrl-f4"], "a PC keeps its own list");
 }
 
-/// A guard for the five commands: a second chord that another command of a place that can have the keyboard with it already has would be told on the Keyboard page.
+/// A guard for the four commands and Close tab's key: a second chord that another command of a place that can have the keyboard with it already has would be told on the Keyboard page.
 #[test]
 fn the_second_chords_clash_with_no_command_that_can_have_the_keyboard_with_them() {
     let pairs: Vec<String> = clashes(&KeysConfig::default()).into_iter().map(|(first, second, chord)| format!("{} and {} on {chord:?}", first.id, second.id)).collect();

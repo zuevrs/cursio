@@ -34,7 +34,6 @@ cmd-w	cursio::ClosePane	Settings
 cmd-w	cursio::ClosePane	Welcome
 cmd-w	cursio::ClosePane	Import
 cmd-w	cursio::ClosePane	QuickEntry
-cmd-shift-w	cursio::CloseTab	Workspace
 alt-cmd-w	cursio::CloseTab	Workspace
 cmd-shift-t	cursio::ReopenClosedTab	Workspace
 alt-cmd-p	cursio::PinTab	Workspace
@@ -95,7 +94,7 @@ cmd-shift-l	cursio::ToggleAppearance	Workspace
 ctrl-cmd-z	cursio::ZenMode	Workspace
 cmd-m	cursio::Minimize	
 ctrl-cmd-f	cursio::ToggleFullScreen	
-ctrl-cmd-w	cursio::CloseWindow	
+cmd-shift-w	cursio::CloseWindow	
 cmd-shift-p	cursio::TogglePalette	Workspace
 cmd-p	cursio::TogglePalette	Workspace
 cmd-k	cursio::TogglePalette	Chat
@@ -169,7 +168,6 @@ cmd-8	cursio::SelectTab(7)	Workspace
 cmd-9	cursio::SelectTab(8)	Workspace
 cmd-t	zed::NoAction	Palette
 cmd-w	zed::NoAction	Palette
-cmd-shift-w	zed::NoAction	Palette
 alt-cmd-w	zed::NoAction	Palette
 cmd-d	zed::NoAction	Palette
 cmd-shift-d	zed::NoAction	Palette

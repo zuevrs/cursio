@@ -20,7 +20,7 @@ use crate::palette::Command;
 /// Zen mode, the very last of the stack, is new with its key Control-Command-Z (b3644) and is here for the same reason.
 /// Copy mode (b3462) came with its key, `⇧⌘E`, and stands with the other keys of the Terminal group.
 /// Archive session (b3700) came with its key, `⇧⌘E`, in the Workspace (Copy mode has the same key in the Terminal group only), and stands in this list for the same reason.
-/// Close window (b3536) had no key either, and has Control-Command-W now; Fill the window with the files panel (b3556) has Shift-Command-M and Copy link to this Thread (b3588) Shift-Command-C: the three are the
+/// Close window (b3536) had no key either, and has Shift-Command-W now; Fill the window with the files panel (b3556) has Shift-Command-M and Copy link to this Thread (b3588) Shift-Command-C: the three are the
 /// last lines here, mended to the new fact in the same way.
 /// Next agent and Previous agent (b3590) are new with their keys, Option-Down and Option-Up, and stand last here for the same reason.
 /// The two keys that show for a few seconds what the window keeps away at rest (b3546 the top bar's, Option-Command-B, and b3547 the pane heads', Option-Command-Shift-T) came with their keys too
@@ -39,7 +39,7 @@ const OLD: &[(Command, &str)] = &[
     (Command::SplitRight, "⌘D"),
     (Command::SplitDown, "⇧⌘D"),
     (Command::ClosePane, "⌘W"),
-    (Command::CloseTab, "⇧⌘W"),
+    (Command::CloseTab, "⌥⌘W"),
     (Command::PinTab, "⌥⌘P"),
     (Command::UnpinTab, "⌥⌘P"),
     (Command::ReopenClosedTab, "⇧⌘T"),
@@ -112,7 +112,7 @@ const OLD: &[(Command, &str)] = &[
     (Command::SplitLeft, "⇧⌘←"),
     (Command::ZenMode, "⌃⌘Z"),
     (Command::ArchiveSession, "⇧⌘E"),
-    (Command::CloseWindow, "⌃⌘W"),
+    (Command::CloseWindow, "⇧⌘W"),
     (Command::FilesFill, "⇧⌘M"),
     (Command::CopyThreadLink, "⇧⌘C"),
     (Command::NextAgent, "⌥↓"),
