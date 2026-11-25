@@ -1402,6 +1402,13 @@ impl Engine {
         // So are the commands that it asked this program to run: nothing is left that could ask after them.
         self.end_terminals();
         self.end_held(true, out);
+        // omp 19.1.0 on a Bun that is older than it needs says so on its error output and ends at once: the Thread says the least version, the one found and the way, and that line is not shown under them.
+        if let Some(words) = self.bun_upgrade_words() {
+            self.log.clear();
+            self.first_printed.clear();
+            self.fatal(words, out);
+            return;
+        }
         // omp that was started in a session it does not have says so on its error output and ends within a tenth of a second: the Thread says it in plain
         // words, once, and that line of omp's is not shown under them.
         if let Some(words) = self.session_missing_words() {

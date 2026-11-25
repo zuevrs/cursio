@@ -176,6 +176,28 @@ impl Engine {
         Some(self.no_session_words(asked))
     }
 
+    /// What the agent printed, before its session began, of a Bun that is older than the one it needs (`omp_bun::too_old`): omp 19.1.0 ends at once with that one line. It is the same for omp's own
+    /// protocol and for `omp acp`, so it is asked of every start that ended, in whatever way it was begun.
+    pub(crate) fn bun_too_old(&self) -> Option<omp_bun::TooOld> {
+        if !self.before_session() {
+            return None;
+        }
+        self.first_printed.iter().chain(self.log.iter()).find_map(|line| omp_bun::too_old(line))
+    }
+
+    /// The words that end a Thread whose agent said that the Bun that runs it is too old: the least version, the one that was found and the way. None where it did not say so.
+    pub(super) fn bun_upgrade_words(&self) -> Option<String> {
+        let old = self.bun_too_old()?;
+        let name = self.vendor().map_or_else(|| self.who.clone(), |card| card.display_name.to_string());
+        Some(tr_f!(
+            "{name} needs Bun {minimum} or newer, and this computer has {found}: run `{command}`, then start the Thread again",
+            name = name,
+            minimum = old.minimum,
+            found = old.found,
+            command = old.command
+        ))
+    }
+
     /// Switches an `omp --mode rpc` engine that ended before answering its first request onto the `omp acp`
     /// fallback command, preserving any messages the person already queued while the thread was starting,
     /// and starts the `initialize` handshake on the new child process.
