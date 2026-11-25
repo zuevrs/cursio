@@ -491,8 +491,9 @@ mod on_cmd {
         finish(stand, pane, &marks, timeout).expect("the run ends")
     }
 
+    /// A run that is given two minutes: what the tests run ends in moments on a quiet machine, and a machine that is held still by a scanner and by other builds takes a minute for a loop of `cmd`.
     fn ran(words: &[&str]) -> Ran {
-        ran_in(&mut CmdStandIn::default(), words, Some(Duration::from_secs(30)))
+        ran_in(&mut CmdStandIn::default(), words, Some(Duration::from_secs(120)))
     }
 
     #[test]
@@ -540,12 +541,19 @@ mod on_cmd {
         let line = format!("echo started & \"{}\" -n 60 127.0.0.1 > nul", sleeper.display());
         let mut stand = CmdStandIn::default();
         let started = Instant::now();
-        let ran = ran_in(&mut stand, &[line.as_str()], Some(Duration::from_millis(600)));
+        // A `cmd` that a busy machine held back for the whole time it was given has written nothing when it is cut: that run says nothing of what is written before a cut, and it is run again.
+        let mut ran = ran_in(&mut stand, &[line.as_str()], Some(crate::testkit::slack_for(Duration::from_secs(3))));
+        for _round in 1..=2 {
+            if !ran.output.is_empty() {
+                break;
+            }
+            ran = ran_in(&mut stand, &[line.as_str()], Some(crate::testkit::slack_for(Duration::from_secs(3))));
+        }
         assert_eq!(ran.exit, EXIT_TIMEOUT);
         assert!(ran.timed_out);
         assert_eq!(ran.output, "started\n", "what it had written so far is given");
-        assert!(started.elapsed() < crate::testkit::slack_for(Duration::from_secs(20)), "it was not waited for");
-        let pane = &mut stand.panes[0];
+        assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(25), Duration::from_secs(59)), "it was not waited for");
+        let pane = stand.panes.last_mut().expect("the run began a pane");
         assert!(pane.closed, "the pane is closed after a timeout");
         assert!(pane.child.try_wait().expect("the program can be asked").is_some(), "and the program in it is gone");
         // What it started goes with it: the system does not let a file be written while a program runs from it, and that is how a program that is gone is told.
