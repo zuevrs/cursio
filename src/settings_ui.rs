@@ -40,6 +40,8 @@ use std::rc::Rc;
 
 mod computers;
 mod count_badge;
+// The label of a page in the list of pages: one line, ending at a whole word where the room of its row is less than the words need.
+mod rail_label;
 pub use computers::Computing;
 pub(crate) use schedules::NOTHING_RUNS;
 mod cap_rows;
@@ -5605,7 +5607,10 @@ impl SettingsView {
                         window.focus(&this.focus, cx);
                     }))
                     .child(glyph(page.icon(), controls::ICON, ink))
-                    .child(page.title())
+                    .child(named(
+                        div().min_w_0().overflow_hidden().whitespace_nowrap().child(SharedString::from(rail_label::shown(window, page.title(), looks > 0, searching))),
+                        move || format!("page-{}-label", page.name()),
+                    ))
                     .when(looks > 0, |row| row.child(named(count_badge::badge(looks, &theme).ml_auto(), move || format!("page-{}-badge", page.name()))))
                     .when(group_ring && active, |row| row.child(keys::ring_over(&theme, controls::RADIUS_CARD)))
                     .when(searching, |row| {
