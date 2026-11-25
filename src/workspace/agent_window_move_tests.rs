@@ -305,3 +305,63 @@ fn the_news_of_a_pane_that_is_out_goes_to_its_window_and_the_end_of_its_program_
         assert_eq!(first.tabs.len(), 2);
     });
 }
+
+/// The first window with five tabs: a screen, a Thread (pane 2), a screen, a Thread (pane 4) and a screen, the tab of pane 2 in front.
+fn five_tabs(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+    let (guard, handle, first) = three_tabs(cx);
+    give_a_thread(cx, handle, &first, 4, a_session("session-four"));
+    give_a_tab(cx, handle, &first, 5);
+    (guard, handle, first)
+}
+
+#[gpui_kit::test]
+fn quitting_with_two_agents_out_saves_each_between_the_tabs_it_stood_between(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = five_tabs(cx);
+    let before = cx.update(|cx| first.read(cx).state(cx));
+    // The one that stood first goes first, so the second is the third of the four tabs that are here when it goes, and stood fourth of the five.
+    assert!(move_it(cx, handle, &first, 2));
+    assert!(move_it(cx, handle, &first, 4));
+    assert_eq!(tab_panes(cx, &first), vec![vec![1], vec![3], vec![5]], "both are out");
+    let after = cx.update(|cx| first.read(cx).state(cx));
+    let panes = |state: &State| state.tabs.iter().map(|tab| serde_json::to_value(&tab.root).expect("a layout")).collect::<Vec<_>>();
+    assert_eq!(panes(&after), panes(&before), "the layout has each where it stood: the first Thread after one screen and the second after two");
+}
+
+#[gpui_kit::test]
+fn two_agents_given_back_in_the_order_they_went_out_come_back_where_they_stood(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = five_tabs(cx);
+    assert!(move_it(cx, handle, &first, 2));
+    assert!(move_it(cx, handle, &first, 4));
+    let ((two, _), (four, _)) = (seat_of(cx, &first, 2), seat_of(cx, &first, 4));
+    press_the_red_button(cx, two);
+    assert_eq!(tab_panes(cx, &first), vec![vec![1], vec![2], vec![3], vec![5]], "the first is back after the first screen, and the other is still out");
+    press_the_red_button(cx, four);
+    assert_eq!(tab_panes(cx, &first), vec![vec![1], vec![2], vec![3], vec![4], vec![5]], "the second is back after the second screen: the first that came back stood before it");
+    cx.update(|cx| assert!(first.read(cx).moved.is_empty(), "nothing is out any more"));
+}
+
+#[gpui_kit::test]
+fn an_agent_that_went_out_first_comes_back_where_it_stood_while_one_that_stood_before_it_is_still_out(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = five_tabs(cx);
+    // The one that stood second goes out last: when the other comes back, that tab is not among the tabs that are here.
+    assert!(move_it(cx, handle, &first, 4));
+    assert!(move_it(cx, handle, &first, 2));
+    let ((two, _), (four, _)) = (seat_of(cx, &first, 2), seat_of(cx, &first, 4));
+    press_the_red_button(cx, four);
+    assert_eq!(tab_panes(cx, &first), vec![vec![1], vec![3], vec![4], vec![5]], "the second Thread is back after the second screen, the first Thread still out");
+    press_the_red_button(cx, two);
+    assert_eq!(tab_panes(cx, &first), vec![vec![1], vec![2], vec![3], vec![4], vec![5]], "and the first is back after the first screen");
+}
+
+#[gpui_kit::test]
+fn an_agent_that_is_out_does_not_count_the_place_of_one_that_ended_while_it_was_out(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = five_tabs(cx);
+    assert!(move_it(cx, handle, &first, 2));
+    assert!(move_it(cx, handle, &first, 4));
+    // The first agent is closed from somewhere else (the command line): its tab is nowhere, and the place of the tab after it is one less.
+    let _ = handle.update(cx, |_, window, cx| first.update(cx, |ws, cx| ws.on_news(News::Gone(2), window, cx)));
+    cx.run_until_parked();
+    let (four, _) = seat_of(cx, &first, 4);
+    press_the_red_button(cx, four);
+    assert_eq!(tab_panes(cx, &first), vec![vec![1], vec![3], vec![4], vec![5]], "the second Thread is back after the second screen: the tab that ended is not counted");
+}
