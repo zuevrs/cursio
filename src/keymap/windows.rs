@@ -324,6 +324,12 @@ pub static ENTRIES: &[Entry] = &[
         #[cfg(test)]
         "control and a letter alone is what a program in a pane is given, so the Undo on the line after Archive is the way back here",
     ),
+    // Its pair has no key here, so a key that puts an archive away again would follow no key: the row `Redo` of the palette, which is listed straight after an Undo, is the way, and a person may give the row a key.
+    no_key(
+        "redo-archive",
+        #[cfg(test)]
+        "its pair, the Undo of an archive, has no key here, so the row Redo of the palette is the way to put an archive away again after the Undo on the line",
+    ),
     no_key(
         "quick-look",
         #[cfg(test)]

@@ -159,8 +159,10 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // Mended again to the new fact in b3628 (Open a link on the screen): one line more, `cmd-shift-h` for the list of the links of the screen in the Workspace (not quiet: it is a list, so its
     // key is heard with the palette open and has no line of its own in the Palette), put beside Quick Look's where the table binds it: 315 + 1 = 316 on the stack, and the last line is still the one that it
     // always was, one place later.
+    // Mended again to the new fact in the Redo of an archive (b3604): two lines more, `cmd-shift-z` for Redo the last archive in the Workspace and its quiet line in the Palette, put after Undo
+    // the last archive's where the table binds them: 316 + 2 = 318, and the last line is still the one that it always was, two places later.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 316);
+    assert_eq!(lines.len(), 318);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[308], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[310], "escape\tcursio::OfferClose\tOffering > Input");
 }

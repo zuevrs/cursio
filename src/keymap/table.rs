@@ -371,6 +371,9 @@ pub static ROWS: &[Row] = &[
     // no archive waits for goes on to the pane or the field that has the keyboard (`Workspace::on_undo_archive`). The field of a Thread and every other field
     // keep their own Command-Z, which is bound in a context deeper than the window's.
     row("undo-archive", tr_const!("Undo the last archive"), Group::App, || Box::new(UndoArchive), &[at(WORKSPACE, &["cmd-z"])]),
+    // Shift-Command-Z straight after an undo (b3604): the archive that was taken back last is put away again, and a press of Archive in between empties what can be redone
+    // (`Workspace::on_redo_archive`). Where nothing waits for it the key goes on to the pane or the field that has the keyboard; the field keeps its own Redo, bound in a deeper context.
+    row("redo-archive", tr_const!("Redo the last archive"), Group::App, || Box::new(RedoArchive), &[at(WORKSPACE, &["cmd-shift-z"])]),
     // The files that the screen of the Terminal in front names, in the system's Quick Look panel (`quicklook.rs`, b3544); the same key again puts the panel away.
     row("quick-look", "Quick Look the links on the screen", Group::GoTo, || Box::new(QuickLook), &[at(WORKSPACE, &["cmd-y"])]),
     // The links that the screen of the Terminal in front shows, as a list to open one from (`links/screen.rs`, b3628). Cursor's chord for it, Shift-Command-O, is `Go to a tab` here, and its

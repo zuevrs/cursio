@@ -246,6 +246,9 @@ actions!(
         HardReload,
         // Shift-Tab in the field of the Thread: the agent is asked for the next mode of its list (`chat_ui/key_steps.rs`, b3576).
         CycleMode,
+        // Shift-Command-Z straight after an undo of an archive (`workspace/card/session_redo.rs`, b3604): the archive that was taken back last is put away again. Where no undo waits for it
+        // the key goes on to the pane or the field that has the keyboard, as Command-Z does (`UndoArchive`).
+        RedoArchive,
     ]
 );
 

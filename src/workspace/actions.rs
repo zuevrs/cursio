@@ -157,6 +157,10 @@ impl Workspace {
             // The session of the pane that has the keyboard, into the fold of the Sessions list and out of it (`card/session_rows.rs`, b3700).
             Command::ArchiveSession => self.archive_open_session(true, cx),
             Command::UnarchiveSession => self.archive_open_session(false, cx),
+            // The archive that an undo took back last is put away again (`card/session_redo.rs`, b3604).
+            Command::Redo => {
+                self.redo_last_archive(cx);
+            }
             // What the window hides at the top comes for a few seconds (`glance.rs`).
             Command::GlanceAtBar => self.glance_at_the_bar(cx),
             // The heads of the panes come for a few seconds (`glance.rs`).
@@ -777,6 +781,14 @@ impl Workspace {
     /// archive waits for is let go on to what has the keyboard (a pane, the field of a Thread), so that the key is theirs again after the seven seconds.
     pub(super) fn on_undo_archive(&mut self, _: &UndoArchive, _: &mut Window, cx: &mut Context<Self>) {
         if !self.undo_last_archive(cx) {
+            cx.propagate();
+        }
+    }
+
+    /// Shift-Command-Z straight after an undo of an archive (b3604): the archive that was taken back last is put away again. A press that no undo waits for is let go on to what has the keyboard
+    /// (a pane, the field of a Thread, which has a Redo of its own in a deeper context), as Command-Z is.
+    pub(super) fn on_redo_archive(&mut self, _: &RedoArchive, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.redo_last_archive(cx) {
             cx.propagate();
         }
     }

@@ -11,35 +11,35 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
 /// Time goes by: the clock of the window's motion and the executor's, where the timers of the window are.
-fn wait(cx: &mut TestAppContext, time: Duration) {
+pub(super) fn wait(cx: &mut TestAppContext, time: Duration) {
     cx.executor().advance_clock(time);
     crate::widgets::advance_clock(time);
     cx.run_until_parked();
 }
 
 /// Four sessions of one agent, newest first.
-fn four(prefix: &str) -> Vec<sessions::Past> {
+pub(super) fn four(prefix: &str) -> Vec<sessions::Past> {
     (0..4).map(|at| past(&format!("{prefix}-{at}"), &format!("Session {prefix} {at}"), 30 + 60 * at)).collect()
 }
 
 /// A press of Archive on the first row of the earlier sessions, as a hand does it.
-fn archive_first(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn archive_first(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     point_at(cx, handle, "session-earlier-0");
     click(cx, handle, "session-", "session-archive-0");
 }
 
 /// What the line at the foot says: nothing when none is up.
-fn the_line(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
+pub(super) fn the_line(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
     cx.update(|cx| view.read(cx).notice_report())
 }
 
-fn is_put_away(cx: &mut TestAppContext, view: &Entity<Workspace>, session: &sessions::Past) -> bool {
+pub(super) fn is_put_away(cx: &mut TestAppContext, view: &Entity<Workspace>, session: &sessions::Past) -> bool {
     mark_of(cx, view, session).is_some_and(|mark| mark.hidden)
 }
 
 /// Command-Z pressed where the keyboard is in a window at work: in the pane in front, which has it unless a person has gone into a field or a list. A window of a
 /// test has no pane that has it before it is given, and a key is heard along the path of the one that has the keyboard.
-fn press_z(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
+pub(super) fn press_z(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
     cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.focus_current(window, cx))).expect("the window is open");
     cx.run_until_parked();
     press_key(cx, handle, "cmd-z");

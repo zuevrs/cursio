@@ -3557,6 +3557,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_insert_recent_path))
             .on_action(cx.listener(Self::on_go_to_recent_directory))
             .on_action(cx.listener(Self::on_undo_archive))
+            .on_action(cx.listener(Self::on_redo_archive))
             .on_action(cx.listener(Self::on_search_in_files))
             .on_action(cx.listener(Self::on_next_search_result))
             .on_action(cx.listener(Self::on_previous_search_result))

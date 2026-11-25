@@ -130,6 +130,7 @@ go-forward | Workspace: alt-cmd-] | Workspace: ctrl-alt-right
 focus-next-area | Workspace: f6; Terminal: alt-f6 | Workspace: f6; Terminal: alt-f6
 focus-previous-area | Workspace: shift-f6; Terminal: alt-shift-f6 | Workspace: shift-f6; Terminal: alt-shift-f6
 undo-archive | Workspace: cmd-z | no key: control and a letter alone is what a program in a pane is given, so the Undo on the line after Archive is the way back here
+redo-archive | Workspace: cmd-shift-z | no key: its pair, the Undo of an archive, has no key here, so the row Redo of the palette is the way to put an archive away again after the Undo on the line
 quick-look | Workspace: cmd-y | no key: Quick Look is the Mac's own panel, so there is nothing to start on Windows
 open-screen-link | Workspace: cmd-shift-h | Workspace: alt-shift-h
 archive-session | Chat: cmd-shift-e | Chat: alt-shift-e
