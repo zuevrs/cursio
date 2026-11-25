@@ -173,7 +173,10 @@ fn no_button_of_the_permission_card_is_outside_it_at_360_points_and_at_a_wide_pa
             let room = inner(boxes["chat-ask-1"]);
             for name in BUTTONS {
                 let button = pill(*boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn in a card of {card}: {:?}", names_with(&boxes, "chat-ask-"))));
-                assert!(inside(button, room), "{name} {button:?} is outside the room {room:?} of a card of {card} points");
+                // To the whole point, not the half: a box is placed by the offsets of the boxes that hold it, each rounded to a whole point, and cut to its size from edges that are rounded the
+                // same way, so where the lines over the foot are not a whole number of points high the foot can stand a point lower than the heights over it add up to.
+                let to_a_point = (button.0 + 0.5, button.1 + 0.5, button.2 - 1.0, button.3 - 1.0);
+                assert!(inside(to_a_point, room), "{name} {button:?} is outside the room {room:?} of a card of {card} points");
             }
         }
         // At the narrowest `Reject` and `Allow once` stay together, the first left of the second.
