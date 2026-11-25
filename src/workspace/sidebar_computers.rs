@@ -410,7 +410,7 @@ impl Workspace {
 
     /// The computers told something (the list that every window shares changed): when a heading was folded or unfolded, in whichever window it was, the layout of this Mac's window is written with the
     /// folds as they are now (`State::computers_folded`). A status that came and went, a row, a chip: no fold changed, and nothing is asked of the disk. Another computer's window keeps none of it.
-    pub(super) fn computer_folds_changed(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn computer_folds_changed(&mut self, cx: &mut Context<Self>) {
         if self.machine.is_some() {
             return;
         }
