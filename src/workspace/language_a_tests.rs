@@ -8,6 +8,8 @@ use crate::i18n::{self, Lang};
 use crate::words_test::{Literal, is_test_file, literals, root, without_test_items};
 use crate::{catalogue, tabs};
 
+use super::nest_rows::helpers_words;
+
 /// The files of the slice: the two of the first group (the app and the catalogue of agents), the thirteen of the second (files, import, projects, quick entry, the
 /// shell's frame) and the twenty-three of the third (the shell's parts, the strips, the view, the workspace's own parts).
 const FILES: [&str; 38] = [
@@ -120,6 +122,35 @@ fn a_counted_noun_of_the_tab_strip_is_what_the_code_wrote_in_english_and_takes_i
         assert_eq!(tip(2, asking), format!("2 вкладки, {said}"), "{asking} ask something of you");
     }
     assert_eq!(tabs::fold_tip(&names(2), 0, 0, 0), "tab 0, tab 1", "the names of the tabs are the person's own");
+}
+
+#[test]
+fn the_helpers_of_a_manager_are_counted_as_the_code_wrote_them_in_english_and_take_their_form_by_the_number_in_russian() {
+    assert_eq!(i18n::lang(), Lang::En);
+    assert_eq!(helpers_words(1), "1 helper");
+    assert_eq!(helpers_words(3), "3 helpers");
+    assert_eq!(helpers_words(0), "0 helpers");
+
+    let _speaking = i18n::forced::speak(Lang::Ru);
+    // One form for 1, 21 and 101, a second for 2 to 4 and 22 to 24, and a third for the rest, with 0 and the teens among it.
+    let said = [
+        (0, "0 помощников"),
+        (1, "1 помощник"),
+        (2, "2 помощника"),
+        (4, "4 помощника"),
+        (5, "5 помощников"),
+        (11, "11 помощников"),
+        (12, "12 помощников"),
+        (14, "14 помощников"),
+        (21, "21 помощник"),
+        (22, "22 помощника"),
+        (25, "25 помощников"),
+        (101, "101 помощник"),
+        (111, "111 помощников"),
+    ];
+    for (count, words) in said {
+        assert_eq!(helpers_words(count), words, "{count} helpers");
+    }
 }
 
 #[test]
