@@ -552,6 +552,10 @@ fn unit_seconds(unit: &str) -> Option<i64> {
 #[cfg(all(test, windows))]
 mod windows_tests;
 
+// A program that is not there, in a test that a PC runs too (`run` is started by no other test of a system with no `sh`).
+#[cfg(test)]
+mod not_there_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
