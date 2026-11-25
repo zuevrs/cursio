@@ -92,6 +92,9 @@ mod empty_page_tests;
 // The chips of the strip of tabs inside the pane are the app's own tab.
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_chip_tests;
+// A sheet of the shell is over the window's own layer, which is drawn after the tree once the window has the person's pages.
+#[cfg(all(test, feature = "offscreen"))]
+mod sheet_over_pages_tests;
 use area::Pick;
 pub(in crate::workspace) use native_pane::PageDo;
 pub(super) use pane::{BrowserSeat, NAME as BROWSER_NAME};
