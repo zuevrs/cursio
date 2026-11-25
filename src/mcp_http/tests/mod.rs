@@ -4,6 +4,7 @@
 //! What is shared is in `kit`.
 
 mod handshake;
+mod handshake_fallback;
 mod hostile;
 mod kit;
 mod serve;
