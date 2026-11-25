@@ -31,7 +31,8 @@ const STAND_FACTS: &str = "stand-in view with no container";
 /// What the stand-in for the system's view was told, and who has the keyboard in it.
 #[derive(Default)]
 struct Told {
-    scripts: RefCell<Vec<String>>,
+    /// What each page was told to run, in the order it was told: the page and the script.
+    scripts: RefCell<Vec<(TabId, String)>>,
     placed: RefCell<Vec<Option<Bounds<Pixels>>>>,
     /// What the window said it believed, in the order it said it.
     believed: RefCell<Vec<String>>,
@@ -57,8 +58,8 @@ impl Host for Stand {
     fn go(&self, _tab: TabId, _to: Go) {}
     fn zoom(&self, _tab: TabId, _zoom: f64) {}
     fn find(&self, _tab: TabId, _text: &str, _backwards: bool) {}
-    fn script(&self, _tab: TabId, source: &str) {
-        self.0.scripts.borrow_mut().push(source.to_string());
+    fn script(&self, tab: TabId, source: &str) {
+        self.0.scripts.borrow_mut().push((tab, source.to_string()));
     }
     fn inspect(&self, _tab: TabId) -> bool {
         false
@@ -263,13 +264,23 @@ fn the_system_tells(cx: &mut TestAppContext, his: &His, event: web::Event) {
     settle(cx, his.handle);
 }
 
-/// The pick as he made it: the pointer comes to the head's button and presses it, a press lands on the page (the watch of the system tells the window), the page answers that an element
-/// was clicked, and the window says that it was copied.
-fn pick_an_element(cx: &mut TestAppContext, his: &His) {
+/// The pick is turned on by the button of the head, as a person does it.
+fn turn_the_pick_on(cx: &mut TestAppContext, his: &His) {
     let button = middle_of(names(cx, his.handle)["browser-annotate"]);
     point_at(cx, his.handle, button);
     kit::click(cx, his.handle, "browser-", "browser-annotate");
     assert!(picker_is_on(cx, &his.ws), "Select element turned the picker on");
+}
+
+/// What a page was told to run, in the order it was told.
+fn scripts_of(his: &His, tab: TabId) -> Vec<String> {
+    his.told.scripts.borrow().iter().filter(|(to, _)| *to == tab).map(|(_, source)| source.clone()).collect()
+}
+
+/// The pick as he made it: the pointer comes to the head's button and presses it, a press lands on the page (the watch of the system tells the window), the page answers that an element
+/// was clicked, and the window says that it was copied.
+fn pick_an_element(cx: &mut TestAppContext, his: &His) {
+    turn_the_pick_on(cx, his);
     point_at(cx, his.handle, ON_THE_PAGE);
     press_at(cx, his.handle, ON_THE_PAGE);
     the_system_tells(cx, his, web::Event::Pressed);
@@ -279,7 +290,7 @@ fn pick_an_element(cx: &mut TestAppContext, his: &His) {
     assert!(!picker_is_on(cx, &his.ws), "a click that is not Shift-clicked ends the picker");
     let said = read(cx, &his.ws, |ws| ws.browser.said.as_ref().map(|(said, _)| said.clone()));
     assert_eq!(said.as_deref(), Some(annotating::COPIED_ALONE), "the foot says that the element was copied and that there was no Thread to add it to");
-    assert_eq!(his.told.scripts.borrow().last().map(String::as_str), Some(picker::STOP), "and the page was told to take the listeners of the pick off");
+    assert_eq!(his.told.scripts.borrow().last().map(|(_, source)| source.as_str()), Some(picker::STOP), "and the page was told to take the listeners of the pick off");
 }
 
 /// The pointer goes into the top band, away from where it was: the pill comes, with its two buttons.
@@ -379,6 +390,39 @@ fn the_host_is_told_what_the_windows_input_took_of_the_mouse(cx: &mut TestAppCon
     press_at(cx, his.handle, IN_THE_BAND);
     assert_eq!(his.told.presses.get() - presses, 1, "one press was taken");
     assert_eq!(his.told.lifts.get() - lifts, 1, "one lift was taken");
+}
+
+/// A pick that is on belongs to the page that was in front. When another page is brought in front (a page that asked for a window of its own, a tab of the Browser chosen) the window lets go of the pick,
+/// and the next frame speaks only to the page that is in front now, so the page that was left was never told to take the listeners of the pick off: it kept swallowing its mouse and its keys the next
+/// time it was shown, with the window sure that nothing was picked.
+#[gpui_kit::test]
+fn a_page_that_the_pick_was_on_in_is_told_to_end_it_when_a_page_of_its_own_asking_comes_in_front(cx: &mut TestAppContext) {
+    let his = his_window(cx);
+    let (first, _) = tab_and_nonce(cx, &his.ws);
+    turn_the_pick_on(cx, &his);
+    assert!(!scripts_of(&his, first).is_empty(), "the page was told to start the pick");
+    the_system_tells(cx, &his, web::Event::NewTab { from: first, url: "https://example.org/".to_string() });
+    let (second, _) = tab_and_nonce(cx, &his.ws);
+    assert_ne!(second, first, "the page that asked for a window is in front");
+    assert_eq!(scripts_of(&his, first).last().map(String::as_str), Some(picker::STOP), "the page that was left was told to take the listeners of the pick off");
+}
+
+#[gpui_kit::test]
+fn a_page_that_the_pick_was_on_in_is_told_to_end_it_when_another_tab_of_the_browser_is_chosen(cx: &mut TestAppContext) {
+    let his = his_window(cx);
+    let (first, _) = tab_and_nonce(cx, &his.ws);
+    the_system_tells(cx, &his, web::Event::NewTab { from: first, url: "https://example.org/".to_string() });
+    let (second, _) = tab_and_nonce(cx, &his.ws);
+    let choose = |cx: &mut TestAppContext, tab: TabId| {
+        his.handle.update(cx, |_, window, cx| his.ws.update(cx, |ws, cx| ws.native_select_tab(tab, window, cx))).expect("the window is open");
+        settle(cx, his.handle);
+    };
+    choose(cx, first);
+    turn_the_pick_on(cx, &his);
+    let started = scripts_of(&his, first).len();
+    choose(cx, second);
+    assert_eq!(scripts_of(&his, first).len(), started + 1, "the page that was left was told one thing more");
+    assert_eq!(scripts_of(&his, first).last().map(String::as_str), Some(picker::STOP), "and it is to take the listeners of the pick off");
 }
 
 /// What the window wrote for its log from the `from`th line on.
