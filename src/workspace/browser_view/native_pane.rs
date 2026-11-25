@@ -122,16 +122,16 @@ pub(super) struct Native {
     /// Whether the page's script is picking an element now.
     picking: bool,
     /// What the window last believed of the pick and of the page, as told to the host (`believed_words`): told again only when it changes.
-    believed: Option<(bool, bool, bool, bool)>,
+    believed: Option<(bool, bool, bool, bool, bool)>,
     /// The rows under the address field (`native_pane/suggest.rs`).
     suggest: suggest::Suggest,
 }
 
-/// What the window believes of the pick and of the page, as the lines of its log say it: whether the picker is on, whether the page's script was told to pick, whether the page is drawn, and whether
-/// the pane has the focus.
-fn believed_words((picking, script, drawn, focused): (bool, bool, bool, bool)) -> String {
+/// What the window believes of the pick and of the page, as the lines of its log say it: whether the picker is on, whether the page's script was told to pick, whether the page is drawn, whether
+/// the pane has the focus, and whether the window counts itself in front (the count that the pill of the corner asks: a window that counts itself away brings no pill, whatever the system says).
+fn believed_words((picking, script, drawn, focused, in_front): (bool, bool, bool, bool, bool)) -> String {
     let yes = |on: bool| if on { "yes" } else { "no" };
-    format!("pick {} and the page's script {}, page drawn {}, pane focused {}", yes(picking), yes(script), yes(drawn), yes(focused))
+    format!("pick {} and the page's script {}, page drawn {}, pane focused {}, the window counts itself in front {}", yes(picking), yes(script), yes(drawn), yes(focused), yes(in_front))
 }
 
 #[cfg(test)]
@@ -491,7 +491,7 @@ impl Workspace {
         }
         let pick = drawn && picking;
         // What the window believes is told to the host when it changes, before anything is written with it: the host's own lines (a press outside the page) put it beside what the system says.
-        let believed = (picking, pick, drawn, page_has);
+        let believed = (picking, pick, drawn, page_has, crate::notify::window_active(window));
         if native.believed != Some(believed) {
             native.believed = Some(believed);
             native.host.believes(&believed_words(believed));
@@ -1546,6 +1546,7 @@ impl Workspace {
     pub(in crate::workspace) fn native_sentinel(&self) -> Option<gpui_kit::AnyElement> {
         let native = self.browser.native.as_ref()?;
         let (host, placed) = (native.host.clone(), native.placed.clone());
+        let ears = native.host.clone();
         Some(
             canvas(
                 move |_, window, _| {
@@ -1553,7 +1554,27 @@ impl Workspace {
                         host.place(window, None);
                     }
                 },
-                |_, _, _, _| {},
+                // What the window's own input takes of the mouse is told to the host, for the lines of the log that put it beside what the system sent. The listeners stop nothing and change nothing.
+                move |_, _, window, _| {
+                    let host = ears.clone();
+                    window.on_mouse_event(move |_: &gpui_kit::MouseDownEvent, phase, _, _| {
+                        if phase.capture() {
+                            host.took(web::Took::Press);
+                        }
+                    });
+                    let host = ears.clone();
+                    window.on_mouse_event(move |_: &gpui_kit::MouseUpEvent, phase, _, _| {
+                        if phase.capture() {
+                            host.took(web::Took::Lift);
+                        }
+                    });
+                    let host = ears.clone();
+                    window.on_mouse_event(move |_: &gpui_kit::MouseMoveEvent, phase, _, _| {
+                        if phase.capture() {
+                            host.took(web::Took::Move);
+                        }
+                    });
+                },
             )
             .absolute()
             .w(gpui_kit::px(0.0))

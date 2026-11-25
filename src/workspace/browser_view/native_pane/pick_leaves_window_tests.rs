@@ -37,6 +37,10 @@ struct Told {
     believed: RefCell<Vec<String>>,
     /// Whether the page has the keyboard: it has it once it was given it, and not once it was asked to give it back.
     keyboard: Cell<bool>,
+    /// What the window's own input took of the mouse, as the window told the host: presses, lifts and moves.
+    presses: Cell<u32>,
+    lifts: Cell<u32>,
+    moves: Cell<u32>,
 }
 
 struct Stand(Rc<Told>);
@@ -71,6 +75,14 @@ impl Host for Stand {
     }
     fn believes(&self, words: &str) {
         self.0.believed.borrow_mut().push(words.to_string());
+    }
+    fn took(&self, what: web::Took) {
+        let count = match what {
+            web::Took::Press => &self.0.presses,
+            web::Took::Lift => &self.0.lifts,
+            web::Took::Move => &self.0.moves,
+        };
+        count.set(count.get() + 1);
     }
 }
 
@@ -356,6 +368,19 @@ fn after_a_press_of_the_right_button_on_the_page_the_plus_of_the_pill_still_open
     assert_eq!(tabs_now(cx, &his.ws), 2, "the plus of the pill opened a tab after a press of the right button on the page");
 }
 
+/// What the window's own input takes of the mouse is told to the host, one count for each press, lift and move, whatever the window does with them: the lines of the log put these beside what the
+/// system sent, and a window whose input took nothing while the system sent presses is the one that does not hear.
+#[gpui_kit::test]
+fn the_host_is_told_what_the_windows_input_took_of_the_mouse(cx: &mut TestAppContext) {
+    let his = his_window(cx);
+    let (presses, lifts, moves) = (his.told.presses.get(), his.told.lifts.get(), his.told.moves.get());
+    point_at(cx, his.handle, IN_THE_BAND);
+    assert_eq!(his.told.moves.get() - moves, 1, "one move was taken");
+    press_at(cx, his.handle, IN_THE_BAND);
+    assert_eq!(his.told.presses.get() - presses, 1, "one press was taken");
+    assert_eq!(his.told.lifts.get() - lifts, 1, "one lift was taken");
+}
+
 /// What the window wrote for its log from the `from`th line on.
 fn written_since(from: usize) -> Vec<String> {
     window_said().into_iter().skip(from).collect()
@@ -381,6 +406,7 @@ fn the_lines_of_a_pick_say_what_the_window_believed_and_what_the_host_says_and_n
     pick_an_element(cx, &his);
     let lines = written_since(before);
     assert!(lines[0].contains("the window believes pick yes and the page's script yes, page drawn yes"), "the window's own words at the start: {lines:?}");
+    assert!(lines[0].contains("the window counts itself in front yes"), "and whether it counts itself in front, which is what the pill of the corner asks: {lines:?}");
     assert!(lines[1].contains(STAND_FACTS), "what the host says: {lines:?}");
     assert!(lines[2].contains("the window believes pick no and the page's script no, page drawn yes"), "the window's own words at the end: {lines:?}");
     assert!(lines[3].contains(STAND_FACTS), "{lines:?}");
