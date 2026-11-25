@@ -46,9 +46,9 @@ pub(in crate::workspace) enum Button {
 impl Button {
     pub(in crate::workspace) fn label(self) -> &'static str {
         match self {
-            Button::CreatePullRequest => "Create pull request",
-            Button::ResolveConflicts => "Resolve conflicts",
-            Button::Merge => "Merge",
+            Button::CreatePullRequest => tr!("Create pull request"),
+            Button::ResolveConflicts => tr!("Resolve conflicts"),
+            Button::Merge => tr!("Merge"),
             Button::MarkReady => tr!("Mark ready"),
             Button::BackToDraft => tr!("Back to draft"),
         }
@@ -189,25 +189,24 @@ pub(in crate::workspace) struct Plan {
 
 /// What one hold says in the chip, in a few words (the verdict and the sentences of `Hold::says` say more).
 pub(in crate::workspace) fn hold_words(hold: &Hold, base: &str) -> String {
-    let checks = |count: usize, what: &str| if count == 1 { format!("1 check {what}") } else { format!("{count} checks {what}") };
     match hold {
-        Hold::Merged => "merged".to_string(),
-        Hold::Closed => "closed".to_string(),
-        Hold::Failing { count, .. } => checks(*count, "failing"),
-        Hold::Pending { running, .. } => checks(*running, "running"),
+        Hold::Merged => tr!("merged").to_string(),
+        Hold::Closed => tr!("closed").to_string(),
+        Hold::Failing { count, .. } => tr_n!(*count, "{n} check failing", "{n} checks failing"),
+        Hold::Pending { running, .. } => tr_n!(*running, "{n} check running", "{n} checks running"),
         Hold::Conflicts => conflicts_with_base(base),
-        Hold::ChangesRequested => "changes requested".to_string(),
-        Hold::ReviewRequired => "needs a review".to_string(),
-        Hold::Draft => "draft".to_string(),
-        Hold::Unsure => "checking for conflicts".to_string(),
-        Hold::Unclear => "a check is unclear".to_string(),
+        Hold::ChangesRequested => tr!("changes requested").to_string(),
+        Hold::ReviewRequired => tr!("needs a review").to_string(),
+        Hold::Draft => tr!("draft").to_string(),
+        Hold::Unsure => tr!("checking for conflicts").to_string(),
+        Hold::Unclear => tr!("a check is unclear").to_string(),
     }
 }
 
 /// What is said of a pull request that GitHub says conflicts when the probe has not counted the places: the verdict, the foot and the chip
 /// say it in these words, and the mark of the verdict reads a conflict by them (`mark`).
 fn conflicts_with_base(base: &str) -> String {
-    format!("conflicts with {base}")
+    tr_f!("conflicts with {base}", base = base)
 }
 
 /// What one hold comes to as a colour: only a failure is red, a merged one is done, and what is waited for or is to be settled (checks that
@@ -287,7 +286,7 @@ pub(in crate::workspace) fn chip(pr: Option<&Result<Option<Pr>, gitops::Error>>,
         Ok(Some(pr)) => Some(pr_chip(pr)),
         Ok(None) => {
             let graph = graph?.as_ref().ok()?;
-            has_own_commits(graph).then(|| BranchChip { words: "Create pull request".to_string(), tone: None })
+            has_own_commits(graph).then(|| BranchChip { words: tr!("Create pull request").to_string(), tone: None })
         }
     }
 }
@@ -296,9 +295,8 @@ pub(in crate::workspace) fn chip(pr: Option<&Result<Option<Pr>, gitops::Error>>,
 
 fn conflicts_said(count: usize, many: bool) -> String {
     match (count, many) {
-        (_, true) => "many conflicts".to_string(),
-        (1, _) => "1 conflict".to_string(),
-        (count, _) => format!("{} conflicts", crate::diff::thousands(count)),
+        (_, true) => tr!("many conflicts").to_string(),
+        (count, _) => tr_n!(count, "{conflicts} conflict", "{conflicts} conflicts", conflicts = crate::diff::thousands(count)),
     }
 }
 
@@ -350,7 +348,7 @@ fn counted(count: usize, cut: bool) -> String {
 }
 
 fn earlier_said(graph: &Graph) -> Option<String> {
-    (graph.earlier > 0).then(|| format!("+{} earlier", counted(graph.earlier, graph.capped)))
+    (graph.earlier > 0).then(|| tr_f!("+{count} earlier", count = counted(graph.earlier, graph.capped)))
 }
 
 /// The line about the checks, only where something is not green: how many of how many are running, failing, or (when it is something
@@ -361,9 +359,9 @@ fn checks_line(pr: &Pr) -> Option<String> {
     }
     let total = pr.checks.items.len();
     Some(match pr.checks.summary {
-        Summary::Pending(running) => format!("{running} of {total} running"),
-        Summary::Failing(failing) => format!("{failing} of {total} failing"),
-        Summary::Passing => format!("{total} of {total} checks passed"),
+        Summary::Pending(running) => tr_f!("{running} of {total} running", running = running, total = total),
+        Summary::Failing(failing) => tr_f!("{failing} of {total} failing", failing = failing, total = total),
+        Summary::Passing => tr_f!("{total} of {total} checks passed", total = total),
         Summary::None | Summary::Unknown => return None,
     })
 }
@@ -373,21 +371,19 @@ fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe
     let holds = pr.holds();
     let first = leading(&holds);
     let state = match pr.state {
-        PrState::Open if pr.draft => "Draft",
-        PrState::Open => "Open",
-        PrState::Closed => "Closed",
-        PrState::Merged => "Merged",
+        PrState::Open if pr.draft => tr!("Draft"),
+        PrState::Open => tr!("Open"),
+        PrState::Closed => tr!("Closed"),
+        PrState::Merged => tr!("Merged"),
     };
     let conflicts = holds.contains(&Hold::Conflicts);
     let clash = if conflicts { clashing(probe) } else { None };
     let verdict = match first {
-        None => Verdict { words: "ready".to_string(), tone: Tone::Done, conflicts: None },
-        Some(Hold::Merged) => Verdict { words: "merged".to_string(), tone: Tone::Done, conflicts: None },
-        Some(Hold::Closed) => Verdict { words: "closed without merging".to_string(), tone: Tone::Quiet, conflicts: None },
-        Some(Hold::Pending { .. }) => Verdict { words: "waiting for checks".to_string(), tone: Tone::Waiting, conflicts: None },
-        Some(Hold::Failing { count, .. }) => {
-            Verdict { words: if *count == 1 { "1 check failing".to_string() } else { format!("{count} checks failing") }, tone: Tone::Danger, conflicts: None }
-        }
+        None => Verdict { words: tr!("ready").to_string(), tone: Tone::Done, conflicts: None },
+        Some(Hold::Merged) => Verdict { words: tr!("merged").to_string(), tone: Tone::Done, conflicts: None },
+        Some(Hold::Closed) => Verdict { words: tr!("closed without merging").to_string(), tone: Tone::Quiet, conflicts: None },
+        Some(Hold::Pending { .. }) => Verdict { words: tr!("waiting for checks").to_string(), tone: Tone::Waiting, conflicts: None },
+        Some(Hold::Failing { count, .. }) => Verdict { words: tr_n!(*count, "{n} check failing", "{n} checks failing"), tone: Tone::Danger, conflicts: None },
         Some(Hold::Conflicts) => match clash {
             Some((count, many)) => Verdict { words: conflicts_said(count, many), tone: Tone::Waiting, conflicts: Some(count) },
             None => Verdict { words: conflicts_with_base(&pr.base), tone: Tone::Waiting, conflicts: None },
@@ -406,7 +402,7 @@ fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe
         };
         Some(Foot { words, tone: Tone::Waiting, button: Some(Button::ResolveConflicts) })
     } else if holds.is_empty() {
-        Some(Foot { words: "Ready to merge".to_string(), tone: Tone::Done, button: merge_door.then_some(Button::Merge) })
+        Some(Foot { words: tr!("Ready to merge").to_string(), tone: Tone::Done, button: merge_door.then_some(Button::Merge) })
     } else {
         None
     };
@@ -453,20 +449,20 @@ fn without_pull_request(graph: &Graph, probe: Option<&Result<Probe, gitops::Erro
     // The row says `Into main` at its left, so the words here do not name the base again.
     let verdict = match (clash, probe) {
         (Some((count, many)), _) => Verdict { words: conflicts_said(count, many), tone: Tone::Waiting, conflicts: Some(count) },
-        (None, Some(Ok(Probe::Clean { .. }))) => Verdict { words: "merges cleanly".to_string(), tone: Tone::Done, conflicts: None },
-        _ => Verdict { words: "not checked".to_string(), tone: Tone::Quiet, conflicts: None },
+        (None, Some(Ok(Probe::Clean { .. }))) => Verdict { words: tr!("merges cleanly").to_string(), tone: Tone::Done, conflicts: None },
+        _ => Verdict { words: tr!("not checked").to_string(), tone: Tone::Quiet, conflicts: None },
     };
     // The words are short: they share the line with the button, in a panel that is not wide.
     let foot = match clash {
         Some((count, many)) => Some(Foot { words: conflicts_said(count, many), tone: Tone::Waiting, button: Some(Button::ResolveConflicts) }),
         None if has_own_commits(graph) => {
-            let words = format!("{} commit{}", crate::diff::thousands(ahead), if ahead == 1 { "" } else { "s" });
+            let words = tr_n!(ahead, "{commits} commit", "{commits} commits", commits = crate::diff::thousands(ahead));
             Some(Foot { words, tone: Tone::Quiet, button: Some(Button::CreatePullRequest) })
         }
         None => None,
     };
     Plan {
-        head: Head { title: graph.branch.clone().unwrap_or_default(), number: None, state: "No pull request" },
+        head: Head { title: graph.branch.clone().unwrap_or_default(), number: None, state: tr!("No pull request") },
         base: graph.base.clone(),
         verdict,
         rows: lines(graph, probe, &graph.base, now),
@@ -555,15 +551,15 @@ pub(in crate::workspace) fn loop_section(view: &LoopView, open: bool) -> LoopSec
     LoopSection {
         fix: LoopSwitch {
             which: Which::Fix,
-            label: "Fix failing checks and comments",
-            hint: format!("Asks the agent to fix red checks and new comments, {} tries at most", pr_loop::MOST_TRIES),
+            label: tr!("Fix failing checks and comments"),
+            hint: tr_n!(pr_loop::MOST_TRIES, "Asks the agent to fix red checks and new comments, {n} try at most", "Asks the agent to fix red checks and new comments, {n} tries at most"),
             on: view.switches.fix,
             enabled: open,
         },
         merge: LoopSwitch {
             which: Which::Merge,
-            label: "Merge when green",
-            hint: "Squash-merges once every check has passed and nothing is open".to_string(),
+            label: tr!("Merge when green"),
+            hint: tr!("Squash-merges once every check has passed and nothing is open").to_string(),
             on: view.switches.merge,
             enabled: open,
         },
@@ -618,8 +614,8 @@ pub(in crate::workspace) fn card_height(plan: &Plan) -> f32 {
 /// files, so the number is at least what it says (`3,000+`). Where the lines are not known (`lines` is none) the pair is left out.
 pub(in crate::workspace) fn changed_line(files: usize, more: bool, base: &str, lines: Option<(usize, usize)>) -> String {
     let count = counted(files, more);
-    let noun = if files == 1 && !more { "file" } else { "files" };
-    let mut line = format!("{count} {noun} changed since {base}");
+    // A count that is a lower bound (`3,000+`) is said with the plural, whatever number it starts with.
+    let mut line = tr_n!(if more { 0 } else { files }, "{count} file changed since {base}", "{count} files changed since {base}", count = count, base = base);
     if let Some((added, removed)) = lines {
         line.push_str(&format!(" \u{b7} +{} \u{2212}{}", crate::diff::thousands(added), crate::diff::thousands(removed)));
     }
@@ -657,7 +653,7 @@ fn tip_cut(text: &str, most: usize, keep_end: bool) -> String {
 fn side_said(text: &str) -> String {
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
     if lines.is_empty() {
-        return "nothing".to_string();
+        return tr!("nothing").to_string();
     }
     format!("\"{}\"", tip_cut(&lines.join(" / "), TIP_SIDE, false))
 }
@@ -675,7 +671,7 @@ pub(in crate::workspace) fn conflict_tip(probe: &Probe) -> Option<(String, Strin
         }
         let path = tip_cut(&clash.path, TIP_PATH, true);
         if clash.sides.is_empty() {
-            items.push(format!("{path} ({})", if clash.hunks == 1 { "1 place".to_string() } else { format!("{} places", clash.hunks) }));
+            items.push(tr_n!(clash.hunks, "{path} ({n} place)", "{path} ({n} places)", path = path));
             told += clash.hunks;
             continue;
         }
@@ -683,11 +679,13 @@ pub(in crate::workspace) fn conflict_tip(probe: &Probe) -> Option<(String, Strin
             if items.len() >= TIP_PLACES {
                 break;
             }
-            items.push(format!(
-                "{path}:{} yours {} against {base} {}",
-                place.line,
-                side_said(&place.branch),
-                side_said(&place.base)
+            items.push(tr_f!(
+                "{path}:{line} yours {yours} against {base} {theirs}",
+                path = path,
+                line = place.line,
+                yours = side_said(&place.branch),
+                base = base,
+                theirs = side_said(&place.base)
             ));
             told += 1;
         }
@@ -695,7 +693,8 @@ pub(in crate::workspace) fn conflict_tip(probe: &Probe) -> Option<(String, Strin
     let mut body = items.join("; ");
     if *hunks > told {
         let more = hunks - told;
-        body.push_str(&format!("; and {more} more {}", if more == 1 { "place" } else { "places" }));
+        body.push_str("; ");
+        body.push_str(&tr_n!(more, "and {n} more place", "and {n} more places"));
     }
     Some((probe.line(), body))
 }

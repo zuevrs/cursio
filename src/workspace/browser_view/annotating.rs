@@ -28,12 +28,12 @@ const HOVER_AFTER_WHEEL: Duration = Duration::from_millis(150);
 const MOST_ASKED: usize = 4;
 
 /// What the button says when it is rested on, by the state it is in (the title is the same in all of them).
-pub(super) const TITLE: &str = "Select an element";
+pub(super) const TITLE: &str = tr_const!("Select an element");
 /// The line under the title is said as Inspect says its own (`INSPECT_HELP`: what a click does, in the words of what it adds to), and the foot says the same
 /// thing while the picker is on (`ON_FOOT`). A tab with no Thread says what the click does there: it copies.
 const HINT_READY: &str = tr_const!("Click an element to add it to the Thread");
 const HINT_READY_ALONE: &str = tr_const!("Click an element to copy it");
-const HINT_NEEDS_PAGE: &str = "Open a page first, then pick an element of it";
+const HINT_NEEDS_PAGE: &str = tr_const!("Open a page first, then pick an element of it");
 /// What the foot says while the picker is on, and the tip says while the button is lit: what to do and how to stop. It is information, not a refusal (`Notice::Info`).
 pub(super) const ON_FOOT: &str = tr_const!("Click an element to add it to the Thread. Esc stops.");
 pub(super) const ON_FOOT_ALONE: &str = tr_const!("Click an element to copy it. Esc stops.");
@@ -141,10 +141,10 @@ pub(super) fn stand(page: bool, on: bool) -> Stand {
 /// The title and the line under it that the button's tip has in `stand`, for a tab that has a Thread (`thread`) or has none.
 pub(super) fn help(stand: Stand, thread: bool) -> (&'static str, &'static str) {
     match (stand, thread) {
-        (Stand::Ready, true) => (TITLE, tr!(HINT_READY)),
-        (Stand::Ready, false) => (TITLE, tr!(HINT_READY_ALONE)),
-        (Stand::On, _) => (TITLE, on_foot(thread)),
-        (Stand::NeedsPage, _) => (TITLE, HINT_NEEDS_PAGE),
+        (Stand::Ready, true) => (tr!(TITLE), tr!(HINT_READY)),
+        (Stand::Ready, false) => (tr!(TITLE), tr!(HINT_READY_ALONE)),
+        (Stand::On, _) => (tr!(TITLE), on_foot(thread)),
+        (Stand::NeedsPage, _) => (tr!(TITLE), tr!(HINT_NEEDS_PAGE)),
     }
 }
 
@@ -229,7 +229,7 @@ impl Workspace {
 
     /// What the agent of a pane is called, for the line that says a chip was added.
     fn annotate_agent_name(&self, pane: PaneId, cx: &gpui_kit::App) -> String {
-        self.agents(cx).into_iter().find(|agent| agent.key.1 == pane).map(|agent| agent.name).unwrap_or_else(|| "Thread".to_string())
+        self.agents(cx).into_iter().find(|agent| agent.key.1 == pane).map(|agent| agent.name).unwrap_or_else(|| tr!("Thread").to_string())
     }
 
     /// The button (`"browser-annotate"`): the picker is turned on, or off when it is on. It is one of three ways of picking from the page
@@ -241,7 +241,7 @@ impl Workspace {
         }
         if !self.browser_page_ready() {
             self.browser_edit_address(window, cx);
-            self.browser_say("Open a page first, then select an element of it".to_string(), Notice::Info, cx);
+            self.browser_say(tr!("Open a page first, then select an element of it").to_string(), Notice::Info, cx);
             return;
         }
         // A Thread of the tab takes the pick as a chip; a tab with none (a Browser opened by itself) still picks, and the click copies the element's words (`annotate_picked`).
@@ -289,7 +289,7 @@ impl Workspace {
             enabled: usable,
             checked: state == Stand::On,
             why_not: (!usable).then(|| help(state, self.annotate_thread().is_some()).1),
-            ..MenuLine::new(TITLE, "page-select", "", LineDo::Page(PageDo::Select)).with_icon(assets::ANNOTATE)
+            ..MenuLine::new(tr!(TITLE), "page-select", "", LineDo::Page(PageDo::Select)).with_icon(assets::ANNOTATE)
         }
     }
 
@@ -384,7 +384,7 @@ impl Workspace {
                 annotate.placed.retain(|placed| placed.n != n);
                 annotate.placed.push(Placed { n, outline: outline.bounded() });
                 self.annotate_prune(cx);
-                let said = format!("Added annotation {n} to the prompt ({})", self.annotate_agent_name(pane, cx));
+                let said = tr_f!("Added annotation {n} to the prompt ({agent})", n = n, agent = self.annotate_agent_name(pane, cx));
                 self.browser_say(said.clone(), Notice::Info, cx);
                 self.say_for(pane, said, false, SAID_FOR, cx);
                 self.annotate_measure_soon(cx);
@@ -551,11 +551,11 @@ impl Workspace {
                         .items_center()
                         .gap(px(10.0))
                         .text_size(px(12.0))
-                        .child(part(None, "Select an element"))
+                        .child(part(None, tr!("Select an element")))
                         .child(rule())
-                        .child(part(Some("Shift-click"), "to add"))
+                        .child(part(Some(tr!("Shift-click")), tr!("to add")))
                         .child(rule())
-                        .child(part(Some("Esc"), "to finish")),
+                        .child(part(Some(tr!("Esc")), tr!("to finish"))),
                 ),
             || "browser-annotate-hint".to_string(),
         )

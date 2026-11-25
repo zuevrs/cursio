@@ -385,7 +385,7 @@ impl Workspace {
         // The mark has the colour the dot had: the token of the verdict's tone.
         let mark = branch_view::mark(&plan.verdict, &plan.base);
         // `Into main` is the door of the menu of the branches that the view can be compared with, for a branch that has no pull request (a pull request goes into GitHub's base).
-        let into_words = SharedString::from(format!("Into {}", plan.base));
+        let into_words = SharedString::from(tr_f!("Into {base}", base = plan.base));
         let into = if plan.pick {
             let at = root.to_path_buf();
             probe::named(
@@ -584,7 +584,7 @@ impl Workspace {
         // that is done now and then), and the robot's menu at the very end, where it always was.
         let clean = probe::named(
             controls::icon_button("branch-cleanup", assets::GIT_BRANCH, theme)
-                .tooltip(widgets::tip("Clean up branches", Some("Delete the ones that are merged or whose upstream is gone"), None, theme))
+                .tooltip(widgets::tip(tr!("Clean up branches"), Some(tr!("Delete the ones that are merged or whose upstream is gone")), None, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_cleanup_branches(window, cx))),
             || "branch-cleanup".to_string(),
         );
