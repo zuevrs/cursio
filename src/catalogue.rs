@@ -1973,6 +1973,9 @@ mod card_wait_tests;
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    mod on_windows;
+
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("cursio-catalogue-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1985,6 +1988,12 @@ mod tests {
     #[cfg(unix)]
     fn stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
         crate::testkit::stage::executable(&dir.join(name), format!("#!/bin/sh\n{body}\n"))
+    }
+
+    /// `stand_in` for a test that runs on both systems: the script `body` on a Unix (the text that `stand_in` stages, staged as it stages it), and on Windows the lines `windows` of a
+    /// batch file `NAME.cmd` (`stage_windows::program`). The path that comes back is the program's: `dir/name` on a Unix, `dir/name.cmd` on Windows.
+    fn stand_in_for(dir: &Path, name: &str, body: &str, windows: &str) -> PathBuf {
+        crate::testkit::stage_windows::program(dir, name, &format!("#!/bin/sh\n{body}\n"), windows)
     }
 
     fn own(name: &str, command: &str, args: &[&str], env: &[&str]) -> AcpAgentConfig {
@@ -2202,19 +2211,20 @@ mod tests {
         assert!(Config::default().own_acp.is_empty() && Config::default().default_chat_agent.is_none());
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_program_is_here_when_a_file_says_so_or_the_persons_shell_does() {
         let dir = temp("probe");
-        stand_in(&dir, "an-agent", "exit 0");
+        let program = stand_in_for(&dir, "an-agent", "exit 0", "exit /b 0");
         let dirs = vec![dir.clone()];
         let entry = from_config(&own("A", "an-agent", &["--acp"], &[])).unwrap();
         assert_eq!(probe(&entry, &dirs, &HashSet::new()), State::Found);
         assert_eq!(probe(&entry, &[], &HashSet::new()), State::NotFound);
         assert_eq!(probe(&entry, &[], &HashSet::from(["an-agent".to_string()])), State::Found);
-        let by_path = from_config(&own("B", &dir.join("an-agent").to_string_lossy(), &[], &[])).unwrap();
+        // A path is said with `/` in the line of a program (`check_program` takes no `\`, which a Unix has no use for in a path), and a Windows takes it so.
+        let said = |path: &Path| path.to_string_lossy().replace('\\', "/");
+        let by_path = from_config(&own("B", &said(&program), &[], &[])).unwrap();
         assert_eq!(probe(&by_path, &[], &HashSet::new()), State::Found);
-        let gone = from_config(&own("C", &dir.join("nope").to_string_lossy(), &[], &[])).unwrap();
+        let gone = from_config(&own("C", &said(&dir.join("nope")), &[], &[])).unwrap();
         assert_eq!(probe(&gone, &dirs, &HashSet::new()), State::NotFound);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -2324,11 +2334,10 @@ mod tests {
         assert_eq!(agents::form_of(&line), Form::Chat);
     }
 
-    #[cfg(unix)]
     #[test]
     fn check_asks_only_an_agent_that_is_here_and_speaks_acp_and_says_what_it_learned() {
         let dir = temp("check");
-        stand_in(&dir, "agent-a", "exit 0");
+        let program = stand_in_for(&dir, "agent-a", "exit 0", "exit /b 0");
         let dirs = vec![dir.clone()];
         let asked = std::cell::RefCell::new(Vec::<Launch>::new());
         let reply = Reply::Initialized {
@@ -2347,7 +2356,7 @@ mod tests {
         assert_eq!((checked.who.as_deref(), checked.ways.len()), (Some("Stand-in 1.0"), 1));
         let launches = asked.borrow().clone();
         assert_eq!(launches.len(), 1);
-        assert_eq!(launches[0].program, dir.join("agent-a"));
+        assert_eq!(launches[0].program, program);
         assert_eq!(launches[0].args, ["--acp", "-v"]);
         // The same, once the person has signed in through Cursio.
         assert_eq!(check(&here, &dirs, &HashSet::new(), true, &talk).state, State::Ready);
@@ -2357,7 +2366,7 @@ mod tests {
         assert_eq!(check(&missing, &dirs, &HashSet::new(), false, &talk).state, State::NotFound);
         let screen = builtin().into_iter().find(|entry| entry.kind == Kind::TerminalOnly).unwrap();
         let on_path = vec![dir.clone()];
-        stand_in(&dir, &screen.needs, "exit 0");
+        stand_in_for(&dir, &screen.needs, "exit 0", "exit /b 0");
         assert_eq!(check(&screen, &on_path, &HashSet::new(), false, &talk).state, State::Found);
         assert_eq!(asked.borrow().len(), before, "nothing was run for either");
         // Found only by the person's shell, which is run to run it (a POSIX one), or not at all.
@@ -2373,10 +2382,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    #[cfg(unix)]
     const INIT: &str = r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"Stand-in","version":"1.0"},"authMethods":[{"id":"login","name":"Log in","type":"terminal","args":["--login"]}]}}"#;
 
-    #[cfg(unix)]
     fn launch(program: &Path, args: &[&str]) -> Launch {
         Launch { program: program.to_path_buf(), args: args.iter().map(|word| word.to_string()).collect(), cwd: std::env::temp_dir(), launcher: None, card_within: None }
     }
@@ -2587,12 +2594,11 @@ mod tests {
         assert!(is_default(merged.entries.iter().find(|entry| entry.id == "mine").unwrap(), Some(" MINE ")));
     }
 
-    #[cfg(unix)]
     #[test]
     fn an_edited_agent_does_not_keep_the_checked_state_of_its_old_launch() {
         let dir = temp("learned-edit");
-        stand_in(&dir, "agent-one", "exit 0");
-        stand_in(&dir, "agent-two", "exit 0");
+        stand_in_for(&dir, "agent-one", "exit 0", "exit /b 0");
+        stand_in_for(&dir, "agent-two", "exit 0", "exit /b 0");
         let dirs = vec![dir.clone()];
         let first = from_config(&own("Custom", "agent-one", &["--acp"], &["CUSTOM_KEY_A"])).unwrap();
         let checked = Checked { state: State::Ready, reply: None, who: Some("One 1.0".into()), ways: Vec::new() };
@@ -2634,7 +2640,6 @@ mod tests {
         assert!(gone, "grandchild {pid} outlived talk_within");
     }
 
-    #[cfg(unix)]
     #[test]
     fn first_class_acp_presets_for_gemini_qwen_kimi_and_goose_have_commands_auth_hints_binary_detection_and_version_check() {
         let entries = builtin();
@@ -2674,19 +2679,22 @@ mod tests {
             assert!(preset.is_installed(&empty_dirs, &HashSet::from([binary.to_string()])));
             assert_eq!(probe(entry, &empty_dirs, &HashSet::new()), State::NotFound);
 
-            stand_in(&dir, binary, &format!("if [ \"$1\" = \"--version\" ]; then echo '{binary} 1.2.3'; exit 0; fi; exit 1"));
-            assert_eq!(preset.detect_binary(&search_dirs), Some(dir.join(binary)));
+            let program = stand_in_for(
+                &dir,
+                binary,
+                &format!("if [ \"$1\" = \"--version\" ]; then echo '{binary} 1.2.3'; exit 0; fi; exit 1"),
+                &format!("if \"%~1\"==\"--version\" goto version\nexit /b 1\n:version\necho {binary} 1.2.3\nexit /b 0"),
+            );
+            assert_eq!(preset.detect_binary(&search_dirs), Some(program.clone()));
             assert!(preset.is_installed(&search_dirs, &HashSet::new()));
             assert_eq!(probe(entry, &search_dirs, &HashSet::new()), State::Found);
-            assert_eq!(
-                version_of_binary_within(&dir.join(binary), preset.version_args, Duration::from_secs(30)).as_deref(),
-                Some(&*format!("{binary} 1.2.3"))
-            );
+            assert_eq!(version_of_binary_within(&program, preset.version_args, Duration::from_secs(30)).as_deref(), Some(&*format!("{binary} 1.2.3")));
         }
 
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    // Stays on Unix: the errors of a Unix are numbers of `errno` (`ETXTBSY`, `EMFILE`, `EAGAIN`, ...), which the test builds an error from; the raw errors of a Windows are codes of its own.
     #[cfg(unix)]
     #[test]
     fn version_of_binary_within_waits_out_a_transient_spawn_error() {
