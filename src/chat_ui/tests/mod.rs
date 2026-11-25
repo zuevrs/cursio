@@ -237,3 +237,5 @@ mod page_picture_names;
 mod key_steps;
 // Which message of the person the key that edits the nearest one opens, from the rows of the last frame (b3594).
 mod nearest_message;
+// The AltGr key of a PC keyboard types a character: the card of a question that waits gives it to the person's message and not to the keys that Control and Alt name.
+mod altgr_ask_card;
