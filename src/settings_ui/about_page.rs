@@ -16,7 +16,7 @@ use gpui_kit::ClipboardItem;
 /// What the switch's row says under its title: what is asked, of whom and when (once a day at the start, and when a person presses `Check now`). The
 /// Welcome says the same in a line of its own.
 pub(super) const LOOK_DETAIL: &str =
-    "Asks GitHub, npm and your agents' download pages which versions are newest: once a day when Cursio starts, and when you press Check now";
+    tr_const!("Asks GitHub, npm and your agents' download pages which versions are newest: once a day when Cursio starts, and when you press Check now");
 
 /// The one quiet line under the version, always there (`fix293_update_by_hand`, his A679: he did not know how to update by hand while no newer version is offered).
 /// What Cursio shows of a newer version comes from a page it may not be allowed to read (a repository that is not open answers 404, `update_check.rs`), and then
@@ -24,9 +24,9 @@ pub(super) const LOOK_DETAIL: &str =
 /// onto the old app, and a PC unpacks the zip over the old folder where the card of the new version does not come or its download was refused (the card does the steps
 /// otherwise, `workspace/update_window.rs`).
 #[cfg(not(windows))]
-pub(super) const UPDATE_BY_HAND: &str = "To update by hand, open the new dmg and drag Cursio onto the old one in Applications.";
+pub(super) const UPDATE_BY_HAND: &str = tr_const!("To update by hand, open the new dmg and drag Cursio onto the old one in Applications.");
 #[cfg(windows)]
-pub(super) const UPDATE_BY_HAND: &str = "To update by hand, unpack the new zip into the folder of the old one.";
+pub(super) const UPDATE_BY_HAND: &str = tr_const!("To update by hand, unpack the new zip into the folder of the old one.");
 
 /// The room that the buttons of the row of a newer version ask for in a narrow window, enough that they go under the words and not beside them
 /// (`ROW_WORDS_LEAST` and the gap between them and this come to more than the row has there).
@@ -36,12 +36,12 @@ const NEWER_UNDER: f32 = 260.0;
 /// row says that instead.
 #[cfg(not(windows))]
 pub(super) const DOWNLOAD_DETAIL: &str =
-    "When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Cursio never installs or replaces itself";
+    tr_const!("When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Cursio never installs or replaces itself");
 #[cfg(windows)]
 pub(super) const DOWNLOAD_DETAIL: &str =
-    "When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Update on its card opens it beside this version, and Cursio never restarts by itself unless Install updates automatically is on";
+    tr_const!("When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Update on its card opens it beside this version, and Cursio never restarts by itself unless Install updates automatically is on");
 /// The same, while `Look for updates` is off: the switch is dimmed and says so.
-pub(super) const DOWNLOAD_OFF_DETAIL: &str = "Off while Look for updates is off: nothing is asked and nothing is downloaded";
+pub(super) const DOWNLOAD_OFF_DETAIL: &str = tr_const!("Off while Look for updates is off: nothing is asked and nothing is downloaded");
 #[cfg(not(windows))]
 pub(super) const DOWNLOAD_WORDS: &str =
     "download updates newer version dmg background checksum sha256 file finder installer install automatic keep folder show in finder";
@@ -58,13 +58,13 @@ pub(super) const INSTALL_WORDS: &str =
     "install updates automatically automatic update restart relaunch new version download background hidden minimized visible window panes keep running card windows setup";
 
 /// What the row `Update channel` says. No preview exists today, and it says so.
-pub(super) const CHANNEL_DETAIL: &str = "Stable is the newest release. Preview also takes versions marked as pre-release; none exists today";
+pub(super) const CHANNEL_DETAIL: &str = tr_const!("Stable is the newest release. Preview also takes versions marked as pre-release; none exists today");
 pub(super) const CHANNEL_WORDS: &str = "update channel stable preview pre-release prerelease beta alpha release feed versions newest releases";
 
 /// What the row `Press Return for me when I update an agent` says: what Update does with the line it types, what the switch adds, and where.
-pub(super) const AGENT_RETURN_TITLE: &str = "Press Return for me when I update an agent";
+pub(super) const AGENT_RETURN_TITLE: &str = tr_const!("Press Return for me when I update an agent");
 pub(super) const AGENT_RETURN_DETAIL: &str =
-    "Update types an agent's own update line in a new tab; on, Cursio also presses Return there, in that tab only, so that the line runs while you watch";
+    tr_const!("Update types an agent's own update line in a new tab; on, Cursio also presses Return there, in that tab only, so that the line runs while you watch");
 pub(super) const AGENT_RETURN_WORDS: &str =
     "update agent agents return enter press run line tab terminal automatic automatically newer version type typed switch";
 
@@ -73,11 +73,11 @@ pub(super) const LOOK_WORDS: &str =
     "update updates check look now github npm agents agent release version versions newest newer once a day start automatic network ask off on switch";
 
 /// The button of the row `Look for updates`, and what it says while its press is out.
-pub(super) const CHECK_LABEL: &str = "Check now";
-pub(super) const CHECKING_LABEL: &str = "Checking\u{2026}";
+pub(super) const CHECK_LABEL: &str = tr_const!("Check now");
+pub(super) const CHECKING_LABEL: &str = tr_const!("Checking\u{2026}");
 
 /// What the row `Settings file` says under its title, and what a search for it is matched against (`build132_rex_small_parity` t2, b649).
-pub(super) const SETTINGS_FILE_DETAIL: &str = "The file these settings are kept in; copy where it is to open it in an editor";
+pub(super) const SETTINGS_FILE_DETAIL: &str = tr_const!("The file these settings are kept in; copy where it is to open it in an editor");
 pub(super) const SETTINGS_FILE_WORDS: &str = "settings file path copy config toml location where folder cursio editor open find paste clipboard";
 
 /// What the row `Server` says, offers and asks (`build281_about_server_row`, b2275). An update leaves the session server and its panes running, so a new window meets the server of the build
@@ -85,11 +85,11 @@ pub(super) const SETTINGS_FILE_WORDS: &str = "settings file path copy config tom
 /// `server_other` for one of another build) and has `SERVER_END`. The press asks first, in the row (`SERVER_ASK`, then `SERVER_YES` or `SERVER_NO`), and ends nothing until the yes: then the window
 /// does what `Quit and End All Panes` does, which quits the app too (the app does not start itself again), so the question says it. Under that line, while panes run in a server that outlives the
 /// window, the row says what the two Quits do with them (`quit_line`); nothing is asked at `Quit`.
-pub(super) const SERVER_OLDER: &str = "This server is older than the window. Panes keep running; new abilities may wait for a new server.";
-pub(super) const SERVER_END: &str = "End all panes and restart server";
-pub(super) const SERVER_ASK: &str = "End all panes and quit Cursio? Open it again to start a new server.";
-pub(super) const SERVER_YES: &str = "Yes, end all panes";
-pub(super) const SERVER_NO: &str = "No";
+pub(super) const SERVER_OLDER: &str = tr_const!("This server is older than the window. Panes keep running; new abilities may wait for a new server.");
+pub(super) const SERVER_END: &str = tr_const!("End all panes and restart server");
+pub(super) const SERVER_ASK: &str = tr_const!("End all panes and quit Cursio? Open it again to start a new server.");
+pub(super) const SERVER_YES: &str = tr_const!("Yes, end all panes");
+pub(super) const SERVER_NO: &str = tr_const!("No");
 pub(super) const SERVER_WORDS: &str = "server session panes end quit restart older build version update window running keep abilities";
 
 /// An agent that has a newer version out, as the Agents page tells it under the agent's row.
@@ -106,13 +106,13 @@ pub(super) struct AgentNewer {
 impl AgentNewer {
     /// The quiet line after the name: `2.1.9 is out, you have 2.1.2`.
     pub(super) fn sentence(&self) -> String {
-        format!("{} is out, you have {}", self.newest, self.installed)
+        tr_f!("{} is out, you have {}", self.newest, self.installed)
     }
 
     /// The same words as they are drawn: `you have 2.1.2` is held together by non-breaking spaces, so that a row too narrow for the
     /// whole line breaks it after `out,` and never leaves the version alone on a line of its own.
     pub(super) fn drawn(&self) -> String {
-        format!("{} is out, you\u{a0}have\u{a0}{}", self.newest, self.installed)
+        tr_f!("{} is out, you\u{a0}have\u{a0}{}", self.newest, self.installed)
     }
 
     /// The agents of `record` that the look found a newer version of, in the order of the Agents page, each with the line that its card updates it by (none: it is told and
@@ -151,11 +151,11 @@ pub(super) struct ServerRow {
 /// something the window does not know. This is the one place that says it: counting another build as older is one arm and nothing else.
 pub(super) fn server_row(told: Option<&Holder>, ours: &str) -> ServerRow {
     let (value, apart) = match told {
-        None => ("Not known".to_string(), Apart::Not),
-        Some(Holder::ThisWindow) => ("This window".to_string(), Apart::Not),
-        Some(Holder::Server(Build::Same)) => (format!("{ours} \u{b7} this window {ours}"), Apart::Not),
-        Some(Holder::Server(Build::Other(id))) => (format!("{id} \u{b7} this window {ours}"), Apart::Other),
-        Some(Holder::Server(Build::Older)) => (format!("No build named \u{b7} this window {ours}"), Apart::Older),
+        None => (tr!("Not known").to_string(), Apart::Not),
+        Some(Holder::ThisWindow) => (tr!("This window").to_string(), Apart::Not),
+        Some(Holder::Server(Build::Same)) => (tr_f!("{ours} \u{b7} this window {ours}", ours = ours), Apart::Not),
+        Some(Holder::Server(Build::Other(id))) => (tr_f!("{id} \u{b7} this window {ours}", id = id, ours = ours), Apart::Other),
+        Some(Holder::Server(Build::Older)) => (tr_f!("No build named \u{b7} this window {ours}", ours = ours), Apart::Older),
     };
     ServerRow { value, apart }
 }
@@ -170,8 +170,8 @@ pub(super) fn server_other() -> &'static str {
 fn server_line(apart: Apart, asking: bool) -> Option<&'static str> {
     match (apart, asking) {
         (Apart::Not, _) => None,
-        (_, true) => Some(SERVER_ASK),
-        (Apart::Older, false) => Some(SERVER_OLDER),
+        (_, true) => Some(tr!(SERVER_ASK)),
+        (Apart::Older, false) => Some(tr!(SERVER_OLDER)),
         (Apart::Other, false) => Some(server_other()),
     }
 }
@@ -320,7 +320,7 @@ impl SettingsView {
             || "about-version".to_string(),
         );
         // The words under the title are the line that says how to update by hand, named for the tests and scripts that look for it (`Row::detail_name`).
-        let mut items = vec![match self.row("Version", UPDATE_BY_HAND, "about version build number cursio release which", version) {
+        let mut items = vec![match self.row(tr!("Version"), tr!(UPDATE_BY_HAND), "about version build number cursio release which", version) {
             Item::Row(row) => Item::Row(Row { detail_name: Some("about-update-by-hand"), ..row }),
             other => other,
         }];
@@ -337,14 +337,14 @@ impl SettingsView {
                 None => Kind::Primary,
             };
             let update = named(
-                widgets::button("about-update", "Update", update_kind, theme)
+                widgets::button("about-update", tr!("Update"), update_kind, theme)
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| crate::links::open(&url, cx))),
                 || "about-update".to_string(),
             );
             let buttons = match whole {
                 Some(path) => {
                     let show = named(
-                        widgets::button("about-update-show", crate::os_words::file_words("Show in Finder"), Kind::Primary, theme)
+                        widgets::button("about-update-show", tr!(crate::os_words::file_words(tr_const!("Show in Finder"))), Kind::Primary, theme)
                             .on_click(cx.listener(move |_, _: &ClickEvent, _, _| crate::files::open(&path, crate::files::Open::Show))),
                         || "about-update-show".to_string(),
                     );
@@ -356,14 +356,14 @@ impl SettingsView {
             // file would otherwise push them there only then, and the words beside them would change their lines and the row its height).
             let control = buttons.when(self.rows_wrap.get() && self.config.downloads(), |buttons| buttons.min_w(px(NEWER_UNDER))).into_any_element();
             let told = Some((SharedString::from(self.newer_detail(&newest, &standing)), theme.text_dim));
-            items.push(self.row_told("A newer version is out", told, "update newer new version download release latest available upgrade", control));
+            items.push(self.row_told(tr!("A newer version is out"), told, "update newer new version download release latest available upgrade", control));
         }
         let look = self.switch("update-check", self.config.check_updates(), Pick::CheckUpdates, cx);
         // The row of the switch is pressed anywhere to flip it; the button beside the switch does not take that away, and its own press must not reach the
         // row (a press that did turned the look off at the moment it asked, `golden_update_check_now`).
         let flip = (&look as &dyn Any).downcast_ref::<Switched>().map(|switched| switched.flip.clone());
         let check = named(
-            widgets::button("about-check-now", if self.about.checking { CHECKING_LABEL } else { CHECK_LABEL }, Kind::Secondary, theme)
+            widgets::button("about-check-now", if self.about.checking { tr!(CHECKING_LABEL) } else { tr!(CHECK_LABEL) }, Kind::Secondary, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     this.check_now(cx);
@@ -372,7 +372,7 @@ impl SettingsView {
         );
         let control = div().flex().flex_none().items_center().gap(px(controls::MD)).child(check).child(look);
         let told = Some((SharedString::from(self.look_detail()), theme.text_dim));
-        items.push(match self.row_told("Look for updates", told, LOOK_WORDS, control) {
+        items.push(match self.row_told(tr!("Look for updates"), told, LOOK_WORDS, control) {
             Item::Row(row) => Item::Row(Row { flip, ..row }),
             other => other,
         });
@@ -383,13 +383,13 @@ impl SettingsView {
         if self.config.check_updates() {
             let mut download = self.switch("update-download-switch", self.config.download_updates(), Pick::DownloadUpdates, cx);
             download.el = named(download.el, || "about-download".to_string());
-            items.push(self.row("Download updates", DOWNLOAD_DETAIL, DOWNLOAD_WORDS, download));
+            items.push(self.row(tr!("Download updates"), tr!(DOWNLOAD_DETAIL), DOWNLOAD_WORDS, download));
         } else {
             let dim = named(
                 named(div().opacity(0.45).child(Switch::new("update-download-dimmed").checked(false)), || "update-download-switch".to_string()),
                 || "about-download".to_string(),
             );
-            items.push(self.row("Download updates", DOWNLOAD_OFF_DETAIL, DOWNLOAD_WORDS, dim));
+            items.push(self.row(tr!("Download updates"), tr!(DOWNLOAD_OFF_DETAIL), DOWNLOAD_WORDS, dim));
         }
         // The update that goes by itself is a PC's: only a build that runs from the folders of its setup can bring a new version in beside itself and start it (`workspace/update_window.rs`), so a page drawn
         // as a Mac draws it has no row for it.
@@ -399,24 +399,24 @@ impl SettingsView {
         }
         let channel = self.segments(
             "about-channel",
-            &[("Stable", crate::config::UpdateChannel::Stable), ("Preview", crate::config::UpdateChannel::Preview)],
+            &[(tr!("Stable"), crate::config::UpdateChannel::Stable), (tr!("Preview"), crate::config::UpdateChannel::Preview)],
             self.config.update_channel(),
             Pick::UpdateChannel,
             cx,
         );
-        items.push(self.row("Update channel", CHANNEL_DETAIL, CHANNEL_WORDS, channel));
+        items.push(self.row(tr!("Update channel"), tr!(CHANNEL_DETAIL), CHANNEL_WORDS, channel));
         // The agents' own Update (the mark's list and the Agents page) is not Cursio's download, and stays as it was unless this is turned on: it types the
         // line and the person runs it. The switch is off until it is turned on, in every state of the look.
         let press = self.switch("settings-agent-update-return", self.config.agent_update_return(), Pick::AgentUpdateReturn, cx);
-        items.push(self.row(AGENT_RETURN_TITLE, AGENT_RETURN_DETAIL, AGENT_RETURN_WORDS, press));
+        items.push(self.row(tr!(AGENT_RETURN_TITLE), tr!(AGENT_RETURN_DETAIL), AGENT_RETURN_WORDS, press));
         // The path is not written on the page: it is the person's own folder (and a throwaway one in a script), so a picture of the page would
         // change with the machine. The button puts it on the clipboard.
         let copy = named(
-            widgets::button("about-copy-settings-path", if self.about.path_copied { "Copied" } else { "Copy path" }, Kind::Secondary, theme)
+            widgets::button("about-copy-settings-path", if self.about.path_copied { tr!("Copied") } else { tr!("Copy path") }, Kind::Secondary, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_settings_path(cx))),
             || "about-copy-settings-path".to_string(),
         );
-        items.push(self.row("Settings file", SETTINGS_FILE_DETAIL, SETTINGS_FILE_WORDS, copy));
+        items.push(self.row(tr!("Settings file"), tr!(SETTINGS_FILE_DETAIL), SETTINGS_FILE_WORDS, copy));
         // The card of the guide, the list of the settings, the way to tell what is wrong and the licenses (`about_links.rs`).
         items.extend(self.about_links_items(cx));
         items
@@ -434,7 +434,7 @@ impl SettingsView {
         if says.apart == Apart::Not {
             // Nothing to offer: the builds at the right of the title, and under it what the two Quits do, where panes run.
             let quits = told.is_some().then_some("about-server-quit");
-            return match self.row_told("Server", told, SERVER_WORDS, value) {
+            return match self.row_told(tr!("Server"), told, SERVER_WORDS, value) {
                 Item::Row(row) => Item::Row(Row { detail_name: quits, ..row }),
                 other => other,
             };
@@ -442,18 +442,18 @@ impl SettingsView {
         let asking = self.about.ending;
         let buttons = if asking {
             let yes = named(
-                controls::destructive_button("about-server-end-yes", SERVER_YES, true, theme)
+                controls::destructive_button("about-server-end-yes", tr!(SERVER_YES), true, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.end_the_panes(cx))),
                 || "about-server-end-yes".to_string(),
             );
             let no = named(
-                widgets::button("about-server-end-no", SERVER_NO, Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keep_the_panes(cx))),
+                widgets::button("about-server-end-no", tr!(SERVER_NO), Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keep_the_panes(cx))),
                 || "about-server-end-no".to_string(),
             );
             div().flex().flex_none().items_center().gap(px(controls::SM)).child(yes).child(no)
         } else {
             let end = named(
-                controls::destructive_button("about-server-end", SERVER_END, false, theme)
+                controls::destructive_button("about-server-end", tr!(SERVER_END), false, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ask_to_end_the_panes(cx))),
                 || "about-server-end".to_string(),
             );
@@ -480,7 +480,7 @@ impl SettingsView {
             (false, Apart::Older) => "about-server-older",
             (false, _) => "about-server-other",
         };
-        match self.row_told("Server", told, SERVER_WORDS, control) {
+        match self.row_told(tr!("Server"), told, SERVER_WORDS, control) {
             Item::Row(row) => Item::Row(Row { fit: RowFit::Tall, detail_name: Some(name), ..row }),
             other => other,
         }
@@ -522,8 +522,8 @@ impl SettingsView {
     /// `Check now` once there is one.
     fn look_detail(&self) -> String {
         match &self.about.checked {
-            Some(sentence) => format!("{LOOK_DETAIL}\n{sentence}"),
-            None => LOOK_DETAIL.to_string(),
+            Some(sentence) => format!("{}\n{sentence}", tr!(LOOK_DETAIL)),
+            None => tr!(LOOK_DETAIL).to_string(),
         }
     }
 
@@ -583,25 +583,25 @@ impl SettingsView {
 
     /// What a search looks through on the page: the same rows, without building a control.
     pub(super) fn about_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-        let mut entries = vec![("Version", UPDATE_BY_HAND.to_string(), "about version build number cursio release which", None)];
-        entries.push(("Server", self.about.server_words(), SERVER_WORDS, None));
+        let mut entries = vec![(tr!("Version"), tr!(UPDATE_BY_HAND).to_string(), "about version build number cursio release which", None)];
+        entries.push((tr!("Server"), self.about.server_words(), SERVER_WORDS, None));
         if let Some((newest, _)) = self.about_newer() {
             entries.push((
-                "A newer version is out",
+                tr!("A newer version is out"),
                 self.newer_detail(newest, self.about.download()),
                 "update newer new version download release latest available upgrade",
                 None,
             ));
         }
-        entries.push(("Look for updates", self.look_detail(), LOOK_WORDS, None));
-        let download = if self.config.check_updates() { DOWNLOAD_DETAIL } else { DOWNLOAD_OFF_DETAIL };
-        entries.push(("Download updates", download.to_string(), DOWNLOAD_WORDS, None));
+        entries.push((tr!("Look for updates"), self.look_detail(), LOOK_WORDS, None));
+        let download = if self.config.check_updates() { tr!(DOWNLOAD_DETAIL) } else { tr!(DOWNLOAD_OFF_DETAIL) };
+        entries.push((tr!("Download updates"), download.to_string(), DOWNLOAD_WORDS, None));
         if super::mac_only::windows_here() {
             entries.push((tr!(INSTALL_TITLE), tr!(INSTALL_DETAIL).to_string(), INSTALL_WORDS, None));
         }
-        entries.push(("Update channel", CHANNEL_DETAIL.to_string(), CHANNEL_WORDS, None));
-        entries.push((AGENT_RETURN_TITLE, AGENT_RETURN_DETAIL.to_string(), AGENT_RETURN_WORDS, None));
-        entries.push(("Settings file", SETTINGS_FILE_DETAIL.to_string(), SETTINGS_FILE_WORDS, None));
+        entries.push((tr!("Update channel"), tr!(CHANNEL_DETAIL).to_string(), CHANNEL_WORDS, None));
+        entries.push((tr!(AGENT_RETURN_TITLE), tr!(AGENT_RETURN_DETAIL).to_string(), AGENT_RETURN_WORDS, None));
+        entries.push((tr!("Settings file"), tr!(SETTINGS_FILE_DETAIL).to_string(), SETTINGS_FILE_WORDS, None));
         entries.extend(SettingsView::about_links_searchable());
         entries
     }
