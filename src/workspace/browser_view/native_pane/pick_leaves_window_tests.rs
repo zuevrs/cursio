@@ -342,6 +342,16 @@ fn after_a_pick_the_pointer_in_the_top_band_brings_the_pill_and_a_press_on_its_p
     a_press_on_the_plus_of_the_pill_opens_a_tab(cx, true);
 }
 
+/// While the pick is on nothing of the window's own is held: the pointer in the top band brings the pill and its plus opens a tab, as it does with no pick.
+#[gpui_kit::test]
+fn while_the_pick_is_on_a_press_on_the_plus_of_the_pill_opens_a_tab(cx: &mut TestAppContext) {
+    let his = his_window(cx);
+    turn_the_pick_on(cx, &his);
+    let seen = bring_the_pill(cx, &his);
+    press_at(cx, his.handle, middle_of(seen["new-tab"]));
+    assert_eq!(tabs_now(cx, &his.ws), 2, "a press on the plus of the pill opened a tab while the pick was on");
+}
+
 #[gpui_kit::test]
 fn with_no_pick_the_key_of_a_new_tab_opens_a_tab(cx: &mut TestAppContext) {
     the_key_of_a_new_tab_opens_a_tab(cx, false);
@@ -385,9 +395,9 @@ fn after_a_press_of_the_right_button_on_the_page_the_plus_of_the_pill_still_open
 fn the_host_is_told_what_the_windows_input_took_of_the_mouse(cx: &mut TestAppContext) {
     let his = his_window(cx);
     let (presses, lifts, moves) = (his.told.presses.get(), his.told.lifts.get(), his.told.moves.get());
-    point_at(cx, his.handle, IN_THE_BAND);
+    point_at(cx, his.handle, ON_THE_PAGE);
     assert_eq!(his.told.moves.get() - moves, 1, "one move was taken");
-    press_at(cx, his.handle, IN_THE_BAND);
+    press_at(cx, his.handle, ON_THE_PAGE);
     assert_eq!(his.told.presses.get() - presses, 1, "one press was taken");
     assert_eq!(his.told.lifts.get() - lifts, 1, "one lift was taken");
 }
