@@ -169,19 +169,19 @@ impl Mode {
     /// How the mode ends, in a sentence of its own, for the page and the palette: `Esc leaves it`.
     pub fn ending_words(&self) -> String {
         match &self.until {
-            Ending::Escape => "Esc leaves it".to_string(),
-            Ending::After(Does::Leave) => "Its own leave key ends it".to_string(),
-            Ending::After(does) => format!("It ends after {}", words_of(does)),
+            Ending::Escape => tr!("Esc leaves it").to_string(),
+            Ending::After(Does::Leave) => tr!("Its own leave key ends it").to_string(),
+            Ending::After(does) => tr_f!("It ends after {}", words_of(does)),
         }
     }
 }
 
-/// What a key's doing is called, in the words of the palette.
+/// What a key's doing is called, in the words of the palette and of the language of the window.
 pub fn words_of(does: &Does) -> String {
     match does {
-        Does::Row(row) => row.words.to_string(),
-        Does::Enter(name) => format!("Key mode: {name}"),
-        Does::Leave => "Leave key mode".to_string(),
+        Does::Row(row) => tr!(row.words).to_string(),
+        Does::Enter(name) => tr_f!("Key mode: {name}", name = name),
+        Does::Leave => tr!("Leave key mode").to_string(),
     }
 }
 
@@ -368,28 +368,36 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
         for key in &defined.keys {
             let Some(chord) = Chord::parse(&key.chord) else {
                 out.push(match Token::parse(&key.chord) {
-                    Some(_) => format!(
+                    Some(_) => tr_f!(
                         "key_mode \"{name}\": {} is not a single chord: a key of a mode is one chord, like {}: it is left out",
                         key.chord,
-                        crate::os_words::example_chord("cmd-j")
+                        crate::os_words::example_chord("cmd-j"),
+                        name = name
                     ),
-                    None => format!(
+                    None => tr_f!(
                         "key_mode \"{name}\": {} is not a key (they are written like h or {}): it is left out",
                         key.chord,
-                        crate::os_words::example_chord("cmd-j")
+                        crate::os_words::example_chord("cmd-j"),
+                        name = name
                     ),
                 });
                 continue;
             };
             if resolve(&key.command, keys).is_none() {
                 out.push(match edit::nearest(&key.command) {
-                    Some(near) => format!("key_mode \"{name}\": {} runs {}, which is not a command (did you mean {near}?): it is left out", key.chord, key.command),
-                    None => format!("key_mode \"{name}\": {} runs {}, which is not a command: it is left out", key.chord, key.command),
+                    Some(near) => tr_f!(
+                        "key_mode \"{name}\": {} runs {}, which is not a command (did you mean {near}?): it is left out",
+                        key.chord,
+                        key.command,
+                        name = name,
+                        near = near
+                    ),
+                    None => tr_f!("key_mode \"{name}\": {} runs {}, which is not a command: it is left out", key.chord, key.command, name = name),
                 });
                 continue;
             }
             if let Some((first, _)) = taken.iter().find(|(_, held)| *held == same_key(&chord)) {
-                out.push(format!("key_mode \"{name}\": {first} and {} are the same key: the first is kept", key.chord));
+                out.push(tr_f!("key_mode \"{name}\": {first} and {} are the same key: the first is kept", key.chord, name = name, first = first));
                 continue;
             }
             taken.push((key.chord.as_str(), same_key(&chord)));
@@ -397,9 +405,9 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
         if let Until::Command(id) = &defined.until {
             let ends = Modes::of(keys).named(name).is_some_and(|mode| matches!(mode.until, Ending::After(_)));
             if resolve(id, keys).is_none() {
-                out.push(format!("key_mode \"{name}\": until is {id}, which is not a command: Escape ends it"));
+                out.push(tr_f!("key_mode \"{name}\": until is {id}, which is not a command: Escape ends it", name = name, id = id));
             } else if !ends {
-                out.push(format!("key_mode \"{name}\": until is {id} and no key of the mode does that: Escape ends it"));
+                out.push(tr_f!("key_mode \"{name}\": until is {id} and no key of the mode does that: Escape ends it", name = name, id = id));
             }
         }
     }
@@ -409,8 +417,8 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
         }
         if entry_of(id, keys).is_none() {
             out.push(match name_of(id) {
-                Some(name) => format!("keys.{id}: there is no key mode called {name}: it is left out"),
-                None => format!("keys.{id} is not a command: a key mode's entry is key-mode:NAME, or key-mode-leave: it is left out"),
+                Some(name) => tr_f!("keys.{id}: there is no key mode called {name}: it is left out", id = id, name = name),
+                None => tr_f!("keys.{id} is not a command: a key mode's entry is key-mode:NAME, or key-mode-leave: it is left out", id = id),
             });
             continue;
         }
@@ -419,13 +427,17 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
                 continue;
             }
             out.push(match Token::parse(word) {
-                Some(_) => format!("keys.{id}: \"{word}\" is not a single chord: an entry for a key mode takes one chord at a time, like ctrl-g: it is left out"),
-                None => format!("keys.{id}: \"{word}\" is not a key (they are written like ctrl-g): it is left out"),
+                Some(_) => tr_f!(
+                    "keys.{id}: \"{word}\" is not a single chord: an entry for a key mode takes one chord at a time, like ctrl-g: it is left out",
+                    id = id,
+                    word = word
+                ),
+                None => tr_f!("keys.{id}: \"{word}\" is not a key (they are written like ctrl-g): it is left out", id = id, word = word),
             });
         }
     }
     for (id, row, chord) in entry_clashes(keys) {
-        out.push(format!("keys.{id} and {} both have {}: only one of them runs", row.words, chord.glyphs()));
+        out.push(tr_f!("keys.{id} and {} both have {}: only one of them runs", tr!(row.words), chord.glyphs(), id = id));
     }
     out
 }

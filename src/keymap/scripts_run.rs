@@ -47,11 +47,11 @@ impl Outcome {
     pub fn words(&self, name: &str) -> Option<String> {
         match self {
             Outcome::Fine => None,
-            Outcome::NotStarted(why) => Some(format!("{name} did not start: {why}")),
+            Outcome::NotStarted(why) => Some(tr_f!("{name} did not start: {why}", name = name, why = why)),
             Outcome::Failed { status, said } => {
                 let ended = match status {
-                    Some(code) => format!("{name} ended with status {code}"),
-                    None => format!("{name} was stopped before it ended"),
+                    Some(code) => tr_f!("{name} ended with status {code}", name = name, code = code),
+                    None => tr_f!("{name} was stopped before it ended", name = name),
                 };
                 Some(if said.is_empty() { ended } else { format!("{ended}: {said}") })
             }
@@ -69,18 +69,18 @@ pub fn run(job: &Job) -> Outcome {
 /// is started as it stands, and what is wrong with it is what the system says.
 pub fn run_in(job: &Job, dirs: &[PathBuf]) -> Outcome {
     let Some((program, args)) = job.argv.split_first() else {
-        return Outcome::NotStarted("the line has no program in it".to_string());
+        return Outcome::NotStarted(tr!("the line has no program in it").to_string());
     };
     // A folder that is gone would make the start fail with the words of a program that is gone: it is told as what it is.
     if let Some(folder) = job.folder.as_ref().filter(|folder| !folder.is_dir()) {
-        return Outcome::NotStarted(format!("its folder {} is not there", folder.display()));
+        return Outcome::NotStarted(tr_f!("its folder {} is not there", folder.display()));
     }
     let found = if Path::new(program).is_absolute() {
         PathBuf::from(program)
     } else {
         match crate::terminal_command::resolve(program, job.folder.as_deref(), dirs) {
             Ok(path) => path,
-            Err(_) => return Outcome::NotStarted(format!("{program} is not there")),
+            Err(_) => return not_there(program),
         }
     };
     let mut command = crate::os_exec::command(&found);
@@ -94,7 +94,7 @@ pub fn run_in(job: &Job, dirs: &[PathBuf]) -> Outcome {
     crate::os_process::lead_session(&mut command);
     let mut child = match command.spawn() {
         Ok(child) => child,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Outcome::NotStarted(format!("{program} is not there")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return not_there(program),
         Err(error) => return Outcome::NotStarted(crate::io_words::why(&error)),
     };
     if let Some(mut out) = child.stdout.take() {
@@ -116,6 +116,11 @@ pub fn run_in(job: &Job, dirs: &[PathBuf]) -> Outcome {
         Ok(status) => Outcome::Failed { status: status.code(), said: first_line(&said) },
         Err(error) => Outcome::NotStarted(crate::io_words::why(&error)),
     }
+}
+
+/// A program that is not where the line says: told once for the search and once for the start, in the same words.
+fn not_there(program: &str) -> Outcome {
+    Outcome::NotStarted(tr_f!("{program} is not there", program = program))
 }
 
 /// Reads `source` to its end and keeps the first `READ_MOST` bytes of it: the rest is read and thrown away, so that the one who writes is never held up.

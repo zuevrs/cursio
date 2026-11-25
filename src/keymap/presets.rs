@@ -18,8 +18,10 @@ use std::sync::OnceLock;
 #[derive(Debug)]
 pub struct Preset {
     pub id: &'static str,
+    /// The terminal's own name, which is the same in every language.
     pub name: &'static str,
-    /// Where the keys were read from, in a line a person can look up.
+    /// Where the keys were read from, in a line a person can look up. The English text is the key of the language layer: the window that shows it
+    /// asks `tr!` for it.
     pub source: &'static str,
     /// A command and every key the terminal has for it, as the file writes them.
     pub rows: &'static [(&'static str, &'static [&'static str])],
@@ -28,7 +30,7 @@ pub struct Preset {
 }
 
 /// The keys Cursio gives: no rows, and applying it puts every command back and takes the prefix away.
-pub const CURSIO: Preset = Preset { id: "cursio", name: "Cursio", source: "the keys Cursio gives", rows: &[], prefix: None };
+pub const CURSIO: Preset = Preset { id: "cursio", name: "Cursio", source: tr_const!("the keys Cursio gives"), rows: &[], prefix: None };
 
 /// Ghostty on macOS. Source: Ghostty's documentation of its default key bindings (ghostty.org/docs/config/keybind) and the defaults of its
 /// `src/config/Config.zig`, version 1.2: new_tab, close_surface, close_tab, new_split:right and :down, goto_split (previous, next, the four
@@ -38,7 +40,7 @@ pub const CURSIO: Preset = Preset { id: "cursio", name: "Cursio", source: "the k
 pub const GHOSTTY: Preset = Preset {
     id: "ghostty",
     name: "Ghostty",
-    source: "Ghostty's documented default keys (ghostty.org/docs/config/keybind)",
+    source: tr_const!("Ghostty's documented default keys (ghostty.org/docs/config/keybind)"),
     prefix: None,
     rows: &[
         ("new-tab", &["cmd-t"]),
@@ -89,7 +91,7 @@ pub const GHOSTTY: Preset = Preset {
 pub const KITTY: Preset = Preset {
     id: "kitty",
     name: "kitty",
-    source: "kitty's documented default shortcuts (sw.kovidgoyal.net/kitty/conf)",
+    source: tr_const!("kitty's documented default shortcuts (sw.kovidgoyal.net/kitty/conf)"),
     prefix: None,
     rows: &[
         ("copy", &["cmd-c", "ctrl-shift-c"]),
@@ -115,7 +117,7 @@ pub const KITTY: Preset = Preset {
 pub const TMUX: Preset = Preset {
     id: "tmux",
     name: "tmux",
-    source: "tmux's own keys after its prefix (tmux list-keys -T prefix, tmux 3.6a)",
+    source: tr_const!("tmux's own keys after its prefix (tmux list-keys -T prefix, tmux 3.6a)"),
     prefix: Some("ctrl-b"),
     rows: chains::SET,
 };
@@ -328,33 +330,38 @@ pub fn applied(plan: &Plan, now: &KeysConfig) -> KeysConfig {
 impl Plan {
     /// The sentence over the list of what changes.
     pub fn summary(&self) -> String {
-        let count = |number: usize, one: &str, many: &str| format!("{number} {}", if number == 1 { one } else { many });
+        // Each clause is one whole sentence for each count: the verb and the pronoun follow the count, and a language puts the number where its own
+        // sentence has it.
         if self.restore {
-            let prefix = if self.prefix == PrefixMove::Off { "; the prefix is taken away" } else { "" };
-            return if self.moves.is_empty() {
-                format!("Every command has the keys Cursio gives it{prefix}")
+            let first = if self.moves.is_empty() {
+                tr!("Every command has the keys Cursio gives it").to_string()
             } else {
-                let verb = if self.moves.len() == 1 { "goes" } else { "go" };
-                format!("{} {verb} back to the keys Cursio gives{prefix}", count(self.moves.len(), "command", "commands"))
+                tr_n!(self.moves.len(), "{n} command goes back to the keys Cursio gives", "{n} commands go back to the keys Cursio gives")
             };
+            return if self.prefix == PrefixMove::Off { tr_f!("{first}; the prefix is taken away", first = first) } else { first };
         }
         let mut parts: Vec<String> = Vec::new();
         if let (PrefixMove::Set(_), Some(prefix)) = (&self.prefix, &self.prefix_after) {
-            parts.push(format!("The prefix becomes {}", prefix.glyphs()));
+            parts.push(tr_f!("The prefix becomes {}", prefix.glyphs()));
         }
         parts.push(if self.moves.is_empty() {
-            "No command changes".to_string()
+            tr!("No command changes").to_string()
         } else {
-            format!("{} {}", count(self.moves.len(), "command", "commands"), if self.moves.len() == 1 { "changes" } else { "change" })
+            tr_n!(self.moves.len(), "{n} command changes", "{n} commands change")
         });
         if self.same > 0 {
-            parts.push(format!("{} already {} these keys", count(self.same, "command", "commands"), if self.same == 1 { "has" } else { "have" }));
+            parts.push(tr_n!(self.same, "{n} command already has these keys", "{n} commands already have these keys"));
         }
         if !self.left.is_empty() {
-            parts.push(format!("{} not added because another command has it", count(self.left.len(), "key is", "keys are")));
+            parts.push(tr_n!(self.left.len(), "{n} key is not added because another command has it", "{n} keys are not added because another command has it"));
         }
         if self.kept > 0 {
-            parts.push(format!("{} {} theirs because {} has none for {}", count(self.kept, "command", "commands"), if self.kept == 1 { "keeps" } else { "keep" }, self.preset.name, if self.kept == 1 { "it" } else { "them" }));
+            parts.push(tr_n!(
+                self.kept,
+                "{n} command keeps theirs because {name} has none for it",
+                "{n} commands keep theirs because {name} has none for them",
+                name = self.preset.name
+            ));
         }
         parts.join("; ")
     }
@@ -366,17 +373,21 @@ impl Plan {
         let mut out: Vec<String> = Vec::new();
         match (&self.prefix, prefix) {
             (PrefixMove::Set(_), Some(prefix)) => {
-                out.push(format!("The prefix becomes {}: a terminal pane no longer gets that key unless it is pressed twice", prefix.glyphs()))
+                out.push(tr_f!("The prefix becomes {}: a terminal pane no longer gets that key unless it is pressed twice", prefix.glyphs()))
             }
-            (PrefixMove::Off, _) => out.push("The prefix is taken away: a terminal pane gets its key again".to_string()),
+            (PrefixMove::Off, _) => out.push(tr!("The prefix is taken away: a terminal pane gets its key again").to_string()),
             _ => {}
         }
         out.extend(self.moves.iter().map(|one| match (one.gained.is_empty(), one.lost.is_empty()) {
-            (false, true) => format!("{} gets {}", one.row.words, glyphs(&one.gained)),
-            (true, false) => format!("{} loses {}", one.row.words, glyphs(&one.lost)),
-            _ => format!("{} gets {} and loses {}", one.row.words, glyphs(&one.gained), glyphs(&one.lost)),
+            (false, true) => tr_f!("{} gets {}", tr!(one.row.words), glyphs(&one.gained)),
+            (true, false) => tr_f!("{} loses {}", tr!(one.row.words), glyphs(&one.lost)),
+            _ => tr_f!("{} gets {} and loses {}", tr!(one.row.words), glyphs(&one.gained), glyphs(&one.lost)),
         }));
-        out.extend(self.left.iter().map(|one| format!("{} does not get {}: {} has it", one.row.words, one.token.glyphs_after(prefix), one.other.words)));
+        out.extend(
+            self.left
+                .iter()
+                .map(|one| tr_f!("{} does not get {}: {} has it", tr!(one.row.words), one.token.glyphs_after(prefix), tr!(one.other.words))),
+        );
         out
     }
 }
@@ -441,12 +452,13 @@ impl Fate {
     pub fn remark(&self) -> Option<String> {
         match self {
             Fate::Added => None,
-            Fate::Has => Some("Cursio has this key for it already".to_string()),
-            Fate::Theirs => Some("You chose keys for this command, and they stay".to_string()),
-            Fate::Taken(other) => Some(format!("Not added: {other} has this key")),
-            Fate::Fixed => Some("Not added: Cursio does not let this command's keys be changed".to_string()),
-            Fate::NoPrefix => Some("Not added: there is no prefix for it to follow".to_string()),
-            Fate::OtherPrefix => Some("Not added: it follows the prefix of another terminal than the one chosen".to_string()),
+            Fate::Has => Some(tr!("Cursio has this key for it already").to_string()),
+            Fate::Theirs => Some(tr!("You chose keys for this command, and they stay").to_string()),
+            // `other` is the English key of the command's row, which the language layer is asked for here.
+            Fate::Taken(other) => Some(tr_f!("Not added: {other} has this key", other = tr!(*other))),
+            Fate::Fixed => Some(tr!("Not added: Cursio does not let this command's keys be changed").to_string()),
+            Fate::NoPrefix => Some(tr!("Not added: there is no prefix for it to follow").to_string()),
+            Fate::OtherPrefix => Some(tr!("Not added: it follows the prefix of another terminal than the one chosen").to_string()),
         }
     }
 }
@@ -563,9 +575,15 @@ pub fn read_line(keys: &KeysConfig) -> String {
         .map(|(_, words)| words.iter().filter(|word| Token::parse(word).is_some()).count())
         .sum();
     let left = edit::problems(keys).len();
-    let what = if taken == 1 { "key" } else { "keys" };
-    if left == 0 { format!("Read {taken} {what} from your config") } else { format!("Read {taken} {what} from your config, {left} left out") }
+    if left == 0 {
+        tr_n!(taken, "Read {n} key from your config", "Read {n} keys from your config")
+    } else {
+        tr_n!(taken, "Read {n} key from your config, {left} left out", "Read {n} keys from your config, {left} left out", left = left)
+    }
 }
 
 #[cfg(test)]
 mod bring_tests;
+
+#[cfg(test)]
+mod language_tests;
