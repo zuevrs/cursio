@@ -492,6 +492,9 @@ pub fn node_is_here() -> bool {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    mod on_windows;
+
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("cursio-firstrun-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -505,6 +508,18 @@ mod tests {
     fn stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
         crate::testkit::stage::executable(&dir.join(name), format!("#!/bin/sh\n{body}\n"))
     }
+
+    /// `stand_in` for a test that runs on both systems: the script `body` on a Unix (the text that `stand_in` stages, staged as it stages it), and on Windows the lines `windows` of a batch file
+    /// `NAME.cmd` (`stage_windows::program`). The path that comes back is the program's: `dir/name` on a Unix, `dir/name.cmd` on Windows.
+    fn stand_in_for(dir: &Path, name: &str, body: &str, windows: &str) -> PathBuf {
+        crate::testkit::stage_windows::program(dir, name, &format!("#!/bin/sh\n{body}\n"), windows)
+    }
+
+    /// The lines of the batch file that stands in for Codex on Windows: `--version` says its version, `login` says that nobody is signed in and ends with 1, and any other word is no answer.
+    const CODEX_WINDOWS: &str = "if \"%~1\"==\"--version\" goto version\nif \"%~1\"==\"login\" goto login\nexit /b 0\n:version\necho codex-cli 9.9.9\nexit /b 0\n:login\necho Not logged in\nexit /b 1";
+
+    /// The lines of a batch file that waits for half a minute and says nothing, as `sleep 30` does.
+    const WAITS_WINDOWS: &str = "ping -n 31 127.0.0.1 >nul";
 
     /// `node` is found as any program is, by the search of the doctor: a stand-in that the test puts first (`testkit::programs_first`) is found.
     #[test]
@@ -697,15 +712,14 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn what_a_program_says_is_its_first_line_and_how_it_ended() {
         let dir = temp("run");
-        let says = stand_in(&dir, "says", "printf '\\n  agent 1.2.3 (build 9)  \\nsecond line\\n'");
+        let says = stand_in_for(&dir, "says", "printf '\\n  agent 1.2.3 (build 9)  \\nsecond line\\n'", "echo.\necho   agent 1.2.3 (build 9)  \necho second line");
         assert_eq!(run_within(&says, &[], limit(VERSION_WITHIN)), Ran::Ended { code: Some(0), first_line: "agent 1.2.3 (build 9)".into() });
-        let no = stand_in(&dir, "no", "echo not logged in; exit 1");
+        let no = stand_in_for(&dir, "no", "echo not logged in; exit 1", "echo not logged in\nexit /b 1");
         assert_eq!(run_within(&no, &[], limit(VERSION_WITHIN)), Ran::Ended { code: Some(1), first_line: "not logged in".into() });
-        let args = stand_in(&dir, "args", "echo \"$1 $2\"");
+        let args = stand_in_for(&dir, "args", "echo \"$1 $2\"", "echo %~1 %~2");
         assert_eq!(run_within(&args, &["auth", "status"], limit(VERSION_WITHIN)), Ran::Ended { code: Some(0), first_line: "auth status".into() });
         assert_eq!(run_within(&dir.join("not-there"), &[], Duration::from_secs(1)), Ran::Failed);
         let _ = std::fs::remove_dir_all(dir);
@@ -735,6 +749,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    // Stays on Unix: what the program leaves behind made a session of its own with `setsid`, as a daemon does, and that is what the test is of; a Windows has no session to make.
     #[cfg(unix)]
     #[test]
     fn a_program_that_leaves_a_process_of_its_own_on_its_output_is_not_waited_for() {
@@ -757,27 +772,26 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_probe_asks_the_version_and_for_the_agents_that_can_say_it_whether_they_are_signed_in() {
         let dir = temp("probe");
         let home = temp("probe-home");
         // Stands in for Codex: `login status` says no, with exit 1.
-        let codex = stand_in(&dir, "codex", "case \"$1\" in --version) echo 'codex-cli 9.9.9';; login) echo 'Not logged in'; exit 1;; esac");
+        let codex = stand_in_for(&dir, "codex", "case \"$1\" in --version) echo 'codex-cli 9.9.9';; login) echo 'Not logged in'; exit 1;; esac", CODEX_WINDOWS);
         // A person who has OPENAI_API_KEY in the environment is signed in whatever the command says.
         let signed_in = Some(env_is_set("OPENAI_API_KEY"));
         assert_eq!(probe(Agent::Codex, &codex, Some(&home)), Probe::Answered { version: Some("codex-cli 9.9.9".into()), signed_in });
         // Its auth file is there, with something in it (`{}` says nothing): signed in, and the command is not even asked.
         put(&home, ".codex/auth.json", A_SIGN_IN);
         let asked_file = dir.join("asked");
-        let logs = stand_in(&dir, "codex2", &format!("echo \"$1\" >> {}; echo v1", asked_file.display()));
+        let logs = stand_in_for(&dir, "codex2", &format!("echo \"$1\" >> {}; echo v1", asked_file.display()), &format!(">> \"{}\" echo %~1\necho v1", asked_file.display()));
         assert_eq!(probe(Agent::Codex, &logs, Some(&home)), Probe::Answered { version: Some("v1".into()), signed_in: Some(true) });
         assert_eq!(std::fs::read_to_string(&asked_file).unwrap().trim(), "--version", "only the version was asked");
         // An agent with no way to say it is found, and its version known.
-        let pi = stand_in(&dir, "pi", "echo 'pi 0.5'");
+        let pi = stand_in_for(&dir, "pi", "echo 'pi 0.5'", "echo pi 0.5");
         assert_eq!(probe(Agent::Pi, &pi, Some(&home)), Probe::Answered { version: Some("pi 0.5".into()), signed_in: None });
         // One that hangs is silent, and nothing more is asked of it; one that cannot be run is too.
-        let hangs = stand_in(&dir, "hung", "sleep 30");
+        let hangs = stand_in_for(&dir, "hung", "sleep 30", WAITS_WINDOWS);
         assert_eq!(probe_with_limit(Agent::Pi, &hangs, Duration::from_millis(300)), Probe::Silent);
         assert_eq!(probe(Agent::Pi, &dir.join("not-there"), None), Probe::Silent);
         let _ = std::fs::remove_dir_all(dir);
@@ -794,13 +808,12 @@ mod tests {
         std::fs::write(path, bytes).unwrap();
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_file_of_fewer_than_three_bytes_is_not_a_sign_in() {
         assert_eq!(A_SIGN_IN.len(), 40);
         let dir = temp("empty-file");
         let home = temp("empty-file-home");
-        let pi = stand_in(&dir, "pi", "echo 'pi 0.5'");
+        let pi = stand_in_for(&dir, "pi", "echo 'pi 0.5'", "echo pi 0.5");
         let says = |signed_in| Probe::Answered { version: Some("pi 0.5".into()), signed_in };
         // pi writes its `auth.json` as `{}` when it first starts, before anyone has signed in: that says nothing, and neither does a
         // file with nothing in it, or `[]`.
@@ -813,10 +826,11 @@ mod tests {
         assert_eq!(probe(Agent::Pi, &pi, Some(&home)), says(Some(true)));
         // Codex has a command for it, and an empty file does not keep it from being asked, as no file at all does not (this one says no).
         let asked_file = dir.join("asked");
-        let codex = stand_in(
+        let codex = stand_in_for(
             &dir,
             "codex",
             &format!("echo \"$1\" >> '{}'; case \"$1\" in --version) echo 'codex-cli 9.9.9';; login) echo 'Not logged in'; exit 1;; esac", asked_file.display()),
+            &format!(">> \"{}\" echo %~1\n{CODEX_WINDOWS}", asked_file.display()),
         );
         put(&home, ".codex/auth.json", "");
         // A person who has OPENAI_API_KEY in the environment is signed in whatever the file and the command say.
@@ -830,7 +844,6 @@ mod tests {
     }
 
     /// `probe`, with a shorter time to say the version, for a test that does not want to wait for the real one.
-    #[cfg(unix)]
     fn probe_with_limit(agent: Agent, program: &Path, within: Duration) -> Probe {
         match run_within(program, &["--version"], within) {
             Ran::TimedOut | Ran::Failed => Probe::Silent,
@@ -851,7 +864,6 @@ mod tests {
 
     /// Everything that `probe_in_background_at` tells of `row`, in the order it is told, up to `Done`. The sign-in files are looked for
     /// under `home`, a folder of the test's own: under the real home of whoever runs the test the answer would be that person's.
-    #[cfg(unix)]
     fn asked_in_the_background(row: &Row, home: &Path) -> Vec<Found> {
         let (tx, rx) = std::sync::mpsc::channel();
         let sender = Mutex::new(tx);
@@ -868,12 +880,11 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn what_is_asked_in_the_background_is_told_as_it_comes_and_ends_with_done() {
         let dir = temp("background");
         let home = temp("background-home");
-        let pi = stand_in(&dir, "pi", "echo 'pi 0.5'");
+        let pi = stand_in_for(&dir, "pi", "echo 'pi 0.5'", "echo pi 0.5");
         let row = Row { agent: Agent::Pi, here: true, program: Some(pi), probe: Probe::Pending, hooks: Standing::Open, place: String::new() };
         forget(Agent::Pi);
         let told = asked_in_the_background(&row, &home);
@@ -886,12 +897,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(home);
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_background_looks_for_a_sign_in_file_under_the_home_it_is_given_and_nowhere_else() {
         let dir = temp("background-given");
         let home = temp("background-given-home");
-        let opencode = stand_in(&dir, "opencode", "echo 'opencode 0.5'");
+        let opencode = stand_in_for(&dir, "opencode", "echo 'opencode 0.5'", "echo opencode 0.5");
         let row = Row { agent: Agent::OpenCode, here: true, program: Some(opencode), probe: Probe::Pending, hooks: Standing::Open, place: String::new() };
         let says = |signed_in| Found::Probed(Agent::OpenCode, Probe::Answered { version: Some("opencode 0.5".into()), signed_in });
         // Its file as it is at its first start, `{}`: nobody has signed in.
