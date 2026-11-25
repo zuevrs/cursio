@@ -8,6 +8,8 @@
 //!   at the top comes into view or goes out by the point. The grid moves its lines by whole rows (alacritty pulls them out of the history when the
 //!   pane grows and pushes them in when it shrinks, so the cursor on the last row stays on the last row), the rows are drawn `offset` points lower, and the
 //!   offset follows the room that is left under the last row, so the picture is the same one a frame later. When the pane has been still for `REST_AFTER` the offset eases back to nothing.
+//!   A grid that pulls nothing out of a history when it grows (`Seen::pulls`: a console's, which is the grid of every pane on Windows, gains blank rows under its last line instead) has
+//!   nothing for the room that a taller pane gives: there a taller pane leaves the lines on their rows, and only a shorter one is anchored.
 //! - `slides`: where the lines do move on the screen (the cursor is not on the last row, or the screen is not a shell's and the grid gained rows
 //!   from the history), the offset keeps the line where it was and lets go of it in `SLIDE_TAU`: the lines glide into their new places.
 //! - `rewrap`: while the width is changing frame after frame, the grid takes a new width at most once in `REWRAP_EVERY` and when the pane has been still,
@@ -55,6 +57,9 @@ pub struct Seen {
     pub cell_h: f32,
     /// The row the cursor is on, for the live screen of a pane that is not on its program's own screen; none for the others, which this leaves alone.
     pub cursor: Option<usize>,
+    /// Whether the grid, made taller, pulls lines down out of its history and takes the cursor of a shell down with them. Alacritty's does; a console's does not (it has no history, and the grid of
+    /// a pane on Windows is given the size as a console's is: `os_pty::resize_grid`), so there the lines stay on their rows and the rows that are gained are blank, under the last.
+    pub pulls: bool,
 }
 
 impl Seen {
@@ -179,7 +184,9 @@ impl Glide {
             self.glued = false;
             if let (Some(before), Some(after)) = (prev.cursor, seen.cursor) {
                 let last_row = before.saturating_add(1) == prev.rows && after.saturating_add(1) == seen.rows;
-                if self.look.anchors && last_row {
+                // A grid that pulls no line down when it grows has nothing for the room that a taller pane gives: its last line stays on its row and the room is under it.
+                let anchored = seen.pulls || seen.height <= prev.height + SAME;
+                if self.look.anchors && last_row && anchored {
                     // The lines went with the lower edge, by whole rows in the grid and by the point in the pane: the offset is what is left.
                     self.offset += seen.slack() - prev.slack();
                     self.glued = true;
