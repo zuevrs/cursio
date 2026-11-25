@@ -809,10 +809,16 @@ pub fn shown(caches: &[Cache], roots: &[PathBuf], known: &HashSet<&str>, most: u
             let here = roots.iter().any(|root| crate::os_fs::is_within(cwd, root))
                 || crate::projects::infer_copy_root(cwd)
                     .is_some_and(|(proj, _)| roots.iter().any(|root| crate::projects::same_folder(root, &proj)));
-            let twice = all.iter().any(|one| one.agent == cache.agent && one.id == session.id);
             // What `Write for me` asked of the agent is no session of the person's: told by its words, or by the folder it was asked in.
             let one_off = session.title.as_deref().is_some_and(crate::sessions::one_off::marked) || crate::sessions::one_off::throwaway(cwd);
-            if !here || twice || one_off || known.contains(session.id.as_str()) {
+            if !here || one_off || known.contains(session.id.as_str()) {
+                continue;
+            }
+            // A session that the answers list twice is one row, and it is the copy with the later time (it has the words of the later turn; a copy with a time is later than one with none).
+            if let Some(held) = all.iter_mut().find(|one| one.agent == cache.agent && one.id == session.id) {
+                if session.at > held.at {
+                    *held = Said { agent: cache.agent.clone(), ..session.clone() };
+                }
                 continue;
             }
             all.push(Said { agent: cache.agent.clone(), ..session.clone() });
@@ -1106,6 +1112,8 @@ mod sync_tests;
 mod own_program_tests;
 #[cfg(test)]
 mod windows_paths_tests;
+#[cfg(test)]
+mod same_session_twice_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
