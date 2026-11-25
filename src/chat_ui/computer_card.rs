@@ -306,11 +306,22 @@ fn pointer_on_card(view: &WeakEntity<ChatView>) -> AnyElement {
     .into_any_element()
 }
 
+/// Where the row stands over the list when nothing sticks to the top of it: at the top of the column, over the rows.
+pub(super) fn at_the_top(row: Div, margin: f32, gutter: f32) -> AnyElement {
+    in_column(row).absolute().top_0().left_0().right_0().pl(px(margin + gutter)).pr(px(margin)).into_any_element()
+}
+
+/// Where the row stands when the message that is being answered, or the drawer of to-dos, sticks to the top: hung from the foot of that stand (an inset of the whole of its height), so that the
+/// card covers neither the words of the message nor the arrow on it, whatever lines they take, and goes up and down with the stand as it comes and goes.
+pub(super) fn under_the_stand(row: Div) -> AnyElement {
+    row.absolute().left_0().right_0().top(relative(1.0)).into_any_element()
+}
+
 impl ChatView {
-    /// The card of the windows that the agent looks at, as a layer over the top of the list at the right of the column: the frames that stand now, the newest in front and the older ones behind it,
+    /// The card of the windows that the agent looks at, as one row the width of the column with the card at its right: the frames that stand now, the newest in front and the older ones behind it,
     /// each a step higher and further left, and the close button at the corner of the oldest. None where there is nothing to show: no frame, a pane under the width where the Thread has its
-    /// room (`narrow::Class::Wide`), or a picture that cannot be read (the row of its call says so in its own words).
-    pub(super) fn computer_card_layer(&mut self, margin: f32, gutter: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// room (`narrow::Class::Wide`), or a picture that cannot be read (the row of its call says so in its own words). Where the row stands over the list is `at_the_top` or `under_the_stand`.
+    pub(super) fn computer_card_row(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let theme = self.theme;
         let now = widgets::now();
         let room = self.computer_card_on && self.narrow_class() >= narrow::Class::Wide;
@@ -365,8 +376,7 @@ impl ChatView {
             .pt(px(CLOSE_OUT))
             .child(stack)
             .child(pointer_on_card(&view));
-        let card = div().flex().justify_end().px(px(CARD_SIDE)).child(named(card, || "computer-card".to_string()));
-        Some(in_column(card).absolute().top_0().left_0().right_0().pl(px(margin + gutter)).pr(px(margin)).into_any_element())
+        Some(div().flex().justify_end().px(px(CARD_SIDE)).child(named(card, || "computer-card".to_string())))
     }
 
     /// The switch of the settings for the card, as it tells a Thread that is open: the card is drawn or left out at once, with no restart. A card that stands when the switch goes off takes its
