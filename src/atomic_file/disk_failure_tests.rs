@@ -71,13 +71,16 @@ impl std::ops::Deref for Place {
     }
 }
 
-#[cfg(unix)]
 impl Drop for Place {
     fn drop(&mut self) {
+        // A Windows has no mode or flag to lift, and its folder is taken away as well (it was left in the temporary folder with a name of 255 letters in it, which Explorer cannot take away).
+        #[cfg(unix)]
         let_go(&self.0);
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+
+mod taken_away_tests;
 
 #[cfg(unix)]
 fn let_go(at: &Path) {
