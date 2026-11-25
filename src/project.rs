@@ -153,11 +153,13 @@ pub fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
     }
 }
 
-/// A path as the listing writes it: from the project's root, with `/`, with no `./` or trailing `/`.
+/// A path as the listing writes it: from the project's root, with `/`, with no `./` or trailing `/`. A part that is not text (half of a letter in a Windows name, a byte
+/// that no letter begins with in a Unix one) is written in its lossy form, as the names that git gives are (`files_of`), and is never left out: a file in a folder like
+/// that is not told as a file of the folder above it.
 fn listed_path(root: &Path, real: &Path) -> String {
     let root = crate::os_fs::canonical(root).unwrap_or_else(|_| root.to_path_buf());
     // `real` is under the root (`inside`), and has as many parts above the file as the root has, spelled with the `\\?\` or not.
-    real.components().skip(root.components().count()).filter_map(|part| part.as_os_str().to_str()).collect::<Vec<_>>().join("/")
+    real.components().skip(root.components().count()).map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
 }
 
 // ---- what is listed ---------------------------------------------------------------------------------------------------
@@ -1264,6 +1266,8 @@ mod odd_names_tests;
 mod hostile_fourth_tests;
 #[cfg(test)]
 mod hostile_fifth_tests;
+#[cfg(test)]
+mod hostile_sixth_tests;
 #[cfg(all(test, windows))]
 mod junction_tests;
 #[cfg(test)]
