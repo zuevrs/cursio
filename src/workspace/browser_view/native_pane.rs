@@ -576,6 +576,7 @@ impl Workspace {
         }
         native.next += 1;
         native.host.select(id);
+        let left = native.current;
         let mut page = PageState { url: target.clone(), loading: !target.is_empty(), ..PageState::default() };
         if (zoom - page.zoom).abs() > 0.001 {
             native.host.zoom(id, zoom);
@@ -584,7 +585,7 @@ impl Workspace {
         native.tabs.push(NativeTab { id, page });
         native.current = id;
         native.sheet = None;
-        self.native_in_front_changed(window, cx);
+        self.native_in_front_changed(Some(left), window, cx);
     }
 
     /// The tab `id` is in front.
@@ -595,11 +596,12 @@ impl Workspace {
             return;
         }
         let changed = native.current != id;
+        let left = native.current;
         native.host.select(id);
         native.current = id;
         native.sheet = None;
         if changed {
-            self.native_in_front_changed(window, cx);
+            self.native_in_front_changed(Some(left), window, cx);
         } else {
             cx.notify();
         }
@@ -619,16 +621,20 @@ impl Workspace {
             let next = native.tabs[at.min(native.tabs.len() - 1)].id;
             native.host.select(next);
             native.current = next;
-            self.native_in_front_changed(window, cx);
+            self.native_in_front_changed(None, window, cx);
         } else {
             cx.notify();
         }
     }
 
-    /// Another page is in front: what was picked on the one before is let go of, the search is cleared, and the page is where the window reads it.
-    fn native_in_front_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Another page is in front: what was picked on the one before is let go of, the search is cleared, and the page is where the window reads it. `left` is the page that was in front, where it
+    /// still is (none when it was closed): a pick that was on in it is ended there, because the window lets go of the pick here and the next frame speaks only to the page that is in front now.
+    fn native_in_front_changed(&mut self, left: Option<TabId>, window: &mut Window, cx: &mut Context<Self>) {
         self.browser.annotate.forget();
         if let Some(native) = self.browser.native.as_mut() {
+            if let (true, Some(left)) = (native.picking, left) {
+                native.host.script(left, picker::STOP);
+            }
             native.picking = false;
             native.marked.clear();
             native.finding.found = None;
