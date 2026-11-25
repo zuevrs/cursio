@@ -678,7 +678,7 @@ pub fn is_the_computer(name: &str) -> bool {
 }
 
 /// The value of one key in the line of what a call was given (`args_of`: `x: 412, y: 220, window: 12`).
-fn arg_of<'a>(args: &'a str, key: &str) -> Option<&'a str> {
+pub(crate) fn arg_of<'a>(args: &'a str, key: &str) -> Option<&'a str> {
     args.split(", ").find_map(|part| part.strip_prefix(key)?.strip_prefix(": "))
 }
 

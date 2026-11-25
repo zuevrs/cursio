@@ -390,6 +390,8 @@ mod column;
 // How big the agent's words are in a Thread, apart from the window (`thread_text`): the step the settings chose, and the Thread that is told it.
 mod text_size;
 use column::{column_cap, column_guess, wrap_lines};
+// The card of the windows that the agent looks at while it works with a computer: the pictures its own calls bring, one frame for each window (his A1105).
+mod computer_card;
 // Which calls have no row of their own, as the choice `Hide calls` of the settings says (`hide_calls`).
 mod hidden_calls;
 use hidden_calls::{HideCalls, hides_call, hides_thoughts};
