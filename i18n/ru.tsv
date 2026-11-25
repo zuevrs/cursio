@@ -1614,7 +1614,7 @@ This agent	Этот агент
 {from_name} is at work. {STOP_FIRST}	{from_name} работает. {STOP_FIRST}
 # src/workspace/ask_first.rs
 Unpin this tab? Unpin it again to confirm	Открепить эту вкладку? Открепите её ещё раз, чтобы подтвердить
-Archive this session? Archive it again to confirm	Архивировать эту Сессию? Архивируйте её ещё раз, чтобы подтвердить
+Archive this session? Archive it again to confirm	Архивировать эту сессию? Архивируйте её ещё раз, чтобы подтвердить
 A program is running in it. Close it again to confirm	Здесь есть запущенные программы. Закройте ещё раз, чтобы подтвердить	Здесь есть запущенные программы. Закройте ещё раз, чтобы подтвердить	Здесь есть запущенные программы. Закройте ещё раз, чтобы подтвердить
 # src/workspace/attention.rs
 Tracking {name}	Отслеживается {name}
@@ -1637,11 +1637,11 @@ Right click: closed tabs	Правый клик: закрытые вкладки
 Pinned tab, muted	Закреплённая вкладка, без уведомлений
 Pinned tab	Закреплённая вкладка
 Search	Поиск
-Nothing to fold it into: all the tabs are of this project	Некуда сворачивать: все вкладки относятся к этому Проекту
-This tab is not in a project: there is nothing to fold it with	Эта вкладка не входит в Проект: её не с чем сворачивать
-There is no other project to fold	Других Проектов для сворачивания нет
+Nothing to fold it into: all the tabs are of this project	Некуда сворачивать: все вкладки относятся к этому проекту
+This tab is not in a project: there is nothing to fold it with	Эта вкладка не входит ни в один проект: её не с чем сворачивать
+There is no other project to fold	Других проектов для сворачивания нет
 Projects	Проекты
-Go to another project	Перейти в другой Проект
+Go to another project	Перейти в другой проект
 Agents by state	Агенты по состоянию
 # src/workspace/bar_menu.rs
 Computers…	Компьютеры…
@@ -1649,9 +1649,9 @@ Settings	Настройки
 # src/workspace/block_nothing.rs
 A Thread has no shell prompts; Go to your previous message steps through your messages	В Треде нет приглашений оболочки; по своим сообщениям можно переходить командой «Перейти к предыдущему сообщению»
 A Thread has no command output; select its text and copy it	В Треде нет вывода команд; выделите его текст и скопируйте
-No commands are marked in this pane; Settings, Terminal, Let shells say where commands are, turns the marks on for new panes	В этой Панели нет отмеченных команд; метки для новых Панелей включаются в Настройках, Терминал, «Пусть оболочки сообщают, где команды»
-No earlier prompt in this pane; Go to the next prompt goes the other way	В этой Панели нет более раннего приглашения; в обратную сторону ведёт «Перейти к следующему приглашению»
-No later prompt in this pane; this is the end of it	В этой Панели нет более позднего приглашения; это её конец
+No commands are marked in this pane; Settings, Terminal, Let shells say where commands are, turns the marks on for new panes	В этой панели нет отмеченных команд; метки для новых панелей включаются в Настройках, Терминал, «Пусть оболочки сообщают, где команды»
+No earlier prompt in this pane; Go to the next prompt goes the other way	В этой панели нет более раннего приглашения; в обратную сторону ведёт «Перейти к следующему приглашению»
+No later prompt in this pane; this is the end of it	В этой панели нет более позднего приглашения; это её конец
 No command has printed anything yet; run one, then try again	Ни одна команда пока ничего не вывела; выполните её и повторите
 # src/workspace/browser_view/annotating.rs
 Added the page's error to the prompt	Ошибка страницы добавлена в промпт
@@ -1735,3 +1735,133 @@ Take over browser control	Перехватить управление брауз
 Pauses the agent's browser actions while you use the page	Приостанавливает действия агента в браузере, пока вы работаете со страницей
 Take over	Перехватить
 Hand control back to the agent	Вернуть управление агенту
+# src/workspace/browser_view.rs
+Lets the agent drive the browser again	Агент снова сможет управлять браузером
+You have control	Управление у вас
+The agent is driving	Управляет агент
+Loading…	Загрузка…
+Loading… {title}	Загрузка… {title}
+{n} error	{n} ошибка	{n} ошибки	{n} ошибок
+Add console errors to the prompt	Добавить ошибки консоли в промпт
+The Browser is not on Windows yet	Браузера пока нет в Windows
+It comes in a later build	Он появится в одной из следующих сборок
+The browser you chose is not there	Выбранного вами браузера нет
+Choose a browser…	Выбрать браузер…
+Use the one Cursio finds	Использовать найденный Cursio
+No browser to show	Нет браузера для показа
+Install Chrome	Установить Chrome
+Choose	Выбрать
+# src/workspace/card/branch_block.rs
+More on GitHub	Подробнее на GitHub
+Compare with another branch	Сравнить с другой веткой
+Working…	Выполняется…
+# src/workspace/card/branch_view.rs
+Mark ready	Отметить готовым
+Back to draft	Вернуть в черновик
+Draft	Черновик
+Ready for review	Готов к проверке
+# src/workspace/card/commit_block.rs
+Back to the branch	Назад к ветке
+Reading the commit…	Читаем коммит…
+{n} file changed	{n} файл изменён	{n} файла изменено	{n} файлов изменено
+{counted}, what the merge brought in	{counted} — то, что внесло слияние
+# src/workspace/card/commit_page.rs
+{folders} (was {from})	{folders} (было {from})
+(was {from})	(было {from})
+The usual base	Обычная база
+No other branch to compare with	Нет другой ветки для сравнения
+It changed no file.	Он не изменил ни одного файла.
+# src/workspace/card/git_init.rs
+Start a git repository	Создать git-репозиторий
+Sure? Start it here	Уверены? Создать здесь
+Undo works without it. Start one to review and commit what changes here	Отмена работает и без него. Создайте репозиторий, чтобы проверять и коммитить то, что здесь меняется
+Starting a git repository…	Создаём git-репозиторий…
+The git repository did not start	Не удалось создать git-репозиторий
+The folder is not there any more	Папки больше нет
+A git repository will start in {folder}	git-репозиторий будет создан в {folder}
+# src/workspace/card/preview/blame.rs
+Not committed yet	Ещё не закоммичено
+This line is in the folder only; no commit has it	Эта строка есть только в папке; ни в одном коммите её нет
+No blame for this file:	Для этого файла нет blame:
+# src/workspace/card/preview/find.rs
+No matches	Нет совпадений
+{} of {}	{} из {}
+Find in file	Найти в файле
+Previous match	Предыдущее совпадение
+Shift Enter	Shift Enter
+Next match	Следующее совпадение
+Enter	Enter
+Esc	Esc
+# src/workspace/card/preview/go_to.rs
+Go to line (1 to {count})	Перейти к строке (от 1 до {count})
+A line from 1 to {count}	Строка от 1 до {count}
+# src/workspace/card/preview/page_find.rs
+Find in this page	Найти на этой странице
+# src/workspace/card/preview/remote_link.rs
+Copied the remote URL	URL удалённого репозитория скопирован
+# src/workspace/card/session_bulk.rs
+Archived {n} session, not deleted: Show archived in the funnel lists it again.	Заархивирована {n} сессия, не удалена: «Показать архивные» в фильтре покажет её снова.	Заархивировано {n} сессии, не удалены: «Показать архивные» в фильтре покажет их снова.	Заархивировано {n} сессий, не удалены: «Показать архивные» в фильтре покажет их снова.
+Archived {n} session, not deleted: it is under Archived at the foot of the list.	Заархивирована {n} сессия, не удалена: она в разделе «Архивные» внизу списка.	Заархивировано {n} сессии, не удалены: они в разделе «Архивные» внизу списка.	Заархивировано {n} сессий, не удалены: они в разделе «Архивные» внизу списка.
+Marked {n} session as read	Отмечено как прочитанное: {n} сессия	Отмечено как прочитанное: {n} сессии	Отмечено как прочитанное: {n} сессий
+# src/workspace/card/session_facts.rs
+In {folder}	В {folder}
+On {name}	На {name}
+In the worktree {name}	В рабочем дереве {name}
+Kept by the agent in its own files	Хранится агентом в его собственных файлах
+Told by the agent when asked	Агент сообщает по запросу
+# src/workspace/card/session_group_rows.rs
+New group	Новая группа
+Move up	Переместить вверх
+Move down	Переместить вниз
+Rename…	Переименовать…
+Ungroup all	Разгруппировать все
+Move to {name}	Переместить в {name}
+Move to new group…	Переместить в новую группу…
+Remove from group	Убрать из группы
+Group by	Группировать по
+Order groups by	Порядок групп
+Updated	По обновлению
+By hand	Вручную
+# src/workspace/card/session_groups.rs
+None	Нет
+Project	Проект
+Folder	Папка
+Status	Статус
+Environment	Среда
+Plain folder	Обычная папка
+Main folder	Основная папка
+Worktree	Рабочее дерево
+Older	Старше
+Today	Сегодня
+Yesterday	Вчера
+This month	В этом месяце
+Active again	Снова активные
+Archived	Архивные
+Earlier	Раньше
+Ungrouped	Без группы
+# src/workspace/card/session_hidden.rs
+{count} hidden	Скрыто: {count}
+# src/workspace/card/session_markdown.rs
+That session could not be read	Не удалось прочитать эту сессию
+Nothing was said in that session	В этой сессии ничего не говорилось
+Session copied as markdown	Сессия скопирована как markdown
+# src/workspace/card/session_presence.rs
+{n} other window attached	{n} другое окно подключено	{n} других окна подключено	{n} других окон подключено
+away for {length}	неактивно уже {length}
+{away} away for {length}	неактивно: {away}, уже {length}
+away	неактивно
+{away} away	неактивно: {away}
+{windows}, {gone}	{windows}, {gone}
+# src/workspace/card/session_prs.rs
+Merged	Слит
+Closed	Закрыт
+No pull request	Нет пул-реквеста
+Pull request	Пул-реквест
+Copy branch	Копировать ветку
+Copy pull request link	Копировать ссылку на пул-реквест
+# src/workspace/card/session_rows.rs
+Archived, not deleted: it is under Archived at the foot of the list.	Заархивировано, не удалено: она в разделе «Архивные» внизу списка.
+Archived, not deleted: Show archived in the funnel lists it again.	Заархивировано, не удалено: «Показать архивные» в фильтре покажет её снова.
+Show {count} more	Показать ещё {count}
+This pane has no session yet to put away	В этой панели ещё нет сессии, которую можно архивировать
+This pane has no session yet to take out of the fold	В этой панели ещё нет сессии, которую можно вернуть из архива
