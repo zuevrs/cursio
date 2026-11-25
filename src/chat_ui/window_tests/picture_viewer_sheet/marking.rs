@@ -6,6 +6,9 @@ use super::*;
 use crate::chat_ui::Marked;
 use std::cell::RefCell;
 
+// Undo with Control and Z on a PC, where the Windows key is not the Command key.
+mod pc_undo;
+
 /// A window with the sheet of a picture for drawing, its picture read, the keyboard on it.
 fn marking_window(cx: &mut TestAppContext, picture: ThreadPicture, size: (f32, f32)) -> (WindowGuard, AnyWindowHandle, Entity<PictureViewer>) {
     let guard = crate::probe::lock_window();
