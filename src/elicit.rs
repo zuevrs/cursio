@@ -18,8 +18,9 @@ pub enum Kind {
     /// `default` is the one that the agent recommends.
     One { options: Vec<(String, String)>, default: Option<usize> },
     /// Any of these. `default` is the places of the ones that the agent ticked beforehand (the `default` of the property is a list of values), in
-    /// the order of the options: a value that is none of the options ticks nothing, and one that is said twice ticks its option once.
-    Many { options: Vec<(String, String)>, default: Vec<usize> },
+    /// the order of the options: a value that is none of the options ticks nothing, and one that is said twice ticks its option once. `fewest` is how many
+    /// of them the agent says must be ticked at the least (`minItems`); none where it says none, says 0, or says what is no count.
+    Many { options: Vec<(String, String)>, default: Vec<usize>, fewest: Option<usize> },
     /// A yes or a no. `default` is the answer that the agent recommends: the list begins on it.
     Yes { default: Option<bool> },
     /// A line of text. `fewest` and `most` are how many letters it may have, where the agent said (`minLength`, `maxLength`); its
@@ -140,7 +141,7 @@ fn options_of(schema: &Value, list: &str) -> Option<Offers> {
     (!options.is_empty()).then_some((options, notes))
 }
 
-/// A count of letters that the agent set (`minLength`, `maxLength`).
+/// A count that the agent set: of letters (`minLength`, `maxLength`) or of the ticks of a choice of several (`minItems`).
 fn letters(schema: &Value, key: &str) -> Option<usize> {
     schema.get(key).and_then(Value::as_u64).and_then(|count| usize::try_from(count).ok())
 }
@@ -187,7 +188,8 @@ fn field_of(key: &str, schema: &Value) -> Option<Field> {
             let (options, found) = options_of(items, "anyOf").or_else(|| options_of(items, "oneOf")).or_else(|| options_of(items, "enum"))?;
             notes = found;
             let default = ticked(schema.get("default"), &options);
-            Kind::Many { options, default }
+            // How many must be ticked at the least (`minItems`): none where the agent says none, says 0, or says what is no count.
+            Kind::Many { options, default, fewest: letters(schema, "minItems").filter(|count| *count > 0) }
         }
         Some("string") | None => match options_of(schema, "oneOf").or_else(|| options_of(schema, "enum")) {
             Some((options, found)) => {
@@ -591,6 +593,8 @@ mod hostile_tests;
 #[cfg(test)]
 mod kinds_tests;
 #[cfg(test)]
+mod min_items_tests;
+#[cfg(test)]
 mod secret_tests;
 #[cfg(test)]
 mod tests {
@@ -648,7 +652,7 @@ mod tests {
             other => panic!("not a choice: {other:?}"),
         }
         // A choice of many now carries the boxes that the agent ticked beforehand; omp's own question has no `default`, so none is ticked.
-        assert!(matches!(&form.fields[1].kind, Kind::Many { options, default } if options.len() == 2 && default.is_empty()));
+        assert!(matches!(&form.fields[1].kind, Kind::Many { options, default, .. } if options.len() == 2 && default.is_empty()));
         assert!(form.fields[1].other.is_some());
         // No bound and no default were said for it, so none is read (the same facts as before the bounds were read).
         assert_eq!(form.fields[2].kind, Kind::Number { whole: true, least: None, most: None, default: None });

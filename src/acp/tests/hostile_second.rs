@@ -1074,6 +1074,6 @@ fn a_form_of_tens_of_thousands_of_choices_is_read_in_the_time_of_their_number_wi
         (one, many, twice)
     });
     assert!(matches!(&one.expect("a form").fields[0].kind, Kind::One { options, default: Some(at) } if options.len() == n && *at == n - 1));
-    assert!(matches!(&many.expect("a form").fields[0].kind, Kind::Many { options, default } if options.len() == n && default.len() == n && default[n - 1] == n - 1));
+    assert!(matches!(&many.expect("a form").fields[0].kind, Kind::Many { options, default, .. } if options.len() == n && default.len() == n && default[n - 1] == n - 1));
     assert!(matches!(&twice.expect("a form").fields[0].kind, Kind::One { options, .. } if options.len() == n), "a value that is said twice is one row");
 }

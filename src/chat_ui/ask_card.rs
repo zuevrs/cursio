@@ -212,6 +212,8 @@ pub(crate) struct Spec {
     pub pictures: Vec<chat::AskPicture>,
     pub rows: Vec<Choice>,
     pub multi: bool,
+    /// How many of the rows of a choice of several must be ticked before the card can be sent (`Shape::fewest`, the agent's `minItems`): 0 where it says none. Read through `fewest_ticks`.
+    pub fewest: usize,
     /// The answer may be written: the words that say so, for the field's placeholder and the last row.
     pub other: Option<String>,
     /// Which of how many questions of a set this is, from 0.
@@ -282,6 +284,12 @@ impl Spec {
     /// How many rows the keys can reach.
     pub fn reach(&self) -> usize {
         self.rows.len() + usize::from(self.other.is_some())
+    }
+
+    /// How many ticks the card needs before it can be sent: what the agent asked for (`fewest`), held to what the card has to tick (its rows and the one for words), so that a number that no card
+    /// could reach does not leave `Continue` off for good. 0 for a choice of one and where the agent asked for none.
+    pub fn fewest_ticks(&self) -> usize {
+        if self.multi { self.fewest.min(self.reach()) } else { 0 }
     }
 
     /// Whether the card is a permission, which has buttons and no rows.
@@ -550,25 +558,37 @@ impl Draft {
         }
     }
 
-    /// Whether there is an answer to send: a row is picked, or words are written for the row that says so. What the keys send (Return) wants this, so that
+    /// Whether there is an answer to send: a row is picked, or words are written for the row that says so, and as many of them as the card needs (`enough`). What the keys send (Return) wants this, so that
     /// a stray Return on a card with nothing ticked sends nothing; the button can send more (`can_send`).
     pub fn has_answer(&self, spec: &Spec, words: &str) -> bool {
         if self.sent || spec.permits() {
             return false;
         }
-        let words = !words.trim().is_empty();
+        let written = !words.trim().is_empty();
         if spec.other.is_some() && spec.rows.is_empty() {
             // A line to write and nothing else.
-            return words;
+            return written;
         }
-        !self.picks.is_empty() || (self.other && words)
+        (!self.picks.is_empty() || (self.other && written)) && self.enough(spec, words)
+    }
+
+    /// Whether as many are ticked as the card needs before it is sent (`Spec::fewest_ticks`, the agent's `minItems`): a row that is ticked counts one, and so do the words that are written for the row that says so.
+    /// A card that needs none (every card but a choice of several that the agent gave a least number for) has enough with whatever is ticked.
+    fn enough(&self, spec: &Spec, words: &str) -> bool {
+        let least = spec.fewest_ticks();
+        if least == 0 {
+            return true;
+        }
+        let (rows, written) = self.given(spec, words);
+        rows.len() + usize::from(written.is_some()) >= least
     }
 
     /// Whether `Continue` can send what there is: an answer (`has_answer`), or, on a question where several rows may be ticked, none of them. A person who ticks
     /// nothing and goes on has said that none of these fits, which is an answer that an agent can use, and a button that stayed dead said nothing of that and left
-    /// only Skip. A question of one is never sent with nothing picked, and a card that went, a permission and a line to write are as they were.
+    /// only Skip. A question of one is never sent with nothing picked, and a card that went, a permission and a line to write are as they were. Where the agent
+    /// said how many must be ticked at the least (`Spec::fewest_ticks`), the button waits for that many, and the empty list is no answer: the agent said that it will not do.
     pub fn can_send(&self, spec: &Spec, words: &str) -> bool {
-        self.has_answer(spec, words) || (spec.multi && !self.sent && !spec.permits() && !spec.rows.is_empty())
+        self.has_answer(spec, words) || (spec.multi && !self.sent && !spec.permits() && !spec.rows.is_empty() && spec.fewest_ticks() == 0)
     }
 
     /// What `Continue` sends, from what is picked and what is written. Nothing when there is nothing to send.
@@ -881,6 +901,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         pictures: shape.pictures.clone(),
         rows: Vec::new(),
         multi: shape.multi,
+        fewest: usize::from(shape.fewest),
         other: shape.free.clone(),
         step: shape.step.filter(|(_, of)| *of > 1),
         kept: shape.kept,
@@ -2224,6 +2245,7 @@ mod tests {
             pictures: Vec::new(),
             rows: rows.iter().enumerate().map(|(at, label)| Choice { label: label.to_string(), note: None, best: false, offer: at }).collect(),
             multi,
+            fewest: 0,
             other: other.then(|| "Other (type your own)".to_string()),
             step: None,
             kept: false,

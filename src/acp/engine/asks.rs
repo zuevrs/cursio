@@ -598,7 +598,7 @@ impl Engine {
                 };
                 (choice, (offers, shape))
             }
-            Kind::Many { options, default } => {
+            Kind::Many { options, default, fewest } => {
                 let mut shown = rows(options);
                 if let Some(own) = &own {
                     shown.push(format!("{own}\u{2026}"));
@@ -608,7 +608,9 @@ impl Engine {
                 let offers = options.iter().map(|(_, words)| words.clone()).collect();
                 // What was given to the field before is what stands ticked when it is come back to, and not the agent's ticks.
                 let picked = held_rows.clone().unwrap_or_else(|| default.clone());
-                let shape = chat::Shape { notes: field.notes.clone(), multi: true, picked, free: own.clone(), ..base.clone() };
+                // The window keeps `Continue` off until that many are ticked, where the agent says how many it must have (`minItems`).
+                let fewest = fewest.map_or(0, |count| u16::try_from(count).unwrap_or(u16::MAX));
+                let shape = chat::Shape { notes: field.notes.clone(), multi: true, picked, free: own.clone(), fewest, ..base.clone() };
                 (choice, (offers, shape))
             }
             Kind::Yes { default } => {
