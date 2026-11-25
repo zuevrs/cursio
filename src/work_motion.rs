@@ -206,10 +206,18 @@ pub fn sign(colour: Hsla, id: ElementId) -> AnyElement {
 }
 
 /// The same for the rail, which redraws itself at its own beats (a grid that asked its window for every frame would cost the app more than the rest of
-/// the rail): the grid as it stands at `clock`. Its probe name is `work-turning-rail` or `work-still-rail`.
+/// the rail): the grid as it stands at `clock`. Less motion keeps the slow pulse of the dot's opacity here as it does in `dots` (b3891), which asks for its own few frames a second. Its probe name is
+/// `work-turning-rail` or `work-still-rail`.
 pub fn rail_dots(theme: Theme, clock: Duration) -> AnyElement {
     let turns = widgets::moves() && moves_for(Place::Rail, false);
-    let mark = if turns { widgets::dot_grid_at(MARK, theme.working(), clock) } else { widgets::still_dot(MARK, theme.working()) };
+    let pulses = !widgets::moves() && moves_for(Place::Rail, false);
+    let mark = if turns {
+        widgets::dot_grid_at(MARK, theme.working(), clock)
+    } else if pulses {
+        widgets::quiet(widgets::still_dot_in(MARK, theme.working()), "work-rail")
+    } else {
+        widgets::still_dot(MARK, theme.working())
+    };
     crate::probe::named(div().flex_none().child(mark), move || format!("work-{}-rail", look_of(turns))).into_any_element()
 }
 
