@@ -242,8 +242,8 @@ fn css(colour: Hsla) -> String {
     format!("{}({}, {}, {}, {:.2})", "rgba", part(rgb.r), part(rgb.g), part(rgb.b), rgb.a)
 }
 
-/// What a person is told of a thing that a page did not do: the Mac's words, so that the line is the same on both systems.
-#[cfg(all(windows, feature = "native-browser"))]
+/// What a person is told of a thing that a page did not do: one set of words, so that the line is the same on both systems.
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]
 fn refusal_words(what: Refusal) -> String {
     match what {
         Refusal::Download(name) if !name.is_empty() => tr_f!("{name} was not downloaded: downloads are not kept here", name = name),
@@ -713,54 +713,18 @@ impl Workspace {
         cx.notify();
     }
 
-    // What the web view tells is heard where a web view is made (the Mac's, and Windows' in the build that has it); where none is (`web::create`) there is no event to hear, and no test makes one (b2374).
-    #[cfg(target_os = "macos")]
+    /// The web view tells what a page says of itself (its address, its title, whether it loads, which way it can go, that it did not load), that a page asked for a window, what a page refused to do, that the mouse went
+    /// down on it, how a search in a page ended, that a page stopped and was loaded again, how the clearing of what the pages kept ended, and what the script of the pick said: the same on the two systems that make a web view
+    /// (the Mac's, and Windows' in the build that has it). Windows' view tells besides that a tab's page is made, that the cursor to show may be another, that a key was taken from the page (the browser's own, or a chord of the
+    /// window's), and that it cannot go on: then the pages are let go of, and the window keeps its pictures for the rest of its life, as it does where the host was not made. Where no web view is made (`web::create`) there is no
+    /// event to hear, and no test makes one (b2374).
+    #[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]
     fn native_hear(&mut self, event: web::Event, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             web::Event::Page { tab, change } => self.native_page_said(tab, change, cx),
             web::Event::NewTab { url, .. } => self.native_open_tab(Some(url), window, cx),
-            web::Event::Refused { what, .. } => {
-                let words = match what {
-                    Refusal::Download(name) if !name.is_empty() => tr_f!("{name} was not downloaded: downloads are not kept here", name = name),
-                    Refusal::Download(_) => tr!("A download was refused: downloads are not kept here").to_string(),
-                    Refusal::Address => tr!("That link leaves the web and was not followed").to_string(),
-                    Refusal::Unshowable => tr!("That file cannot be shown here and was not downloaded").to_string(),
-                };
-                self.browser_say(words, Notice::Trouble, cx);
-            }
-            web::Event::Pressed => {
-                if self.browser.native.as_ref().is_some_and(|native| native.source == Source::Person) {
-                    let focus = self.browser.focus.clone();
-                    window.focus(&focus, cx);
-                }
-            }
-            web::Event::Script { tab, json } => self.native_script_said(tab, &json, cx),
-            web::Event::Found { tab, found } => self.native_found_said(tab, found),
-            web::Event::Crashed { .. } => self.browser_say(tr!("The page stopped and was loaded again").to_string(), Notice::Info, cx),
-            web::Event::Cleared => self.browser_say(tr!("Browsing data cleared").to_string(), Notice::Info, cx),
-        }
-    }
-
-    /// The web view of Windows tells that a tab's page is made, that the mouse went down on it, that the cursor to show may be another, that a key was taken from the page (the browser's own, or a chord of the window's), what a
-    /// page says of itself (its address, its title, whether it loads, which way it can go, that it did not load), that a page stopped and was loaded again (a page whose process ended, or each page when the browser's did and the
-    /// pages were made again), that a page asked for a window, what a page refused to do, how a search in a page ended, how the clearing of what the pages kept ended, what the script of the pick said, and that it cannot go on: then the pages are let go of, and
-    /// the window keeps its pictures for the rest of its life, as it does where the host was not made.
-    #[cfg(all(windows, feature = "native-browser"))]
-    fn native_hear(&mut self, event: web::Event, window: &mut Window, cx: &mut Context<Self>) {
-        match event {
-            // A key of the browser's own (the address, reload, find, the size of the page, back to the terminal), which the web view showed to the window before the page and which was kept from the page: the window does what it says.
-            web::Event::Act(act) => self.native_act(act, window, cx),
-            // A chord of the window's, kept from the page: the window runs it as it runs one that came to it by itself, through its keymap. That is done when this update is over, as the keys that are given back to the window
-            // are (`keymap::listen`): a chord runs the handlers of the views, and this view is being updated now.
-            // A press that runs nothing is told in the log: the page was not given the key either, so the keymap and what the table says would disagree.
-            web::Event::Chord(stroke) => cx.defer_in(window, move |_, window, cx| {
-                if !window.dispatch_keystroke(Self::keystroke_of(&stroke), cx) {
-                    warn!("a key that was kept from the page ran nothing in the window: {stroke:?}");
-                }
-            }),
-            // `native_hears` draws the window again once it has heard everything, and the pages are laid out in that frame: the page that was made is shown there if its tab is in front.
-            web::Event::Made { .. } => {}
-            // The keyboard is the page's now, as on the Mac. The window's composition gives a press to the page's surface and to nothing under it, so the card that stands there never hears it (its own focus is what
+            web::Event::Refused { what, .. } => self.browser_say(refusal_words(what), Notice::Trouble, cx),
+            // The keyboard is the page's now. On Windows the window's composition gives a press to the page's surface and to nothing under it, so the card that stands there never hears it (its own focus is what
             // would have said so): the window takes the focus for the card's handle here, and the next frame's `native_reconcile` sees that the page is wanted and puts the keyboard into it.
             web::Event::Pressed => {
                 if self.browser.native.as_ref().is_some_and(|native| native.source == Source::Person) {
@@ -768,25 +732,40 @@ impl Workspace {
                     window.focus(&focus, cx);
                 }
             }
-            // The cursor is asked in the frame that `native_hears` draws once it has heard everything: the card's paint says it to the window (`native_cursor`).
-            web::Event::Cursor => {}
-            web::Event::Page { tab, change } => self.native_page_said(tab, change, cx),
-            web::Event::NewTab { url, .. } => self.native_open_tab(Some(url), window, cx),
-            web::Event::Refused { what, .. } => self.browser_say(refusal_words(what), Notice::Trouble, cx),
+            // What the script of the pick said: an element was pointed at, or Escape ended the pick.
+            web::Event::Script { tab, json } => self.native_script_said(tab, &json, cx),
             web::Event::Found { tab, found } => self.native_found_said(tab, found),
             web::Event::Crashed { .. } => self.browser_say(tr!("The page stopped and was loaded again").to_string(), Notice::Info, cx),
+            web::Event::Cleared => self.browser_say(tr!("Browsing data cleared").to_string(), Notice::Info, cx),
+            // A key of the browser's own (the address, reload, find, the size of the page, back to the terminal), which the web view showed to the window before the page and which was kept from the page: the window does what it says.
+            #[cfg(windows)]
+            web::Event::Act(act) => self.native_act(act, window, cx),
+            // A chord of the window's, kept from the page: the window runs it as it runs one that came to it by itself, through its keymap. That is done when this update is over, as the keys that are given back to the window
+            // are (`keymap::listen`): a chord runs the handlers of the views, and this view is being updated now.
+            // A press that runs nothing is told in the log: the page was not given the key either, so the keymap and what the table says would disagree.
+            #[cfg(windows)]
+            web::Event::Chord(stroke) => cx.defer_in(window, move |_, window, cx| {
+                if !window.dispatch_keystroke(Self::keystroke_of(&stroke), cx) {
+                    warn!("a key that was kept from the page ran nothing in the window: {stroke:?}");
+                }
+            }),
+            // `native_hears` draws the window again once it has heard everything, and the pages are laid out in that frame: the page that was made is shown there if its tab is in front.
+            #[cfg(windows)]
+            web::Event::Made { .. } => {}
+            // The cursor is asked in the frame that `native_hears` draws once it has heard everything: the card's paint says it to the window (`native_cursor`).
+            #[cfg(windows)]
+            web::Event::Cursor => {}
+            #[cfg(windows)]
             web::Event::Down { why } => {
                 warn!("the native page stopped: {why}");
                 self.native_stop(cx);
                 self.browser.native_failed = true;
             }
-            web::Event::Cleared => self.browser_say(tr!("Browsing data cleared").to_string(), Notice::Info, cx),
+            #[cfg(windows)]
             web::Event::NotCleared { why } => {
                 warn!("what the pages kept was not cleared: {why}");
                 self.browser_say(tr!("Browsing data could not be cleared").to_string(), Notice::Trouble, cx);
             }
-            // What the script of the pick said, as on the Mac: an element was pointed at, or Escape ended the pick.
-            web::Event::Script { tab, json } => self.native_script_said(tab, &json, cx),
         }
     }
 
