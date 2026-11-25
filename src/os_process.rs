@@ -919,6 +919,36 @@ fn note_holder(pgid: Pid, holder: u32) -> Option<(usize, u64)> {
     HOLDERS.iter().position(|place| place.compare_exchange(0, word, Ordering::AcqRel, Ordering::Acquire).is_ok()).map(|at| (at, word))
 }
 
+/// The monotonic clock in nanoseconds, for a place that waits by the clock in the handler of a signal, where nothing may lock or allocate: `clock_gettime(2)` is
+/// async-signal-safe. A wait that counts its sleeps ends later than it says where the machine is busy or the timers of a program at a low priority are coalesced
+/// (a sleep of 10 ms that takes 30 is no rarity there), and a handler that gives a second to what it asked to end (`acp::cli::ended_by`) must not give two.
+#[cfg(unix)]
+pub fn monotonic_nanos() -> u64 {
+    let mut at = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: `at` is a timespec that the call fills in, and nothing else is read or written; `clock_gettime` is async-signal-safe.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut at) };
+    (at.tv_sec.max(0) as u64).saturating_mul(1_000_000_000).saturating_add(at.tv_nsec.max(0) as u64)
+}
+
+/// Waits until `ended` says yes, or until `within` nanoseconds have gone by on the clock `now`, and says whether it ended: it asks, sleeps with `sleep`, and asks again. The
+/// time is the clock's and not a count of sleeps: a sleep takes longer than it was asked for where the machine is busy or the timers of a low priority are coalesced, and a
+/// hundred sleeps of 10 ms took more than the two seconds that the server gives a program to end before it kills it (b4065). `looks` is the most that is asked, for a clock
+/// that stands still, and nothing else. It locks and allocates nothing itself, so a handler of a signal can keep its time with it, by the calls that are safe there.
+#[cfg(any(unix, test))]
+pub fn wait_by_the_clock(within: u64, looks: usize, mut now: impl FnMut() -> u64, mut ended: impl FnMut() -> bool, mut sleep: impl FnMut()) -> bool {
+    let until = now().saturating_add(within);
+    for _ in 0..looks {
+        if ended() {
+            return true;
+        }
+        if now() >= until {
+            return false;
+        }
+        sleep();
+    }
+    false
+}
+
 /// What the handler of a signal does about the holder of the group `pgid` before it asks the group to end (`acp::cli::ended_by`): the holder is killed and
 /// waited for, a few milliseconds, so that the group is not found alive by it for the second that a holder lives on, nor asked a second time. It is the same
 /// as `GroupGuard::stand_down` for a place that may not lock, allocate or wait for long: the loads, `kill(2)`, `waitpid(2)` and `nanosleep(2)` below are all
@@ -1152,6 +1182,9 @@ pub fn signal_of(status: &ExitStatus) -> Option<i32> {
     let _ = status;
     None
 }
+
+#[cfg(test)]
+mod wait_tests;
 
 #[cfg(all(test, unix))]
 mod tests {
