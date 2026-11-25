@@ -12,14 +12,18 @@ use crate::recent_paths::{self, Sources as Looked};
 pub(super) const NOTHING: &str = "No recent paths yet. The folders your panes are in, and the paths of the commands you ran in them, are listed here.";
 
 /// What a window of another computer says: the commands and the folders that are remembered are this Mac's.
-pub(super) const NOT_HERE: &str = "The recent paths are this Mac's: a window of another computer lists none.";
+pub(super) fn paths_not_here() -> String {
+    tr_f!("The recent paths are {}'s: a window of another computer lists none.", crate::this_computer::in_a_sentence())
+}
 
 /// What the list of folders says when it has nothing in it.
 pub(super) const NO_FOLDERS: &str =
     tr_const!("No recent folders yet. The folders your panes are in, and the ones your commands were run in or named, are listed here.");
 
 /// What a window of another computer says to the list of folders: the commands and the folders that are remembered are this Mac's.
-pub(super) const FOLDERS_NOT_HERE: &str = tr_const!("The recent folders are this Mac's: a window of another computer lists none.");
+pub(super) fn folders_not_here() -> String {
+    tr_f!("The recent folders are {}'s: a window of another computer lists none.", crate::this_computer::in_a_sentence())
+}
 
 /// What the pane says when the folder was picked and a program has the keyboard of the pane by then: no line was typed.
 const NOT_AT_A_PROMPT: &str = tr_const!("A program is in front here: nothing was typed");
@@ -47,7 +51,7 @@ impl Workspace {
     /// off. A window of another computer has none: what the record holds is this Mac's.
     pub(super) fn recent_path_entries(&self, cx: &gpui_kit::App) -> (Vec<Entry>, String) {
         if self.machine.is_some() {
-            return (Vec::new(), NOT_HERE.to_string());
+            return (Vec::new(), paths_not_here());
         }
         let panes = self.pane_folders(cx);
         // The record of the commands is read only while `terminal.recent_paths` is on: off, the list is the folders the panes are in now.
@@ -108,7 +112,7 @@ impl Workspace {
     /// the folders, and the record of the commands is where the folders that a person went to are.
     pub(super) fn recent_directory_entries(&self, cx: &gpui_kit::App) -> (Vec<Entry>, String) {
         if self.machine.is_some() {
-            return (Vec::new(), tr!(FOLDERS_NOT_HERE).to_string());
+            return (Vec::new(), folders_not_here());
         }
         let panes = self.pane_folders(cx);
         let runs = self.history.own().runs();

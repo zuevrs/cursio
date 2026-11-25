@@ -4,7 +4,7 @@
 //! test off the disk), and the folders and the file are made in a folder of the test's own. No shell, no agent and no pty is used.
 
 use super::float_window_tests::{Scene, open, run, settle};
-use super::recent_path_list::{NOTHING, NOT_HERE};
+use super::recent_path_list::{NOTHING, paths_not_here};
 use super::*;
 use crate::config::KeysConfig;
 use crate::testkit::scratch::Scratch;
@@ -212,7 +212,7 @@ fn a_window_of_another_computer_lists_none_of_this_macs_paths(cx: &mut TestAppCo
     cx.update(|cx| workspace.update(cx, |ws, _| ws.machine = Some("box".to_string())));
     press(cx, handle, CHORD);
     let told = said(cx, &workspace);
-    assert!(told.contains("0 results") && told.contains(NOT_HERE), "{told}");
+    assert!(told.contains("0 results") && told.contains(&paths_not_here()), "{told}");
 }
 
 #[gpui_kit::test]

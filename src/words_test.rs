@@ -1524,6 +1524,7 @@ mod translations {
         // Raised by 4 and lowered by 2 where the packs of the stack came in: three messages of the asserts of the dictation dot's breath (`hud.rs`) and one word of the Mac's table of keys
         // (`keymap/reserved/switches.rs`) are read as prose by the scanner of this file, and the group Earlier (`list_earlier.rs`) and a line of the Files menu (`menus.rs`) are gone: 2093 to 2095.
         // Lowered by 1 where the line of the tab's menu that mutes a tab takes its words from the palette's command (Mute tab, b4152) and no longer says them bare: 2094 to 2093 on the stack with the line above (the scanner of this file said so).
+        // Lowered by 1 where the notice that a window of another computer gives for the recent paths was a bare constant and is asked for through `tr_f!` now, with the one word for the computer: 2094 to 2093 on the stack with the line above.
         ("Workspace", 2093),
         // Lowered by 56 where the body of the sheet of an agent's settings and the open card of a row of the Agents page left (`agent_page_retire`): what they said in bare English is
         // gone, and what the page of an agent says in their place is asked for through `tr!`, `tr_f!` and `tr_n!`; the row is 1907 to 1851 (the scanner of this file said so).
