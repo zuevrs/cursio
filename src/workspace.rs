@@ -253,6 +253,9 @@ mod font_nan_tests;
 mod own_face_cluster_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod restore_old_tests;
+// The layouts that the builds of the last weeks wrote, given to a window whose server is gone, and what the window says of itself when it saves.
+#[cfg(all(test, feature = "offscreen"))]
+mod restore_layouts_tests;
 #[cfg(test)]
 mod restore_carry_on_tests;
 #[cfg(all(test, feature = "offscreen"))]
