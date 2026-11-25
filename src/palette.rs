@@ -7089,6 +7089,9 @@ mod setting_door_tests;
 // The palette's one line for `tab_status` (`Show Activity in Tabs` and `Hide Activity in Tabs`): its words, that it has no key of its own and that it is in the list once.
 #[cfg(test)]
 mod tab_status_tests;
+// The palette's one line for muting the tab in front (`Mute tab`, b4152): its words in each state, that it has no key of its own and a row to give it one, and its name in scripts.
+#[cfg(test)]
+mod mute_tab_tests;
 // `Go to recent folder...`: the command's words, its key, and the rows of its list.
 #[cfg(test)]
 mod recent_directory_command_tests;
