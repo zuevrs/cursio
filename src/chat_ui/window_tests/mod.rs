@@ -677,6 +677,10 @@ mod antigravity_row;
 mod model_tabs_stars_stay;
 // A message that waits for room under the limit on how many Threads work at once: a row of the Queue, with a note that says what it waits for.
 mod queue_room;
+// The same where the program of the pane ends: the note is gone.
+mod interactions_room_over;
+// What is being typed survives what the program of the pane tells the window now and told it not before.
+mod interactions_new_events;
 
 // The agent's own helpers as ONE shut line under the programs that a command left, which opens into rows with no Stop (b2648).
 mod tray_own;
