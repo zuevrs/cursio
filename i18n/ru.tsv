@@ -2191,3 +2191,157 @@ The new build is starting	Новая сборка запускается
 No agent is at work, so the new build is starting	Ни один агент не работает, поэтому новая сборка запускается
 The update stopped; the card says why	Обновление остановилось; причина — на карточке
 The update installs once no agent is at work	Обновление установится, когда ни один агент не будет работать
+# src/workspace/whats_new.rs
+What changed	Что изменилось
+# src/workspace/zen.rs
+Leave Zen mode	Выйти из режима Zen
+Zen mode: press Escape twice to leave	Режим Zen: чтобы выйти, дважды нажмите Escape
+# src/app.rs
+Cursio	Cursio
+Exit Full Screen	Выйти из полноэкранного режима
+Enter Full Screen	Перейти в полноэкранный режим
+Top	Сверху
+Bottom	Снизу
+Left	Слева
+Right	Справа
+Comfortable	Просторный
+Compact	Компактный
+Glass	Стеклянный
+Classic	Классический
+Color Scheme	Цветовая схема
+Tabs	Вкладки
+Pane Style	Стиль панелей
+Interface Style	Стиль интерфейса
+About Cursio	О программе Cursio
+Check for Updates…	Проверить обновления…
+Customize Agents…	Настроить агентов…
+Settings…	Настройки…
+Secure Keyboard Entry	Защищённый ввод с клавиатуры
+Services	Службы
+Hide Cursio	Скрыть Cursio
+Hide Others	Скрыть остальные
+Show All	Показать все
+Quit Cursio	Завершить Cursio
+Quit and End All Panes	Завершить, остановив все панели
+Shell	Оболочка
+New Tab	Новая вкладка
+New Thread	Новый Тред
+New Terminal	Новый Терминал
+New Thread on Computer…	Новый Тред на компьютере…
+Split Right	Разделить вправо
+Split Down	Разделить вниз
+Split Best Fit	Разделить оптимально
+Split Left	Разделить влево
+Split Up	Разделить вверх
+Zoom Pane	Развернуть панель
+Close Pane	Закрыть панель
+Close Tab	Закрыть вкладку
+Close Window	Закрыть окно
+Reopen Closed Tab	Открыть закрытую вкладку снова
+Rename Tab…	Переименовать вкладку…
+Pin Tab	Закрепить вкладку
+Move Tab Left	Переместить вкладку влево
+Move Tab Right	Переместить вкладку вправо
+Move Tab Up	Переместить вкладку вверх
+Move Tab Down	Переместить вкладку вниз
+Edit	Правка
+Undo	Отменить
+Redo	Повторить
+Cut	Вырезать
+Copy	Копировать
+Paste	Вставить
+Select All	Выбрать все
+Ask Agent	Спросить агента
+Find…	Найти…
+Find Next	Найти далее
+Find Previous	Найти ранее
+Search in Files…	Поиск по файлам…
+Command History…	История команд…
+Clear Screen	Очистить экран
+View	Вид
+Command Palette	Палитра команд
+Show the Board	Показать Доску
+Show or Hide Sessions	Показать или скрыть сессии
+Show or Hide Files	Показать или скрыть файлы
+Show or Hide Tab List	Показать или скрыть список вкладок
+Vertical or Horizontal Tabs	Вертикальные или горизонтальные вкладки
+Customize View…	Настроить вид…
+Find a File…	Найти файл…
+Go to a Project…	Перейти к проекту…
+Go to a Tab…	Перейти к вкладке…
+Go to a Session…	Перейти к сессии…
+Notices	Уведомления
+Show Thread Pictures	Показать картинки Треда
+Bigger	Крупнее
+Smaller	Мельче
+Actual Size	Реальный размер
+Interface Bigger	Интерфейс крупнее
+Interface Smaller	Интерфейс мельче
+Interface Actual Size	Интерфейс: реальный размер
+Equalize Panes	Выровнять панели
+Light or Dark	Светлая или тёмная
+Window	Окно
+Minimize	Свернуть
+Zoom	Масштаб
+Back	Назад
+Forward	Вперёд
+Next Area	Следующая область
+Previous Area	Предыдущая область
+Next Tab	Следующая вкладка
+Previous Tab	Предыдущая вкладка
+Next Pane	Следующая панель
+Previous Pane	Предыдущая панель
+Go to Recent Pane	Перейти к недавней панели
+Go to Recent Pane in Tab	Перейти к недавней панели во вкладке
+Focus Back in Window	Вернуть фокус в окне
+Focus Back in Tab	Вернуть фокус во вкладке
+Next Pane That Needs You	Следующая панель, которой вы нужны
+Next Computer	Следующий компьютер
+Previous Computer	Предыдущий компьютер
+Help	Справка
+Welcome and Setup…	Приветствие и настройка…
+Cursio Guide	Руководство по Cursio
+Open Config File	Открыть файл конфигурации
+Release Notes	Примечания к выпуску
+Copy Version Info	Скопировать сведения о версии
+# src/catalogue.rs
+The Thread runs through an adapter that npx fetches, and uses the sign-in Claude Code already has.	Тред работает через адаптер, который загружает npx, и использует вход, который уже есть у Claude Code.
+The Thread runs through an adapter that npx fetches, and uses the sign-in Codex already has.	Тред работает через адаптер, который загружает npx, и использует вход, который уже есть у Codex.
+Runs a Thread by itself, with no adapter.	Запускает Тред сам, без адаптера.
+The Thread runs through an adapter that npx fetches, around the pi that is installed.	Тред работает через адаптер, который загружает npx, поверх установленного pi.
+Runs a Thread by itself, with no adapter. On a Computer reached over ssh, where no browser can open, sign in with devin auth login --force-manual-token-flow.	Запускает Тред сам, без адаптера. На Компьютере, к которому подключаются по ssh и где браузер не открыть, войдите командой devin auth login --force-manual-token-flow.
+The Thread is run by vibe-acp, which comes with it.	Тред запускает vibe-acp, который идёт в комплекте.
+The Thread needs Node.js: it is what starts the adapter.	Для Треда нужен Node.js: он запускает адаптер.
+A name has letters, digits, spaces and - _ . ( ) + only	В имени могут быть только буквы, цифры, пробелы и - _ . ( ) +
+It needs a name	Нужно имя
+A name is at most {MOST_NAME} characters	Имя — не больше {MOST_NAME} символов
+It needs a program to run	Нужна программа для запуска
+The program is too long	Слишком длинное название программы
+The program comes first: a name or a path, before its words	Сначала идёт программа: имя или путь, а потом её слова
+The program is a name or a path: letters, digits and - _ . / + @ only	Программа — это имя или путь: только буквы, цифры и - _ . / + @
+A word of the command is too long or has a control character in it	Слово команды слишком длинное или содержит управляющий символ
+Give only the name of the variable ({before}), never its value: a key is kept where you set it, in your shell	Укажите только имя переменной ({before}), но не её значение: ключ хранится там, где вы его задаёте, — в вашей оболочке
+At most {MOST_ENV} variables	Не больше {MOST_ENV} переменных
+That is a line for a shell ({ch} in it), and not a program and its words: put what has a {ch} in quotes	Это строка для оболочки (в ней есть {ch}), а не программа с её словами: возьмите в кавычки то, где есть {ch}
+A quote was opened and not closed	Кавычка открыта, но не закрыта
+An agent called {name} is there already	Агент с именем {name} уже есть
+It needs the program that runs the agent, like my-agent --acp	Нужна программа, запускающая агента, например my-agent --acp
+At most {MOST_ARGS} words after the program	Не больше {MOST_ARGS} слов после программы
+it has more than {MOST_ARGS} args	в нём больше {MOST_ARGS} args
+it has more than {MOST_ENV} variables in env	в нём больше {MOST_ENV} переменных в env
+acp_agent number {number}	acp_agent номер {number}
+{label}: is a second agent of that name	{label}: это второй агент с таким именем
+not found	не найден
+found	найден
+needs sign-in	нужен вход
+ready	готов
+check failed	проверка не удалась
+Ready	Готов
+Sign in	Войти
+Found	Найден
+Failed	Сбой
+Not installed	Не установлен
+it did not answer in {}	он не ответил за {}
+it ended with exit code {}	он завершился с кодом выхода {}
+it ended	он завершился
+{how}; it printed: {printed}	{how}; он вывел: {printed}
