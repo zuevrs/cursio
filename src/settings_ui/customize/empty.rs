@@ -18,38 +18,38 @@ pub(super) struct Say {
 pub(super) fn say(sort: Sort) -> Say {
     match sort {
         Sort::Skills => Say {
-            title: "Teach your agents a skill",
-            about: "A skill is a folder with a SKILL.md. An agent reads it when the work fits it, and does not when it does not",
+            title: tr!("Teach your agents a skill"),
+            about: tr!("A skill is a folder with a SKILL.md. An agent reads it when the work fits it, and does not when it does not"),
             example: super::super::library_page::example_of(store::Kind::Skill),
         },
         Sort::Servers => Say {
-            title: "Give your agents more tools",
-            about: "An MCP server is a program or an address that gives an agent tools: a database, a browser, a tracker. Add it once, give it to the agents that should have it",
+            title: tr!("Give your agents more tools"),
+            about: tr!("An MCP server is a program or an address that gives an agent tools: a database, a browser, a tracker. Add it once, give it to the agents that should have it"),
             example: super::super::library_page::example_of(store::Kind::Server),
         },
         Sort::Rules => Say {
-            title: "Rules every session starts with",
-            about: "The agent reads its rule file first: CLAUDE.md for Claude Code, AGENTS.md for most of the others, .cursor/rules for Cursor Agent. This page shows which agent reads which",
-            example: "AGENTS.md in this folder",
+            title: tr!("Rules every session starts with"),
+            about: tr!("The agent reads its rule file first: CLAUDE.md for Claude Code, AGENTS.md for most of the others, .cursor/rules for Cursor Agent. This page shows which agent reads which"),
+            example: tr!("AGENTS.md in this folder"),
         },
         Sort::Commands => Say {
-            title: "Prompts you call with a slash",
-            about: "A command is a prompt you saved, with blanks to fill in. Call it by its name in any agent that reads commands",
+            title: tr!("Prompts you call with a slash"),
+            about: tr!("A command is a prompt you saved, with blanks to fill in. Call it by its name in any agent that reads commands"),
             example: super::super::library_page::example_of(store::Kind::Prompt),
         },
         Sort::Hooks => Say {
-            title: "What happens when an agent acts",
-            about: "Programs an agent runs when something happens in it: a turn ends, a tool is about to be used. Cursio sets up its own, which tell the rail what each agent is doing",
+            title: tr!("What happens when an agent acts"),
+            about: tr!("Programs an agent runs when something happens in it: a turn ends, a tool is about to be used. Cursio sets up its own, which tell the rail what each agent is doing"),
             example: "PreToolUse, afterFileEdit, notify",
         },
         Sort::Subagents => Say {
-            title: "Helpers an agent can call",
-            about: "A subagent is a helper with its own instructions, called by the agent for one job. Each is a file in a folder that the agent reads",
+            title: tr!("Helpers an agent can call"),
+            about: tr!("A subagent is a helper with its own instructions, called by the agent for one job. Each is a file in a folder that the agent reads"),
             example: ".claude/agents/reviewer.md",
         },
         Sort::Plugins => Say {
-            title: "Add-ons an agent installs for itself",
-            about: "A plugin is a package of skills, commands, servers and more. Each agent installs and updates its own: Cursio only lists them here",
+            title: tr!("Add-ons an agent installs for itself"),
+            about: tr!("A plugin is a package of skills, commands, servers and more. Each agent installs and updates its own: Cursio only lists them here"),
             example: "claude plugin install NAME",
         },
     }
@@ -88,8 +88,8 @@ pub(super) fn press_of(sort: Sort) -> Option<(&'static str, Press)> {
     match door_of(sort) {
         Some((label, door)) => Some((label, Press::Door(door))),
         None => match sort {
-            Sort::Subagents => Some(("Documentation", Press::Docs(DOCS_SUBAGENTS))),
-            Sort::Plugins => Some(("Documentation", Press::Docs(DOCS_PLUGINS))),
+            Sort::Subagents => Some((tr!("Documentation"), Press::Docs(DOCS_SUBAGENTS))),
+            Sort::Plugins => Some((tr!("Documentation"), Press::Docs(DOCS_PLUGINS))),
             _ => None,
         },
     }
@@ -148,14 +148,14 @@ impl SettingsView {
     pub(super) fn customize_empty_words(&self, list: &Customize, sort: Sort, query: &str) -> (String, String) {
         let words = say(sort);
         match &self.customize_reason(list, sort, query) {
-            Reason::NoPlace => ("No place is ticked".to_string(), "Tick a place in the list of places to see what it has".to_string()),
+            Reason::NoPlace => (tr!("No place is ticked").to_string(), tr!("Tick a place in the list of places to see what it has").to_string()),
             Reason::NoMatch => (
-                format!("No {} match", things(sort)),
-                format!("Nothing of this kind has these words in its name or its first line: {}", query.trim()),
+                tr_f!("No {} match", things(sort)),
+                tr_f!("Nothing of this kind has these words in its name or its first line: {}", query.trim()),
             ),
             Reason::Agent(card) => match card.customize.cell(sort) {
                 Cell::Not(why) => (format!("{}: {why}", card.display_name), String::new()),
-                Cell::Unknown => (format!("Cursio does not read the {} of {} yet", things(sort), card.display_name), String::new()),
+                Cell::Unknown => (tr_f!("Cursio does not read the {} of {} yet", things(sort), card.display_name), String::new()),
                 // An agent that reads this kind and has none of it: what the kind is, as for a person who has none at all.
                 Cell::Has(_) => (words.title.to_string(), words.about.to_string()),
             },

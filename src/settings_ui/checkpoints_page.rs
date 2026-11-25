@@ -7,12 +7,12 @@ use crate::checkpoint::Limits;
 
 /// What the switch's row says: what Undo gets from a checkpoint and what it costs, with no word of how git keeps it (P3-9 of the third
 /// audit). What a checkpoint is made of is in the config file's own comment over `checkpoints`.
-pub(super) const CHECKPOINTS_ABOUT: &str = "Undo can take back a whole turn. It uses disk space in big projects. On for Threads unless you turn it off";
+pub(super) const CHECKPOINTS_ABOUT: &str = tr_const!("Undo can take back a whole turn. It uses disk space in big projects. On for Threads unless you turn it off");
 
 /// What the row of the limits says, in the words that a person has for them: how big a project may be, and what is left out. The two
 /// keys that set them are in the config file (`checkpoints_max_files`, `checkpoints_max_mib`), each with a comment of its own.
 pub(super) fn limits_words(files: &str, size: &str, one: &str) -> String {
-    format!("A project with more than {files}, or more than {size} in all, gets no checkpoints; a file over {one} is left out.")
+    tr_f!("A project with more than {files}, or more than {size} in all, gets no checkpoints; a file over {one} is left out.", files = files, size = size, one = one)
 }
 
 impl SettingsView {
@@ -44,19 +44,19 @@ impl SettingsView {
         let said = SharedString::from(limits_words(&files, &size, &one));
         let shown = div().flex().items_center().gap(px(controls::SM)).child(value("checkpoints-max-files", files)).child(value("checkpoints-max-size", size));
         vec![
-            Item::Heading("Checkpoints"),
+            Item::Heading(tr!("Checkpoints")),
             self.differing(
                 &view,
                 crate::config::project::Key::Checkpoints,
                 self.row(
-                    "Keep a checkpoint at each turn",
-                    CHECKPOINTS_ABOUT,
+                    tr!("Keep a checkpoint at each turn"),
+                    tr!(CHECKPOINTS_ABOUT),
                     "checkpoint checkpoints undo turn snapshot git back restore revert thread chat",
                     on,
                 ),
                 cx,
             ),
-            self.row_told("Checkpoint limits", Some((said, theme.text_dim)), "checkpoint limits files megabytes mib size too big large", shown),
+            self.row_told(tr!("Checkpoint limits"), Some((said, theme.text_dim)), "checkpoint limits files megabytes mib size too big large", shown),
         ]
     }
 }

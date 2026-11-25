@@ -16,7 +16,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// The row's name.
-pub(super) const COMMAND_LINE_TITLE: &str = "Command line";
+pub(super) const COMMAND_LINE_TITLE: &str = tr_const!("Command line");
 /// What a search finds the row by.
 pub(super) const COMMAND_LINE_WORDS: &str =
     "command line cursio command path shell terminal link symlink install uninstall remove repair usr local bin homebrew type open folder here tab run any terminal iterm";
@@ -36,11 +36,11 @@ pub(super) enum Press {
 impl Press {
     fn label(self) -> &'static str {
         match self {
-            Press::Install => "Install the cursio command",
-            Press::Repair => "Repair",
-            Press::Remove => "Remove",
-            Press::Copy => "Copy the command",
-            Press::Again => "Try again",
+            Press::Install => tr!("Install the cursio command"),
+            Press::Repair => tr!("Repair"),
+            Press::Remove => tr!("Remove"),
+            Press::Copy => tr!("Copy the command"),
+            Press::Again => tr!("Try again"),
         }
     }
 
@@ -117,41 +117,41 @@ fn windows_describe(on: &OnWindows) -> String {
 fn standing_view(standing: Option<&State>, home: &Path, facts: &Facts) -> (String, Vec<Press>, String) {
     let shown = |path: &Path| command_link::shown(path, Some(home));
     match standing {
-        None => ("Looking at your shell\u{2026}".to_string(), Vec::new(), "checking".to_string()),
+        None => (tr!("Looking at your shell\u{2026}").to_string(), Vec::new(), "checking".to_string()),
         // A person who removed the link is not given one again by Cursio itself: the row says so, and the button is theirs.
         Some(State::Missing { place: Some(place) }) if facts.first == Some(Marker::Removed) => (
-            format!("Lets any terminal run cursio: a link in {}. You removed it, so Cursio does not put it back by itself", shown(place)),
+            tr_f!("Lets any terminal run cursio: a link in {}. You removed it, so Cursio does not put it back by itself", shown(place)),
             vec![Press::Install],
             format!("missing, place {}, removed by you", shown(place)),
         ),
         Some(State::Missing { place: Some(place) }) => (
-            format!("Lets any terminal run cursio: a link in {}", shown(place)),
+            tr_f!("Lets any terminal run cursio: a link in {}", shown(place)),
             vec![Press::Install],
             format!("missing, place {}", shown(place)),
         ),
         Some(State::Missing { place: None }) => (
-            "None of the folders your shell looks in is open to Cursio without a password: copy the command and run it yourself".to_string(),
+            tr!("None of the folders your shell looks in is open to Cursio without a password: copy the command and run it yourself").to_string(),
             vec![Press::Copy],
             "missing, no place".to_string(),
         ),
         // What Cursio did by itself at its first run is told, so that a link that the person did not ask for is not a surprise, and Remove is there.
         Some(State::Linked { at }) if facts.first == Some(Marker::Linked) => (
-            format!("Cursio linked it when it first ran: {} goes to this app", shown(at)),
+            tr_f!("Cursio linked it when it first ran: {} goes to this app", shown(at)),
             vec![Press::Remove],
             format!("linked at the first run, {}", shown(at)),
         ),
         Some(State::Linked { at }) => (
-            format!("On your PATH: {} goes to this app", shown(at)),
+            tr_f!("On your PATH: {} goes to this app", shown(at)),
             vec![Press::Remove],
             format!("linked, {}", shown(at)),
         ),
         Some(State::Stale { at, to }) => (
-            format!("{} goes to {}, which is not this app", shown(at), shown(app_of(to))),
+            tr_f!("{} goes to {}, which is not this app", shown(at), shown(app_of(to))),
             vec![Press::Repair, Press::Remove],
             format!("stale, {} to {}", shown(at), shown(to)),
         ),
         Some(State::Elsewhere { at }) => (
-            format!("{} runs when you type cursio: Cursio leaves it as it is", shown(at)),
+            tr_f!("{} runs when you type cursio: Cursio leaves it as it is", shown(at)),
             Vec::new(),
             format!("elsewhere, {}", shown(at)),
         ),
@@ -166,10 +166,10 @@ fn standing_view(standing: Option<&State>, home: &Path, facts: &Facts) -> (Strin
                     Outside::Elsewhere => "in another folder",
                 }),
             ),
-            None => ("Available when Cursio is in Applications".to_string(), Vec::new(), "not in applications".to_string()),
+            None => (tr!("Available when Cursio is in Applications").to_string(), Vec::new(), "not in applications".to_string()),
         },
         Some(State::Unknown) => (
-            "Cursio could not ask your shell where it looks for commands".to_string(),
+            tr!("Cursio could not ask your shell where it looks for commands").to_string(),
             vec![Press::Again],
             "unknown".to_string(),
         ),
@@ -291,7 +291,7 @@ impl SettingsView {
             Press::Copy => {
                 if let Some(command) = line.world.as_ref().and_then(World::by_hand) {
                     cx.write_to_clipboard(ClipboardItem::new_string(command));
-                    line.said = Some(("Copied: paste it in a terminal and press Return".to_string(), false));
+                    line.said = Some((tr!("Copied: paste it in a terminal and press Return").to_string(), false));
                 }
             }
             Press::Install | Press::Repair | Press::Remove => {
@@ -301,9 +301,9 @@ impl SettingsView {
                 let home = world.home().to_path_buf();
                 let said = if press == Press::Remove {
                     world.remove().map(|gone| match gone.as_slice() {
-                        [] => "There was no link of Cursio's to remove.".to_string(),
-                        [one] => format!("Removed the link at {}.", command_link::shown(one, Some(&home))),
-                        many => format!("Removed {} links of Cursio's.", many.len()),
+                        [] => tr!("There was no link of Cursio's to remove.").to_string(),
+                        [one] => tr_f!("Removed the link at {}.", command_link::shown(one, Some(&home))),
+                        many => tr_f!("Removed {} links of Cursio's.", many.len()),
                     })
                 } else {
                     world.install().map(|done| done.says(Some(&home)))
@@ -335,7 +335,7 @@ impl SettingsView {
             )
         });
         let control = div().flex().items_center().gap(px(controls::MD)).children(buttons.collect::<Vec<_>>());
-        self.row_told(COMMAND_LINE_TITLE, Some((SharedString::from(view.detail), tone)), COMMAND_LINE_WORDS, control)
+        self.row_told(tr!(COMMAND_LINE_TITLE), Some((SharedString::from(view.detail), tone)), COMMAND_LINE_WORDS, control)
     }
 
     /// What a script reads of the row.

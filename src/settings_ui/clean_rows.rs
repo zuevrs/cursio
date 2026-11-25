@@ -9,26 +9,26 @@ use super::*;
 use crate::config::{TaskWorktree, CLEAN_DAYS_ON, MOST_CLEAN_DAYS};
 
 /// The title of the row of how a new Task starts, and the words that find it.
-pub(super) const TASK_TITLE: &str = "Worktree for each new Task";
+pub(super) const TASK_TITLE: &str = tr_const!("Worktree for each new Task");
 pub(super) const TASK_WORDS: &str = "worktree worktrees task tasks new task start folder project isolated chip ask always never branch";
 
 /// What stands under that row's title for each way: what a new Task does and what its chip can still do. The row and the search's table say it with
 /// this one function.
 pub(super) fn task_about(how: TaskWorktree) -> &'static str {
     match how {
-        TaskWorktree::Ask => "A new Task starts with a Worktree of the project, and its chip can turn that off for the Task",
-        TaskWorktree::Always => "Every new Task works in a Worktree of the project and has no chip to turn that off",
-        TaskWorktree::Never => "A new Task starts in the folder itself, and its chip can turn a Worktree on for the Task",
+        TaskWorktree::Ask => tr!("A new Task starts with a Worktree of the project, and its chip can turn that off for the Task"),
+        TaskWorktree::Always => tr!("Every new Task works in a Worktree of the project and has no chip to turn that off"),
+        TaskWorktree::Never => tr!("A new Task starts in the folder itself, and its chip can turn a Worktree on for the Task"),
     }
 }
 
 /// The title of the switch's row and the words that find it.
-pub(super) const CLEAN_TITLE: &str = "Clean up merged Tasks";
+pub(super) const CLEAN_TITLE: &str = tr_const!("Clean up merged Tasks");
 pub(super) const CLEAN_WORDS: &str =
     "worktree worktrees task tasks clean cleanup clean up merged merge pull request days remove delete archive disk space folders branch";
 
 /// The title of the number's row, and the words that find it.
-pub(super) const DAYS_TITLE: &str = "Days after the merge";
+pub(super) const DAYS_TITLE: &str = tr_const!("Days after the merge");
 pub(super) const DAYS_WORDS: &str = "days wait after merge merged worktree clean cleanup number how long week";
 
 /// What the number of days steps through: plain numbers a person reaches in a few presses, a week among them.
@@ -38,9 +38,9 @@ pub(super) const DAY_STEPS: [u32; 13] = [1, 2, 3, 5, 7, 10, 14, 21, 30, 60, 90, 
 /// with this one function.
 pub(super) fn clean_about(days: u32) -> String {
     if days == 0 {
-        "Off: the Worktree of a Task stays until you archive the Task".to_string()
+        tr!("Off: the Worktree of a Task stays until you archive the Task").to_string()
     } else {
-        format!(
+        tr_f!(
             "On: {} after its pull request is merged, the Worktree is cleaned away if Archive Task would take it without asking. The branch stays",
             crate::worktree::clean::days_said(days)
         )
@@ -48,7 +48,7 @@ pub(super) fn clean_about(days: u32) -> String {
 }
 
 /// What stands under the number's title: what stays where it is, so that a person is not left to wonder about the Worktree that is still there.
-pub(super) const DAYS_ABOUT: &str = "A Worktree with uncommitted files, commits after the merge or a tab open in it stays, and the window says so once";
+pub(super) const DAYS_ABOUT: &str = tr_const!("A Worktree with uncommitted files, commits after the merge or a tab open in it stays, and the window says so once");
 
 /// The numbers one press down and one press up from `days`: the steps that are below and above it, so that a number that the file says by hand
 /// (8) still has a step on each side. None at the ends.
@@ -66,7 +66,7 @@ impl SettingsView {
     /// The switch of the agent's line in the message of a merge stands last (`merge_line_row`).
     pub(super) fn clean_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let (how, days) = (self.config.task_worktree, self.config.worktree_clean_days);
-        let ways = [("Ask", TaskWorktree::Ask), ("Always", TaskWorktree::Always), ("Never", TaskWorktree::Never)];
+        let ways = [(tr!("Ask"), TaskWorktree::Ask), (tr!("Always"), TaskWorktree::Always), (tr!("Never"), TaskWorktree::Never)];
         let start = self.segments("task-worktree", &ways, how, Pick::TaskWorktree, cx);
         let on = self.switch(
             "clean-merged",
@@ -75,14 +75,14 @@ impl SettingsView {
             cx,
         );
         let mut items = vec![
-            self.row(TASK_TITLE, task_about(how), TASK_WORDS, start),
+            self.row(tr!(TASK_TITLE), task_about(how), TASK_WORDS, start),
             self.worktree_folder_row(cx),
-            self.row_told(CLEAN_TITLE, Some((SharedString::from(clean_about(days)), self.theme.text_dim)), CLEAN_WORDS, on),
+            self.row_told(tr!(CLEAN_TITLE), Some((SharedString::from(clean_about(days)), self.theme.text_dim)), CLEAN_WORDS, on),
         ];
         if days > 0 {
             let (down, up) = neighbours(days);
             let stepper = self.stepper("clean-days", days.to_string(), Some(Pick::CleanMergedAfter(days)), down.map(Pick::CleanMergedAfter), up.map(Pick::CleanMergedAfter), cx);
-            items.push(self.row(DAYS_TITLE, DAYS_ABOUT, DAYS_WORDS, stepper));
+            items.push(self.row(tr!(DAYS_TITLE), tr!(DAYS_ABOUT), DAYS_WORDS, stepper));
         }
         // What a merge leaves in its message: after the clean-up of what was merged, the other thing that happens after a merge.
         items.push(self.merge_line_row(cx));
@@ -93,12 +93,12 @@ impl SettingsView {
     pub(super) fn clean_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         let days = self.config.worktree_clean_days;
         let mut rows = vec![
-            (TASK_TITLE, task_about(self.config.task_worktree).to_string(), TASK_WORDS, None),
+            (tr!(TASK_TITLE), task_about(self.config.task_worktree).to_string(), TASK_WORDS, None),
             (tr!(worktree_folder_row::FOLDER_TITLE), self.worktree_folder_about(), worktree_folder_row::FOLDER_WORDS, None),
-            (CLEAN_TITLE, clean_about(days), CLEAN_WORDS, None),
+            (tr!(CLEAN_TITLE), clean_about(days), CLEAN_WORDS, None),
         ];
         if days > 0 {
-            rows.push((DAYS_TITLE, DAYS_ABOUT.to_string(), DAYS_WORDS, None));
+            rows.push((tr!(DAYS_TITLE), tr!(DAYS_ABOUT).to_string(), DAYS_WORDS, None));
         }
         rows.push(self.merge_line_searchable());
         rows

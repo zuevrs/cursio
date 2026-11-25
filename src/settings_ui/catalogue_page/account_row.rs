@@ -55,12 +55,12 @@ pub(in crate::settings_ui) fn product_of(entry: &Entry) -> Option<Product> {
 pub(in crate::settings_ui) fn refusal(name: &str, taken: &[String]) -> Option<String> {
     let name = name.trim();
     if name.is_empty() {
-        return Some("Give the account a name, like work".to_string());
+        return Some(tr!("Give the account a name, like work").to_string());
     }
     if accounts::valid_profile_name(name).is_err() {
-        return Some("A name can have letters, digits, - _ and . only, with no space".to_string());
+        return Some(tr!("A name can have letters, digits, - _ and . only, with no space").to_string());
     }
-    taken.iter().any(|one| one.eq_ignore_ascii_case(name)).then(|| format!("There is already an account called {name}"))
+    taken.iter().any(|one| one.eq_ignore_ascii_case(name)).then(|| tr_f!("There is already an account called {name}", name = name))
 }
 
 /// What is typed in the new tab, and what the person does there.
@@ -91,7 +91,7 @@ pub(in crate::settings_ui) fn sign_in_for(form: &dyn crate::os_shell::Typed, pro
     let command = firstrun::sign_in_line(agent);
     let runs = command != agent.word();
     let line = form.with_variable(var, &dir.display().to_string(), &command)?;
-    let then = if runs { "Sign in as the other account in the new tab." } else { "In the new tab press Return, then type /login." };
+    let then = if runs { tr!("Sign in as the other account in the new tab.") } else { tr!("In the new tab press Return, then type /login.") };
     Some(SignIn { line, runs, then })
 }
 
@@ -103,7 +103,7 @@ pub(in crate::settings_ui) fn sign_in_event(sign_in: SignIn) -> SettingsEvent {
 
 /// The line that says an account was made: that it is not the one in use, and what to do in the tab.
 pub(in crate::settings_ui) fn made_words(profile: &str, sign_in: &SignIn) -> String {
-    format!("Account {profile} is made and not switched to. {}", sign_in.then)
+    tr_f!("Account {profile} is made and not switched to. {}", sign_in.then, profile = profile)
 }
 
 /// Whether there is a switch for the rotation: with one account there is nothing to move to.
@@ -127,7 +127,7 @@ thread_local! {
 impl Accounts {
     pub(super) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Accounts {
         let said = MADE.with(|made| made.borrow_mut().take()).map(|(product, text)| (product, Said::Made(text)));
-        Accounts { open: None, renaming: None, removing: None, said, project: None, name: field("A name, like work", theme, window, cx), base: accounts::accounts_dir() }
+        Accounts { open: None, renaming: None, removing: None, said, project: None, name: field(tr!("A name, like work"), theme, window, cx), base: accounts::accounts_dir() }
     }
 }
 
@@ -157,14 +157,14 @@ impl SettingsView {
         let said = page.said.as_ref().filter(|(of, _)| *of == product).map(|(_, said)| said.clone());
         let form = (page.open == Some(product)).then(|| {
             let name = self.text_box("agent-account-name", &page.name, matches!(said, Some(Said::Refused(_))), window, cx).flex_1().min_w(px(140.0));
-            let save_label = if page.renaming.is_some() { tr!(RENAME) } else { "Add" };
+            let save_label = if page.renaming.is_some() { tr!(RENAME) } else { tr!("Add") };
             let save = named(
                 widgets::button("agent-account-save", save_label, Kind::Primary, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.account_submit(window, cx))),
                 || "agent-account-save".to_string(),
             );
             let cancel = named(
-                widgets::button("agent-account-cancel", "Cancel", Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.account_open_form(product, false, window, cx))),
+                widgets::button("agent-account-cancel", tr!("Cancel"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.account_open_form(product, false, window, cx))),
                 || "agent-account-cancel".to_string(),
             );
             div().flex().flex_wrap().items_center().gap_x(px(controls::SM)).gap_y(px(controls::SM)).child(name).child(div().flex_none().flex().items_center().gap(px(controls::SM)).child(save).child(cancel))
@@ -196,7 +196,7 @@ impl SettingsView {
                 .text_size(px(12.5))
                 .text_color(theme.text)
                 .on_click(move |event: &ClickEvent, window, cx| flip(event, window, cx))
-                .child(ROTATE);
+                .child(tr!(ROTATE));
             let failed = match &said {
                 Some(Said::Rotation(text)) => Some(line(text.clone(), theme.danger)),
                 _ => None,
@@ -248,7 +248,7 @@ impl SettingsView {
         let info = match made {
             Ok(info) => info,
             Err(why) => {
-                self.catalogue.accounts.said = Some((product, Said::Refused(format!("The account was not made: {why}"))));
+                self.catalogue.accounts.said = Some((product, Said::Refused(tr_f!("The account was not made: {why}", why = why))));
                 cx.notify();
                 return;
             }
@@ -418,7 +418,7 @@ impl SettingsView {
 }
 
 /// The words of the switch.
-pub(in crate::settings_ui) const ROTATE: &str = "Move to the next account at a limit";
+pub(in crate::settings_ui) const ROTATE: &str = tr_const!("Move to the next account at a limit");
 
 /// The words of the line of an account.
 const IN_USE: &str = tr_const!("in use");

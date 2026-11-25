@@ -12,32 +12,32 @@ use crate::config::project::{Key, View};
 use crate::keymap::live::chord_or;
 
 /// What the line of the fold says is in it, under its title.
-pub(in crate::settings_ui) const MORE_ABOUT: &str = "What agents are told, Undo, thinking, restarts, agents of your own";
+pub(in crate::settings_ui) const MORE_ABOUT: &str = tr_const!("What agents are told, Undo, thinking, restarts, agents of your own");
 
 /// The rows of the page that are about a Thread and not about an agent: what is shown of its thinking, where a message you send goes, and the
 /// restart. Each is spelled once, for the row and for the search.
-pub(in crate::settings_ui) const SHOW_THINKING: &str = "Show thinking";
-pub(in crate::settings_ui) const SHOW_THINKING_ABOUT: &str = "One line for each thought; press it to read the words. Off: they are not shown.";
+pub(in crate::settings_ui) const SHOW_THINKING: &str = tr_const!("Show thinking");
+pub(in crate::settings_ui) const SHOW_THINKING_ABOUT: &str = tr_const!("One line for each thought; press it to read the words. Off: they are not shown.");
 pub(in crate::settings_ui) const SHOW_THINKING_WORDS: &str = "thinking thoughts thought reasoning think fold folded hide hidden show shown";
-pub(in crate::settings_ui) const CALLS: &str = "Calls in a Thread";
+pub(in crate::settings_ui) const CALLS: &str = tr_const!("Calls in a Thread");
 pub(in crate::settings_ui) const CALLS_ABOUT: &str =
-    "Grouped: while the agent works, a run of calls is one line; press it to see them. Every call: a row for each. Diff focus: edits open. Detailed: commands too.";
+    tr_const!("Grouped: while the agent works, a run of calls is one line; press it to see them. Every call: a row for each. Diff focus: edits open. Detailed: commands too.");
 pub(in crate::settings_ui) const CALLS_WORDS: &str = "calls call grouped group grouping every each run line rows tools thread chat work works working files read fold folded one many diff focus detailed density edits shells output";
 /// Which calls leave the rows of a Thread: the ones that worked, all of them, or all of them and the thinking. The one that failed or that asks is never one of them.
 pub(in crate::settings_ui) const HIDE_CALLS: &str = tr_const!("Hide calls");
 pub(in crate::settings_ui) const HIDE_CALLS_ABOUT: &str =
     tr_const!("The ones that worked: only those leave the Thread. All: every call does. Answers only: the calls and the thinking. A call that failed or that asks always stays.");
 pub(in crate::settings_ui) const HIDE_CALLS_WORDS: &str = "hide hidden calls call tools tool worked failed errors all answers only show shown rows thread work quiet clean verbose";
-pub(in crate::settings_ui) const SWITCH_CARRIES: &str = "When I switch agent, carry";
+pub(in crate::settings_ui) const SWITCH_CARRIES: &str = tr_const!("When I switch agent, carry");
 pub(in crate::settings_ui) const SWITCH_CARRIES_ABOUT: &str =
-    "Summary includes the changes. The palette's hand-off chooses for one Thread.";
+    tr_const!("Summary includes the changes. The palette's hand-off chooses for one Thread.");
 pub(in crate::settings_ui) const SWITCH_CARRIES_WORDS: &str = "switch carry carries along agent change another hand off handoff everything summary plan thread chat context brief continue";
 /// What the words under `When I switch agent, carry` need to be two lines of the app and no more: they are 76 characters of 12-point type, about 470 points of the app's face, and half of
 /// that with the room that a word left at the end of a line wastes is 250. The row keeps its words that room (`words_room`) and the choice goes under them where it would leave them less:
 /// with the 120 points that every row keeps, the words were five lines beside the choice at the 900 points of a window and the 480 (b3088, `08_A1013d_carry_900.png`).
 pub(in crate::settings_ui) const SWITCH_CARRIES_ROOM: f32 = 250.0;
-pub(in crate::settings_ui) const NEW_PAGE: &str = "New message at the top";
-pub(in crate::settings_ui) const NEW_PAGE_ABOUT: &str = "A message you send rises to the top of the Thread and the answer grows under it. Off: the Thread stays at its end.";
+pub(in crate::settings_ui) const NEW_PAGE: &str = tr_const!("New message at the top");
+pub(in crate::settings_ui) const NEW_PAGE_ABOUT: &str = tr_const!("A message you send rises to the top of the Thread and the answer grows under it. Off: the Thread stays at its end.");
 pub(in crate::settings_ui) const NEW_PAGE_WORDS: &str = "page new message top rises send sent list end bottom follow scroll room thread chat answer";
 /// The two rows about the keys of a Thread's field: which key sends (the other begins a new line), and what the key that sends does while the agent works.
 pub(in crate::settings_ui) const SEND_WITH: &str = tr_const!("Send a message with");
@@ -101,8 +101,8 @@ pub(in crate::settings_ui) const COMPUTER_CARD_ABOUT: &str = tr_const!("While th
 pub(in crate::settings_ui) const COMPUTER_CARD_WORDS: &str = "computer use screen screenshot picture pictures window windows card agent looks sees preview thread chat top right";
 /// The row of the search of what was said in the Threads (find anything): the one search finds a message by its words, out of an index that is
 /// one file in Cursio's data folder. The row says who can read it, that it stays here and what off does (his A1013d: not what the search finds, which the title says, and not where the file lies).
-pub(in crate::settings_ui) const SEARCH_THREADS: &str = "Search the words of Threads";
-pub(in crate::settings_ui) const SEARCH_THREADS_ABOUT: &str = "The index is a file only you can read; it never leaves this Mac. Off deletes it.";
+pub(in crate::settings_ui) const SEARCH_THREADS: &str = tr_const!("Search the words of Threads");
+pub(in crate::settings_ui) const SEARCH_THREADS_ABOUT: &str = tr_const!("The index is a file only you can read; it never leaves this Mac. Off deletes it.");
 /// What the row says under its title, as the system that the window runs on says it: the index stays on this Mac, or on this computer. The row and the search's copy of it read it from here.
 pub(in crate::settings_ui) fn search_threads_about() -> &'static str {
     search_threads_about_as(crate::settings_ui::mac_only::windows_here())
@@ -111,22 +111,22 @@ pub(in crate::settings_ui) fn search_threads_about() -> &'static str {
 /// `search_threads_about` for a system that is Windows (`windows`) or is not: the system is a parameter so that one test says both.
 pub(in crate::settings_ui) fn search_threads_about_as(windows: bool) -> &'static str {
     if windows {
-        "The index is a file only you can read; it never leaves this computer. Off deletes it."
+        tr!("The index is a file only you can read; it never leaves this computer. Off deletes it.")
     } else {
-        SEARCH_THREADS_ABOUT
+        tr!(SEARCH_THREADS_ABOUT)
     }
 }
 pub(in crate::settings_ui) const SEARCH_THREADS_WORDS: &str = "search find anything words said messages threads thread chat sessions history index palette privacy private local disk file data folder delete forget off";
-pub(in crate::settings_ui) const RETRY_TURNS: &str = "Retry when the server fails";
+pub(in crate::settings_ui) const RETRY_TURNS: &str = tr_const!("Retry when the server fails");
 pub(in crate::settings_ui) const RETRY_TURNS_ABOUT: &str =
-    "A turn that the service failed before the agent did anything is sent again, up to 3 times, after 8, 16 and 32 seconds. Off: you press Try again.";
+    tr_const!("A turn that the service failed before the agent did anything is sent again, up to 3 times, after 8, 16 and 32 seconds. Off: you press Try again.");
 pub(in crate::settings_ui) const RETRY_TURNS_WORDS: &str =
     "retry retries again resend try failed failure fails server service overloaded connection network dropped timed out wait turn thread chat automatic";
-pub(in crate::settings_ui) const LET_SLEEP: &str = "Let idle Threads sleep";
-pub(in crate::settings_ui) const LET_SLEEP_ABOUT: &str = "A Thread that has been quiet lets its agent go to save memory. Your next message wakes it.";
+pub(in crate::settings_ui) const LET_SLEEP: &str = tr_const!("Let idle Threads sleep");
+pub(in crate::settings_ui) const LET_SLEEP_ABOUT: &str = tr_const!("A Thread that has been quiet lets its agent go to save memory. Your next message wakes it.");
 pub(in crate::settings_ui) const LET_SLEEP_WORDS: &str = "sleep asleep idle quiet memory ram wake agent thread let go save off minutes";
-pub(in crate::settings_ui) const RESUME_AGENTS: &str = "Carry on agents after a restart";
-pub(in crate::settings_ui) const RESUME_AGENTS_ABOUT: &str = "Starts each agent back in its session when Cursio reopens";
+pub(in crate::settings_ui) const RESUME_AGENTS: &str = tr_const!("Carry on agents after a restart");
+pub(in crate::settings_ui) const RESUME_AGENTS_ABOUT: &str = tr_const!("Starts each agent back in its session when Cursio reopens");
 pub(in crate::settings_ui) const RESUME_AGENTS_WORDS: &str = "resume restore restart session carry on continue reboot crash last";
 /// The row that asks before a cold resume (`ask_before_cold_resume`, b2780): its title, the line under it and the words that find it.
 pub(in crate::settings_ui) const ASK_COLD: &str = tr_const!("Ask before an old Thread");
@@ -155,11 +155,11 @@ pub(in crate::settings_ui) const SHOW_STATUS_BAR_ABOUT: &str = tr_const!("Where 
 pub(in crate::settings_ui) const SHOW_STATUS_BAR_WORDS: &str = "status bar line foot footer branch folder worktree git where works runs run computer mac place chain thread chat field hide show under segment";
 
 /// The three blocks at the end of the fold, by what a search lists them as.
-pub(in crate::settings_ui) const ADD_AGENT: &str = "Add a Thread agent";
+pub(in crate::settings_ui) const ADD_AGENT: &str = tr_const!("Add a Thread agent");
 pub(in crate::settings_ui) const ADD_AGENT_WORDS: &str = "catalogue add own custom thread chat agent acp command program arguments environment variable name";
-pub(in crate::settings_ui) const PROGRAMS: &str = "Programs to follow";
+pub(in crate::settings_ui) const PROGRAMS: &str = tr_const!("Programs to follow");
 pub(in crate::settings_ui) const PROGRAMS_WORDS: &str = "programs agents follow track names custom";
-pub(in crate::settings_ui) const PALETTE_AGENTS: &str = "Agents in the palette";
+pub(in crate::settings_ui) const PALETTE_AGENTS: &str = tr_const!("Agents in the palette");
 pub(in crate::settings_ui) const PALETTE_AGENTS_WORDS: &str = "palette command start launch agents custom";
 
 /// Whether a row inside `More` is not as it starts: that is what makes the fold open when the page is (`advanced_set`, the one rule of every
@@ -247,19 +247,19 @@ impl SettingsView {
         inside.extend(rows_of(self.checkpoint_items(cx)));
         // The words said in the Threads, which the one search finds a message by: an index on the disk, kept apart from the checkpoints' above.
         let search_threads = self.switch("search-threads", config.search_threads(), Pick::SearchThreads, cx);
-        inside.push(words_named(self.row(SEARCH_THREADS, search_threads_about(), SEARCH_THREADS_WORDS, search_threads), "settings-words-search-threads"));
+        inside.push(words_named(self.row(tr!(SEARCH_THREADS), search_threads_about(), SEARCH_THREADS_WORDS, search_threads), "settings-words-search-threads"));
         // What a Thread shows of the agent: its own choice, beside the one for Undo above it. (Whether an agent thinks, and how deeply,
         // is the agent's own: this is only whether the Thread has a row for what it thought.)
         let show_thoughts = self.switch("settings-show-thoughts", config.show_thoughts(), Pick::ShowThoughts, cx);
-        inside.push(self.row(SHOW_THINKING, SHOW_THINKING_ABOUT, SHOW_THINKING_WORDS, show_thoughts));
+        inside.push(self.row(tr!(SHOW_THINKING), tr!(SHOW_THINKING_ABOUT), SHOW_THINKING_WORDS, show_thoughts));
         let calls = self.segments(
             "settings-thread-calls",
-            &[("Grouped", ThreadCalls::Grouped), ("Every call", ThreadCalls::Every), (tr!("Diff focus"), ThreadCalls::DiffFocus), (tr!("Detailed"), ThreadCalls::Detailed)],
+            &[(tr!("Grouped"), ThreadCalls::Grouped), (tr!("Every call"), ThreadCalls::Every), (tr!("Diff focus"), ThreadCalls::DiffFocus), (tr!("Detailed"), ThreadCalls::Detailed)],
             config.thread_calls(),
             Pick::ThreadCalls,
             cx,
         );
-        inside.push(self.row(CALLS, CALLS_ABOUT, CALLS_WORDS, calls));
+        inside.push(self.row(tr!(CALLS), tr!(CALLS_ABOUT), CALLS_WORDS, calls));
         // Which of the calls have a row at all: beside the choice of how they are set, which it follows. Four words are a select, as the page's other long choices are.
         let hide_calls = self.segments(
             "settings-hide-calls",
@@ -270,26 +270,26 @@ impl SettingsView {
         );
         inside.push(self.row(tr!(HIDE_CALLS), tr!(HIDE_CALLS_ABOUT), HIDE_CALLS_WORDS, hide_calls));
         let new_page = self.switch("settings-new-page", config.new_page(), Pick::NewPage, cx);
-        inside.push(self.row(NEW_PAGE, NEW_PAGE_ABOUT, NEW_PAGE_WORDS, new_page));
+        inside.push(self.row(tr!(NEW_PAGE), tr!(NEW_PAGE_ABOUT), NEW_PAGE_WORDS, new_page));
         let retry_turns = self.switch("settings-retry-turns", config.retry_failed_turns(), Pick::RetryTurns, cx);
-        inside.push(self.row(RETRY_TURNS, RETRY_TURNS_ABOUT, RETRY_TURNS_WORDS, retry_turns));
+        inside.push(self.row(tr!(RETRY_TURNS), tr!(RETRY_TURNS_ABOUT), RETRY_TURNS_WORDS, retry_turns));
         let let_sleep = self.segments(
             "settings-thread-sleep",
-            &[("Off", ThreadSleep::Off), ("After 10 minutes", ThreadSleep::After10), ("After 30 minutes", ThreadSleep::After30)],
+            &[(tr!("Off"), ThreadSleep::Off), (tr!("After 10 minutes"), ThreadSleep::After10), (tr!("After 30 minutes"), ThreadSleep::After30)],
             config.thread_sleep(),
             Pick::ThreadSleep,
             cx,
         );
-        inside.push(self.row(LET_SLEEP, LET_SLEEP_ABOUT, LET_SLEEP_WORDS, let_sleep));
+        inside.push(self.row(tr!(LET_SLEEP), tr!(LET_SLEEP_ABOUT), LET_SLEEP_WORDS, let_sleep));
         // What goes along when a Thread goes on with another agent: after the Thread's own choices above, which keep their places one after the other.
         let switch_carries = self.segments(
             "settings-switch-carries",
-            &[("Everything", SwitchCarries::Everything), ("Summary", SwitchCarries::Summary), ("Plan", SwitchCarries::Plan)],
+            &[(tr!("Everything"), SwitchCarries::Everything), (tr!("Summary"), SwitchCarries::Summary), (tr!("Plan"), SwitchCarries::Plan)],
             config.switch_carries(),
             Pick::SwitchCarries,
             cx,
         );
-        let carries_row = self.row(SWITCH_CARRIES, SWITCH_CARRIES_ABOUT, SWITCH_CARRIES_WORDS, switch_carries);
+        let carries_row = self.row(tr!(SWITCH_CARRIES), tr!(SWITCH_CARRIES_ABOUT), SWITCH_CARRIES_WORDS, switch_carries);
         inside.push(words_room(words_named(carries_row, "settings-words-switch-carries"), SWITCH_CARRIES_ROOM));
         // The keys of the field of a Thread: which key sends, and what it does while the agent works. They follow the Thread's own choices above, whose places are pinned one after the other.
         let send_with = self.segments(
@@ -358,9 +358,9 @@ impl SettingsView {
         let computer_card = self.switch("settings-computer-card", config.computer_card(), Pick::ComputerCard, cx);
         inside.push(self.row(tr!(COMPUTER_CARD), tr!(COMPUTER_CARD_ABOUT), COMPUTER_CARD_WORDS, computer_card));
         let resume_agents = self.switch("resume-agents", config.resume_agents(), Pick::ResumeAgents, cx);
-        inside.push(self.row(RESUME_AGENTS, RESUME_AGENTS_ABOUT, RESUME_AGENTS_WORDS, resume_agents));
+        inside.push(self.row(tr!(RESUME_AGENTS), tr!(RESUME_AGENTS_ABOUT), RESUME_AGENTS_WORDS, resume_agents));
         let ask_cold = self.switch("ask-cold-resume", config.ask_before_cold_resume, Pick::AskBeforeColdResume, cx);
-        inside.push(self.row(ASK_COLD, ASK_COLD_ABOUT, ASK_COLD_WORDS, ask_cold));
+        inside.push(self.row(tr!(ASK_COLD), tr!(ASK_COLD_ABOUT), ASK_COLD_WORDS, ask_cold));
         // The next row is about the same quiet Thread: it offers to compact it once it is large (b2837).
         let offer_compact = self.switch("settings-offer-compact", config.offer_compact, Pick::OfferCompact, cx);
         inside.push(self.row(tr!(OFFER_COMPACT), tr!(OFFER_COMPACT_ABOUT), OFFER_COMPACT_WORDS, offer_compact));
@@ -377,10 +377,10 @@ impl SettingsView {
         let show_status_bar = self.switch("settings-show-status-bar", config.show_status_bar, Pick::ShowStatusBar, cx);
         inside.push(self.row(tr!(SHOW_STATUS_BAR), tr!(SHOW_STATUS_BAR_ABOUT), SHOW_STATUS_BAR_WORDS, show_status_bar));
         // The form of an agent of your own, which programs are followed, and which the palette starts.
-        inside.push(Item::Block { label: ADD_AGENT, words: ADD_AGENT_WORDS, body: self.catalogue_form(window, cx).into_any_element() });
-        inside.push(Item::Block { label: PROGRAMS, words: PROGRAMS_WORDS, body: self.programs(window, cx).into_any_element() });
-        inside.push(Item::Block { label: PALETTE_AGENTS, words: PALETTE_AGENTS_WORDS, body: self.palette_agents(window, cx).into_any_element() });
-        self.advanced_titled(ADVANCED_AGENTS, "More", MORE_ABOUT, inside, cx)
+        inside.push(Item::Block { label: tr!(ADD_AGENT), words: ADD_AGENT_WORDS, body: self.catalogue_form(window, cx).into_any_element() });
+        inside.push(Item::Block { label: tr!(PROGRAMS), words: PROGRAMS_WORDS, body: self.programs(window, cx).into_any_element() });
+        inside.push(Item::Block { label: tr!(PALETTE_AGENTS), words: PALETTE_AGENTS_WORDS, body: self.palette_agents(window, cx).into_any_element() });
+        self.advanced_titled(ADVANCED_AGENTS, tr!("More"), tr!(MORE_ABOUT), inside, cx)
     }
 
     /// The fold is open, as a search that went to a row in it leaves it, and as a form that is typed in is: what is typed in a shut fold is
