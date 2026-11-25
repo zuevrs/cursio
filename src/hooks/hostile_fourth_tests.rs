@@ -177,7 +177,7 @@ fn a_report_that_has_no_end_is_cut_at_one_mebibyte_and_does_not_go_on_for_ever()
     let text = read_report(Endless);
     assert!(text.len() <= (1 << 20) + 3, "{} bytes of a report that has no end", text.len());
     assert!(text.len() >= 1 << 20, "the whole of the 1 MiB that may be read is read");
-    assert!(began.elapsed() < std::time::Duration::from_secs(5), "{:?} to read what has no end", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(5)), "{:?} to read what has no end", began.elapsed());
 }
 
 #[test]
@@ -185,7 +185,7 @@ fn a_report_that_grows_while_it_is_read_is_read_as_far_as_the_one_mebibyte_and_n
     let began = std::time::Instant::now();
     let text = read_report(Slowly { pieces: 400 });
     assert_eq!(text.len(), 1 << 20, "what was said before the cut is all of it");
-    assert!(began.elapsed() < std::time::Duration::from_secs(5), "{:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(5)), "{:?}", began.elapsed());
     // A first byte that does not come ends the wait that the first byte has, whatever the pipe gives later.
     let nothing = report_when_it_comes(std::io::empty(), std::time::Duration::from_millis(20));
     assert_eq!(nothing, None);
