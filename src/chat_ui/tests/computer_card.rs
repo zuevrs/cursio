@@ -1,9 +1,11 @@
 //! The model of the card of the windows that the agent looks at (`chat_ui::computer_card`, his A1105): which picture is of which window, what stands in front, how many and for how long. Pure:
 //! the card is given the time, so no test waits for it. `window_tests/computer_card.rs` is what the Thread draws of it.
 
+use crate::acp::Detail;
+use crate::chat::{ChatLog, Event, How};
 use crate::chat_tools::{SCREENSHOT, SCREENSHOT_FULL};
 use crate::chat_ui::computer_card::{Card, FRAME_LIFE, MOST_FRAMES, Of, of_call};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const SHOT: &str = "mcp__cursio__screen_screenshot";
@@ -163,4 +165,134 @@ fn a_call_that_names_no_window_is_one_frame_for_the_whole_call_under_the_note_of
     let region = of_call(SHOT, Some("zoom: 2"));
     assert_eq!(region.caption, tr!(SCREENSHOT), "a zoom or a region is named, and the row says so without `(full)`");
     assert_eq!(region.key, full.key, "but it is still the one call with no window");
+}
+
+// ---- what the card takes in of the conversation (`Card::take`) ----
+
+/// A real picture in a folder of this test's own: `take` reads only a file that is there.
+fn shot(name: &str) -> PathBuf {
+    let path = crate::testkit::scratch::dir("computer-card-take").join(format!("{name}.png"));
+    std::fs::write(&path, crate::region::placeholder()).unwrap();
+    path
+}
+
+/// The line that the engine writes into the card of a call for a picture it kept (`![image](file:///...)`).
+fn line_of(path: &Path) -> Detail {
+    Detail::Output(format!("![image]({})", crate::testkit::file_address(path)))
+}
+
+fn user(words: &str) -> Event {
+    Event::User { text: words.into(), queued: false, files: Vec::new() }
+}
+
+fn began(id: &str, title: &str, args: &str) -> Event {
+    Event::ToolBegan { id: id.into(), title: title.into(), kind: "other".into(), parent: None, agent: None, args: Some(args.into()) }
+}
+
+fn ended(id: &str, title: &str, details: Vec<Detail>) -> Event {
+    Event::ToolEnded { id: id.into(), title: title.into(), ok: true, details, stopped: false }
+}
+
+fn done() -> Event {
+    Event::Done { how: How::Fine, words: "done".into(), secs: 1 }
+}
+
+/// The conversation as the window keeps it, told these events.
+fn told(events: Vec<Event>) -> ChatLog {
+    let mut log = ChatLog::default();
+    for event in events {
+        log.apply(event);
+    }
+    log
+}
+
+#[test]
+fn a_finished_call_of_computer_use_with_a_picture_is_taken_in_once() {
+    let (now, mut card) = (Instant::now(), Card::default());
+    let log = told(vec![user("go"), Event::Started, began("a", SHOT, "window: 12"), ended("a", SHOT, vec![Detail::Output("window 12".into()), line_of(&shot("take-once"))])]);
+    assert!(card.take(&log, now), "the picture is news to the card");
+    assert_eq!(keys(&card), ["w:12"]);
+    assert_eq!(pictures(&card), ["take-once"]);
+    assert!(!card.take(&log, now), "the same rows told again change nothing");
+    assert_eq!(keys(&card), ["w:12"]);
+}
+
+#[test]
+fn a_call_at_work_is_taken_in_when_it_ends_and_a_call_that_brought_no_picture_or_is_no_computer_use_is_none() {
+    let (now, mut card) = (Instant::now(), Card::default());
+    let mut log = told(vec![user("go"), Event::Started, began("a", SHOT, "window: 12")]);
+    assert!(!card.take(&log, now), "a call at work has brought nothing yet");
+    log.apply(ended("a", SHOT, vec![line_of(&shot("take-ends"))]));
+    assert!(card.take(&log, now));
+    assert_eq!(keys(&card), ["w:12"]);
+    // A click that printed words only brought no picture, and a call of another tool that printed the line of a picture is no computer use: the row does not show it as the screen's.
+    log.apply(began("b", "mcp__cursio__screen_click", "x: 5, y: 6, window: 13"));
+    log.apply(ended("b", "mcp__cursio__screen_click", vec![Detail::Output("clicked in window 13".into())]));
+    log.apply(began("c", "mcp__cursio__pane_list", "limit: 3"));
+    log.apply(ended("c", "mcp__cursio__pane_list", vec![line_of(&shot("take-other"))]));
+    assert!(!card.take(&log, now));
+    assert_eq!(keys(&card), ["w:12"]);
+}
+
+#[test]
+fn a_call_that_ends_after_a_later_one_is_still_taken_in_and_none_twice() {
+    let (now, mut card) = (Instant::now(), Card::default());
+    let mut log = told(vec![user("go"), Event::Started, began("a", SHOT, "window: 12"), began("b", SHOT, "window: 13")]);
+    log.apply(ended("b", SHOT, vec![line_of(&shot("take-late-b"))]));
+    assert!(card.take(&log, now), "the later call that is over is taken in while the earlier one still works");
+    assert_eq!(keys(&card), ["w:13"]);
+    log.apply(ended("a", SHOT, vec![line_of(&shot("take-late-a"))]));
+    assert!(card.take(&log, now));
+    assert_eq!(keys(&card), ["w:12", "w:13"], "the one that ended last is in front, and the first is not taken in again");
+    assert!(!card.take(&log, now));
+}
+
+#[test]
+fn nothing_is_taken_in_while_no_turn_is_at_work_and_a_turn_that_begins_starts_with_no_frame() {
+    let (now, mut card) = (Instant::now(), Card::default());
+    let mut log = told(vec![user("go"), Event::Started, began("a", SHOT, "window: 12"), ended("a", SHOT, vec![line_of(&shot("take-turn-a"))])]);
+    assert!(card.take(&log, now));
+    assert_eq!(keys(&card), ["w:12"]);
+    // The turn ends: the card goes with it, and the rows that stand are of a turn that is over.
+    log.apply(done());
+    assert!(card.take(&log, now), "the card had a frame, so it changed");
+    assert!(card.frames().is_empty());
+    assert!(!card.take(&log, now), "nothing at work, nothing taken");
+    // The next turn begins, and its first call is the card's only frame.
+    log.apply(user("again"));
+    log.apply(Event::Started);
+    log.apply(began("b", SHOT, "app: Notes"));
+    log.apply(ended("b", SHOT, vec![line_of(&shot("take-turn-b"))]));
+    assert!(card.take(&log, now));
+    assert_eq!(keys(&card), ["a:notes"], "what the turn before looked at is not in it");
+}
+
+#[test]
+fn rows_told_before_the_turn_began_are_no_picture_of_it_and_a_program_that_ended_has_no_card() {
+    let (now, mut card) = (Instant::now(), Card::default());
+    // A conversation that was told again from a session: its calls are of turns that are over, and nothing is at work.
+    let mut log = told(vec![user("go"), began("a", SHOT, "window: 12"), ended("a", SHOT, vec![line_of(&shot("take-old-a"))]), done()]);
+    assert!(!card.take(&log, now));
+    log.apply(user("more"));
+    log.apply(Event::Started);
+    assert!(!card.take(&log, now), "a turn that begins reads from where the rows stand, and the call before it is no part of it");
+    assert!(card.frames().is_empty());
+    log.apply(began("b", SHOT, "window: 14"));
+    log.apply(ended("b", SHOT, vec![line_of(&shot("take-old-b"))]));
+    assert!(card.take(&log, now));
+    assert_eq!(keys(&card), ["w:14"]);
+    log.apply(Event::Over);
+    assert!(card.take(&log, now), "the program ended: the card goes");
+    assert!(card.frames().is_empty());
+}
+
+#[test]
+fn a_frame_that_the_turn_has_not_renewed_goes_when_the_rows_are_read_after_half_a_minute() {
+    let (now, mut card) = (Instant::now(), Card::default());
+    let mut log = told(vec![user("go"), Event::Started, began("a", SHOT, "window: 12"), ended("a", SHOT, vec![line_of(&shot("take-life"))])]);
+    assert!(card.take(&log, now));
+    log.apply(Event::Working { doing: None, secs: 1 });
+    assert!(!card.take(&log, now + FRAME_LIFE), "at the half minute it is still there");
+    assert!(card.take(&log, now + FRAME_LIFE + Duration::from_secs(1)), "after it, it is gone");
+    assert!(card.frames().is_empty());
 }

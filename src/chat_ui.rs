@@ -1587,6 +1587,8 @@ pub struct ChatView {
     /// the top` of the settings: what the file says when the Thread is made, and what the settings say after that, `set_sticky_cards`).
     sticky_prompt: bool,
     sticky_todos: bool,
+    /// The windows that the agent's calls of computer use brought pictures of, as the small card at the top of the Thread shows them (`computer_card.rs`).
+    computer_card: computer_card::Card,
     /// The quiet line of tips under the field of the empty Thread (the switch `Show tips in a new Thread` of the settings: what the file says when the Thread is made, and what the settings
     /// say after that, `set_show_tips`), and what it keeps of its change from one tip to the next (`tips`).
     tips: tips::Tips,
@@ -2241,6 +2243,7 @@ impl ChatView {
             suggest_next: config_of_the_thread().suggest_next(),
             sticky_prompt: config_of_the_thread().sticky_prompt(),
             sticky_todos: config_of_the_thread().sticky_todos(),
+            computer_card: Default::default(),
             tips: tips::Tips::of(config_of_the_thread().show_tips),
             show_status_bar: config_of_the_thread().show_status_bar,
             stars: model_stars::Book::of(&config_of_the_thread().model_stars),
