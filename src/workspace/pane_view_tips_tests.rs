@@ -94,19 +94,11 @@ fn the_close_button_and_the_door_of_a_pane_head_say_what_they_are_and_a_name_wit
 }
 
 #[gpui_kit::test]
-fn the_tooltips_of_the_board_button_the_sessions_close_and_a_tabs_tile_stand_beside_them_as_the_others_do(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = head_window(cx);
-    cx.update_window(handle, |_, window, cx| {
-        workspace.update(cx, |ws, cx| {
-            // The Sessions panel is at the left, where its cross is.
-            ws.toggle_sessions(window, cx);
-        });
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-    // MENDED to the new fact (his A1028, rule 8): the head's button is `sessions-close`, the cross that puts the panel away (its tip is `Hide Sessions`, pinned with the head's own tests in
-    // `sessions_close_tests`), where `session-new`, the plus, stood. This reads where the card of the tip stands.
-    for (prefix, name) in [("bar-", "bar-board"), ("sessions-", "sessions-close"), ("tab-disc-", "tab-disc-0-0")] {
+fn the_tooltips_of_the_board_button_and_a_tabs_tile_stand_beside_them_as_the_others_do(cx: &mut TestAppContext) {
+    let (_guard, handle, _workspace) = head_window(cx);
+    // MENDED to the new fact (his A1089a, `pack_retire_left_sessions_panel_1124`, rule 8): the cross of the Sessions panel's head, `sessions-close`, went with the panel, so the card of its tip
+    // is not read; the card of the strip's clock is a card of its own that no tip is rested on.
+    for (prefix, name) in [("bar-", "bar-board"), ("tab-disc-", "tab-disc-0-0")] {
         let (card, control) = rest_on(cx, handle, prefix, name);
         let card = card.get("tooltip").copied().unwrap_or_else(|| panic!("{name} has no tooltip when it is rested on"));
         let gap = gap_between(card, control);

@@ -179,7 +179,7 @@ const A_SHEET_OF_PICTURES: &str = "opens a sheet over the window that lists the 
 const A_BAR_OVER_A_FILE: &str = "opens a bar over the file that is looked at, to ask for a line of it: the walk opens no file";
 const A_COLUMN_BESIDE_A_FILE: &str = "puts a column beside the lines of the file that is looked at, from what git says of them: the walk opens no file";
 const THE_LINK_OF_A_FILE: &str = "puts the link to the file that is looked at on the clipboard, from what git says of the remote: the walk opens no file and has no remote";
-const THE_SAME_PANEL: &str = "opens the Sessions panel that the walk's `Sessions` opens, with the fold of its archived sessions open: the fold is the panel's own memory and its list reads the person's disk, no part of the model";
+const THE_SAME_PANEL: &str = "opens the sessions that the walk's `Sessions` opens, with the fold of its archived sessions open: the fold is the group's own memory and its rows read the person's disk, no part of the model";
 const NEEDS_TWO_AGENTS: &str = "needs two tabs that have an agent in them; the panes of the walk are stand-ins that run none, so the command would only do nothing";
 const A_WINDOW_OF_ITS_OWN: &str = "takes the agent in front out into a second window, which the walk's one window does not have, and needs an agent that runs, which its stand-in panes are not";
 const A_GLANCE: &str = "shows what the window keeps away at rest for a few seconds, and a clock and a timer of the window's own end it: the walk's window hides nothing at the top, and a drawing that comes and goes is no part of the model";
@@ -843,9 +843,9 @@ impl Walk {
             Step::PanelEdge { left, width } => {
                 self.on(cx, |ws, _, cx| {
                     let width = Some(width as f32);
-                    if left {
-                        ws.files.sessions.width = width;
-                    } else {
+                    // The left edge was the Sessions panel's, which is gone (his A1089a): the draw of the step stays what it was, so that the seeds of the walk keep their meaning, and
+                    // an edge taken at the left does nothing now.
+                    if !left {
                         ws.files.width = width;
                     }
                     ws.touch(cx);
@@ -1731,16 +1731,15 @@ fn saved_and_read_again(ws: &Workspace, cx: &gpui_kit::App) -> Vec<String> {
         Err(error) => faults.push(format!("the layout cannot be saved and read: {error}")),
     }
     let (sessions, files) = files_panel::docks_saved(&state);
-    // A width within half a point of the default is saved as none (`settings.rs`: `sessions_width`, `files_width`), so none is the default's width.
+    // A width within half a point of the default is saved as none (`settings.rs`: `files_width`), so none is the default's width.
     let same = |saved: Option<f32>, live: Option<f32>, default: f32| (saved.unwrap_or(default) - live.unwrap_or(default)).abs() < 1.0;
-    if sessions.open != ws.files.sessions.open || files.open != ws.files.open {
-        faults.push(format!("the panels are open (sessions {}, files {}) and the layout says ({}, {})", ws.files.sessions.open, ws.files.open, sessions.open, files.open));
+    // The card of the strip is for the moment it was asked for and is not kept (`settings.rs`).
+    let sessions_kept = ws.files.sessions.open && !ws.sessions_card_open();
+    if sessions.open != sessions_kept || files.open != ws.files.open {
+        faults.push(format!("the panels are open (sessions {}, files {}) and the layout says ({}, {})", sessions_kept, ws.files.open, sessions.open, files.open));
     }
-    if !same(sessions.width, ws.files.sessions.width, SESSIONS_WIDTH) || !same(files.width, ws.files.width, FILES_WIDTH) {
-        faults.push(format!(
-            "the panels are {:?} and {:?} wide and the layout says {:?} and {:?}",
-            ws.files.sessions.width, ws.files.width, sessions.width, files.width
-        ));
+    if !same(files.width, ws.files.width, FILES_WIDTH) {
+        faults.push(format!("the panel is {:?} wide and the layout says {:?}", ws.files.width, files.width));
     }
     for (ix, tab) in ws.tabs.iter().enumerate() {
         let saved = tab.root.to_state(&|_| None);
@@ -1854,9 +1853,11 @@ fn canonical(state: &State) -> Vec<String> {
     lines.push(format!("in front {}", state.active));
     // The folded projects are not compared: the window saves the ones that a tab's pane is found in, and a pane of a restored stand-in has
     // found no project (nothing was started there to find one), so they cannot come back here whatever the window keeps.
+    // MENDED to the new fact (his A1089a, rule 8): the width of the sessions' own panel is read from an old layout and let go, so a window that was restored
+    // does not say it again and it is not compared.
     lines.push(format!(
-        "panels: files {} {:?}, sessions {} {:?}, sidebar {:?} earlier {}",
-        state.files, state.files_width, state.sessions, state.sessions_width, state.sidebar_width, state.earlier_open
+        "panels: files {} {:?}, sessions {}, sidebar {:?} earlier {}",
+        state.files, state.files_width, state.sessions, state.sidebar_width, state.earlier_open
     ));
     lines
 }
@@ -2333,38 +2334,27 @@ fn ratios(node: &Node, path: &mut Vec<bool>, each: &mut dyn FnMut(&[bool], f32))
     }
 }
 
-/// (d) The panels beside the panes: what `docks` gives at this width is what `fit_docks` promises, and what the layout keeps of them agrees
-/// with what the panels are.
+/// (d) The panel beside the panes: what `files_dock` gives at this width is what `fit_docks` promises, and what the layout keeps of it agrees
+/// with what the panel is. The Sessions have no panel (his A1089a): they are the list's group, and take no room from the panes.
 pub(super) fn docks(ws: &Workspace, (width, _): (f32, f32)) -> Vec<String> {
     let mut faults = Vec::new();
     let scale = crate::scale::factor();
     let width = width / scale;
     let left = ws.side_width(width);
     let avail = width - left;
-    let (sessions, files) = ws.docks(width);
+    let files = ws.files_dock(width);
     let margins = ws.margins(width);
-    // With the tab list in the layout the Sessions are the list's own group `Earlier` and no card stands at the left (`sessions_in_list`): the panel is "open" and has no width.
-    let wants_left = ws.files.sessions.open && !ws.sessions_in_list(width);
-    let wants_right = ws.files.open;
-    if !wants_left && sessions != 0.0 {
-        faults.push(format!("the panel at the left is not open and is drawn {sessions} wide"));
+    if !ws.files.open && files != 0.0 {
+        faults.push(format!("the panel is not open and is drawn {files} wide"));
     }
-    if !wants_right && files != 0.0 {
-        faults.push(format!("the panel at the right is not open and is drawn {files} wide"));
+    let least = files_panel::CHANGES_LEAST;
+    if !files.is_finite() || files < 0.0 || (files > 0.0 && files < least - 0.01) {
+        faults.push(format!("the panel is drawn {files} wide, and its least is {least}"));
     }
-    for (name, drawn, least) in [("left", sessions, files_panel::Side::Left.least()), ("right", files, files_panel::Side::Right.least())] {
-        if !drawn.is_finite() || drawn < 0.0 || (drawn > 0.0 && drawn < least - 0.01) {
-            faults.push(format!("the panel at the {name} is drawn {drawn} wide, and its least is {least}"));
-        }
-    }
-    let taken = [sessions, files].iter().filter(|w| **w > 0.0).map(|w| w + margins.between).sum::<f32>();
+    let taken = if files > 0.0 { files + margins.between } else { 0.0 };
     let panes = avail - margins.across() - taken;
-    if (sessions > 0.0 || files > 0.0) && panes < PANES_LEAST - 0.01 {
-        faults.push(format!("at {avail} wide the panels take {taken} and the panes keep {panes}, under the {PANES_LEAST} they are promised"));
-    }
-    // The right gives way first: the left is away only when the right is.
-    if wants_left && sessions == 0.0 && files > 0.0 {
-        faults.push("the panel at the left has no room and the panel at the right, which should have gone first, is drawn".to_string());
+    if files > 0.0 && panes < PANES_LEAST - 0.01 {
+        faults.push(format!("at {avail} wide the panel takes {taken} and the panes keep {panes}, under the {PANES_LEAST} they are promised"));
     }
     faults
 }

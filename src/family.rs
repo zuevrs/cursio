@@ -163,16 +163,6 @@ pub fn chat_words(count: usize) -> String {
     tr_n!(count, "{n} agent started", "{n} agents started")
 }
 
-/// What the tooltip of the line that folds the panes of a head says: the words of the line, with how many it started before them when the
-/// line only says how they stand (`started`: the head of a feed, `1 needs you, 2 done`), and what a press does.
-pub fn fold_tip(words: &str, started: Option<usize>, folded: bool) -> (String, &'static str) {
-    let title = match started {
-        Some(count) => format!("{} \u{b7} {words}", chat_words(count)),
-        None => words.to_string(),
-    };
-    (title, if folded { tr!("Show the agents it started.") } else { tr!("Hide the agents it started.") })
-}
-
 /// How long the start of a helper's Thread goes on before its row says `Starting`: as long as the Thread's own line of the start waits (two seconds from the beginning of the start),
 /// so that a helper that comes up at once shows no word of it in the row, and the row and the Thread agree on whether the start is long.
 pub const STARTING_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
@@ -631,17 +621,6 @@ pub fn via_words(name: &str) -> String {
     tr_f!("via {name}", name = name)
 }
 
-/// The second line of a row of a pane that another one began: `via builder` when the one that began it is not the head (the rows
-/// are flattened under the head), and what the pane does or asks, in that order and on one line. None when there is nothing to say.
-pub fn kid_line(via: Option<&str>, doing: Option<&str>) -> Option<String> {
-    let doing = doing.map(str::trim).filter(|doing| !doing.is_empty());
-    match (via.map(via_words), doing) {
-        (Some(via), Some(doing)) => Some(format!("{via} \u{b7} {doing}")),
-        (Some(via), None) => Some(via),
-        (None, doing) => doing.map(str::to_string),
-    }
-}
-
 /// What a row says for the panes under it when the person is asked to end all of them with it: `End this and the 2 agents it started`
 /// (`2 it started` left the person to supply what the 2 are).
 pub fn end_words(kids: usize) -> String {
@@ -943,15 +922,6 @@ mod tests {
     }
 
     #[test]
-    fn the_line_that_folds_the_panes_of_a_head_says_how_many_it_started_and_what_a_press_does_in_the_words_of_the_bar() {
-        // The head of a feed says how they stand and not how many there are: the tip says it first, in the words of the bar over the Thread.
-        assert_eq!(fold_tip("1 needs you, 2 done", Some(3), false), ("3 agents started \u{b7} 1 needs you, 2 done".to_string(), "Hide the agents it started."));
-        assert_eq!(fold_tip("3 done", Some(1), true), ("1 agent started \u{b7} 3 done".to_string(), "Show the agents it started."));
-        // The line of a row that has no feed says how many already: its words are the tip's title as they stand. These said `panes` and `away`.
-        assert_eq!(fold_tip("3 started \u{b7} 1 needs you", None, true), ("3 started \u{b7} 1 needs you".to_string(), "Show the agents it started."));
-    }
-
-    #[test]
     fn the_bar_of_a_chat_says_how_many_agents_it_started() {
         assert_eq!(chat_words(1), "1 agent started");
         assert_eq!(chat_words(2), "2 agents started");
@@ -963,16 +933,6 @@ mod tests {
         assert_eq!(end_words(1), "End this and the agent it started");
         assert_eq!(end_words(3), "End this and the 3 agents it started");
         assert_eq!(via_words("builder"), "via builder");
-    }
-
-    #[test]
-    fn the_second_line_of_a_pane_under_a_head_says_who_began_it_when_that_is_not_the_head_and_then_what_it_does() {
-        assert_eq!(kid_line(None, Some("Writing the settings page")).as_deref(), Some("Writing the settings page"));
-        assert_eq!(kid_line(Some("builder"), Some("Running the tests")).as_deref(), Some("via builder \u{b7} Running the tests"));
-        assert_eq!(kid_line(Some("builder"), None).as_deref(), Some("via builder"));
-        assert_eq!(kid_line(Some("builder"), Some("  ")).as_deref(), Some("via builder"));
-        assert_eq!(kid_line(None, None), None);
-        assert_eq!(kid_line(None, Some("")), None);
     }
 
     #[test]

@@ -59,7 +59,6 @@ pub(in crate::workspace) use session_drop::DraggedSession;
 // The group `Running` over the earlier sessions: the sessions that run on this computer now, whoever started them (design41).
 mod running_group;
 // A row of the agents at work that comes to ask for the person, or to be done, is lit once (b3422).
-mod row_flash;
 // `Join a session...` (build273): the sessions that run, as a list of their own, and the agent's own screen joined to the one that is picked; and what it says.
 mod join;
 mod join_words;
@@ -151,7 +150,7 @@ impl View {
     }
 
     /// What a layout says the panel at the right showed. A layout from before the sessions had a panel of their own may say
-    /// "sessions", for the card that was one place with three views: the sessions are the panel at the left now (see
+    /// "sessions", for the card that was one place with three views: the sessions are the group `Earlier` of the list now (see
     /// `files_panel::docks_saved`), and the panel at the right shows what it shows when nothing is said.
     fn from_saved(saved: Option<&str>) -> View {
         match saved {
@@ -222,8 +221,8 @@ pub(super) struct Card {
     marks_at: Option<Instant>,
     /// The notes on sessions (`session_notes`), read with the marks.
     notes: crate::session_notes::Notes,
-    /// The place the sessions are filtered by words in, made when the panel is first drawn.
-    filter: Option<Entity<Field>>,
+    /// The place the sessions are filtered by words in, made when the group is first drawn.
+    pub(super) filter: Option<Entity<Field>>,
     /// The agents the list is of (by `session_rows::agent_key`): none is all of them. Kept with the layout.
     chips: std::collections::BTreeSet<String>,
     /// The ways an agent stands that the list is of (`session_stands::Posture`): none is all of them. Not kept: a window starts with every agent in it.
@@ -306,13 +305,6 @@ pub(super) struct Card {
     pub(super) sessions_rebuilds: std::cell::Cell<usize>,
     /// How many session rows `#card-sessions-list` built in its most recent frame.
     pub(super) sessions_rows_drawn: std::cell::Cell<usize>,
-    /// Whether `#card-sessions-list` was scrolled to its bottom on the previous frame.
-    sessions_at_end: std::cell::Cell<bool>,
-    /// The height of `#card-sessions-list` on the previous frame of `card_sessions`.
-    sessions_list_h: std::cell::Cell<f32>,
-    /// How many children of `#card-sessions-list` stood over the section of the earlier sessions on the previous frame (the rows of the
-    /// agents at work and their feeds): the layout of that frame says where the section began only while the same number stands over it.
-    sessions_before: std::cell::Cell<Option<usize>>,
     /// When a press of Archive or Pin last moved the rows of the list, and where the pointer was: the buttons of the rows are held back
     /// (`session_buttons::held`) until the pointer has left that spot or has rested on it.
     rows_moved: std::cell::Cell<Option<(Instant, (f32, f32))>>,
@@ -326,15 +318,12 @@ pub(super) struct Card {
     /// The place in the walk that a key moved the ring to and that no frame has brought into view yet: the frame that draws that row turns the list to it
     /// (`walked_to`, `card_sessions`, `earlier_section`) and clears it.
     bring_pick: std::cell::Cell<Option<usize>>,
-    /// The sessions are drawn as the body of the group `Earlier` in the list of tabs and not as the panel at the left, as this frame has it (`Workspace::render` sets it before anything
-    /// else reads it): that body has no rows for the agents at work and no group `Running` (the tabs above are those rows, and `Join a session` is the door to the rest), so the keys
-    /// count none and no group is drawn or told to a script. What runs is still read (`running_now`): a session that runs and that no pane holds is no row of the body's
-    /// earlier ones while it runs (his A904), and an ordinary one when it stops.
+    /// The sessions are drawn as the body of the group `Earlier` of the list of tabs, in the layout, in its drawer or in the card of the strip, and never as a panel at the left of the
+    /// panes (his A1089a: that panel is gone), so it is TRUE from the day `saved` makes the card. That body has no rows for the agents at work and no group `Running` (the tabs above are
+    /// those rows, and `Join a session` is the door to the rest), so the keys count none and no group is drawn or told to a script. What runs is still read (`running_now`): a session
+    /// that runs and that no pane holds is no row of the body's earlier ones while it runs (his A904), and an ordinary one when it stops. The branches of the code that read this flag as
+    /// false are the old panel's and cannot be reached; they stay until the sessions' rows are made over (`pack_past_sessions_as_list_rows_1124`).
     pub(super) in_list: std::cell::Cell<bool>,
-    /// The pane that was in front when the list was last drawn once it had a box: when another comes to the front, its row is brought into view, once.
-    front_seen: std::cell::Cell<Option<PaneId>>,
-    /// What the list remembers of its rows of the agents at work between two frames, to light a row once when it comes to ask or to be done (`row_flash`, b3422).
-    flashes: row_flash::Flashes,
     /// The row that has the keyboard in the Changes panel (in visual order across groups).
     pub(super) change_pick: usize,
     /// Reusable `FocusHandle`s for controls and lists in the side panels, keyed by stop name.
@@ -358,8 +347,6 @@ pub(super) enum ReviewScope {
 enum NameFor {
     /// A session that is over, by `sessions::name_key`.
     Session(String),
-    /// The tab (by its id) that an agent at work is in: it is what the tab is called.
-    Tab(u64),
     /// The note on a session (by `sessions::name_key`): the line under its title.
     Note(String),
     /// A group of the person's own in the Sessions list (by its id in the marks): its name, typed in its head.
@@ -382,7 +369,7 @@ impl Card {
     pub(super) fn saved(saved: Option<&str>, names: BTreeMap<String, String>) -> Card {
         let plugin = saved.and_then(super::plugin_panels::tab_of_saved);
         let view = if plugin.is_some() { View::Plugin } else { View::from_saved(saved) };
-        Card { view, names, plugin, ..Card::default() }
+        Card { view, names, plugin, in_list: std::cell::Cell::new(true), ..Card::default() }
     }
 
     /// How the view of the panel at the right is written in the layout that is kept: a plugin's tab says whose it is.
@@ -1227,8 +1214,8 @@ pub(super) fn small_button(id: impl Into<ElementId>, label: impl Into<SharedStri
 impl Workspace {
     // ---- which view --------------------------------------------------------
 
-    /// A panel is shown, and shows this: the sessions in the panel at the left, the files or the changes in the one at the
-    /// right. Whichever it is, the panel at the other side is left as it was, open or shut: this is how the palette, the
+    /// A view is shown, and shows this: the sessions as the group `Earlier` of the list (its drawer or the card of the strip: `sessions_door.rs`), the files or the changes in the panel at the
+    /// right. Whichever it is, the other is left as it was, open or shut: this is how the palette, the
     /// keys, a notification or a review comment reach a view, and none of them has a reason to put the other one away.
     pub(super) fn card_open(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
         // Zen mode keeps the panels away, so a panel that is asked for ends it first and what was asked for is seen (`zen.rs`).
@@ -1237,11 +1224,8 @@ impl Workspace {
         }
         self.board_gives_way(window, cx);
         self.board_gives_way(window, cx);
-        let side = if view == View::Sessions { files_panel::Side::Left } else { files_panel::Side::Right };
-        let opened = match side {
-            files_panel::Side::Left => !std::mem::replace(&mut self.files.sessions.open, true),
-            files_panel::Side::Right => !std::mem::replace(&mut self.files.open, true),
-        };
+        // The sessions are a group of the list, which is open or not as one flag says; any other view is the panel at the right.
+        let opened = if view == View::Sessions { !std::mem::replace(&mut self.files.sessions.open, true) } else { !std::mem::replace(&mut self.files.open, true) };
         if view == View::Sessions {
             // What was seen last is seen first (build164 s3): a panel that opened on `Reading sessions…` every time showed a block of one
             // word for a moment, with the list that had been there when it was shut. `card_follow` reads it again when it is older than
@@ -1260,7 +1244,10 @@ impl Workspace {
         }
         if opened {
             self.touch(cx);
-            self.say_if_no_room(side, window, cx);
+            // Only the panel at the right can be too wide for the window: the sessions are a group of the list and go where they have room.
+            if view != View::Sessions {
+                self.say_if_no_room(window, cx);
+            }
         }
         cx.notify();
     }
@@ -1925,7 +1912,6 @@ impl Workspace {
                 (NameFor::Group(_), _) => tr!("Name the group"),
                 (_, true) => "Name it",
                 (NameFor::Session(_), false) => crate::tabs::SESSION_NAME_CLEARED,
-                (_, false) => crate::tabs::TAB_NAME_CLEARED,
             };
             let mut field = Field::new(hint, theme, 12.5, window, cx);
             field.preset(current, window, cx);
@@ -1947,11 +1933,6 @@ impl Workspace {
             let typed = naming.field.read(cx).text().to_string();
             match naming.target {
                 NameFor::Session(key) => self.mark_session(&key, session_marks::Edit::Name(crate::tabs::clean_name(&typed)), cx),
-                NameFor::Tab(id) => {
-                    if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
-                        tab.name = crate::tabs::clean_name(&typed);
-                    }
-                }
                 // A note with nothing in it takes the note away (`session_notes::clean`).
                 NameFor::Note(key) => self.write_session_note(&key, crate::session_notes::clean(&typed), cx),
                 // A name with nothing in it leaves the group's own name: a group has to be called something.
@@ -1971,13 +1952,9 @@ impl Workspace {
         let Some(naming) = &self.files.card.naming else {
             return;
         };
-        let gone = match &naming.target {
-            NameFor::Tab(id) => !self.tabs.iter().any(|tab| tab.id == *id),
-            NameFor::Session(_) | NameFor::Note(_) | NameFor::Group(_) => false,
-        };
-        // The panel of the sessions is not open any more, or the keyboard is elsewhere.
-        if gone || !self.files.sessions.open || !naming.field.read(cx).focus.is_focused(window) {
-            self.finish_naming(!gone, false, window, cx);
+        // The sessions are not open any more, or the keyboard is elsewhere.
+        if !self.files.sessions.open || !naming.field.read(cx).focus.is_focused(window) {
+            self.finish_naming(true, false, window, cx);
         }
     }
 
@@ -2085,126 +2062,6 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The sessions panel's body: the head (the filter, the scope) and the list under it. `rect` is where the panel is, which says how much
-    /// room a title has before it is cut short.
-    ///
-    /// Layout rule: the panel is a column (`flex_col`, `flex_1`, `min_h_0`); the Sessions list is the flexible part (`flex_1`,
-    /// `min_h_0`, `overflow_y_scroll`, scrolling inside itself) and the last row of it is the end of the panel. The Usage foot that stood
-    /// under it is gone (`build280_subscriptions_place`): what the agents' plans say is the line under the field of a Thread and the Subscriptions
-    /// page of the settings.
-    pub(super) fn card_sessions(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let Some(root) = self.sessions_root() else {
-            // No list is drawn, so none has the pointer on it.
-            self.files.card.hold.away();
-            return self.sessions_nofolder(cx);
-        };
-        let scroll = &self.files.card.scroll_sessions;
-        let bound_h = f32::from(scroll.bounds().size.height);
-        let max_y = f32::from(scroll.max_offset().y);
-        let offset_y = f32::from(scroll.offset().y);
-        let prev_h = self.files.card.sessions_list_h.replace(bound_h);
-        let was_at_end = self.files.card.sessions_at_end.get();
-        if bound_h > 0.0 && prev_h > 0.0 && bound_h < prev_h - 0.5 {
-            let next_y = if was_at_end {
-                -max_y
-            } else if offset_y < -0.5 {
-                (offset_y - (prev_h - bound_h)).clamp(-max_y, 0.0)
-            } else {
-                offset_y
-            };
-            if (next_y - offset_y).abs() > 0.5 {
-                scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(next_y)));
-            }
-        }
-        let cur_y = f32::from(scroll.offset().y);
-        self.files.card.sessions_at_end.set(max_y <= 1.0 || -cur_y >= max_y - 2.0);
-
-        let list_focus = self.card_stop_handle("sessions-list", cx);
-        // The ring is for the row that has the keyboard, once a key was pressed: a click takes the focus for the list too (a click on Load,
-        // on the fold, on the room under the last row), and a ring round the top session would say that it is picked and that Enter opens it.
-        let ringed = list_focus.is_focused(window) && window.last_input_was_keyboard();
-        // With the pointer on the list the agents at work stand in the order they had when it came, and the list settles to the new order in the first frame after the pointer left
-        // (`hold_still`, b2855): the ranks are taken here, before any row is asked for.
-        self.files.card.hold.follow(|| self.agents(cx).iter().map(|agent| (agent.key.clone(), agent.look.urgency())).collect());
-        // What is at work in the project and what the field lets through: the panes that an agent began stand under it, and are left out
-        // while they are folded.
-        let running = self.running_shown(&root, cx);
-        let running_len = running.len();
-        let mut list = div()
-            .id("card-sessions-list")
-            .key_context(controls::stop_context("sessions-list"))
-            .track_focus(&list_focus)
-            .tab_stop(true)
-            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                this.sessions_list_key(event, window, cx);
-            }))
-            // The buttons of the rows come back once the pointer has left the spot where a press moved the rows (`pointer_over_rows`).
-            .on_mouse_move(cx.listener(|this, event: &gpui_kit::MouseMoveEvent, _, cx| this.pointer_over_rows(event.position, cx)))
-            // The rows at work hold their places while the pointer is on the list: the frame that follows takes or lets go of what is held.
-            .on_hover(cx.listener(|this, on: &bool, _, cx| {
-                if this.files.card.hold.pointer(*on) {
-                    cx.notify();
-                }
-            }))
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.files.card.scroll_sessions)
-            .pl(px(calm::LIST_EDGE))
-            .pr(px(calm::LIST_EDGE))
-            .pb(px(8.0))
-            .flex()
-            .flex_col();
-        // How many children of the list stand over the earlier sessions: the section below is told where it begins by them (`section_above`).
-        // No word stands over the rows that are at work: they come first, with the state word at their end.
-        // The agent that comes to the front is brought into view, once: its row may stand far down a list of many. The list is turned the least that shows the
-        // row whole and not at all when it is seen already, and not before the list has a box to turn within (the first frame has none); a hand that scrolls
-        // away afterwards is let be, since nothing asks again until another pane comes to the front. The row that a key walked to is brought in the same way.
-        let front = self.tabs.get(self.active).map(|tab| tab.focused);
-        let front_came = bound_h > 0.0 && self.files.card.front_seen.replace(front) != front;
-        let mut before = 0usize;
-        self.files.card.flashes.begin();
-        for (ix, line) in running.iter().enumerate() {
-            let row_focused = ringed && self.files.card.session_pick == ix;
-            let keyed = self.files.card.bring_pick.get() == Some(ix);
-            if keyed {
-                self.files.card.bring_pick.set(None);
-            }
-            if keyed || (front_came && line.agent.key.0 == self.machine && Some(line.agent.key.1) == front) {
-                scroll.scroll_to_item(before);
-            }
-            list = list.child(self.running_row(ix, line, row_focused, rect.w, window, cx));
-            // A manager has what its panes did under its row, before the panes themselves.
-            let feed = self.feed_section(ix, line, rect.w, window, cx);
-            before += 1 + usize::from(feed.is_some());
-            list = list.children(feed);
-        }
-        self.files.card.flashes.end();
-        // The sessions that run on this computer and that no pane of this window holds stand under those, in a group of their own: the word
-        // `Running` and how many, then a row each. The earlier ones that follow have the word `Earlier` over them for as long as the group is
-        // there (and no word over them when it is not, as before). Two children of the list, both over the section (`section_above`).
-        if let Some(group) = self.running_group(&root, rect, window, cx) {
-            list = list.child(group).child(self.earlier_under_running());
-            before += 2;
-        }
-        let above = self.files.card.section_above(before);
-        // What was before follows, the pinned ones first and then the others, the newest first: one list with no word over a part of it.
-        let mut items = std::rc::Rc::new(Vec::new());
-        if self.machine.is_some() && self.far.is_none() {
-            let machine = self.machine.clone().unwrap_or_default();
-            list = list.child(computer_gone(&machine, "sessions", "sessions-open-computers", theme, cx));
-        } else {
-            (list, items) = self.earlier_section(list, &root, rect, running_len, above, ringed, None, window, cx);
-        }
-        // The way to a new session is the plus in the head of the panel (`render_sessions`): the list has nothing under it.
-        let head = self.sessions_head(&items, window, cx);
-        let list = probe::named(widgets::scrolling(list, &self.files.card.scroll_sessions), || "card-sessions-list".to_string());
-        // While rows are chosen the bar that does one thing to all of them stands between the head and the list.
-        let bar = self.sessions_chosen_bar(&root, cx);
-        div().flex_1().min_h_0().flex().flex_col().child(head).children(bar).child(list).into_any_element()
-    }
-
     /// What an agent at work is called in the list: the name of its tab or the one it was started with (a pane that stands beside its
     /// parent has no tab of its own: `own_name`), and the title of its row, which that name is the first of.
     pub(super) fn running_names(&self, agent: &rail::Agent) -> (Option<String>, String) {
@@ -2213,156 +2070,6 @@ impl Workspace {
         let named = self.own_name(pane).map(str::to_string).or_else(|| tab.and_then(|tab| tabs::non_empty(tab.name.as_deref()).map(str::to_string)));
         let title = running_title(named.as_deref(), agent);
         (named, title)
-    }
-
-    /// An agent at work in this project: its tile (ringed while it works or waits), what it is doing in one line, and, at the end,
-    /// the state and how long it has been in it. A click goes to its pane. While the row is pointed at, the slot of the state is
-    /// the pencil that names its tab. A row of a family (`family_rows`) says more under its name, and has its menu.
-    fn running_row(&self, ix: usize, line: &family_rows::Line, row_focused: bool, panel: f32, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let agent = &line.agent;
-        let pane = agent.key.1;
-        // A row that was chosen with others (`session_select`) wears the tone of the row in front, as a chosen tab does.
-        let chosen_row = session_select::ChosenRow::Agent(agent.key.clone());
-        let chosen = self.row_chosen(&chosen_row);
-        // The agent whose tab is in front has the tone that the list of tabs gives its tab: among rows that are all at work it is the one on the screen.
-        let front = agent.key.0 == self.machine && self.tabs.get(self.active).is_some_and(|tab| tab.focused == pane);
-        let ring = match agent.look {
-            rail::Look::Working => Some(theme.working()),
-            rail::Look::Waiting => Some(theme.waiting),
-            rail::Look::Error => Some(theme.danger),
-            _ => None,
-        };
-        let face = match agent.logo() {
-            Some(path) => widgets::Face::Logo(path),
-            None => widgets::Face::Initials(agent.monogram()),
-        };
-        let mut state = agent.look.word().to_string();
-        if matches!(agent.look, rail::Look::Working | rail::Look::Waiting) && agent.for_secs >= 5 {
-            state = format!("{state} {}", crate::elapsed::span(agent.for_secs));
-        }
-        let color = match agent.look {
-            rail::Look::Waiting => theme.waiting,
-            rail::Look::Error => theme.danger,
-            rail::Look::Working => theme.working(),
-            _ => theme.text_faint,
-        };
-        // The dot is a mark and `waiting` is made for it; the state word is read, and an agent that waits says it in `warn`.
-        let state_ink = if agent.look == rail::Look::Waiting { theme.warn } else { color };
-        // The tab it is in, when the user named it: that name is what the session is called. Otherwise it is called by what it is
-        // doing, and by the agent's own name when it is doing nothing that it says.
-        let tab = self.tabs.iter().find(|tab| self.float.holds(tab, pane));
-        let tab_id = tab.map(|tab| tab.id);
-        let (named, title) = self.running_names(agent);
-        let drag_label = SharedString::from(title.clone());
-        let field = tab_id.and_then(|id| self.naming_field(&NameFor::Tab(id), cx));
-        let naming = field.is_some();
-        let group: SharedString = format!("running-row-{ix}").into();
-        // A row of a family says more under its name (not while the tab is being named: the field is the whole of the row then, and the row keeps the
-        // room of its model's line, as the list's rows do).
-        let family_rows::Second { element: second, taller } =
-            if naming { family_rows::Second { element: None, taller: self.running_model_room(line, cx) } } else { self.running_second(ix, &title, line, cx) };
-        let words = match field {
-            Some(field) => field,
-            None => {
-                // What does not fit fades out at the end of the room the row leaves the name, in place of an ellipsis (`calm::faded`): the panel less the room of the list, the row, the tile and the gaps, the state at the end,
-                // and what stands before the name (the step in of a pane that another one began, a manager's crown).
-                let crown = agent.key.0 == self.machine && self.session.is_manager(pane);
-                let before = if matches!(line.role, family_rows::Role::Kid { .. }) { family_rows::INDENT } else { 0.0 } + if crown { controls::ICON_SMALL + 4.0 } else { 0.0 };
-                let room = calm::title_room(panel, calm::slot_width_dotted(window, &state), before);
-                let name = div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_size(px(13.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(theme.text)
-                    .child(calm::faded(window, &title, room, 13.0, gpui_kit::FontWeight::MEDIUM, theme.text));
-                // A manager has its crown before its name, whether or not it began anything (not while it is being named).
-                if agent.key.0 == self.machine && self.session.is_manager(pane) {
-                    div().flex_1().min_w_0().flex().items_center().gap(px(4.0)).child(self.session_crown(ix)).child(name).into_any_element()
-                } else {
-                    name.into_any_element()
-                }
-            }
-        };
-        let meta = div()
-            .flex()
-            .items_center()
-            .gap(px(5.0))
-            .child(progress_ring::dot(color, progress_ring::fraction(agent), ix))
-            .child(calm::meta_words(state, state_ink))
-            .into_any_element();
-        let menu_open = self.files.card.has_menu() || self.pane_menu.is_some();
-        let rename = tab_id.filter(|_| !naming).map(|id| {
-            let current = named.clone().unwrap_or_default();
-            probe::named(
-                controls::icon_button(("session-running-rename", ix), assets::PENCIL, theme)
-                    .lifted()
-                    .when(!menu_open, |btn| btn.tooltip(widgets::tip_for_icon("Name this tab", None, theme)))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.start_naming(NameFor::Tab(id), &current, window, cx);
-                    })),
-                move || format!("session-running-rename-{ix}"),
-            )
-            .into_any_element()
-        });
-        let actions = if naming { Vec::new() } else { self.family_actions(ix, line, rename, cx) };
-        let kid = matches!(line.role, family_rows::Role::Kid { .. });
-        let in_family = !matches!(line.role, family_rows::Role::Alone);
-        let slot = calm::slot(meta, actions, group.clone());
-        // A row whose agent has just come to ask for the person, or to be done, is lit once and lets the light go (b3422): one quiet flash of the amber of a row that asks, drawn only while the row is
-        // on the screen and where the window may fade.
-        let flash = self.files.card.flashes.ask(pane as usize, agent.look, widgets::now()).and_then(|(since, serial)| {
-            let id = gpui_kit::ElementId::NamedInteger("session-running-flash".into(), ((pane as u64) << 32) | u64::from(serial));
-            widgets::lit(widgets::fades(), Some(since), gpui_kit::Hsla { a: row_flash::FLASH_ALPHA, ..theme.waiting }, calm::flash_shape(), id)
-        });
-        let row = calm::list_row(("session-running", ix), calm::session_row_height() + taller, theme)
-            .group(group)
-            .when(front || chosen, |row| picked_row(row, theme))
-            .when(row_focused, |row| session_rows::ringed_stop(row, theme))
-            // A pane that another one began stands in a step from the edge, and nothing comes before its mark.
-            .when(kid, |row| row.pl(px(crate::design::SM + family_rows::INDENT)))
-            .children(flash)
-            .child(session_badge(agent.tint(), face, ring, theme));
-        let row = match second {
-            Some(second) => row.child(self.family_cell(words, slot, second)),
-            None => row.child(words).child(slot),
-        };
-        // The row carries its agent, and the row of a manager takes what is dropped on it: an agent goes under it.
-        let row = if naming { row } else { self.family_drag(row, pane, drag_label, cx) };
-        let shown = probe::named(
-            row.when(!naming, |row| {
-                row.on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        if in_family {
-                            this.open_family_menu(pane, event.position, window, cx);
-                        } else {
-                            this.open_head_menu(pane, event.position, window, cx);
-                        }
-                    }),
-                )
-            })
-            .when(!naming, |this| {
-                this.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                    // A click that holds the secondary key or Shift chooses the row with others and goes nowhere; one with no key lets a choice go and goes to the agent.
-                    if this.click_chooses(chosen_row.clone(), event.modifiers(), cx) {
-                        return;
-                    }
-                    this.reveal(pane, window, cx);
-                }))
-            }),
-            move || format!("session-running-{ix}"),
-        );
-        // A script, and a test, tell the row of the agent in front by its name. It does not start with `session-running-`: what counts the rows at work by that
-        // prefix (the tests of this panel, `layout/check.py`) would count this one twice.
-        let shown = if front { probe::named(shown, || "front-agent-row".to_string()) } else { shown };
-        // An agent that has come to work arrives in the list: the row fades in, once, where the window may fade (less motion keeps the fade).
-        widgets::eased(widgets::fades(), shown, ("session-running-in", pane as usize), widgets::FADE, |row, done| row.opacity(done))
     }
 
     /// How many sessions the read of the files kept when it stopped at its bound (the newest `READ_PROJECT`, or `READ_ALL` for All folders): the
@@ -2791,6 +2498,49 @@ impl Workspace {
 
     // ---- for the scripted runs ---------------------------------------------
 
+    /// What the running agents of the window say, for a script: how many there are, how far each has come, who began whom, what the caps told a start and the feed of each manager. The card of the
+    /// Sessions says it while it is drawn, and the window says it when it is not (his A1089a: no panel keeps these rows on the screen now, and the scripts that read the family and its feed read
+    /// the window's model, not a picture of it).
+    pub(super) fn running_family_describe(&self, root: &Path, out: &mut String, cx: &gpui_kit::App) {
+        // Every agent at work, whether or not a row of the list stands for it: a script reads what the window knows, and `running_shown` is empty where the sessions are the list's group.
+        let running = self.running_lines(root, cx);
+        let told: Vec<String> =
+            running.iter().map(|line| format!("{} ({})", line.agent.title(), line.agent.look.word())).collect();
+        out.push_str(&format!("sessions running: {}: {}\n", running.len(), told.join(", ")));
+        // How the rows stand among each other, for a script: who began whom, and whether they are listed or folded away.
+        for line in &running {
+            // How far an agent has come, as the ring round its dot says it (b3717), said only for a row that has one so that every other report is what it was.
+            if let Some(fraction) = progress_ring::fraction(&line.agent) {
+                out.push_str(&format!("sessions progress: pane {} {}%\n", line.agent.key.1, (fraction * 100.0).round() as u32));
+            }
+            match &line.role {
+                family_rows::Role::Alone => {}
+                family_rows::Role::Head { kids, folded } => {
+                    out.push_str(&format!(
+                        "sessions family: pane {} {} ({})\n",
+                        line.agent.key.1,
+                        self.started_words_of(&line.agent, kids, cx),
+                        if *folded { "folded" } else { "open" }
+                    ));
+                }
+                family_rows::Role::Kid { head, via } => out.push_str(&format!(
+                    "sessions kid: pane {} ({}) under pane {}{}\n",
+                    line.agent.key.1,
+                    line.agent.look.word(),
+                    head.1,
+                    via.as_deref().map(|name| format!(", {}", family::via_words(name))).unwrap_or_default()
+                )),
+            }
+            // What the caps said to a start that this pane asked for, as its row says it.
+            if let Some(refused) = asked::refusal_of(line.agent.key.1) {
+                out.push_str(&format!("sessions note: pane {} {}\n", line.agent.key.1, family::refusal_note(&refused)));
+            }
+            if line.agent.key.0 == self.machine {
+                self.feed_describe(line.agent.key.1, out, cx);
+            }
+        }
+    }
+
     /// What a panel shows, in words, for the harness: the sessions of the panel at the left, or the view of the one at the
     /// right, which is the one that holds the review and the change that is looked at.
     pub(super) fn card_describe(&self, view: View, out: &mut String, cx: &gpui_kit::App) {
@@ -2805,42 +2555,7 @@ impl Workspace {
             View::Sessions => {
                 let sessions_root = self.sessions_root();
                 if let Some(root) = &sessions_root {
-                    let running = self.running_shown(root, cx);
-                    let told: Vec<String> =
-                        running.iter().map(|line| format!("{} ({})", line.agent.title(), line.agent.look.word())).collect();
-                    out.push_str(&format!("sessions running: {}: {}\n", running.len(), told.join(", ")));
-                    // How the rows stand among each other, for a script: who began whom, and whether they are listed or folded away.
-                    for line in &running {
-                        // How far an agent has come, as the ring round its dot says it (b3717), said only for a row that has one so that every other report is what it was.
-                        if let Some(fraction) = progress_ring::fraction(&line.agent) {
-                            out.push_str(&format!("sessions progress: pane {} {}%\n", line.agent.key.1, (fraction * 100.0).round() as u32));
-                        }
-                        match &line.role {
-                            family_rows::Role::Alone => {}
-                            family_rows::Role::Head { kids, folded } => {
-                                out.push_str(&format!(
-                                    "sessions family: pane {} {} ({})\n",
-                                    line.agent.key.1,
-                                    self.started_words_of(&line.agent, kids, cx),
-                                    if *folded { "folded" } else { "open" }
-                                ));
-                            }
-                            family_rows::Role::Kid { head, via } => out.push_str(&format!(
-                                "sessions kid: pane {} ({}) under pane {}{}\n",
-                                line.agent.key.1,
-                                line.agent.look.word(),
-                                head.1,
-                                via.as_deref().map(|name| format!(", {}", family::via_words(name))).unwrap_or_default()
-                            )),
-                        }
-                        // What the caps said to a start that this pane asked for, as its row says it.
-                        if let Some(refused) = asked::refusal_of(line.agent.key.1) {
-                            out.push_str(&format!("sessions note: pane {} {}\n", line.agent.key.1, family::refusal_note(&refused)));
-                        }
-                        if line.agent.key.0 == self.machine {
-                            self.feed_describe(line.agent.key.1, out, cx);
-                        }
-                    }
+                    self.running_family_describe(root, out, cx);
                     // The sessions that run and that no pane here holds: the group over the earlier ones.
                     self.running_describe(root, out, cx);
                 }

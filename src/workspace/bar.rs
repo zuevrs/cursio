@@ -225,7 +225,7 @@ impl Workspace {
     /// The column as this frame DRAWS its doors, given what the layout says of it (`layout`: `door_column`, or what `render_bar` has of its own edges). While the drawer of the list is
     /// drawn, up or on its way in or out, it is the list's own column laid over the panes (`side_column`) and holds the doors that the column holds, so the bar reads the column as shown
     /// and draws none of them (a door is never drawn twice), and has them again in the frame after the drawer is gone. Only the doors read this: where the layout puts the Sessions
-    /// (`sessions_in_list`) is the layout's reading, which the drawer does not change (it has no group `Earlier`, and the panel stays beside the panes).
+    /// (`sessions_door`) is the layout's reading, which the drawer does not change (the drawer is the list's column, so it holds the group `Earlier` too).
     pub(super) fn drawn_column(&self, layout: chrome_buttons::Column) -> chrome_buttons::Column {
         if self.drawer_is_drawn() { chrome_buttons::Column::Shown } else { layout }
     }
@@ -356,16 +356,18 @@ impl Workspace {
         probe::named(chip, move || format!("tab-folded-{first}")).into_any_element()
     }
 
-    /// The clock that opens the Sessions panel: the first button of the strip's bar after the traffic lights, before the chip of the scope (`build_horizontal_sessions_door`, his A983b and
-    /// A983c: the older sessions live in the panel at the left of the panes, and with the tabs along the top this is its door; `build311_horizontal_project_chip` had taken it out and left
-    /// the panel with a line of a menu only). It is lit while the panel is open, a press opens the panel and a second press puts it away (`toggle_sessions`), and a right press offers to
-    /// hide it. The tip says what a press does now, with the keys that open the panel (the key opens it and gives it the keyboard; the second press is the button's). The chip's menu line
-    /// `Earlier sessions…` (`strip_scope.rs`), ⇧⌘S, the palette and a line of the `...` menu are the other ways to the sessions.
+    /// The clock that opens the sessions: the first button of the strip's bar after the traffic lights, before the chip of the scope (`build_horizontal_sessions_door`, his A983b and
+    /// A983c: with the tabs along the top this is the door to the older sessions; `build311_horizontal_project_chip` had taken it out and left a line of a menu only). The sessions are a card
+    /// that hangs from it (`sessions_door.rs`, his A1089a: they had a panel at the left of the panes until then). It is lit while the card is up, a press opens the card and a second press
+    /// puts it away (`toggle_sessions`), and a right press offers to hide it. The tip says what a press does now, with the keys (the key opens the card and gives it the keyboard; the second
+    /// press is the button's). The chip's menu line `Earlier sessions…` (`strip_scope.rs`), ⇧⌘S, the palette and a line of the `...` menu are the other ways to the sessions.
     pub(super) fn sessions_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let open = self.files.sessions.open;
+        let open = self.sessions_card_open();
         probe::named(
             controls::bar_button("sessions", assets::HISTORY, self.theme)
                 .selected(open)
+                // Its card opens under it, so its tip keeps out of the card's way (`IconButton::opens_list`).
+                .opens_list(open)
                 .tooltip(widgets::tip(
                     if open { tr!("Hide Sessions") } else { tr!("Show Sessions") },
                     None,
@@ -373,7 +375,8 @@ impl Workspace {
                     self.theme,
                 ))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_sessions(window, cx)))
-                .on_mouse_down(MouseButton::Right, self.hide_on_right_press("sessions", cx)),
+                .on_mouse_down(MouseButton::Right, self.hide_on_right_press("sessions", cx))
+                .child(self.clock_marker()),
             || "sessions".to_string(),
         )
     }
@@ -1095,9 +1098,9 @@ impl Workspace {
         // and a line of the one menu (a button that is not drawn has its line there, as one that the person hid).
         let bar_hidden_now = if self.bar_project().is_none() { bar_hidden.with("projects-chip", true) } else { bar_hidden.clone() };
         let room = window_width - edges.list() - taken;
-        // The project's chip is the bar's only where the list does not stand in the layout (its headings are the projects there), where no panel at the left tells the project, and where
+        // The project's chip is the bar's only where the list does not stand in the layout (its headings are the projects there), and where
         // the strip's chip is not drawn: that one names the project of the strip and is the chip of the row (`strip_scope.rs`, `build311_horizontal_project_chip`: one chip, not two).
-        let project_asked = !matches!(doors.projects, chrome_buttons::Home::Rows | chrome_buttons::Home::Chip) && !self.dock_drawn(files_panel::Side::Left, window);
+        let project_asked = !matches!(doors.projects, chrome_buttons::Home::Rows | chrome_buttons::Home::Chip);
         let mut draws = bar_draws_for(in_the_strip, files_left, carried, room, &bar_hidden_now, waits_in_the_bar, project_asked);
         // Over a head that cannot spare the room for the search (a narrow card of Files, a narrow window with the list beside it) the search is a line of the one menu, as it is where a person
         // hid it, and the menu's own button stays: the buttons never lie over what a head needs, and the way to put a card away is never covered. (Where the column holds the search

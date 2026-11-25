@@ -226,8 +226,7 @@ fn session_and_pane_menus_dismiss_hover_tips(cx: &mut TestAppContext) {
         let root = PathBuf::from("/tmp/project");
         ws.files.following = ws.current_directory(cx);
         ws.files.tree = Some(files::Tree::far(root.clone()));
-        ws.files.sessions.open = true;
-        ws.files.sessions.width = Some(244.0);
+        ws.ask_for_the_sessions();
         ws.files.card.set_test_earlier(
             root.clone(),
             vec![sessions::Past {
@@ -262,6 +261,9 @@ fn session_and_pane_menus_dismiss_hover_tips(cx: &mut TestAppContext) {
     assert!(probe::drawn_of("session-menu-rename").is_some());
     assert!(probe::drawn_of("tooltip").is_none(), "session row tooltip must be gone when session-menu opens");
     press_escape(handle, cx);
+    // The card of the sessions is a layer over the panes (`sessions_door.rs`) and they have no tips under it: it is put away before the pane's own are looked at.
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.hide_sessions(window, cx))).unwrap();
+    render_frame(handle, cx);
 
     // 3. Hover pane-close-31 past 500ms -> tooltip appears, then right-click pane-close-31 -> pane-menu opens and tooltip disappears.
     let close_btn = center_of("pane-close-31");

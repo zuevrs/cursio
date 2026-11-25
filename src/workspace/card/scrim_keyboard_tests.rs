@@ -70,11 +70,15 @@ pub(super) fn at(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &E
     .expect("the window is open")
 }
 
-/// The keyboard is in the window and not in the handle of a layer that is gone: the key that puts the keyboard in the Sessions panel does it.
+/// The keyboard is in the window and not in the handle of a layer that is gone: the key that opens the Sessions puts the keyboard in their filter, and Escape puts them away
+/// again, so that the next round of a test begins as this one did.
 pub(super) fn assert_shortcuts_work(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, what: &str) {
     press(cx, handle, "cmd-alt-s");
-    let here = at(cx, handle, workspace, &[]);
-    assert_eq!(here.stop.as_deref(), Some("sessions-list"), "{what}: a shortcut of the window did nothing, the keyboard is not in the window: {here:?}");
+    let in_the_filter = cx
+        .update_window(handle, |_, window, cx| workspace.read(cx).files.card.filter_field().is_some_and(|field| field.read(cx).focus.is_focused(window)))
+        .expect("the window is open");
+    assert!(in_the_filter, "{what}: a shortcut of the window did nothing, the keyboard is not in the window: {:?}", at(cx, handle, workspace, &[]));
+    press(cx, handle, "escape");
 }
 
 /// The keyboard goes back to the pane, as the next round of a test begins.

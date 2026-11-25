@@ -4,26 +4,8 @@
 //! sessions were at work).
 
 use super::*;
-use crate::workspace::door_tests::{quiet_workspace, tab_of};
-use crate::workspace::popover_kit::{drawn, spots, window};
+use crate::workspace::popover_kit::{drawn};
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
-
-/// The folder the panel is of. It need not exist: nothing here goes back to a session.
-const ROOT: &str = "/tmp/sessions-scroll-at-the-join";
-
-fn past(id: &str, title: &str, minutes: u64) -> sessions::Past {
-    sessions::Past {
-        product: sessions::Product::Claude,
-        id: id.into(),
-        title: title.into(),
-        cwd: PathBuf::from(ROOT),
-        at: SystemTime::now() - Duration::from_secs(60 * minutes),
-        file: None,
-        named: false,
-        archived: false,
-    }
-}
 
 #[test]
 fn a_measured_section_is_seen_where_it_is_in_the_list() {
@@ -55,85 +37,4 @@ fn a_section_whose_place_is_not_known_is_built_from_its_top_down_to_the_foot_of_
     assert_eq!(seen_of_section(1000.0, 500.0, None, 64.0), (0.0, 1564.0));
 }
 
-/// A window whose panel at the left lists `list` under `agents` Threads at work in the folder, each in a tab of its own.
-fn panel_with_agents_at_work(cx: &mut TestAppContext, agents: PaneId, list: Vec<sessions::Past>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
-    let (guard, handle, view) = window(cx, move |window, cx| {
-        let mut ws = quiet_workspace(window, cx);
-        ws.found.clear();
-        for pane in 1..=agents {
-            tab_of(&mut ws, &[pane], &format!("agent {pane}"), window, cx);
-        }
-        ws.files.following = ws.current_directory(cx);
-        let root = PathBuf::from(ROOT);
-        ws.files.tree = Some(files::Tree::far(root.clone()));
-        ws.files.sessions.open = true;
-        ws.files.sessions.width = Some(244.0);
-        // All that were read are listed (b3722: `more` is how many rows were asked for, so it is as many as can be read): the list has to be long enough to scroll
-        // past twelve rows of Running.
-        ws.files.card.more = READ_ALL;
-        ws.files.card.set_test_earlier(root, list);
-        ws
-    });
-    cx.update(|cx| {
-        for pane in 1..=agents {
-            let terminal = view.read(cx).panes[&pane].terminal.clone();
-            terminal.update(cx, |terminal, _| {
-                terminal.cwd = Some(PathBuf::from(ROOT));
-                terminal.status = Some(crate::wire::PaneStatus {
-                    state: crate::wire::AgentState::Working,
-                    message: Some("Writing src/lib.rs".into()),
-                    serial: 1,
-                    task: Some(format!("Task {pane}")),
-                    activity: None,
-                    agent: Some("Claude".into()),
-                    subagents: Vec::new(),
-                    session: Some(format!("scroll-running-{pane}")),
-                    doing: None,
-                });
-            });
-        }
-        view.update(cx, |_, cx| cx.notify());
-    });
-    (guard, handle, view)
-}
-
-/// The list scrolled to `scroll` points, and the frames after that.
-fn scroll_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, scroll: f32) {
-    cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |ws, _| ws.files.card.scroll_sessions.set_offset(gpui_kit::point(px(0.0), px(-scroll))));
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-}
-
-#[gpui_kit::test]
-fn the_first_earlier_rows_are_drawn_when_the_list_is_scrolled_to_the_join_under_twelve_running_sessions(cx: &mut TestAppContext) {
-    let list: Vec<sessions::Past> = (0..40u64).map(|n| past(&format!("join-{n}"), &format!("Earlier task {n}"), 10 + n)).collect();
-    let (_guard, handle, view) = panel_with_agents_at_work(cx, 12, list);
-    // Two frames at rest: the first knows nothing of where the section begins, and the second reads it from the layout of the first.
-    spots(cx, handle, "session-");
-    // (Each row has a place for its rename too: `session-running-rename-N` is not a row.)
-    let running: std::collections::BTreeMap<String, [f32; 4]> =
-        spots(cx, handle, "session-running-").into_iter().filter(|(name, _)| !name.contains("rename")).collect();
-    assert_eq!(running.len(), 12, "twelve sessions at work are twelve rows of Running: {:?}", running.keys());
-    let list_top = spots(cx, handle, "card-sessions-list")["card-sessions-list"][1];
-    let running_foot = running.values().map(|spot| spot[1] + spot[3]).fold(0.0f32, f32::max);
-    let row_h = calm::session_row_height();
-
-    // The join: the list is scrolled so that the foot of the rows at work is a little over its top, and the first rows of the earlier
-    // sessions are what is seen there.
-    scroll_to(cx, handle, &view, running_foot - list_top - 16.0);
-    let rows = spots(cx, handle, "session-earlier-");
-    let first = rows.get("session-earlier-0").unwrap_or_else(|| panic!("the first earlier row is not drawn, only {:?}", rows.keys().collect::<Vec<_>>()));
-    assert!(
-        first[1] - list_top < 3.0 * row_h,
-        "the first earlier row stands {} points down the list: the rows over it are an empty gap",
-        first[1] - list_top
-    );
-    // And the rows go on to the foot of the list's box, with none left out between them.
-    let names = drawn(cx, handle, "session-earlier-");
-    let mut numbers: Vec<usize> = names.iter().filter_map(|name| name.strip_prefix("session-earlier-")?.parse().ok()).collect();
-    numbers.sort_unstable();
-    assert!(numbers.len() >= 5, "the viewport shows more than a few rows: {names:?}");
-    assert_eq!(numbers, (0..numbers.len()).collect::<Vec<_>>(), "the rows drawn are the first ones, one after the other: {names:?}");
-}
+// DELETED (his A1089a, rule 8): the tests of rows of the Running group of the old panel at the left (and of the walks and fields that read them): no row of the group is drawn any more, a Thread at work is a row of the list's tabs.

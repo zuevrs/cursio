@@ -12,6 +12,20 @@ fn chat_head(shows_chat: bool, who: &str, cwd: &str, ready: bool) -> String {
 impl Workspace {
     // ---- what the test harness needs ------------------------------------
 
+    /// The project of the pane in front where no panel keeps a tree on its folder (`sessions_root` needs one): the same root worked out from the pane, so that what a script reads of the running
+    /// agents does not wait on a panel being open.
+    fn root_without_tree(&self, cx: &gpui_kit::App) -> Option<PathBuf> {
+        if self.machine.is_some() {
+            return None;
+        }
+        if let Some(found) = self.focused_pane().and_then(|pane| pane.project.as_ref()) {
+            return Some(found.root.clone());
+        }
+        let home = crate::procinfo::home();
+        let root = projects::files_root_of(&self.current_directory(cx)?, self.projects.recents.list(), home.as_deref());
+        Some(projects::main_project_of(&root, home.as_deref()))
+    }
+
     /// Applies any incoming terminal, notice, or chat events that have arrived in the panes' inboxes without waiting
     /// for their 3-millisecond batching timers.
     pub fn flush_terminals(&mut self, cx: &mut Context<Self>) {
@@ -564,7 +578,7 @@ impl Workspace {
         // What the chip in the bar says of the project the pane in front is in. A pane in no project has no chip (build130_tab_list_one_list), and no pane has one while the list of
         // tabs stands in the layout (its headings are the projects: build297_sessions_in_the_list), so the line says `none` and not a word the bar does not draw. With the tabs along
         // the top the bar has the strip's chip instead (`strip_scope.rs`, `build311_horizontal_project_chip`: one chip, not two): its line is `strip scope`, below.
-        out.push_str(&match self.bar_project().filter(|_| !self.files.card.in_list.get() && self.vertical()) {
+        out.push_str(&match self.bar_project().filter(|_| self.files.pop.door.get() != sessions_door::Door::List && self.vertical()) {
             Some(found) => format!(
                 "bar: projects chip: {}{}\n",
                 self.config.project_label(&found.root),
@@ -619,12 +633,19 @@ impl Workspace {
                 out.push_str(&format!("files trouble: {}\n", trouble.lines().next().unwrap_or_default()));
             }
             out.push_str(&self.describe_panels());
-            if self.files.sessions.open {
+            if self.sessions_shown() {
                 self.card_describe(card::View::Sessions, &mut out, cx);
             }
             if self.files.open {
                 self.card_describe(self.files.card.view, &mut out, cx);
             }
+        }
+        // The running agents say how they stand to each other (the family, its notes and its feed) while no card of the Sessions is drawn, as they did under the panel that is gone (his A1089a):
+        // a script reads the window's model, and what keeps the rows on the screen again is the work of the next pack.
+        if !self.sessions_shown()
+            && let Some(root) = self.sessions_root().or_else(|| self.root_without_tree(cx))
+        {
+            self.running_family_describe(&root, &mut out, cx);
         }
         // A file that stays beside its Thread when the Files panel is shut is told here (with or without the Sessions panel), as the
         // Files panel would tell it.

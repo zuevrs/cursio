@@ -128,7 +128,6 @@ fn the_default_choice_has_no_line_and_every_row_is_the_height_it_always_was(cx: 
         assert_eq!(boxes[&format!("side-tab-{ix}")][3], row_height(false, false), "row {ix} is 32 points");
     }
     assert!(!cx.update(|cx| workspace.read(cx).tab_names_report(cx)).contains("[model line"), "the report of the tabs says nothing of a line");
-    assert_eq!(cx.update(|cx| workspace.read(cx).session_model_room()), 0.0, "a session of the panel has no room for one");
 }
 
 #[gpui_kit::test]
@@ -246,13 +245,12 @@ fn an_earlier_session_has_the_line_and_the_room_only_with_the_choice(cx: &mut Te
     let (_guard, _handle, workspace, _clock) = open(cx, ListRows::Title, false, vec![("shell", vec![SHELL])]);
     let read = digest(vec![used("claude-haiku-4-5-20251001", 10), used("claude-sonnet-4-5-20250929", 900)]);
     let said = |cx: &mut TestAppContext, agent: &str, digest: Option<&Digest>| cx.update(|cx| workspace.read(cx).session_model_words(agent, digest));
-    assert_eq!((said(cx, "Claude Code", Some(&read)), cx.update(|cx| workspace.read(cx).session_model_room())), (None, 0.0), "the default has neither");
+    assert_eq!(said(cx, "Claude Code", Some(&read)), None, "the default has no line");
     cx.update(|cx| workspace.update(cx, |ws, _| ws.config.list_rows = ListRows::WithModel));
     assert_eq!(said(cx, "Claude Code", Some(&read)).as_deref(), Some("Claude Code, Sonnet 4.5"), "the model that used most");
     assert_eq!(said(cx, "Cursor Agent", None).as_deref(), Some("Cursor Agent"), "an agent that keeps no file is said by its name alone");
     assert_eq!(said(cx, "Codex", Some(&digest(Vec::new()))).as_deref(), Some("Codex"), "a file that says no model is the same");
-    let room = cx.update(|cx| workspace.read(cx).session_model_room());
-    assert_eq!(room, crate::model_line::session_room());
+    let room = crate::model_line::session_room();
     assert_eq!(room, crate::scale::row_height(crate::scale::Row::Agent) - crate::scale::row_height(crate::scale::Row::Tab), "the one line costs a Session row what it costs a tab's");
 }
 
@@ -260,8 +258,6 @@ fn an_earlier_session_has_the_line_and_the_room_only_with_the_choice(cx: &mut Te
 
 /// The folder that the panel at the left and the group `Earlier` of the list are of, and where the panes work.
 const WORK: &str = "/tmp/model-rows-b885";
-/// A pane that is a Terminal with an agent in it: the agent says how it is by its hooks, and the pane keeps no Thread.
-const TERM: PaneId = 9206;
 
 /// A session of Claude Code that is over, in the folder of the panel.
 fn over(id: &str, title: &str, minutes: u64) -> crate::sessions::Past {
@@ -290,8 +286,7 @@ fn with_panel(cx: &mut TestAppContext, rows: ListRows, tabs: Vec<(&'static str, 
             }
             ws.files.following = ws.current_directory(cx);
             ws.files.tree = Some(crate::files::Tree::far(root.clone()));
-            ws.files.sessions.open = true;
-            ws.files.sessions.width = Some(244.0);
+            ws.ask_for_the_sessions();
             ws.files.card.set_test_earlier(root, list);
             cx.notify();
         })
@@ -308,62 +303,17 @@ fn layout(cx: &mut TestAppContext, workspace: &gpui_kit::Entity<Workspace>, layo
     cx.run_until_parked();
 }
 
+/// MENDED to the new fact (his A1089a, rule 8): the rows at work of the Sessions panel are gone with the panel, and with them the line that they had (`running_model_words`) and the room
+/// that it took (`session_model_room`); what is left is the group `Earlier` of the list, where each session has its line and its room, or neither with the default choice.
 #[gpui_kit::test]
-fn the_rows_at_work_and_the_group_earlier_have_the_line_where_they_know_the_model(cx: &mut TestAppContext) {
-    let tabs = vec![("Claude Code", vec![SONNET]), ("Codex", vec![CODEX]), ("term", vec![TERM])];
+fn the_group_earlier_has_the_line_where_it_knows_the_model_and_the_room_of_it(cx: &mut TestAppContext) {
+    let tabs = vec![("Claude Code", vec![SONNET]), ("Codex", vec![CODEX])];
     let (_guard, handle, workspace, _clock) = with_panel(cx, ListRows::WithModel, tabs, vec![over("b885-a", "Refactor the parser", 5), over("b885-b", "Add tests", 9)]);
-    // An agent in a Terminal keeps no Thread: its screen says what it says, and its row has no line.
-    cx.update(|cx| {
-        let terminal = workspace.read(cx).panes[&TERM].terminal.clone();
-        terminal.update(cx, |terminal, _| {
-            terminal.status = Some(crate::wire::PaneStatus {
-                state: crate::wire::AgentState::Working,
-                message: Some("Writing src/lib.rs".into()),
-                serial: 1,
-                task: Some("Task".into()),
-                activity: None,
-                agent: Some("Cursor Agent".into()),
-                subagents: Vec::new(),
-                session: Some("b885-term".into()),
-                doing: None,
-            });
-        });
-        workspace.update(cx, |_, cx| cx.notify());
-    });
-    cx.run_until_parked();
     let room = crate::model_line::session_room();
-    // Mended to the new fact (b3719): a session's row is drawn a point shorter than its pitch, which `calm::ROW_SPACE` keeps under it, so the box of a row is that.
+    // A session's row is drawn a point shorter than its pitch, which `calm::ROW_SPACE` keeps under it, so the box of a row is that.
     let short = crate::scale::row_height(crate::scale::Row::Session) - card::calm::ROW_SPACE;
-    // At work in the panel (the strip's layout, where the panel stands beside the panes): the two Threads say their agent and model under their names, and are taller by
-    // the room of the line; the third is as it was.
-    layout(cx, &workspace, crate::config::TabsLayout::Horizontal);
-    let said = cx.update(|cx| {
-        let ws = workspace.read(cx);
-        ws.agents(cx).iter().map(|agent| (agent.name.clone(), ws.running_model_words(agent, cx))).collect::<Vec<_>>()
-    });
-    assert_eq!(
-        said,
-        [
-            ("Claude Code".to_string(), Some("Claude Code, Sonnet 5.5".to_string())),
-            ("Codex".to_string(), Some("Codex, Haiku 5".to_string())),
-            ("Cursor Agent".to_string(), None)
-        ]
-    );
-    let boxes = spots(cx, handle, "session-running-");
-    let rows: Vec<usize> = (0..3).filter(|ix| boxes.contains_key(&format!("session-running-{ix}"))).collect();
-    assert_eq!(rows.len(), 3, "three agents are at work: {:?}", boxes.keys().collect::<Vec<_>>());
-    let lined: Vec<usize> = rows.iter().copied().filter(|ix| boxes.contains_key(&format!("session-running-model-{ix}"))).collect();
-    assert_eq!(lined.len(), 2, "the two Threads have the line, the agent in a Terminal has none: {:?}", boxes.keys().collect::<Vec<_>>());
-    for ix in &rows {
-        let wanted = if lined.contains(ix) { short + room } else { short };
-        assert_eq!(boxes[&format!("session-running-{ix}")][3], wanted, "row {ix} at work");
-    }
-    for ix in &lined {
-        let (line, row) = (boxes[&format!("session-running-model-{ix}")], boxes[&format!("session-running-{ix}")]);
-        assert!(line[1] >= row[1] && line[1] + line[3] <= row[1] + row[3], "the line {line:?} is inside its row {row:?}");
-    }
-    // In the group `Earlier` of the list, the body of the panel in place: every session has the line (the agent alone where its file was not read) and is a session's row and the
-    // room of it. The tabs are the running ones there: the body has no group of the rows at work.
+    // In the group `Earlier` of the list: every session has the line (the agent alone where its file was not read) and is a session's row and the room of it. The tabs are the running
+    // ones there: the body has no group of the rows at work.
     layout(cx, &workspace, crate::config::TabsLayout::Vertical);
     let group = spots(cx, handle, "session-");
     assert!(!group.keys().any(|name| name.starts_with("session-running-")), "no rows at work beside the tabs: {:?}", group.keys().collect::<Vec<_>>());
@@ -379,10 +329,6 @@ fn the_rows_at_work_and_the_group_earlier_have_the_line_where_they_know_the_mode
     assert!(report.contains("\"Refactor the parser\" (Claude Code,") && report.contains("[model line: Claude Code]"), "{report}");
     // The default choice draws what it always drew: no line, the old heights, and a report that says nothing of a line.
     cx.update(|cx| workspace.update(cx, |ws, cx| { ws.config.list_rows = ListRows::Title; cx.notify() }));
-    layout(cx, &workspace, crate::config::TabsLayout::Horizontal);
-    let boxes = spots(cx, handle, "session-running-");
-    assert!(!boxes.keys().any(|name| name.starts_with("session-running-model-")), "no line at work: {:?}", boxes.keys().collect::<Vec<_>>());
-    assert!(rows.iter().all(|ix| boxes[&format!("session-running-{ix}")][3] == short), "the rows at work are what they were");
     layout(cx, &workspace, crate::config::TabsLayout::Vertical);
     let group = spots(cx, handle, "session-");
     assert!(!group.keys().any(|name| name.starts_with("session-model-")), "no line in the group: {:?}", group.keys().collect::<Vec<_>>());

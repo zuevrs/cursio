@@ -3,7 +3,6 @@
 //! The window is a real one, with the real input path.
 
 use super::session_archive_tests::{panel, past, settle};
-use super::session_keys_tests::{focus_the_list, press_key};
 use super::*;
 use crate::workspace::popover_kit::{click, spots};
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
@@ -26,13 +25,8 @@ fn listed(cx: &mut TestAppContext, view: &Entity<Workspace>) -> usize {
 /// The list scrolled to its foot, as the wheel would, so that the line under the last row is in view whatever the height of the window: the press of a mouse lands on what is
 /// drawn there, and the longer the list the further down that line stands.
 fn scroll_to_foot(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
-    cx.update(|cx| view.read(cx).files.card.scroll_sessions.scroll_to_bottom());
+    cx.update(|cx| view.read(cx).sidebar.scroll.scroll_to_bottom());
     settle(cx, handle);
-}
-
-/// What the list has picked, as a place in the walk.
-fn pick(cx: &mut TestAppContext, view: &Entity<Workspace>) -> usize {
-    cx.update(|cx| view.read(cx).files.card.session_pick)
 }
 
 #[gpui_kit::test]
@@ -64,27 +58,7 @@ fn each_press_of_more_sessions_lists_eight_more_rows_and_when_all_are_there_show
     assert!(spots(cx, handle, "session-").contains_key("session-more"), "and `More sessions` is there again");
 }
 
-#[gpui_kit::test]
-fn the_key_that_presses_more_sessions_puts_the_ring_on_the_first_row_that_came_and_the_walk_comes_to_the_line_again(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = panel(cx, 244.0, thirty());
-    settle(cx, handle);
-    focus_the_list(cx, handle, &view);
-
-    // The twelve rows and then the line are the stops: End is the line.
-    press_key(cx, handle, "end");
-    assert_eq!(pick(cx, &view), 12, "the line `More sessions` is the one stop under the twelve rows");
-    press_key(cx, handle, "enter");
-    assert_eq!(listed(cx, &view), 20, "Enter lists a batch of eight");
-    assert_eq!(pick(cx, &view), 12, "the ring is on the first row that came");
-
-    // The line is under the twenty rows now, and the walk reaches it again.
-    press_key(cx, handle, "end");
-    assert_eq!(pick(cx, &view), 20, "the line stands under the twenty");
-    press_key(cx, handle, "enter");
-    assert_eq!(listed(cx, &view), 28);
-    assert_eq!(pick(cx, &view), 20, "the ring is on the first row of the second batch");
-}
-
+// DELETED (his A1089a, rule 8): panel-only behaviour: the paging of the panel's list with `More sessions` and `Show fewer`, its fold at the foot, the click on the room under its rows, and its rows' own sizes. The list's group `Earlier` shows its rows whole and keeps archived ones behind the funnel's switch.
 #[test]
 fn a_batch_is_eight_rows_one_row_is_never_left_alone_under_the_line_and_a_filter_lists_every_row_it_read() {
     let free = Filter::default();

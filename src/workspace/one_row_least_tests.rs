@@ -1,7 +1,7 @@
 //! The first head keeps its own buttons inside its card (the layout hunt's R04). With the list put away the head of the first pane wears the corner of the window: the room of the window's
 //! buttons, the way back for the list and Sessions, and only after them its tile, its name and its own `...` and close buttons. Two panes side by side and Files at the right left the first
 //! of them a card of 244 points at 800 wide and 204 at 720, narrower than the corner and the buttons together, so its close button stood outside the card and its `...` over the head next to
-//! it. The panels beside the panes now leave the first card what its head needs (`files_panel::Least`), and Files is made narrower, and then goes, as it goes for the 320 points of panes
+//! it. The panel beside the panes now leaves the first card what its head needs (`Workspace::panes_least`), and Files is made narrower, and then goes, as it goes for the 320 points of panes
 //! (`fit_docks_for`), where the room is not there. Where the head has the room, Files is as wide as it was.
 //!
 //! A child of the file of the one row's tests: its window, its helpers and its words.
@@ -44,7 +44,7 @@ fn the_buttons_of_the_first_head_are_inside_its_card_and_clear_of_the_next_head_
 #[gpui_kit::test]
 fn files_is_made_narrower_and_then_goes_as_the_window_narrows_and_is_as_wide_as_it_was_where_the_head_has_room(cx: &mut TestAppContext) {
     let ((_guard, _handle, workspace), _) = two_panes_and_files(cx, 1000.0);
-    let files = |cx: &mut TestAppContext, width: f32| cx.update(|cx| workspace.read(cx).docks(width).1);
+    let files = |cx: &mut TestAppContext, width: f32| cx.update(|cx| workspace.read(cx).files_dock(width));
     // Where the first head has the room of its buttons Files is as wide as it begins.
     for width in [900.0, 1000.0, 1280.0, 1600.0] {
         assert_eq!(files(cx, width), FILES_WIDTH, "{width} wide: the head has the room and Files is as wide as it begins");
@@ -95,7 +95,7 @@ fn files_is_drawn_only_where_the_first_card_keeps_what_its_head_needs_and_goes_o
     // Mended to the new fact (his A949k, rule 8): from 616 where it was 560, as in the sweep above (the head needs 28 more, which the two cards of this window take twice).
     for width in (616..=1000).step_by(3) {
         let width = width as f32;
-        let files = cx.update(|cx| workspace.read(cx).docks(width).1);
+        let files = cx.update(|cx| workspace.read(cx).files_dock(width));
         let room = width - margins.across();
         if files > 0.0 {
             let panes = room - (files + margins.between);
@@ -110,7 +110,6 @@ fn files_is_drawn_only_where_the_first_card_keeps_what_its_head_needs_and_goes_o
 
 #[gpui_kit::test]
 fn the_panes_are_left_what_they_always_were_where_no_head_wears_the_corner(cx: &mut TestAppContext) {
-    use files_panel::Least;
     let least_of = |cx: &mut TestAppContext, workspace: &Entity<Workspace>, width: f32| {
         cx.update(|cx| {
             let ws = workspace.read(cx);
@@ -120,27 +119,27 @@ fn the_panes_are_left_what_they_always_were_where_no_head_wears_the_corner(cx: &
     // The list is shown: the heads are under the bar's buttons and no head is at the corner of a row.
     let (guard, handle, workspace) = open(cx, 800.0, TabsLayout::Vertical, None, &[100, 101], |ws| ws.files.open = true);
     boxes(cx, handle);
-    assert_eq!(least_of(cx, &workspace, 800.0), Least::PLAIN, "the list is shown");
+    assert_eq!(least_of(cx, &workspace, 800.0), PANES_LEAST, "the list is shown");
     drop(guard);
     // One row, but one pane: its card is the whole room, which is more than its head needs.
     let (guard, handle, workspace) = open(cx, 800.0, TabsLayout::Vertical, None, &[100], |ws| ws.files.open = true);
     run(cx, handle, &workspace, Command::HideTabList);
     boxes(cx, handle);
-    assert_eq!(least_of(cx, &workspace, 800.0), Least::PLAIN, "one pane in one row");
+    assert_eq!(least_of(cx, &workspace, 800.0), PANES_LEAST, "one pane in one row");
     drop(guard);
     // One row and two panes, and no panel open: there is nothing to take room from.
     let (guard, handle, workspace) = open(cx, 800.0, TabsLayout::Vertical, None, &[100, 101], |_| {});
     run(cx, handle, &workspace, Command::HideTabList);
     boxes(cx, handle);
-    assert_eq!(least_of(cx, &workspace, 800.0), Least::PLAIN, "no panel is open");
+    assert_eq!(least_of(cx, &workspace, 800.0), PANES_LEAST, "no panel is open");
     drop(guard);
-    // The sessions open as well as Files: the first card is the panel of the sessions and Files gives way as it did (the panes are left their least, not the head's).
+    // The sessions open as well as Files: they are the list's group and take no room beside the panes, so Files gives way as it did (the head's room, as with Files alone).
+    // MENDED to the new fact (his A1089a, rule 8): the line that said the panes were left their least beside the sessions' panel, and that the panel stayed while Files went, is gone with the panel.
     let (_guard, handle, workspace) = open(cx, 800.0, TabsLayout::Vertical, None, &[100, 101], |ws| {
         ws.files.open = true;
         ws.files.sessions.open = true;
     });
     run(cx, handle, &workspace, Command::HideTabList);
     boxes(cx, handle);
-    assert_eq!(least_of(cx, &workspace, 800.0).with_sessions, PANES_LEAST, "the panes are left their least beside the sessions");
-    assert_eq!(cx.update(|cx| workspace.read(cx).docks(800.0)), (SESSIONS_WIDTH, 0.0), "800 wide: the sessions stay and Files goes, as it always did");
+    assert_eq!(cx.update(|cx| workspace.read(cx).files_dock(800.0)), 0.0, "800 wide: Files goes, as it always did, and the sessions take no room from the panes");
 }

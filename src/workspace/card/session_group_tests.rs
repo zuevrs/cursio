@@ -65,7 +65,6 @@ fn the_open_group_grows_in_place_with_no_card_beside_the_column_and_shut_it_is_o
     }
     assert!(!all.contains_key("session-earlier-12"), "twelve rows and `Show 8 more` under them, as the panel lists");
     assert!(all.contains_key("side-earlier-count"), "the heading still says how many there are");
-    // MENDED to the new fact (his A1028, rule 8): the head of the panel ends in `sessions-close` where the plus (`session-new`) stood, so it is the cross that is not drawn with the panel.
     for gone in ["sessions-project", "sessions-close", "session-scope", "session-hidden"] {
         assert!(!all.contains_key(gone), "{gone} is not drawn: no panel beside the column, no row of the other place, no foot of the archived ones");
     }
@@ -74,18 +73,18 @@ fn the_open_group_grows_in_place_with_no_card_beside_the_column_and_shut_it_is_o
     assert!(panels.contains("sessions in the list") && !panels.contains(" wide"), "no card has a width beside the panes: {panels}");
 }
 
-/// s4: a window that was left with the Sessions open simply has the group open where the list of tabs is, and the panel where there is none, and the clock sign of the bar is
-/// there only with the strip (one door for the sessions, and no card beside the column at 800 points either). MENDED to the new fact (`build_horizontal_sessions_door`, his A983c,
-/// rule 8): `build311_horizontal_project_chip` had drawn the clock nowhere, and the strip has it again.
+/// s4: a window that was left with the Sessions open simply has the group open where the list of tabs is, and no card where there is none (the card is for the moment a hand asked for it,
+/// `sessions_card_tests`), and the clock sign of the bar is there only with the strip (one door for the sessions, and no card beside the column at 800 points either). MENDED to the new fact (his
+/// A1089a, `pack_retire_left_sessions_panel_1124`, rule 8): the strip drew the panel at the left for that flag; it draws nothing and puts the flag down.
 #[gpui_kit::test]
-fn a_window_left_with_the_sessions_open_has_the_group_open_in_a_list_and_the_panel_and_the_clock_in_a_strip(cx: &mut TestAppContext) {
+fn a_window_left_with_the_sessions_open_has_the_group_open_in_a_list_and_nothing_in_a_strip(cx: &mut TestAppContext) {
     for (layout, width, in_list) in [(TabsLayout::Vertical, 1280.0, true), (TabsLayout::Vertical, 800.0, true), (TabsLayout::Horizontal, 1280.0, false)] {
         let (_guard, handle, view) = window_at(cx, width, layout, true, 3, sessions_of("left", 3));
         settle(cx, handle);
         let all = spots(cx, handle, "");
         let panels = view.read_with(cx, |ws, _| ws.describe_panels());
         assert_eq!(all.contains_key("side-earlier-body"), in_list, "{layout:?} at {width}: the group is the body of the list, or there is none: {:?}", all.keys().collect::<Vec<_>>());
-        assert_eq!(all.contains_key("sessions-project"), !in_list, "{layout:?} at {width}: the panel stands beside the panes only with the strip: {panels}");
+        assert!(!all.contains_key("sessions-project") && !all.contains_key("sessions-card"), "{layout:?} at {width}: no panel beside the panes and no card that nobody asked for: {panels}");
         assert_eq!(all.contains_key("sessions"), !in_list, "{layout:?} at {width}: the clock sign is the strip's: {:?}", all.keys().collect::<Vec<_>>());
         assert_eq!(panels.contains("sessions in the list"), in_list, "{layout:?} at {width}: {panels}");
     }

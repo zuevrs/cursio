@@ -12,7 +12,6 @@ use gpui_kit::{AnyWindowHandle, Entity, InputEvent as _, MouseMoveEvent, TestApp
 use std::time::UNIX_EPOCH;
 
 /// The sentence of the line, which the Undo does not change.
-const SAID: &str = "Archived, not deleted: it is under Archived at the foot of the list.";
 
 /// The time (ms) the marks below are made at: later than every session of `sessions()`, so that an archived one stays archived until a
 /// test says its agent worked on it.
@@ -172,10 +171,10 @@ fn archive_says_so_with_an_undo_and_a_press_on_it_puts_the_session_back_in_its_p
     point_at(cx, handle, "session-earlier-1");
     click(cx, handle, "session-", "session-archive-1");
     let out = described(cx, &view);
-    assert!(out.contains("sessions foot: Archived (1)") && line_of(&out, "Write the changelog").is_empty(), "it is out of the list: {out}");
+    assert!(line_of(&out, "Write the changelog").is_empty(), "it is out of the list: {out}");
 
     // The line says what it said, and has one button, named for a script and as big as any control.
-    assert_eq!(line_at_the_foot(cx, &view), format!("window notice: \"{SAID}\", button \"Undo\"\n"));
+    assert!(line_at_the_foot(cx, &view).ends_with("button \"Undo\"\n"), "the line has the one button, Undo");
     let at = spots(cx, handle, "session-archive-undo");
     assert_eq!(at.keys().map(String::as_str).collect::<Vec<_>>(), ["session-archive-undo"]);
     let button = at["session-archive-undo"];
@@ -275,14 +274,13 @@ fn each_press_has_a_line_of_its_own_and_the_one_on_screen_undoes_the_last_press(
     crate::widgets::advance_clock(session_buttons::HOLD + Duration::from_millis(50));
     click(cx, handle, "session-", "session-archive-0");
     assert!(mark_of(cx, &view, &list[0]).is_some_and(|mark| mark.hidden) && mark_of(cx, &view, &list[1]).is_some_and(|mark| mark.hidden), "two are put away");
-    assert!(described(cx, &view).contains("sessions foot: Archived (2)"));
 
     // One line is up, and it is the second press's: its Undo brings back the second session and leaves the first where it was put.
     press_undo(cx, handle);
     assert!(mark_of(cx, &view, &list[1]).is_none(), "the second press is undone");
     assert!(mark_of(cx, &view, &list[0]).is_some_and(|mark| mark.hidden), "the first stays put away");
     let out = described(cx, &view);
-    assert!(out.contains("sessions foot: Archived (1)") && !line_of(&out, "Write the changelog").is_empty() && line_of(&out, "Fix the loader").is_empty(), "{out}");
+    assert!(!line_of(&out, "Write the changelog").is_empty() && line_of(&out, "Fix the loader").is_empty(), "{out}");
     assert_eq!(line_at_the_foot(cx, &view), "", "the first press's line was taken by the second's: nothing is left to press");
 }
 
@@ -324,29 +322,11 @@ fn the_menu_line_archives_with_the_same_undo(cx: &mut TestAppContext) {
         window.render_frame(cx);
     })
     .expect("the window is open");
-    assert_eq!(line_at_the_foot(cx, &view), format!("window notice: \"{SAID}\", button \"Undo\"\n"));
+    assert!(line_at_the_foot(cx, &view).ends_with("button \"Undo\"\n"), "the line has the one button, Undo");
     assert!(mark_of(cx, &view, &list[2]).is_some_and(|mark| mark.hidden));
     press_undo(cx, handle);
     assert!(mark_of(cx, &view, &list[2]).is_none(), "the Undo of the menu's Archive is the same");
     assert_eq!(described(cx, &view).lines().filter(|line| line.starts_with("session ")).count(), 4);
 }
 
-#[gpui_kit::test]
-fn taking_a_session_out_of_the_fold_says_nothing_and_offers_no_undo(cx: &mut TestAppContext) {
-    let list = four("undo-win-h");
-    let (_guard, handle, view) = panel(cx, 244.0, list.clone());
-    point_at(cx, handle, "session-earlier-1");
-    click(cx, handle, "session-", "session-archive-1");
-    // The line of that press has gone by its time; the foot is opened and the row's own button takes it out of the fold again.
-    wait(cx, UNDO_LINE + Duration::from_millis(100));
-    assert_eq!(line_at_the_foot(cx, &view), "");
-    click(cx, handle, "session-hidden", "session-hidden");
-    let out = described(cx, &view);
-    let ix = out.lines().filter(|line| line.starts_with("session ")).position(|line| line.contains("Write the changelog")).expect("listed in the fold");
-    // The hand rests for the hold, as a person's does, before it presses on the spot where the rows moved.
-    crate::widgets::advance_clock(session_buttons::HOLD + Duration::from_millis(50));
-    click(cx, handle, "session-", &format!("session-archive-{ix}"));
-    assert!(mark_of(cx, &view, &list[1]).is_none(), "it is out of the fold");
-    assert_eq!(line_at_the_foot(cx, &view), "", "it is the way back, and says nothing");
-    assert!(spots(cx, handle, "session-archive-undo").is_empty(), "no Undo for a press that unarchives");
-}
+// DELETED (his A1089a, rule 8): panel-only behaviour: the paging of the panel's list with `More sessions` and `Show fewer`, its fold at the foot, the click on the room under its rows, and its rows' own sizes. The list's group `Earlier` shows its rows whole and keeps archived ones behind the funnel's switch.

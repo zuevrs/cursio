@@ -9,15 +9,12 @@ pub(super) const DOCK_HEAD: f32 = 36.0;
 /// The group that the card of Files and Changes is: what the icons of its head that are drawn only while the pointer is on the card (`IconButton::shown_with`) wait for.
 const FILES_CARD: &str = "files-card";
 
-/// How wide and where a side panel's box is drawn when `done` of its `design::motion::SIDEBAR` opening has gone by: it grows
-/// from the edge of the window it sits on, while the panes under it are resized once to their final place.
-pub(super) fn eased_dock_box(side: files_panel::Side, rect: Rect, done: f32) -> (f32, f32) {
+/// How wide and where the side panel's box is drawn when `done` of its `design::motion::SIDEBAR` opening has gone by: it grows
+/// from the edge of the window it sits on (`from_left`: the left one, where the list is at the right), while the panes under it are resized once to their final place.
+pub(super) fn eased_dock_box(from_left: bool, rect: Rect, done: f32) -> (f32, f32) {
     let way = design::motion::SIDEBAR.curve.at(done);
     let w = (rect.w * way).max(0.0);
-    let x = match side {
-        files_panel::Side::Left => rect.x,
-        files_panel::Side::Right => rect.x + rect.w - w,
-    };
+    let x = if from_left { rect.x } else { rect.x + rect.w - w };
     (x, w)
 }
 
@@ -118,17 +115,16 @@ impl Workspace {
         Place::of(self.focused_pane().and_then(|pane| pane.project.as_ref()), self.files.tree.as_ref().map(|tree| tree.root()), |root| self.config.project_label(root))
     }
 
-    /// What the panels call the place of the pane in front, as text for a scripted run: what the head of the sessions calls it (the head of
-    /// the files has the switch and the cross only, no name), and what the line of the funnel's menu says for it (`switch` in the text: the
-    /// name scripts know it by).
+    /// What the panels call the place of the pane in front, as text for a scripted run: the project that the sessions are of (the sessions have no head of their own since his A1089a; the
+    /// head of the files has the switch and the cross only, no name), and what the line of the funnel's menu says for it (`switch` in the text: the name scripts know it by).
     pub(super) fn describe_place(&self) -> String {
         format!("place: {} | switch {}\n", self.sessions_project_name("Sessions"), self.place().map_or("This project", |place| place.this()))
     }
 
-    /// What the head of the sessions calls the project: the project of the pane in front (not the folder its files are at, which can
+    /// What the sessions call their project: the project of the pane in front (not the folder its files are at, which can
     /// be a folder inside it), the folder where there is no repository (the name that the files give it), the computer where that is
-    /// not known (`project_name`), and `nothing` where there is no folder to show. The panel at the left and the window's description of
-    /// it both say it, so it is made here once.
+    /// not known (`project_name`), and `nothing` where there is no folder to show. The window's description and the line of its
+    /// title both say it, so it is made here once.
     pub(super) fn sessions_project_name(&self, nothing: &str) -> String {
         match (&self.machine, self.files.tree.as_ref()) {
             (None, Some(_)) => self.place().map_or_else(|| projects::NO_PROJECT.to_string(), |place| place.name),
@@ -147,7 +143,7 @@ impl Workspace {
             // What the quiet icons of the head of Files wait for (`FILES_CARD`).
             .when(id == "files", |card| card.group(FILES_CARD))
             // What F6 reads to tell which area has the keyboard (`focus_areas.rs`).
-            .key_context(if id == "sessions" { "SessionsPanel" } else { "FilesPanel" })
+            .key_context("FilesPanel")
             .absolute()
             .left(px(rect.x))
             .top(px(rect.y))
@@ -258,88 +254,6 @@ impl Workspace {
             || "state-files-empty".to_string(),
         )
         .into_any_element()
-    }
-
-    /// The sessions of the project, a panel at the left of the panes, after the sidebar when there is one. Its head is two rows: the
-    /// project, which is where the others are gone to from, with the way to put the panel away at the end of the row; and under it the one
-    /// field of the list with its funnel (`sessions_head`). The branch is for the pane's header to say. The head has no button for a new
-    /// Thread: that is the palette's, the bar's and the menus' (and the line of the panel that has no session, `sessions-new-thread`).
-    pub(super) fn render_sessions(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = self.theme;
-        let name = self.sessions_project_name("Sessions");
-        let switchable = self.machine.is_none() || self.far.is_some();
-        let project_chip = probe::named(
-            controls::chip("sessions-project", SharedString::from(name), theme)
-                .icon(assets::FOLDER)
-                .bright(true)
-                .min_w_0()
-                .flex_shrink(1.0)
-                .when(switchable, |chip| {
-                    chip.chevron().on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
-                }),
-            || "sessions-project".to_string(),
-        );
-        let project_stop = self
-            .card_stop(
-                "sessions-project",
-                project_chip,
-                controls::RADIUS,
-                window,
-                cx,
-                move |this, window, cx| {
-                    if switchable {
-                        this.open_projects(window, cx);
-                    }
-                },
-            )
-            .min_w_0()
-            .flex_shrink(1.0);
-        // The way to put the panel away, where the plus of a new session stood: the quiet cross of the Files panel's head, saying what the bar's Sessions button says, with its keys. It is drawn in every
-        // window: with the list put away the bar is not on the screen and its button is not either, and this head is where the panel can be asked to go (his A1028). It is no fill: the head has none now.
-        let close_button = probe::named(
-            controls::icon_button("sessions-close", assets::CLOSE, theme)
-                .tooltip(widgets::tip(tr!("Hide Sessions"), None, tip_keys("focus-sessions", "\u{2325}\u{2318}S"), theme))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_sessions(window, cx))),
-            || "sessions-close".to_string(),
-        );
-        // In a window in one row (`one_row.rs`) this panel is the first card of the row when it is open at the left: its head wears the room of the window's
-        // buttons and the way back for the list and Sessions, as the head of the first pane does when the panel is shut.
-        let corner = self.corner_of_sessions();
-        let header = div()
-            .h(px(HEADER_HEIGHT))
-            .flex_none()
-            .relative()
-            .pl(px(corner.map_or(design::SM, |corner| corner.pad)))
-            .pr(px(design::SM))
-            .flex()
-            .items_center()
-            .gap(px(design::XS))
-            .children(corner.and_then(|corner| self.corner_drag(corner)))
-            .children(corner.map(|_| self.corner_buttons(cx)).into_iter().flatten())
-            .child(project_stop)
-            .child(div().flex_1())
-            .child(self.card_stop(
-                "sessions-close",
-                close_button,
-                controls::RADIUS,
-                window,
-                cx,
-                |this, window, cx| this.toggle_sessions(window, cx),
-            ));
-        let card = self
-            .dock_card("sessions", rect)
-            .child(header)
-            .child(div().flex_1().min_h_0().flex().flex_col().child(self.card_sessions(rect, window, cx)));
-        widgets::eased(
-            widgets::moves() && !self.files.sessions.resizing,
-            card,
-            "dock-width-sessions",
-            design::motion::SIDEBAR.time,
-            move |card, done| {
-                let (x, w) = eased_dock_box(files_panel::Side::Left, rect, done);
-                card.left(px(x)).w(px(w))
-            },
-        )
     }
 
     /// The files and the changes of the project, a panel at the right of the panes. Its head is the switch between the two (with how
@@ -693,15 +607,15 @@ impl Workspace {
             ))
             // The checks of the pull request and the sheet that makes one lie over the panel.
             .children(self.ship_overlays(rect, cx));
-        // It grows from the edge of the window it stands at: the right one, or the left one where the list is at the right (`tabs_side::FilesAt`), as the Sessions panel does.
-        let grows_from = if self.files.at.get().left() { files_panel::Side::Left } else { files_panel::Side::Right };
+        // It grows from the edge of the window it stands at: the right one, or the left one where the list is at the right (`tabs_side::FilesAt`).
+        let grows_from_left = self.files.at.get().left();
         widgets::eased(
             widgets::moves() && !self.files.resizing,
             card,
             "dock-width-files",
             design::motion::SIDEBAR.time,
             move |card, done| {
-                let (x, w) = eased_dock_box(grows_from, rect, done);
+                let (x, w) = eased_dock_box(grows_from_left, rect, done);
                 card.left(px(x)).w(px(w))
             },
         )
@@ -724,26 +638,17 @@ impl Workspace {
             });
             return (vec![glide], true);
         }
-        (vec![layer.into_any_element(), self.render_dock_edge(files_panel::Side::Right, rect, cx).into_any_element()], false)
+        (vec![layer.into_any_element(), self.render_dock_edge(rect, cx).into_any_element()], false)
     }
 
-    /// The edge of a panel that faces the panes, which is taken to make the panel wider or narrower, and clicked twice to give
+    /// The edge of the panel that faces the panes, which is taken to make the panel wider or narrower, and clicked twice to give
     /// it its width back.
-    pub(super) fn render_dock_edge(&self, side: files_panel::Side, rect: Rect, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_dock_edge(&self, rect: Rect, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let (name, resizing) = match side {
-            files_panel::Side::Left => ("sessions-edge", self.files.sessions.resizing),
-            files_panel::Side::Right => ("files-edge", self.files.resizing),
-        };
-        // The right of the panel at the left, the left of the one at the right: across the gap that is between the panel and the panes (8 points in the Glass as on a ground). The files and
-        // the changes stand at the left of the panes where the list is at the right (`tabs_side::FilesAt`), and their handle is on their right then, as the Sessions panel's is.
-        let at = tabs_side::dock_edge_x(
-            rect,
-            match side {
-                files_panel::Side::Left => true,
-                files_panel::Side::Right => self.files.at.get().left(),
-            },
-        );
+        let (name, resizing) = ("files-edge", self.files.resizing);
+        // The left of the panel at the right: across the gap that is between the panel and the panes (8 points in the Glass as on a ground). The files and
+        // the changes stand at the left of the panes where the list is at the right (`tabs_side::FilesAt`), and their handle is on their right then.
+        let at = tabs_side::dock_edge_x(rect, self.files.at.get().left());
         let group = SharedString::from(name);
         probe::named(
             div()
@@ -761,16 +666,12 @@ impl Workspace {
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                        let (width, resizing) = match side {
-                            files_panel::Side::Left => (&mut this.files.sessions.width, &mut this.files.sessions.resizing),
-                            files_panel::Side::Right => (&mut this.files.width, &mut this.files.resizing),
-                        };
                         if event.click_count >= 2 {
-                            *width = None;
-                            *resizing = false;
+                            this.files.width = None;
+                            this.files.resizing = false;
                             this.touch(cx);
                         } else {
-                            *resizing = true;
+                            this.files.resizing = true;
                         }
                         cx.notify();
                     }),
@@ -984,13 +885,13 @@ mod tests {
     #[test]
     fn side_panel_box_eases_from_its_outer_edge_to_full_width() {
         let left_rect = Rect { x: 8.0, y: 40.0, w: 240.0, h: 600.0 };
-        assert_eq!(eased_dock_box(files_panel::Side::Left, left_rect, 0.0), (8.0, 0.0));
-        assert_eq!(eased_dock_box(files_panel::Side::Left, left_rect, 1.0), (8.0, 240.0));
+        assert_eq!(eased_dock_box(true, left_rect, 0.0), (8.0, 0.0));
+        assert_eq!(eased_dock_box(true, left_rect, 1.0), (8.0, 240.0));
 
         let right_rect = Rect { x: 952.0, y: 40.0, w: 240.0, h: 600.0 };
-        assert_eq!(eased_dock_box(files_panel::Side::Right, right_rect, 0.0), (1192.0, 0.0));
-        assert_eq!(eased_dock_box(files_panel::Side::Right, right_rect, 1.0), (952.0, 240.0));
-        let (mid_x, mid_w) = eased_dock_box(files_panel::Side::Right, right_rect, 0.5);
+        assert_eq!(eased_dock_box(false, right_rect, 0.0), (1192.0, 0.0));
+        assert_eq!(eased_dock_box(false, right_rect, 1.0), (952.0, 240.0));
+        let (mid_x, mid_w) = eased_dock_box(false, right_rect, 0.5);
         assert!(mid_w > 120.0 && mid_w < 240.0);
         assert!((mid_x + mid_w - 1192.0).abs() < 1e-3);
     }

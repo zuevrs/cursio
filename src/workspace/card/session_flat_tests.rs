@@ -1,17 +1,15 @@
-//! The flat list of the Sessions panel (build4_left_sidebar, group 3): no word of a group stands over any part of it, the rows of the
-//! agents at work come first, then the pinned sessions, then the others newest first, and the rows at work obey the field as the rows of
-//! the sessions that are over do. The pure rules (`running_passes`, `kept_lines`) are tested here beside the window that uses them.
+//! The flat list of the Sessions (build4_left_sidebar, group 3): no word of a group stands over any part of it, the pinned sessions come first and then the others newest first.
+//! The pure rules (`running_passes`, `kept_lines`) are tested here beside the window that uses them.
 
 use super::family_rows::{kept_lines, running_passes};
 use super::session_archive_tests::{described, key, past, settle, ROOT};
 use super::*;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
-use crate::workspace::popover_kit::{drawn, spots, window};
-use gpui_kit::test::TestWindowExt as _;
+use crate::workspace::popover_kit::{spots, window};
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
-/// A window whose panel at the left lists `list` under one Thread at work for each of `at_work` (the name of its tab, and which agent it is),
-/// each in a tab of its own, as the scripts of the Sessions panel have them.
+/// A window whose Sessions (the card of the strip, which the helper asks for) list `list`, with one Thread at work for each of `at_work` (the name of its tab, and which agent it is),
+/// each in a tab of its own, as the scripts of the Sessions have them.
 pub(super) fn panel_at_work(cx: &mut TestAppContext, at_work: &[(&'static str, &'static str)], list: Vec<sessions::Past>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let tabs = at_work.to_vec();
     let (guard, handle, view) = window(cx, move |window, cx| {
@@ -23,8 +21,7 @@ pub(super) fn panel_at_work(cx: &mut TestAppContext, at_work: &[(&'static str, &
         ws.files.following = ws.current_directory(cx);
         let root = PathBuf::from(ROOT);
         ws.files.tree = Some(files::Tree::far(root.clone()));
-        ws.files.sessions.open = true;
-        ws.files.sessions.width = Some(244.0);
+        ws.ask_for_the_sessions();
         ws.files.card.set_test_earlier(root, list);
         ws
     });
@@ -52,38 +49,11 @@ pub(super) fn panel_at_work(cx: &mut TestAppContext, at_work: &[(&'static str, &
     (guard, handle, view)
 }
 
-/// The panes whose rows the list has at its top, in the order of the rows: what the window walks and counts (`running_shown`).
-fn at_work(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Vec<PaneId> {
-    cx.update(|cx| {
-        let ws = view.read(cx);
-        let root = ws.sessions_root().expect("the panel is of a folder");
-        ws.running_shown(&root, cx).into_iter().map(|line| line.agent.key.1).collect()
-    })
-}
-
-/// How many rows at work the frame drew (the place for the name of each is no row).
-fn rows_at_work(cx: &mut TestAppContext, handle: AnyWindowHandle) -> usize {
-    spots(cx, handle, "session-running-").keys().filter(|name| !name.contains("rename")).count()
-}
-
-/// Words typed in the field of the head, as the person's own: the list is asked again by the frame that follows.
-fn type_in_the_field(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, words: &str) {
-    // The field is made with the first frame of the panel.
-    spots(cx, handle, "session-");
-    cx.update_window(handle, |_, window, cx| {
-        let field = view.read(cx).files.card.filter_field().cloned().expect("the panel has its filter");
-        field.update(cx, |field, cx| field.preset(words, window, cx));
-        view.update(cx, |_, cx| cx.notify());
-    })
-    .expect("the window is open");
-    settle(cx, handle);
-}
-
 // ---- no word over the list ----------------------------------------------------------------------------------------------------
 
 #[gpui_kit::test]
 fn no_word_stands_over_any_part_of_the_list_which_is_one_run_of_rows_pinned_first_then_the_newest(cx: &mut TestAppContext) {
-    // Four ages that the list used to tell by Today, Yesterday, Earlier this week and Older, and one Thread at work (Running).
+    // Four ages that the list used to tell by Today, Yesterday, Earlier this week and Older, and one Thread at work (a tab, and no row of these).
     let list = vec![
         past("flat-1", "Fix the loader", 30),
         past("flat-2", "Write the changelog", 60 * 26),
@@ -108,18 +78,12 @@ fn no_word_stands_over_any_part_of_the_list_which_is_one_run_of_rows_pinned_firs
     }
     assert!(order[0].contains("pinned"), "the first row is the pinned one: {}", order[0]);
 
-    // The look of it: the row at work, then the four rows one under the other, with nothing between them (a day's word was 34 points).
+    // The look of it: the four rows one under the other, with nothing between them (a day's word was 34 points).
     let row_h = calm::session_row_height();
     let rows: Vec<[f32; 4]> = (0..4).map(|n| *boxes.get(&format!("session-earlier-{n}")).unwrap_or_else(|| panic!("row {n} is drawn: {:?}", boxes.keys()))).collect();
     for pair in rows.windows(2) {
         assert!((pair[1][1] - pair[0][1] - row_h).abs() < 0.5, "the rows stand one row apart, no word between them: {pair:?} (a row is {row_h})");
     }
-    let running = boxes["session-running-0"];
-    assert!(
-        (rows[0][1] - (running[1] + running[3])).abs() < 4.0 * row_h.max(1.0) && rows[0][1] >= running[1] + running[3] - 0.5,
-        "the sessions that are over follow the row at work with no word between: {running:?} then {:?}",
-        rows[0]
-    );
 }
 
 // ---- the rows at work and the field ---------------------------------------------------------------------------------------------
@@ -153,74 +117,6 @@ fn the_field_keeps_a_family_whole_a_head_that_a_pane_it_began_matches_and_the_pa
     assert_eq!(kept_lines(&shape, &[false, false, false, false, false, true]), [false, false, false, false, true, true]);
 }
 
-#[gpui_kit::test]
-fn the_rows_at_work_obey_the_field_a_word_typed_and_an_agent_chosen_in_the_funnel(cx: &mut TestAppContext) {
-    let list = vec![past("obey-1", "Fix the loader", 30), past("obey-2", "Write the changelog", 90)];
-    let at = [("Review the plan", "Claude"), ("Fix the loader", "Codex"), ("Tune the build", "Claude")];
-    let (_guard, handle, view) = panel_at_work(cx, &at, list);
-    settle(cx, handle);
-    assert_eq!(at_work(cx, &view), [1, 2, 3], "nothing typed: every agent at work has its row");
-    assert_eq!(rows_at_work(cx, handle), 3, "and the frame draws the three");
-
-    // A word typed: the rows that have it stay. Without the words of the field, three rows at work would stand over a list of one
-    // session and read as if they matched, now that no heading says that they are a block of their own.
-    type_in_the_field(cx, handle, &view, "loader");
-    // Mended to the new fact of b3723: the agent whose tab is in front (the first, `Review the plan`) keeps its row whatever is typed, so it stands beside the row that says
-    // `loader`; these lines said `[2]` and one row.
-    assert_eq!(at_work(cx, &view), [1, 2], "the row that says `loader` stays, and the one in front");
-    assert_eq!(rows_at_work(cx, handle), 2, "and the frame draws those two");
-    assert_eq!(drawn(cx, handle, "session-earlier-"), ["session-earlier-0"], "beside the session that has the word");
-
-    // A word that no row at work has: only the one in front stands (b3723; it was none), and the sessions that are over answer alone.
-    type_in_the_field(cx, handle, &view, "changelog");
-    assert_eq!(at_work(cx, &view), [1]);
-    assert_eq!(rows_at_work(cx, handle), 1);
-    assert_eq!(drawn(cx, handle, "session-earlier-"), ["session-earlier-0"], "the session of the changelog is the list");
-
-    // The field emptied, and an agent chosen in the funnel: the rows of the other agent go.
-    type_in_the_field(cx, handle, &view, "");
-    assert_eq!(rows_at_work(cx, handle), 3, "an empty field lets them all through again");
-    cx.update(|cx| view.update(cx, |ws, cx| ws.choose_session_agent(Some("codex"), cx)));
-    settle(cx, handle);
-    // Mended to the new fact of b3723: the Claude whose tab is in front keeps its row beside the Codex that was chosen; these lines said `[2]` and one row.
-    assert_eq!(at_work(cx, &view), [1, 2], "the Codex at work stays, and the Claude in front");
-    assert_eq!(rows_at_work(cx, handle), 2);
-}
-
-/// A key pressed where the keyboard is, and the frames after it.
-fn press_key(cx: &mut TestAppContext, handle: AnyWindowHandle, keystroke: &str) {
-    cx.update_window(handle, |_, window, cx| {
-        window.press(keystroke, cx);
-        window.render_frame(cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-    cx.run_until_parked();
-}
-
-#[gpui_kit::test]
-fn the_keys_walk_the_rows_that_the_field_leaves_and_not_the_rows_that_it_takes_away(cx: &mut TestAppContext) {
-    let list = vec![past("walk-1", "Fix the loader", 30), past("walk-2", "Write the changelog", 90)];
-    let at = [("Review the plan", "Claude"), ("Fix the loader", "Codex"), ("Tune the build", "Claude")];
-    let (_guard, handle, view) = panel_at_work(cx, &at, list);
-    settle(cx, handle);
-    // Mended to the new fact of b3723: the agent whose tab is in front keeps its row whatever is typed, so the tab of the row that says `loader` is brought to the front, and the
-    // two rows that the field takes away are the others, as this test has always said.
-    cx.update(|cx| view.update(cx, |ws, cx| {
-        ws.active = ws.tabs.iter().position(|tab| tab.focused == 2).expect("the pane has a tab");
-        cx.notify();
-    }));
-    type_in_the_field(cx, handle, &view, "loader");
-    assert_eq!((at_work(cx, &view).len(), drawn(cx, handle, "session-earlier-").len()), (1, 1));
-    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.focus_sessions_panel(window, cx))).expect("the window is open");
-    cx.run_until_parked();
-    // The walk is the row at work, then the session: the second stop is the session. When the keys counted the three rows at work that the
-    // field takes away, the second stop would be another row at work, and the ring would not be on the session.
-    press_key(cx, handle, "home");
-    let boxes = spots(cx, handle, "session-");
-    assert_eq!(boxes["session-ringed"][1], boxes["session-running-0"][1], "the first stop is the row at work that stays: {boxes:?}");
-    press_key(cx, handle, "down");
-    let boxes = spots(cx, handle, "session-");
-    assert_eq!(cx.update(|cx| view.read(cx).files.card.session_pick), 1, "the second stop");
-    assert_eq!(boxes["session-ringed"][1], boxes["session-earlier-0"][1], "is the session, with nothing between: {boxes:?}");
-}
+// DELETED (his A1089a, rule 8): the tests of rows of the Running group of the old panel at the left (and of the walks and fields that read them): no row of the group is drawn any more, a Thread at work is a row of the list's tabs.
+// The walk of the keys across the row at work and the sessions (`the_keys_walk_the_rows_that_the_field_leaves_and_not_the_rows_that_it_takes_away`) and the helpers that typed in the field and
+// read the rows at work went with them; the walk of the rows of `Earlier` is `list_earlier` and `panel_keys_tests`.

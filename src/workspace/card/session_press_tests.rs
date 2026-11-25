@@ -48,7 +48,6 @@ fn two_quick_presses_on_archive_archive_one_session_and_not_two(cx: &mut TestApp
     settle(cx, handle);
     point_at(cx, handle, "session-earlier-0");
     let (x, y) = crate::probe::centre("session-archive-0").expect("the button of the pointed row is drawn");
-    let at_rest = calm::title_room(244.0, calm::SLOT, 0.0);
 
     // The hand presses twice on the one spot, a few milliseconds apart: the first archives the row, and the second lands on the row that
     // slid under the pointer.
@@ -60,10 +59,9 @@ fn two_quick_presses_on_archive_archive_one_session_and_not_two(cx: &mut TestApp
     assert!(mark_of(cx, &view, &list[1]).is_none(), "the second press came too soon to be meant, and archived the next session");
     // It was taken and not let through to the row, where a click goes back to the session (after the wait for a second click).
     assert!(view.read_with(cx, |ws, _| ws.files.card.pending.is_none()), "the second press fell through to the row under it");
-    // The row that slid under the pointer wears no buttons yet: no cover lies over its title, which has the room that its time leaves it.
+    // The row that slid under the pointer wears no buttons yet: no cover lies over its title. (DELETED, his A1089a, rule 8: the room of its title in points was a pin of look
+    // for the panel's 244 points; the card is wider.)
     let held = spots(cx, handle, "session-");
-    let kept = held["session-title-0"][2];
-    assert!((kept - at_rest).abs() < 0.5, "the buttons are held back, so the title has {kept} and not less than the {at_rest} of the row at rest");
     assert!(!held.contains_key("session-cover-0"), "the buttons are held back, so no cover lies over the title");
 
     // The hand has rested: the buttons are back (the cover lies over the end of the title, which keeps its room: the cover of the
@@ -71,9 +69,7 @@ fn two_quick_presses_on_archive_archive_one_session_and_not_two(cx: &mut TestApp
     crate::widgets::advance_clock(Duration::from_secs(3600) + session_buttons::HOLD + Duration::from_millis(50));
     spots(cx, handle, "session-");
     let back = spots(cx, handle, "session-");
-    let (title, cover) = (back["session-title-0"], back["session-cover-0"]);
-    let over = title[0] + title[2] - cover[0];
-    assert!(over > 19.0, "the buttons are back after the hold: the cover begins at {} and the title ends at {}, it lies over {over}", cover[0], title[0] + title[2]);
+    assert!(back.contains_key("session-cover-0"), "the buttons are back after the hold");
     click_at(cx, handle, x, y);
     assert!(mark_of(cx, &view, &list[1]).is_some_and(|mark| mark.hidden), "a press after the hold archives the next one");
     assert!(mark_of(cx, &view, &list[2]).is_none(), "and only that one");

@@ -11,9 +11,10 @@
 //!
 //! It is the SAME column, not a second sidebar (his A1018, 2026-11-19): while it is drawn, up or on its way, the plan of the chrome's doors reads the column as shown
 //! (`drawn_column`), so its head has the search and the chip of the projects and its foot the funnel, the mark of updates, the `...` menu and the plus, in the list's own places, and
-//! the bar draws none of those at the same time and has them again when the drawer is gone. Only the group `Earlier` stays out of it (the Sessions' panel is beside the panes,
-//! `sessions_in_list`). The first button of its head is the list's hide button where a hand put the list away (the panel sign, which brings the list back into the layout) and
-//! nothing where the list hides itself, for the bar's `tabs-list` is the only door of that drawer.
+//! the bar draws none of those at the same time and has them again when the drawer is gone. The group `Earlier` is in it too (his A1089a: the sessions have no panel beside the panes in
+//! any layout, so ⌥⌘S, the palette and the lines of the menus bring this drawer by hand with the group open and the keyboard in its filter: `sessions_door.rs`; a drawer that the pointer
+//! brought is held while the filter has the keyboard, `drawer_is_held`). The first button of its head is the list's hide button where a hand put the list away (the panel sign, which brings
+//! the list back into the layout) and nothing where the list hides itself, for the bar's `tabs-list` is the only door of that drawer.
 //!
 //! A list that a hand put away (`sidebar.away`: its own button, the palette, the View menu or the swipe) has this drawer at the left edge too (his A964b: the list
 //! comes out by itself when the pointer goes to the edge, for as long as it stays there). That is a SECOND REASON FOR THE DRAWER (`drawer_on`) and not a second
@@ -78,6 +79,9 @@ pub(super) struct Hiding {
     free: bool,
     /// How many cards of tabs are open: each holds the drawer while the pointer is on it, over the panes.
     pub(super) cards: Rc<Cell<usize>>,
+    /// The keyboard is in the field or the rows of the sessions, the group `Earlier` of the drawer (his A1089a): looked at in each frame (`hide_frame`, which has the window to ask), and it holds a
+    /// drawer that the pointer brought as an open menu does, so that it does not go while a person types. A drawer that a hand brought is not held by it: it stays by itself until Escape or a press in a pane.
+    keys: bool,
     /// The timer that ends the 400 ms; none while no clock runs.
     timer: Option<Task<()>>,
     /// Whether the last frame drew the drawer as up.
@@ -97,6 +101,7 @@ impl Hiding {
             pressed: false,
             free: true,
             cards: Rc::default(),
+            keys: false,
             timer: None,
             was_up: false,
             glide: None,
@@ -112,6 +117,7 @@ impl Hiding {
         self.was_up = false;
         self.glide = None;
         self.drawn = false;
+        self.keys = false;
     }
 }
 
@@ -263,7 +269,15 @@ impl Workspace {
             || self.sidebar.carry.is_some()
             || self.edge_is_dragged()
             || self.sidebar.hiding.cards.get() > 0
+            || (self.sidebar.hiding.keys && self.sidebar.hiding.drawer.cause() != Some(hide::Cause::Hand))
             || cx.has_active_drag()
+    }
+
+    /// Whether the keyboard is in the field or the rows of the sessions: the field of the filter, or the stop of the list of rows that a key walks.
+    pub(super) fn sessions_have_keys(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        self.files.sessions.open
+            && (self.files.card.filter.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window))
+                || self.files.card.stops.borrow().get("sessions-list").is_some_and(|stop| stop.contains_focused(window, cx)))
     }
 
     /// How the pointer reaches the list's drawer: `Reach::LIST`, and with `hidden` an edge of no depth, so that the pointer at the edge brings nothing (`tabs_hidden.rs`) while the pointer in a drawer that
@@ -421,7 +435,7 @@ impl Workspace {
         let moment = self.hide_moment(cx);
         self.sidebar.hiding.drawer.put_away(&moment);
         self.end_the_bar_glance();
-        if self.rail_has_keys(window, cx) {
+        if self.rail_has_keys(window, cx) || self.sessions_have_keys(window, cx) {
             self.focus_current(window, cx);
         }
         cx.stop_propagation();
@@ -482,6 +496,7 @@ impl Workspace {
             // A window that is behind has no pointer in it. A drawer that a hand asked for stays.
             self.sidebar.hiding.drawer.point(None);
         }
+        self.sidebar.hiding.keys = self.sessions_have_keys(window, cx);
         let moment = self.hide_moment(cx);
         let now = widgets::now();
         let up = self.sidebar.hiding.drawer.settle(&moment, now);
@@ -491,7 +506,7 @@ impl Workspace {
             let from = hiding.glide.map_or(if hiding.was_up { 1.0 } else { 0.0 }, |glide| glide.at(now));
             hiding.was_up = up;
             hiding.glide = moves.then_some(Glide { from, to: if up { 1.0 } else { 0.0 }, since: now });
-            if !up && self.rail_has_keys(window, cx) {
+            if !up && (self.rail_has_keys(window, cx) || self.sidebar.hiding.keys) {
                 // The keyboard was on the list, which is not drawn any more: it goes back to the pane.
                 self.focus_current(window, cx);
             }

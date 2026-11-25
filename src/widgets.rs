@@ -576,9 +576,6 @@ pub const FADE: Duration = Motion::FAST;
 /// How long what comes up (a dialog card) takes to arrive (`NORMAL`, 150 ms).
 pub const ARRIVAL: Duration = crate::design::motion::NORMAL;
 
-/// How long the wash that lights a row once lasts while it fades (b3422): twice `Motion::SLOW`.
-pub const LIGHT: Duration = Duration::from_millis(600);
-
 /// An element that steps from `0.0` to `1.0` over `time` without putting its own id on GPUI's element stack, so that
 /// every child inside it keeps the same `GlobalElementId` (its open popovers, hover and click state) while the
 /// animation runs, changes epoch, or ends.
@@ -701,18 +698,6 @@ pub fn eased<E: IntoElement + 'static>(
         animator: Box::new(move |this, done| step(this, done).into_any_element()),
     }
     .into_any_element()
-}
-
-/// A wash of `fill` over a row that fades away in `LIGHT`: what lights a row once, as its agent begins to ask for the user.
-/// `since` is how long ago it began; a row that began longer ago than the wash lasts, and a run where motion is not wanted
-/// (`on` is false), get nothing, so that the row is the plain one. `shape` is the wash's box: what it covers and the corner it has,
-/// which the row says (`calm::flash_shape`).
-pub fn lit(on: bool, since: Option<Duration>, fill: Hsla, shape: Div, id: impl Into<ElementId>) -> Option<AnyElement> {
-    if !on || since.is_none_or(|since| since >= LIGHT) {
-        return None;
-    }
-    let wash = shape.bg(fill);
-    Some(eased(true, wash, id, LIGHT, move |wash: Div, done| wash.bg(design::fade(fill, 1.0 - settle(done)))))
 }
 
 /// How big a card is that comes up from `from` of its size to the whole of it, when `done` of the way is done.
@@ -3017,20 +3002,6 @@ mod tests {
             assert!(size >= last && (192.0..=200.0).contains(&size));
             last = size;
         }
-    }
-
-    #[test]
-    fn a_row_is_lit_once_for_a_while_and_only_where_motion_is_wanted() {
-        let wash = |on, since| lit(on, since, gpui_kit::white().opacity(0.18), div().absolute().size_full().rounded(px(10.0)), "a-test");
-        let kind = |element: Option<AnyElement>| element.map(|mut element| element.downcast_mut::<Eased<Div>>().is_some());
-        // Fresh, and wanted: a wash that is animated.
-        assert_eq!(kind(wash(true, Some(Duration::ZERO))), Some(true));
-        assert_eq!(kind(wash(true, Some(LIGHT - Duration::from_millis(1)))), Some(true));
-        // Over (it fades in LIGHT), never begun, or motion not wanted: no wash at all, the plain row.
-        assert!(wash(true, Some(LIGHT)).is_none());
-        assert!(wash(true, None).is_none());
-        assert!(wash(false, Some(Duration::ZERO)).is_none());
-        assert_eq!(LIGHT, Duration::from_millis(600), "a wash lasts as long as two of the slow ones, to the ten milliseconds");
     }
 
     /// What kind of element `eased` made, which is all there is to see of it without a window.

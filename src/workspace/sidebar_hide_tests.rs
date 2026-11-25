@@ -686,7 +686,7 @@ fn the_drawer_of_a_list_that_hides_is_the_lists_own_column_and_has_no_first_butt
     for door in ["side-search", "side-more", "side-eye"] {
         assert!(!rest.contains_key(door), "{door} is the column's: nothing draws it while the drawer is down: {:?}", names(&rest));
     }
-    assert!(!read(cx, &workspace, |ws| ws.sessions_in_list(860.0)), "the Sessions are the panel's while the list hides");
+    assert!(read(cx, &workspace, |ws| ws.sessions_door(860.0) == super::sessions_door::Door::Drawer), "the Sessions are the last group of the drawer while the list hides");
 
     point_at(cx, handle, AT_THE_EDGE, MIDDLE);
     assert!(up(cx, &workspace));
@@ -1044,25 +1044,23 @@ fn f6_brings_the_drawer_and_the_next_stop_or_escape_gives_the_keyboard_back_to_t
 }
 
 #[gpui_kit::test]
-fn the_drawer_is_as_wide_as_the_list_was_dragged_and_lies_over_the_sessions_panel(cx: &mut TestAppContext) {
+fn the_drawer_is_as_wide_as_the_list_was_dragged_and_lies_over_the_panes(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, TabsHide::Auto);
     edit(cx, &workspace, |ws, cx| {
         ws.sidebar.width = Some(310.0);
-        ws.files.sessions.open = true;
         cx.notify();
     });
     settle(cx);
     draw(cx, handle);
-    let (sessions_width, _) = read(cx, &workspace, |ws| ws.files.drawn.get());
-    assert!(sessions_width > 0.0, "the Sessions panel is open at the left of the panes, and stays a panel: the list is hidden");
+    // MENDED to the new fact (his A1089a, rule 8): the drawer used to lie over the Sessions panel that stood beside the panes; that panel is gone, so the panes begin at the window's
+    // gutter (8, by design34) and the drawer lies over them.
     let begin = panes_begin(cx, &workspace);
-    // Mended to the new fact by design34 (rule 8): the gutter of 8 at the window's edge, not the rim of 12.
-    assert_eq!(begin, GUTTER + sessions_width + GAP);
+    assert_eq!(begin, GUTTER);
     point_at(cx, handle, AT_THE_EDGE, MIDDLE);
     let seen = spots(cx, handle, "");
     assert_eq!(seen["tabs-drawer"][2], 310.0, "as wide as the person dragged the list");
-    const { assert!(GUTTER >= EDGE, "the hot edge is the window's margin: the panel at its right begins after it") };
-    assert_eq!(panes_begin(cx, &workspace), begin, "the panes and the panel did not move for the drawer");
+    const { assert!(GUTTER >= EDGE, "the hot edge is the window's margin: the panes begin after it") };
+    assert_eq!(panes_begin(cx, &workspace), begin, "the panes did not move for the drawer");
 }
 
 #[gpui_kit::test]

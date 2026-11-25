@@ -61,8 +61,7 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("msg-row-*", "the keyboard stop of a message, the same box as `chat-said-*` and `msg-box-*`: the words to read and select, which the keys walk (Shift-F10 opens its menu)"),
     ("msg-time-*", "the time of a message, as words"),
     // Pressed, and left under 24 on purpose.
-    ("sessions-edge", "the edge that is dragged to size the Sessions panel: 10 wide down the whole panel, found by a drag, and a wider one would take the panes' room"),
-    ("files-edge", "the edge that is dragged to size the Files panel: as the Sessions one"),
+    ("files-edge", "the edge that is dragged to size the Files panel: 10 wide down the whole panel, found by a drag, and a wider one would take the panes' room"),
     ("tab-disc-*", "the mark of a tab is 20 points high in its chip: the pane in front is a card 24 by 20 and, behind it, a strip of 5 points for each card (`mark::stack`, `build147`; every look's since m2 of A681): a bigger box would take the press from the chip round it, and a press next to a card selects the tab"),
 ];
 
@@ -151,9 +150,9 @@ fn no_control_of_the_window_is_under_24_points_in_any_panel_state(cx: &mut TestA
         // The panes, with the bar, the tabs and a Thread beside a shell: nothing else open.
         look(window, cx, "the panes with a Thread", &["pane-term-2"], &mut misses);
 
-        // Sessions, the panel at the left.
+        // Sessions, the card that the strip hangs from its clock (they have no panel: his A1089a).
         view.update(cx, |ws, cx| {
-            ws.files.sessions.open = true;
+            ws.ask_for_the_sessions();
             cx.notify();
         });
         look(window, cx, "Sessions", &[], &mut misses);

@@ -28,8 +28,6 @@ const OF_THE_FRAME: &[&str] = &[
     // The Board's door of the bar (b1711): no icon button, it says its picture through `controls::chrome_picture`, as they do.
     "bar-board",
     "bar-more",
-    // Mended to the new fact (his A1028, rule 8): the Sessions head's button is the panel's own cross, `sessions-close`, a card's icon button as the Files cross is, so it is NOT of the frame and is read
-    // with the others below; the plus that stood here (`session-new`) is gone from the head.
     "side-eye",
     // Mended to the new fact (his A858, `research95`, rule 8): while the list stands in the layout its head holds the search and its foot the one menu, the same buttons of the frame
     // as the bar's `palette` and `bar-more` (a window with the tabs at the side draws these two and not the bar's).
@@ -76,9 +74,10 @@ fn pictures(cx: &mut TestAppContext, width: f32, layout: TabsLayout, panels: boo
         tab_of(&mut ws, &[91, 92], "calm", window, cx);
         ws.focus_current(window, cx);
         ws.files.open = panels;
-        // The one list (build130_tab_list_one_list): the Sessions are the panel at the left in both layouts now (the section of the sidebar is gone);
-        // this window opens it with the strip only, as it always did.
-        ws.files.sessions.open = panels && layout == TabsLayout::Horizontal;
+        // The Sessions are the card of the strip where there is no list (his A1089a: no panel at the left any more); this window opens it with the strip only, as it always did.
+        if panels && layout == TabsLayout::Horizontal {
+            ws.ask_for_the_sessions();
+        }
         ws
     });
     let settle = |cx: &mut TestAppContext| {

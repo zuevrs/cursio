@@ -44,47 +44,43 @@ pub(super) enum Panes {
     Stacked,
 }
 
-/// One window to read: its list, its panes, the panels beside them and whether one pane is a float.
+/// One window to read: its list, its panes, the panel beside them and whether one pane is a float.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Scene {
     pub(super) name: &'static str,
     pub(super) list: List,
     pub(super) panes: Panes,
-    pub(super) sessions: bool,
     pub(super) files: Option<card::View>,
     pub(super) float: bool,
 }
 
-const fn scene(name: &'static str, list: List, panes: Panes, sessions: bool, files: Option<card::View>, float: bool) -> Scene {
-    Scene { name, list, panes, sessions, files, float }
+const fn scene(name: &'static str, list: List, panes: Panes, files: Option<card::View>, float: bool) -> Scene {
+    Scene { name, list, panes, files, float }
 }
 
 /// The scenes of the task: one pane, two side by side, two stacked; the list at the left, at the right, put away; the panels; a float; and the tabs along the top, which
 /// have no list.
 pub(super) const SCENES: &[Scene] = &[
-    scene("one pane, list at left", List::Left, Panes::One, false, None, false),
-    scene("two panes side by side, list at left", List::Left, Panes::Beside, false, None, false),
-    scene("two panes stacked, list at left", List::Left, Panes::Stacked, false, None, false),
-    scene("one pane, list at right", List::Right, Panes::One, false, None, false),
-    scene("two panes side by side, list at right", List::Right, Panes::Beside, false, None, false),
-    scene("one pane, list put away", List::Away, Panes::One, false, None, false),
-    scene("two panes side by side, list put away", List::Away, Panes::Beside, false, None, false),
-    scene("two panes stacked, list put away", List::Away, Panes::Stacked, false, None, false),
-    scene("one pane, tabs along the top", List::Top, Panes::One, false, None, false),
-    // The tabs along the top have no list to hold the Sessions in place, so their panel stands at the left of the panes, under the strip like the panes' own cards.
-    scene("tabs along the top, Sessions panel at left", List::Top, Panes::One, true, None, false),
-    scene("tabs along the top, Sessions panel at left and Files dock at right", List::Top, Panes::One, true, Some(card::View::Files), false),
-    scene("one pane, Files dock at right", List::Left, Panes::One, false, Some(card::View::Files), false),
-    scene("one pane, Changes dock at right", List::Left, Panes::One, false, Some(card::View::Changes), false),
-    // Mended to the new fact (`build297_sessions_in_the_list`, his A857, rule 8): a list at the left holds the Sessions as its last group, opened in place, so no panel of theirs stands
-    // between it and the panes, and the two scenes that read that panel (the list at the left, the Sessions open, with and without the Files dock) describe a window that is gone. The
-    // panel still stands where there is no list in the layout: the list put away has its scene below.
-    scene("list put away, Files dock at right", List::Away, Panes::One, false, Some(card::View::Files), false),
-    scene("list put away, Sessions panel at left", List::Away, Panes::One, true, None, false),
+    scene("one pane, list at left", List::Left, Panes::One, None, false),
+    scene("two panes side by side, list at left", List::Left, Panes::Beside, None, false),
+    scene("two panes stacked, list at left", List::Left, Panes::Stacked, None, false),
+    scene("one pane, list at right", List::Right, Panes::One, None, false),
+    scene("two panes side by side, list at right", List::Right, Panes::Beside, None, false),
+    scene("one pane, list put away", List::Away, Panes::One, None, false),
+    scene("two panes side by side, list put away", List::Away, Panes::Beside, None, false),
+    scene("two panes stacked, list put away", List::Away, Panes::Stacked, None, false),
+    scene("one pane, tabs along the top", List::Top, Panes::One, None, false),
+    // Mended to the new fact (his A1089a, rule 8): the Sessions have no panel of their own in any layout (they are the last group of the list, its drawer, or the card that hangs from the
+    // clock of the strip, which no table of cards beside the panes reads), so the scenes that read that panel (the tabs along the top, and the list put away, with the Sessions open) are gone,
+    // and the one with the Files dock beside the panel stands with the dock alone.
+    scene("tabs along the top, Files dock at right", List::Top, Panes::One, Some(card::View::Files), false),
+    scene("one pane, Files dock at right", List::Left, Panes::One, Some(card::View::Files), false),
+    scene("one pane, Changes dock at right", List::Left, Panes::One, Some(card::View::Changes), false),
+    scene("list put away, Files dock at right", List::Away, Panes::One, Some(card::View::Files), false),
     // Mended to the new fact (build314, his A914e, rule 8): with the list at the right the Files dock stands at the LEFT of the panes, so each edge has one sidebar (the scene was called
     // `list at right, Files dock at right`, two sidebars at one edge).
-    scene("list at right, Files dock at left", List::Right, Panes::One, false, Some(card::View::Files), false),
-    scene("a float over one tiled pane, list at left", List::Left, Panes::One, false, None, true),
+    scene("list at right, Files dock at left", List::Right, Panes::One, Some(card::View::Files), false),
+    scene("a float over one tiled pane, list at left", List::Left, Panes::One, None, true),
 ];
 
 /// The two looks the table reads.
@@ -117,7 +113,6 @@ pub(super) fn open_scene(
                     ws.tabs[0].root = Node::Split { axis: Axis::Rows, ratio: 0.5, placed: false, first: Box::new(Node::Leaf(1)), second: Box::new(Node::Leaf(2)) };
                 }
                 ws.active = 0;
-                ws.files.sessions.open = scene.sessions;
                 ws.files.open = scene.files.is_some();
                 if let Some(view) = scene.files {
                     ws.files.card.view = view;
@@ -361,9 +356,6 @@ pub(super) fn measure(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle
         // The head is in the card (no row of its own on a Mac), so the card's quad begins at its own top in every case.
         rows.push(read_card(&seen, ground, &format!("pane {id}"), *rect, rect.y, Furniture { list, band }, window));
     }
-    if let Some(rect) = cards.sessions {
-        rows.push(read_card(&seen, ground, "sessions", rect, rect.y, Furniture { list, band }, window));
-    }
     if let Some(rect) = cards.files {
         rows.push(read_card(&seen, ground, "files", rect, rect.y, Furniture { list, band }, window));
     }
@@ -571,7 +563,7 @@ fn a_card_stands_the_gutter_in_from_the_edges_and_touches_the_list_in_both_looks
         if style == InterfaceStyle::Glass && !crate::theme::glass_supported() {
             continue;
         }
-        for scene in SCENES.iter().filter(|scene| scene.panes == Panes::One && !scene.sessions && scene.files.is_none() && !scene.float) {
+        for scene in SCENES.iter().filter(|scene| scene.panes == Panes::One && scene.files.is_none() && !scene.float) {
             let (_guard, handle, view) = open_scene(cx, *scene, style, false, size);
             let (rect, edges, top) = cx.update(|cx| {
                 let ws = view.read(cx);
@@ -605,7 +597,7 @@ fn a_panel_and_the_panes_beside_it_and_two_panes_have_the_gap_of_8_in_both_looks
             continue;
         }
         let between = GAP;
-        for scene in SCENES.iter().filter(|scene| scene.files.is_some() || scene.sessions) {
+        for scene in SCENES.iter().filter(|scene| scene.files.is_some()) {
             let (_guard, handle, view) = open_scene(cx, *scene, style, false, size);
             let (room, panes, edges, at_left) = cx.update(|cx| {
                 let ws = view.read(cx);
@@ -626,9 +618,6 @@ fn a_panel_and_the_panes_beside_it_and_two_panes_have_the_gap_of_8_in_both_looks
                 }
                 assert!((files.bottom() - (size.1 - GUTTER)).abs() <= SAME, "{what}: the panel's foot is at {}", files.bottom());
             }
-            if let Some(sessions) = room.sessions {
-                assert!((rect.x - sessions.right() - between).abs() <= SAME, "{what}: the panel ends at {} and the panes begin at {}: the gap should be {between}", sessions.right(), rect.x);
-            }
             cx.update_window(handle, |_, window, _| window.remove_window()).ok();
         }
         for name in ["two panes side by side, list at left", "two panes stacked, list at left"] {
@@ -643,46 +632,9 @@ fn a_panel_and_the_panes_beside_it_and_two_panes_have_the_gap_of_8_in_both_looks
     }
 }
 
-/// The tabs along the top with the Sessions panel open at the left of the panes (there is no list to hold the Sessions in place), alone and with the Files dock at the right: the panel, the
-/// dock and the pane begin at one top, the foot of the bar's row, and what lies between the foot of the tabs in that row and the top of the cards is what lies above the tabs (the chips
-/// stand on the middle of the row, `row_of_the_bar`), in both looks and at both sizes. (The strip's own box is the whole height of the row, so the space is read from the chips and not from it.)
-/// Mended to the new fact (2026-11-22, the squash of `pack_small_mends_mac_1120`): the test was written before `dd60d60e7` (2026-11-21), which gave the strip a row of its own, 46 (40 in the compact
-/// look), and chips of their own, 34 (32), from one table (`design::top_row`): the chips stand on the middle of the row, 6 (4) from its top and from its foot, so the cards begin 6 (4) under
-/// them, where the test read the gutter of 8 that the other three sides of the cards have.
-#[gpui_kit::test]
-fn with_the_tabs_along_the_top_the_sessions_panel_and_the_dock_begin_at_the_foot_of_the_bar_where_the_pane_does(cx: &mut TestAppContext) {
-    for name in ["tabs along the top, Sessions panel at left", "tabs along the top, Sessions panel at left and Files dock at right"] {
-        let scene = *SCENES.iter().find(|scene| scene.name == name).expect("the scene is in the table");
-        for (look, style) in LOOKS {
-            if style == InterfaceStyle::Glass && !crate::theme::glass_supported() {
-                continue;
-            }
-            for size in SIZES {
-                let (_guard, handle, view) = open_scene(cx, scene, style, false, size);
-                let chip = spots(cx, handle, "tab-0")["tab-0"];
-                let (room, panes, bar) = cx.update(|cx| {
-                    let ws = view.read(cx);
-                    (ws.card_room(size), ws.layout.panes.clone(), ws.bar_height())
-                });
-                let what = format!("{look}, {name}, {}x{}", size.0, size.1);
-                let under_the_tabs = |top: f32| top - (chip[1] + chip[3]);
-                let beside = [("Sessions panel", room.sessions), ("Files dock", room.files)];
-                assert_eq!(beside.iter().filter(|(_, card)| card.is_some()).count(), if scene.files.is_some() { 2 } else { 1 }, "{what}: the cards beside the panes are not the ones the scene opened");
-                for (card, rect) in beside.into_iter().filter_map(|(card, rect)| Some((card, rect?))) {
-                    assert!(
-                        (under_the_tabs(rect.y) - chip[1]).abs() <= SAME,
-                        "{what}: the {card} begins {} under the tabs and should {} (the space above them: the chips stand on the middle of the row) (tab {chip:?}, card {rect:?}, bar {bar})",
-                        under_the_tabs(rect.y),
-                        chip[1]
-                    );
-                    assert!((rect.y - panes[0].1.y).abs() <= SAME, "{what}: the {card} begins at y={} and the pane at y={}", rect.y, panes[0].1.y);
-                    assert!((rect.y - bar).abs() <= SAME, "{what}: the {card} begins at y={} and the bar's row ends at {bar}", rect.y);
-                }
-                cx.update_window(handle, |_, window, _| window.remove_window()).ok();
-            }
-        }
-    }
-}
+// DELETED (his A1089a, rule 8: a pin of LOOK): `with_the_tabs_along_the_top_the_sessions_panel_and_the_dock_begin_at_the_foot_of_the_bar_where_the_pane_does` read where the Sessions panel at the left
+// of the panes and the Files dock began under the strip (the foot of the bar's row, the space above the chips). The panel is gone; the dock's place under the strip is pinned by the one table of
+// the cards (`in_both_looks_every_card_has_the_gutter_of_8_on_every_side_that_has_a_neighbour_or_an_edge`, with the scene of the dock under the strip) and by `glass_edges_gui.sh` (section 6).
 
 /// What the Glass draws at the sides and corners of a card, read from the quads of the frame (one pane, the list at the left): the gutter of 8 on three sides and none at the list,
 /// four round corners of 10, no row of a head above the card (the head is in it), and the line round it: in Dark one hairline that can be seen, in Light none that can be (the card is

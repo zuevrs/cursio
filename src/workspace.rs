@@ -733,6 +733,8 @@ mod glass_head_window_tests;
 mod sidebar_hide_tests;
 // The drawer of that list: the pointer's ear, the frame, the doors of a hand and the mark of a waiting tab (`tabs_hide`, `build124` t3).
 mod sidebar_hide;
+// Where the sessions are shown, in every layout (his A1089a): the last group of the list, of its drawer, or a card that hangs from the clock of the strip.
+mod sessions_door;
 // The same drawer at the left edge for a list that a hand put away, with `tabs_hide` at `never` (his A964b).
 #[cfg(all(test, feature = "offscreen"))]
 mod sidebar_edge_away_tests;
@@ -1116,9 +1118,6 @@ mod plugin_places;
 mod plugin_places_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod plugin_places_window_tests;
-// The head of the Sessions panel ends in the cross that puts the panel away, where the plus of a new Thread stood (his A1028).
-#[cfg(all(test, feature = "offscreen"))]
-mod sessions_close_tests;
 // The door between a Thread and the agent's own screen, by the id of a session, for the agents that are asked what they have (Droid first), and the Sessions panel that lists what they said.
 #[cfg(all(test, feature = "offscreen"))]
 mod switch_agents_door_tests;
@@ -1661,17 +1660,15 @@ pub(crate) fn lights_fit(middle: f32, size: crate::sidebar::reveal::LightsSize) 
 const INSET: f32 = 12.0;
 /// Space between neighbouring panes; a divider lives in it.
 const GAP: f32 = 8.0;
-const HEADER_HEIGHT: f32 = 36.0;
 /// How wide the files' panel (at the right of the panes) is, until it is taken by the edge. 280 since `b868`: it was 244, and MonoCode's is 288 and
 /// Zeron's 286, the two other GPUI apps with a files and changes panel. A width that a person made with the edge is kept as it was made.
 const FILES_WIDTH: f32 = 280.0;
-/// How wide the sessions are at the other side of the panes, until their edge is taken.
-const SESSIONS_WIDTH: f32 = 244.0;
-/// The least the panel at the left is made, which is also the least a head of a panel is laid out for (the panel at the right has its
-/// own, `files_panel::CHANGES_LEAST`), and the most, of the width of the window, that either is made.
+/// The least a head of a card is laid out for (the panel at the right has its own least, `files_panel::CHANGES_LEAST`): what the tests of the head and of the width of the panel measure by.
+#[cfg(test)]
 const FILES_LEAST: f32 = 180.0;
+/// The most, of the width of the window, that the panel is made.
 const FILES_MOST: f32 = 0.5;
-/// The least the panes are left between the two panels: a window too narrow for that puts the panels away (see
+/// The least the panes are left beside the panel: a window too narrow for that puts the panel away (see
 /// `files_panel::fit_docks`).
 const PANES_LEAST: f32 = 320.0;
 /// How often the folders that are open are read again, for changes.
@@ -2245,23 +2242,31 @@ struct Projects {
     times: Option<Task<()>>,
 }
 
-/// What one of the two panels beside the panes keeps of itself: whether it is open, how wide it was made once its edge
-/// was taken, and whether the edge is being taken now.
+/// What the panel beside the panes keeps of itself: whether it is open and how wide it was made once its edge
+/// was taken (the edge being taken now is `FilesPanel::resizing`).
 #[derive(Default)]
 struct Dock {
     open: bool,
     width: Option<f32>,
-    resizing: bool,
 }
 
-/// The project's panels beside the panes: the sessions at the left (next to the sidebar, when there is one), and at the
-/// right the files and the changes. The fields that are not said to be of the sessions are of the one at the right.
+/// What the sessions of the project keep of themselves: whether the group `Earlier` of the list is open, which is the one flag that the list, its drawer and the card that the strip opens
+/// all read (`sessions_door.rs`). They have no panel beside the panes and no width.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Group {
+    open: bool,
+}
+
+/// The project's panel beside the panes, the files and the changes at the right, and the sessions, which stand in the list of the tabs. The fields that are not said to be of the sessions
+/// are of the panel.
 #[derive(Default)]
 struct FilesPanel {
     /// The panel at the right is open: the files and the changes.
     open: bool,
-    /// The panel at the left: the sessions of the project.
-    sessions: Dock,
+    /// The sessions of the project, the last group of the list of the tabs.
+    sessions: Group,
+    /// Where the sessions are shown in this window and what the strip's card asks of the frame (`sessions_door.rs`).
+    pop: sessions_door::Pop,
     /// The folder of the pane it follows, as it was last looked at.
     following: Option<PathBuf>,
     tree: Option<files::Tree>,
@@ -2324,9 +2329,8 @@ struct FilesPanel {
     changed_only: bool,
     /// What else the panels show: the sessions and the changes.
     card: card::Card,
-    /// How wide the panel at the left and the one at the right were drawn in the last frame (0: not drawn, closed or with no
-    /// room). A scripted run reads it, and the bar tells from it where the project is named.
-    drawn: std::cell::Cell<(f32, f32)>,
+    /// How wide the panel was drawn in the last frame (0: not drawn, closed or with no room). A scripted run reads it.
+    drawn: std::cell::Cell<f32>,
     /// The edge of the panes that the panel at the right stood at in the last frame (`tabs_side::FilesAt`): the bar's button follows it, and a scripted run reads it.
     at: std::cell::Cell<tabs_side::FilesAt>,
     /// Where the panel's left side was drawn in the last frame and at which edge, and the panel that is crossing to the other edge now (`files_panel::Crossing`).
@@ -2350,7 +2354,7 @@ struct FilesPanel {
     /// How a file goes to the Trash, where a test puts a stand-in in place of the system's (`files_ops`).
     #[cfg(target_os = "macos")]
     trash_with: Option<files_ops::TrashCall>,
-    /// The panel at the right fills the whole window, over the panes and the panel of the sessions (`files_fill.rs`, b3556): asked by the key, ended by it, by putting the panel away and by a window with
+    /// The panel at the right fills the whole window, over the panes (`files_fill.rs`, b3556): asked by the key, ended by it, by putting the panel away and by a window with
     /// no room for it. The panes are laid out as they were.
     fills: bool,
     /// The keyboard is being taken to the panel that fills the window: a call for the panes' keyboard that comes of it goes to the panes, and does not ask for the panel again.
@@ -3134,7 +3138,7 @@ impl Render for Workspace {
             // It has no view to keep: Zen mode ends with the last tab.
             self.zen = None;
             // It has no panes to make a row of: the window's buttons go back to the middle of its bar (`one_row.rs`).
-            self.note_one_row(false, false, &[], 0.0, window);
+            self.note_one_row(false, &[], 0.0, window);
             return self.render_empty(window, cx);
         }
         // In Zen mode the tab in front shows the one pane that has the keyboard, decided before anything is laid out (`zen.rs`).
@@ -3257,8 +3261,6 @@ impl Render for Workspace {
         // The chrome is laid out in design points: what the window says is divided by the scale, and `px` multiplies it back.
         crate::scale::apply(window);
         let viewport = crate::scale::viewport(window);
-        // Where the sessions are drawn in this frame (the body of the list's group `Earlier`, or the panel), before anything reads or follows them.
-        self.files.card.in_list.set(self.sessions_in_list(f32::from(viewport.width)));
         self.overview_settle((f32::from(viewport.width), f32::from(viewport.height)), window, cx);
         // The lines of the files that were there are not, perhaps.
         probe::forget_named("file-");
@@ -3322,11 +3324,11 @@ impl Render for Workspace {
         let strip_out = self.strip_frame(window, cx);
         // The top buttons that come only under the pointer while the list is away (`chrome_pill.rs`): decided before the one row is, which asks whether it has a corner.
         let chrome = self.chrome_frame(window, cx);
-        // The sessions take the left of what is left (beside the sidebar when there is one), the files and the changes
-        // its right (beside the sidebar when it is at the right: from the window's edge, the list, then the panel), and the panes what is between them:
-        // a panel that is open and has no room is not drawn (see `fit_docks`).
-        let (sessions_width, files_width) = self.docks(f32::from(viewport.width));
-        self.files.drawn.set((sessions_width, files_width));
+        // The files and the changes take the right of what is left (beside the sidebar when it is at the right: from the window's edge, the list, then the panel), and the panes what is
+        // left: a panel that is open and has no room is not drawn (see `fit_docks`). The sessions have no panel: where they are shown is `sessions_door`.
+        let files_width = self.files_dock(f32::from(viewport.width));
+        self.files.drawn.set(files_width);
+        self.files.pop.door.set(self.sessions_door(f32::from(viewport.width)));
         // With the list at the right the files and the changes stand at the LEFT of the panes, so that each edge of the window has one sidebar (`tabs_side::FilesAt`).
         let files_at = self.files_edge(f32::from(viewport.width));
         self.files.at.set(files_at);
@@ -3339,7 +3341,7 @@ impl Render for Workspace {
         // Windows (`one_surface.rs`).
         let margins = self.margins(f32::from(viewport.width));
         // The strip at the window's foot takes its row off the height that the cards have (`strip_bottom.rs`).
-        let cards = tabs_side::room((f32::from(viewport.width), self.cards_height(f32::from(viewport.height))), edges, top, (sessions_width, files_width), margins, files_at);
+        let cards = tabs_side::room((f32::from(viewport.width), self.cards_height(f32::from(viewport.height))), edges, top, files_width, margins, files_at);
         // A panel that went to the other edge since the frame before glides across (`files_panel::Crossing`); the panes are laid out where they end.
         self.follow_files_edge(cards.files.map(|rect| (rect.x, files_at)), cx);
         let area = cards.panes;
@@ -3370,7 +3372,7 @@ impl Render for Workspace {
         }
         self.files.beside_seen.set(beside);
         // What the row is, told to the heads and the panel that are drawn below: which card wears the window's corner, and which heads take the window by.
-        self.note_one_row(one_row, sessions_width > 0.0, &self.layout.panes, top, window);
+        self.note_one_row(one_row, &self.layout.panes, top, window);
         // In a window of a Mac, in either style, the heads stay in their cards and the bar's buttons stand over the right end of the head of the card at the window's right edge: the
         // pane, or Files and Changes (`HeadRow::over`). In a window of Windows, with the list at the left, the heads of the panes at the top stand in the bar's row and the cards
         // begin under it (`head_row.rs`): one row, not two.
@@ -3582,9 +3584,8 @@ impl Render for Workspace {
                         this.touch(cx);
                         cx.notify();
                     }
-                    // Both edges are let go, whichever of them was taken.
-                    let (sessions, files) = (std::mem::take(&mut this.files.sessions.resizing), std::mem::take(&mut this.files.resizing));
-                    if sessions || files {
+                    // The edge of the panel is let go.
+                    if std::mem::take(&mut this.files.resizing) {
                         this.touch(cx);
                         cx.notify();
                     }
@@ -3627,13 +3628,8 @@ impl Render for Workspace {
             layer.push(rows.bar);
             foot = rows.foot;
         }
-        if let Some(rect) = cards.sessions {
-            layer.push(self.render_sessions(rect, window, cx).into_any_element());
-            layer.push(self.render_dock_edge(files_panel::Side::Left, rect, cx).into_any_element());
-        } else {
-            // A panel that is not drawn has no pointer on it (`hold_still`, b2855).
-            self.files.card.hold.away();
-        }
+        // The sessions have no panel beside the panes: nothing is drawn here for them, and no pointer is on one (`hold_still`, b2855).
+        self.files.card.hold.away();
         // The panel of the files and the changes: before the panes, or over them while it glides to the other edge (`render_files_layers`), or over the whole window while it fills it (`files_fill.rs`).
         let fill = self.files_fill_rect(&cards, one_row);
         let mut files_over_panes = Vec::new();
@@ -3757,6 +3753,10 @@ impl Render for Workspace {
         }
         // The card of what the agents do, from the eye of the tabs along the top (b3344): over the panes as the lists are, and over the bar while it hangs from it.
         if let Some(card) = self.render_activity_card((f32::from(viewport.width), f32::from(viewport.height)), window, cx) {
+            root = root.child(card);
+        }
+        // The sessions of the project as a card, from the clock of the tabs along the top (`sessions_door.rs`): over the panes as the card of the eye is.
+        if let Some(card) = self.render_sessions_card((f32::from(viewport.width), f32::from(viewport.height)), window, cx) {
             root = root.child(card);
         }
         // The question that the first run of a line of a key that runs a program asks (`key_run.rs`): over the panes, under the menus.

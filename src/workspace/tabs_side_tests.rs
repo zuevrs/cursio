@@ -40,15 +40,14 @@ fn files_at(side: TabsSide) -> FilesAt {
 }
 
 /// The cards of a window as `Workspace::render` worked them out before the list had a side, the formulas as they stood: `left` is the width of a list at the left.
-/// A list at the left must still lay the window out so, to the bit.
-fn before(window: (f32, f32), left: f32, top: f32, docks: (f32, f32)) -> (Rect, Option<Rect>, Option<Rect>) {
+/// A list at the left must still lay the window out so, to the bit. Mended to the new fact (his A1089a, rule 8): the second panel of those formulas, the Sessions' at the left of
+/// the panes, is gone, so the formulas have the Files panel alone.
+fn before(window: (f32, f32), left: f32, top: f32, files: f32) -> (Rect, Option<Rect>) {
     let (width, height) = window;
-    let (sessions, files) = docks;
-    let (beside_left, beside_right) = (if sessions > 0.0 { sessions + GAP } else { 0.0 }, if files > 0.0 { files + GAP } else { 0.0 });
+    let beside_right = if files > 0.0 { files + GAP } else { 0.0 };
     let tall = (height - top - INSET).max(0.0);
     (
-        Rect::new(left + INSET + beside_left, top, (width - left - 2.0 * INSET - beside_left - beside_right).max(0.0), tall),
-        (sessions > 0.0).then(|| Rect::new(left + INSET, top, sessions, tall)),
+        Rect::new(left + INSET, top, (width - left - 2.0 * INSET - beside_right).max(0.0), tall),
         (files > 0.0).then(|| Rect::new(width - INSET - files, top, files, tall)),
     )
 }
@@ -57,63 +56,55 @@ fn before(window: (f32, f32), left: f32, top: f32, docks: (f32, f32)) -> (Rect, 
 fn a_list_at_the_left_lays_the_window_out_as_it_did_before_the_list_had_a_side() {
     for width in [410.0, 700.0, 1440.0] {
         for list in [0.0, model::LEAST, model::WIDTH, model::MOST] {
-            for docks in [(0.0, 0.0), (SESSIONS_WIDTH, 0.0), (0.0, FILES_WIDTH), (SESSIONS_WIDTH, FILES_WIDTH), (300.5, 410.25)] {
-                let cards = room((width, 900.0), model::edges(list, TabsSide::Left), BAR_HEIGHT, docks, GROUND, files_at(TabsSide::Left));
-                let (panes, sessions, files) = before((width, 900.0), list, BAR_HEIGHT, docks);
-                let said = format!("{width} wide, list {list}, panels {docks:?}");
+            for files in [0.0, FILES_WIDTH, 410.25] {
+                let cards = room((width, 900.0), model::edges(list, TabsSide::Left), BAR_HEIGHT, files, GROUND, files_at(TabsSide::Left));
+                let (panes, panel) = before((width, 900.0), list, BAR_HEIGHT, files);
+                let said = format!("{width} wide, list {list}, panel {files}");
                 assert_eq!(cards.panes, panes, "the panes: {said}");
-                assert_eq!(cards.sessions, sessions, "the Sessions panel: {said}");
-                assert_eq!(cards.files, files, "the Files panel: {said}");
+                assert_eq!(cards.files, panel, "the Files panel: {said}");
             }
         }
     }
 }
 
 /// Mended to the new fact (build314, his A914e: "two right sidebars is not pretty", rule 8): this pin said that with the list at the right the Files panel stands BETWEEN the panes and the
-/// list (the Sessions panel, the panes, the Files panel, the list). Each edge of the window has ONE sidebar now: the Files panel stands at the LEFT of the panes, after the Sessions panel
-/// where that is drawn, and the list is alone at the right edge, with the panes up to it.
+/// list. Each edge of the window has ONE sidebar now: the Files panel stands at the LEFT of the panes, and the list is alone at the right edge, with the panes up to it. Mended again
+/// (his A1089a, rule 8): the Sessions panel that stood before the Files panel at the left edge is gone, so the Files panel is the first card there.
 #[test]
 fn a_list_at_the_right_stands_from_the_windows_edge_alone_and_the_files_panel_goes_to_the_left_of_the_panes() {
     let (window, list) = ((1440.0, 900.0), 240.0);
-    let (sessions, files) = (SESSIONS_WIDTH, FILES_WIDTH);
-    let cards = room(window, model::edges(list, TabsSide::Right), BAR_HEIGHT, (sessions, files), GROUND, FilesAt::Left);
-    let (sessions_rect, files_rect) = (cards.sessions.expect("the Sessions panel is drawn"), cards.files.expect("the Files panel is drawn"));
-    // From the window's left edge: the Sessions panel, the Files panel, the panes, and then the list, which ends at the window's right edge.
-    assert_eq!(sessions_rect.x, INSET, "the Sessions panel keeps the margin at the window's own left edge, with no list there");
-    assert_eq!(files_rect.x, sessions_rect.right() + GAP, "the Files panel is a gap after the Sessions panel");
+    let files = FILES_WIDTH;
+    let cards = room(window, model::edges(list, TabsSide::Right), BAR_HEIGHT, files, GROUND, FilesAt::Left);
+    let files_rect = cards.files.expect("the Files panel is drawn");
+    // From the window's left edge: the Files panel, the panes, and then the list, which ends at the window's right edge.
+    assert_eq!(files_rect.x, INSET, "the Files panel keeps the margin at the window's own left edge, with no list there");
     assert_eq!(cards.panes.x, files_rect.right() + GAP, "and the panes a gap after the Files panel");
-    assert_eq!(cards.panes.x, INSET + sessions + GAP + files + GAP);
+    assert_eq!(cards.panes.x, INSET + files + GAP);
     assert_eq!(cards.panes.right(), window.0 - list - INSET, "the panes stand the margin short of the list, which is alone at the right edge");
     assert!(cards.panes.right() + INSET <= window.0 - list + 0.001, "so the panes and the list do not overlap");
-    for rect in [sessions_rect, files_rect, cards.panes] {
+    for rect in [files_rect, cards.panes] {
         assert_eq!((rect.y, rect.h), (BAR_HEIGHT, window.1 - BAR_HEIGHT - INSET), "every card is as tall as the others: {rect:?}");
     }
-    // Where the Sessions panel is not drawn (the list holds the Sessions as its last group, so it is none with the list shown), the Files panel is the first card at the window's left edge.
-    let alone = room(window, model::edges(list, TabsSide::Right), BAR_HEIGHT, (0.0, files), GROUND, FilesAt::Left);
-    let alone_files = alone.files.expect("the Files panel is drawn");
-    assert_eq!((alone.sessions, alone_files.x, alone_files.w), (None, INSET, files));
-    assert_eq!((alone.panes.x, alone.panes.right()), (INSET + files + GAP, window.0 - list - INSET));
     // With no panel the panes take the room between the margin and the list.
-    let bare = room(window, model::edges(list, TabsSide::Right), BAR_HEIGHT, (0.0, 0.0), GROUND, FilesAt::Left);
-    assert_eq!((bare.sessions, bare.files), (None, None));
+    let bare = room(window, model::edges(list, TabsSide::Right), BAR_HEIGHT, 0.0, GROUND, FilesAt::Left);
+    assert_eq!(bare.files, None);
     assert_eq!((bare.panes.x, bare.panes.right()), (INSET, window.0 - list - INSET));
 }
 
-/// The two edges, side by side: the same widths take the same room whichever edge the Files panel stands at, so the panes are as wide at one edge as at the other and the panel is
+/// The two edges, side by side: the same width takes the same room whichever edge the Files panel stands at, so the panes are as wide at one edge as at the other and the panel is
 /// asked for the same width. The panel is `files` wide and goes before or after the panes, by what `FilesAt` says; nothing else moves.
 #[test]
 fn the_files_panel_takes_the_same_room_at_either_edge_of_the_panes() {
     let (window, list) = ((1440.0, 900.0), 240.0);
     for (edges, margins) in [(model::edges(0.0, TabsSide::Left), GROUND), (model::edges(list, TabsSide::Left), GROUND), (model::edges(list, TabsSide::Right), GROUND), (model::edges(list, TabsSide::Right), Margins::of(true, model::edges(list, TabsSide::Right)))] {
-        for docks in [(0.0, FILES_WIDTH), (SESSIONS_WIDTH, FILES_WIDTH), (0.0, 300.5)] {
-            let (at_right, at_left) = (room(window, edges, BAR_HEIGHT, docks, margins, FilesAt::Right), room(window, edges, BAR_HEIGHT, docks, margins, FilesAt::Left));
-            let said = format!("{edges:?} {docks:?}");
+        for files in [FILES_WIDTH, 300.5] {
+            let (at_right, at_left) = (room(window, edges, BAR_HEIGHT, files, margins, FilesAt::Right), room(window, edges, BAR_HEIGHT, files, margins, FilesAt::Left));
+            let said = format!("{edges:?} {files:?}");
             assert_eq!(at_right.panes.w, at_left.panes.w, "the panes are as wide at either edge: {said}");
             assert_eq!(at_right.files.map(|rect| (rect.y, rect.w, rect.h)), at_left.files.map(|rect| (rect.y, rect.w, rect.h)), "the panel is as wide and as tall: {said}");
-            assert_eq!(at_right.sessions, at_left.sessions, "the Sessions panel is where it was: {said}");
             let (right, left) = (at_right.files.expect("drawn"), at_left.files.expect("drawn"));
             assert!(left.right() <= at_left.panes.x - margins.between + 0.001 && right.x >= at_right.panes.right() + margins.between - 0.001, "the panel is before the panes at the left edge and after them at the right: {said}");
-            assert_eq!(left.x, first_left(edges, margins, docks.0), "and begins where `first_left` says: {said}");
+            assert_eq!(left.x, first_left(edges, margins), "and begins where `first_left` says: {said}");
         }
     }
 }
@@ -125,31 +116,29 @@ fn the_pointer_that_takes_the_files_edge_makes_the_panel_as_wide_as_the_room_say
     let (width, list) = (1440.0, 240.0);
     for (side, margins) in [(TabsSide::Left, GROUND), (TabsSide::Right, GROUND), (TabsSide::Right, Margins::of(true, model::edges(list, TabsSide::Right))), (TabsSide::Left, Margins::of(true, model::edges(list, TabsSide::Left)))] {
         let edges = model::edges(list, side);
-        for sessions in [0.0, SESSIONS_WIDTH] {
-            let at = files_at(side);
-            // A panel of this width is laid out by `room`; the pointer on the edge that faces the panes must give the same width back.
-            for files in [200.0, FILES_WIDTH, 417.25] {
-                let cards = room((width, 900.0), edges, BAR_HEIGHT, (sessions, files), margins, at);
-                let panel = cards.files.expect("the panel is drawn");
-                let pointer = match at {
-                    FilesAt::Left => panel.right(),
-                    FilesAt::Right => panel.x,
-                };
-                let said = format!("{side:?} {margins:?} sessions {sessions} files {files}");
-                assert!((files_width_at(at, pointer, width, edges, margins, sessions) - files).abs() < 0.001, "the pointer on the panel's edge gives its width back: {said}");
-                // A pointer 10 points further from the panel is 10 points wider.
-                let further = match at {
-                    FilesAt::Left => pointer + 10.0,
-                    FilesAt::Right => pointer - 10.0,
-                };
-                assert!((files_width_at(at, further, width, edges, margins, sessions) - (files + 10.0)).abs() < 0.001, "and 10 points on is 10 points wider: {said}");
-            }
+        let at = files_at(side);
+        // A panel of this width is laid out by `room`; the pointer on the edge that faces the panes must give the same width back.
+        for files in [200.0, FILES_WIDTH, 417.25] {
+            let cards = room((width, 900.0), edges, BAR_HEIGHT, files, margins, at);
+            let panel = cards.files.expect("the panel is drawn");
+            let pointer = match at {
+                FilesAt::Left => panel.right(),
+                FilesAt::Right => panel.x,
+            };
+            let said = format!("{side:?} {margins:?} files {files}");
+            assert!((files_width_at(at, pointer, width, edges, margins) - files).abs() < 0.001, "the pointer on the panel's edge gives its width back: {said}");
+            // A pointer 10 points further from the panel is 10 points wider.
+            let further = match at {
+                FilesAt::Left => pointer + 10.0,
+                FilesAt::Right => pointer - 10.0,
+            };
+            assert!((files_width_at(at, further, width, edges, margins) - (files + 10.0)).abs() < 0.001, "and 10 points on is 10 points wider: {said}");
         }
     }
 }
 
-/// The strip that is taken to resize a panel is across the gap between the panel and the panes: on the right side of a panel at the left of the panes (the Sessions panel and the
-/// Files panel at the left edge) and on the left side of one at their right, its middle on the side that faces them, whichever panel it is.
+/// The strip that is taken to resize a panel is across the gap between the panel and the panes: on the right side of a panel at the left of the panes (the Files panel at the left edge)
+/// and on the left side of one at their right, its middle on the side that faces them.
 #[test]
 fn the_strip_to_resize_a_panel_stands_on_the_side_that_faces_the_panes() {
     let panel = Rect::new(100.0, 44.0, 300.0, 600.0);
@@ -180,7 +169,7 @@ fn a_panel_that_crosses_to_the_other_edge_starts_where_it_was_and_ends_where_it_
     assert_eq!(crossing_x(8.0, 1100.0, 1.0), 1100.0);
 }
 
-/// The three windows of the task, with both panels wanted at their widths, and each list at its edge: what stands where, in the order of the screen.
+/// The windows of the task, with the panel wanted at its width, and each list at its edge: what stands where, in the order of the screen.
 #[test]
 fn nothing_overlaps_and_nothing_leaves_the_window_at_410_700_and_1440_points_with_either_side() {
     for width in [410.0, 700.0, 960.0, 1440.0] {
@@ -188,10 +177,9 @@ fn nothing_overlaps_and_nothing_leaves_the_window_at_410_700_and_1440_points_wit
         let mut by_side = Vec::new();
         for side in [TabsSide::Left, TabsSide::Right] {
             let taken = model::edges(list, side);
-            let docks = files_panel::fit_docks(width - taken.list(), Some(SESSIONS_WIDTH), Some(FILES_WIDTH));
-            let cards = room((width, 900.0), taken, BAR_HEIGHT, docks, GROUND, files_at(side));
+            let files = files_panel::fit_docks(width - taken.list(), Some(FILES_WIDTH));
+            let cards = room((width, 900.0), taken, BAR_HEIGHT, files, GROUND, files_at(side));
             let mut spans = vec![("panes", cards.panes.x, cards.panes.right())];
-            spans.extend(cards.sessions.map(|rect| ("sessions", rect.x, rect.right())));
             spans.extend(cards.files.map(|rect| ("files", rect.x, rect.right())));
             if list > 0.0 {
                 // The list's own span: from 0 at the left, to the window's right edge at the right.
@@ -213,24 +201,24 @@ fn nothing_overlaps_and_nothing_leaves_the_window_at_410_700_and_1440_points_wit
                     TabsSide::Right => assert_eq!(names.last(), Some(&"list"), "{width}: {names:?}"),
                 }
             }
-            by_side.push((cards.panes.w, cards.sessions.map(|rect| rect.w), cards.files.map(|rect| rect.w)));
+            by_side.push((cards.panes.w, cards.files.map(|rect| rect.w)));
         }
-        assert_eq!(by_side[0], by_side[1], "{width}: the panes and the panels have the same room whichever edge the list stands at");
+        assert_eq!(by_side[0], by_side[1], "{width}: the panes and the panel have the same room whichever edge the list stands at");
     }
 }
 
+/// Mended to the new fact (his A1089a, rule 8): this table said which of TWO panels gave way first (the Files panel went before the Sessions panel); the Sessions have no panel, so the table has
+/// the one and says that it gives way, and the list never does.
 #[test]
-fn the_files_panel_gives_way_before_the_sessions_panel_and_the_list_never_does_at_either_side() {
+fn the_files_panel_gives_way_and_the_list_never_does_at_either_side() {
     // The same rule at either edge (`fit_docks` is given the window less the list and knows no side): at 960 with the list there are 720 points for the panes and the
-    // panels; the panes' least is 320, so the right panel goes, and the left one stays. At 700 neither has room, and at 1440 both do. At 410 there is no list at all.
-    // This is the rule for a Sessions panel that IS wanted: where the list is on the screen the Sessions are its last group and no panel is wanted
-    // (the window test below says what a window with the list draws).
+    // panel; the panes' least is 320, so the panel stays. At 700 it has no room, and at 1440 it has. At 410 there is no list at all and the panel has none either.
     for side in [TabsSide::Left, TabsSide::Right] {
-        for (width, want) in [(410.0, (false, false)), (700.0, (false, false)), (960.0, (true, false)), (1440.0, (true, true))] {
+        for (width, want) in [(410.0, false), (700.0, false), (960.0, true), (1440.0, true)] {
             let taken = model::edges(model::width(width, true, None), side);
-            let (sessions, files) = files_panel::fit_docks(width - taken.list(), Some(SESSIONS_WIDTH), Some(FILES_WIDTH));
-            assert_eq!((sessions > 0.0, files > 0.0), want, "{side:?} at {width}: sessions {sessions}, files {files}");
-            let cards = room((width, 900.0), taken, BAR_HEIGHT, (sessions, files), GROUND, files_at(side));
+            let files = files_panel::fit_docks(width - taken.list(), Some(FILES_WIDTH));
+            assert_eq!(files > 0.0, want, "{side:?} at {width}: files {files}");
+            let cards = room((width, 900.0), taken, BAR_HEIGHT, files, GROUND, files_at(side));
             assert!(cards.panes.w >= PANES_LEAST - 0.001, "{side:?} at {width}: the panes keep {PANES_LEAST} points at the least, they have {}", cards.panes.w);
         }
     }
@@ -241,39 +229,32 @@ fn the_files_panel_gives_way_before_the_sessions_panel_and_the_list_never_does_a
 #[test]
 fn on_a_mac_the_cards_keep_the_gutter_of_8_and_touch_the_list() {
     let window = (1440.0, 900.0);
-    let docks = (SESSIONS_WIDTH, FILES_WIDTH);
     let list = 240.0;
     let at_left = model::edges(list, TabsSide::Left);
-    let cards = room(window, at_left, BAR_HEIGHT, docks, Margins::of(true, at_left), FilesAt::Right);
-    let (sessions, files) = (cards.sessions.expect("the Sessions panel is drawn"), cards.files.expect("the Files panel is drawn"));
-    assert_eq!(sessions.x, list, "the Sessions panel touches the list's edge: the column is the ground");
-    assert_eq!(cards.panes.x, sessions.right() + GUTTER, "the gutter between the Sessions panel and the panes");
+    let cards = room(window, at_left, BAR_HEIGHT, FILES_WIDTH, Margins::of(true, at_left), FilesAt::Right);
+    let files = cards.files.expect("the Files panel is drawn");
+    assert_eq!(cards.panes.x, list, "the panes touch the list's edge: the column is the ground");
     assert_eq!(files.x, cards.panes.right() + GUTTER, "the gutter between the panes and the Files panel");
     assert_eq!(files.right(), window.0 - GUTTER, "the Files panel keeps the gutter at the window's right edge");
-    for rect in [sessions, cards.panes, files] {
+    for rect in [cards.panes, files] {
         assert_eq!((rect.y, rect.bottom()), (BAR_HEIGHT, window.1 - GUTTER), "every card keeps the gutter at the foot: {rect:?}");
     }
     // A list at the right is the same seen in a mirror: the card at the window's left edge keeps the gutter, and the panes touch the list. Mended to the new fact (build314, his A914e,
-    // rule 8): the Files panel stood between the panes and the list, with its right side on the list's edge; it is at the left of the panes now, after the Sessions panel, and the
-    // list has the right edge to itself.
+    // rule 8): the Files panel stood between the panes and the list, with its right side on the list's edge; it is at the left of the panes now, and the list has the right edge to itself.
     let at_right = model::edges(list, TabsSide::Right);
-    let mirrored = room(window, at_right, BAR_HEIGHT, docks, Margins::of(true, at_right), FilesAt::Left);
-    let (sessions, files) = (mirrored.sessions.expect("drawn"), mirrored.files.expect("drawn"));
-    assert_eq!(sessions.x, GUTTER, "the Sessions panel keeps the gutter at the window's left edge, where no list stands");
-    assert_eq!(files.x, sessions.right() + GUTTER, "the Files panel is a gutter after the Sessions panel");
+    let mirrored = room(window, at_right, BAR_HEIGHT, FILES_WIDTH, Margins::of(true, at_right), FilesAt::Left);
+    let files = mirrored.files.expect("drawn");
+    assert_eq!(files.x, GUTTER, "the Files panel is the first card at the window's left edge and keeps the gutter");
     assert_eq!(mirrored.panes.x, files.right() + GUTTER, "and the panes a gutter after the Files panel");
     assert_eq!(mirrored.panes.right(), window.0 - list, "the panes touch the list's edge");
-    // With no Sessions panel (the list holds them) the Files panel keeps the gutter at the window's left edge.
-    let files_alone = room(window, at_right, BAR_HEIGHT, (0.0, FILES_WIDTH), Margins::of(true, at_right), FilesAt::Left);
-    assert_eq!(files_alone.files.expect("drawn").x, GUTTER, "the Files panel is the first card at the left edge");
     // A list that is put away leaves the card the whole window less the gutter on four sides, from the top too when the window is in one row (`cards_top`).
     let away = model::edges(0.0, TabsSide::Left);
-    let whole = room(window, away, GUTTER, (0.0, 0.0), Margins::of(true, away), FilesAt::Right);
+    let whole = room(window, away, GUTTER, 0.0, Margins::of(true, away), FilesAt::Right);
     assert_eq!(whole.panes, Rect::new(GUTTER, GUTTER, window.0 - 2.0 * GUTTER, window.1 - 2.0 * GUTTER));
     // The same window on a ground (the rim of 12 that every window had before Rex's gutter, and a window of Windows until build324) is what it always was.
-    let ground = room(window, at_left, BAR_HEIGHT, docks, Margins::of(false, at_left), FilesAt::Right);
-    assert_eq!(ground, room(window, at_left, BAR_HEIGHT, docks, GROUND, FilesAt::Right));
-    assert_eq!(ground.panes.x, list + INSET + SESSIONS_WIDTH + GAP);
+    let ground = room(window, at_left, BAR_HEIGHT, FILES_WIDTH, Margins::of(false, at_left), FilesAt::Right);
+    assert_eq!(ground, room(window, at_left, BAR_HEIGHT, FILES_WIDTH, GROUND, FilesAt::Right));
+    assert_eq!(ground.panes.x, list + INSET);
 }
 
 #[test]
@@ -283,10 +264,9 @@ fn on_a_mac_nothing_overlaps_and_nothing_leaves_the_window_with_either_side() {
         for side in [TabsSide::Left, TabsSide::Right] {
             let taken = model::edges(list, side);
             let margins = Margins::of(true, taken);
-            let docks = files_panel::fit_docks_with(width - taken.list(), margins, Some(SESSIONS_WIDTH), Some(FILES_WIDTH));
-            let cards = room((width, 900.0), taken, BAR_HEIGHT, docks, margins, files_at(side));
+            let files = files_panel::fit_docks_with(width - taken.list(), margins, Some(FILES_WIDTH));
+            let cards = room((width, 900.0), taken, BAR_HEIGHT, files, margins, files_at(side));
             let mut spans = vec![("panes", cards.panes.x, cards.panes.right())];
-            spans.extend(cards.sessions.map(|rect| ("sessions", rect.x, rect.right())));
             spans.extend(cards.files.map(|rect| ("files", rect.x, rect.right())));
             spans.sort_by(|a, b| a.1.total_cmp(&b.1));
             let (from, to) = if taken.left > 0.0 { (taken.left, width) } else { (0.0, width - taken.right) };
@@ -297,9 +277,9 @@ fn on_a_mac_nothing_overlaps_and_nothing_leaves_the_window_with_either_side() {
                 assert!(pair[1].1 >= pair[0].2 - 0.001, "{width} {side:?}: {} overlaps {}", pair[0].0, pair[1].0);
             }
             assert!(cards.panes.w >= PANES_LEAST - 0.001, "{side:?} at {width}: the panes keep {PANES_LEAST} points at the least, they have {}", cards.panes.w);
-            // The panels and the panes fill what the list and the gutters at the sides leave, to the point, with the gutter of 8 between each two cards.
-            let used = cards.panes.w + docks.0 + docks.1;
-            let between = GUTTER * ((docks.0 > 0.0) as u8 + (docks.1 > 0.0) as u8) as f32;
+            // The panel and the panes fill what the list and the gutters at the sides leave, to the point, with the gutter of 8 between the two cards.
+            let used = cards.panes.w + files;
+            let between = if files > 0.0 { GUTTER } else { 0.0 };
             assert!((used + between - (width - taken.list() - margins.across())).abs() < 0.001, "{width} {side:?}: {used} of the room is used and {between} is the gutter between the cards");
             for pair in spans.windows(2) {
                 assert!((pair[1].1 - pair[0].2 - GUTTER).abs() < 0.001, "{width} {side:?}: the gutter between {} and {} is {}", pair[0].0, pair[1].0, pair[1].1 - pair[0].2);
@@ -331,7 +311,7 @@ struct Setup {
     layout: TabsLayout,
     hide: TabsHide,
     side: TabsSide,
-    /// Both panels beside the panes are open.
+    /// The panel beside the panes is open, and so is the group of the sessions in the list.
     panels: bool,
 }
 
@@ -702,11 +682,11 @@ fn a_swipe_across_a_list_at_the_right_puts_it_away_and_one_from_its_edge_brings_
 fn the_files_panel_stands_at_the_left_of_the_panes_with_the_list_alone_at_the_right_and_the_sessions_are_in_the_list(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, Setup { width: 1440.0, layout: TabsLayout::Vertical, hide: TabsHide::Never, side: TabsSide::Right, panels: true });
     draw(cx, handle);
-    let (sessions, files) = read(cx, &workspace, |ws| ws.files.drawn.get());
+    let files = read(cx, &workspace, |ws| ws.files.drawn.get());
     // Mended to the new fact by build297_sessions_in_the_list (his A857, rule 8): a list that is on the screen holds the Sessions as the body of its last group, so no panel of
-    // them stands at the left of the panes (it was 244 wide), and the panes begin at the window's own gutter.
-    assert!(sessions == 0.0 && files > 0.0, "the Sessions have no panel with the list, and the Files panel has room at 1440: {sessions} {files}");
-    assert!(read(cx, &workspace, |ws| ws.files.card.in_list.get()), "the Sessions are the body of the list's group");
+    // them stands at the left of the panes (it was 244 wide), and the panes begin at the window's own gutter. Since his A1089a that is so in every layout, and the line of the panels says it.
+    assert!(files > 0.0, "the Files panel has room at 1440: {files}");
+    assert!(read(cx, &workspace, |ws| ws.describe_panels()).contains("sessions in the list"), "the Sessions are the body of the list's group");
     let pane = first_pane(cx, &workspace);
     let panel = read(cx, &workspace, |ws| ws.card_room((1440.0, 700.0)).files).expect("the Files panel is drawn");
     // Mended to the new fact (build314, his A914e, rule 8; design34 had the gutter of 8 and the touch of the list before it): the panes were the first thing at the window's left edge
@@ -719,12 +699,12 @@ fn the_files_panel_stands_at_the_left_of_the_panes_with_the_list_alone_at_the_ri
     assert_eq!((area.x, area.right()), (pane.x, pane.right()), "what a pane that is to join the tab is told is the room of the panes, from the same place");
     // At 960 the panes have 720 points for them and the Files panel: it has its room, as no panel of the Sessions shares it.
     resize_to(cx, handle, 960.0);
-    let (sessions, files) = read(cx, &workspace, |ws| ws.files.drawn.get());
-    assert!(sessions == 0.0 && files > 0.0, "at 960 the panel at the right still has room: {sessions} {files}");
+    let files = read(cx, &workspace, |ws| ws.files.drawn.get());
+    assert!(files > 0.0, "at 960 the panel at the right still has room: {files}");
     assert_eq!(read(cx, &workspace, |ws| ws.side_width(960.0)), model::WIDTH, "and the list does not give way");
     // At 700 the Files panel has no room, and the list is still there.
     resize_to(cx, handle, 700.0);
-    assert_eq!(read(cx, &workspace, |ws| ws.files.drawn.get()), (0.0, 0.0));
+    assert_eq!(read(cx, &workspace, |ws| ws.files.drawn.get()), 0.0);
     assert_eq!(read(cx, &workspace, |ws| ws.side_width(700.0)), model::WIDTH);
     // Under 480 there is no list at either side: the tabs are along the top.
     resize_to(cx, handle, 410.0);
@@ -753,7 +733,7 @@ fn each_edge_has_one_sidebar_the_files_panel_and_its_button_stand_at_the_edge_th
             let seen = spots(cx, handle, "");
             let (at, room, drawn, said) = read(cx, &workspace, |ws| (ws.files.at.get(), ws.card_room((width, 700.0)), ws.files.drawn.get(), ws.describe_panels()));
             assert_eq!(at, files_at(side), "{what}: the panel is at the edge the list is not at");
-            assert!(drawn.0 == 0.0 && drawn.1 > 0.0, "{what}: the Sessions are in the list and the Files panel has room: {drawn:?}");
+            assert!(drawn > 0.0, "{what}: the Files panel has room, as the Sessions are in the list: {drawn:?}");
             let panel = room.files.expect("the panel is drawn");
             let (list, button) = (seen["sidebar"], seen["files"]);
             match side {
@@ -787,7 +767,7 @@ fn the_panel_gives_way_before_the_list_in_a_narrow_window_and_its_button_stays_a
         draw(cx, handle);
         let seen = spots(cx, handle, "");
         let drawn = read(cx, &workspace, |ws| ws.files.drawn.get());
-        assert_eq!(drawn, (0.0, 0.0), "{side:?}: the panel has no room at 800 and the list is not asked to give way");
+        assert_eq!(drawn, 0.0, "{side:?}: the panel has no room at 800 and the list is not asked to give way");
         assert!(seen.contains_key("sidebar"), "{side:?}: the list is still there");
         let button = seen["files"];
         match side {
@@ -799,7 +779,7 @@ fn the_panel_gives_way_before_the_list_in_a_narrow_window_and_its_button_stays_a
 }
 
 /// Where there is no list at an edge to be the second sidebar, the panel stays at the right: the tabs along the top, a window under 480 points (the strip has the tabs, no list at any
-/// edge), and a window of a Mac in one row (the list is put away, the first card at the left wears the window's buttons, which only the Sessions panel is made to do). A list that
+/// edge), and a window of a Mac in one row (the list is put away, the first card at the left wears the window's buttons, which the head of a pane is made to do and the head of this panel is not). A list that
 /// hides in a drawer is still at its edge: the setting decides and not what is drawn, so the panel does not jump to the other edge each time the drawer comes.
 #[gpui_kit::test]
 fn the_panel_stays_at_the_right_where_there_is_no_list_to_make_two_sidebars_and_does_not_jump_with_the_drawer(cx: &mut TestAppContext) {
@@ -876,7 +856,7 @@ fn the_edge_of_the_panel_at_the_left_is_on_its_right_side_and_the_pointer_to_the
     cx.update_window(handle, |_, window, cx| window.drag(here(x, y), here(x + 60.0, y), cx)).expect("the window is open");
     cx.run_until_parked();
     draw(cx, handle);
-    let wider = read(cx, &workspace, |ws| ws.files.drawn.get().1);
+    let wider = read(cx, &workspace, |ws| ws.files.drawn.get());
     assert!((wider - (begins.w + 60.0)).abs() < 1.5, "60 points to the right is 60 wider: {} to {wider}", begins.w);
     let moved = read(cx, &workspace, |ws| ws.card_room((1100.0, 700.0)).files).expect("the panel is drawn");
     assert_eq!(moved.x, begins.x, "its left side stays at the window's edge");
@@ -884,7 +864,7 @@ fn the_edge_of_the_panel_at_the_left_is_on_its_right_side_and_the_pointer_to_the
     cx.update_window(handle, |_, window, cx| window.drag(here(x, y), here(x - 80.0, y), cx)).expect("the window is open");
     cx.run_until_parked();
     draw(cx, handle);
-    let narrower = read(cx, &workspace, |ws| ws.files.drawn.get().1);
+    let narrower = read(cx, &workspace, |ws| ws.files.drawn.get());
     assert!((narrower - (wider - 80.0)).abs() < 1.5, "and 80 to the left is 80 narrower: {wider} to {narrower}");
 }
 

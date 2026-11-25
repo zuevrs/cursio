@@ -366,7 +366,7 @@ impl Workspace {
     fn git_bar_pull_request(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         // Whether the panel would be drawn is asked as if it were open, as the chip asks it (`branch_open`).
         let was = std::mem::replace(&mut self.files.open, true);
-        let room = self.dock_drawn(files_panel::Side::Right, window);
+        let room = self.dock_drawn(window);
         self.files.open = was;
         if !room {
             self.branch_ask_agent(super::git_asks::Ask::PullRequest, &root, window, cx);

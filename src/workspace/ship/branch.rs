@@ -538,7 +538,7 @@ impl Workspace {
         }
         // Whether the panel would be drawn is asked as if it were open: it is what decides between the panel and the popover.
         let was = std::mem::replace(&mut self.files.open, true);
-        let room = self.dock_drawn(files_panel::Side::Right, window);
+        let room = self.dock_drawn(window);
         self.files.open = was;
         let ship = &mut self.files.card.ship;
         if room {

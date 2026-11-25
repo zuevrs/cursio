@@ -13,9 +13,8 @@
 //! where it has one here, a Thread where it has not, and the tip says which. The rows are for the pointer: they are not in the keyboard's walk of the
 //! list (`session_pick`), which stays what it was.
 
-use super::session_rows::Item;
 use super::*;
-use crate::sessions::{Doing, Memory, Product, Running};
+use crate::sessions::{Memory, Product, Running};
 use futures::FutureExt as _;
 use futures::future::{Either, select};
 use std::collections::HashMap;
@@ -36,19 +35,6 @@ const RUNNING_BELIEVED: Duration = Duration::from_secs(15);
 const COMMAND_BELIEVED: Duration = Duration::from_secs(130);
 /// How many of the projects worked in last are looked into for the list of every folder, besides the one that is open.
 pub(super) const RUNNING_PROJECTS: usize = 12;
-/// The word over the group.
-const RUNNING_WORD: &str = "Running";
-/// The bar of a row whose agent has not answered yet, where its words will stand: how wide (at most the room of the row) and how high; a bar under 8 points is round at both ends.
-const WAIT_BAR_WIDTH: f32 = 72.0;
-const WAIT_BAR_HEIGHT: f32 = 6.0;
-/// The word over the rows that stand under it, drawn only while the group is: a list with no running session is one run of rows with no
-/// word over any part of it, as it was (`empty_sessions_tests`).
-const EARLIER_WORD: &str = "Earlier";
-/// The widest the chip of a row is, the room it keeps round its words, and the least a title has before the chip is left out.
-const CHIP_MOST: f32 = 96.0;
-const CHIP_PAD: f32 = 12.0;
-const TITLE_LEAST: f32 = 96.0;
-
 /// How long what a reader said is believed, by how it is read.
 fn believed_for(way: sessions::Way) -> Duration {
     match way {
@@ -167,33 +153,6 @@ pub(super) fn since_words(now: SystemTime, since: Option<SystemTime>) -> String 
     format!("since {}", crate::sidebar::age(held))
 }
 
-/// What the tip of a row says under the title: where the session is, and where a press goes.
-pub(super) fn running_hint(folder: &str, agent: &str, screen: bool) -> String {
-    if screen {
-        format!("In {folder}. Press to open it in {agent}\u{2019}s own screen.")
-    } else {
-        format!("In {folder}. Press to open it as a Thread.")
-    }
-}
-
-/// The tip with what the agent says the session does in front of it, where it says (`Working. In ~/work/app. Press to open it ...`).
-pub(super) fn running_tip(doing: Option<Doing>, hint: String) -> String {
-    let Some(word) = doing.map(Doing::word) else { return hint };
-    let mut chars = word.chars();
-    let first: String = chars.next().map(|first| first.to_uppercase().collect()).unwrap_or_default();
-    format!("{first}{}. {hint}", chars.as_str())
-}
-
-/// The dot at the corner of a session's tile, in the colours that the rows of this window's own agents say a state with: one for a session that works and
-/// one for a session that asks for you, none for the rest (a panel at its opening width has no room for the chip, and this is how the state is seen there).
-pub(super) fn state_ring(doing: Option<Doing>, theme: &Theme) -> Option<gpui_kit::Hsla> {
-    match doing {
-        Some(Doing::Working) => Some(theme.working()),
-        Some(Doing::Waiting) => Some(theme.waiting),
-        _ => None,
-    }
-}
-
 /// The one line that says a list could not be read, whatever the number of agents, with the thing that was to be read as its subject: `What runs in Cursor
 /// Agent and Codex could not be read.`
 pub(super) fn unreadable_words(names: &[&str]) -> String {
@@ -279,14 +238,6 @@ pub(super) async fn read_together(
         }
     });
     futures::future::join_all(asks).await
-}
-
-/// The face of an agent's tile: its logo, or its initials.
-fn agent_face(name: &str) -> widgets::Face {
-    match crate::mark::auto_logo(name) {
-        Some(path) => widgets::Face::Logo(path),
-        None => widgets::Face::Initials(rail::monogram(name)),
-    }
 }
 
 impl Workspace {
@@ -469,148 +420,6 @@ impl Workspace {
     /// ago is going on, and a session that an agent said it had is the same one).
     pub(super) fn running_ids(&self, root: &Path, cx: &gpui_kit::App) -> Vec<String> {
         self.running_now(root, cx).into_iter().map(|running| running.id).collect()
-    }
-
-    /// The group, to stand over the earlier sessions: its words, with how many there are, a row for each, a row that waits for each agent that
-    /// has not answered, and the one line of the lists that could not be read. None when there is none of them (no group and no `0`).
-    pub(super) fn running_group(&self, root: &Path, rect: Rect, window: &Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        let list = self.running_now(root, cx);
-        let (waiting, unreadable) = self.running_states(root);
-        if list.is_empty() && waiting.is_empty() && unreadable.is_empty() {
-            return None;
-        }
-        let theme = self.theme;
-        let now = sessions::wall_now();
-        let folded = self.files.card.running.folded;
-        let mut group = div().w_full().flex_none().flex().flex_col().child(self.running_head(list.len(), folded, cx));
-        if !folded {
-            for (ix, running) in list.iter().enumerate() {
-                group = group.child(self.running_session_row(ix, running, now, rect, window, cx));
-            }
-            for (ix, product) in waiting.iter().enumerate() {
-                group = group.child(self.running_reading_row(ix, *product));
-            }
-        }
-        if !unreadable.is_empty() {
-            let names: Vec<&str> = unreadable.iter().map(|(product, _)| product.name()).collect();
-            group = group.child(probe::named(said(unreadable_words(&names), theme), || "sessions-running-unreadable".to_string()));
-        }
-        Some(probe::named(group, || "sessions-running-group".to_string()).into_any_element())
-    }
-
-    /// The words that stand over the earlier sessions while the group is over them.
-    pub(super) fn earlier_under_running(&self) -> gpui_kit::AnyElement {
-        probe::named(heading(EARLIER_WORD, self.theme), || "sessions-earlier-head".to_string()).into_any_element()
-    }
-
-    /// The head of the group: `Running`, how many rows there are (none where only a line or a row that waits stands), and the chevron that says which way a
-    /// press goes. A press puts the rows away and brings them back, and is remembered by the window only.
-    fn running_head(&self, count: usize, folded: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let number = (count > 0).then(|| probe::named(div().child(count.to_string()), || "sessions-running-count".to_string()));
-        let head = heading(RUNNING_WORD, theme)
-            .id("sessions-running-fold")
-            .cursor_pointer()
-            .hover(move |style| style.text_color(theme.text_dim))
-            .children(number)
-            .child(glyph(if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN }, controls::ICON_SMALL, theme.text_faint))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                let group = &mut this.files.card.running;
-                group.folded = !group.folded;
-                cx.notify();
-            }));
-        probe::named(head, || "sessions-running-head".to_string()).into_any_element()
-    }
-
-    /// The row of an agent that has not answered: its tile and a grey bar where the words of its rows will stand (a loading row), quiet and not pressed
-    /// (there is nothing to go back to yet).
-    fn running_reading_row(&self, ix: usize, product: Product) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let name = product.name();
-        let row = div()
-            .w_full()
-            .flex_none()
-            .h(px(calm::session_row_height()))
-            .px(px(design::SM))
-            .flex()
-            .items_center()
-            .gap(px(calm::ROW_GAP))
-            .child(super::session_badge(crate::mark::auto_rgb(name), agent_face(name), None, theme))
-            .child(div().flex_1().min_w_0().flex().items_center().child(probe::named(
-                div().w(px(WAIT_BAR_WIDTH)).max_w_full().h(px(WAIT_BAR_HEIGHT)).rounded_full().bg(design::quiet(&theme).hover),
-                move || format!("sessions-running-bar-{ix}"),
-            )));
-        probe::named(row, move || format!("sessions-running-reading-{ix}")).into_any_element()
-    }
-
-    /// A session that runs: the row of an earlier one (the agent's tile, the title, the end) with a chip before `since`: what the agent says the session
-    /// does where it says one, else the folder.
-    fn running_session_row(&self, ix: usize, running: &Running, now: SystemTime, rect: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let seen = Seen::File(running.past());
-        let item = Item::of(&seen);
-        let name = item.agent.as_str();
-        // The name a person gave the session is its name here too, as in the list of earlier ones.
-        let given = self.session_given(&item.key);
-        let title = tabs::first_non_empty([given.as_deref(), Some(item.title.as_str())], &item.agent);
-        let home = crate::procinfo::home();
-        let folder_name = self.config.project_label(&running.folder);
-        // The one fact of the chip: what the agent says it is doing, where it says, and the folder where it does not (the tip says both).
-        let chip_words = running.doing.map_or_else(|| folder_name.clone(), |doing| doing.word().to_string());
-        let chip_ink = if running.doing.is_some_and(Doing::asks) { theme.warn } else { theme.text_faint };
-        let since = since_words(now, running.since);
-        let ring = state_ring(running.doing, &theme);
-        // The room of the title: what is left of the row when the end and, if it fits, the chip are taken. A chip that would leave the
-        // title less than `TITLE_LEAST` is not drawn: the tip says where the session is.
-        let rest = calm::slot_width(window, &since);
-        let chip_w = (calm::text_width(window, &chip_words, 11.0, gpui_kit::FontWeight::NORMAL) + CHIP_PAD).min(CHIP_MOST);
-        let chip = !chip_words.is_empty() && calm::title_room(rect.w, rest, chip_w + design::SM) >= TITLE_LEAST;
-        let screen = running.product.has_screen(self.machine.is_none());
-        let hint = running_tip(running.doing, running_hint(&projects::shown(&running.folder, home.as_deref()), name, screen));
-        let menu_open = self.files.card.has_menu() || self.pane_menu.is_some();
-        let title_line = probe::named(
-            div()
-                .flex_1()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_size(px(13.0))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .text_color(theme.text)
-                // What does not fit fades out at the end of the room that the chip and the end leave it, in place of an ellipsis (`calm::faded`).
-                .child(calm::faded(window, &title, calm::title_room(rect.w, rest, if chip { chip_w + design::SM } else { 0.0 }), 13.0, gpui_kit::FontWeight::MEDIUM, theme.text)),
-            move || format!("sessions-running-title-{ix}"),
-        );
-        let chip_view = probe::named(
-            div()
-                .flex_none()
-                .max_w(px(CHIP_MOST))
-                .truncate()
-                .px(px(CHIP_PAD / 2.0))
-                .py(px(1.0))
-                .rounded(px(design::R_SMALL))
-                .bg(design::fill(&theme, design::Tone::Sunken))
-                .text_size(px(11.0))
-                .text_color(chip_ink)
-                .child(SharedString::from(chip_words)),
-            move || format!("sessions-running-folder-{ix}"),
-        );
-        let end = probe::named(
-            div().flex_none().w(px(rest)).flex().justify_end().child(calm::meta_words(since, theme.text_faint)),
-            move || format!("sessions-running-since-{ix}"),
-        );
-        // Not `session-running`, the id of the rows of the agents of this window that stand over this group: two rows with one id share their pointer's state.
-        let row = calm::list_row(("sessions-running-row", ix), calm::session_row_height(), theme)
-            .child(super::session_badge(crate::mark::auto_rgb(name), agent_face(name), ring, theme))
-            .child(title_line)
-            .when(chip, |row| row.child(chip_view))
-            .child(end)
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                let go = this.session_default_go(&seen);
-                this.session_go(&go, window, cx);
-            }));
-        let row = if menu_open { row } else { row.tooltip(calm::beside(rect.x + rect.w, widgets::tip_with(title, hint, theme))) };
-        probe::named(row, move || format!("sessions-running-row-{ix}")).into_any_element()
     }
 
     /// What a script is told of the group: how many rows, and each one's agent, title, folder, what it does, since when and how it is known; then the

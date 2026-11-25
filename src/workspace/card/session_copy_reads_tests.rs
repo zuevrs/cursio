@@ -32,7 +32,7 @@ fn panel_of(cx: &mut TestAppContext, app: &Path) -> (crate::probe::WindowGuard, 
         tab_of(&mut ws, &[1], "main", window, cx);
         ws.files.following = ws.current_directory(cx);
         ws.files.tree = Some(files::Tree::far(app.to_path_buf()));
-        ws.files.sessions.open = true;
+        ws.ask_for_the_sessions();
         // Mended to the new fact (b3722, the Sessions pack a part five): `more` is how many rows were asked for after the first ones, and every row is listed at `READ_ALL`.
         ws.files.card.more = READ_ALL;
         ws.found.clear();
@@ -40,12 +40,11 @@ fn panel_of(cx: &mut TestAppContext, app: &Path) -> (crate::probe::WindowGuard, 
     })
 }
 
-/// A frame of the panel, in which the rows in sight are built as the list builds them. How many rows were built.
+/// A frame of the body of the sessions, in which the rows in sight are built as the list builds them. How many rows were built.
 fn frame(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, view: &gpui_kit::Entity<Workspace>) -> usize {
-    let rect = Rect::new(0.0, 0.0, 260.0, 1400.0);
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |ws, cx| {
-            let _ = ws.card_sessions(rect, window, cx);
+            let _ = ws.earlier_card_body(260.0, 1400.0, window, cx);
         });
     })
     .expect("the window is open");

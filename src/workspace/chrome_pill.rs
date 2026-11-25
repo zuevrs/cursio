@@ -346,8 +346,7 @@ impl Workspace {
         if crate::caption::windows_window() {
             return if self.bar_over_the_heads() { super::one_surface::head_middle() } else { bar_row() / 2.0 };
         }
-        let sessions = self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.sessions);
-        design::GLASS_GUTTER + if sessions { HEADER_HEIGHT } else { design::pane_head().height } / 2.0
+        design::GLASS_GUTTER + design::pane_head().height / 2.0
     }
 
     /// Whether something belongs to the pill, so that it stays: the menu of one line that a right press on one of its buttons opens (`Hide this button`), a glance that a key asked for (`glance.rs`).

@@ -15,7 +15,6 @@
 
 use super::*;
 use crate::{asked, design, family};
-use gpui_kit::Div;
 use std::time::Duration;
 
 /// How long after it asked the window says what the server did with a pane it was asked to put under a manager.
@@ -82,13 +81,6 @@ pub(super) fn manager_menu(served: bool, is_manager: bool, has_agent: bool, mana
         lines.push(line(tr!("Add to Manager\u{2026}"), "manager-adopt", ManagerDo::Adopt));
     }
     lines
-}
-
-/// The row of an agent in the Sessions panel, carried: dropped on the row of a manager, the agent goes under it.
-#[derive(Clone)]
-pub(super) struct DraggedAgent {
-    pub id: PaneId,
-    pub label: SharedString,
 }
 
 /// For a command that starts a Thread (`cursio acp ... -- ...`), whether its `--tools` flag gives the agent the `panes`
@@ -332,13 +324,6 @@ impl Workspace {
         self.session.adopt(pane, manager);
     }
 
-    /// A tab was carried onto a manager: the pane that has the keyboard in it goes under it.
-    pub(super) fn adopt_tab_under(&mut self, tab: u64, manager: PaneId, cx: &mut Context<Self>) {
-        if let Some(pane) = self.tabs.iter().find(|found| found.id == tab).map(|found| found.focused) {
-            self.adopt_under(pane, manager, cx);
-        }
-    }
-
     /// The server says that `pane` has a parent. When this window asked for it a moment ago, it says so where the person is looking; what
     /// other windows or the agents do is drawn, and not said.
     pub(super) fn adoption_heard(&mut self, pane: PaneId, cx: &mut Context<Self>) {
@@ -378,34 +363,6 @@ impl Workspace {
         }
     }
 
-    /// Makes the row of an agent in the Sessions panel carry the agent (`DraggedAgent`) and, when the agent is a manager, take what is
-    /// carried onto it: another agent's row, a tab (its pane that has the keyboard), or the head of a pane.
-    pub(super) fn family_drag(&self, row: Stateful<Div>, pane: PaneId, label: SharedString, cx: &mut Context<Self>) -> Stateful<Div> {
-        let theme = self.theme;
-        let lit = move |style: gpui_kit::StyleRefinement| style.bg(design::selected(&theme, design::Tone::Ground));
-        let row = row.on_drag(DraggedAgent { id: pane, label }, move |carried, _, _, cx| {
-            cx.new(|_| TabGhost::new(carried.label.clone(), theme))
-        });
-        if !self.session.is_manager(pane) {
-            return row;
-        }
-        row.drag_over::<DraggedAgent>(move |style, carried, _, _| if carried.id == pane { style } else { lit(style) })
-            .on_drop(cx.listener(move |this, carried: &DraggedAgent, _, cx| {
-                cx.stop_propagation();
-                this.adopt_under(carried.id, pane, cx);
-            }))
-            .drag_over::<DraggedTab>(move |style, _, _, _| lit(style))
-            .on_drop(cx.listener(move |this, carried: &DraggedTab, _, cx| {
-                cx.stop_propagation();
-                this.adopt_tab_under(carried.id, pane, cx);
-            }))
-            .drag_over::<DraggedPane>(move |style, carried, _, _| if carried.id == pane { style } else { lit(style) })
-            .on_drop(cx.listener(move |this, carried: &DraggedPane, _, cx| {
-                cx.stop_propagation();
-                this.adopt_under(carried.id, pane, cx);
-            }))
-    }
-
     /// The small badge of a manager: a crown and its word, or the crown alone where there is no room for the word. It is in the head of
     /// the pane after the name, and what a script clicks to find out whether the pane is one is `pane-manager-N`.
     pub(super) fn manager_badge(&self, id: PaneId, icon_only: bool) -> gpui_kit::AnyElement {
@@ -432,27 +389,7 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// The crown before the name of a manager's row in the Sessions panel, as big as the other glyph of a row and in the colour of the
-    /// crowns of the Board. It says what the row is whether or not the manager began anything: the family line and the feed under the row
-    /// say what it began. A script clicks it by `session-manager-crown` (and `session-manager-crown-N` for the row N).
-    pub(super) fn session_crown(&self, ix: usize) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let crown = div()
-            .id(("session-manager-crown", ix))
-            .flex_none()
-            .w(px(ROW_CROWN))
-            .flex()
-            .items_center()
-            .justify_center()
-            .tooltip(widgets::tip_for_icon(tr!("Manager"), None, theme))
-            .child(glyph(assets::CROWN, crate::controls::ICON_SMALL, theme.text_faint));
-        let crown = probe::named(crown, move || format!("session-manager-crown-{ix}"));
-        probe::named(crown, || "session-manager-crown".to_string()).into_any_element()
-    }
 }
-
-/// The crown of a manager's row in the Sessions panel is as big as the glyph that stands before the tile of a pane that another one began.
-const ROW_CROWN: f32 = crate::controls::ICON_SMALL;
 
 #[cfg(test)]
 mod tests {

@@ -1,11 +1,11 @@
 //! The line under a Thread's row, the agent and the model it runs on (`list_rows = "with_model"`, `build138_thread_send_models` t3, research31c I08).
 //!
-//! The words are `model_line`'s; this says which Thread speaks for a row of the vertical tabs, what an earlier session of the Sessions panel is told by, how
+//! The words are `model_line`'s; this says which Thread speaks for a row of the vertical tabs, what an earlier session of the list's group `Earlier` is told by, how
 //! much room the line takes, and what the palette command writes. With the choice at its default (`title`) every function here answers with nothing and no
 //! room before it reads a pane, so the lists are drawn as they were.
 //!
-//! The line is under a Thread wherever the list names one (b885): a tab's row, a row of the Sessions panel at work (`running_model_words`), an earlier
-//! session of the panel and of the list's group `Earlier` (`session_model_words`), and a tab of another computer, which that computer's window tells
+//! The line is under a Thread wherever the list names one (b885): a tab's row, an earlier session of the list's group `Earlier` (`session_model_words`; the rows at work of the
+//! panel at the left, which had one too, are gone with the panel, his A1089a), and a tab of another computer, which that computer's window tells
 //! (`tab_model_line`, `Workspace::far_tabs`). A row that already says something of its own under its name keeps it: the eye's state line, the facts
 //! a person asked for, the lines of the busy panes, the fold line of a manager's family.
 
@@ -59,21 +59,6 @@ impl Workspace {
             None => chip,
         });
         model_line::line(&log.who, model.as_deref())
-    }
-
-    /// The line under the name of an agent at work in the Sessions panel (`running_row`): the words of the tab list's own row for the same Thread. None for an agent
-    /// in a Terminal (its screen says what it says), for one that is on another computer (its pane is not here to ask) and for the default choice.
-    pub(in crate::workspace) fn running_model_words(&self, agent: &rail::Agent, cx: &gpui_kit::App) -> Option<String> {
-        if agent.key.0 != self.machine {
-            return None;
-        }
-        self.pane_model_line(agent.key.1, cx)
-    }
-
-    /// How much taller than one line a row of the Sessions panel's earlier sessions is: the room of the line, for every row, with the choice on, and none
-    /// otherwise. It does not depend on what the file of the session said, so that the list's count of rows and the rows themselves cannot disagree.
-    pub(in crate::workspace) fn session_model_room(&self) -> f32 {
-        if self.config.list_rows.shows_model() { model_line::session_room() } else { 0.0 }
     }
 
     /// The line under the title of an earlier session: its agent and the model its file says used most (`model_line::used_model`), the agent alone for a

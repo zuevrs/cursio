@@ -1,12 +1,9 @@
-//! The ring round the dot of a running row (b3717, his A1065a-b): how far the agent has come, read from the plan of its turn or from the number its program writes. The
-//! numbers and the way round are logic and are pinned; how thick the line is and what colour is the look and is not.
+//! How far an agent has come (b3717, his A1065a-b), read from the plan of its turn or from the number its program writes: the numbers are logic and are pinned. The ring that the rows of the
+//! Sessions panel wore round their dots, the test of the way round it was painted and the one that read its box in a row are gone with the panel (his A1089a, rule 8: a ring's place and
+//! look is LOOK, and the rows at work have no place in the list's group `Earlier`).
 
-use super::progress_ring::{arc, fraction, fraction_of};
-use super::session_flat_tests::panel_at_work;
+use super::progress_ring::{fraction, fraction_of};
 use super::*;
-use crate::progress::{Progress, State};
-use crate::workspace::popover_kit::spots;
-use gpui_kit::{Entity, TestAppContext};
 
 fn agent(look: rail::Look, plan: Option<(usize, usize)>, key: rail::Key) -> rail::Agent {
     rail::Agent {
@@ -57,73 +54,4 @@ fn only_an_agent_that_works_or_waits_wears_the_ring_and_the_plan_comes_before_it
     }
     rail::set_progress(&key, None);
     assert_eq!(wears(rail::Look::Working, None), None, "no plan and no number: the dot is what it always was");
-}
-
-#[test]
-fn the_ring_goes_from_the_top_clockwise_as_far_as_the_fraction_and_a_whole_turn_ends_where_it_began() {
-    let near = |(x, y): (f32, f32), (ex, ey): (f32, f32)| (x - ex).abs() < 1e-4 && (y - ey).abs() < 1e-4;
-    let quarter = arc(0.25);
-    assert!(near(quarter[0], (0.0, -1.0)), "it begins at the top: {:?}", quarter[0]);
-    assert!(near(*quarter.last().unwrap(), (1.0, 0.0)), "a quarter ends on the right, which is the way a clock goes: {:?}", quarter.last());
-    assert!(near(*arc(0.5).last().unwrap(), (0.0, 1.0)), "a half ends at the bottom");
-    assert!(near(*arc(0.75).last().unwrap(), (-1.0, 0.0)), "three quarters end on the left");
-    let whole = arc(1.0);
-    assert!(near(whole[0], *whole.last().unwrap()), "a whole turn ends where it began");
-    assert!(arc(0.0).iter().all(|point| near(*point, (0.0, -1.0))), "nothing gone is the one place at the top");
-    assert!(arc(0.9).len() > arc(0.3).len(), "more of the turn is more pieces");
-    assert!(near(*arc(7.0).last().unwrap(), *whole.last().unwrap()), "a fraction past the end is the whole turn");
-}
-
-/// The program of pane `pane` says how far it has come (`OSC 9;4`).
-fn hear(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId, said: Progress) {
-    cx.update(|cx| {
-        let terminal = view.read(cx).panes[&pane].terminal.clone();
-        terminal.update(cx, |terminal, cx| terminal.hear_progress_in_test(said, cx));
-    });
-}
-
-/// What the panel says of itself now, as a script reads it.
-fn dumped(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
-    cx.update(|cx| {
-        let mut out = String::new();
-        view.read(cx).card_describe(View::Sessions, &mut out, cx);
-        out
-    })
-}
-
-#[gpui_kit::test]
-fn a_row_at_work_wears_a_ring_as_far_as_its_program_says_and_a_row_with_no_number_has_the_dot_alone(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = panel_at_work(cx, &[("first", "Claude"), ("second", "Claude")], Vec::new());
-
-    // Nobody has said a number: the rows are as they were, and nothing is drawn round a dot.
-    let before = dumped(cx, &view);
-    assert!(!before.contains("sessions progress:"), "no number, no ring: {before}");
-    assert!(spots(cx, handle, "running-ring-").is_empty(), "no ring is painted for a row that has no number");
-
-    // The program of the first pane says 40: its row has a ring, and the second row has none.
-    hear(cx, &view, 1, Progress { state: State::Normal, percent: Some(40) });
-    let said = dumped(cx, &view);
-    assert!(said.contains("sessions progress: pane 1 40%\n"), "the dump says how far the first has come: {said}");
-    assert!(!said.contains("sessions progress: pane 2"), "the second says no number: {said}");
-
-    let rows = spots(cx, handle, "session-running-");
-    let rings = spots(cx, handle, "running-ring-");
-    assert_eq!(rings.len(), 1, "one ring, round the dot of the one row that has a number: {rings:?}");
-    let (name, ring) = rings.iter().next().unwrap();
-    let ix: usize = name.trim_start_matches("running-ring-").parse().expect("a ring is named by its row");
-    let row = rows[&format!("session-running-{ix}")];
-    assert!(ring[0] >= row[0] - 1.0 && ring[0] + ring[2] <= row[0] + row[2] + 1.0, "the ring is inside the width of its row: {ring:?} in {row:?}");
-    assert!(ring[1] >= row[1] - 1.0 && ring[1] + ring[3] <= row[1] + row[3] + 1.0, "and inside its height: {ring:?} in {row:?}");
-    let first = cx.update(|cx| {
-        let ws = view.read(cx);
-        let root = ws.sessions_root().expect("the panel is of a folder");
-        ws.running_shown(&root, cx).iter().position(|line| line.agent.key.1 == 1).expect("the first agent has a row")
-    });
-    assert_eq!(ix, first, "the ring is on the row of the pane that said the number");
-
-    // A program that takes its number away takes the ring with it.
-    hear(cx, &view, 1, Progress { state: State::Remove, percent: None });
-    let after = dumped(cx, &view);
-    assert!(!after.contains("sessions progress:"), "a number taken back is no ring: {after}");
-    assert!(spots(cx, handle, "running-ring-").is_empty(), "and none is painted");
 }

@@ -57,8 +57,14 @@ fn the_menu_of_a_session_has_the_first_escape_over_a_line_that_waits_and_the_lin
     let (_guard, handle, workspace) = panel(cx, 244.0, list);
     settle(cx, handle);
     ask_to_stop_a_clone(cx, handle, &workspace);
-    // What the key of the panel (`⌥⌘S`) does: it gives the keyboard to the list.
-    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.focus_sessions_panel(window, cx))).expect("the window is open");
+    // What the key of the Sessions (`⌥⌘S`) does, and a Down from the filter: the keyboard goes to the rows of the group.
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.focus_sessions_panel(window, cx);
+            ws.focus_session_rows(window, cx);
+        })
+    })
+    .expect("the window is open");
     cx.run_until_parked();
     let at = keyboard(cx, handle, &workspace);
     assert_eq!(at.stop.as_deref(), Some("sessions-list"), "the key does not put the keyboard in the list of sessions: {at:?}");
