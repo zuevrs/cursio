@@ -8,7 +8,8 @@
 //! style, what they are made of is): EVERY card has the one gutter of 8 points on each side that has a window's edge or another card, and none where it meets the list's own column (the
 //! column is the ground and the card's edge is its edge) or the foot of a bar's row; every corner of every card is 10. The line round a card is the material: in the Glass's Light none is
 //! seen, in its Dark one hairline is, and Classic keeps its own hairline in both lights. design31 held it to "no ring at one side and none at the opposite", which a card flush on every
-//! side passed; that lint is mended to this one (`gutter_faults`), and no number was loosened to pass. The Classic rows of this table used to be the ground of 12 and a row of the bar over
+//! side passed; that lint is mended to this one (`uneven_ground`: the relation among the sides of a card, since the number itself is read in the few windows that read one card's sides), and
+//! no number was loosened to pass. The Classic rows of this table used to be the ground of 12 and a row of the bar over
 //! the card (design31's "0 rows differ" was only about the Glass), and are now the Glass's, row for row.
 //!
 //! The test platform draws no picture, so the ground is read as `glass_ground_window_tests` reads it: from the solid quads the window painted, laid one over another over nothing.
@@ -440,10 +441,12 @@ const GUTTER: f32 = crate::design::GLASS_GUTTER;
 /// The radius of every corner of every card of a Mac's window, in points: Rex Beta's, and the window's own corner of about 18 less the gutter (`design::R_CONTROL`).
 const RADIUS: f32 = crate::design::R_CONTROL;
 
-/// The faults in the cards of one scene: a side that has not the gutter of 8 where it has an edge of the window or another card, or has some where it meets the list's own column or the
-/// foot of the bar's row (`Edges::meets`), and a corner that is not round by 10. A card of Rex Beta's has the same ground on every side it can have it, so a card that is flush on
-/// one side and has ground on the opposite one (design31's third way) is a fault, and so is one that is flush on all four (its first).
-fn gutter_faults(rows: &[Edges]) -> Vec<String> {
+/// The faults in the ground round the cards of one scene, as a relation among the sides of a card and not as a size: a side that meets the list's own column or the foot of the bar's row
+/// (`Edges::meets`) has no ground, every other side (a window's edge or another card is there) has some and as much as the side that has the most, and the four corners are round and alike.
+/// A card of Rex Beta's has the same ground on every side it can have it, so a card that is flush on one side and has ground on the opposite one (design31's third way) is a fault, and
+/// so is one that is flush on all four (its first). What the ground is in points is not asked here: `GUTTER` is the design's own number, and the cards that are read at it are
+/// `a_card_stands_the_gutter_in_from_the_edges_and_touches_the_list_in_both_looks` and the two that read one pane's sides.
+fn uneven_ground(rows: &[Edges]) -> Vec<String> {
     let mut faults = Vec::new();
     for row in rows {
         if NOT_TILED.iter().any(|(prefix, _)| row.card.starts_with(prefix)) {
@@ -451,16 +454,21 @@ fn gutter_faults(rows: &[Edges]) -> Vec<String> {
         }
         let at = row.rect;
         let (gutters, whose) = (row.gutters(), format!("{} ({:.0} x {:.0} at {:.0}, {:.0})", row.card, at.w, at.h, at.x, at.y));
+        let most = (0..4).filter(|ix| !row.meets[*ix]).map(|ix| gutters[ix]).fold(0.0, f32::max);
         for (ix, side) in ["top", "right", "foot", "left"].into_iter().enumerate() {
-            let want = if row.meets[ix] { 0.0 } else { GUTTER };
-            if (gutters[ix] - want).abs() > SAME {
-                faults.push(format!("{whose}: the {side} has {:.1} points of ground and should have {want}: {}", gutters[ix], row.line_of()));
+            if row.meets[ix] {
+                if gutters[ix] > SAME {
+                    faults.push(format!("{whose}: the {side} meets the list or the bar and has {:.1} points of ground: {}", gutters[ix], row.line_of()));
+                }
+            } else if gutters[ix] <= SAME {
+                faults.push(format!("{whose}: the {side} has an edge or a neighbour and no ground: {}", row.line_of()));
+            } else if (gutters[ix] - most).abs() > SAME {
+                faults.push(format!("{whose}: the {side} has {:.1} points of ground and another side has {most:.1}: {}", gutters[ix], row.line_of()));
             }
         }
-        for (corner, radius) in ["top left", "top right", "bottom right", "bottom left"].into_iter().zip(row.corners) {
-            if (radius - RADIUS).abs() > SAME {
-                faults.push(format!("{whose}: the {corner} corner is {radius} and should be {RADIUS}: {}", row.line_of()));
-            }
+        let first = row.corners[0];
+        if first <= SAME || row.corners.iter().any(|radius| (radius - first).abs() > SAME) {
+            faults.push(format!("{whose}: the corners are not four round ones alike {:?}: {}", row.corners, row.line_of()));
         }
     }
     faults
@@ -481,56 +489,75 @@ fn card(name: &str, ring: [f32; 4]) -> Edges {
 }
 
 #[test]
-fn the_lint_fails_on_a_card_that_is_flush_where_it_has_a_neighbour_or_an_edge_and_on_ground_where_it_meets_the_list() {
-    assert!(gutter_faults(&[card("pane 1", [GUTTER; 4])]).is_empty(), "the same gutter on every side is the card of Rex Beta");
+fn the_relation_fails_on_a_card_that_is_flush_where_it_has_a_neighbour_or_an_edge_and_on_ground_where_it_meets_the_list_and_not_on_the_size_of_the_ground() {
+    assert!(uneven_ground(&[card("pane 1", [GUTTER; 4])]).is_empty(), "the same ground on every side is the card of Rex Beta");
+    assert!(uneven_ground(&[card("pane 1", [5.0; 4])]).is_empty(), "and it is the relation that is asked: a card with the same ground of another size on every side is no fault");
     // design31's third way: ground at the right and the foot, none at the top and the left: two sides that are wrong.
-    assert_eq!(gutter_faults(&[card("pane 1", [0.0, 8.0, 8.0, 0.0])]).len(), 2, "a gutter at the right and the foot with none at the top and the left is two faults");
+    assert_eq!(uneven_ground(&[card("pane 1", [0.0, 8.0, 8.0, 0.0])]).len(), 2, "ground at the right and the foot with none at the top and the left is two faults");
     // Its first way: flush on all four sides, which the old lint passed as one surface that goes on to the edges.
-    assert_eq!(gutter_faults(&[card("pane 1", [0.0; 4])]).len(), 4, "a card with no ground on any side has four faults");
-    assert!(gutter_faults(&[card("float-2", [0.0, 12.0, 12.0, 0.0])]).is_empty(), "a float lies over a pane and is not held to the gutter");
+    assert_eq!(uneven_ground(&[card("pane 1", [0.0; 4])]).len(), 4, "a card with no ground on any side has four faults");
+    assert!(!uneven_ground(&[card("pane 1", [8.0, 8.0, 8.0, 12.0])]).is_empty(), "a side with more ground than the others is a fault");
+    assert!(uneven_ground(&[card("float-2", [0.0, 12.0, 12.0, 0.0])]).is_empty(), "a float lies over a pane and is not held to the ground of the window");
     let mut beside_a_list = card("pane 1", [GUTTER, GUTTER, GUTTER, 0.0]);
     beside_a_list.meets = [false, false, false, true];
-    assert!(gutter_faults(&[beside_a_list.clone()]).is_empty(), "a card that touches the edge of the list has no gutter there");
+    assert!(uneven_ground(&[beside_a_list.clone()]).is_empty(), "a card that touches the edge of the list has no ground there");
     beside_a_list.ring[3] = 12.0;
-    assert_eq!(gutter_faults(&[beside_a_list]).len(), 1, "12 points of ground between the list and a card that should touch it is a fault");
+    assert_eq!(uneven_ground(&[beside_a_list]).len(), 1, "ground between the list and a card that should touch it is a fault");
     let mut under_the_bar = card("files", [44.0, GUTTER, GUTTER, GUTTER]);
     under_the_bar.owed = [44.0, 0.0, 0.0, 0.0];
     under_the_bar.meets = [true, false, false, false];
-    assert!(gutter_faults(&[under_the_bar]).is_empty(), "the row of the bar above a card is the row and not the gutter, and the card meets its foot");
+    assert!(uneven_ground(&[under_the_bar]).is_empty(), "the row of the bar above a card is the row and not the ground, and the card meets its foot");
     let mut square = card("pane 1", [GUTTER; 4]);
     square.corners = [10.0, 10.0, 10.0, 0.0];
-    assert_eq!(gutter_faults(&[square]).len(), 1, "a corner that is square is a fault");
+    assert_eq!(uneven_ground(&[square]).len(), 1, "a corner that is square while the others are round is a fault");
 }
 
 /// The sizes the scenes are read at: his picture's and a wide window's.
 const SIZES: [(f32, f32); 2] = [(1024.0, 660.0), (1440.0, 900.0)];
 
-/// The lint, in every scene, in both looks (Glass and Classic), at both sizes and both lights: every card has the one gutter of 8 on every side that has a neighbour or an edge of the
-/// window, none where it meets the list's column or the foot of the bar's row, and four round corners of 10. Classic was held out of this (design31 and design33 said "Classic is
-/// unchanged, 0 rows differ"): its cards lay where the Glass's do since `design34_classic_the_same_rounds`, so it is read by the same lint, and no number was loosened.
+/// The scene of each place of the list (at the left, at the right, put away, along the top) that has the most cards in it, the first of them: a card has there every kind of neighbour that
+/// a window gives it, and the float, which is held to nothing, is not one of them.
+fn fullest_scene_of_each_list_place() -> Vec<Scene> {
+    let cards = |scene: &Scene| (if scene.panes == Panes::One { 1 } else { 2 }) + usize::from(scene.files.is_some()) + usize::from(scene.sessions);
+    [List::Left, List::Right, List::Away, List::Top]
+        .into_iter()
+        .filter_map(|list| {
+            let mut fullest: Option<&Scene> = None;
+            for scene in SCENES.iter().filter(|scene| scene.list == list && !scene.float) {
+                if fullest.is_none_or(|known| cards(scene) > cards(known)) {
+                    fullest = Some(scene);
+                }
+            }
+            fullest.copied()
+        })
+        .collect()
+}
+
+/// The relation, in a window of each kind and in both looks (Glass and Classic): every card has some ground on every side that has a neighbour or an edge of the window, as much on one as on
+/// the others, none where it meets the list's column or the foot of the bar's row, and four round corners that are alike. This took the place of a scan that held every card of every scene, in
+/// both looks, at both sizes and both lights, to the one gutter of 8 and the corner of 10 (`in_both_looks_every_card_has_the_gutter_of_8_on_every_side_that_has_a_neighbour_or_an_edge`:
+/// 144 windows read on a Mac, which is what the gate named hung, and a pin of two sizes of the window, that rule 8 does not let a test make): the sizes themselves are read in the one window
+/// of `a_card_stands_the_gutter_in_from_the_edges_and_touches_the_list_in_both_looks` and in the two that read the sides of one pane.
 #[gpui_kit::test]
-fn in_both_looks_every_card_has_the_gutter_of_8_on_every_side_that_has_a_neighbour_or_an_edge(cx: &mut TestAppContext) {
+fn in_a_window_of_each_kind_a_card_has_the_same_ground_on_every_side_that_has_a_neighbour_or_an_edge_and_none_where_it_meets_the_list(cx: &mut TestAppContext) {
+    let (size, light) = (SIZES[0], false);
     let mut faults = Vec::new();
+    let scenes = fullest_scene_of_each_list_place();
+    assert!(scenes.len() >= 4, "a scene for each place of the list: {}", scenes.len());
     for (look, style) in LOOKS {
         // The Glass is read only where a build can wear it (`theme::glass_supported`); Classic on every system.
         if style == InterfaceStyle::Glass && !crate::theme::glass_supported() {
             continue;
         }
-        for size in SIZES {
-            for light in [false, true] {
-                for scene in SCENES {
-                    let (_guard, handle, view) = open_scene(cx, *scene, style, light, size);
-                    let rows = measure(cx, handle, &view, size);
-                    assert!(!rows.is_empty(), "{look}, {}: no card was read", scene.name);
-                    for fault in gutter_faults(&rows) {
-                        faults.push(format!("{look}, {} {}x{} {}: {fault}", scene.name, size.0, size.1, if light { "Light" } else { "Dark" }));
-                    }
-                    cx.update_window(handle, |_, window, _| window.remove_window()).ok();
-                }
-            }
+        for scene in &scenes {
+            let (_guard, handle, view) = open_scene(cx, *scene, style, light, size);
+            let rows = measure(cx, handle, &view, size);
+            assert!(!rows.is_empty(), "{look}, {}: no card was read", scene.name);
+            faults.extend(uneven_ground(&rows).into_iter().map(|fault| format!("{look}, {}: {fault}", scene.name)));
+            cx.update_window(handle, |_, window, _| window.remove_window()).ok();
         }
     }
-    assert!(faults.is_empty(), "a card has not the one gutter of {GUTTER} on every side with a neighbour or an edge, or a corner of {RADIUS}:\n{}", faults.join("\n"));
+    assert!(faults.is_empty(), "a card has not the same ground on every side with a neighbour or an edge, or has some where it meets the list, or its corners are not alike:\n{}", faults.join("\n"));
 }
 
 /// Where the first card of a window stands, read from the layout, in BOTH looks (design34: Classic stood the ground of `INSET` in on every side and had a row of the bar over its card
