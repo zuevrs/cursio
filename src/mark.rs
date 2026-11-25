@@ -1011,6 +1011,9 @@ mod tab_colour_tests;
 mod word_tests;
 #[cfg(test)]
 mod limit_tests;
+// The tab pictures of `gh`, `man` and `curl`, each a mark that the table already has (b4166).
+#[cfg(test)]
+mod gh_man_curl_tests;
 pub(crate) mod programs;
 // The stack of cards for the panes of a tab, one geometry for the strip, the pinned chip, the list and the overview's corner (`build147`).
 pub(crate) mod stack;
