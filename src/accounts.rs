@@ -701,6 +701,8 @@ pub struct ProfileInfo {
     pub agent: String,
     pub profile: String,
     pub active: bool,
+    /// The folder of the profile; a name that is no text is written in its lossy form (`serde` writes no path that is not UTF-8, and one such folder made the whole of a list an error).
+    #[serde(serialize_with = "crate::config::folder_as_text")]
     pub dir: PathBuf,
     pub env_var: String,
     #[serde(flatten)]
@@ -1373,6 +1375,14 @@ pub fn rotate_on_limit_in(
     rotate_on_limit_with_error_in(base, product, current_profile, None, now)
 }
 
+/// `crate::config::folder_as_text` for the pair that a handoff sets in the environment, written as the pair is: a list of the name and the folder.
+fn env_as_text<S: serde::Serializer>(pair: &Option<(String, PathBuf)>, serializer: S) -> Result<S::Ok, S::Error> {
+    match pair {
+        Some((name, folder)) => serializer.collect_seq([std::borrow::Cow::Borrowed(name.as_str()), folder.to_string_lossy()]),
+        None => serializer.serialize_none(),
+    }
+}
+
 /// Result of handling a rate-limit error against the account store: which profile hit the limit,
 /// the next ready profile (if any), whether `auto_rotate` automatically switched the active profile,
 /// and the environment override `(ENV_VAR, dir)` for handoff/retry.
@@ -1382,7 +1392,7 @@ pub struct RateLimitOutcome {
     pub exhausted_profile: String,
     pub next_profile: Option<AccountProfile>,
     pub auto_rotated: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", serialize_with = "env_as_text")]
     pub handoff_env: Option<(String, PathBuf)>,
     /// Why the rotation could not be kept, when it could not (the cause as `io_words::why` words it): nothing was switched, and the note
     /// says that in place of what it says of the next profile (b114).
@@ -1815,6 +1825,8 @@ mod standing_tests;
 // One account for a project (`products.<agent>.projects`): a project that has an account of its own is read on it, and every other folder on the one in use.
 #[cfg(test)]
 mod project_tests;
+#[cfg(test)]
+mod not_text_paths_tests;
 
 #[cfg(test)]
 mod tests {

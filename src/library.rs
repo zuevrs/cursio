@@ -1642,6 +1642,8 @@ pub struct NativeItem {
     pub source: NativeSource,
     /// True when read from the project root rather than the user's home folder.
     pub project_scoped: bool,
+    /// The file; a name that is no text is written in its lossy form (`serde` writes no path that is not UTF-8, and one such file made the whole of a list an error).
+    #[serde(serialize_with = "crate::config::folder_as_text")]
     pub path: PathBuf,
 }
 

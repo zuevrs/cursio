@@ -338,7 +338,8 @@ impl Limits {
 /// What a clone made.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cloned {
-    /// The folder, whole.
+    /// The folder, whole; a name that is no text is written in its lossy form (`serde` writes no path that is not UTF-8).
+    #[serde(serialize_with = "crate::config::folder_as_text")]
     pub path: PathBuf,
     /// The branch it is on, if it is on one.
     pub branch: Option<String>,
