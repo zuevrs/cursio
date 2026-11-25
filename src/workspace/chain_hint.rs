@@ -79,7 +79,7 @@ fn chip(hint: &Hint, area: Rect, lift: f32, theme: Theme) -> gpui_kit::Div {
                 .child(faint("then")),
         )
         .children(hint.choices.iter().map(|choice| pair(choice.keys.clone(), choice.words.to_string())))
-        .child(faint("Esc cancels"));
+        .child(faint(tr!("Esc cancels")));
     let body = probe::named(body, || "chain-hint".to_string());
     div().absolute().left(px(area.x)).w(px(area.w)).bottom(px(FOOT + lift)).flex().justify_center().child(body)
 }

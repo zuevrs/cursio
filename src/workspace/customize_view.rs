@@ -33,13 +33,13 @@ impl Level {
     /// The words of the line that opens it, and of its caption.
     fn words(self) -> &'static str {
         match self {
-            Level::Top => "Customize view",
-            Level::ColorScheme => "Color scheme",
-            Level::TabStyle => "Tab style",
-            Level::PaneStyle => "Pane style",
-            Level::InterfaceStyle => "Interface style",
-            Level::TabButtons => "Tab buttons",
-            Level::PaneButtons => "Pane buttons",
+            Level::Top => tr!("Customize view"),
+            Level::ColorScheme => tr!("Color scheme"),
+            Level::TabStyle => tr!("Tab style"),
+            Level::PaneStyle => tr!("Pane style"),
+            Level::InterfaceStyle => tr!("Interface style"),
+            Level::TabButtons => tr!("Tab buttons"),
+            Level::PaneButtons => tr!("Pane buttons"),
         }
     }
 
@@ -170,15 +170,15 @@ fn tab_style_words(place: TabsPlace, hide: TabsHide) -> String {
 
 fn pane_style_words(style: PaneStyle) -> &'static str {
     match style {
-        PaneStyle::Comfortable => "Comfortable",
-        PaneStyle::Compact => "Compact",
+        PaneStyle::Comfortable => tr!("Comfortable"),
+        PaneStyle::Compact => tr!("Compact"),
     }
 }
 
 fn style_words(style: InterfaceStyle) -> &'static str {
     match style {
-        InterfaceStyle::Glass => "Glass",
-        InterfaceStyle::Classic => "Classic",
+        InterfaceStyle::Glass => tr!("Glass"),
+        InterfaceStyle::Classic => tr!("Classic"),
     }
 }
 
@@ -192,7 +192,7 @@ fn place_word(place: Place) -> &'static str {
 
 /// The lines of one list, in the order they are shown. The first list has the others; each of them starts with the way back.
 pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
-    let back = || Line::new("customize-back", "\u{2039}  Customize view", Do::Back);
+    let back = || Line::new("customize-back", tr!("\u{2039}  Customize view"), Do::Back);
     let scheme_name = facts.schemes.iter().find(|(id, _)| *id == facts.scheme).map_or("", |(_, name)| *name);
     match level {
         Level::Top => {
@@ -201,10 +201,10 @@ pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
             let vertical = facts.tabs == TabsLayout::Vertical;
             let hidden_count = |place: Place, hidden: &Hidden| {
                 let count = chrome_buttons::offered(place, vertical).filter(|button| !button.opt_in && hidden.has(button.id)).count();
-                (count > 0).then(|| format!("{count} hidden"))
+                (count > 0).then(|| tr_f!("{count} hidden", count = count))
             };
             vec![
-                Line::said("customize-title", "Customize view"),
+                Line::said("customize-title", tr!("Customize view")),
                 Line::new("customize-change-theme", tr!("Change Theme…"), Do::ChangeTheme),
                 opens(Level::ColorScheme, Some(scheme_name.to_string())),
                 opens(Level::TabStyle, Some(tab_style_words(facts.place, facts.tabs_hide))),
@@ -235,20 +235,20 @@ pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
         Level::PaneStyle => vec![
             back(),
             Line::said("customize-title", Level::PaneStyle.words()),
-            Line::new("customize-pane-comfortable", "Comfortable", Do::PaneStyle(PaneStyle::Comfortable)).ticked(facts.pane_style == PaneStyle::Comfortable),
-            Line::new("customize-pane-compact", "Compact", Do::PaneStyle(PaneStyle::Compact)).ticked(facts.pane_style == PaneStyle::Compact),
+            Line::new("customize-pane-comfortable", tr!("Comfortable"), Do::PaneStyle(PaneStyle::Comfortable)).ticked(facts.pane_style == PaneStyle::Comfortable),
+            Line::new("customize-pane-compact", tr!("Compact"), Do::PaneStyle(PaneStyle::Compact)).ticked(facts.pane_style == PaneStyle::Compact),
         ],
         Level::InterfaceStyle => vec![
             back(),
             Line::said("customize-title", Level::InterfaceStyle.words()),
-            Line::new("customize-interface-system", "System", Do::Appearance(ThemeChoice::Auto)).ticked(facts.theme == ThemeChoice::Auto),
-            Line::new("customize-interface-light", "Light", Do::Appearance(ThemeChoice::Light)).ticked(facts.theme == ThemeChoice::Light),
-            Line::new("customize-interface-dark", "Dark", Do::Appearance(ThemeChoice::Dark)).ticked(facts.theme == ThemeChoice::Dark),
-            Line { rule: true, ..Line::new("customize-interface-glass", "Glass", Do::Glass(InterfaceStyle::Glass)).ticked(facts.style == InterfaceStyle::Glass) },
-            Line::new("customize-interface-classic", "Classic", Do::Glass(InterfaceStyle::Classic)).ticked(facts.style == InterfaceStyle::Classic),
-            Line { rule: true, ..Line::new("customize-interface-bigger", "Bigger text", Do::Text(TextSize::Bigger)).with_keys("bigger-text") },
-            Line::new("customize-interface-smaller", "Smaller text", Do::Text(TextSize::Smaller)).with_keys("smaller-text"),
-            Line::new("customize-interface-actual", "Actual size", Do::Text(TextSize::Actual)),
+            Line::new("customize-interface-system", tr!("System"), Do::Appearance(ThemeChoice::Auto)).ticked(facts.theme == ThemeChoice::Auto),
+            Line::new("customize-interface-light", tr!("Light"), Do::Appearance(ThemeChoice::Light)).ticked(facts.theme == ThemeChoice::Light),
+            Line::new("customize-interface-dark", tr!("Dark"), Do::Appearance(ThemeChoice::Dark)).ticked(facts.theme == ThemeChoice::Dark),
+            Line { rule: true, ..Line::new("customize-interface-glass", tr!("Glass"), Do::Glass(InterfaceStyle::Glass)).ticked(facts.style == InterfaceStyle::Glass) },
+            Line::new("customize-interface-classic", tr!("Classic"), Do::Glass(InterfaceStyle::Classic)).ticked(facts.style == InterfaceStyle::Classic),
+            Line { rule: true, ..Line::new("customize-interface-bigger", tr!("Bigger text"), Do::Text(TextSize::Bigger)).with_keys("bigger-text") },
+            Line::new("customize-interface-smaller", tr!("Smaller text"), Do::Text(TextSize::Smaller)).with_keys("smaller-text"),
+            Line::new("customize-interface-actual", tr!("Actual size"), Do::Text(TextSize::Actual)),
         ],
         Level::TabButtons | Level::PaneButtons => {
             let place = if level == Level::TabButtons { Place::Bar } else { Place::Pane };
@@ -277,15 +277,15 @@ pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
                 && (place == Place::Bar || facts.plugins.iter().all(|(id, _)| !hidden.has(id)));
             lines.push(Line {
                 rule: true,
-                note: nothing_hidden.then(|| "Everything shown".to_string()),
-                ..Line::new(format!("customize-reset-{}", place_word(place)), "Reset", Do::Reset(place))
+                note: nothing_hidden.then(|| tr!("Everything shown").to_string()),
+                ..Line::new(format!("customize-reset-{}", place_word(place)), tr!("Reset"), Do::Reset(place))
             });
             lines.push(Line::said(
                 format!("customize-stays-{}", place_word(place)),
                 if place == Place::Bar {
-                    "The list of all tabs and the \u{22ef} menu stay"
+                    tr!("The list of all tabs and the \u{22ef} menu stay")
                 } else {
-                    "The mark, name, folder and close stay on every pane"
+                    tr!("The mark, name, folder and close stay on every pane")
                 },
             ));
             lines
@@ -391,7 +391,7 @@ impl Workspace {
             let id = id.clone();
             menu.item(
                 PopupMenuItem::element(move |_, _| {
-                    let row = controls::menu_line("Hide this button", controls::MenuLook { icon: Some(assets::EYE), ..Default::default() }, true, theme);
+                    let row = controls::menu_line(tr!("Hide this button"), controls::MenuLook { icon: Some(assets::EYE), ..Default::default() }, true, theme);
                     probe::named(row, || "customize-hide-this".to_string())
                 })
                 .on_click(move |_, window, cx| {

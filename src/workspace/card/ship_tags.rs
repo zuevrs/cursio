@@ -26,8 +26,8 @@ pub(in crate::workspace) struct Tags {
 /// What the note under the facts says after a tag was made or taken away.
 pub(in crate::workspace) fn note_of(what: &Do, value: &Value) -> Option<String> {
     match what {
-        Do::TagNew(_) => field::<Tag>(value, "tag").map(|tag| format!("Tagged {} on {}", quoted(&tag.name), tag.short)),
-        Do::TagDelete(_) => field::<Tag>(value, "deleted").map(|tag| format!("Deleted the tag {}; the commit stays", quoted(&tag.name))),
+        Do::TagNew(_) => field::<Tag>(value, "tag").map(|tag| tr_f!("Tagged {name} on {commit}", name = quoted(&tag.name), commit = tag.short)),
+        Do::TagDelete(_) => field::<Tag>(value, "deleted").map(|tag| tr_f!("Deleted the tag {name}; the commit stays", name = quoted(&tag.name))),
         _ => None,
     }
 }
@@ -35,7 +35,7 @@ pub(in crate::workspace) fn note_of(what: &Do, value: &Value) -> Option<String> 
 /// The lines of the menu of a tag: the words, the name that the scripts know it by, and whether it can be chosen now (one thing is done at a time; a name
 /// can always be copied).
 pub(in crate::workspace) fn tag_lines(name: &str, idle: bool) -> Vec<(Line, &'static str, &'static str, bool)> {
-    vec![(Line::CopyTag(name.to_string()), "Copy name", "ship-tag-copy", true), (Line::DeleteTag(name.to_string()), "Delete\u{2026}", "ship-tag-delete", idle)]
+    vec![(Line::CopyTag(name.to_string()), tr!("Copy name"), "ship-tag-copy", true), (Line::DeleteTag(name.to_string()), tr!("Delete\u{2026}"), "ship-tag-delete", idle)]
 }
 
 impl Workspace {
@@ -86,7 +86,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.depth_tag_key(event, window, cx)))
-            .child(popover_kit::caption("Tags", theme));
+            .child(popover_kit::caption(tr!("Tags"), theme));
         if let Some((name, _)) = &tags.name {
             column = column.child(div().flex_none().px(px(design::SM)).pb(px(design::XS)).child(probe::named(
                 popover_kit::well(theme).id("ship-tag-input").child(name.clone()),
@@ -94,9 +94,9 @@ impl Workspace {
             )));
         }
         match tags.list.as_ref().filter(|listed| listed.root == shown).map(|listed| &listed.said) {
-            None => column = column.child(said("Reading\u{2026}", theme)),
-            Some(Err(error)) => column = column.child(said(format!("Tags did not load: {}", ship::explain(error).0), theme)),
-            Some(Ok(all)) if all.is_empty() => column = column.child(said("No tag yet", theme)),
+            None => column = column.child(said(tr!("Reading\u{2026}"), theme)),
+            Some(Err(error)) => column = column.child(said(tr_f!("Tags did not load: {why}", why = ship::explain(error).0), theme)),
+            Some(Ok(all)) if all.is_empty() => column = column.child(said(tr!("No tag yet"), theme)),
             Some(Ok(all)) => {
                 let mono = SharedString::from(self.config.font.family.clone());
                 let mut rows = div().id("ship-tag-rows").flex_none().flex().flex_col().max_h(px(ROW * SHOWN as f32)).overflow_y_scroll();
@@ -129,19 +129,19 @@ impl Workspace {
         if let Some(name) = tags.deleting.as_deref() {
             column = column.child(
                 notice(theme, true)
-                    .child(SharedString::from(format!("Delete the tag {}? The commit stays, and so does any copy of the tag on a remote.", quoted(name))))
+                    .child(SharedString::from(tr_f!("Delete the tag {name}? The commit stays, and so does any copy of the tag on a remote.", name = quoted(name))))
                     .child(
                         div()
                             .flex()
                             .flex_wrap()
                             .gap(px(design::SM))
                             .child(probe::named(
-                                foot_button("ship-tag-delete-yes", "Delete it", true, idle, theme)
+                                foot_button("ship-tag-delete-yes", tr!("Delete it"), true, idle, theme)
                                     .when(idle, |button| button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.depth_untag(window, cx)))),
                                 || "ship-tag-delete-yes".to_string(),
                             ))
                             .child(probe::named(
-                                foot_button("ship-tag-delete-no", "Keep it", false, true, theme)
+                                foot_button("ship-tag-delete-no", tr!("Keep it"), false, true, theme)
                                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_cancel(window, cx))),
                                 || "ship-tag-delete-no".to_string(),
                             )),
@@ -163,7 +163,7 @@ impl Workspace {
         }
         if self.files.card.ship.depth.tags.name.is_none() {
             let theme = self.theme;
-            let name = cx.new(|cx| Field::new("Name a new tag at this commit", theme, 12.0, window, cx));
+            let name = cx.new(|cx| Field::new(tr!("Name a new tag at this commit"), theme, 12.0, window, cx));
             let typing = cx.subscribe_in(&name, window, |_, _, _: &FieldEvent, _, cx| cx.notify());
             self.files.card.ship.depth.tags.name = Some((name, typing));
         }

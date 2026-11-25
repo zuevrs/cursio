@@ -25,11 +25,11 @@ impl Workspace {
     pub(in crate::workspace) fn history_open(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let Ok((place, root)) = self.ship_target() else { return };
         if !self.files.tree.as_ref().is_some_and(|tree| self.in_repository(tree)) {
-            self.say_here("The history is of a project that git keeps, and this folder is not in one".to_string(), true, cx);
+            self.say_here(tr!("The history is of a project that git keeps, and this folder is not in one").to_string(), true, cx);
             return;
         }
         let Some(rel) = path.strip_prefix(&root).ok().map(|rel| crate::os_paths::with_slashes(&rel.to_string_lossy()).into_owned()).filter(|rel| !rel.is_empty()) else {
-            self.say_here("That file is not in the project that the Changes panel shows".to_string(), true, cx);
+            self.say_here(tr!("That file is not in the project that the Changes panel shows").to_string(), true, cx);
             return;
         };
         self.card_open(View::Changes, window, cx);
@@ -73,24 +73,24 @@ impl Workspace {
                         .pt(px(design::XS))
                         .text_size(px(11.0))
                         .text_color(theme.text_faint)
-                        .child(SharedString::from(format!("History of {name}"))),
+                        .child(SharedString::from(tr_f!("History of {name}", name = name))),
                 )
                 .child(probe::named(
-                    small_button("ship-history-close", "Close", false, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.history_close(window, cx))),
+                    small_button("ship-history-close", tr!("Close"), false, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.history_close(window, cx))),
                     || "ship-history-close".to_string(),
                 )),
         );
         match history.commits.as_ref() {
-            None => column = column.child(said("Reading\u{2026}", theme)),
-            Some(Err(error)) => column = column.child(said(format!("The history did not load: {}", ship::explain(error).0), theme)),
-            Some(Ok(all)) if all.is_empty() => column = column.child(said("No commit touches this file yet", theme)),
+            None => column = column.child(said(tr!("Reading\u{2026}"), theme)),
+            Some(Err(error)) => column = column.child(said(tr_f!("The history did not load: {why}", why = ship::explain(error).0), theme)),
+            Some(Ok(all)) if all.is_empty() => column = column.child(said(tr!("No commit touches this file yet"), theme)),
             Some(Ok(all)) => {
                 let mono = SharedString::from(self.config.font.family.clone());
                 let mut rows = div().id("ship-history-rows").flex_none().flex().flex_col().max_h(px(ROW * SHOWN as f32)).overflow_y_scroll();
                 for (ix, found) in all.iter().enumerate() {
                     let commit = &found.commit;
                     let renamed = found.path != history.rel;
-                    let hint = if renamed { format!("{} by {}, as {}", commit.short, commit.author, found.path) } else { format!("{} by {}", commit.short, commit.author) };
+                    let hint = if renamed { tr_f!("{short} by {author}, as {path}", short = commit.short, author = commit.author, path = found.path) } else { tr_f!("{short} by {author}", short = commit.short, author = commit.author) };
                     rows = rows.child(probe::named(
                         div()
                             .id(("ship-history", ix))

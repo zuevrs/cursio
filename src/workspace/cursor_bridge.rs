@@ -85,12 +85,12 @@ pub(super) fn release_for(way: BridgeWay, outcome: &Outcome, who: &str, said: bo
         (BridgeWay::ToThread, Outcome::Refused(words)) => Release {
             fresh: true,
             begins_anew: true,
-            says: Some(format!("{words} A new Thread began; the earlier messages are still in its screen.")),
+            says: Some(tr_f!("{words} A new Thread began; the earlier messages are still in its screen.", words = words)),
         },
         (BridgeWay::ToScreen, Outcome::Refused(words)) => Release {
             fresh: false,
             begins_anew: false,
-            says: Some(format!("{words} The screen may open empty; the Thread still has its messages.")),
+            says: Some(tr_f!("{words} The screen may open empty; the Thread still has its messages.", words = words)),
         },
     }
 }

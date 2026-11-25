@@ -100,7 +100,7 @@ impl Workspace {
         }
         if look != rail::Look::Idle {
             let reason = self.reason_of_pane(id).filter(|_| look == rail::Look::Waiting);
-            return Some(line("Shell".to_string(), crate::reason::told(look.word(), reason, 160), status));
+            return Some(line(tr!("Shell").to_string(), crate::reason::told(look.word(), reason, 160), status));
         }
         None
     }

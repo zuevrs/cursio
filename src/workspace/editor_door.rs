@@ -27,7 +27,7 @@ impl Workspace {
     /// chosen editor says which editor that is.
     pub(super) fn editor_command_entry(&self, command: Command, entry: Entry, found: &[editor::Found]) -> Entry {
         let title = match self.machine.as_deref() {
-            Some(machine) => format!("{} on {machine}", entry.title),
+            Some(machine) => tr_f!("{title} on {machine}", title = entry.title, machine = machine),
             None => entry.title.clone(),
         };
         let entry = Entry { title, ..entry };
@@ -62,7 +62,7 @@ impl Workspace {
     pub(super) fn open_in_editor_door(&mut self, which: Which, cx: &mut Context<Self>) {
         match self.editor_subject() {
             Some((path, line)) => self.open_in_editor(which, path, line, cx),
-            None => cx.emit(WorkspaceEvent::Tell("There is no project folder to open".to_string())),
+            None => cx.emit(WorkspaceEvent::Tell(tr!("There is no project folder to open").to_string())),
         }
     }
 
@@ -75,7 +75,7 @@ impl Workspace {
             Some(name) => match self.config.machines.iter().find(|known| known.name == name) {
                 Some(machine) => Some(There { machine: machine.clone(), up: matches!(self.session.condition(), Condition::Up) }),
                 None => {
-                    cx.emit(WorkspaceEvent::Tell(format!("{name} is not in the list of computers")));
+                    cx.emit(WorkspaceEvent::Tell(tr_f!("{name} is not in the list of computers", name = name)));
                     return;
                 }
             },
@@ -136,7 +136,7 @@ impl Workspace {
         let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
         let Some(pane) = self.panes.get(&id) else { return };
         let said = if pane.shows_chat() {
-            Some("A Thread has no screen to take the scrollback of; a Terminal has".to_string())
+            Some(tr!("A Thread has no screen to take the scrollback of; a Terminal has").to_string())
         } else {
             let (text, own_screen) = {
                 let terminal = pane.terminal.read(cx);
@@ -146,9 +146,9 @@ impl Workspace {
                 // A program that has the whole screen (an editor, an agent's own interface) has no scrollback: the file is its screen, and
                 // the shell's history is kept behind it where only the program's end brings it back. Said once the editor is asked, so
                 // that the person does not look in the file for what the program never printed there.
-                Ok(Some(place)) => editor::go(Which::Chosen, self.editor_ask(), found, &place).or_else(|| own_screen.then(|| OWN_SCREEN_NOTE.to_string())),
-                Ok(None) => Some("There is nothing in this pane to open yet".to_string()),
-                Err(error) => Some(format!("The scrollback could not be written: {}", crate::io_words::why(&error))),
+                Ok(Some(place)) => editor::go(Which::Chosen, self.editor_ask(), found, &place).or_else(|| own_screen.then(|| tr!(OWN_SCREEN_NOTE).to_string())),
+                Ok(None) => Some(tr!("There is nothing in this pane to open yet").to_string()),
+                Err(error) => Some(tr_f!("The scrollback could not be written: {why}", why = crate::io_words::why(&error))),
             }
         };
         if let Some(said) = said {
@@ -160,7 +160,7 @@ impl Workspace {
 /// What is said when the file of a pane that has a program's own screen is opened (b323): the file is that screen and no more. It is
 /// told on the window's line, which is one line cut at its end (about 100 characters at 1000 points: a first wording of 124 lost its last
 /// words), so it stays short: `scrollback_alt_tests` pins its length.
-pub(super) const OWN_SCREEN_NOTE: &str = "A program has the whole screen: the file holds what it shows, not the scrollback";
+pub(super) const OWN_SCREEN_NOTE: &str = tr_const!("A program has the whole screen: the file holds what it shows, not the scrollback");
 
 /// The folder that the files of scrollback are in: one of Cursio's own in the temporary folder of this person. A macOS clears that folder in
 /// time and a Windows does not by itself, so each file that is written in it holds it to a cap (`scrollback_place`).

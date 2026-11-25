@@ -35,7 +35,7 @@ pub(super) struct Elsewhere {
 pub fn quiet_words(secs: u64) -> String {
     // To the nearest minute: an agent that is not heard from for a minute and a half has been quiet for two.
     let secs = if secs < 60 { secs } else { (secs + 30) / 60 * 60 };
-    format!("quiet for {}", crate::elapsed::span(secs))
+    tr_f!("quiet for {span}", span = crate::elapsed::span(secs))
 }
 
 impl Workspace {
@@ -241,7 +241,7 @@ impl Workspace {
             && !cwd.is_dir()
         {
             let shown = projects::shown(cwd, crate::procinfo::home().as_deref());
-            cx.emit(WorkspaceEvent::Tell(format!("{shown} is not there any more.")));
+            cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is not there any more.", shown = shown)));
             return;
         }
         self.open_tab(cwd, Some(format!("{command}\r")), window, cx);

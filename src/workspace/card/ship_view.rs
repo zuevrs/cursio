@@ -29,10 +29,10 @@ pub(super) fn foot_button(id: impl Into<ElementId>, label: impl Into<SharedStrin
 /// The name that a script knows the button of a field by, and its word: `Write`, or `Cancel` while the agent writes.
 fn ship_write_name(aim: Aim, offer: Offer) -> (&'static str, &'static str) {
     match (aim, offer) {
-        (Aim::Commit, Offer::Cancel) => ("ship-write-cancel", "Cancel"),
-        (Aim::Commit, _) => ("ship-write", "Write"),
-        (Aim::PullRequest, Offer::Cancel) => ("ship-sheet-write-cancel", "Cancel"),
-        (Aim::PullRequest, _) => ("ship-sheet-write", "Write"),
+        (Aim::Commit, Offer::Cancel) => ("ship-write-cancel", tr!("Cancel")),
+        (Aim::Commit, _) => ("ship-write", tr!("Write")),
+        (Aim::PullRequest, Offer::Cancel) => ("ship-sheet-write-cancel", tr!("Cancel")),
+        (Aim::PullRequest, _) => ("ship-sheet-write", tr!("Write")),
     }
 }
 
@@ -43,7 +43,7 @@ const TEXT_INSET: f32 = 10.0;
 /// What the field says while the agent writes into it: a quiet line under the words that are there, which stay until the new ones come.
 fn writing_line(theme: Theme) -> gpui_kit::Div {
     probe::named(
-        div().flex_none().pt(px(design::XS)).pl(px(TEXT_INSET)).text_size(px(11.5)).text_color(theme.text_dim).child("Writing\u{2026}"),
+        div().flex_none().pt(px(design::XS)).pl(px(TEXT_INSET)).text_size(px(11.5)).text_color(theme.text_dim).child(tr!("Writing\u{2026}")),
         || "ship-write-line".to_string(),
     )
 }
@@ -95,7 +95,7 @@ pub(super) fn empty_changes(in_repository: bool, branch: Option<&str>, theme: Th
 /// What the Changes view says when git is not there to ask: the sentence names the computer that lacks it (this Mac, or the name that
 /// was given to the other one), and the line under it says what to do.
 pub(super) fn no_git_words(machine: Option<&str>) -> (String, &'static str) {
-    (format!("Git is not installed on {}", machine.unwrap_or(crate::this_computer::in_a_sentence())), "Install Git, then try again")
+    (tr_f!("Git is not installed on {computer}", computer = machine.unwrap_or(crate::this_computer::in_a_sentence())), tr!("Install Git, then try again"))
 }
 
 /// What the line over the list of changes says they come to. A list that git's answer was cut to (`cut` is how many there were past
@@ -103,9 +103,9 @@ pub(super) fn no_git_words(machine: Option<&str>) -> (String, &'static str) {
 /// are; a whole list says its count and nothing else, with its thousands told apart as the cut one does (b205).
 pub(super) fn changes_count_words(shown: usize, cut: usize) -> String {
     if cut > 0 {
-        return format!("{} of {} files", diff::thousands(shown), diff::thousands(shown + cut));
+        return tr_f!("{shown} of {all} files", shown = diff::thousands(shown), all = diff::thousands(shown + cut));
     }
-    format!("{} file{}", diff::thousands(shown), if shown == 1 { "" } else { "s" })
+    tr_n!(shown, "{count} file", "{count} files", count = diff::thousands(shown))
 }
 
 /// What the line over the list says that the lines come to: the lines added and taken out in the files. The list of the staged files adds up its own
@@ -200,9 +200,9 @@ fn check_colour(state: CheckState, theme: Theme) -> gpui_kit::Hsla {
 /// being read, and then the word for the reading. Nothing is sent: the end of the log and the link land on the prompt of an agent.
 fn check_door_words(reading: bool) -> (&'static str, &'static str, &'static str) {
     (
-        if reading { "Reading\u{2026}" } else { ADD_TO_PROMPT },
-        "Add the failure to an agent\u{2019}s prompt",
-        "The end of its log, and the link",
+        if reading { tr!("Reading\u{2026}") } else { tr!(ADD_TO_PROMPT) },
+        tr!("Add the failure to an agent\u{2019}s prompt"),
+        tr!("The end of its log, and the link"),
     )
 }
 
@@ -249,9 +249,9 @@ impl Workspace {
     pub(in crate::workspace) fn card_changes(&self, width: f32, height: f32, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(tree) = self.files.tree.as_ref() else {
-            return state_block(Phase::Empty, Room::Panel, "Open a folder to see what has changed", &theme)
+            return state_block(Phase::Empty, Room::Panel, tr!("Open a folder to see what has changed"), &theme)
                 .icon(assets::FOLDER)
-                .action("changes-go-to-project", GO_TO_PROJECT, cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
+                .action("changes-go-to-project", tr!(GO_TO_PROJECT), cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
                 .named("state-changes-nofolder")
                 .into_any_element();
         };
@@ -274,11 +274,11 @@ impl Workspace {
             None => match &ship.trouble {
                 Some(error) => {
                     let why = Why::said(&error.to_string(), SharedString::from(self.config.font.family.clone()));
-                    StateBlock::failed(Room::Panel, "The changes did not load", why, again(cx), &theme)
+                    StateBlock::failed(Room::Panel, tr!("The changes did not load"), why, again(cx), &theme)
                         .named("state-changes-failed")
                         .into_any_element()
                 }
-                None => state_block(Phase::Loading, Room::Panel, "Reading what has changed\u{2026}", &theme).into_any_element(),
+                None => state_block(Phase::Loading, Room::Panel, tr!("Reading what has changed\u{2026}"), &theme).into_any_element(),
             },
         };
         let mut body = div().flex_1().min_h_0().flex().flex_col().child(list);
@@ -377,9 +377,9 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(2.0))
-                    .child(scope_choice("changes-scope-uncommitted", "Uncommitted", ReviewScope::Uncommitted, cx))
-                    .child(scope_choice("changes-scope-branch", "Branch", ReviewScope::BranchVsBase, cx))
-                    .child(scope_choice("changes-scope-staged", "Staged", ReviewScope::StagedOnly, cx)),
+                    .child(scope_choice("changes-scope-uncommitted", tr!("Uncommitted"), ReviewScope::Uncommitted, cx))
+                    .child(scope_choice("changes-scope-branch", tr!("Branch"), ReviewScope::BranchVsBase, cx))
+                    .child(scope_choice("changes-scope-staged", tr!("Staged"), ReviewScope::StagedOnly, cx)),
                 || "changes-scope".to_string(),
             ));
         let head = div()
@@ -411,7 +411,7 @@ impl Workspace {
                 "changes-fold",
                 probe::named(
                     controls::icon_button("changes-fold", if folded { assets::CHEVRONS_DOWN } else { assets::CHEVRONS_UP }, theme)
-                        .tooltip(widgets::tip_for_icon(if folded { "Expand all" } else { "Collapse all" }, None, theme))
+                        .tooltip(widgets::tip_for_icon(if folded { tr!("Expand all") } else { tr!("Collapse all") }, None, theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                             this.files.card.changes_folded = !this.files.card.changes_folded;
                             cx.notify();
@@ -576,7 +576,7 @@ impl Workspace {
                 }
             }
             if rows.len() > MOST_LISTED {
-                list = list.child(said(format!("and {} more: the list is cut here", diff::thousands(rows.len() - MOST_LISTED)), theme));
+                list = list.child(said(tr_f!("and {more} more: the list is cut here", more = diff::thousands(rows.len() - MOST_LISTED)), theme));
             }
         }
         self.files.card.changes_rows_drawn.set(built_rows);
@@ -595,17 +595,17 @@ impl Workspace {
         let ship = &self.files.card.ship;
         let busy = ship.busy.is_some();
         let label = match section {
-            Section::Turn => "Changed in the last turn",
-            Section::Group(Group::Changes) if turn_shown => "Other changes",
+            Section::Turn => tr!("Changed in the last turn"),
+            Section::Group(Group::Changes) if turn_shown => tr!("Other changes"),
             Section::Group(group) => group.label(),
         };
         let folded = self.files.card.groups_folded.contains(&section);
         let conflicts = section == Section::Group(Group::Conflicts);
         let staged = section == Section::Group(Group::Staged);
         let button = if staged {
-            Some(("ship-unstage-all", "Unstage all", "Take everything out of the next commit"))
+            Some(("ship-unstage-all", tr!("Unstage all"), tr!("Take everything out of the next commit")))
         } else if stage_all {
-            Some(("ship-stage-all", "Stage all", "Put everything that is not in conflict in the next commit"))
+            Some(("ship-stage-all", tr!("Stage all"), tr!("Put everything that is not in conflict in the next commit")))
         } else {
             None
         };
@@ -758,9 +758,9 @@ impl Workspace {
                 let boxed = tick_box(("ship-stage", ix), staged, locked, theme)
                     .tooltip(widgets::tip(
                         match (entry.group, locked) {
-                            (_, true) => "In conflict: settle the file first",
-                            (Group::Staged, _) => "Staged: take it out of the next commit",
-                            _ => "Put it in the next commit",
+                            (_, true) => tr!("In conflict: settle the file first"),
+                            (Group::Staged, _) => tr!("Staged: take it out of the next commit"),
+                            _ => tr!("Put it in the next commit"),
                         },
                         None,
                         None,
@@ -799,8 +799,8 @@ impl Workspace {
                 .text_size(px(11.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(gpui_kit::white())
-                .when(!menu_open, |el| el.tooltip(widgets::tip("Click again to throw it away for good", Some("Esc, or a click elsewhere, keeps it"), None, theme)))
-                .child("Discard?");
+                .when(!menu_open, |el| el.tooltip(widgets::tip(tr!("Click again to throw it away for good"), Some(tr!("Esc, or a click elsewhere, keeps it")), None, theme)))
+                .child(tr!("Discard?"));
             Some(button.on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation()).when(!busy, |button| {
                 button.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     cx.stop_propagation();
@@ -816,7 +816,7 @@ impl Workspace {
                 let button = probe::named(
                     controls::icon_button(("ship-discard", ix), assets::UNDO, theme)
                         .lifted()
-                        .when(!menu_open, |btn| btn.tooltip(widgets::tip("Throw this change away", Some("It cannot be taken back: it asks once more"), None, theme)))
+                        .when(!menu_open, |btn| btn.tooltip(widgets::tip(tr!("Throw this change away"), Some(tr!("It cannot be taken back: it asks once more")), None, theme)))
                         .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
                         .when(!busy, |button| {
                             button.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -957,12 +957,12 @@ impl Workspace {
         if !ship.recent_open {
             return div().into_any_element();
         }
-        let mut column = div().flex_none().flex().flex_col().child(popover_kit::caption("Recent commits", theme));
+        let mut column = div().flex_none().flex().flex_col().child(popover_kit::caption(tr!("Recent commits"), theme));
         let mono = SharedString::from(self.config.font.family.clone());
         match ship.recent.as_ref().map(|recent| &recent.commits) {
-            None => column = column.child(said("Reading\u{2026}", theme)),
-            Some(Err(error)) => column = column.child(said(format!("Commits did not load: {}", ship::explain(error).0), theme)),
-            Some(Ok(commits)) if commits.is_empty() => column = column.child(said("No commit yet", theme)),
+            None => column = column.child(said(tr!("Reading\u{2026}"), theme)),
+            Some(Err(error)) => column = column.child(said(tr_f!("Commits did not load: {why}", why = ship::explain(error).0), theme)),
+            Some(Ok(commits)) if commits.is_empty() => column = column.child(said(tr!("No commit yet"), theme)),
             Some(Ok(commits)) => {
                 let undo = ship.undo_offered();
                 let idle = ship.busy.is_none();
@@ -976,7 +976,7 @@ impl Workspace {
                         .items_center()
                         .gap(px(design::SM))
                         .rounded(px(design::R_SMALL))
-                        .tooltip(widgets::tip_with(commit.subject.clone(), format!("{} by {}", commit.short, commit.author), theme))
+                        .tooltip(widgets::tip_with(commit.subject.clone(), tr_f!("{short} by {author}", short = commit.short, author = commit.author), theme))
                         .child(div().flex_none().font_family(mono.clone()).text_size(px(10.5)).text_color(theme.text_faint).child(SharedString::from(commit.short.clone())))
                         .child(
                             div()
@@ -989,10 +989,10 @@ impl Workspace {
                         );
                     if ix == 0 && undo {
                         line = line.child(probe::named(
-                            small_action("ship-undo-commit", assets::UNDO, "Undo", theme)
+                            small_action("ship-undo-commit", assets::UNDO, tr!("Undo"), theme)
                                 .tooltip(widgets::tip(
-                                    "Take this commit back",
-                                    Some("Its changes are staged again and its message is back"),
+                                    tr!("Take this commit back"),
+                                    Some(tr!("Its changes are staged again and its message is back")),
                                     None,
                                     theme,
                                 ))
@@ -1051,18 +1051,18 @@ impl Workspace {
         };
         let label = match busy {
             Some(doing) if doing.starts_with("Commit") || doing.starts_with("Amend") => doing,
-            _ if ship.amend => "Amend",
-            _ => "Commit",
+            _ if ship.amend => tr!("Amend"),
+            _ => tr!("Commit"),
         };
         // One tooltip of three kinds: why not, as whom, or only what the button does.
         let tip: TipOf = match (blocked, who) {
             (Some(why), _) => Box::new(widgets::tip(why, None, None, theme)),
             (None, Some(who)) => {
-                Box::new(widgets::tip_with("Commit what is staged".to_string(), format!("As {who}. {} does it from the box", ship::commit_key()), theme))
+                Box::new(widgets::tip_with(tr!("Commit what is staged").to_string(), tr_f!("As {who}. {key} does it from the box", who = who, key = ship::commit_key()), theme))
             }
             (None, None) => {
-                let hint = SharedString::from(format!("{} does it from the box", ship::commit_key()));
-                Box::new(widgets::tip_rows_of(vec![(SharedString::from("Commit what is staged"), None)], Some(hint), theme))
+                let hint = SharedString::from(tr_f!("{key} does it from the box", key = ship::commit_key()));
+                Box::new(widgets::tip_rows_of(vec![(SharedString::from(tr!("Commit what is staged")), None)], Some(hint), theme))
             }
         };
         let can_commit = blocked.is_none();
@@ -1090,7 +1090,7 @@ impl Workspace {
             probe::named(
                 controls::icon_button("ship-more", assets::MORE, theme)
                     .opens_list(false)
-                    .tooltip(widgets::tip_for_icon("More", None, theme))
+                    .tooltip(widgets::tip_for_icon(tr!("More"), None, theme))
                     .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_ship_menu(event.position(), window, cx))),
                 || "ship-more".to_string(),
             ),
@@ -1121,9 +1121,9 @@ impl Workspace {
         let theme = self.theme;
         let (name, label) = ship_write_name(aim, offer);
         let tip: TipOf = if offer == Offer::Cancel {
-            Box::new(widgets::tip("Stop writing", None, None, theme))
+            Box::new(widgets::tip(tr!("Stop writing"), None, None, theme))
         } else {
-            Box::new(widgets::tip("Write it with the agent", Some("It lands in the field. Undo brings yours back"), None, theme))
+            Box::new(widgets::tip(tr!("Write it with the agent"), Some(tr!("It lands in the field. Undo brings yours back")), None, theme))
         };
         probe::named(
             small_button(name, label, false, theme).tooltip(tip).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.ship_write(aim, window, cx))),
@@ -1163,7 +1163,7 @@ impl Workspace {
                             .child(SharedString::from(command.to_string())),
                     )
                     .child(probe::named(
-                        foot_button("ship-copy-command", "Copy", false, true, theme)
+                        foot_button("ship-copy-command", tr!("Copy"), false, true, theme)
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.ship_copy(copied.clone(), cx))),
                         || "ship-copy-command".to_string(),
                     )),
@@ -1192,7 +1192,7 @@ impl Workspace {
                     .text_color(theme.text_dim)
                     .hover(|style| style.text_color(theme.text))
                     .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, controls::ICON_SMALL, theme.text_dim))
-                    .child(if open { "Hide what it said" } else { "Show what it said" })
+                    .child(if open { tr!("Hide what it said") } else { tr!("Show what it said") })
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ship_open_problem(cx))),
                 || "ship-output-toggle".to_string(),
             ));
@@ -1241,7 +1241,7 @@ impl Workspace {
                 .bright(true)
                 .min_w_0()
                 .flex_shrink(1.0)
-                .tooltip(widgets::tip("Switch branch", Some("Or make a new one"), None, theme))
+                .tooltip(widgets::tip(tr!("Switch branch"), Some(tr!("Or make a new one")), None, theme))
                 .when(idle, |chip| {
                     chip.on_click(cx.listener(|this, click: &ClickEvent, window, cx| {
                         // A press on the chip is a press beside the picker: it has put it away already, and its click must not open it again (b471).
@@ -1288,8 +1288,8 @@ impl Workspace {
                         .text_size(px(11.5))
                         .text_color(theme.text_dim)
                         .tooltip(widgets::tip_of(
-                            format!("{} commit{} to push, {} to bring in", push.ahead, if push.ahead == 1 { "" } else { "s" }, push.behind),
-                            push.upstream.is_some().then_some("What it follows is said by the push"),
+                            tr_n!(push.ahead, "{n} commit to push, {behind} to bring in", "{n} commits to push, {behind} to bring in", behind = push.behind),
+                            push.upstream.is_some().then_some(tr!("What it follows is said by the push")),
                             theme,
                         ))
                         .child(SharedString::from(counts)),
@@ -1311,8 +1311,8 @@ impl Workspace {
             let branch = push.branch.clone();
             column = column.child(
                 notice(theme, true)
-                    .child(SharedString::from(format!(
-                        "Force push {branch}? What the remote has for it is replaced by yours, unless someone added to it since you last looked."
+                    .child(SharedString::from(tr_f!(
+                        "Force push {branch}? What the remote has for it is replaced by yours, unless someone added to it since you last looked.", branch = branch
                     )))
                     .child(
                         div()
@@ -1320,12 +1320,12 @@ impl Workspace {
                             .flex_wrap()
                             .gap(px(design::SM))
                             .child(probe::named(
-                                foot_button("ship-force-yes", SharedString::from(format!("Force push {branch}")), true, idle, theme)
+                                foot_button("ship-force-yes", SharedString::from(tr_f!("Force push {branch}", branch = branch)), true, idle, theme)
                                     .when(idle, |button| button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_force(window, cx)))),
                                 || "ship-force-yes".to_string(),
                             ))
                             .child(probe::named(
-                                foot_button("ship-force-no", "Cancel", false, true, theme)
+                                foot_button("ship-force-no", tr!("Cancel"), false, true, theme)
                                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_cancel(window, cx))),
                                 || "ship-force-no".to_string(),
                             )),
@@ -1421,8 +1421,8 @@ impl Workspace {
         let typed = menu.query.read(cx).text().to_string();
         let mut rows = div().flex_none().flex().flex_col();
         match &menu.state {
-            BranchState::Loading => rows = rows.child(said("Reading the branches\u{2026}", theme)),
-            BranchState::Failed(error) => rows = rows.child(said(format!("Branches did not load: {}", ship::explain(error).0), theme)),
+            BranchState::Loading => rows = rows.child(said(tr!("Reading the branches\u{2026}"), theme)),
+            BranchState::Failed(error) => rows = rows.child(said(tr_f!("Branches did not load: {why}", why = ship::explain(error).0), theme)),
             BranchState::Ready(found) => {
                 let (listed, more) = ship::branch_choices(found, &typed);
                 let typing = !typed.trim().is_empty();
@@ -1450,10 +1450,10 @@ impl Workspace {
                     ));
                 }
                 if listed.is_empty() && !typing {
-                    rows = rows.child(said("No branch yet", theme));
+                    rows = rows.child(said(tr!("No branch yet"), theme));
                 }
                 if more > 0 {
-                    rows = rows.child(said(format!("{more} more: type to narrow them down"), theme));
+                    rows = rows.child(said(tr_f!("{more} more: type to narrow them down", more = more), theme));
                 }
                 if let Some(name) = ship::new_branch_of(&typed, found) {
                     let make = name.clone();
@@ -1469,7 +1469,7 @@ impl Workspace {
                                     .text_size(px(12.0))
                                     // accent: press — the word that makes a branch
                                     .text_color(theme.accent)
-                                    .child(SharedString::from(format!("Make branch {name}"))),
+                                    .child(SharedString::from(tr_f!("Make branch {name}", name = name))),
                             )
                             .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -1618,7 +1618,7 @@ impl Workspace {
             ));
         }
         if pr.checks.items.is_empty() {
-            list = list.child(div().px(px(design::SM)).py(px(design::XS)).text_size(px(11.5)).text_color(theme.text_faint).child("This pull request has no checks."));
+            list = list.child(div().px(px(design::SM)).py(px(design::XS)).text_size(px(11.5)).text_color(theme.text_faint).child(tr!("This pull request has no checks.")));
         }
         let url = pr.url.clone();
         let since = ship.prs.at.map(|at| at.elapsed());
@@ -1660,13 +1660,13 @@ impl Workspace {
                         || "ship-ci-checked".to_string(),
                     ))
                     .child(probe::named(
-                        foot_button("ship-ci-refresh", "Refresh", false, true, theme)
+                        foot_button("ship-ci-refresh", tr!("Refresh"), false, true, theme)
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ship_refresh_pr(cx))),
                         || "ship-ci-refresh".to_string(),
                     ))
                     .child(probe::named(
-                        foot_button("ship-ci-open", "Open", false, true, theme)
-                            .tooltip(widgets::tip("Open the pull request in the browser", None, None, theme))
+                        foot_button("ship-ci-open", tr!("Open"), false, true, theme)
+                            .tooltip(widgets::tip(tr!("Open the pull request in the browser"), None, None, theme))
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.ship_open_url(&url, cx))),
                         || "ship-ci-open".to_string(),
                     )),
@@ -1698,7 +1698,7 @@ impl Workspace {
             .flex_none()
             .flex()
             .items_center()
-            .child(div().flex_1().text_size(px(13.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child("Create pull request"))
+            .child(div().flex_1().text_size(px(13.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(tr!("Create pull request")))
             .child(probe::named(
                 controls::icon_button("ship-sheet-close", assets::CLOSE, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_close_sheet(window, cx))),
                 || "ship-sheet-close".to_string(),
@@ -1709,7 +1709,7 @@ impl Workspace {
                 let (words, command) = ship::explain(error);
                 column = column.child(self.ship_notice(&words, command.as_deref(), false, cx)).child(
                     div().flex().justify_end().child(probe::named(
-                        foot_button("ship-sheet-cancel", "Close", false, true, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_close_sheet(window, cx))),
+                        foot_button("ship-sheet-cancel", tr!("Close"), false, true, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_close_sheet(window, cx))),
                         || "ship-sheet-cancel".to_string(),
                     )),
                 );
@@ -1717,7 +1717,7 @@ impl Workspace {
             SheetState::Made(url) => {
                 let (open, copy) = (url.clone(), url.clone());
                 column = column
-                    .child(div().text_size(px(12.5)).text_color(theme.ok).child("The pull request is made."))
+                    .child(div().text_size(px(12.5)).text_color(theme.ok).child(tr!("The pull request is made.")))
                     .child(probe::named(
                         div()
                             .id("ship-sheet-url")
@@ -1728,7 +1728,7 @@ impl Workspace {
                             // accent: press — the link to the pull request
                             .text_color(theme.accent)
                             .hover(|style| style.underline())
-                            .tooltip(widgets::tip("Open it in the browser", None, None, theme))
+                            .tooltip(widgets::tip(tr!("Open it in the browser"), None, None, theme))
                             .child(SharedString::from(url.clone()))
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.ship_open_url(&open, cx))),
                         || "ship-sheet-url".to_string(),
@@ -1739,12 +1739,12 @@ impl Workspace {
                             .gap(px(6.0))
                             .justify_end()
                             .child(probe::named(
-                                foot_button("ship-sheet-copy", "Copy link", false, true, theme)
+                                foot_button("ship-sheet-copy", tr!("Copy link"), false, true, theme)
                                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.ship_copy(copy.clone(), cx))),
                                 || "ship-sheet-copy".to_string(),
                             ))
                             .child(probe::named(
-                                foot_button("ship-sheet-done", "Done", true, true, theme)
+                                foot_button("ship-sheet-done", tr!("Done"), true, true, theme)
                                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_close_sheet(window, cx))),
                                 || "ship-sheet-done".to_string(),
                             )),
@@ -1773,12 +1773,12 @@ impl Workspace {
                         || "ship-sheet-into".to_string(),
                     ))
                     .children(picking.then_some(bases))
-                    .child(div().flex_none().flex().items_center().child(label("Title")).child(div().flex_1()).children(write_button))
+                    .child(div().flex_none().flex().items_center().child(label(tr!("Title"))).child(div().flex_1()).children(write_button))
                     .child(probe::named(
                         popover_kit::well(theme).id("ship-sheet-title").child(sheet.title.clone()),
                         || "ship-sheet-title".to_string(),
                     ))
-                    .child(label("Description"))
+                    .child(label(tr!("Description")))
                     .child(probe::named(
                         div()
                             .id("ship-sheet-body")
@@ -1807,7 +1807,7 @@ impl Workspace {
                                 ),
                                 || "ship-sheet-draft".to_string(),
                             ))
-                            .child(div().text_size(px(11.5)).text_color(theme.text_dim).child("Draft")),
+                            .child(div().text_size(px(11.5)).text_color(theme.text_dim).child(tr!("Draft"))),
                     );
                 if let Some((Aim::PullRequest, words)) = &self.files.card.ship.write.failed {
                     column = column.child(probe::named(div().flex_none().child(self.ship_notice(words, None, true, cx)), || "ship-sheet-write-failed".to_string()));
@@ -1823,12 +1823,12 @@ impl Workspace {
                         .justify_end()
                         .gap(px(6.0))
                         .child(probe::named(
-                            foot_button("ship-sheet-cancel", "Cancel", false, !making, theme)
+                            foot_button("ship-sheet-cancel", tr!("Cancel"), false, !making, theme)
                                 .when(!making, |button| button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_close_sheet(window, cx)))),
                             || "ship-sheet-cancel".to_string(),
                         ))
                         .child(probe::named(
-                            foot_button("ship-create", if making { "Making\u{2026}" } else { "Create" }, true, ready, theme)
+                            foot_button("ship-create", if making { tr!("Making\u{2026}") } else { tr!("Create") }, true, ready, theme)
                                 .when(ready, |button| button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_make_pr(window, cx)))),
                             || "ship-create".to_string(),
                         )),
@@ -1884,8 +1884,8 @@ impl Workspace {
         let mut buttons = Vec::new();
         if !staged {
             let revert = probe::named(
-                foot_button(("peek-revert", ix), "Revert hunk", false, idle, theme)
-                    .tooltip(widgets::tip("Discard this hunk in the working tree", Some("The rest of the file stays as it is"), None, theme))
+                foot_button(("peek-revert", ix), tr!("Revert hunk"), false, idle, theme)
+                    .tooltip(widgets::tip(tr!("Discard this hunk in the working tree"), Some(tr!("The rest of the file stays as it is")), None, theme))
                     .when(idle, |button| {
                         button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.ship_revert_hunk(ix, window, cx)))
                     }),
@@ -1900,10 +1900,10 @@ impl Workspace {
             });
         }
         let stage = probe::named(
-            foot_button(("peek-stage", ix), if staged { "Unstage hunk" } else { "Stage hunk" }, false, idle, theme)
+            foot_button(("peek-stage", ix), if staged { tr!("Unstage hunk") } else { tr!("Stage hunk") }, false, idle, theme)
                 .tooltip(widgets::tip(
-                    if staged { "Take this piece out of the next commit" } else { "Put this piece in the next commit" },
-                    Some("The rest of the file stays as it is"),
+                    if staged { tr!("Take this piece out of the next commit") } else { tr!("Put this piece in the next commit") },
+                    Some(tr!("The rest of the file stays as it is")),
                     None,
                     theme,
                 ))
@@ -2194,21 +2194,21 @@ fn ship_lines(push: &ship::PushRow, idle: bool, amend: bool, recent: bool, pull_
         meta,
         tip: tip.map(|(title, hint)| (title.to_string(), hint.map(str::to_string))),
     };
-    let mut lines = vec![line(ShipDo::Amend, "Amend last commit", "ship-amend", idle, amend, None, None)];
+    let mut lines = vec![line(ShipDo::Amend, tr!("Amend last commit"), "ship-amend", idle, amend, None, None)];
     let push_tip = match (push.block, push.first) {
         (Some(why), _) => (why, None),
         // What the first push does is said once, here, and not in a line under the buttons.
-        (None, true) => ("Push, and follow it", Some("The first push sets what this branch follows")),
-        (None, false) => ("Push to the remote", None),
+        (None, true) => (tr!("Push, and follow it"), Some(tr!("The first push sets what this branch follows"))),
+        (None, false) => (tr!("Push to the remote"), None),
     };
     let ahead = (push.upstream.is_some() && push.ahead > 0).then(|| format!("\u{2191}{}", push.ahead));
-    lines.push(line(ShipDo::Push, "Push", "ship-push", idle && push.block.is_none(), false, ahead, Some(push_tip)));
+    lines.push(line(ShipDo::Push, tr!("Push"), "ship-push", idle && push.block.is_none(), false, ahead, Some(push_tip)));
     if push.pull {
-        let tip = Some(("Bring in what the remote has", Some("Only as a fast-forward: it never makes a merge")));
-        lines.push(line(ShipDo::Pull, "Pull (fast-forward)", "ship-pull", idle, false, Some(format!("\u{2193}{}", push.behind)), tip));
+        let tip = Some((tr!("Bring in what the remote has"), Some(tr!("Only as a fast-forward: it never makes a merge"))));
+        lines.push(line(ShipDo::Pull, tr!("Pull (fast-forward)"), "ship-pull", idle, false, Some(format!("\u{2193}{}", push.behind)), tip));
     }
-    let create = line(ShipDo::Pr, "Create pull request\u{2026}", "ship-pr", idle, false, None, Some(("Make a pull request", Some("Of this branch, on GitHub"))));
-    let chip = |number: &str, meta: Option<String>| line(ShipDo::Chip, &format!("Pull request #{number}"), "ship-pr-chip", true, false, meta, None);
+    let create = line(ShipDo::Pr, tr!("Create pull request\u{2026}"), "ship-pr", idle, false, None, Some((tr!("Make a pull request"), Some(tr!("Of this branch, on GitHub")))));
+    let chip = |number: &str, meta: Option<String>| line(ShipDo::Chip, &tr_f!("Pull request #{number}", number = number), "ship-pr-chip", true, false, meta, None);
     match pull_request {
         PullRequest::None => lines.push(create),
         PullRequest::Made(number) => lines.push(chip(&number, None)),
@@ -2220,9 +2220,9 @@ fn ship_lines(push: &ship::PushRow, idle: bool, amend: bool, recent: bool, pull_
         }
         PullRequest::Cannot => {}
     }
-    lines.push(line(ShipDo::Recent, "Recent commits", "ship-recent-toggle", true, recent, None, None));
-    let tip = Some(("Replace what the remote has", Some("It asks for a yes that names the branch")));
-    lines.push(line(ShipDo::Force, "Force push (with lease)\u{2026}", "ship-force", can_force_push(idle, push.upstream.as_deref()), false, None, tip));
+    lines.push(line(ShipDo::Recent, tr!("Recent commits"), "ship-recent-toggle", true, recent, None, None));
+    let tip = Some((tr!("Replace what the remote has"), Some(tr!("It asks for a yes that names the branch"))));
+    lines.push(line(ShipDo::Force, tr!("Force push (with lease)\u{2026}"), "ship-force", can_force_push(idle, push.upstream.as_deref()), false, None, tip));
     lines
 }
 
@@ -2240,10 +2240,10 @@ fn review_lines(review: (bool, bool)) -> Vec<ShipLine> {
     };
     let mut lines = Vec::new();
     if review.0 {
-        lines.push(line(ShipDo::MarkAllViewed, "Mark all viewed", "changes-viewed-all", Some(("Mark every listed file as viewed", "Each stays viewed until that file changes"))));
+        lines.push(line(ShipDo::MarkAllViewed, tr!("Mark all viewed"), "changes-viewed-all", Some((tr!("Mark every listed file as viewed"), tr!("Each stays viewed until that file changes")))));
     }
     if review.1 {
-        lines.push(line(ShipDo::ClearViewed, "Clear viewed", "changes-viewed-clear", Some(("Take every viewed mark of this project back", "The files are shown as they were before"))));
+        lines.push(line(ShipDo::ClearViewed, tr!("Clear viewed"), "changes-viewed-clear", Some((tr!("Take every viewed mark of this project back"), tr!("The files are shown as they were before")))));
     }
     lines
 }
@@ -2251,11 +2251,11 @@ fn review_lines(review: (bool, bool)) -> Vec<ShipLine> {
 /// The lines of that menu that reach what lies beside the commit (`ship_depth`): put the changes aside. It can be chosen when one thing is not being
 /// done already and some file has changed (a new one counts: it is taken with the rest).
 fn depth_lines(idle: bool, changed: bool, tags_open: bool) -> Vec<ShipLine> {
-    let tip = ("Put the changes aside".to_string(), Some("The new files too. They come back from the list of stashes".to_string()));
-    let tags = ("Tags".to_string(), Some("Name this commit, or take a name away".to_string()));
+    let tip = (tr!("Put the changes aside").to_string(), Some(tr!("The new files too. They come back from the list of stashes").to_string()));
+    let tags = (tr!("Tags").to_string(), Some(tr!("Name this commit, or take a name away").to_string()));
     vec![
-        ShipLine { act: ShipDo::Stash, label: "Stash changes".to_string(), name: "ship-stash-save", enabled: idle && changed, ticked: false, meta: None, tip: Some(tip) },
-        ShipLine { act: ShipDo::Tags, label: "Tags".to_string(), name: "ship-tags", enabled: true, ticked: tags_open, meta: None, tip: Some(tags) },
+        ShipLine { act: ShipDo::Stash, label: tr!("Stash changes").to_string(), name: "ship-stash-save", enabled: idle && changed, ticked: false, meta: None, tip: Some(tip) },
+        ShipLine { act: ShipDo::Tags, label: tr!("Tags").to_string(), name: "ship-tags", enabled: true, ticked: tags_open, meta: None, tip: Some(tags) },
     ]
 }
 

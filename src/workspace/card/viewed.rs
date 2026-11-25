@@ -404,14 +404,14 @@ fn face_of(folder: &str, path: &str, scope: u8) -> Face {
 
 /// The words that say how many of the files that are listed are viewed, the thousands told apart as the line over the list tells its own.
 pub(in crate::workspace) fn count_words(viewed: usize, of: usize) -> String {
-    format!("{} of {} viewed", diff::thousands(viewed), diff::thousands(of))
+    tr_f!("{viewed} of {total} viewed", viewed = diff::thousands(viewed), total = diff::thousands(of))
 }
 
 /// How the row of a file that changed after it was viewed says so where its folders would be, longest first: the whole sentence, the same in fewer words,
 /// and the one word. The box at the left of the row says the whole sentence in its tip at every width (`viewed_tick`), so the row has only to keep the
 /// meaning where it has no room for more: the sentence used to need a panel of about 410 points and left the folders in its place under that, which said
 /// nothing of the change at 300.
-pub(in crate::workspace) const CHANGED_WORDS: [&str; 3] = ["Changed since you viewed it", "Changed since viewed", "Changed"];
+pub(in crate::workspace) const CHANGED_WORDS: [&str; 3] = [tr_const!("Changed since you viewed it"), tr_const!("Changed since viewed"), tr_const!("Changed")];
 
 /// How wide a letter of those words is at 11 points, as the window sets them (the one word is 46 points, the sentence 178).
 const WORD_LETTER: f32 = 6.7;
@@ -433,7 +433,7 @@ pub(in crate::workspace) fn words_room(width: f32, name_letters: usize, counts: 
 
 /// The longest of `CHANGED_WORDS` that is no wider than `room` points, none when there is no room for even the one word.
 pub(in crate::workspace) fn changed_words(room: f32) -> Option<&'static str> {
-    CHANGED_WORDS.into_iter().find(|words| words.chars().count() as f32 * WORD_LETTER <= room)
+    CHANGED_WORDS.into_iter().map(|words| tr!(words)).find(|words| words.chars().count() as f32 * WORD_LETTER <= room)
 }
 
 /// The name that a script knows the room of a row by, where the row is one of a file that changed since it was viewed.
@@ -448,7 +448,7 @@ pub(in crate::workspace) fn said_name(ix: usize, words: &str) -> String {
 
 /// The words that stand where a viewed file's change was: how many lines it changed, and the press that shows it.
 pub(in crate::workspace) fn fold_words(lines: usize) -> String {
-    format!("Viewed: {} line{} changed.", diff::thousands(lines), if lines == 1 { "" } else { "s" })
+    tr_n!(lines, "Viewed: {count} line changed.", "Viewed: {count} lines changed.", count = diff::thousands(lines))
 }
 
 /// The box of a row is shown on every row while any file of the list is viewed, so that what is viewed and what is not can be told apart.
@@ -833,7 +833,7 @@ impl Workspace {
                 .text_size(px(12.5))
                 .hover(|line| line.bg(design::hover(&theme, Tone::Raised)))
                 .child(div().text_color(theme.text_dim).child(SharedString::from(fold_words(lines))))
-                .child(div().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child("Show"))
+                .child(div().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!("Show")))
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                     watching(|watch| watch.shown.insert((folder.clone(), path.clone(), print)));
                     cx.notify();
@@ -871,9 +871,9 @@ impl Workspace {
             .when(on, |tick| tick.child(glyph(assets::CHECK, controls::ICON_SMALL, gpui_kit::white())));
         let (path, mark) = (path.to_string(), mark);
         let tip = match face {
-            Face::Plain => widgets::tip("Mark as viewed", Some("It stays viewed until the file changes"), None, theme),
-            Face::Viewed => widgets::tip("Viewed", Some("Press to mark it as not viewed"), None, theme),
-            Face::Changed => widgets::tip("Changed since you viewed it", Some("Press to mark it as viewed again"), None, theme),
+            Face::Plain => widgets::tip(tr!("Mark as viewed"), Some(tr!("It stays viewed until the file changes")), None, theme),
+            Face::Viewed => widgets::tip(tr!("Viewed"), Some(tr!("Press to mark it as not viewed")), None, theme),
+            Face::Changed => widgets::tip(tr!("Changed since you viewed it"), Some(tr!("Press to mark it as viewed again")), None, theme),
         };
         let boxed = controls::hit_box(("changes-viewed", ix), (16.0, 16.0))
             .cursor_pointer()

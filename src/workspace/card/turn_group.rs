@@ -452,7 +452,7 @@ impl Workspace {
                     .items_center()
                     .text_size(px(11.5))
                     .text_color(theme.text_dim)
-                    .child(SharedString::from(format!("{}: read only", turn_pick::label(one.turn.n, newest)))),
+                    .child(SharedString::from(tr_f!("{turn}: read only", turn = turn_pick::label(one.turn.n, newest)))),
                 || "turn-note".to_string(),
             )
             .into_any_element(),
@@ -460,7 +460,7 @@ impl Workspace {
         height += NOTE_H;
         let mut built = 0;
         match group.past.as_ref().filter(|past| past.turn == one.turn).map(|past| &past.state) {
-            Some(PastState::Read(read)) if read.files.is_empty() => parts.push(said("This turn changed no file.", theme).into_any_element()),
+            Some(PastState::Read(read)) if read.files.is_empty() => parts.push(said(tr!("This turn changed no file."), theme).into_any_element()),
             Some(PastState::Read(read)) => {
                 let row_h = calm::change_row_height();
                 let shown = read.files.len().min(MOST_LISTED);
@@ -483,11 +483,11 @@ impl Workspace {
                     parts.push(div().h(px((shown - last) as f32 * row_h)).flex_none().into_any_element());
                 }
                 if read.files.len() > MOST_LISTED {
-                    parts.push(said(format!("and {} more: the list is cut here", diff::thousands(read.files.len() - MOST_LISTED)), theme).into_any_element());
+                    parts.push(said(tr_f!("and {more} more: the list is cut here", more = diff::thousands(read.files.len() - MOST_LISTED)), theme).into_any_element());
                 }
             }
             Some(PastState::Said(why)) => parts.push(said(why.clone(), theme).into_any_element()),
-            _ => parts.push(said("Reading\u{2026}", theme).into_any_element()),
+            _ => parts.push(said(tr!("Reading\u{2026}"), theme).into_any_element()),
         }
         Some(Turns { parts, height, past: true, built })
     }
@@ -517,8 +517,8 @@ impl Workspace {
                 Some(n) => self.card_stop(id, button, 999.0, window, cx, move |this, window, cx| this.turn_pick(n, window, cx)).flex_none().into_any_element(),
             }
         };
-        let older = arrow("turn-picker-older", assets::ARROW_LEFT, "The turn before", turn_pick::step(kept, picked, true), cx);
-        let newer = arrow("turn-picker-newer", assets::ARROW_RIGHT, "The turn after", turn_pick::step(kept, picked, false), cx);
+        let older = arrow("turn-picker-older", assets::ARROW_LEFT, tr!("The turn before"), turn_pick::step(kept, picked, true), cx);
+        let newer = arrow("turn-picker-newer", assets::ARROW_RIGHT, tr!("The turn after"), turn_pick::step(kept, picked, false), cx);
         let menu = self.card_stop(
             "turn-picker",
             probe::named(
@@ -536,7 +536,7 @@ impl Workspace {
                     .text_size(px(12.0))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(theme.text_dim)
-                    .tooltip(widgets::tip("The turns of this Thread", Some("Each is what the agent did for one message"), None, theme))
+                    .tooltip(widgets::tip(tr!("The turns of this Thread"), Some(tr!("Each is what the agent did for one message")), None, theme))
                     .child(SharedString::from(label))
                     .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, theme.text_faint))
                     .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_turn_menu(event.position(), window, cx))),
@@ -573,7 +573,7 @@ impl Workspace {
         let room = ((width - spent) / 5.6).max(8.0) as usize;
         // A file that was moved says where it was, in the place of the folders.
         let aside = match &file.change.from {
-            Some(from) => middle(&format!("from {from}"), room),
+            Some(from) => middle(&tr_f!("from {from}", from = from), room),
             None => middle(&folders, room),
         };
         let line = calm::list_row(("turn-file", ix), calm::change_row_height(), theme).gap(px(design::SM));
@@ -679,7 +679,7 @@ fn ago_of(now: SystemTime, at: i64) -> String {
 /// One row of the menu of the turns: the turn and when it ended, the first words of the message that began it, and how many files it
 /// changed. The turn that the list is of has the check.
 fn turn_menu_line(one: &turn_pick::Kept, here: bool, ago: &str, theme: Theme) -> gpui_kit::Div {
-    let words = if one.words.is_empty() { "No message".to_string() } else { one.words.clone() };
+    let words = if one.words.is_empty() { tr!("No message").to_string() } else { one.words.clone() };
     div()
         .w(px(MENU_W))
         .flex()
@@ -697,7 +697,7 @@ fn turn_menu_line(one: &turn_pick::Kept, here: bool, ago: &str, theme: Theme) ->
                         .flex()
                         .items_baseline()
                         .gap(px(design::SM))
-                        .child(div().flex_none().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(format!("Turn {}", one.turn.n)))
+                        .child(div().flex_none().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr_f!("Turn {n}", n = one.turn.n)))
                         .child(div().min_w_0().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(ago.to_string()))
                         .child(div().flex_1())
                         .child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(turn_pick::files_words(one.files))),
