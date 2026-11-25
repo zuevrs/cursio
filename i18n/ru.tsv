@@ -2345,3 +2345,170 @@ it did not answer in {}	он не ответил за {}
 it ended with exit code {}	он завершился с кодом выхода {}
 it ended	он завершился
 {how}; it printed: {printed}	{how}; он вывел: {printed}
+# src/catalogue.rs
+it does not seem to speak the Agent Client Protocol; the first it printed was: {first}	похоже, он не говорит на Agent Client Protocol; первым он вывел: {first}
+{first} was not found where programs are looked for	{first} не найден там, где ищутся программы
+it refused	он отказался
+it could not be run: {}	его не удалось запустить: {}
+# src/files/names.rs
+{device} is a name that Windows keeps for a device	{device} — имя, которое Windows оставляет за устройством
+a name cannot end with a dot or a blank here	имя здесь не может заканчиваться точкой или пробелом
+a name cannot hold a colon here	в имени здесь не может быть двоеточия
+a name cannot hold a less-than sign here	в имени здесь не может быть знака «меньше»
+a name cannot hold a greater-than sign here	в имени здесь не может быть знака «больше»
+a name cannot hold a double quote here	в имени здесь не может быть двойной кавычки
+a name cannot hold a bar here	в имени здесь не может быть вертикальной черты
+a name cannot hold a question mark here	в имени здесь не может быть вопросительного знака
+a name cannot hold a star here	в имени здесь не может быть звёздочки
+# src/files.rs
+VSCodium	VSCodium
+Trae	Trae
+Positron	Positron
+Void	Void
+Lapce	Lapce
+BBEdit	BBEdit
+TextMate	TextMate
+Explorer was not found	Проводник не найден
+Notepad was not found	Блокнот не найден
+{app} was not found	{app} не найден
+# src/files_list.rs
+Empty	Пусто
+and {count} more	и ещё {count}
+Reading…	Чтение…
+# src/findbar.rs
+Find in Scrollback	Найти в истории прокрутки
+Invalid pattern	Неверный шаблон
+# src/hud.rs
+Listening…	Слушаю…
+# src/import_ui/keys_part.rs
+These keys are added	Эти клавиши добавляются
+There is no key to add: the ones that have a command of Cursio's are there already or are yours	Добавлять нечего: клавиши, у которых есть команда Cursio, уже есть или принадлежат вам
+{n} key can be added	{n} клавишу можно добавить	{n} клавиши можно добавить	{n} клавиш можно добавить
+{n} has no counterpart in Cursio	Для {n} нет соответствия в Cursio	Для {n} нет соответствия в Cursio	Для {n} нет соответствия в Cursio
+Add these keys	Добавить эти клавиши
+No agent is installed	Ни один агент не установлен
+Let my agent finish this	Пусть мой агент доделает это
+No agent that Cursio can start is installed, so there is no one to hand the rest to. Set up agents shows how to install one.	Не установлен ни один агент, который может запустить Cursio, так что передать остальное некому. «Настроить агентов» покажет, как установить агента.
+Set up agents	Настроить агентов
+Which agent should finish this?	Какой агент должен это доделать?
+It starts in a new pane at the right, as if you had opened it yourself, with the text below as its first message. It shows you the file before it saves, and you answer it there.	Агент запускается в новой панели справа, как будто вы открыли его сами, и получает текст ниже первым сообщением. Прежде чем сохранить, он покажет вам файл, и вы ответите ему там.
+Keys added	Клавиши добавлены
+{n} key is added.	{n} клавиша добавлена.	{n} клавиши добавлены.	{n} клавиш добавлено.
+{n} command got a row in [keys] of {config}.	{n} команда получила строку в [keys] файла {config}.	{n} команды получили строку в [keys] файла {config}.	{n} команд получили строку в [keys] файла {config}.
+The prefix is {glyphs}: a terminal pane gets that key only when it is pressed twice.	Префикс — {glyphs}: панель терминала получает эту клавишу, только если её нажать дважды.
+The config as it was is kept in {}.	Прежний конфиг сохранён в {}.
+Settings, Keyboard shows them, and takes any of them away.	Их показывает раздел «Настройки, Клавиатура», и любую из них там можно убрать.
+There was nothing to write.	Записывать было нечего.
+The keys were not added	Клавиши не добавлены
+Keys	Клавиши
+No keys of another terminal were found on this Mac (tmux, zellij, kitty, Herdr, WezTerm, Alacritty, Ghostty, iTerm2).	На этом Mac не найдено клавиш другого терминала (tmux, zellij, kitty, Herdr, WezTerm, Alacritty, Ghostty, iTerm2).
+Reading the keys…	Чтение клавиш…
+Keys found in your {} configuration	Клавиши, найденные в вашей конфигурации {}
+The file has no keys that Cursio can read.	В файле нет клавиш, которые может прочитать Cursio.
+And {n} key more.	И ещё {n} клавиша.	И ещё {n} клавиши.	И ещё {n} клавиш.
+No counterpart in Cursio	Нет соответствия в Cursio
+Note: {note}	Примечание: {note}
+A terminal pane gets this key only when it is pressed twice	Панель терминала получает эту клавишу, только если её нажать дважды
+Cursio has a prefix already, and the keys after it follow that one	В Cursio префикс уже есть, и клавиши после него следуют ему
+Prefix {glyphs}	Префикс {glyphs}
+Prefix	Префикс
+# src/import_ui.rs
+Cursio reads the UTF-8 config files of Ghostty, WezTerm (Lua) and Alacritty (TOML or YAML), the JSON settings of Windows Terminal, and the XML or binary property lists of iTerm2 and Terminal.app.	Cursio читает конфигурационные файлы Ghostty, WezTerm (Lua) и Alacritty (TOML или YAML) в UTF-8, настройки Windows Terminal в JSON, а также XML- и двоичные списки свойств iTerm2 и Terminal.app.
+Written to {}.	Записано в {}.
+There was no config before this one, so there is no copy to keep.	До этого конфига другого не было, поэтому копии для хранения нет.
+The colours are a look of their own, “{}”, and it is chosen.	Цвета вынесены в отдельную схему «{}», и она выбрана.
+Read again	Прочитать снова
+Read	Прочитать
+From {}	Из {}
+Nothing in it comes along: the file has none of what Cursio can take.	Ничего из него не переносится: в файле нет того, что может взять Cursio.
+Look first: {warning}	Сначала посмотрите: {warning}
+Left behind	Не перенесено
+Done	Готово
+Undo import puts the config back as it was.	«Отменить импорт» вернёт конфиг, каким он был.
+Undone	Отменено
+It did not work	Не получилось
+No settings of another terminal were found on this Mac (Ghostty, WezTerm, iTerm2, Alacritty, Terminal.app).	На этом Mac не найдено настроек другого терминала (Ghostty, WezTerm, iTerm2, Alacritty, Terminal.app).
+These terminals left settings on this Mac. Read shows what would come along; nothing changes until you press Import.	Эти терминалы оставили настройки на этом Mac. «Прочитать» покажет, что будет перенесено; пока вы не нажмёте «Импортировать», ничего не меняется.
+SETTINGS · APPEARANCE	НАСТРОЙКИ · ВНЕШНИЙ ВИД
+Import from another terminal	Импорт из другого терминала
+The config is copied first	Сначала конфиг копируется
+Undo import	Отменить импорт
+Close	Закрыть
+Import	Импортировать
+# src/plugin_host/needs.rs
+declared, enforced	объявлено и применяется
+# src/plugin_host/places.rs
+the ground behind an empty Thread	фон за пустым Тредом
+A scene is whole or it is left out, and its pictures are files of the plugin's own folder.	Сцена берётся целиком или отбрасывается, а её картинки — файлы из собственной папки плагина.
+a chip by the title of each pane's head	метка у названия в шапке каждой панели
+It has at least one of text, icon and picture, and a picture is a file of the plugin's own folder or its bytes, never an address.	В ней есть хотя бы одно из: текст, значок, картинка; картинка — это файл из собственной папки плагина или его байты, но не адрес.
+Scenes of a plugin	Сцены плагина
+Name of a scene	Имя сцены
+Layers of a scene	Слои сцены
+Path of a picture	Путь к картинке
+Size of a picture	Размер картинки
+Size of all the pictures of a scene	Размер всех картинок сцены
+Depth of a layer	Глубина слоя
+Parallax of a scene, on each axis	Параллакс сцены по каждой оси
+Chips of a plugin	Метки плагина
+Changes of the chip	Изменения метки
+Words of the chip	Текст метки
+Tip of the chip	Подсказка метки
+Name of an icon or a command	Имя значка или команды
+Size of the chip's picture	Размер картинки метки
+Pixels of the chip's picture	Пиксели картинки метки
+# src/proc_list.rs
+Includes Cursio's helper	Включает помощника Cursio
+# src/project.rs
+{gb} GB	{gb} ГБ
+{} MB	{} МБ
+{} KB	{} КБ
+{bytes} B	{bytes} Б
+invalid process id	неверный идентификатор процесса
+refusing to stop the pane's own shell	отказ остановить собственную оболочку панели
+process {target_pid} is not an active child of shell {shell_pid}	процесс {target_pid} не является активным дочерним процессом оболочки {shell_pid}
+Process {pid} did not stop: {}	Процесс {pid} не остановился: {}
+{name} is the number of a process, and {found} is too large to be one	{name} — это номер процесса, а {found} слишком велико для него
+# src/projects.rs
+Open folder…	Открыть папку…
+A folder you opened, or a folder with a git repository.	Папка, которую вы открыли, или папка с git-репозиторием.
+No project	Без проекта
+# src/quick_entry.rs
+New Thread in {project}	Новый Тред в {project}
+New Task…	Новая задача…
+Reply to {name}…	Ответить {name}…
+Ask an agent, reply to an ask, or start a new Thread…	Спросите агента, ответьте на вопрос или начните новый Тред…
+{name} is not there	{name}: не найдено
+{name} is not a file: only files go with a message	{name} — не файл: с сообщением отправляются только файлы
+{who} is on another computer, which cannot read a file from this one: take the files off to send	{who} находится на другом компьютере, который не может прочитать файл с этого: уберите файлы, чтобы отправить
+{} is larger than {} MB: take it off to send	{} больше {} МБ: уберите его, чтобы отправить
+{} send, {} send and open	{} — отправить, {} — отправить и открыть
+A reply to {name} takes words only: take the files off to answer, or send them when it has answered	Ответ для {name} принимает только текст: уберите файлы, чтобы ответить, или отправьте их, когда он ответит
+{name} asks in its Thread: open it with {} to answer	{name} спрашивает в своём Треде: откройте его через {}, чтобы ответить
+{name} asks to choose: press {from_to}, or answer in Cursio	{name} просит выбрать: нажмите {from_to} или ответьте в Cursio
+Quick Entry: {} is not available: {error}	Быстрый ввод: {} недоступно: {error}
+Quick Entry: the shortcut in the settings is not valid: {why}	Быстрый ввод: сочетание клавиш в настройках недопустимо: {why}
+# src/quick_entry_ui.rs
+{n} file is the most that goes with a message	К сообщению можно приложить не больше {n} файла	К сообщению можно приложить не больше {n} файлов	К сообщению можно приложить не больше {n} файлов
+Add	Добавить
+That pane has gone: sending to {}	Этой панели уже нет: отправка в {}
+Waiting {}	Ждёт {}
+Idle	Простаивает
+{name} asks: {ask}	{name} спрашивает: {ask}
+Add files	Добавить файлы
+Stop dictating	Остановить диктовку
+Dictate	Диктовать
+Running or idle	Работают или простаивают
+Start new	Запустить нового
+Point at the screen	Указать на экран
+# src/region_ui.rs
+Not now	Не сейчас
+Open Settings	Открыть Настройки
+Drag round what you want to show	Обведите то, что хотите показать
+then say what is wrong · Esc cancels	затем скажите, что не так · Esc — отмена
+Esc cancels	Esc — отмена
+# src/shell/place.rs
+Show Cursio	Показать Cursio
+Answer agents	Ответить агентам
+Next agent that waits	Следующий ждущий агент
+Quick Entry	Быстрый ввод
