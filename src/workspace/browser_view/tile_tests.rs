@@ -1,18 +1,10 @@
-//! The globe at the left of a Browser head is the pane's tab icon: it is drawn at rest where something else does not already say which tab this is (the pane's own strip of tabs, or the window's
-//! list or strip), and where all of them are hidden it waits for the pointer on the head and is still what the pane is picked up by (his A1085b, «иконку таба не надо показывать когда
-//! скрыто все»). The relation is `tile::tile_at_rest`; the window says it with the strip shown, the list shown, the list put away, and the pane's strip drawn.
+//! The globe at the left of a Browser head is the pane's tab icon: it is drawn at rest only where the window names its tabs (the list or the strip along the top), and with the list put away it waits for
+//! the pointer on the head and is still what the pane is picked up by, with one tab in the pane or with two (his A1085b, «иконку таба не надо показывать когда скрыто все»; A1092a, said again with a
+//! picture of a pane with two tabs and the list put away: «при скрытом сайдбаре не показывало иконку таба браузера»). The window says it with the strip shown, the list shown and the list put away.
 use super::head_like_thread_tests::{chips_of, drawn_part, frames, head_of, native_browser, on_and_away, point_at, pointer_on};
 use super::*;
 use crate::workspace::popover_kit as kit;
 use gpui_kit::TestAppContext;
-
-#[test]
-fn the_tile_is_drawn_at_rest_where_the_pane_or_the_window_names_the_tab_and_nowhere_else() {
-    assert!(!tile::tile_at_rest(false, false), "no strip in the pane and no tabs in the window: nothing else says the tab");
-    assert!(tile::tile_at_rest(true, false), "the pane's strip is drawn: the tab keeps its icon");
-    assert!(tile::tile_at_rest(false, true), "the window shows its tabs: the tab keeps its icon");
-    assert!(tile::tile_at_rest(true, true));
-}
 
 #[gpui_kit::test]
 fn a_window_with_its_strip_along_the_top_draws_the_tile_at_rest(cx: &mut TestAppContext) {
@@ -53,7 +45,7 @@ fn with_the_list_put_away_and_one_tab_the_tile_waits_for_the_pointer_on_the_head
 }
 
 #[gpui_kit::test]
-fn with_the_list_put_away_a_pane_that_has_its_strip_keeps_the_tile_at_rest(cx: &mut TestAppContext) {
+fn with_the_list_put_away_a_pane_that_has_its_strip_draws_no_tile_at_rest_either(cx: &mut TestAppContext) {
     let ((_guard, handle, ws), pane) = native_browser(cx);
     cx.update(|cx| {
         ws.update(cx, |ws, cx| {
@@ -66,7 +58,14 @@ fn with_the_list_put_away_a_pane_that_has_its_strip_keeps_the_tile_at_rest(cx: &
     pointer_on(cx, handle, on);
     kit::click(cx, handle, "native-", "native-newtab");
     frames(cx, handle);
-    assert_eq!(chips_of(&kit::spots(cx, handle, "native-"), "native-tab-").len(), 2, "a second tab: the pane's strip is drawn");
+    let chips = chips_of(&kit::spots(cx, handle, "native-"), "native-tab-");
+    assert_eq!(chips.len(), 2, "a second tab: the pane's strip is drawn");
+    // A blank tab takes the keyboard for its address, and a head whose address is typed in is drawn whole (`editing`): the first tab, which has its page, is put in front, as it stands in his picture.
+    kit::click(cx, handle, "native-", &chips[0]);
+    frames(cx, handle);
     point_at(cx, handle, away);
-    assert!(drawn_part(cx, handle, ("pane-drag", pane)), "the pane has its strip, which names the tabs: the tile keeps its icon at rest, as the tab chips wear one");
+    // His picture of A1092a: two tabs in the pane, the list put away, and the globe still stood at the head's left.
+    assert!(!drawn_part(cx, handle, ("pane-drag", pane)), "the list is put away: the tile is not drawn at rest, though the pane has its strip");
+    pointer_on(cx, handle, on);
+    assert!(drawn_part(cx, handle, ("pane-drag", pane)), "the pointer on the head brings it, as it does with one tab");
 }
