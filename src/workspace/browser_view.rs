@@ -85,6 +85,9 @@ mod notice_kind_tests;
 // The globe at the head's left is drawn at rest only where the window names its tabs, with a strip of tabs of the pane's own or without one.
 #[cfg(all(test, feature = "offscreen"))]
 mod tile_tests;
+// The place of the page is the pane's own ground where no page is drawn, and the system's view is told it.
+#[cfg(all(test, feature = "offscreen"))]
+mod empty_page_tests;
 use area::Pick;
 pub(in crate::workspace) use native_pane::PageDo;
 pub(super) use pane::{BrowserSeat, NAME as BROWSER_NAME};
@@ -2749,9 +2752,10 @@ impl Workspace {
         if self.native_person() { self.native_strip_drawn() } else { strip_wanted(self.browser.tabs.len(), false) }
     }
 
-    /// The page: its latest picture, kept whole in the place and the middle of it, with the ring where the agent clicked. It is a
-    /// well, so that what is not covered by the picture is a tone and not a line; that the agent is driving is said by the strip
-    /// under it. Everything the mouse and the keyboard do here goes to the page.
+    /// The page: its latest picture, kept whole in the place and the middle of it, with the ring where the agent clicked. While a picture
+    /// is drawn the place is a well, so that what is not covered by the picture is a tone and not a line; with no picture (nothing opened
+    /// yet, a page that is loading) it is the pane's own ground, as the head is, and not a darker well of another colour (his A1085a). That
+    /// the agent is driving is said by the strip under it. Everything the mouse and the keyboard do here goes to the page.
     fn browser_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let area = self.browser.area.clone();
@@ -2761,6 +2765,7 @@ impl Workspace {
             Some(picture) => (Some((picture.vw, picture.vh)), (!blank).then(|| picture.image.clone())),
             None => (None, None),
         };
+        let pictured = shot.is_some();
         let ring = self.browser.agent.ring.as_ref().and_then(|(ring, at)| {
             let (_, _, width, height) = area.get();
             let (x, y) = stream::to_panel((ring.x, ring.y), (width, height), viewport?)?;
@@ -2859,7 +2864,7 @@ impl Workspace {
                 .min_h_0()
                 .relative()
                 .overflow_hidden()
-                .tone(&theme, Tone::Sunken)
+                .when(pictured, |page| page.tone(&theme, Tone::Sunken))
                 .when(self.browser.inspect_mode || self.browser.pick.is_on() || cursor == "pointer", |page| page.cursor_pointer())
                 .when(!self.browser.inspect_mode && !self.browser.pick.is_on() && cursor == "text", |page| page.cursor_text())
                 .when(!self.browser.inspect_mode && !self.browser.pick.is_on() && cursor == "grab", |page| page.cursor_grab())

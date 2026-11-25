@@ -103,7 +103,7 @@ pub(super) fn drawn_part(cx: &mut TestAppContext, handle: AnyWindowHandle, id: (
 
 /// Whether the last frame painted a solid fill of the place and the size of `area` (`[x, y, w, h]`, in points): the well that a field is typed in. The platform draws no picture, so
 /// this is what the window was given to draw.
-fn a_well_is_painted(cx: &mut TestAppContext, handle: AnyWindowHandle, area: [f32; 4]) -> bool {
+pub(super) fn a_well_is_painted(cx: &mut TestAppContext, handle: AnyWindowHandle, area: [f32; 4]) -> bool {
     cx.update_window(handle, |_, window, _| {
         let scale = window.scale_factor();
         window.painted_quads().iter().any(|quad| {

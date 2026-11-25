@@ -86,6 +86,23 @@ fn responds(object: &AnyObject, selector: Sel) -> bool {
     yes.as_bool()
 }
 
+/// The colour that a web view shows under its page (`underPageBackgroundColor`, macOS 12 and later): what is seen before the page has painted, and past the edge of a page that is
+/// dragged beyond its end. Four bytes of sRGB; a system that does not answer to the setter keeps the view's own colour, and a page that paints a background covers this one.
+fn under_page(web: &AnyObject, rgba: [u8; 4]) {
+    if !responds(web, sel!(setUnderPageBackgroundColor:)) {
+        return;
+    }
+    let Ok(colours) = class(c"NSColor") else { return };
+    let part = |byte: u8| f64::from(byte) / 255.0;
+    // SAFETY: `colorWithSRGBRed:green:blue:alpha:` is a class method of AppKit that answers a colour, and the view was just asked whether it answers to the setter.
+    unsafe {
+        let colour: Option<Retained<AnyObject>> = msg_send![colours, colorWithSRGBRed: part(rgba[0]), green: part(rgba[1]), blue: part(rgba[2]), alpha: part(rgba[3])];
+        if let Some(colour) = colour {
+            let _: () = msg_send![web, setUnderPageBackgroundColor: &*colour];
+        }
+    }
+}
+
 /// The address that an `NSURL` is (nothing for no URL).
 fn address_of(url: Option<&AnyObject>) -> String {
     let Some(url) = url else { return String::new() };
@@ -844,6 +861,8 @@ pub struct Page {
     /// The tab and size that the web view was last fitted to the container for.
     fitted: Cell<(Option<TabId>, f64, f64)>,
     monitor: RefCell<Option<Retained<AnyObject>>>,
+    /// The colour of the pane's ground that the views were last given as the colour under their pages (`Host::ground`); a view made later is given it too.
+    ground: Cell<Option<[u8; 4]>>,
 }
 
 impl Page {
@@ -881,6 +900,7 @@ impl Page {
             shown: Cell::new(None),
             fitted: Cell::new((None, 0.0, 0.0)),
             monitor: RefCell::new(None),
+            ground: Cell::new(None),
         };
         page.watch_presses();
         Ok(page)
@@ -956,6 +976,9 @@ impl Page {
             let _: () = msg_send![&*self.container, addSubview: &*web];
             web
         };
+        if let Some(rgba) = self.ground.get() {
+            under_page(&web, rgba);
+        }
         Ok(Tab { id, web, wire })
     }
 
@@ -1066,6 +1089,15 @@ impl Host for Page {
                 self.give_back();
                 self.surface.hide();
             }
+        }
+    }
+
+    fn ground(&self, rgba: [u8; 4]) {
+        if self.ground.replace(Some(rgba)) == Some(rgba) {
+            return;
+        }
+        for held in self.tabs.borrow().iter() {
+            under_page(&held.web, rgba);
         }
     }
 
