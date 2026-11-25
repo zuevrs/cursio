@@ -271,6 +271,11 @@ struct Offer {
 /// Where a banner is told to and taken back from: the system through GPUI, or a recorder in a test.
 pub trait Poster {
     fn post(&mut self, notification: SystemNotification);
+    /// `post` for a banner that wears the picture of the agent it is about (`picture`, b3508): the tile of `look` with the dot of how the agent stands, where the system can show one. The default is the
+    /// banner as it was, which is what a recorder in a test and a platform that has no such picture do.
+    fn post_pictured(&mut self, notification: SystemNotification, _look: &picture::Look, _dot: Option<crate::mark::Status>) {
+        self.post(notification);
+    }
     fn dismiss(&mut self, name: &str);
 }
 
@@ -281,6 +286,13 @@ impl Poster for App {
         self.show_system_notification(notification);
     }
 
+    // The picture is posted beside GPUI's own post (`picture::post`); a banner that cannot have one is GPUI's, as it always was.
+    fn post_pictured(&mut self, notification: SystemNotification, look: &picture::Look, dot: Option<crate::mark::Status>) {
+        if !picture::post(self, &notification, look, dot) {
+            self.show_system_notification(notification);
+        }
+    }
+
     fn dismiss(&mut self, name: &str) {
         self.dismiss_system_notification(name);
     }
@@ -289,6 +301,12 @@ impl Poster for App {
 impl<T: 'static> Poster for Context<'_, T> {
     fn post(&mut self, notification: SystemNotification) {
         self.show_system_notification(notification);
+    }
+
+    fn post_pictured(&mut self, notification: SystemNotification, look: &picture::Look, dot: Option<crate::mark::Status>) {
+        if !picture::post(self, &notification, look, dot) {
+            self.show_system_notification(notification);
+        }
     }
 
     fn dismiss(&mut self, name: &str) {
@@ -669,6 +687,12 @@ pub struct Notifier {
     /// script: it cannot press a banner of the system, so it presses this one through the same function (`Shell::press_banner`) and
     /// reads what it offered (`Shell::report`).
     last_banner: Option<(String, Offer)>,
+    /// What the picture of the next banner of a pane is drawn from, told by the caller just before it asks for the banner (`dress`), as it tells the buttons and the volume: the pane's name (`tag`) and the look. The banner that is
+    /// told takes it, and what it did not take is let go of with it (a banner that a gap held back is no reason for the next one to wear the tile of a pane that may have changed).
+    dressed: Option<(String, picture::Look)>,
+    /// What the last banner that was told wore, for the tests: its tile and its dot, and none where it wore none.
+    #[cfg(test)]
+    last_picture: Option<(picture::Look, Option<crate::mark::Status>)>,
     /// What plays a tone: the system's sound service, or nothing where nothing may be heard. It is given the tone and the volume of the tone.
     tone_seam: fn(crate::config::SoundTone, crate::config::SoundVolume),
     /// How loud the tones are from now on (`notifications.sound_volume`): the caller tells it before it asks for a tone (`set_volume`), as the buttons are told.
@@ -712,6 +736,9 @@ impl Notifier {
             withdrawn: 0,
             buttons: true,
             last_banner: None,
+            dressed: None,
+            #[cfg(test)]
+            last_picture: None,
             tone_seam: if system && !cfg!(test) { system_tone } else { noop_tone },
             volume: crate::config::SoundVolume::Normal,
             picks: crate::config::grid::STATES.map(crate::config::SoundTone::default_of),
@@ -742,6 +769,23 @@ impl Notifier {
     /// Whether the banners that are told from now on have buttons. What is on show keeps what it was told with.
     pub fn set_buttons(&mut self, on: bool) {
         self.buttons = on;
+    }
+
+    /// Says whose picture the next banner of the pane named `tag` wears (b3508, `picture`): the tile of `look`, which the caller reads from the rail's own tile of the pane, or none for a pane that has no agent's tile. It holds for
+    /// that one banner and for no other: a banner of another pane, and a later banner of this one, are told plain until the caller says again.
+    pub fn dress(&mut self, tag: String, look: Option<picture::Look>) {
+        self.dressed = look.map(|look| (tag, look));
+    }
+
+    /// The look that was said for the banner of `tag`, taken: a look said for another pane is let go of, and none is left for a banner after this.
+    fn take_dress(&mut self, tag: &str) -> Option<picture::Look> {
+        self.dressed.take().filter(|(said_for, _)| said_for == tag).map(|(_, look)| look)
+    }
+
+    /// What the last banner that was told wore: its tile and the dot of its kind, or none where it wore none.
+    #[cfg(test)]
+    pub fn last_picture(&self) -> Option<(&picture::Look, Option<crate::mark::Status>)> {
+        self.last_picture.as_ref().map(|(look, dot)| (look, *dot))
     }
 
     /// How loud the tones that are asked for from now on are (`notifications.sound_volume`). A tone that is playing keeps the volume it began with.
@@ -885,6 +929,7 @@ impl Notifier {
 
     fn deliver_with(&mut self, note: Note, actions: Actions, thread: Option<String>, cx: &mut dyn Poster) -> bool {
         let tag = note.tag();
+        let look = self.take_dress(&tag);
         let now = Instant::now();
         // Work that begins has a gap of its own: a banner for it must not use up the pane's gap, or the ask, the failure or the finish that
         // follows in the same second would be the one that is lost. (The ledger still has one banner on show for each pane: the newest.)
@@ -917,15 +962,23 @@ impl Notifier {
                 self.ledger.offer(&name, offer);
             }
             if self.system {
-                cx.post(SystemNotification {
+                let notification = SystemNotification {
                     tag: SharedString::from(name),
                     title: SharedString::from(note.title.clone()),
                     body: SharedString::from(note.body.clone()),
                     actions: actions.for_system(),
-                });
+                };
+                match &look {
+                    Some(look) => cx.post_pictured(notification, look, picture::dot_of(note.kind)),
+                    None => cx.post(notification),
+                }
             }
         }
         self.count += 1;
+        #[cfg(test)]
+        {
+            self.last_picture = look.map(|look| (look, picture::dot_of(note.kind)));
+        }
         self.last = Some(note);
         true
     }
@@ -1011,6 +1064,7 @@ impl Notifier {
     /// banner has `Allow` and `Deny` only when its own words say that line whole, so a banner whose body lacks it has `Open` only.
     pub fn ask(&mut self, id: &str, note: Note, fresh: bool, allows: Option<&str>, cx: &mut dyn Poster) -> bool {
         let (tag, name) = (note.tag(), format!("cursio:{id}"));
+        let look = self.take_dress(&tag);
         let allows = allows.filter(|line| note.body.contains(*line));
         let actions = Actions::for_note(note.kind, Some(AskFacts { id, allows }), self.buttons);
         if fresh {
@@ -1034,12 +1088,20 @@ impl Notifier {
         self.last_banner = Some((name.clone(), offer.clone()));
         self.ledger.offer(&name, offer);
         if self.system {
-            cx.post(SystemNotification {
+            let notification = SystemNotification {
                 tag: SharedString::from(name),
                 title: SharedString::from(note.title.clone()),
                 body: SharedString::from(note.body.clone()),
                 actions: actions.for_system(),
-            });
+            };
+            match &look {
+                Some(look) => cx.post_pictured(notification, look, picture::dot_of(note.kind)),
+                None => cx.post(notification),
+            }
+        }
+        #[cfg(test)]
+        {
+            self.last_picture = look.map(|look| (look, picture::dot_of(note.kind)));
         }
         self.last = Some(note);
         true
@@ -1499,6 +1561,12 @@ mod sound_tests;
 #[cfg(any(target_os = "macos", windows, test))]
 pub mod tone;
 pub mod marks;
+// The picture on a banner: the tile of the agent it is about, with a dot for how the agent stands (b3508).
+pub mod picture;
+#[cfg(test)]
+mod picture_tests;
+#[cfg(test)]
+mod banner_dress_tests;
 #[cfg(test)]
 mod grid_tests;
 // The tone that a Focus of the Mac keeps quiet (`notifications.focus_mute`, b2336).

@@ -690,6 +690,7 @@ Where things are:
 - `src/server.rs`, `src/session.rs`, `src/remote.rs`, `src/stdio.rs`: the session server that keeps the programs, the client of it, and the way to other computers.
 - `src/hooks.rs`, `src/tsp.rs`, `src/mcp.rs`: how agents say how they are, and the tools they are given.
 - `src/notify.rs`, `src/notify_verb.rs`: the banners of the system, and the words and the count of five a minute of the ones that `cursio notify` asks for (the session server decides both, the window only shows what it let through).
+- `src/notify/picture.rs`, `src/macos/banner.rs`: the picture on a banner, which is the tile of the agent it is about with a dot for how the agent stands, as a PNG that the system takes for the banner's attachment. GPUI's own post has no picture, so a banner that has one is posted beside it, and a banner that cannot have one (a pane of no agent, a build outside an app bundle, a refusal or a stall of the system) is posted by GPUI as it always was.
 - `src/update_check.rs`: the daily look for newer versions.
 - `src/config.rs`, `src/config_edit.rs`, `src/import.rs`, `src/theme.rs`, `src/theme/`: the config and its writer, the import of other terminals' settings, the looks.
 - `src/gitops.rs`, `src/worktree.rs`, `src/checkpoint.rs`, `src/scheduler.rs`: backends with a command line of their own.

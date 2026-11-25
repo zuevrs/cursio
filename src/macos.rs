@@ -964,6 +964,23 @@ pub fn banner_status() -> Option<isize> {
     None
 }
 
+// The banner that wears a picture (b3508, `notify::picture`): the half that talks to the system is `macos/banner.rs`, which GPUI's own post of a banner has no way to do (it has no attachment). The build for scripts has no banner of the system
+// to post and says no, so that a scripted run keeps the record of the banner that it would have told and hands nothing to the system.
+#[cfg(not(feature = "offscreen"))]
+mod banner;
+#[cfg(not(feature = "offscreen"))]
+pub use banner::{post as post_banner, ready as banner_pictures_ready};
+
+#[cfg(feature = "offscreen")]
+pub fn banner_pictures_ready() -> bool {
+    false
+}
+
+#[cfg(feature = "offscreen")]
+pub fn post_banner(_: &crate::notify::picture::Request) -> bool {
+    false
+}
+
 /// A soft tap on the trackpad (`NSHapticFeedbackManager`, the "alignment" pattern: the one a thing that snaps to a place gives), at once. A Mac with no Force Touch
 /// trackpad does nothing, as does a call from any thread but the main one. Offscreen builds, which scripts run, have no hand on a trackpad and never tap: a script reads the
 /// record of the taps instead (`Shell::rail_taps`).

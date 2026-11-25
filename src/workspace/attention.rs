@@ -160,6 +160,13 @@ impl Workspace {
         }
     }
 
+    /// What the picture of a banner about the pane `id` is drawn from (`notify::picture`, b3508): the tile that the rail gives the pane (`pane_tile`), in the look of this window. Only the tile of a program that has a logo is a
+    /// picture worth putting on a banner: a shell's prompt, a page's globe, a glyph that a person picked and the two letters of a program with no logo say nothing that the title does not, so those give none and their banner is told as it was.
+    pub fn banner_look(&self, id: PaneId, cx: &gpui_kit::App) -> Option<crate::notify::picture::Look> {
+        let (tint, face) = self.pane_tile(id, &self.agents(cx), cx)?;
+        matches!(face, widgets::Face::Logo(_)).then_some(crate::notify::picture::Look { face, tint, theme: self.theme })
+    }
+
     /// The words of a notification about a pane.
     fn note(
         &self,

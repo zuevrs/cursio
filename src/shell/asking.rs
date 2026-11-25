@@ -122,6 +122,7 @@ impl Shell {
                             self.play_tone(crate::config::grid::State::Needs, &note);
                         }
                         if banner {
+                            self.dress_banner(&note.machine, note.pane, cx);
                             self.notifier.ask(id.as_str(), note, fresh, allows.as_deref(), cx);
                         }
                     }
@@ -211,6 +212,13 @@ impl Shell {
             note.body = format!("{}: {line}", waiting.kind.word());
         }
         (note, Some(line))
+    }
+
+    /// Says to the notifier whose picture the banner that follows wears (`notify::picture`, b3508): the tile that the rail gives the pane the banner is about, where that pane is a program's with a logo and its computer is open. For any
+    /// other pane (a shell, a page, one that is gone) it says that there is none, so that a look said for another banner is never worn by this one.
+    pub(super) fn dress_banner(&mut self, machine: &Option<String>, pane: u32, cx: &App) {
+        let look = self.workspace_of(machine).and_then(|workspace| workspace.read(cx).banner_look(pane, cx));
+        self.notifier.dress(notify::tag(machine.as_deref(), pane), look);
     }
 
     /// A yes or a no that was pressed on a banner, for the ask that the queue names `ask_id` and the banner said `said` of. The Thread gives
