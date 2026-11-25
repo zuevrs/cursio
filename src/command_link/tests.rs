@@ -2,7 +2,6 @@
 //! tested is what a Mac does. The PATH, the app and the home are said by each test; the shell is a program of the test's own.
 
 use super::*;
-#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use crate::testkit::stage;
@@ -11,24 +10,24 @@ use std::os::unix::fs::PermissionsExt;
 #[cfg(unix)]
 use crate::os_fs::symlink;
 
-/// A scratch home with Cursio in its `Applications` folder, and folders to put the link in.
-#[cfg(unix)]
+/// A scratch home with Cursio in its `Applications` folder, and folders to put the link in (a Windows has the same things to put in its home, and the same program to link, as a file).
 struct Mac {
     _root: Scratch,
     home: PathBuf,
     binary: PathBuf,
 }
 
-#[cfg(unix)]
 impl Mac {
-    #[cfg(unix)]
     fn new(name: &str) -> Mac {
         let root = Scratch::new(name);
         // The home is the path with its links followed, as the program of an app is, so that what the tests compare is one spelling.
         let home = crate::os_fs::canonical(root.create()).unwrap();
         let binary = home.join("Applications/Cursio.app/Contents/MacOS/cursio");
         std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        #[cfg(unix)]
         stage::executable(&binary, "#!/bin/sh\n");
+        #[cfg(windows)]
+        std::fs::write(&binary, "").unwrap();
         Mac { _root: root, home, binary }
     }
 
@@ -49,12 +48,14 @@ impl Mac {
     }
 }
 
+// Stays on Unix: the account that a folder's mode bits do not shut out is the superuser, which a Windows account is not.
 #[cfg(unix)]
 fn is_root() -> bool {
     // SAFETY: `geteuid` cannot fail.
     unsafe { libc::geteuid() == 0 }
 }
 
+// Stays on Unix: a symbolic link is made, which Windows allows only with Developer Mode or to an administrator (the twin `a_link_that_a_windows_may_not_make_is_said_with_its_reason_and_the_line_to_run_it_by_hand` says what a Windows does).
 #[cfg(unix)]
 #[test]
 fn the_first_place_that_the_shell_searches_and_cursio_can_write_to_gets_the_link() {
@@ -69,6 +70,7 @@ fn the_first_place_that_the_shell_searches_and_cursio_can_write_to_gets_the_link
     assert_eq!(state(&mac.know(&path), &RealDisk), State::Linked { at: local.join(COMMAND) });
 }
 
+// Stays on Unix: a symbolic link is made, which Windows allows only with Developer Mode or to an administrator (the twin `a_link_that_a_windows_may_not_make_is_said_with_its_reason_and_the_line_to_run_it_by_hand` says what a Windows does).
 #[cfg(unix)]
 #[test]
 fn a_place_that_the_shell_does_not_search_is_skipped() {
@@ -79,6 +81,7 @@ fn a_place_that_the_shell_does_not_search_is_skipped() {
     assert_eq!(Mac::target(&local), None);
 }
 
+// Stays on Unix: a symbolic link is made, which Windows allows only with Developer Mode or to an administrator (the twin `a_link_that_a_windows_may_not_make_is_said_with_its_reason_and_the_line_to_run_it_by_hand` says what a Windows does).
 #[cfg(unix)]
 #[test]
 fn a_folder_that_does_not_exist_is_not_made() {
@@ -90,6 +93,7 @@ fn a_folder_that_does_not_exist_is_not_made() {
     assert!(!local.exists(), "the folder that was not there is still not there");
 }
 
+// Stays on Unix: a folder is shut by its mode bits and a password is asked for, which a Windows has neither of.
 #[cfg(unix)]
 #[test]
 fn a_folder_that_cannot_be_written_is_skipped_and_no_password_is_asked() {
@@ -114,6 +118,7 @@ fn a_folder_that_cannot_be_written_is_skipped_and_no_password_is_asked() {
     std::fs::set_permissions(&local, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+// Stays on Unix: it ends with the `/usr/local/bin` of a Unix; the twin `with_no_place_on_the_path_a_windows_is_told_the_places_and_the_line_of_powershell_for_the_usual_one` is made with what a Windows names.
 #[cfg(unix)]
 #[test]
 fn a_path_with_none_of_the_four_places_says_so_and_gives_the_command() {
@@ -141,6 +146,98 @@ fn the_command_for_the_person_is_the_line_of_powershell_that_makes_the_link_to_t
     assert!(!odd.contains("ln -sf"), "{odd}");
 }
 
+/// A Windows that Cursio runs on has no `.app` to stand in: its program is `cursio.exe`, which is not the name of the program of an app, so none is found to link
+/// (`linkable_binary`), and what `install` and `remove` are asked is refused with nothing made.
+#[cfg(windows)]
+#[test]
+fn a_windows_finds_no_program_of_cursios_to_link_and_install_makes_nothing() {
+    let mac = Mac::new("link-windows-none");
+    let local = mac.dir(".local/bin");
+    let home = Some(mac.home.as_path());
+    for program in [r"C:\Users\me\AppData\Local\Programs\Cursio\cursio.exe", r"C:\Program Files\Cursio\cursio.exe"] {
+        assert_eq!(linkable_binary(Path::new(program), home), None, "{program}");
+    }
+    assert_eq!(Gathered::of_this_app().binary, None, "this program is no program of an app");
+    let path = [local.clone()];
+    let know = Know { binary: None, path: Some(&path), home: &mac.home };
+    assert_eq!(state(&know, &RealDisk), State::NotInApplications);
+    assert!(install(&know, &RealDisk).is_err());
+    assert_eq!(remove(&know, &RealDisk), Ok(Vec::new()));
+    assert!(std::fs::read_dir(&local).unwrap().next().is_none(), "nothing was made in the folder");
+}
+
+/// With none of the two places on the PATH nothing is made, and the person is told the places and given the line of PowerShell that links the program into the usual one.
+#[cfg(windows)]
+#[test]
+fn with_no_place_on_the_path_a_windows_is_told_the_places_and_the_line_of_powershell_for_the_usual_one() {
+    let mac = Mac::new("link-windows-no-place");
+    let (local, bin) = (mac.dir(".local/bin"), mac.dir("bin"));
+    let path = [PathBuf::from(r"C:\Windows\System32"), PathBuf::from(r"C:\Windows")];
+    assert_eq!(state(&mac.know(&path), &RealDisk), State::Missing { place: None });
+    let Err(words) = install(&mac.know(&path), &RealDisk) else { panic!("there is no place") };
+    assert!(words.contains(PLACES_WORDS), "{words}");
+    let line = by_hand(&mac.binary, &usual_place(&mac.home), false);
+    assert!(words.ends_with(&line), "{words}");
+    assert!(line.contains("New-Item -ItemType SymbolicLink") && line.contains(LINK_FILE), "{line}");
+    assert_eq!(std::fs::read_dir(&local).unwrap().count() + std::fs::read_dir(&bin).unwrap().count(), 0, "nothing was made");
+}
+
+/// Whether this account may make a symbolic link in `dir`: Windows refuses one to an account that has no Developer Mode and is no administrator.
+#[cfg(windows)]
+fn may_link_in(dir: &Path) -> bool {
+    let (probe, link) = (dir.join("probe"), dir.join("probe-link"));
+    std::fs::write(&probe, "x").unwrap();
+    let made = crate::os_fs::symlink(&probe, &link);
+    let _ = std::fs::remove_file(&link);
+    let _ = std::fs::remove_file(&probe);
+    !made.is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied)
+}
+
+/// What `install` does on a Windows depends on the account: where a link may be made it is made, as `cursio.exe`, to the program, and where it may not the person is told where
+/// and is given the line that links it by hand, and nothing is left in the folder. Each branch is told apart by what the account may do, not by what happened.
+#[cfg(windows)]
+#[test]
+fn a_link_that_a_windows_may_not_make_is_said_with_its_reason_and_the_line_to_run_it_by_hand() {
+    let mac = Mac::new("link-windows-may-not");
+    let local = mac.dir(".local/bin");
+    let path = [local.clone()];
+    assert_eq!(state(&mac.know(&path), &RealDisk), State::Missing { place: Some(local.clone()) });
+    let may = may_link_in(&local);
+    let made = install(&mac.know(&path), &RealDisk);
+    assert_eq!(made.is_ok(), may, "an account that may make a link is given one and one that may not is refused: {made:?}");
+    match made {
+        Ok(done) => {
+            assert_eq!(done, Done::Linked(local.join(LINK_FILE)));
+            assert_eq!(crate::os_fs::canonical(local.join(LINK_FILE)).ok(), Some(mac.binary.clone()), "the link goes to the program");
+            assert_eq!(state(&mac.know(&path), &RealDisk), State::Linked { at: local.join(LINK_FILE) });
+        }
+        Err(words) => {
+            assert!(words.starts_with("Cursio could not link cursio at "), "{words}");
+            assert!(words.ends_with(&by_hand(&mac.binary, &usual_place(&mac.home), true)), "{words}");
+            assert!(std::fs::read_dir(&local).unwrap().next().is_none(), "nothing is left in the folder");
+        }
+    }
+}
+
+/// A file that stands where the link would (`cursio.exe`) is the person's own: it is the command that the shell finds, so it is left as it is, no second one is made beside it,
+/// and `remove` does not take it away.
+#[cfg(windows)]
+#[test]
+fn a_file_named_as_the_link_is_never_replaced_on_a_windows_either() {
+    let mac = Mac::new("link-windows-file");
+    let (local, bin) = (mac.dir(".local/bin"), mac.dir("bin"));
+    std::fs::write(local.join(LINK_FILE), "echo mine\r\n").unwrap();
+    let path = [local.clone(), bin.clone()];
+    assert_eq!(state(&mac.know(&path), &RealDisk), State::Elsewhere { at: local.join(LINK_FILE) });
+    let Err(words) = install(&mac.know(&path), &RealDisk) else { panic!("a file of someone else's is not replaced") };
+    assert!(words.contains("leaves it as it is"), "{words}");
+    assert_eq!(std::fs::read_to_string(local.join(LINK_FILE)).unwrap(), "echo mine\r\n");
+    assert!(!bin.join(LINK_FILE).exists(), "a second one beside it would be shadowed by it or shadow it: none is made");
+    assert_eq!(remove(&mac.know(&path), &RealDisk), Ok(Vec::new()), "and it is not taken away either");
+    assert!(local.join(LINK_FILE).is_file());
+}
+
+// Stays on Unix: the line is `sudo ln -sf` quoted for a Unix shell; the line of a Windows is the test above.
 #[cfg(unix)]
 #[test]
 fn the_command_for_the_person_is_quoted_for_a_shell_and_wears_sudo_only_where_it_must() {
@@ -149,6 +246,7 @@ fn the_command_for_the_person_is_quoted_for_a_shell_and_wears_sudo_only_where_it
     assert_eq!(by(false), "ln -sf '/Applications/Cursio'\\''s/Cursio.app/Contents/MacOS/cursio' '/usr/local/bin/cursio'");
 }
 
+// Stays on Unix: a symbolic link is made, which Windows allows only with Developer Mode or to an administrator (the twin `a_link_that_a_windows_may_not_make_is_said_with_its_reason_and_the_line_to_run_it_by_hand` says what a Windows does).
 #[cfg(unix)]
 #[test]
 fn a_link_that_is_already_right_is_left_alone() {
@@ -162,6 +260,7 @@ fn a_link_that_is_already_right_is_left_alone() {
     assert_eq!(names.len(), 1, "nothing else was made beside it: {names:?}");
 }
 
+// Stays on Unix: a symbolic link is made, which Windows allows only with Developer Mode or to an administrator (the twin `a_link_that_a_windows_may_not_make_is_said_with_its_reason_and_the_line_to_run_it_by_hand` says what a Windows does).
 #[cfg(unix)]
 #[test]
 fn a_link_that_goes_through_another_name_of_the_same_app_is_right_too() {
@@ -174,6 +273,7 @@ fn a_link_that_goes_through_another_name_of_the_same_app_is_right_too() {
     assert_eq!(state(&mac.know(std::slice::from_ref(&local)), &RealDisk), State::Linked { at: local.join(COMMAND) });
 }
 
+// Stays on Unix: a symbolic link is made, which Windows allows only with Developer Mode or to an administrator (the twin `a_link_that_a_windows_may_not_make_is_said_with_its_reason_and_the_line_to_run_it_by_hand` says what a Windows does).
 #[cfg(unix)]
 #[test]
 fn a_link_of_cursios_to_an_app_that_is_gone_is_mended_whole() {
@@ -190,6 +290,7 @@ fn a_link_of_cursios_to_an_app_that_is_gone_is_mended_whole() {
     assert_eq!(state(&mac.know(&path), &RealDisk), State::Linked { at: local.join(COMMAND) });
 }
 
+// Stays on Unix: a symbolic link is made, which Windows allows only with Developer Mode or to an administrator (the twin `a_link_that_a_windows_may_not_make_is_said_with_its_reason_and_the_line_to_run_it_by_hand` says what a Windows does).
 #[cfg(unix)]
 #[test]
 fn a_link_to_another_copy_of_cursio_is_stale_and_is_mended_to_this_one() {
@@ -206,6 +307,7 @@ fn a_link_to_another_copy_of_cursio_is_stale_and_is_mended_to_this_one() {
     assert!(other.exists(), "the other copy is not touched");
 }
 
+// Stays on Unix: it writes a file named `cursio`, which is not the name that a Windows looks for (`cursio.exe`); the twin `a_file_named_as_the_link_is_never_replaced_on_a_windows_either` is made with that name.
 #[cfg(unix)]
 #[test]
 fn a_file_that_is_not_cursios_is_never_replaced() {
@@ -223,6 +325,7 @@ fn a_file_that_is_not_cursios_is_never_replaced() {
     assert!(local.join(COMMAND).is_file());
 }
 
+// Stays on Unix: a symbolic link is made, which Windows allows only with Developer Mode or to an administrator (the twin `a_link_that_a_windows_may_not_make_is_said_with_its_reason_and_the_line_to_run_it_by_hand` says what a Windows does).
 #[cfg(unix)]
 #[test]
 fn somebody_elses_link_that_works_is_never_replaced() {
@@ -236,6 +339,7 @@ fn somebody_elses_link_that_works_is_never_replaced() {
     assert_eq!(Mac::target(&local), Some(theirs));
 }
 
+// Stays on Unix: a symbolic link is made, which Windows allows only with Developer Mode or to an administrator (the twin `a_link_that_a_windows_may_not_make_is_said_with_its_reason_and_the_line_to_run_it_by_hand` says what a Windows does).
 #[cfg(unix)]
 #[test]
 fn a_dangling_link_that_is_not_cursios_is_not_what_the_shell_finds_and_is_not_written_over() {
@@ -250,6 +354,7 @@ fn a_dangling_link_that_is_not_cursios_is_not_what_the_shell_finds_and_is_not_wr
     assert_eq!(Mac::target(&local), Some(nowhere), "it is as it was");
 }
 
+// Stays on Unix: a symbolic link is made, which Windows allows only with Developer Mode or to an administrator (the twin `a_link_that_a_windows_may_not_make_is_said_with_its_reason_and_the_line_to_run_it_by_hand` says what a Windows does).
 #[cfg(unix)]
 #[test]
 fn a_dangling_link_alone_leaves_no_place() {
@@ -261,6 +366,7 @@ fn a_dangling_link_alone_leaves_no_place() {
     assert!(install(&mac.know(&path), &RealDisk).is_err());
 }
 
+// Stays on Unix: a symbolic link is made, which Windows allows only with Developer Mode or to an administrator (the twin `a_link_that_a_windows_may_not_make_is_said_with_its_reason_and_the_line_to_run_it_by_hand` says what a Windows does).
 #[cfg(unix)]
 #[test]
 fn a_relative_link_is_read_from_the_folder_it_is_in() {
@@ -270,6 +376,7 @@ fn a_relative_link_is_read_from_the_folder_it_is_in() {
     assert_eq!(state(&mac.know(std::slice::from_ref(&local)), &RealDisk), State::Linked { at: local.join(COMMAND) });
 }
 
+// Stays on Unix: a symbolic link is made, which Windows allows only with Developer Mode or to an administrator (the twin `a_link_that_a_windows_may_not_make_is_said_with_its_reason_and_the_line_to_run_it_by_hand` says what a Windows does).
 #[cfg(unix)]
 #[test]
 fn the_shell_finds_the_first_cursio_in_its_own_order() {
@@ -282,6 +389,7 @@ fn the_shell_finds_the_first_cursio_in_its_own_order() {
     assert_eq!(state(&mac.know(&[bin.clone(), local.clone()]), &RealDisk), State::Elsewhere { at: bin.join(COMMAND) });
 }
 
+// Stays on Unix: a symbolic link is made, which Windows allows only with Developer Mode or to an administrator (the twin `a_link_that_a_windows_may_not_make_is_said_with_its_reason_and_the_line_to_run_it_by_hand` says what a Windows does).
 #[cfg(unix)]
 #[test]
 fn remove_takes_the_links_of_cursios_and_nothing_else() {
@@ -302,6 +410,7 @@ fn remove_takes_the_links_of_cursios_and_nothing_else() {
     assert_eq!(state(&mac.know(&path), &RealDisk), State::Elsewhere { at: usr.join(COMMAND) });
 }
 
+// Stays on Unix: a symbolic link is made, which Windows allows only with Developer Mode or to an administrator (the twin `a_link_that_a_windows_may_not_make_is_said_with_its_reason_and_the_line_to_run_it_by_hand` says what a Windows does).
 #[cfg(unix)]
 #[test]
 fn remove_works_when_the_shell_could_not_be_asked() {
@@ -312,7 +421,6 @@ fn remove_works_when_the_shell_could_not_be_asked() {
     assert_eq!(remove(&know, &RealDisk), Ok(vec![local.join(COMMAND)]));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_program_that_is_not_in_applications_is_not_linked() {
     let mac = Mac::new("link-outside");
@@ -344,7 +452,6 @@ fn a_program_that_is_not_in_applications_is_not_linked() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_shell_that_could_not_be_asked_means_nothing_is_done() {
     let mac = Mac::new("link-unknown");
@@ -415,12 +522,13 @@ fn only_the_shells_whose_words_are_known_are_asked_and_only_for_the_path() {
     }
 }
 
-/// A shell of the test's own: it ignores what it is given and runs `body`.
+/// A shell of the test's own: it ignores what it is given and runs `body`. (Stays on Unix with the two tests that use it: a Windows has no login shell to ask.)
 #[cfg(unix)]
 fn stand_in_shell(mac: &Mac, body: &str) -> PathBuf {
     stage::executable(&mac.home.join("shell"), format!("#!/bin/sh\n{body}\n"))
 }
 
+// Stays on Unix: a login shell is asked, and a Windows has none (`os_paths::login_shell_path` is none there, so none is ever asked).
 #[cfg(unix)]
 #[test]
 fn what_a_login_shell_prints_is_read_for_the_path_alone() {
@@ -432,6 +540,7 @@ fn what_a_login_shell_prints_is_read_for_the_path_alone() {
     assert!(!kept.contains("SECRET"), "{kept}");
 }
 
+// Stays on Unix: a login shell is asked, and a Windows has none (`os_paths::login_shell_path` is none there, so none is ever asked).
 #[cfg(unix)]
 #[test]
 fn a_shell_that_does_not_answer_in_time_is_left_alone() {
