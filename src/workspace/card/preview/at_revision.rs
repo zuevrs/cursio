@@ -54,7 +54,7 @@ pub(super) fn read_revision(root: &Path, rel: &str, rev: &str, path: &Path) -> (
     let label = label_of(rev);
     let at = match gitops::file_at(root, rev, rel) {
         Ok(at) => at,
-        Err(error) => return (None, Err(format!("It cannot be read: {}.", ship::explain(&error).0))),
+        Err(error) => return (None, Err(tr_f!("It cannot be read: {why}.", why = ship::explain(&error).0))),
     };
     let short = (!at.short.is_empty()).then(|| at.short.clone());
     let read = match at.held {
@@ -64,12 +64,12 @@ pub(super) fn read_revision(root: &Path, rel: &str, rev: &str, path: &Path) -> (
             Ok(shown_of(disk::glance_of_bytes(size, kept, disk::GLANCE_LINES), path))
         }
         Held::TooBig { size } => {
-            Err(format!("It is {} at {label}: too big to be shown here (the most is {}).", size_said(size), size_said(gitops::MOST_SHOWN)))
+            Err(tr_f!("It is {size} at {label}: too big to be shown here (the most is {most}).", size = size_said(size), label = label, most = size_said(gitops::MOST_SHOWN)))
         }
-        Held::Submodule => Err(format!("At {label} this is a submodule: a commit of another project, and no file.")),
-        Held::Folder => Err(format!("At {label} this is a folder, not a file.")),
-        Held::Missing => Err(format!("This file did not exist at {label}.")),
-        Held::NoRevision => Err(format!("There is no revision {label} in this project.")),
+        Held::Submodule => Err(tr_f!("At {label} this is a submodule: a commit of another project, and no file.", label = label)),
+        Held::Folder => Err(tr_f!("At {label} this is a folder, not a file.", label = label)),
+        Held::Missing => Err(tr_f!("This file did not exist at {label}.", label = label)),
+        Held::NoRevision => Err(tr_f!("There is no revision {label} in this project.", label = label)),
     };
     (short, read)
 }
@@ -80,7 +80,7 @@ impl Workspace {
     /// is not asked, and nothing is opened.
     pub(in crate::workspace) fn preview_open_at(&mut self, path: &Path, rev: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.machine.is_some() {
-            self.say_here("A file of another computer is not shown at a revision from this window".to_string(), true, cx);
+            self.say_here(tr!("A file of another computer is not shown at a revision from this window").to_string(), true, cx);
             return;
         }
         self.preview_open(path, window, cx);
@@ -138,7 +138,7 @@ impl Workspace {
         }
         let Some((root, rel, path)) = self.files.card.preview.as_ref().filter(|_| self.machine.is_none()).map(|preview| (preview.root.clone(), preview.rel.clone(), preview.path.clone()))
         else {
-            self.say_here("Open a file first: it is shown as it was at a commit".to_string(), true, cx);
+            self.say_here(tr!("Open a file first: it is shown as it was at a commit").to_string(), true, cx);
             return;
         };
         cx.spawn_in(window, async move |this, cx| {
@@ -155,7 +155,7 @@ impl Workspace {
         let revisions = match found {
             Ok(revisions) => revisions,
             Err(error) => {
-                self.say_here(format!("The revisions of the file could not be read: {}", ship::explain(&error).0), true, cx);
+                self.say_here(tr_f!("The revisions of the file could not be read: {why}", why = ship::explain(&error).0), true, cx);
                 return;
             }
         };
@@ -164,7 +164,7 @@ impl Workspace {
             return;
         }
         let entries: Vec<Entry> = revisions.iter().map(|revision| Entry::revision(&path, revision)).collect();
-        let nothing = "This project has no commit yet, so there is nothing to show the file at".to_string();
+        let nothing = tr!("This project has no commit yet, so there is nothing to show the file at").to_string();
         let theme = self.theme;
         let palette = cx.new(|cx| Palette::revisions(entries, nothing, theme, window, cx));
         self.show_palette(palette, window, cx);
@@ -183,7 +183,7 @@ impl Preview {
     /// The quiet line under the head of a file that is shown at a revision: where it was read from and what it is not.
     pub(super) fn at_note(&self) -> Option<String> {
         let at = self.at.as_ref()?;
-        Some(format!("{} @ {} \u{b7} read only, not what is in the folder now", self.rel, at.said()))
+        Some(tr_f!("{file} @ {at} \u{b7} read only, not what is in the folder now", file = self.rel, at = at.said()))
     }
 
     /// The name that the head says: the file's own, and the revision after it.

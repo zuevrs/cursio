@@ -29,7 +29,7 @@ impl Workspace {
         match self.files.card.preview.as_mut().filter(|preview| preview.path == path) {
             // What a path or a search named is kept as it came: line 0 is no line, and `Preview::go_to_line` is the one place that says so (it picks from 1).
             Some(preview) => preview.line = line,
-            None => self.say_here("That file is not in the project that the Files panel shows".to_string(), true, cx),
+            None => self.say_here(tr!("That file is not in the project that the Files panel shows").to_string(), true, cx),
         }
     }
 }

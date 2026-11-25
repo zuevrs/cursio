@@ -25,19 +25,19 @@ pub(super) const NOTE_ROOM: f32 = NOTE_LINE - NOTE_PULL + NOTE_FOOT;
 /// What the field costs its row while the note is typed: a field and a little air under it.
 pub(super) const NOTE_FIELD_ROOM: f32 = 30.0;
 /// What the field says while it is empty.
-pub(super) const ADD_NOTE: &str = "Add a note";
+pub(super) const ADD_NOTE: &str = tr_const!("Add a note");
 /// How the menu's line says what it does to a session that has no note, and to one that has.
-const ADD_WORDS: &str = "Add note\u{2026}";
-const EDIT_WORDS: &str = "Edit note\u{2026}";
-const REMOVE_WORDS: &str = "Remove note";
+const ADD_WORDS: &str = tr_const!("Add note\u{2026}");
+const EDIT_WORDS: &str = tr_const!("Edit note\u{2026}");
+const REMOVE_WORDS: &str = tr_const!("Remove note");
 
 /// The lines of a session's menu that are about its note, in order: the one that writes it and, for a session that has one, the one that
 /// takes it away. They stand under `Rename`, which is the other thing a person writes about a session.
 pub(super) fn note_lines(noted: bool) -> Vec<(&'static str, &'static str, super::session_rows::SessionDo)> {
     use super::session_rows::SessionDo;
-    let mut lines = vec![(if noted { EDIT_WORDS } else { ADD_WORDS }, "note", SessionDo::Note)];
+    let mut lines = vec![(if noted { tr!(EDIT_WORDS) } else { tr!(ADD_WORDS) }, "note", SessionDo::Note)];
     if noted {
-        lines.push((REMOVE_WORDS, "note-remove", SessionDo::RemoveNote));
+        lines.push((tr!(REMOVE_WORDS), "note-remove", SessionDo::RemoveNote));
     }
     lines
 }
@@ -127,7 +127,7 @@ impl Workspace {
             .cursor_pointer()
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.start_session_note(&key, window, cx)))
             .child(div().flex_1().min_w_0().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(text.clone())));
-        let line = line.when(cut && !menu_open, |line| line.tooltip(calm::beside(rect.x + rect.w, widgets::tip_with("Note".to_string(), text, theme))));
+        let line = line.when(cut && !menu_open, |line| line.tooltip(calm::beside(rect.x + rect.w, widgets::tip_with(tr!("Note").to_string(), text, theme))));
         Some(probe::named(line, move || format!("session-note-{ix}")).into_any_element())
     }
 
@@ -149,7 +149,7 @@ impl Workspace {
             card.marks_version = card.marks_version.wrapping_add(1);
         }
         if let Err(why) = saved {
-            cx.emit(WorkspaceEvent::Tell(format!("The note could not be saved: {}", crate::io_words::why(&why))));
+            cx.emit(WorkspaceEvent::Tell(tr_f!("The note could not be saved: {why}", why = crate::io_words::why(&why))));
         }
         cx.notify();
     }
@@ -186,20 +186,20 @@ impl Workspace {
     /// says so; so does a list that is still being read.
     pub(in crate::workspace) fn session_note_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = self.focused_session_key(cx) else {
-            cx.emit(WorkspaceEvent::Tell("This pane has no session yet to put a note on".to_string()));
+            cx.emit(WorkspaceEvent::Tell(tr!("This pane has no session yet to put a note on").to_string()));
             return;
         };
         self.card_open(super::View::Sessions, window, cx);
         let Some(root) = self.sessions_root() else { return };
         if self.cached_sessions(&root, cx).is_none() {
-            cx.emit(WorkspaceEvent::Tell("The Sessions list is being read: try again in a moment".to_string()));
+            cx.emit(WorkspaceEvent::Tell(tr!("The Sessions list is being read: try again in a moment").to_string()));
             return;
         }
         if !self.shown_earlier_rows(&root, cx).iter().any(|(item, _)| item.key == key) {
             let words = if self.focused_session_at_work(cx) {
-                "This session is running in its pane: its row takes a note when it has ended"
+                tr!("This session is running in its pane: its row takes a note when it has ended")
             } else {
-                "This session is not in the Sessions list yet: its agent has not saved it"
+                tr!("This session is not in the Sessions list yet: its agent has not saved it")
             };
             cx.emit(WorkspaceEvent::Tell(words.to_string()));
             return;

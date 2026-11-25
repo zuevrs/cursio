@@ -150,7 +150,7 @@ pub(super) struct Found {
 /// finds one of the words changed asks for a frame, so a row that nothing else redraws is wrong by five seconds at most.
 pub(super) fn since_words(now: SystemTime, since: Option<SystemTime>) -> String {
     let held = since.and_then(|since| now.duration_since(since).ok()).map_or(0, |held| held.as_secs());
-    format!("since {}", crate::sidebar::age(held))
+    tr_f!("since {age}", age = crate::sidebar::age(held))
 }
 
 /// The one line that says a list could not be read, whatever the number of agents, with the thing that was to be read as its subject: `What runs in Cursor
@@ -159,9 +159,9 @@ pub(super) fn unreadable_words(names: &[&str]) -> String {
     let who = match names {
         [] => String::new(),
         [one] => (*one).to_string(),
-        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+        [first @ .., last] => tr_f!("{first} and {last}", first = first.join(", "), last = last),
     };
-    format!("What runs in {who} could not be read.")
+    tr_f!("What runs in {who} could not be read.", who = who)
 }
 
 /// A reader and whose it is.

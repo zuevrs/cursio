@@ -80,18 +80,20 @@ pub(super) fn told(table: &Table, read: u64) -> Option<String> {
     let mut parts = Vec::new();
     if table.more_rows > 0 {
         let rows = diff::thousands(table.more_rows);
-        parts.push(format!("and {rows} more row{}", if table.more_rows == 1 { "" } else { "s" }));
+        parts.push(tr_n!(table.more_rows, "and {rows} more row", "and {rows} more rows", rows = rows));
     }
     if table.more_columns > 0 {
         let columns = diff::thousands(table.more_columns);
-        let more = format!("{columns} more column{}", if table.more_columns == 1 { "" } else { "s" });
         match parts.pop() {
-            Some(rows) => parts.push(format!("{rows}, {more}")),
-            None => parts.push(format!("and {more}")),
+            Some(rows) => {
+                let more = tr_n!(table.more_columns, "{columns} more column", "{columns} more columns", columns = columns);
+                parts.push(format!("{rows}, {more}"))
+            }
+            None => parts.push(tr_n!(table.more_columns, "and {columns} more column", "and {columns} more columns", columns = columns)),
         }
     }
     if !table.whole {
-        parts.push(format!("Only the first {} of the file are read", size_said(read)));
+        parts.push(tr_f!("Only the first {read} of the file are read", read = size_said(read)));
     }
     (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
 }
@@ -100,15 +102,14 @@ pub(super) fn told(table: &Table, read: u64) -> Option<String> {
 pub(super) fn details(table: &Table, size: u64) -> String {
     let rows = table.rows_total();
     let columns = table.columns + table.more_columns;
-    format!(
-        "{} \u{b7} {}{} row{} \u{b7} {} column{}",
-        size_said(size),
-        if table.whole { "" } else { "first " },
-        diff::thousands(rows),
-        if rows == 1 { "" } else { "s" },
-        diff::thousands(columns),
-        if columns == 1 { "" } else { "s" }
-    )
+    // The rows and the columns are counted each in its own sentence, and the dot between the parts is only the line's punctuation.
+    let rows_said = if table.whole {
+        tr_n!(rows, "{count} row", "{count} rows", count = diff::thousands(rows))
+    } else {
+        tr_n!(rows, "first {count} row", "first {count} rows", count = diff::thousands(rows))
+    };
+    let columns_said = tr_n!(columns, "{count} column", "{count} columns", count = diff::thousands(columns));
+    format!("{} \u{b7} {rows_said} \u{b7} {columns_said}", size_said(size))
 }
 
 /// A row for the harness: its first twelve cells, each cut to twenty-four letters, between bars.
@@ -187,7 +188,7 @@ impl Workspace {
         let metrics = Metrics::of(table, size);
         let foot = self.preview_table_foot(table, read, window, cx);
         if table.rows.is_empty() && table.head.is_none() {
-            return div().flex_1().min_h_0().flex().flex_col().child(div().flex_1().child(said("The file is empty.", theme))).child(foot).into_any_element();
+            return div().flex_1().min_h_0().flex().flex_col().child(div().flex_1().child(said(tr!("The file is empty."), theme))).child(foot).into_any_element();
         }
         let head = table.head.as_ref().map(|head| {
             let cells: Vec<gpui_kit::AnyElement> = (0..table.columns)
@@ -257,8 +258,8 @@ impl Workspace {
         let id = "preview-table-as-text";
         let act = cx.listener(|this, _: &ClickEvent, _, cx| this.preview_show_as(Form::Text, cx));
         let button = probe::named(
-            pill(id, assets::FILE_TEXT, "Show as text", theme)
-                .tooltip(widgets::tip("Show as text", Some("The file as it is written, with the numbers of its lines"), None, theme))
+            pill(id, assets::FILE_TEXT, tr!("Show as text"), theme)
+                .tooltip(widgets::tip(tr!("Show as text"), Some(tr!("The file as it is written, with the numbers of its lines")), None, theme))
                 .on_click(act),
             move || id.to_string(),
         )
@@ -290,8 +291,8 @@ impl Workspace {
         let id = "preview-text-as-table";
         let act = cx.listener(|this, _: &ClickEvent, _, cx| this.preview_show_as(Form::Natural, cx));
         let button = probe::named(
-            pill(id, TABLE_ICON, "Show as table", theme)
-                .tooltip(widgets::tip("Show as table", Some("The rows and columns of the file, with its head at the top"), None, theme))
+            pill(id, TABLE_ICON, tr!("Show as table"), theme)
+                .tooltip(widgets::tip(tr!("Show as table"), Some(tr!("The rows and columns of the file, with its head at the top")), None, theme))
                 .on_click(act),
             move || id.to_string(),
         )

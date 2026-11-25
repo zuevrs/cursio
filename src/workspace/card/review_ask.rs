@@ -169,8 +169,8 @@ impl Workspace {
                     // A tooltip under the pointer would cover the first line of the menu that this button opens.
                     .when(!menu_open, |button| {
                         button.tooltip(widgets::tip(
-                            "Ask the agent",
-                            Some("Each ask goes on the agent’s line: read it, add to it, then send"),
+                            tr!("Ask the agent"),
+                            Some(tr!("Each ask goes on the agent’s line: read it, add to it, then send")),
                             None,
                             theme,
                         ))
@@ -199,7 +199,7 @@ impl Workspace {
                     PopupMenuItem::element(move |_, _| {
                         let name = name.clone();
                         let row = ask_row(&shown, theme).id(SharedString::from(shown.name.clone()));
-                        let row = row.tooltip(widgets::tip_with("Goes on the agent’s line".to_string(), clipped(&shown.text), theme));
+                        let row = row.tooltip(widgets::tip_with(tr!("Goes on the agent’s line").to_string(), clipped(&shown.text), theme));
                         probe::named(div().w(px(ROW_WIDTH)).child(row), move || name)
                     })
                     .on_click(move |_, window, cx| {
@@ -254,7 +254,7 @@ pub(in crate::workspace) struct AskLine {
 /// keeps the name that its button had.
 pub(in crate::workspace) fn ask_lines(listed: Option<String>, offers: &[git_asks::Offer]) -> Vec<AskLine> {
     let line = |name: String, label: String, text: String| AskLine { sub: first_line(&text), name, label, text };
-    let review = listed.map(|text| line("changes-ask-review".to_string(), "Review these changes".to_string(), text));
+    let review = listed.map(|text| line("changes-ask-review".to_string(), tr!("Review these changes").to_string(), text));
     review.into_iter().chain(offers.iter().map(|offer| line(format!("changes-ask-{}", offer.ask.slug()), offer.label.clone(), offer.text.clone()))).collect()
 }
 

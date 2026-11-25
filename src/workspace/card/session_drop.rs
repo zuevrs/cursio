@@ -24,7 +24,7 @@ impl DraggedSession {
 
 /// The word on the box that a pane shows while a row is carried over it: the pane takes the session, or it has something running.
 pub(super) fn drop_word(refusal: Option<&str>) -> &'static str {
-    if refusal.is_some() { "In use" } else { "Resume here" }
+    if refusal.is_some() { tr!("In use") } else { tr!("Resume here") }
 }
 
 impl Workspace {
