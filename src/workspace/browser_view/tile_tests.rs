@@ -2,7 +2,6 @@
 //! the pointer on the head and is still what the pane is picked up by, with one tab in the pane or with two (his A1085b, «иконку таба не надо показывать когда скрыто все»; A1092a, said again with a
 //! picture of a pane with two tabs and the list put away: «при скрытом сайдбаре не показывало иконку таба браузера»). The window says it with the strip shown, the list shown and the list put away.
 use super::head_like_thread_tests::{chips_of, drawn_part, frames, head_of, native_browser, on_and_away, point_at, pointer_on};
-use super::*;
 use crate::workspace::popover_kit as kit;
 use gpui_kit::TestAppContext;
 
