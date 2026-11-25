@@ -3,7 +3,6 @@
 //! `latest` is a number that no card pins, so a version that is taken from it is seen at once.
 
 use super::*;
-#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use crate::testkit::stage;
@@ -43,16 +42,13 @@ exit 3
 "#;
 
 /// The newest version on the stand-in's registry: no card pins it.
-#[cfg(unix)]
 const NEWEST: &str = "9.9.9";
 
-#[cfg(unix)]
 struct Machine {
     root: Scratch,
     bin: PathBuf,
 }
 
-#[cfg(unix)]
 impl Machine {
     #[cfg(unix)]
     fn new(name: &str) -> Machine {
@@ -63,6 +59,23 @@ impl Machine {
         stage::executable(&bin.join("npx"), "#!/bin/sh\nexit 0\n");
         stage::executable(&bin.join("node"), "#!/bin/sh\nexit 0\n");
         stage::executable(&bin.join("npm"), NPM);
+        fs::write(bin.join("latest"), NEWEST).unwrap();
+        Machine { root, bin }
+    }
+
+    /// The same on a Windows: `npx` and `node` are batch files that end well, and `npm` is the batch file that a real one is, handing what it is given to the program that stands for it beside it
+    /// (the one of `adapters::tests`, which says the `PATH` of its last call in `path` too).
+    #[cfg(windows)]
+    fn new(name: &str) -> Machine {
+        use crate::testkit::stage_windows::{batch, built};
+        let root = Scratch::new(name);
+        root.create();
+        let bin = root.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        batch(&bin, "npx", "exit /b 0");
+        batch(&bin, "node", "exit /b 0");
+        built(&bin, "npm-stand-in.exe", "adapters-npm", super::tests::NPM_SOURCE).expect("a compiler to build the stand-in npm with");
+        batch(&bin, "npm", "\"%~dp0npm-stand-in.exe\" %*\nexit /b %errorlevel%");
         fs::write(bin.join("latest"), NEWEST).unwrap();
         Machine { root, bin }
     }
@@ -90,7 +103,6 @@ impl Machine {
     }
 }
 
-#[cfg(unix)]
 fn nothing() -> impl FnMut(Duration) {
     |_| {}
 }
@@ -104,7 +116,6 @@ fn pin_of(adapter: &Adapter) -> String {
     adapter.pin.clone().unwrap_or_else(|| panic!("the card of {} pins its adapter", adapter.name))
 }
 
-#[cfg(unix)]
 fn words(line: &str) -> Vec<String> {
     line.split_whitespace().map(str::to_string).collect()
 }
@@ -117,7 +128,6 @@ fn what_npm_is_asked_to_install_is_the_package_at_the_pin_and_the_newest_where_a
     assert_eq!(unpinned.spec(), "@agentclientprotocol/codex-acp@latest");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_pinned_adapter_is_installed_at_its_pin_and_the_registry_is_never_asked_which_is_the_newest() {
     let machine = Machine::new("adapters_pin_install");
@@ -135,7 +145,6 @@ fn a_pinned_adapter_is_installed_at_its_pin_and_the_registry_is_never_asked_whic
     assert!(!machine.log().contains(NEWEST), "the newest version was never taken: {}", machine.log());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_computer_that_has_another_version_gets_the_pin_beside_it_and_takes_it_on_the_next_start() {
     // Both an older version (what the install of an earlier Cursio put there) and a newer one (what its daily look took).
@@ -171,7 +180,6 @@ fn a_computer_that_has_another_version_gets_the_pin_beside_it_and_takes_it_on_th
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_pinned_adapter_that_did_not_start_is_not_installed_again_and_a_newer_version_does_not_replace_it() {
     let machine = Machine::new("adapters_pin_skip");
@@ -188,7 +196,6 @@ fn a_pinned_adapter_that_did_not_start_is_not_installed_again_and_a_newer_versio
     assert!(!w.home.join(format!("codex-{pin}")).exists());
 }
 
-#[cfg(unix)]
 #[test]
 fn the_listing_says_the_pin_of_each_adapter_in_its_table_and_in_its_data() {
     let machine = Machine::new("adapters_pin_listing");
@@ -216,7 +223,6 @@ fn the_listing_says_the_pin_of_each_adapter_in_its_table_and_in_its_data() {
 // and proved its adapter AND the day of a look for the newest had gone by, though a pinned adapter asks no registry and has no newest to look for.
 
 /// A computer that has an adapter of another version, as an earlier Cursio left it: that folder is the one that starts, and the card's pin is not on it.
-#[cfg(unix)]
 fn with_an_earlier_one(machine: &Machine, had: &str) -> (Where, Adapter) {
     let (w, codex) = (machine.w(), pinned("codex"));
     fs::write(machine.bin.join("latest"), had).unwrap();
@@ -225,12 +231,10 @@ fn with_an_earlier_one(machine: &Machine, had: &str) -> (Where, Adapter) {
 }
 
 /// The names of the agents that a window would put on the computer ahead, when the person has this one.
-#[cfg(unix)]
 fn wanted(w: &Where, has: &'static str) -> Vec<&'static str> {
     wanted_ahead(w, &|adapter| adapter.name == has).into_iter().map(|adapter| adapter.name).collect()
 }
 
-#[cfg(unix)]
 #[test]
 fn an_agent_the_person_has_whose_adapter_is_not_the_pin_is_wanted_ahead_and_is_not_wanted_again_once_the_pin_is_in_place() {
     let machine = Machine::new("adapters_pin_ahead");
@@ -256,7 +260,6 @@ fn an_agent_the_person_has_whose_adapter_is_not_the_pin_is_wanted_ahead_and_is_n
     assert!(wanted(&w, "codex").is_empty());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_pinned_move_is_not_held_back_by_the_stamp_of_a_look_for_the_newest_that_was_made_a_minute_ago() {
     let machine = Machine::new("adapters_pin_not_held");
@@ -272,7 +275,6 @@ fn a_pinned_move_is_not_held_back_by_the_stamp_of_a_look_for_the_newest_that_was
     assert_eq!(update(&w, &unpinned, now + Duration::from_secs(3600), false, &mut nothing()), Ok(Looked::NotDue));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_pinned_adapter_that_is_in_place_is_asked_about_with_a_few_reads_and_no_npm_and_leaves_nothing_written() {
     let machine = Machine::new("adapters_pin_in_place");
@@ -284,7 +286,6 @@ fn a_pinned_adapter_that_is_in_place_is_asked_about_with_a_few_reads_and_no_npm_
     assert!(!w.home.join("codex.checked").exists() && !w.home.join("codex.failed").exists(), "a start that finds nothing to do writes nothing for it");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_pinned_move_that_failed_is_not_tried_again_by_a_start_for_half_an_hour_and_the_button_does_not_wait() {
     let machine = Machine::new("adapters_pin_failed");
@@ -311,7 +312,6 @@ fn a_pinned_move_that_failed_is_not_tried_again_by_a_start_for_half_an_hour_and_
     assert_eq!(update(&w, &codex, begun, false, &mut nothing()), Ok(Looked::Installed(format!("codex-{}", pin_of(&codex)))));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_computer_that_has_no_npm_to_be_found_is_not_stamped_as_a_failed_try() {
     // A window that cannot find npx (a bare PATH) must not hold back, for half an hour, a Thread that can: finding no npm is a few reads to see again.
@@ -323,7 +323,6 @@ fn a_computer_that_has_no_npm_to_be_found_is_not_stamped_as_a_failed_try() {
     assert_eq!(update(&w, &codex, SystemTime::now(), false, &mut nothing()), Ok(Looked::Installed(format!("codex-{}", pin_of(&codex)))));
 }
 
-#[cfg(unix)]
 #[test]
 fn move_now_says_the_version_that_starts_next_or_why_the_pin_could_not_be_put_in_place() {
     let machine = Machine::new("adapters_pin_move_now");
@@ -363,7 +362,16 @@ fn npm_is_run_with_the_folder_of_its_own_node_first_whatever_path_the_window_has
     assert_eq!(path.trim().split(':').next().map(Path::new), Some(machine.bin.as_path()), "{path}");
 }
 
-#[cfg(unix)]
+/// The same on a Windows, where the places of a path are told apart by `;` and a place has a `:` of its own after the letter of its disk.
+#[cfg(windows)]
+#[test]
+fn npm_is_run_with_the_folder_of_its_own_node_first_whatever_path_the_window_has_on_windows() {
+    let machine = Machine::new("adapters_pin_npm_path");
+    ensure(&machine.w(), &pinned("codex"), &mut nothing()).unwrap();
+    let path = fs::read_to_string(machine.bin.join("path")).unwrap();
+    assert_eq!(std::env::split_paths(path.trim()).next(), Some(machine.bin.clone()), "{path}");
+}
+
 #[test]
 fn what_a_window_does_as_it_starts_moves_a_pinned_adapter_with_no_thread_and_no_day_that_has_to_pass() {
     // The owner's A741: `The adapter is 1.0.0, this Cursio uses 2.6.0` stood on the Agents page until a Thread of that agent had started and a day had gone by.
@@ -381,7 +389,6 @@ fn what_a_window_does_as_it_starts_moves_a_pinned_adapter_with_no_thread_and_no_
     assert_eq!(machine.asked("install"), installs, "{}", machine.log());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_pointer_to_a_pinned_folder_that_is_gone_is_no_adapter_in_place_and_the_move_puts_it_there_again() {
     let machine = Machine::new("adapters_pin_gone");
