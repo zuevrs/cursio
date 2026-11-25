@@ -351,47 +351,134 @@ fn sort(heard: mpsc::Receiver<Heard>, wake: UnboundedSender<()>, mut rules: Rule
 
 /// `sort`, with what is news said by `hears`: a project has its rules (`Rules`), a folder of looks its own (`looks_heard`). A failure of the system's listening is news too, and where
 /// there is a way to start the listening again (`revive`) it is started again after the pause that `Backoff` gives, and tried again after longer ones until the system listens.
-fn sort_by(heard: mpsc::Receiver<Heard>, wake: UnboundedSender<()>, mut hears: impl FnMut(&Event) -> bool, mut debounce: Debounce, mut revive: Option<Revive>) {
-    // When the listening is to be started again, from a failure until it listens.
-    let mut retry_at: Option<Instant> = None;
-    loop {
-        let waits_until = [debounce.due(), retry_at].into_iter().flatten().min();
-        let got = match waits_until {
-            Some(due) => heard.recv_timeout(due.saturating_duration_since(Instant::now())),
-            None => heard.recv().map_err(|_| RecvTimeoutError::Disconnected),
-        };
-        match got {
-            Ok(Heard::Stop) | Err(RecvTimeoutError::Disconnected) => return,
-            Ok(Heard::Event(event)) => {
-                if hears(&event) {
-                    debounce.event(Instant::now());
+fn sort_by(heard: mpsc::Receiver<Heard>, wake: UnboundedSender<()>, hears: impl FnMut(&Event) -> bool, debounce: Debounce, revive: Option<Revive>) {
+    Sorting::new(hears, debounce, revive).run(heard, move || wake.unbounded_send(()).is_ok());
+}
+
+/// What the sorting keeps from one thing heard to the next, and what it decides from it: what is news (`hears`), when the panel is woken (`Debounce`), and when the listening is started again
+/// after it failed (`Revive`). It keeps no clock: it is told what time it is, as `Debounce` and `Backoff` are, so that what it decides can be tried with any times, and `run` is the thread
+/// that tells it the real one.
+struct Sorting<F: FnMut(&Event) -> bool> {
+    hears: F,
+    debounce: Debounce,
+    revive: Option<Revive>,
+    /// When the listening is to be started again, from a failure until it listens.
+    retry_at: Option<Instant>,
+}
+
+impl<F: FnMut(&Event) -> bool> Sorting<F> {
+    fn new(hears: F, debounce: Debounce, revive: Option<Revive>) -> Sorting<F> {
+        Sorting { hears, debounce, revive, retry_at: None }
+    }
+
+    /// When something is due: a wake, or the listening to be started again.
+    fn due(&self) -> Option<Instant> {
+        [self.debounce.due(), self.retry_at].into_iter().flatten().min()
+    }
+
+    /// What the system's listening said at `now`: an event is news when `hears` says so, and a failure is news as a change is, and sets the pause after which the listening is started again,
+    /// where there is a way to start it.
+    fn hear(&mut self, said: Heard, now: Instant) {
+        match said {
+            Heard::Event(event) => {
+                if (self.hears)(&event) {
+                    self.debounce.event(now);
                 }
             }
-            Ok(Heard::Failed) => {
-                let now = Instant::now();
-                debounce.event(now);
-                if let (Some(revive), None) = (revive.as_mut(), retry_at) {
-                    retry_at = Some(now + revive.backoff.failed(now));
+            Heard::Failed => {
+                self.debounce.event(now);
+                if let (Some(revive), None) = (self.revive.as_mut(), self.retry_at) {
+                    self.retry_at = Some(now + revive.backoff.failed(now));
                 }
             }
-            Err(RecvTimeoutError::Timeout) => {}
-        }
-        if let (Some(at), Some(revive)) = (retry_at, revive.as_mut())
-            && Instant::now() >= at
-        {
-            retry_at = None;
-            if (revive.start)() {
-                // What changed while nothing listened was not heard: the panel looks once more.
-                debounce.event(Instant::now());
-            } else {
-                let now = Instant::now();
-                retry_at = Some(now + revive.backoff.failed(now));
-            }
-        }
-        if debounce.take(Instant::now()) && wake.unbounded_send(()).is_err() {
-            return;
+            Heard::Stop => {}
         }
     }
+
+    /// What is to be done at `now`: the listening is started again when its pause is over (and tried again after a longer one when the system refuses), and the answer is whether the panel
+    /// is to be woken.
+    fn tick(&mut self, now: Instant) -> bool {
+        if let (Some(at), Some(revive)) = (self.retry_at, self.revive.as_mut())
+            && now >= at
+        {
+            self.retry_at = None;
+            if (revive.start)() {
+                // What changed while nothing listened was not heard: the panel looks once more.
+                self.debounce.event(now);
+            } else {
+                self.retry_at = Some(now + revive.backoff.failed(now));
+            }
+        }
+        self.debounce.take(now)
+    }
+
+    /// Sorts what `heard` brings until it says to stop, or until nothing is left to bring it (the listening is let go of), or until nobody is waiting for the wakes (`wake` says whether
+    /// somebody is).
+    fn run(mut self, heard: mpsc::Receiver<Heard>, mut wake: impl FnMut() -> bool) {
+        loop {
+            let got = match self.due() {
+                Some(due) => heard.recv_timeout(due.saturating_duration_since(Instant::now())),
+                None => heard.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            match got {
+                Ok(Heard::Stop) | Err(RecvTimeoutError::Disconnected) => return,
+                Ok(said) => self.hear(said, Instant::now()),
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            if self.tick(Instant::now()) && !wake() {
+                return;
+            }
+        }
+    }
+}
+
+/// What each thing that the system's listening says is handed to.
+type Callback = Box<dyn FnMut(::notify::Result<Event>) + Send>;
+
+/// The system's listening of `folder`, begun with `callback`.
+fn system_listening(folder: &Path, mode: RecursiveMode, callback: Callback) -> Result<Option<RecommendedWatcher>, String> {
+    let mut watcher = ::notify::recommended_watcher(callback).map_err(|why| why.to_string())?;
+    watcher.watch(folder, mode).map_err(|why| why.to_string())?;
+    Ok(Some(watcher))
+}
+
+/// The listening of a folder as it is begun, apart from the thread that sorts what it says: the listening in its slot, the way to the sorting (`heard` is what the callback sends into and
+/// what `Watch` ends the thread by, `sorted` is where the sorting takes it from), and the sorting itself.
+struct Begun<F: FnMut(&Event) -> bool> {
+    listening: Listening,
+    heard: mpsc::Sender<Heard>,
+    sorted: mpsc::Receiver<Heard>,
+    sorting: Sorting<F>,
+}
+
+/// Begins the listening of a folder as the folder of looks and a plugin's folder have it. `listen` starts the system's listening, or stands in for it in a test, with the callback that it is
+/// to call with whatever it says (it gives no listening to keep where it is a stand-in, and the reason where it cannot start); it is called again, with a callback of its own, when the
+/// listening gave out. What the listening says goes to be sorted by `hears`, an error that it says in place of an event as a failure (`pass_on`), and the listening is started again after
+/// the pauses of `Backoff`.
+fn begin<F: FnMut(&Event) -> bool>(
+    mut listen: impl FnMut(Callback) -> Result<Option<RecommendedWatcher>, String> + Send + 'static,
+    hears: F,
+    debounce: Debounce,
+) -> Result<Begun<F>, String> {
+    let (heard, sorted) = mpsc::channel();
+    let sender = heard.clone();
+    let callback = move || -> Callback {
+        let sender = sender.clone();
+        Box::new(move |said| pass_on(&sender, said))
+    };
+    let listening: Listening = Arc::new(Mutex::new(listen(callback())?));
+    let slot = Arc::clone(&listening);
+    let revive = Revive {
+        start: Box::new(move || match listen(callback()) {
+            Ok(watcher) => {
+                *held(&slot) = watcher;
+                true
+            }
+            Err(_) => false,
+        }),
+        backoff: Backoff::new(FIRST_PAUSE, MOST_PAUSE, CALM),
+    };
+    Ok(Begun { listening, heard, sorted, sorting: Sorting::new(hears, debounce, Some(revive)) })
 }
 
 /// Whether a change is news for the looks that a person wrote by hand (`schemes/NAME.toml`): a file of the folder that is a `.toml`
@@ -413,83 +500,55 @@ pub fn looks_heard(event: &Event, dir: &Path) -> bool {
 /// within about a second. The folder may not be there yet (it is made by the person who writes the first look): the folder above it is
 /// listened to then, to hear it made, and the last answer is false; a caller that finds the folder there at a wake asks again, and
 /// the answer is true, for the folder itself is what is listened to then. What cannot be listened to (the system refuses, or the folder
-/// above is not there either) is the reason in words.
+/// above is not there either) is the reason in words. When the system's listening fails later, that is heard as a change is (one wake, for what changed meanwhile was not heard), and the
+/// listening is begun again after 2 seconds, and after twice as long each time it fails again, up to a minute (`Backoff`).
 pub fn start_schemes(dir: &Path) -> Result<(Watch, UnboundedReceiver<()>, bool), String> {
     let inside = dir.is_dir();
     let listened = if inside { dir } else { dir.parent().ok_or("there is no folder above it")? };
     let listened = crate::os_fs::canonical(listened).map_err(|error| crate::io_words::why(&error))?;
     // Where the folder is, or will be, as the system names it.
     let named = if inside { listened.clone() } else { listened.join(dir.file_name().ok_or("it has no name")?) };
-    let (heard, sorted) = mpsc::channel();
-    let sender = heard.clone();
-    let mut watcher = ::notify::recommended_watcher(move |event: ::notify::Result<Event>| {
-        if let Ok(event) = event {
-            let _ = sender.send(Heard::Event(event));
-        }
-    })
-    .map_err(|why| why.to_string())?;
-    watcher.watch(&listened, RecursiveMode::NonRecursive).map_err(|why| why.to_string())?;
+    let Begun { listening, heard, sorted, sorting } = schemes_listening(named, move |callback| system_listening(&listened, RecursiveMode::NonRecursive, callback))?;
     let (wake, woken) = unbounded();
     std::thread::Builder::new()
         .name("cursio-schemes-watch".to_string())
-        .spawn(move || sort_by(sorted, wake, move |event| looks_heard(event, &named), Debounce::new(QUIET, EVERY), None))
+        .spawn(move || sorting.run(sorted, move || wake.unbounded_send(()).is_ok()))
         .map_err(|error| crate::io_words::why(&error))?;
-    Ok((Watch { listening: kept(watcher), stop: heard }, woken, inside))
+    Ok((Watch { listening, stop: heard }, woken, inside))
+}
+
+/// The listening of the folder of looks as `start_schemes` begins it: `named` is the folder as the system names it, and `listen` starts the system's listening (`begin`). What is news is what
+/// `looks_heard` says, and a failure of the listening is news too and starts it again.
+fn schemes_listening(named: PathBuf, listen: impl FnMut(Callback) -> Result<Option<RecommendedWatcher>, String> + Send + 'static) -> Result<Begun<impl FnMut(&Event) -> bool>, String> {
+    begin(listen, move |event| looks_heard(event, &named), Debounce::new(QUIET, EVERY))
 }
 
 /// Starts listening to a plugin folder (`src/`, `Cargo.toml`, `plugin.toml`) with a 300 ms
-/// debounce using `Debounce`, without requiring the folder to be a git clone.
+/// debounce using `Debounce`, without requiring the folder to be a git clone. When the system's listening fails later, that is heard as a change is (one wake), and the listening is begun
+/// again after 2 seconds, and after twice as long each time it fails again, up to a minute (`Backoff`).
 pub fn start_plugin(root: &Path) -> Result<(Watch, mpsc::Receiver<()>), String> {
     let root = crate::os_fs::canonical(root).map_err(|error| crate::io_words::why(&error))?;
-    let (heard, sorted) = mpsc::channel();
-    let sender = heard.clone();
-    let mut watcher = ::notify::recommended_watcher(move |event: ::notify::Result<Event>| {
-        if let Ok(event) = event {
-            let _ = sender.send(Heard::Event(event));
-        }
-    })
-    .map_err(|why| why.to_string())?;
-    watcher
-        .watch(&root, RecursiveMode::Recursive)
-        .map_err(|why| why.to_string())?;
+    let watched = root.clone();
+    let Begun { listening, heard, sorted, sorting } = plugin_listening(root, move |callback| system_listening(&watched, RecursiveMode::Recursive, callback))?;
     let (wake_tx, wake_rx) = mpsc::channel();
-    let debounce = Debounce::new(Duration::from_millis(300), EVERY);
     std::thread::Builder::new()
         .name("cursio-plugin-watch".to_string())
-        .spawn(move || {
-            let mut debounce = debounce;
-            loop {
-                let got = match debounce.due() {
-                    Some(due) => sorted.recv_timeout(due.saturating_duration_since(Instant::now())),
-                    None => sorted.recv().map_err(|_| RecvTimeoutError::Disconnected),
-                };
-                match got {
-                    Ok(Heard::Stop) | Err(RecvTimeoutError::Disconnected) => return,
-                    // The callback of this listening drops what the system says failed, so none comes here.
-                    Ok(Heard::Failed) => {}
-                    Ok(Heard::Event(event)) => {
-                        if matters(&event.kind)
-                            && event
-                                .paths
-                                .iter()
-                                .any(|p| crate::plugin_build::is_plugin_source_path(&root, p))
-                        {
-                            debounce.event(Instant::now());
-                        }
-                    }
-                    Err(RecvTimeoutError::Timeout) => {}
-                }
-                if debounce.take(Instant::now()) && wake_tx.send(()).is_err() {
-                    return;
-                }
-            }
-        })
+        .spawn(move || sorting.run(sorted, move || wake_tx.send(()).is_ok()))
         .map_err(|error| crate::io_words::why(&error))?;
-    Ok((Watch { listening: kept(watcher), stop: heard }, wake_rx))
+    Ok((Watch { listening, stop: heard }, wake_rx))
+}
+
+/// The listening of a plugin's folder as `start_plugin` begins it: what is news is a change of a file that a plugin is built from (`is_plugin_source_path`), after 300 ms of quiet, and a failure
+/// of the listening is news too and starts it again (`begin`).
+fn plugin_listening(root: PathBuf, listen: impl FnMut(Callback) -> Result<Option<RecommendedWatcher>, String> + Send + 'static) -> Result<Begun<impl FnMut(&Event) -> bool>, String> {
+    let news = move |event: &Event| matters(&event.kind) && event.paths.iter().any(|path| crate::plugin_build::is_plugin_source_path(&root, path));
+    begin(listen, news, Debounce::new(Duration::from_millis(300), EVERY))
 }
 
 #[cfg(test)]
 mod failure_tests;
+#[cfg(test)]
+mod folder_failure_tests;
 #[cfg(test)]
 mod storm_tests;
 #[cfg(test)]
