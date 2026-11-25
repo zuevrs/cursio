@@ -172,11 +172,19 @@ pub fn look_with(running: &[&str]) -> Vec<Entry> {
 /// How an agent stands from what was found of it: whether its program is here, whether a card that tells by itself has its folder (`used`), and what its folder says
 /// of Cursio's hooks. Nothing is looked at here, so a test gives the facts.
 fn standing_found(agent: Agent, here: bool, used: bool, hooked: &Hooked) -> Standing {
+    standing_found_where(agent.spec().hooks.is_some_and(|hooks| hooks.refusal_here().is_some()), agent, here, used, hooked)
+}
+
+/// `standing_found` for a system where the card's hooks are refused (`refused`, `VendorHooks::refusal_here`) or not: a test gives it.
+fn standing_found_where(refused: bool, agent: Agent, here: bool, used: bool, hooked: &Hooked) -> Standing {
     // First, for every card: a folder that is no proof of the agent (Cursor's is the editor's, Devin's is left behind by a program that was taken off) says nothing, whatever else the card says (b2807).
     if agent.needs_its_program() && !here {
         Standing::Absent
     } else if agent.tells_by_itself() {
         if here || used { Standing::Itself } else { Standing::Absent }
+    } else if refused && !here {
+        // Where Cursio sets nothing of the agent up, an agent that is not here has no line in a list; one that is here says why in what its card answered (`hooked`: no setup offered).
+        Standing::Absent
     } else {
         standing_of(hooked, here)
     }
@@ -284,6 +292,8 @@ fn mark_seen_in(folder: &Path) {
 mod hostile_tests;
 #[cfg(test)]
 mod one_source_tests;
+#[cfg(test)]
+mod refused_hooks_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
