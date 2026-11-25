@@ -1,11 +1,14 @@
 //! The card of the windows that the agent looks at, in a window (his A1105): what a Thread hands it of the conversation as the conversation is told, and what it draws of it. A stand-in session; no
 //! agent runs and the screen is never looked at: the pictures are files that a test writes, the ones that a call of computer use would have brought. The model alone is `tests::computer_card`.
 
+use super::failed_command_press::press;
 use super::live_line::{drawn, hear};
 use super::*;
 use crate::acp::Detail;
 use crate::chat::{Event, How};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 const SHOT: &str = "mcp__cursio__screen_screenshot";
 
@@ -151,4 +154,178 @@ fn a_picture_that_cannot_be_read_makes_no_frame_and_the_card_goes_with_the_turn(
     hear(cx, handle, &terminal, &view, vec![Event::Done { how: How::Fine, words: "done".into(), secs: 1 }]);
     let boxes = wide(cx, handle, &view);
     assert!(boxes.contains_key("chat-transcript") && cards(&boxes).is_empty(), "the turn is over and so is the card: {:?}", cards(&boxes));
+}
+
+/// The files of the pictures that the Thread asks the window to look at, as the window's one viewer is asked for them.
+fn looks(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (Rc<RefCell<Vec<PathBuf>>>, gpui_kit::Subscription) {
+    let asked = Rc::new(RefCell::new(Vec::<PathBuf>::new()));
+    let heard = asked.clone();
+    let listening = cx.update(|cx| {
+        cx.subscribe(view, move |_, event: &ChatEvent, _| {
+            if let ChatEvent::ViewPicture(picture) = event
+                && let crate::chat_ui::picture_menu::Of::File(path) = &picture.of
+            {
+                heard.borrow_mut().push(path.clone());
+            }
+        })
+    });
+    (asked, listening)
+}
+
+/// A press at a place of the window, the pointer brought there first, through the window's real input path.
+fn press_at(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
+    cx.update_window(handle, |_, window, cx| {
+        let position = gpui_kit::point(px(x), px(y));
+        window.dispatch_event(gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position, pressed_button: None, modifiers: gpui_kit::Modifiers::none() }), cx);
+        let down = gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1, first_mouse: false };
+        window.dispatch_event(gpui_kit::PlatformInput::MouseDown(down), cx);
+        let up = gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1 };
+        window.dispatch_event(gpui_kit::PlatformInput::MouseUp(up), cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
+/// The files that the frames of the card hold, the one in front first.
+fn files(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<PathBuf> {
+    cx.update(|cx| view.read(cx).computer_card.frames().iter().map(|frame| frame.picture.clone()).collect())
+}
+
+/// The keyboard put on a stop of the Thread by its name, as Tab would leave it there, and a frame drawn.
+fn keyboard_on(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, name: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        let stop = view.read(cx).stop_handle(name, cx);
+        window.focus(&stop, cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
+#[gpui_kit::test]
+fn a_press_on_a_frame_asks_the_window_to_look_at_the_picture_it_holds_and_changes_nothing_else(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, at_work());
+    hear(cx, handle, &terminal, &view, call("a", SHOT, "window: 12", &[picture("press-a", 640, 400)]));
+    hear(cx, handle, &terminal, &view, call("b", SHOT, "window: 13", &[picture("press-b", 640, 400)]));
+    let boxes = wide(cx, handle, &view);
+    let (asked, _listening) = looks(cx, &view);
+    let held = files(cx, &view);
+    press(cx, handle, "computer-card-frame-0");
+    assert_eq!(asked.borrow().as_slice(), [held[0].clone()], "a press on the front frame asks for the file of its picture, the one that the row of its call shows");
+    // The middle of the older frame is under the front one: its words, which stand above the front frame's top, are where a hand presses it.
+    let older = boxes["computer-card-frame-1"];
+    press_at(cx, handle, older.0 + 40.0, older.1 + 8.0);
+    assert_eq!(asked.borrow().as_slice(), [held[0].clone(), held[1].clone()], "and a press on the older one for its own");
+    assert_eq!(cards(&wide(cx, handle, &view)).len(), 4, "a press only looks: both frames and the card stand as they did");
+    assert_eq!(frames(cx, &view), ["w:13", "w:12"]);
+}
+
+#[gpui_kit::test]
+fn the_close_button_hides_the_card_and_only_a_picture_that_is_new_brings_it_back_with_that_picture_alone(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, at_work());
+    hear(cx, handle, &terminal, &view, call("a", SHOT, "window: 12", &[picture("close-a", 640, 400)]));
+    hear(cx, handle, &terminal, &view, call("b", SHOT, "window: 13", &[picture("close-b", 640, 400)]));
+    assert_eq!(cards(&wide(cx, handle, &view)).len(), 4);
+    let (asked, _listening) = looks(cx, &view);
+    press(cx, handle, "computer-card-close");
+    let boxes = wide(cx, handle, &view);
+    assert!(boxes.contains_key("chat-transcript") && cards(&boxes).is_empty(), "the close button hides the card: {:?}", cards(&boxes));
+    assert!(asked.borrow().is_empty(), "and it is no press on a frame: the viewer was not asked for anything");
+    // The conversation is told again with nothing new in it: the pictures that were taken in are no new picture, and the card stays away.
+    hear(cx, handle, &terminal, &view, vec![Event::Working { doing: None, secs: 3 }]);
+    assert!(cards(&wide(cx, handle, &view)).is_empty(), "nothing new, nothing back");
+    hear(cx, handle, &terminal, &view, call("c", SHOT, "window: 14", &[picture("close-c", 640, 400)]));
+    assert_eq!(cards(&wide(cx, handle, &view)), ["computer-card", "computer-card-close", "computer-card-frame-0"], "a new picture brings the card back with that picture alone");
+    assert_eq!(frames(cx, &view), ["w:14"]);
+}
+
+#[gpui_kit::test]
+fn tab_reaches_the_frames_and_the_close_button_and_enter_presses_a_frame_as_a_click_does(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, at_work());
+    cx.update(crate::app::bind_keys);
+    hear(cx, handle, &terminal, &view, call("a", SHOT, "window: 12", &[picture("keys-a", 640, 400)]));
+    hear(cx, handle, &terminal, &view, call("b", SHOT, "window: 13", &[picture("keys-b", 640, 400)]));
+    wide(cx, handle, &view);
+    // The keyboard is in the field and Tab walks the stops of the Thread, the card's among them.
+    keyboard_on(cx, handle, &view, "computer-card-close");
+    cx.update_window(handle, |_, window, cx| {
+        let field = view.read(cx).focus.clone();
+        window.focus(&field, cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    let mut seen: Vec<String> = Vec::new();
+    for _ in 0..80 {
+        cx.simulate_keystrokes(handle, "tab");
+        cx.run_until_parked();
+        let here = cx.update_window(handle, |_, window, _| crate::controls::stop_here(window)).expect("the window is open");
+        if let Some(name) = here.filter(|name| name.starts_with("computer-card")) {
+            if !seen.contains(&name) {
+                seen.push(name);
+            }
+        }
+    }
+    seen.sort();
+    assert_eq!(seen, ["computer-card-close", "computer-card-frame-0", "computer-card-frame-1"], "Tab came to each frame and to the close button");
+    // Enter on a frame is a press on it.
+    let (asked, _listening) = looks(cx, &view);
+    let held = files(cx, &view);
+    keyboard_on(cx, handle, &view, "computer-card-frame-1");
+    cx.update_window(handle, |_, window, cx| {
+        window.press("enter", cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    assert_eq!(asked.borrow().as_slice(), [held[1].clone()], "Enter on the older frame asks for its picture");
+}
+
+#[gpui_kit::test]
+fn escape_in_the_card_closes_it_and_gives_the_keyboard_back_to_the_field_and_escape_in_the_field_is_not_the_cards(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, at_work());
+    cx.update(crate::app::bind_keys);
+    hear(cx, handle, &terminal, &view, call("a", SHOT, "window: 12", &[picture("escape-a", 640, 400)]));
+    hear(cx, handle, &terminal, &view, call("b", SHOT, "window: 13", &[picture("escape-b", 640, 400)]));
+    wide(cx, handle, &view);
+    for stop in ["computer-card-frame-1", "computer-card-close"] {
+        keyboard_on(cx, handle, &view, stop);
+        assert!(cx.update_window(handle, |_, window, cx| view.read(cx).computer_card_has_the_keyboard(window, cx)).expect("the window is open"), "{stop} has the keyboard");
+        cx.update_window(handle, |_, window, cx| {
+            window.press("escape", cx);
+            window.render_frame(cx);
+        })
+        .expect("the window is open");
+        assert!(frames(cx, &view).is_empty(), "Escape with the keyboard on {stop} closes the card");
+        let (card_stop, field) = cx.update_window(handle, |_, window, cx| (view.read(cx).computer_card_has_the_keyboard(window, cx), view.read(cx).focus.is_focused(window))).expect("the window is open");
+        assert!(!card_stop && field, "and the keyboard is back in the field, and not on a stop that is gone ({stop})");
+        hear(cx, handle, &terminal, &view, call(if stop.ends_with("close") { "d" } else { "c" }, SHOT, "window: 14", &[picture("escape-c", 640, 400)]));
+        hear(cx, handle, &terminal, &view, call(if stop.ends_with("close") { "f" } else { "e" }, SHOT, "window: 15", &[picture("escape-d", 640, 400)]));
+        assert_eq!(cards(&wide(cx, handle, &view)).len(), 4, "the next pictures bring the card back");
+    }
+    // With the keyboard in the field Escape is not the card's: it leaves the card as it is.
+    cx.update_window(handle, |_, window, cx| {
+        let field = view.read(cx).focus.clone();
+        window.focus(&field, cx);
+        window.render_frame(cx);
+        window.press("escape", cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    assert_eq!(frames(cx, &view).len(), 2, "Escape in the field leaves the card as it is");
+}
+
+#[gpui_kit::test]
+fn the_keyboard_on_a_frame_goes_back_to_the_field_when_the_card_stands_no_more(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, at_work());
+    hear(cx, handle, &terminal, &view, call("a", SHOT, "window: 12", &[picture("lost-a", 640, 400)]));
+    wide(cx, handle, &view);
+    keyboard_on(cx, handle, &view, "computer-card-frame-0");
+    // The pane is narrowed under the width that has room for the card: the stop is not drawn, and the keyboard on it would reach nothing.
+    drawn(cx, handle, &view, 380.0, 900.0);
+    cx.run_until_parked();
+    let (card_stop, field) = cx.update_window(handle, |_, window, cx| (view.read(cx).computer_card_has_the_keyboard(window, cx), view.read(cx).focus.is_focused(window))).expect("the window is open");
+    assert!(!card_stop && field, "the keyboard is in the field again: on the card {card_stop}, in the field {field}");
 }

@@ -1411,6 +1411,13 @@ impl ChatView {
                         cx.stop_propagation();
                         return;
                     }
+                    // The keyboard is in the card of the windows that the agent looks at (a frame or its close button): Escape closes the card and gives the keyboard back to the field,
+                    // and it is not the stop of the agent.
+                    if keys.key == "escape" && plain && this.computer_card_has_the_keyboard(window, cx) {
+                        this.close_computer_card(window, cx);
+                        cx.stop_propagation();
+                        return;
+                    }
                     // The keyboard is on a button or a row of the conversation (a stop of the Tab key): Escape is one step back, to the field,
                     // and it is not the stop of the agent yet.
                     if keys.key == "escape" && plain && this.step_back_to_field(window, cx) {
