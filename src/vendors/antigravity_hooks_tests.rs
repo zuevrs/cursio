@@ -424,11 +424,14 @@ fn the_six_events_and_their_layouts_are_the_ones_that_were_seen() {
     assert!(!ANTIGRAVITY_EVENTS.contains(&"PostInvocation"));
 }
 
+/// Mended to the new fact (two real runs of 1.5.14 and 1.5.17, 2026-11-26): the hooks were seen with `agy acp` ONLY and the stdin of a hook of a run in a pane was owed. It was seen, with the same words
+/// and with `CURSIO_PANE` and `CURSIO_SOCK` inherited, so the header says that the hooks were seen with `agy acp` first and in a run in a pane after it.
 #[test]
-fn the_header_says_that_only_a_run_over_acp_was_seen_with_hooks() {
+fn the_header_says_that_the_hooks_were_seen_over_acp_first_and_in_a_run_in_a_pane_after_it() {
     let card = include_str!("antigravity.rs");
     let header: String = card.lines().take_while(|line| line.starts_with("//!")).collect::<Vec<_>>().join("\n");
-    assert!(header.contains("`agy acp` ONLY"), "the header says which run the hooks were seen in");
-    assert!(header.contains("stdin of a hook of a run in a pane"), "and what was not seen");
+    assert!(header.contains("They were seen with `agy acp` first, and the stdin of a hook of a run in a pane"), "the header says which runs the hooks were seen in");
+    assert!(header.contains("INHERITED `CURSIO_PANE` and"), "and that a screen's hooks carry the pane's variables");
+    assert!(!header.contains("`agy acp` ONLY"), "the claim that only ACP was run with hooks is gone");
     assert!(!header.contains("no hooks that Cursio knows the words of"), "the old claim is gone");
 }

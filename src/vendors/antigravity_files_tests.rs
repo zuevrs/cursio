@@ -246,6 +246,9 @@ fn cursios_own_tools_are_put_on_its_list_by_its_own_command_and_the_card_says_wh
     assert!(crate::mcp_setup::Agent::try_from(VendorId::Antigravity).is_ok());
     let source = include_str!("antigravity.rs");
     assert!(source.contains("`agy mcp add cursio -- PROGRAM mcp`") && source.contains("SEEN, 2026-11-22"), "the card says what was run");
-    assert!(source.contains("Whether `agy acp` takes `--tools`") && source.contains("is NOT seen"), "and that `--tools` is not seen");
+    // Mended to the new fact (two real runs of 1.5.14 and 1.5.17, 2026-11-26): whether `agy acp` takes `--tools` was NOT seen. A `session/new` with one stdio entry was taken and a turn called its tool, so the
+    // card says that was seen and, beside it, that the answer of the tool reaching the model was not proved.
+    assert!(source.contains("SEEN on 1.5.14 and 1.5.17 (2026-11-26, over `agy acp`): a `session/new` with one stdio entry was taken"), "and that a stdio entry of `session/new` was seen taken");
+    assert!(source.contains("That the answer of the tool reaches the model was not proved"), "and what was not proved");
     assert_eq!(card.tools_door, ToolsDoor::Stdio, "its `initialize` has no `mcpCapabilities`, and the door stays the protocol's baseline");
 }
