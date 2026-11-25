@@ -168,6 +168,20 @@ pub fn runs(image: &Path) -> bool {
     }
 }
 
+/// The bash of Git for Windows, for a test that needs a POSIX shell to stand for a computer that has one (the far end of ssh): the one that stands beside the git that Cursio finds
+/// (`limits::git_bash_beside`), and, for a git that is only a shim of a package manager (the `shims\git.exe` of scoop has nothing beside it), the one of the root that `git --exec-path`
+/// leads to. None where there is no git of that kind: a test that cannot go on without it says so and is left undone.
+#[cfg(windows)]
+pub fn git_bash() -> Option<PathBuf> {
+    let git = crate::disk::git()?;
+    if let Some(bash) = crate::limits::git_bash_beside(&git) {
+        return Some(bash);
+    }
+    let said = crate::os_exec::command(&git).arg("--exec-path").stdin(Stdio::null()).output().ok()?;
+    let path = PathBuf::from(String::from_utf8_lossy(&said.stdout).trim());
+    path.ancestors().skip(1).take(5).find_map(|root| [root.join("bin").join("bash.exe"), root.join("usr").join("bin").join("bash.exe")].into_iter().find(|bash| bash.is_file()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,5 +311,19 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(!runs(&image), "and let go of when it has ended");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_bash_of_git_for_windows_is_found_where_there_is_one_and_runs_a_line_of_sh() {
+        let Some(bash) = git_bash() else {
+            println!("SKIPPED: there is no Git for Windows with a bash here");
+            return;
+        };
+        assert!(bash.is_file(), "{}", bash.display());
+        assert_eq!(bash.file_name().unwrap().to_string_lossy().to_ascii_lowercase(), "bash.exe");
+        let mut command = crate::os_exec::command(&bash);
+        command.args(["-c", "echo one two | tr a-z A-Z"]).stdin(Stdio::null());
+        assert_eq!(String::from_utf8_lossy(&command.output().unwrap().stdout).trim(), "ONE TWO");
     }
 }
