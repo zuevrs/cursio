@@ -1,7 +1,8 @@
 # The words of the window in Russian (src/i18n.rs): the English text, a tab, the words. A text that has no row here is shown in English.
 # A counted noun has four columns: the English one-form, then the forms for 1 (21, 101), for 2 to 4 (22 to 24) and for 5 to 20 (0, 11 to 14, 25).
-# The holes of a row ({name}, {n}) are the holes of its text. A word of the glossary with its capital (Thread, Terminal, Worktree, Project, Session,
-# Manager, Board, Pane, Computer, Task, Folder) stays English until the owner has looked at the glossary; the same word in plain speech is Russian.
+# The holes of a row ({name}, {n}) are the holes of its text. The window's own names are said in the owner's Russian words, in the case and the number that the
+# sentence needs: Thread is Тред, Worktree Рабочее дерево, Automation Автоматизация, Project Проект, Session Сессия, Manager Менеджер, Board Доска, Pane Панель,
+# Computer Компьютер, Task Задача, Folder Папка and Terminal Терминал. A sentence is written whole for each case and number, never a word put into it.
 #
 # This is the first draft, written to prove the layer on the Welcome screen: these are all its rows so far. The names of the places in Settings
 # (Settings, Agents, About) are the labels that those pages have now, and change with them.
@@ -35,8 +36,8 @@ Once a day Cursio asks GitHub, npm and your agents' download pages which version
 {first} and {last}	{first} и {last}
 
 # Node.js, where a Thread needs it
-Node.js was not found, and the Thread of {names} needs it: get it at {url}, then start Cursio again.	Node.js не найден, а Thread для {names} без него не работает: скачайте его на {url} и снова запустите Cursio.
-Node.js was not found, and the Threads of {names} need it: get it at {url}, then start Cursio again.	Node.js не найден, а Threads для {names} без него не работают: скачайте его на {url} и снова запустите Cursio.
+Node.js was not found, and the Thread of {names} needs it: get it at {url}, then start Cursio again.	Node.js не найден, а Тред для {names} без него не работает: скачайте его на {url} и снова запустите Cursio.
+Node.js was not found, and the Threads of {names} need it: get it at {url}, then start Cursio again.	Node.js не найден, а Треды для {names} без него не работают: скачайте его на {url} и снова запустите Cursio.
 
 # What is said when Continue is over
 Cursio is set up for {done}. You can undo it in Settings, Agents.	Cursio настроен для: {done}. Отменить можно в Settings, Agents.
@@ -71,7 +72,7 @@ Show more	Показать больше
 Show less	Показать меньше
 
 # The Tools page: the one line behind the row of pi, where pi is here (b2086)
-pi-acp keeps the tools that a Thread gives pi and does not hand them to pi, so pi says it has none.	pi-acp хранит инструменты, которые Thread даёт pi, но не передаёт их pi, поэтому pi говорит, что у него их нет.
+pi-acp keeps the tools that a Thread gives pi and does not hand them to pi, so pi says it has none.	pi-acp хранит инструменты, которые Тред даёт pi, но не передаёт их pi, поэтому pi говорит, что у него их нет.
 Gemini CLI uses these tools only in a folder you have told it to trust. It asks once for a new folder.	Gemini CLI использует эти инструменты только в папках, которым вы разрешили доверять. Для новой папки он спросит один раз.
 # The Tools page: a row for every agent. The word on the row of an agent that is here and whose own list Cursio does not change, and the one line under its name that says why (src/settings_ui/tools_page.rs, apart_words)
 Add by hand	Добавьте вручную
@@ -85,8 +86,8 @@ It would have {tools} tools, about {tokens} tokens	Будет инструмен
 It would have {tools} tools, which it finds when it needs them	Будет инструментов: {tools}; агент найдёт их, когда они понадобятся
 
 # The clock at the left of the strip along the top: the tooltip of the button that opens and puts away the Sessions panel (src/workspace/bar.rs, sessions_toggle)
-Show Sessions	Показать Sessions
-Hide Sessions	Скрыть Sessions
+Show Sessions	Показать сессии
+Hide Sessions	Скрыть сессии
 
 # What a Thread says of a file that was written whole in a turn when the turn is undone: it is left as it is, or it is taken away and that fails (src/chat_tools.rs, b2595)
 {path} was written whole in this turn, and what it held before is not in the changes: it is left as it is	{path} записан целиком за этот ход, а то, что в нём было раньше, не сохранилось в изменениях: он оставлен как есть
@@ -104,7 +105,7 @@ Start a helper	Запустить помощника
 In terminal	В терминале
 Commits	Коммиты
 Branches	Ветки
-Not available in a Thread	Недоступно в Thread
+Not available in a Thread	Недоступно в Треде
 
 # The last line of the tip of a skill or a command in the `/` menu: where it came from (src/chat_offer.rs)
 From the Library	Из библиотеки
@@ -128,10 +129,10 @@ Plan mode off.	Режим Plan выключен.
 Fast mode on.	Режим Fast включён.
 Fast mode off.	Режим Fast выключен.
 Say /fast on or /fast off.	Напишите /fast on или /fast off.
-The agent is at work. Stop it first, then start a new Thread.	Агент работает. Сначала остановите его, потом начните новый Thread.
+The agent is at work. Stop it first, then start a new Thread.	Агент работает. Сначала остановите его, потом начните новый Тред.
 
 # What a Thread says of a start that gave no session when all that the agent printed was its own log of what it was doing (src/acp/engine/session.rs)
-{name} did not finish starting; press Resume Thread to try again	{name}: запуск не завершился; нажмите Resume Thread, чтобы повторить
+{name} did not finish starting; press Resume Thread to try again	{name}: запуск не завершился; нажмите «Возобновить Тред», чтобы повторить
 The agent	Агент
 # The scheme sheet: whether the colours make a light or a dark look, said beside the background (src/theme_editor_ui.rs, b3357)
 Light	Светлая
@@ -172,11 +173,11 @@ change key	сменить клавишу
 Go to recent tab	Перейти к недавней вкладке
 
 # The Browser pane's head (his A1039c, A1039d and A1041a, 2026-11-21): Select element with a Thread in the tab and with none, and a page that could not be reached
-Click an element to add it to the Thread	Нажмите на элемент, чтобы добавить его в Thread
+Click an element to add it to the Thread	Нажмите на элемент, чтобы добавить его в Тред
 Click an element to copy it	Нажмите на элемент, чтобы скопировать его
-Click an element to add it to the Thread. Esc stops.	Нажмите на элемент, чтобы добавить его в Thread. Esc — отмена.
+Click an element to add it to the Thread. Esc stops.	Нажмите на элемент, чтобы добавить его в Тред. Esc — отмена.
 Click an element to copy it. Esc stops.	Нажмите на элемент, чтобы скопировать его. Esc — отмена.
-Copied the element: this tab has no Thread to add it to	Элемент скопирован: у этой вкладки нет Thread, куда его добавить
+Copied the element: this tab has no Thread to add it to	Элемент скопирован: у этой вкладки нет Треда, куда его добавить
 Can't reach {host}	Не удаётся открыть {host}
 This page could not be opened	Не удалось открыть страницу
 Opens {name}’s own screen: {what}, and you are back here.	Откроется собственный экран {name}: {what}, и вы вернётесь сюда.
@@ -207,7 +208,7 @@ Try again later	Повторите позже
 Try again in {wait}	Повторите через {wait}
 The agent did not start in time	Агент не запустился вовремя
 Try again	Повторить
-The Thread is not open: use Try again above.	Thread не открыт: нажмите «Повторить» выше.
+The Thread is not open: use Try again above.	Тред не открыт: нажмите «Повторить» выше.
 {n} process	{n} процесс	{n} процесса	{n} процессов
 It did not stop	Процесс не остановился
 It did not stop: {why}	Процесс не остановился: {why}
@@ -231,10 +232,10 @@ This folder has {what}, which is too much for undo to keep.	В этой папк
 To keep more, raise {key} in the config file.	Чтобы сохранять больше, увеличьте {key} в файле настроек.
 # The Thread's words that src/chat_ui/tests/language_thread_a.rs reads in Russian, one for each kind of text that had to be put behind the language by hand: a counted noun (src/chat_tools.rs), a sentence with a hole (src/chat_offer.rs) and the text of a const (src/chat_ui/agent_list.rs)
 {n} call	{n} вызов	{n} вызова	{n} вызовов
-/{name} is not available in a Thread.	Команда /{name} недоступна в Thread.
+/{name} is not available in a Thread.	Команда /{name} недоступна в Треде.
 No agent is installed yet.	Ни один агент ещё не установлен.
 # The Thread's own words that src/chat_ui/tests/language_thread_words.rs reads, one row for each kind of text the Thread asks for: the key of a const, a sentence with holes, a counted noun
-This Thread could not be drawn	Этот Thread не удалось отобразить
+This Thread could not be drawn	Этот Тред не удалось отобразить
 and {} more in Review	и ещё {} в Review
 {calls}, {at_work} at work	{calls}, в работе: {at_work}
 {count} File Changed	{count} файл изменён	{count} файла изменено	{count} файлов изменено
@@ -301,7 +302,7 @@ Chroma	Насыщенность
 Hue and chroma	Тон и насыщенность
 Across it goes green to red, and up it blue to yellow; the lightness is the bar's	Вправо цвет идёт от зелёного к красному, вверх — от синего к жёлтому; светлота — на полосе
 Drag one onto another to swap them	Перетащите один на другой, чтобы поменять их местами
-not sent: the agent is not running, so a / command cannot run; resume the Thread first, then type it again	не отправлено: агент не запущен, поэтому команда с / не выполнится; сначала возобновите Thread, потом введите её снова
+not sent: the agent is not running, so a / command cannot run; resume the Thread first, then type it again	не отправлено: агент не запущен, поэтому команда с / не выполнится; сначала возобновите Тред, потом введите её снова
 Animation is currently disabled	Анимация сейчас отключена
 Move to window	Переместить в окно
 Cursio could not open a window for this agent	Cursio не смог открыть окно для этого агента
@@ -320,3 +321,9 @@ Show agents that run outside Cursio	Показывать агентов, зап�
 Chats of Cursor, sessions in iTerm or over ssh: they tell Cursio about themselves through hooks	Чаты Cursor, сессии в iTerm или по ssh: они сами сообщают о себе через хуки
 # The card that a page is drawn in, named for a screen reader in the window's tree (src/workspace/browser_view/native_pane.rs)
 Web page: {name}	Веб-страница: {name}
+# The names of the glossary in the palette: the title of two commands and the words that find them (the English words and titles find them too, src/palette/search_words.rs); the button that a sentence above names
+New Thread	Новый Тред
+thread chat newchat new agent conversation acp default start talk	тред чат разговор диалог новый агент начать
+New task...	Новая задача...
+worktree copy task branch new git agent parallel own folder checkout feature isolated work start session separate	рабочее дерево копия задача ветка новая git агент параллельно отдельная папка изолированная работа сессия
+Resume Thread	Возобновить Тред

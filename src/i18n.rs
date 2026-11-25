@@ -24,8 +24,8 @@
 //!
 //! A table is a text file, one row on a line, the English text and its words with a tab between them (`i18n/ru.tsv`; a line that is empty or
 //! begins with `#` is no row; `\n`, `\t` and `\\` are written so). A row for a counted noun has the three forms after its key, so four columns.
-//! The same holes must stand in the words as in the key (`words_test` keeps them), and a word of the glossary (Thread, Terminal, Worktree,
-//! Project, Session, Manager, Board, Pane, Computer, Task, Folder) stays English in every language until the owner has looked at the glossary.
+//! The same holes must stand in the words as in the key (`words_test` keeps them), and the window's own names (Thread, Worktree, Automation, Project,
+//! Session, Manager, Board, Pane, Computer, Task, Folder, Terminal) are said in the Russian words of the glossary, never in their English ones.
 
 use std::collections::HashMap;
 use std::fmt::{Display, Write as _};
