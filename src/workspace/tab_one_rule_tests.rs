@@ -43,10 +43,11 @@ fn the_strip_and_the_boards_card_ask_the_colour_of_each_card_by_its_own_pane_and
     }
 }
 
+// Mended to the new fact (his A1089a, rule 8): the group `Earlier` and its file are gone, and the same is true of the past rows that stand where it stood.
 #[test]
-fn the_group_earlier_is_drawn_from_the_sessions_alone_and_no_eye_is_asked_in_it() {
-    let code = code_of(include_str!("card/list_earlier.rs"));
-    assert!(!code.contains("activity"), "`list_earlier.rs` reads the eye's mode: the rows of `Earlier` are the same in both modes of the list");
+fn the_past_rows_are_drawn_from_the_sessions_alone_and_no_eye_is_asked_in_them() {
+    let code = code_of(include_str!("card/past_rows.rs"));
+    assert!(!code.contains("activity"), "`past_rows.rs` reads the eye's mode: the past rows are the same in both modes of the list");
 }
 
 #[gpui_kit::test]

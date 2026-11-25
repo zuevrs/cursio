@@ -1,15 +1,18 @@
-//! Where the sessions of the project are shown (his A1089a, the form `sessions_way`: «не нативно реализован. как третья нога»). They are the last group of the list of tabs, `Earlier`,
-//! in every layout, and no panel stands beside the panes for them any more. The list is where it always was, and the doors to the group (the clock of the strip, ⌥⌘S, the palette, the
-//! View menu, a line of the `...` menu, the chip's menu) open it wherever the window keeps its list:
+//! Where the sessions of the project are shown (his A1089a, the form `sessions_way`: «не нативно реализован. как третья нога», and the way he took, «b_cursor»). The past sessions are plain rows
+//! of the list of tabs, in the group of their project and after its live rows, in every layout that has a list (`past_rows.rs`), and no panel stands beside the panes for them. The doors to
+//! the sessions (the clock of the strip, ⌥⌘S, the palette, the View menu, a line of the `...` menu, the chip's menu) show them wherever the window keeps its list:
 //!
-//! - the list stands in the layout: the group opens in place and the keyboard goes to its filter (`Door::List`);
+//! - the list stands in the layout: the rows are there already; the door turns the switch `Past sessions` on if it was off, scrolls the list to them and takes the keyboard to the foot's
+//!   filter (`Door::List`);
 //! - the list is put away, or hides itself: the same list is the drawer over the panes, and a door brings it by hand (`Door::Drawer`: it stays until Escape or a press in a pane, as every
-//!   drawer that a hand asked for does) with the group open and the keyboard in its filter;
-//! - the tabs are along the top, or the window is under 480 points: there is no list to hold a group, so the same body hangs from the clock of the strip as a card, as the card of what the agents
-//!   do hangs from the eye (`sidebar_activity.rs`: the card is made the same way, over the panes and under the bar, a press elsewhere shuts it and so does Escape). `Door::Card`.
+//!   drawer that a hand asked for does) on the rows, with the keyboard in its filter;
+//! - the tabs are along the top, or the window is under 480 points: there is no list to hold rows, so the body of the old panel (the head with its filter and funnel, and the rows) hangs
+//!   from the clock of the strip as a card, as the card of what the agents do hangs from the eye (`sidebar_activity.rs`: the card is made the same way, over the panes and under the bar,
+//!   a press elsewhere shuts it and so does Escape). `Door::Card`.
 //!
-//! There is ONE flag for the group, `Sessions open` (`files.sessions.open`, saved with the window). The card is for the moment it was asked for, so a window that comes up with the flag set
-//! and no list to hold the group (a layout that was made with a panel at the left, a list that gave way to the strip) draws no card and keeps the flag for the list that may come back.
+//! There is ONE flag for a door, `Sessions open` (`files.sessions.open`): it says that a hand asked for the sessions (the agents are asked for theirs while it is set, `card_follow`), it is
+//! not a fold of anything in the list, and it is no longer saved (a window that was saved with the group `Earlier` open loads without a word, `docks_saved`). The card is for the moment it
+//! was asked for, so a window that comes up with the flag set and no list draws no card.
 
 use super::*;
 use crate::chrome_buttons::Column;
@@ -45,10 +48,10 @@ fn opens_at(clock: Option<f32>, window: f32, top: f32) -> (f32, f32) {
 /// Where the sessions of the project are shown in a window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Door {
-    /// The list of tabs stands in the layout: the sessions are its last group, opened in place.
+    /// The list of tabs stands in the layout: the sessions are rows of it.
     #[default]
     List,
-    /// The list is put away or hides itself: the sessions are the last group of its drawer.
+    /// The list is put away or hides itself: the sessions are rows of its drawer.
     Drawer,
     /// The tabs are along the top, or the window is too narrow for a list: the sessions are a card that hangs from the clock of the strip.
     Card,
@@ -78,12 +81,12 @@ impl Workspace {
         }
     }
 
-    /// Whether the sessions stand in the list of tabs, as the body of its group `Earlier`, in the layout or in its drawer: every window that has a list. Where it has none they are the card.
+    /// Whether the sessions stand in the list of tabs, as rows of it, in the layout or in its drawer: every window that has a list. Where it has none they are the card.
     pub(super) fn sessions_in_list(&self, window_width: f32) -> bool {
         self.sessions_door(window_width) != Door::Card
     }
 
-    /// What the sessions were in the last frame, as text for a scripted run (`describe_panels`): shut, or the group `Earlier` of the list, of its drawer, or of the card of the strip.
+    /// What the sessions were in the last frame, as text for a scripted run (`describe_panels`): not asked, or asked and in the list, in its drawer or in the card of the strip.
     pub(in crate::workspace) fn describe_sessions(&self) -> String {
         if !self.files.sessions.open {
             return "closed".to_string();
@@ -97,7 +100,7 @@ impl Workspace {
         .to_string()
     }
 
-    /// Whether the sessions are drawn as of the last frame: the group is open in the list or in its drawer, or the card was asked for. A flag that came with a saved window into a strip draws nothing.
+    /// Whether the sessions were asked for and are drawn as of the last frame: in the list or in its drawer, or as the card. A flag that came with a saved window into a strip draws nothing.
     pub(in crate::workspace) fn sessions_shown(&self) -> bool {
         self.files.sessions.open && (self.files.pop.door.get() != Door::Card || self.files.pop.asked)
     }
@@ -120,13 +123,16 @@ impl Workspace {
         self.files.pop.front = None;
     }
 
-    /// Shows the sessions where this window keeps them: the group opens in the list, the drawer comes by hand with the group open, or the card hangs from the clock. The keyboard is not
-    /// moved here (`focus_sessions_panel` does that).
+    /// Shows the sessions where this window keeps them: the rows of the list (the switch is turned on, for a hand that asks for the sessions wants to see them), the drawer that comes by
+    /// hand on the rows, or the card that hangs from the clock. The keyboard is not moved here (`focus_sessions_panel` does that).
     pub(in crate::workspace) fn show_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let width = f32::from(crate::scale::viewport(window).width);
         match self.sessions_door(width) {
-            Door::List => {}
-            Door::Drawer => self.bring_the_drawer(cx),
+            Door::List => self.want_past_rows(cx),
+            Door::Drawer => {
+                self.want_past_rows(cx);
+                self.bring_the_drawer(cx);
+            }
             Door::Card => {
                 if !self.sessions_card_open() {
                     // The flag of a saved window is not an ask: the card is asked for from here.
@@ -139,11 +145,19 @@ impl Workspace {
             }
         }
         self.card_open(card::View::Sessions, window, cx);
-        // Where the sessions are the group of the list, the list is scrolled to them once (`ask_to_see_the_sessions`).
+        // Where the sessions are rows of the list, the list is scrolled to them once (`ask_to_see_the_sessions`).
         self.ask_to_see_the_sessions(window);
     }
 
-    /// The sessions are put away: the group folds, a card goes. The keyboard goes back to the pane if it was in them.
+    /// A door to the sessions was used where they are rows of the list: the switch `Past sessions` is on, as a hand that asks to see them means (it stays on, and is kept with the window).
+    fn want_past_rows(&mut self, cx: &mut Context<Self>) {
+        if !self.sidebar.past {
+            self.sidebar.past = true;
+            self.touch(cx);
+        }
+    }
+
+    /// The sessions are put away: the card goes, and a list that was asked for them is no longer. The keyboard goes back to the pane if it was in them.
     pub(in crate::workspace) fn hide_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let keys = self.files.card.filter.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window)) || self.files.card.stops.borrow().get("sessions-list").is_some_and(|stop| stop.contains_focused(window, cx));
         self.files.sessions.open = false;
@@ -225,7 +239,7 @@ impl Workspace {
         let clock = (self.sessions_clock_room(size.0) > 0.0).then(|| self.files.pop.clock.get()).flatten();
         let (left, top) = opens_at(clock, size.0, self.bar_height() + design::SM);
         let room = (size.1 - top - INSET - 2.0 * anatomy::PAD).clamp(ROOM_LEAST, ROOM);
-        // The body is the one the list's group draws (`earlier_card_body`), in a scroll area that is the list's own handle: the rows that a key walks to are brought into view by it.
+        // The body is the old panel's (`earlier_card_body`), in a scroll area that is the list's own handle: the rows that a key walks to are brought into view by it.
         let body = self.earlier_card_body(wide, room, window, cx);
         let scroll = div().id("sessions-card-body").flex().flex_col().max_h(px(room)).overflow_y_scroll().track_scroll(&self.sidebar.scroll).child(body);
         // What a script scrolls over is the box that stays (the one that scrolls moves with its rows), with the library's bar at its edge.

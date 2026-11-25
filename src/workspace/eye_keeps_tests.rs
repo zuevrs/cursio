@@ -78,7 +78,8 @@ fn the_file_after(picks: &[Pick]) -> crate::config::Config {
 }
 
 // Mended to the new fact (his A858, R6, rule 8): the Board's line stands over the two blocks. Mended again to the new fact: `Sort by` is a third block under `Group by`, a caption and four lines.
-const MENU: [&str; 13] = [
+// Mended once more (his A1089a, rule 8): the one switch of the past sessions is the third line of the first block.
+const MENU: [&str; 14] = [
     "eye-menu",
     "eye-menu-board",
     "eye-menu-each",
@@ -86,6 +87,7 @@ const MENU: [&str; 13] = [
     "eye-menu-idle",
     "eye-menu-keep-heading",
     "eye-menu-needs-you",
+    "eye-menu-past",
     "eye-menu-session",
     "eye-menu-sort-created",
     "eye-menu-sort-heading",
@@ -95,16 +97,16 @@ const MENU: [&str; 13] = [
 ];
 
 #[gpui_kit::test]
-fn the_menu_has_keep_in_the_list_over_its_two_lines_and_group_by_under_them_in_that_order(cx: &mut TestAppContext) {
+fn the_menu_has_keep_in_the_list_over_its_three_lines_and_group_by_under_them_in_that_order(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, false, false, EyeGroup::Session);
     right_press(cx, handle, "side-eye");
     assert!(workspace.read_with(cx, |ws, _| ws.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == "eye-menu")), "the right press opens the menu of the eye");
-    assert_eq!(drawn(cx, handle, "eye-menu"), MENU, "the menu, the Board's line, the three headings and the eight lines");
-    let order = ["eye-menu-board", "eye-menu-keep-heading", "eye-menu-idle", "eye-menu-each", "eye-menu-heading", "eye-menu-session", "eye-menu-needs-you"];
+    assert_eq!(drawn(cx, handle, "eye-menu"), MENU, "the menu, the Board's line, the three headings and the nine lines");
+    let order = ["eye-menu-board", "eye-menu-keep-heading", "eye-menu-idle", "eye-menu-each", "eye-menu-past", "eye-menu-heading", "eye-menu-session", "eye-menu-needs-you"];
     for pair in order.windows(2) {
         assert!(top_of(pair[0]) < top_of(pair[1]), "{} stands over {}", pair[0], pair[1]);
     }
-    // The first block is the two filters, and `Group by` keeps its two lines as they were.
+    // The first block is the two filters and the switch of the past sessions, and `Group by` keeps its two lines as they were.
     assert!(workspace.read_with(cx, |ws, _| ws.sidebar.activity), "the right press did not turn the eye, which was on");
 }
 
@@ -168,17 +170,27 @@ fn a_group_by_line_still_writes_the_order_and_nothing_else(cx: &mut TestAppConte
 }
 
 #[test]
-fn the_two_keep_lines_say_their_words_by_their_probe_names_and_tick_the_filters_that_are_on() {
+fn the_keep_lines_say_their_words_by_their_probe_names_and_tick_what_is_on_and_the_archived_line_comes_only_where_it_has_a_use() {
     use super::sidebar::{keep_lines, Keep};
-    let lines = |idle, each| keep_lines(idle, each).iter().map(|line| (line.key, line.label, line.keep, line.ticked)).collect::<Vec<_>>();
+    let lines = |idle, each, past, archived| keep_lines(idle, each, past, archived).iter().map(|line| (line.key, line.label, line.keep, line.ticked)).collect::<Vec<_>>();
     assert_eq!(
-        lines(false, false),
-        [("eye-menu-idle", "Programs that ended", Keep::Idle, false), ("eye-menu-each", "Each busy pane", Keep::Each, false)],
-        "the words of the task, the names of the task and nothing ticked at the defaults"
+        lines(false, false, true, None),
+        [
+            ("eye-menu-idle", "Programs that ended", Keep::Idle, false),
+            ("eye-menu-each", "Each busy pane", Keep::Each, false),
+            ("eye-menu-past", "Past sessions", Keep::Past, true),
+        ],
+        "the words of the task, the names of the task, the past sessions on at the defaults and nothing else ticked"
     );
-    assert_eq!(lines(true, false).iter().map(|line| line.3).collect::<Vec<_>>(), [true, false]);
-    assert_eq!(lines(false, true).iter().map(|line| line.3).collect::<Vec<_>>(), [false, true]);
-    assert_eq!(lines(true, true).iter().map(|line| line.3).collect::<Vec<_>>(), [true, true]);
+    let ticks = |idle, each, past, archived| keep_lines(idle, each, past, archived).iter().map(|line| line.ticked).collect::<Vec<_>>();
+    assert_eq!(ticks(true, false, true, None), [true, false, true]);
+    assert_eq!(ticks(false, true, true, None), [false, true, true]);
+    assert_eq!(ticks(true, true, false, None), [true, true, false]);
+    // The line `Show archived` is under the others where some sessions are put away or while it is on, and it is ticked as the switch is.
+    assert_eq!(lines(false, false, true, Some(false)).last(), Some(&("eye-menu-archived", "Show archived", Keep::Archived, false)));
+    assert_eq!(ticks(false, false, true, Some(true)), [false, false, true, true]);
+    // With the past sessions out there is nothing to list the archived ones among, and the caller gives none.
+    assert_eq!(ticks(false, false, false, None).len(), 3);
 }
 
 #[test]

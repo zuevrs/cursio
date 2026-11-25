@@ -221,7 +221,8 @@ fn with_one_computer_the_list_is_what_it_was_no_heading_and_no_new_word_in_the_d
     assert_eq!(head.len(), 4, "{text}");
     assert_eq!(head[0], "sidebar: 240 wide, 0 unread", "{text}");
     assert!(head[1].starts_with("  list: scrolled 0 of "), "{text}");
-    assert_eq!(head[2], "  earlier: none", "{text}");
+    // Mended to the new fact (his A1089a, rule 8): the line that said `earlier: none` for the group says `past: on | none` for the past rows (the switch is on at the defaults and there is no folder to list).
+    assert_eq!(head[2], "  past: on | none", "{text}");
     assert_eq!(head[3], "  machine This Mac (front)", "{text}");
     assert!(text.lines().all(|line| !line.contains("[folded") && !line.contains("[veiled]") && !line.contains("quiet:")), "{text}");
     let rows: Vec<&str> = text.lines().filter(|line| line.starts_with("      row ")).collect();

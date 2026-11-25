@@ -58,8 +58,8 @@ const DOUBLE: Duration = Duration::from_millis(250);
 pub(super) const MARKS_FOR: Duration = Duration::from_secs(3);
 /// What the window and the banner say when a session is put away from the panel: that it is not gone, and where it is, which is the fold `Archived (N)` at the panel's foot.
 const ARCHIVED: &str = tr_const!("Archived, not deleted: it is under Archived at the foot of the list.");
-/// The same where the group of the list of tabs is the place (`Card::in_list`): it has no foot, and the funnel's switch `Show archived` is where they are listed again
-/// (`funnel_lines_in_list`, his A904, way C; b3077: the line went on sending a reader to a foot that the group had not had since).
+/// The same where the past rows of the list of tabs are the place (`Card::in_list`): they have no foot, and the switch `Show archived` of the funnel is where they are listed again
+/// (`funnel_lines_in_list`, his A904, way C; b3077: the line went on sending a reader to a foot that the rows had not had since).
 const ARCHIVED_IN_THE_LIST: &str = tr_const!("Archived, not deleted: Show archived in the funnel lists it again.");
 
 // ---- the pure part: which rows, in which order ---------------------------------------------------------------------------
@@ -239,7 +239,7 @@ pub(super) fn arrange(items: &[Item], marks: &Marks, filter: &Filter, home: Opti
 }
 
 /// What of a list is on the window, in design points: how far it is scrolled and how tall its box is. The rows that are built are the ones that this shows
-/// (`seen_of_section`); the panel reads it from its own scroll area and the group `Earlier` of the list of tabs tells it from the list's.
+/// (`seen_of_section`); the card reads it from its own scroll area and the past rows of the list of tabs tell it from the list's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Sight {
     pub scroll_top: f32,
@@ -408,7 +408,7 @@ pub(super) enum Funnel {
     States,
     /// A way an agent can stand (`Posture`), with how many agents stand so (the rest has the sessions that are over as well); `on` is whether the list is of it.
     State { posture: Posture, count: usize, on: bool },
-    /// The switch `Show archived` with how many there are, in the open group of the list of tabs only (`funnel_lines_in_list`): the panel has the fold `Archived (N)` at its
+    /// The switch `Show archived` with how many there are, in the card and the past rows of the list of tabs only (`funnel_lines_in_list`): the panel has the fold `Archived (N)` at its
     /// foot, and the group, whose foot is the list's own, has this line in its funnel in place of that row. `on` is whether they are listed among the others.
     Archived { count: usize, on: bool },
 }
@@ -431,7 +431,7 @@ pub(super) fn funnel_lines(place: Option<(&'static str, bool)>, chips: Vec<Chip>
     lines
 }
 
-/// What the funnel's menu holds in the open group `Earlier` of the list of tabs (`design61_sessions_one_column`, his A904): the lines of `funnel_lines`, the two places among
+/// What the funnel's menu holds where the sessions are the past rows or the card of the strip (`design61_sessions_one_column`, his A904): the lines of `funnel_lines`, the two places among
 /// them, and, apart under them, the switch `Show archived` where some sessions are archived or the switch is on (`archived` is how many there are, None in the panel, whose
 /// foot has the fold; `on` is whether they are listed). The group has no foot of its own: what the panel's foot says, the funnel does.
 pub(super) fn funnel_lines_in_list(place: Option<(&'static str, bool)>, chips: Vec<Chip>, choice: bool, archived: Option<usize>, on: bool) -> Vec<Funnel> {
@@ -477,7 +477,7 @@ pub(super) fn more_words(count: usize, in_list: bool) -> String {
     if in_list { tr_f!("Show {count} more", count = count) } else { tr_f!("More sessions ({count})", count = count) }
 }
 
-/// What the foot of the panel's list says: how many are archived, or how to fold them again when they are listed. The group `Earlier` of the tab list has no foot: its
+/// What the foot of the panel's list says: how many are archived, or how to fold them again when they are listed. The past rows of the tab list have no foot: the
 /// funnel has the switch `Show archived` (`funnel_lines_in_list`).
 pub(super) fn foot_words(count: usize, shown: bool) -> String {
     if shown { tr_f!("Hide archived ({count})", count = count) } else { tr_f!("Archived ({count})", count = count) }
@@ -954,8 +954,14 @@ impl Workspace {
         self.files.card.filter.as_ref().map(|field| field.read(cx).text().trim().to_string()).unwrap_or_default()
     }
 
-    /// What the head of the list asks for: the words of its own field and the words typed in the foot of the tab list (`foot_narrow::joined`), both of which every session has to have.
+    /// What the sessions in view ask for. The card of the strip asks for the words of its own field and the words typed in the foot of the tab list (`foot_narrow::joined`), both of which every
+    /// session has to have, and for what its funnel chose (agents, states, the archived and the untitled, pull requests). The past rows of the list of tabs ask for the words of the foot and
+    /// the switch `Show archived` of the foot's funnel (his A1089a): the rest is what the card's funnel chose, and a list that was narrowed by a choice it has no sign of would hide
+    /// sessions with no way to say why.
     pub(super) fn session_filter(&self, cx: &gpui_kit::App) -> Filter {
+        if self.sessions_are_rows() {
+            return Filter { text: self.with_foot_words(String::new(), cx), archived: self.files.card.show_archived, ..Filter::default() };
+        }
         let card = &self.files.card;
         Filter { text: self.with_foot_words(self.session_query(cx), cx), agents: card.chips.clone(), states: card.states.clone(), archived: card.show_archived, untitled: card.show_untitled, prs: card.pr_picks.clone() }
     }
@@ -1000,16 +1006,6 @@ impl Workspace {
             field.update(cx, |field, cx| field.clear(window, cx));
         }
         self.focus_current(window, cx);
-        cx.notify();
-    }
-
-    /// Escape in the filter of the open group of the list of tabs (`design61_sessions_one_column`, s3): the keyboard goes back to the list with the word `Earlier` picked, and
-    /// what was typed stays, so that the arrow keys walk the sessions it lets through. A second Escape, with the word picked, folds the group (`rail_key`), and a third gives the
-    /// keyboard to the pane. The stop it is given to is the word itself (`earlier_head`): the row of the tab in front may be far above it, out of what the list builds.
-    fn session_filter_to_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let stop = self.earlier_stop(cx);
-        self.areas.pick_earlier(0);
-        window.focus(&stop, cx);
         cx.notify();
     }
 
@@ -1072,18 +1068,11 @@ impl Workspace {
                             if matches!(event.keystroke.key.as_str(), "escape" | "enter") {
                                 cx.stop_propagation();
                                 if event.keystroke.key != "escape" {
-                                    // In the card of the strip Return goes on to the rows that the words let through; in the list it gives the keyboard back to the pane.
-                                    if this.sessions_card_open() {
-                                        this.enter_earlier_body(window, cx);
-                                    } else {
-                                        this.focus_current(window, cx);
-                                    }
-                                } else if this.sessions_card_open() {
+                                    // Return goes on to the rows that the words let through.
+                                    let _ = this.enter_session_rows(window, cx);
+                                } else {
                                     // The card has no word to give the keyboard to: Escape shuts it, and what was typed stays for the next time.
                                     this.hide_sessions(window, cx);
-                                } else {
-                                    // In the list of tabs the first Escape gives the keyboard back to the list, and what was typed stays.
-                                    this.session_filter_to_list(window, cx);
                                 }
                             }
                         }))
@@ -1468,8 +1457,8 @@ impl Workspace {
     /// others, the newest first, and at the foot the archived ones, and what the agents that are asked have to say. The rows are what
     /// was read (`earlier_all`) arranged by the marks and the filter.
     ///
-    /// `sight` is what the list shows when the section is not the panel's own scroll area (the group `Earlier` of the list of tabs, `list_earlier.rs`). That group has no
-    /// fold of the archived ones at its foot and says the rest of the list as `Show N more`: where the list is the group's (`Card::in_list`) the funnel has the switch.
+    /// `sight` is what the list shows when the section is not the panel's own scroll area (the past rows of the list of tabs, `past_rows.rs`). They have no
+    /// fold of the archived ones at their foot and say the rest of the list as `Show N more`: where the list is theirs (`Card::in_list`) the funnel has the switch.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn earlier_section(
         &self,
@@ -1665,7 +1654,7 @@ impl Workspace {
     }
 
     /// The row that stands for the sessions that are not listed until it is pressed (`more_words`).
-    fn more_row(&self, count: usize, focused: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn more_row(&self, count: usize, focused: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let words = more_words(count, self.files.card.in_list.get());
         probe::named(
@@ -1683,7 +1672,7 @@ impl Workspace {
     }
 
     /// The row that folds the list back to its first rows once `More sessions` listed the rest (build164 s4): the same stop and the same look.
-    fn fewer_row(&self, focused: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn fewer_row(&self, focused: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         probe::named(
             div()
@@ -1780,7 +1769,7 @@ impl Workspace {
     /// unless its title is cut short by the buttons, or the session is back and says why: then it says the title whole, beside the
     /// panel, with what else there is to tell of the session.
     #[allow(clippy::too_many_arguments)]
-    fn session_row(&self, ix: usize, item: &Item, seen: &Seen, now: SystemTime, rect: Rect, row_focused: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn session_row(&self, ix: usize, item: &Item, seen: &Seen, now: SystemTime, rect: Rect, row_focused: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let card = &self.files.card;
         let name = item.agent.as_str();
@@ -1880,7 +1869,8 @@ impl Workspace {
         let words = match field {
             Some(field) => field,
             None => {
-                let ink = if archived { theme.text_faint } else { theme.text };
+                // A past row of the list of tabs is dimmer than a live one (a live agent's row is `text_dim`), as the archived ones always were (his A1089a).
+                let ink = if archived || self.sessions_are_rows() { theme.text_faint } else { theme.text };
                 let title_line = div()
                     .min_w_0()
                     .flex()
@@ -2086,7 +2076,8 @@ impl Workspace {
         own_screen(product, id, |product| product.has_screen(local))
     }
 
-    /// The earlier session rows in the order the Sessions panel draws them (pinned first, then shown rest; in groups, group by group, and none of a group that is folded).
+    /// The earlier session rows in the order they are drawn (pinned first, then shown rest; in the card, in groups, group by group, and none of a group that is folded; in the list of tabs
+    /// always one run, as the past rows are).
     pub(super) fn shown_earlier_rows(&self, root: &Path, cx: &gpui_kit::App) -> Vec<(Item, Seen)> {
         let Some(cached) = self.cached_sessions(root, cx) else {
             return Vec::new();
@@ -2095,13 +2086,18 @@ impl Workspace {
         self.earlier_layout(&cached).rows.iter().filter_map(|&at| Some((items.get(at)?.clone(), rows.get(at)?.clone()))).collect()
     }
 
-    /// Opens the sessions where this window keeps them (`show_sessions`: the group `Earlier` of the list of tabs, the same list as the drawer where it is put away or hides, the card of
-    /// the strip where the tabs are along the top) and puts the keyboard in the FILTER, the first thing of the body (`design61_sessions_one_column`, s3): the rows are walked from the
-    /// word `Earlier` with Down (`enter_earlier_body`), or from the filter with Return in the card. This is the command `Sessions`, ⌥⌘S and the chip's line `Earlier sessions…`.
+    /// Opens the sessions where this window keeps them (`show_sessions`: the past rows of the list of tabs, the same list as the drawer where it is put away or hides, the card of
+    /// the strip where the tabs are along the top) and puts the keyboard in the FILTER: the foot's own where the sessions are rows of the list (its words find them, as they find a tab), the
+    /// card's head where they are a card. The rows are walked from the filter with Down in the list and with Return in the card (`enter_session_rows`). This is the command `Sessions`,
+    /// ⌥⌘S and the chip's line `Past sessions…`.
     pub(in crate::workspace) fn focus_sessions_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_sessions(window, cx);
-        self.ensure_session_filter(window, cx);
-        self.session_filter_focus(window, cx);
+        if self.sessions_are_rows() {
+            self.foot_focus(window, cx);
+        } else {
+            self.ensure_session_filter(window, cx);
+            self.session_filter_focus(window, cx);
+        }
     }
 
     /// The keyboard goes to the rows of the Sessions list (the panel's, or the open group's body in the list of tabs), on the active pane's running row or the current pick.
@@ -2129,9 +2125,14 @@ impl Workspace {
 
     /// The walk of the keys went to stop `next` (`sessions` is how many stops are sessions: the stops after them are the foot's). The first stop is the top of the list and a
     /// stop of the foot is its bottom, as far as the list goes; a session in between is brought into view by the frame that draws its row (`bring_pick`), because only that
-    /// frame knows where the row is. Where the sessions are the open group of the list of tabs the scroll area is the list's own (`Sight`), and the same frame turns that one.
+    /// frame knows where the row is. Where the sessions are the past rows of the list of tabs the scroll area is the list's own (`Sight`), the rows are in the middle of it and the foot's
+    /// stop (`Show N more`) is no end of it, so the frame that draws them brings every stop into view, and the same frame turns that area.
     fn walked_to(&mut self, next: usize, sessions: usize) {
         self.files.card.session_pick = next;
+        if self.sessions_are_rows() {
+            self.files.card.bring_pick.set(Some(next));
+            return;
+        }
         match (next >= sessions, self.files.card.in_list.get()) {
             (true, true) => self.sidebar.scroll.scroll_to_bottom(),
             (true, false) => self.files.card.scroll_sessions.scroll_to_bottom(),
@@ -3051,8 +3052,8 @@ mod session_resume_tests;
 mod running_group_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
-#[path = "list_earlier_tests.rs"]
-mod list_earlier_tests;
+#[path = "past_rows_tests.rs"]
+mod past_rows_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "sessions_card_tests.rs"]
 mod sessions_card_tests;
@@ -3080,14 +3081,13 @@ mod text_folding_sessions_tests;
 mod session_block_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
-#[path = "list_earlier_archived_tests.rs"]
-mod list_earlier_archived_tests;
+#[path = "past_rows_archived_tests.rs"]
+mod past_rows_archived_tests;
 
-// The group `Earlier` as way C has it (design61_sessions_one_column, his A904): one door that grows in place, no group `Running`, no row of the other place, the funnel's
-// switch for the archived ones, and the keys that step back one at a time.
+// What a door to the sessions does to the past rows (his A1089a; the tests of way C's group `Earlier`, mended): the flag of a window that was left, no group `Running`, and the card's funnel.
 #[cfg(all(test, feature = "offscreen"))]
-#[path = "session_group_tests.rs"]
-mod session_group_tests;
+#[path = "past_rows_door_tests.rs"]
+mod past_rows_door_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_no_title_tests.rs"]
@@ -3156,7 +3156,7 @@ mod session_dots_tests;
 #[path = "session_read_tests.rs"]
 mod session_read_tests;
 
-// The open group `Earlier` of the list of tabs follows the key ring (b3725).
+// The past rows of the list of tabs follow the key ring (b3725).
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_group_follow_tests.rs"]
 mod session_group_follow_tests;

@@ -39,7 +39,7 @@ fn said(lines: &[Line]) -> Vec<String> {
             Line::Row(Target::Folder(path)) => format!("folder:{}", path.display()),
             Line::Row(Target::OpenFolder) => "open".to_string(),
             Line::Row(Target::AddComputer) => "computer".to_string(),
-            Line::Row(Target::Earlier) => "earlier".to_string(),
+            Line::Row(Target::Past) => "past".to_string(),
         })
         .collect()
 }
@@ -50,14 +50,14 @@ fn two_projects() -> Facts {
 
 #[test]
 fn the_menu_lists_all_projects_each_project_that_has_tabs_a_hairline_and_the_doors() {
-    assert_eq!(said(&plan(&two_projects(), "", None)), ["all", "alpha", "beta", "---", "open", "computer", "earlier"]);
+    assert_eq!(said(&plan(&two_projects(), "", None)), ["all", "alpha", "beta", "---", "open", "computer", "past"]);
     assert_eq!(two_projects().tabs(), 4, "the tabs of both projects and the one of none");
 }
 
 #[test]
 fn all_projects_is_no_row_for_one_project_alone_and_is_always_the_way_out_of_a_scope() {
     let one = |loose: usize, scope: Option<&str>| said(&plan(&facts(vec![listed("/w/alpha", "alpha", 2)], loose, scope), "", None));
-    assert_eq!(one(0, None), ["alpha", "---", "open", "computer", "earlier"], "it would only say the project again");
+    assert_eq!(one(0, None), ["alpha", "---", "open", "computer", "past"], "it would only say the project again");
     assert_eq!(one(1, None)[0], "all", "a tab of none is the one more thing to be all of");
     assert_eq!(one(0, Some("/w/alpha"))[0], "all", "a scope that is on has its way out, always");
 }
@@ -65,7 +65,7 @@ fn all_projects_is_no_row_for_one_project_alone_and_is_always_the_way_out_of_a_s
 #[test]
 fn a_computers_window_has_no_open_folder_door_and_its_other_doors_are_the_same() {
     let far = Facts { local: false, ..two_projects() };
-    assert_eq!(said(&plan(&far, "", None)), ["all", "alpha", "beta", "---", "computer", "earlier"]);
+    assert_eq!(said(&plan(&far, "", None)), ["all", "alpha", "beta", "---", "computer", "past"]);
 }
 
 #[test]
@@ -73,7 +73,7 @@ fn typing_narrows_every_row_alike_and_a_field_nothing_matches_says_so() {
     let facts = two_projects();
     assert_eq!(said(&plan(&facts, "alp", None)), ["alpha"], "a project by its name, with no hairline when no door is left");
     assert_eq!(said(&plan(&facts, "  ALPHA ", None)), ["alpha"], "lower case, and spaces round the words do not count");
-    assert_eq!(said(&plan(&facts, "earl", None)), ["earlier"], "the doors are rows of the field too");
+    assert_eq!(said(&plan(&facts, "past", None)), ["past"], "the doors are rows of the field too");
     assert_eq!(said(&plan(&facts, "all proj", None)), ["all"], "every word, in any order of the letters of the row");
     assert_eq!(said(&plan(&facts, "zzz", None)), ["nothing"]);
     assert_eq!(said(&plan(&facts, "   ", None)), said(&plan(&facts, "", None)), "a field of spaces says nothing, so every row stays");
@@ -463,13 +463,13 @@ fn a_folder_that_was_typed_opens_as_a_project_as_open_folder_does(cx: &mut TestA
 }
 
 #[gpui_kit::test]
-fn the_earlier_sessions_row_opens_the_sessions_panel_and_never_shuts_it(cx: &mut TestAppContext) {
+fn the_past_sessions_row_opens_the_past_rows_and_never_shuts_them(cx: &mut TestAppContext) {
     let places = Places::new("earlier");
     let (_guard, handle, view) = open(cx, 1000.0, TabsLayout::Horizontal, &places);
     assert!(!cx.update(|cx| view.read(cx).files.sessions.open));
-    pick(cx, handle, &view, Target::Earlier);
-    assert!(cx.update(|cx| view.read(cx).files.sessions.open), "the panel is open");
-    pick(cx, handle, &view, Target::Earlier);
+    pick(cx, handle, &view, Target::Past);
+    assert!(cx.update(|cx| view.read(cx).files.sessions.open), "the door is asked");
+    pick(cx, handle, &view, Target::Past);
     assert!(cx.update(|cx| view.read(cx).files.sessions.open), "a door is not a switch: the second press leaves it open");
 }
 

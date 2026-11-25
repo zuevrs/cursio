@@ -8701,10 +8701,15 @@ pub struct State {
     /// Whether the sidebar listed only what the agents are doing (the funnel at its foot).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sidebar_activity: bool,
-    /// Whether the sessions of the project were open: the group `Earlier` of the list, which is also what its drawer and the card of the strip show (until `pack_retire_left_sessions_panel_1124`,
-    /// his A1089a, it was whether the panel at the left of the panes was shown).
+    /// Whether the sessions of the project were open: the group `Earlier` of the list, which is also what its drawer and the card of the strip showed (until his A1089a it was whether
+    /// the panel at the left of the panes was shown). The group is gone (the past sessions are plain rows of the list, and the card of the strip is for the moment it is asked for):
+    /// a layout that has the key is read without a word, like the other keys of things that went (`sidebar_split`, `earlier_open`), and nothing uses it or writes it any more.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sessions: bool,
+    /// Whether the list left the past sessions of the project out (the line `Past sessions` of the menu of its funnel, `Keep in the list`). Not said while they are listed, which is
+    /// what every layout has: the rows follow the live ones of their project by default.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub list_past_off: bool,
     /// How wide the panel at the left of the panes was made, once it was taken by its edge. The panel is gone (his A1089a): a layout that has the key is read without a word, like the other keys
     /// of things that went (`sidebar_split`, `sessions_folded`), and the width changes nothing; nothing writes it any more.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -10731,6 +10736,7 @@ mod tests {
             sidebar_width_right: Some(270.0),
             sidebar_activity: true,
             sessions: true,
+            list_past_off: true,
             sessions_width: Some(280.0),
             usage_month: true,
             goto_recent: vec!["cmd:Split Right".into(), "file:/Users/me/code/app/src/main.rs".into()],
@@ -10834,6 +10840,10 @@ mod tests {
         assert!(text.contains(r#""sidebar_split":0.4"#), "{text}");
         assert!(!serde_json::to_string(&State { sidebar_split: None, ..state.clone() }).unwrap().contains("sidebar_split"));
         assert_eq!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().sidebar_split, None);
+        // The switch of the past sessions is written only where the list left them out (his A1089a): not said means listed, which is what every layout has.
+        assert!(text.contains(r#""list_past_off":true"#), "{text}");
+        assert!(!serde_json::to_string(&State { list_past_off: false, ..state.clone() }).unwrap().contains("list_past_off"));
+        assert!(!serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().list_past_off);
         // The group `Earlier` at the end of the list of tabs is written when it is open, and not at all when it is shut, which is what every
         // layout from before the group has (`build130_tab_list_one_list`).
         assert!(text.contains(r#""earlier_open":true"#), "{text}");

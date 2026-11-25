@@ -11,8 +11,8 @@
 //!
 //! It is the SAME column, not a second sidebar (his A1018, 2026-11-19): while it is drawn, up or on its way, the plan of the chrome's doors reads the column as shown
 //! (`drawn_column`), so its head has the search and the chip of the projects and its foot the funnel, the mark of updates, the `...` menu and the plus, in the list's own places, and
-//! the bar draws none of those at the same time and has them again when the drawer is gone. The group `Earlier` is in it too (his A1089a: the sessions have no panel beside the panes in
-//! any layout, so ⌥⌘S, the palette and the lines of the menus bring this drawer by hand with the group open and the keyboard in its filter: `sessions_door.rs`; a drawer that the pointer
+//! the bar draws none of those at the same time and has them again when the drawer is gone. The past rows are in it too (his A1089a: the sessions have no panel beside the panes in
+//! any layout, so ⌥⌘S, the palette and the lines of the menus bring this drawer by hand with the rows on and the keyboard in its filter: `sessions_door.rs`; a drawer that the pointer
 //! brought is held while the filter has the keyboard, `drawer_is_held`). The first button of its head is the list's hide button where a hand put the list away (the panel sign, which brings
 //! the list back into the layout) and nothing where the list hides itself, for the bar's `tabs-list` is the only door of that drawer.
 //!
@@ -79,7 +79,7 @@ pub(super) struct Hiding {
     free: bool,
     /// How many cards of tabs are open: each holds the drawer while the pointer is on it, over the panes.
     pub(super) cards: Rc<Cell<usize>>,
-    /// The keyboard is in the field or the rows of the sessions, the group `Earlier` of the drawer (his A1089a): looked at in each frame (`hide_frame`, which has the window to ask), and it holds a
+    /// The keyboard is in the field or the rows of the sessions, the past rows of the drawer (his A1089a): looked at in each frame (`hide_frame`, which has the window to ask), and it holds a
     /// drawer that the pointer brought as an open menu does, so that it does not go while a person types. A drawer that a hand brought is not held by it: it stays by itself until Escape or a press in a pane.
     keys: bool,
     /// The timer that ends the 400 ms; none while no clock runs.
@@ -566,7 +566,7 @@ impl Workspace {
                 .h_full()
                 .when_some(fill, |this, fill| this.bg(fill).shadow(design::shadow(&theme, Tone::Floating)))
                 .occlude()
-                // A session carried out of the group `Earlier` that the drawer holds is over no pane while the pointer is still in the drawer (`session_over_float`).
+                // A session carried out of the past rows that the drawer holds is over no pane while the pointer is still in the drawer (`session_over_float`).
                 .on_drag_move::<card::DraggedSession>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<card::DraggedSession>, _, cx| this.session_over_float(event, cx)))
                 .child(column)
                 // The line is the card's own (`design::card_line`) and stands where the card's line stands when the list is docked: in the first column of what is beside the drawer, a point outside

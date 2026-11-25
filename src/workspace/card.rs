@@ -52,7 +52,8 @@ mod session_bulk;
 mod session_markdown;
 mod session_stands;
 mod session_tail;
-mod list_earlier;
+// The past sessions as plain rows of the list of tabs, and the body of the card of the strip (his A1089a).
+mod past_rows;
 // A row of an earlier session carried onto a pane: the session goes back there (b1662).
 mod session_drop;
 pub(in crate::workspace) use session_drop::DraggedSession;
@@ -150,7 +151,7 @@ impl View {
     }
 
     /// What a layout says the panel at the right showed. A layout from before the sessions had a panel of their own may say
-    /// "sessions", for the card that was one place with three views: the sessions are the group `Earlier` of the list now (see
+    /// "sessions", for the card that was one place with three views: the sessions are the past rows of the list now (see
     /// `files_panel::docks_saved`), and the panel at the right shows what it shows when nothing is said.
     fn from_saved(saved: Option<&str>) -> View {
         match saved {
@@ -243,8 +244,8 @@ pub(super) struct Card {
     pr_picks: std::collections::BTreeSet<session_prs::Pick>,
     /// Who else is attached to the server that holds this window's panes, as it last told (`session_presence`): none while no other window is.
     attached: Option<session_presence::Told>,
-    /// The sessions that were archived are listed too, dimmed (the fold at the foot of the list is open).
-    show_archived: bool,
+    /// The sessions that were archived are listed too, dimmed (the switch `Show archived` of the funnel's menu, or the fold at the foot of the card's list, is on).
+    pub(super) show_archived: bool,
     /// The sessions with no title are listed too, among the others by time (the fold `No title (N)` is open; `design26_sessions_door` s2).
     show_untitled: bool,
     /// How many rows are listed under the first of the days beyond what shows at first: each press of `More sessions` adds a batch (`session_rows::MORE_STEP`), and `Show fewer`
@@ -322,11 +323,11 @@ pub(super) struct Card {
     /// The place in the walk that a key moved the ring to and that no frame has brought into view yet: the frame that draws that row turns the list to it
     /// (`walked_to`, `card_sessions`, `earlier_section`) and clears it.
     bring_pick: std::cell::Cell<Option<usize>>,
-    /// The sessions are drawn as the body of the group `Earlier` of the list of tabs, in the layout, in its drawer or in the card of the strip, and never as a panel at the left of the
-    /// panes (his A1089a: that panel is gone), so it is TRUE from the day `saved` makes the card. That body has no rows for the agents at work and no group `Running` (the tabs above are
+    /// The sessions are drawn as past rows of the list of tabs, in the layout or in its drawer, or as the card of the strip, and never as a panel at the left of the
+    /// panes (his A1089a: that panel is gone), so it is TRUE from the day `saved` makes the card. They have no rows for the agents at work and no group `Running` (the tabs above are
     /// those rows, and `Join a session` is the door to the rest), so the keys count none and no group is drawn or told to a script. What runs is still read (`running_now`): a session
-    /// that runs and that no pane holds is no row of the body's earlier ones while it runs (his A904), and an ordinary one when it stops. The branches of the code that read this flag as
-    /// false are the old panel's and cannot be reached; they stay until the sessions' rows are made over (`pack_past_sessions_as_list_rows_1124`).
+    /// that runs and that no pane holds is no past row while it runs (his A904), and an ordinary one when it stops. The branches of the code that read this flag as
+    /// false are the old panel's and cannot be reached.
     pub(super) in_list: std::cell::Cell<bool>,
     /// The row that has the keyboard in the Changes panel (in visual order across groups).
     pub(super) change_pick: usize,
@@ -1076,6 +1077,9 @@ fn failed_tip_body(failed: &[(&str, &String)]) -> String {
     }
 }
 
+/// How tall `fold_row` is: the past rows of the list count the line at their foot by it (`past_rows.rs`).
+const FOLD_ROW_H: f32 = 32.0;
+
 /// A row that stands for the ones that are not listed: the three dots where a mark would be, and how many there are. It is the look of a
 /// press, and what builds it gives it one (`more_row`, `only_in_archived_row`, `untitled_row`, `archived_row`): a line that only SAYS something about
 /// what is left out is no such row, and is `said` (`cut_words`).
@@ -1083,7 +1087,7 @@ fn fold_row(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
     div()
         .w_full()
         .flex_none()
-        .h(px(32.0))
+        .h(px(FOLD_ROW_H))
         .pl(px(10.0))
         .pr(px(6.0))
         .flex()
@@ -1229,7 +1233,7 @@ pub(super) fn small_button(id: impl Into<ElementId>, label: impl Into<SharedStri
 impl Workspace {
     // ---- which view --------------------------------------------------------
 
-    /// A view is shown, and shows this: the sessions as the group `Earlier` of the list (its drawer or the card of the strip: `sessions_door.rs`), the files or the changes in the panel at the
+    /// A view is shown, and shows this: the sessions as the past rows of the list (its drawer or the card of the strip: `sessions_door.rs`), the files or the changes in the panel at the
     /// right. Whichever it is, the other is left as it was, open or shut: this is how the palette, the
     /// keys, a notification or a review comment reach a view, and none of them has a reason to put the other one away.
     pub(super) fn card_open(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
@@ -2067,8 +2071,7 @@ impl Workspace {
         Some(rows)
     }
 
-    /// What the sessions' list says where there is no folder to list the sessions of: one sentence and the way to a project. The panel's and the open group's of the
-    /// list of tabs (`list_earlier.rs`) say the same.
+    /// What the sessions' list says where there is no folder to list the sessions of: one sentence and the way to a project. The card's body (`past_rows.rs`) says it.
     pub(super) fn sessions_nofolder(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         state_block(Phase::Empty, Room::Panel, tr!("Open a folder to see its sessions"), &self.theme)
             .icon(assets::FOLDER)

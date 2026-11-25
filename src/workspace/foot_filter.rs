@@ -175,6 +175,12 @@ impl Workspace {
                             cx.stop_propagation();
                             this.focus_current(window, cx);
                         }
+                        // Down goes on into the past rows that the words let through (`enter_session_rows`); with none the key is the field's.
+                        "down" => {
+                            if this.enter_session_rows(window, cx) {
+                                cx.stop_propagation();
+                            }
+                        }
                         _ => {}
                     }))
                     .child(field),

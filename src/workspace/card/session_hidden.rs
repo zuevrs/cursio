@@ -12,7 +12,7 @@ pub(super) fn hidden_words(count: usize) -> String {
 
 impl Workspace {
     /// How many rows the filter leaves out: the agents at work that it does not let through, and the sessions that are over that it does not let through. None while no filter is on.
-    /// The group `Earlier` of the list of tabs has no agents at work among its rows (they are the tabs above it), so it counts the sessions that are over alone.
+    /// The past rows of the list of tabs have no agents at work among them (they are the tabs above), so it counts the sessions that are over alone.
     pub(super) fn sessions_hidden(&self, root: &Path, cached: &SessionsCache, cx: &gpui_kit::App) -> usize {
         if !cached.filter.narrows() {
             return 0;
