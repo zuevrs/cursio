@@ -306,9 +306,10 @@ pub(crate) fn run(launch: &Launch, within: Duration, now: i64) -> Result<Limits,
     for stream in [Box::new(stdout) as Box<dyn std::io::Read + Send>, Box::new(stderr)] {
         let tx = tx.clone();
         std::thread::spawn(move || {
-            for line in BufReader::new(stream.take(MOST_PRINTED)).lines() {
+            // A line is read as bytes: a line that is not text (a letter of the system's own code page in a notice) is read as far as it is text, and the lines after it are read still.
+            for line in BufReader::new(stream.take(MOST_PRINTED)).split(b'\n') {
                 let Ok(line) = line else { break };
-                if tx.send(Some(line)).is_err() {
+                if tx.send(Some(String::from_utf8_lossy(&line).trim_end_matches('\r').to_string())).is_err() {
                     break;
                 }
             }
@@ -547,6 +548,9 @@ fn unit_seconds(unit: &str) -> Option<i64> {
         _ => None,
     }
 }
+
+#[cfg(all(test, windows))]
+mod windows_tests;
 
 #[cfg(test)]
 mod tests {
