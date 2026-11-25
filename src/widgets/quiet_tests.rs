@@ -1,5 +1,5 @@
 //! The quiet pulse of a window that was asked for less motion (`quiet.rs`, b3406): its opacity goes between whole and `QUIET_LOW` over `QUIET_PERIOD` by the clock and nothing moves; a timer asks for its
-//! frames at `QUIET_FPS` of the second and not at the rate of the display; what comes up fades in without rising; and a picture that is kept still draws the plain mark.
+//! frames at `QUIET_FPS` of the second and not at the rate of the display; the mark of the rail pulses as the marks of the tabs do; what comes up fades in without rising; and a picture that is kept still draws the plain mark.
 use super::quiet::{QUIET_FPS, QUIET_LOW, QUIET_PERIOD, quiet_opacity, quiet_phase};
 use super::*;
 use crate::probe::{drawn_of, named};
@@ -136,6 +136,34 @@ fn a_quiet_pulse_asks_for_a_few_frames_a_second_by_a_timer_and_not_for_one_at_ev
             assert!((2.0..=QUIET_FPS + 1.0).contains(&a_second), "a quiet pulse on a display of {hz} Hz asks for {a_second} frames a second, and {QUIET_FPS} are meant at the most");
             close(cx, handle);
         }
+    });
+}
+
+/// A view with the mark that the rail draws for an agent at work.
+struct RailMark;
+
+impl Render for RailMark {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = crate::theme::Theme::new(crate::theme::Appearance::Dark);
+        div().size_full().flex().items_center().justify_center().child(crate::work_motion::rail_dots(theme, Duration::ZERO))
+    }
+}
+
+#[gpui_kit::test]
+fn where_less_motion_is_asked_for_the_mark_of_the_rail_pulses_as_the_marks_of_the_tabs_do(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    less_motion(cx, |cx| {
+        if !fades() || step_mode() {
+            eprintln!("quiet: this run does not show motion (a scripted run, or one that steps it by hand); nothing is counted");
+            return;
+        }
+        let (handle, view) = cx.update(|cx| gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| RailMark)).expect("a window"));
+        let asked = super::idle_frames_tests::watch(cx, &view);
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+        let a_second = super::idle_frames_tests::frames_drawn(cx, handle, &asked, 60, 2);
+        eprintln!("quiet: the rail's mark  {a_second:>5.1} frames a second");
+        assert!((2.0..=QUIET_FPS + 1.0).contains(&a_second), "the mark of the rail asks for {a_second} frames a second: a pulse asks for a few ({QUIET_FPS} at the most), a mark that stands still for none");
+        close(cx, handle);
     });
 }
 
