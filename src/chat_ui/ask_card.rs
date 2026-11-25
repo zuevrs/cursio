@@ -1764,7 +1764,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
         // What the agent adds under the question is the dim line of the head (`anatomy::sub`).
         .children(spec.notes.iter().map(|note| anatomy::sub(dim(theme)).child(SharedString::from(note.clone()))))
         // Where no other agent is signed in on this Mac the card of a sign-in says so, once, under its own line: there is nothing to go on with, and no button for it.
-        .children((spec.sign_in && spec.way_on == WayOn::Nobody).then(|| named(anatomy::sub(dim(theme)).child(tr!("No other agent is signed in on this Mac.")), || "chat-continue-with-none".to_string())));
+        .children((spec.sign_in && spec.way_on == WayOn::Nobody).then(|| named(anatomy::sub(dim(theme)).child(SharedString::from(tr_f!("No other agent is signed in on {}.", crate::this_computer::in_a_sentence()))), || "chat-continue-with-none".to_string())));
     let head = div()
         .w_full()
         .flex()
