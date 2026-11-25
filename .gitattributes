@@ -47,3 +47,10 @@ src/chat_ui/window_tests/mod.rs merge=union
 src/chat_ui/tests/mod.rs merge=union
 src/settings_ui/tests/mod.rs merge=union
 src/settings_ui/window_tests/mod.rs merge=union
+
+# Two lists more are merged the same way: the Agent Client Protocol's list of tests, and `src/workspace/more_mods.in`, the list of the modules that are added to the window (`src/workspace.rs` reads it
+# with `include!` at its top, so a new module is one line there and the long list under it is left alone). That long list has attributes on lines of their own over a `mod`, and a union keeps a line
+# that stands on both sides once, so an attribute would be lost for one of two modules: it is not merged by union, and in every list that is, an entry is ONE line (`#[cfg(unix)] mod name;`).
+# `line_end_tests` fails on a line that is gone from here and on an attribute that stands alone over a `mod`.
+src/acp/tests/mod.rs merge=union
+src/workspace/more_mods.in merge=union

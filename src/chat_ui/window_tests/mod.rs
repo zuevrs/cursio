@@ -273,8 +273,7 @@ mod paste_chip;
 mod paste_screenshot_folder;
 mod retry_line;
 mod selection_bar_keys;
-#[cfg(windows)]
-mod ctrl_c_stops_on_windows;
+#[cfg(windows)] mod ctrl_c_stops_on_windows;
 mod selection_bar_esc_field;
 mod selection_bar_look;
 mod form_calm_rest;
@@ -361,8 +360,7 @@ mod ask_card_replaced;
 
 // The rows of the Thread list at the sizes of a real person (`night_scaling_not_quadratic`): they need what a window test has, so the file is kept with the
 // other rows in `src/scale_audit_tests/` and reached from here.
-#[path = "../../scale_audit_tests/thread_view.rs"]
-mod scale_thread_view;
+#[path = "../../scale_audit_tests/thread_view.rs"] mod scale_thread_view;
 mod real_dsh_bar;
 mod real_switches;
 mod quiet_caret;
@@ -659,8 +657,7 @@ mod thread_backdrops;
 // The chip of a window that a key took the picture of: one chip, called by its app and its title, with the file under it (b2604).
 mod window_chip;
 // The `+` of the field offers the windows of other apps where the capture is on (b2604).
-#[cfg(not(all(windows, not(test))))]
-mod attach_window;
+#[cfg(not(all(windows, not(test))))] mod attach_window;
 // How long a finished turn took is the title of the stamp under its answer (b2499).
 mod turn_time_title;
 // A message typed in a Thread whose agent ended resumes the Thread and goes with it; the band keeps its button for the press without one (b2415).
@@ -695,8 +692,7 @@ mod secret_to_card;
 // A block whose language is `visual`: code until the switch is on, then a card with its source and the reason; html is code; the switch reaches a Thread that is open.
 mod visual_html_card;
 // A visual that is drawn live, with a stand-in for the web view: its view, its height, the line of what was refused, the page that stops answering, the most views a window keeps.
-#[cfg(target_os = "macos")]
-mod visual_html_live;
+#[cfg(target_os = "macos")] mod visual_html_live;
 // A finished helper of Claude Code has the chip `Transcript` as omp's has, and what it reads of the helper's file stands in the card (b2854).
 mod claude_helper_chip;
 // A choice of many that omp 19.0.0 asks as a list of ticks is one card of the Thread: the ticked offer opens ticked, a row for words, one button that sends all of it.

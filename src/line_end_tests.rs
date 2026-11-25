@@ -7,7 +7,7 @@
 //!
 //! The table of pardons is empty and stays so: a file that must keep a CR LF in its text writes it as `\r\n`, which is no line end.
 //!
-//! The file that says it, `.gitattributes`, says one more thing that a test holds: the four lists of test modules are merged by union (the last test below).
+//! The file that says it, `.gitattributes`, says one more thing that tests hold: the lists of modules that a change adds a line to are merged by union, and an entry of such a list is one line (the last tests below).
 
 use std::path::{Path, PathBuf};
 
@@ -128,21 +128,28 @@ fn the_pages_and_the_scripts_are_given_back_with_lf_as_the_source_is_and_the_rec
     assert_eq!(value("src/vendors/real_screens/codex-0.166.0_70x30.raw", "text"), "unset", "a recorded screen is bytes, and git never converts it");
 }
 
-/// The four lists of test modules: each is a file that holds a `mod` line for every file of tests beside it. Two changes that each add a line next to the other's make git stop with a conflict
-/// that is no conflict (neither touched the other's line) and cost a merge by hand, at every second landing of a busy day. With `merge=union` git keeps both sides of such a hunk. A union is
+/// The lists of modules that a change adds a line to: the lists of test modules (each is a file that holds a `mod` line for every file of tests beside it) and the list that the window's own module reads
+/// the modules added to it from (`src/workspace/more_mods.in`, which `include!` reads at the top of `src/workspace.rs`). Two changes that each add a line next to the other's make git stop with a
+/// conflict that is no conflict (neither touched the other's line) and cost a merge by hand, at every second landing of a busy day. With `merge=union` git keeps both sides of such a hunk. A union is
 /// wrong for a hunk that EDITS one line on both sides (both new lines stay), which the compiler finds as a module that is declared twice, so only these plain lists are named. The lines are in the
 /// tracked `.gitattributes` and not in one checkout's `.git/info/attributes`, so that a clone and every other checkout of the repository have them too: this reads the file, and not what git
-/// says, because git also reads that private file and would answer the same with the tracked line gone.
-const LISTS_OF_TEST_MODULES: [&str; 4] =
-    ["src/chat_ui/window_tests/mod.rs", "src/chat_ui/tests/mod.rs", "src/settings_ui/tests/mod.rs", "src/settings_ui/window_tests/mod.rs"];
+/// says, because git also reads that private file and would answer the same with the tracked line gone; the last check asks git as well, for a later line that takes the rule away again.
+const LISTS_OF_MODULES: [&str; 6] = [
+    "src/chat_ui/window_tests/mod.rs",
+    "src/chat_ui/tests/mod.rs",
+    "src/settings_ui/tests/mod.rs",
+    "src/settings_ui/window_tests/mod.rs",
+    "src/acp/tests/mod.rs",
+    "src/workspace/more_mods.in",
+];
 
 #[test]
-fn the_four_lists_of_test_modules_are_merged_by_union_in_the_tracked_gitattributes() {
+fn the_lists_of_modules_that_changes_extend_are_merged_by_union_in_the_tracked_gitattributes() {
     let root = crate::testkit::tree::root().to_path_buf();
     let written = std::fs::read_to_string(root.join(".gitattributes")).expect(".gitattributes");
     let rules: Vec<&str> = written.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')).collect();
     let mut faults = Vec::new();
-    for list in LISTS_OF_TEST_MODULES {
+    for list in LISTS_OF_MODULES {
         if !rules.contains(&format!("{list} merge=union").as_str()) {
             faults.push(format!(".gitattributes has no line `{list} merge=union`"));
         }
@@ -152,9 +159,74 @@ fn the_four_lists_of_test_modules_are_merged_by_union_in_the_tracked_gitattribut
     }
     assert!(
         faults.is_empty(),
-        "two changes that each add a `mod` line to one of the lists of test modules conflict where they should not, unless .gitattributes says `merge=union` for the list:\n{}",
+        "two changes that each add a `mod` line to one of the lists of modules conflict where they should not, unless .gitattributes says `merge=union` for the list:\n{}",
         faults.join("\n")
     );
+    let Some(said) = attributes_of(&LISTS_OF_MODULES, &["merge"]) else { return };
+    for list in LISTS_OF_MODULES {
+        let merge = said.iter().find(|(name, asked, _)| name == list && asked == "merge").map(|(_, _, value)| value.as_str()).unwrap_or("(not said)");
+        assert_eq!(merge, "union", "git does not merge {list} by union: a later line of .gitattributes takes the rule away");
+    }
+}
+
+/// The places in `text` where an attribute stands on a line of its own and the next line that is not a comment is a `mod NAME;`: (the number of the attribute's line, from 1, and the attribute).
+/// A union keeps a line that stands on both sides of a hunk ONCE, so two changes that each add `#[cfg(unix)]` over a `mod` of their own end with the attribute over one module only (the other
+/// is compiled where it must not be, and git says nothing). With the attribute on the line of the `mod` there is nothing to lose.
+fn attributes_over_a_mod(text: &str) -> Vec<(usize, String)> {
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let mut found = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        if !(line.starts_with("#[") && line.ends_with(']')) {
+            continue;
+        }
+        let next = lines[at + 1..].iter().find(|line| !line.is_empty() && !line.starts_with("//"));
+        if next.is_some_and(|next| next.starts_with("mod ") && next.ends_with(';')) {
+            found.push((at + 1, line.to_string()));
+        }
+    }
+    found
+}
+
+#[test]
+fn an_attribute_on_a_line_of_its_own_over_a_mod_is_found_and_a_one_line_entry_is_not() {
+    let lines = "mod a;\n#[cfg(unix)]\nmod b;\n#[cfg(unix)] mod c;\n#[path = \"x.rs\"]\n// said above the module\n\nmod d;\n#[cfg(windows)]\nmod e {\n}\nmod f;\n";
+    assert_eq!(attributes_over_a_mod(lines), [(2, "#[cfg(unix)]".to_string()), (5, "#[path = \"x.rs\"]".to_string())], "a comment or a blank line between the two does not hide it");
+    assert!(attributes_over_a_mod("#[cfg(unix)] mod c;\n    #[cfg(windows)] mod d;\nmod e;\n").is_empty());
+    assert!(attributes_over_a_mod("").is_empty());
+    assert!(attributes_over_a_mod("#[cfg(unix)]").is_empty(), "an attribute with nothing after it is not over a module");
+}
+
+#[test]
+fn a_module_of_a_united_list_is_one_line_with_its_attribute_on_that_line() {
+    let root = crate::testkit::tree::root().to_path_buf();
+    let mut faults = Vec::new();
+    for list in LISTS_OF_MODULES {
+        let text = match std::fs::read_to_string(root.join(list)) {
+            Ok(text) => text,
+            Err(why) => {
+                faults.push(format!("{list}: cannot be read ({why})"));
+                continue;
+            }
+        };
+        for (at, attribute) in attributes_over_a_mod(&text) {
+            faults.push(format!("{list}:{at}: `{attribute}` stands on a line of its own over a `mod`: write `{attribute} mod name;` on ONE line"));
+        }
+    }
+    assert!(
+        faults.is_empty(),
+        "a list that git merges by union loses an attribute that stands alone on a line that two changes both add (the line is kept once, for one of the two modules):\n{}",
+        faults.join("\n")
+    );
+}
+
+#[test]
+fn the_window_reads_the_modules_that_are_added_to_it_from_the_united_list() {
+    let root = crate::testkit::tree::root().to_path_buf();
+    let window = std::fs::read_to_string(root.join("src/workspace.rs")).expect("src/workspace.rs");
+    let at = window.lines().position(|line| line.trim() == "include!(\"workspace/more_mods.in\");");
+    assert!(at.is_some(), "src/workspace.rs does not read `workspace/more_mods.in`: a module added to that list would never be compiled");
+    let first_mod = window.lines().position(|line| line.starts_with("mod ")).expect("src/workspace.rs declares modules");
+    assert!(at.is_some_and(|at| at < first_mod), "the `include!` comes after the long list of `mod` lines: it is at the top, where the modules that are added later meet it first");
 }
 
 /// b3198: the Russian words are ONE file that nearly every pack adds rows to at the same place, so two changes that each add a row there stopped at a conflict that is none (six i18n packs stood
