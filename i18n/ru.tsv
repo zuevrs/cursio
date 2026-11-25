@@ -4870,3 +4870,8 @@ Empty: it is called This Mac.	Пусто: он называется This Mac.
 `{key}` is not a list, so a program cannot be added to it	`{key}` — не список, поэтому в него нельзя добавить программу
 `{key}` is not a list, so a folder cannot be added to it	`{key}` — не список, поэтому в него нельзя добавить папку
 `{key}` is not a list, so an agent cannot be added to it	`{key}` — не список, поэтому в него нельзя добавить агента
+# The words that src/workspace/card/language_b_tests.rs reads, one row for each kind of text the second slice of the Workspace files asks for: a counted noun, a sentence with holes, the key of a const (i18n_workspace_b)
+{count} file	{count} файл	{count} файла	{count} файлов
+{agent} has no second screen: {why}	У {agent} нет второго экрана: {why}
+Active again	Снова активна
+Its agent wrote to it after you archived it.	Её агент писал в неё после того, как вы её архивировали.
