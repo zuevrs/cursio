@@ -16,9 +16,8 @@ const NAMED_OTHERWISE: &[(&str, Command)] = &[
     // The palette's row shows the panel and gives it the keyboard; the menu's line also puts it away.
     ("ToggleSessions", Command::Sessions),
     ("ToggleFiles", Command::Files),
-    // The palette says the tab list's two states as two rows, and the layout of the tabs as two: the menu's line is the one that fits.
+    // The palette says the tab list's two states as two rows: the menu's line is the one that fits.
     ("ToggleTabList", Command::HideTabList),
-    ("ToggleTabLayout", Command::VerticalTabs),
     ("OpenProjects", Command::Projects),
     ("OpenTabs", Command::GoToTab),
     ("OpenSessions", Command::GoToSession),
