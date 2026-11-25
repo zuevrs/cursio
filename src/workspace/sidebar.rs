@@ -1549,6 +1549,8 @@ impl Workspace {
         let still = selected || (picked && !self.sidebar.plate.flying());
         let body = controls::lit_on(body, ElementId::from(("side-tab", id)), still, design::R_CONTROL, Tone::Ground, &theme, window, cx);
         let body = body
+            // The tab that the question of a close is about stands back while the card is up (`close_ask`, b3322).
+            .when(self.close_ask_tab() == Some(id), |this| this.opacity(super::close_ask::DIM))
             // The row that a drop would add the tab under is lit, with its crown full.
             .when(look.lit, |this| this.bg(design::selected(&theme, Tone::Ground)))
             .when_some(look.line, |this, after| this.child(Self::hook_line(ix, after, theme)))
