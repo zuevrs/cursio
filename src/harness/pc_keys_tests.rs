@@ -52,6 +52,10 @@ const PRESSED_BY_SCRIPTS: &[&str] = &[
 /// the Settings page, the palette and a Thread have, so these stay the plain swap.
 const READ_BY_HAND: [&str; 6] = ["cmd-a", "cmd-c", "cmd-enter", "cmd-f", "cmd-v", "cmd-z"];
 
+/// The chords that a script presses and that a command holds on a Mac and has NO key for on a PC (`keymap/windows_audit.txt`: Redo of an archive, whose pair, the Undo, has none either,
+/// b3604). The words stay as they are, so the press does nothing and is never a Control chord that a program in a pane would read; the table's rows of a PC do not list them.
+const NO_KEY_ON_A_PC: [&str; 1] = ["cmd-shift-z"];
+
 /// What the swap of `cmd` for `ctrl`, word for word, makes of a chord: what a script's key was on a PC before it looked the command up.
 fn swapped(chord: &str) -> String {
     chord.split('-').map(|part| if part.eq_ignore_ascii_case("cmd") { "ctrl" } else { part }).collect::<Vec<_>>().join("-")
@@ -98,7 +102,9 @@ fn a_script_presses_the_chord_that_its_command_has_on_a_pc() {
         for script in PRESSED_BY_SCRIPTS {
             let pc = host_keys_of(script);
             let held_by_a_command = Chord::parse(script).is_some_and(|chord| held.contains(&chord));
-            if held_by_a_command && !READ_BY_HAND.contains(script) {
+            if NO_KEY_ON_A_PC.contains(script) {
+                assert_eq!(pc, *script, "{script}: its command has no key on a PC, so the words stay and the press does nothing");
+            } else if held_by_a_command && !READ_BY_HAND.contains(script) {
                 assert!(listed.contains(&pc.as_str()), "{script} is a command's chord on a Mac, so on a PC it has to be a chord that the table lists there, and {pc} is none");
             } else {
                 assert_eq!(pc, swapped(script), "{script}: no command holds it, or it is read by hand, so the secondary key is Control");

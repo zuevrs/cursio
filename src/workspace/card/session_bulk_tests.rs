@@ -14,6 +14,16 @@ fn funnel_runs(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> 
     drawn(cx, handle, "session-").into_iter().filter(|name| name == "session-archive-all" || name == "session-mark-all-read").collect()
 }
 
+/// The line that says a session was put away stays for five seconds (`UNDO_LINE`) at the foot of the window, and in a window of 800 points the funnel's menu reaches the foot too: a press on
+/// the last line of the menu would land on the line. Time goes by until it is gone, as a hand that reads the menu first lets it.
+fn let_the_undo_line_go(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    let time = crate::workspace::notice::UNDO_LINE + Duration::from_millis(500);
+    cx.executor().advance_clock(time);
+    crate::widgets::advance_clock(time);
+    cx.run_until_parked();
+    settle(cx, handle);
+}
+
 #[gpui_kit::test]
 fn the_funnel_offers_archive_all_and_mark_all_as_read_only_where_each_has_something_to_do(cx: &mut TestAppContext) {
     let list = five("all-a");
@@ -51,6 +61,7 @@ fn mark_all_as_read_takes_the_mark_of_every_row_that_came_back_in_one_press(cx: 
     }
     read_again(cx, &view, worked_on);
     settle(cx, handle);
+    let_the_undo_line_go(cx, handle);
     let out = described(cx, &view);
     assert_eq!(out.lines().filter(|line| line.starts_with("session ") && line.contains("back ")).count(), 2, "two rows say they are back: {out}");
     click(cx, handle, "session", "sessions-filter");

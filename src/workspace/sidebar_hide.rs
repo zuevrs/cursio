@@ -566,6 +566,8 @@ impl Workspace {
                 .h_full()
                 .when_some(fill, |this, fill| this.bg(fill).shadow(design::shadow(&theme, Tone::Floating)))
                 .occlude()
+                // A session carried out of the group `Earlier` that the drawer holds is over no pane while the pointer is still in the drawer (`session_over_float`).
+                .on_drag_move::<card::DraggedSession>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<card::DraggedSession>, _, cx| this.session_over_float(event, cx)))
                 .child(column)
                 // The line is the card's own (`design::card_line`) and stands where the card's line stands when the list is docked: in the first column of what is beside the drawer, a point outside
                 // its box, so that a list put away by hand and one that the pointer brings end at one line (his A1085g). None where a card has none (`card_has_outline`, a Light look of the Glass),

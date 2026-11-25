@@ -57,15 +57,12 @@ pub(super) struct Where {
     pub(super) in_layer: bool,
     /// The pane in front has the keyboard.
     pub(super) in_pane: bool,
-    /// The stop of the Tab key that has it, by its name (`controls::stop_here`), when it is on one.
-    pub(super) stop: Option<String>,
 }
 
 pub(super) fn at(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, held: &[FocusHandle]) -> Where {
     cx.update_window(handle, |_, window, cx| Where {
         in_layer: held.iter().any(|held| held.is_focused(window) || held.contains_focused(window, cx)),
         in_pane: workspace.read(cx).focused_pane().is_some_and(|pane| pane.focus_handle(cx).is_focused(window)),
-        stop: controls::stop_here(window),
     })
     .expect("the window is open")
 }
@@ -118,7 +115,7 @@ impl Layer {
 
 /// The Sessions card put away. The scene opens with it up (`seed_panel` asks for it), and it is a layer over the whole window that shuts at a press (his A1089a: the panel at the left,
 /// which let a press through to whatever stood beside it, is gone): a press meant for the menu of marks would meet the card first and never reach the menu.
-fn put_the_sessions_card_away(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
+pub(super) fn put_the_sessions_card_away(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.hide_sessions(window, cx))).expect("the window is open");
     drawn(cx, handle);
 }

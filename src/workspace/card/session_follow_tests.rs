@@ -4,11 +4,6 @@
 
 use super::*;
 
-/// `count` agents at work, named `agent 1` to `agent N`: more than a list of this height holds, so that some rows are under its foot.
-fn agents(count: usize) -> Vec<(&'static str, &'static str)> {
-    (1..=count).map(|at| (&*Box::leak(format!("agent {at}").into_boxed_str()), "Claude")).collect()
-}
-
 #[test]
 fn a_row_is_turned_to_by_the_least_that_shows_it_whole() {
     // What is seen is 100 to 400 of a list.

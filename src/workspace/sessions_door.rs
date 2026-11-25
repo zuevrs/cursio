@@ -241,6 +241,8 @@ impl Workspace {
             // What is inside is not "anywhere else".
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            // A row carried out of the card is over no pane while the pointer is still in it, though the panes lie under the card (`session_over_float`).
+            .on_drag_move::<card::DraggedSession>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<card::DraggedSession>, _, cx| this.session_over_float(event, cx)))
             .child(list);
         let shut = cx.listener(|this, _: &MouseDownEvent, window, cx| this.hide_sessions(window, cx));
         let shut_again = cx.listener(|this, _: &MouseDownEvent, window, cx| this.hide_sessions(window, cx));

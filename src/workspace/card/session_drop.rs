@@ -58,6 +58,15 @@ impl Workspace {
         }
     }
 
+    /// The same carry, heard by a float that lies over the panes (the card of the strip, the drawer of a list that is put away), from where the row was taken: while the pointer is inside
+    /// the float no pane is under it, whichever pane the float lies on, so no pane shows its box (a row let go there goes nowhere, as it did over the panel that stood beside the panes).
+    /// It is said after the window has found a pane by their places (`session_over`): the handlers of the capture phase run from the window's down to the float's, and the later word stands.
+    pub(in crate::workspace) fn session_over_float(&mut self, event: &gpui_kit::DragMoveEvent<DraggedSession>, cx: &mut Context<Self>) {
+        if self.files.card.carrying_session && event.bounds.contains(&event.event.position) && self.files.card.session_over.take().is_some() {
+            cx.notify();
+        }
+    }
+
     /// While a row is carried: the whole card of the pane takes the drop, and the box over it, which the pane under the pointer shows and the others
     /// do not, says what the drop does (the look of the box that a carried pane has, `drop_preview`). Nothing when no row is carried.
     pub(in crate::workspace) fn session_drop_zone(&self, id: PaneId, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {

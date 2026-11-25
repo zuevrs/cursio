@@ -703,7 +703,8 @@ fn the_drawer_of_a_list_that_hides_is_the_lists_own_column_and_has_no_first_butt
         assert!(!seen.contains_key(gone), "{gone}: a list that hides has no layout to come back to, and the drawer no first button of its own: {:?}", names(&seen));
     }
     assert_eq!(seen["tabs-list"], first, "the bar's button is where it was, under the drawer: nothing at the bar's left end moved");
-    assert!(!read(cx, &workspace, |ws| ws.sessions_in_list(860.0)), "and the drawer does not move the Sessions: their panel stays where it is");
+    // MENDED to the new fact (his A1089a, rule 8): this line said that the drawer leaves the Sessions in their panel. There is no panel: the first assertion above says that the Sessions are
+    // the last group of the drawer, which is the list's own column, and the drawer moves nothing of them.
 
     // What lies at the place of the bar's button is the drawer's own first row, which has no button there, so a press at it is nothing.
     edit(cx, &workspace, |ws, cx| ws.bring_the_drawer(cx));

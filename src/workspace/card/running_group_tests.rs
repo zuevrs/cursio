@@ -8,7 +8,7 @@ use super::super::running_group::stand::{self, Stand};
 use super::super::running_group::{COMMAND_EVERY, Found, RUNNING_FOR, since_words, unreadable_words};
 use super::session_archive_tests::{ROOT, panel, past, settle};
 use super::*;
-use crate::sessions::{Doing, Homes, Known, Product, Reading, Running};
+use crate::sessions::{Homes, Known, Product, Reading, Running};
 use crate::workspace::popover_kit::{drawn};
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
@@ -30,12 +30,6 @@ fn running(product: Product, id: &str, title: &str, folder: &str, began: u64) ->
         file: None,
         doing: None,
     }
-}
-
-/// The same session with what its agent's own list says it is doing.
-fn doing(mut running: Running, doing: Doing) -> Running {
-    running.doing = Some(doing);
-    running
 }
 
 /// What the sources are said to have found for the project of the panel, believed for the next `RUNNING_FOR`.
@@ -221,10 +215,6 @@ fn quick(answer: Reading) -> Stand {
 
 fn said(list: Vec<Running>) -> Reading {
     Reading::Said(list)
-}
-
-fn follow(cx: &mut TestAppContext, view: &Entity<Workspace>) {
-    cx.update(|cx| view.update(cx, |ws, cx| ws.card_follow(cx)));
 }
 
 #[gpui_kit::test]
