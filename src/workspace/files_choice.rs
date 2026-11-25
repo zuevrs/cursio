@@ -633,7 +633,7 @@ mod tests {
     #[test]
     fn the_files_of_the_rows_are_the_rows_that_are_not_folders_in_their_order() {
         let item = |path: &str, dir: bool| files::Row::Item {
-            entry: files::Entry { path: PathBuf::from(path), name: path.rsplit('/').next().unwrap().to_string(), dir },
+            entry: files::Entry { path: PathBuf::from(path), name: path.rsplit('/').next().unwrap().to_string(), dir, link: false },
             depth: 0,
             open: dir,
         };

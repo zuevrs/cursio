@@ -39,7 +39,7 @@ fn a_name_that_is_text_is_its_own_id_as_it_always_was() {
 #[test]
 fn the_rows_that_stand_in_for_what_a_folder_has_are_told_apart_for_folders_that_are_not_text() {
     use crate::files::Entry;
-    let entry = |path: PathBuf| Row::Item { entry: Entry { name: "a\u{FFFD}b".into(), path, dir: true }, depth: 0, open: false };
+    let entry = |path: PathBuf| Row::Item { entry: Entry { name: "a\u{FFFD}b".into(), path, dir: true, link: false }, depth: 0, open: false };
     let rows = [entry(not_text(0)), entry(not_text(1))];
     let items = items(&rows, Path::new("/"));
     let mut ids: Vec<String> = items.iter().flat_map(|item| std::iter::once(item.id.to_string()).chain(item.children.iter().map(|child| child.id.to_string()))).collect();

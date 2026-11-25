@@ -35,12 +35,14 @@ use std::rc::Rc;
 /// that no name of a file or a folder can have on any system.
 const STAND_IN: char = '\0';
 
-/// How git says a file stands, and how much of a folder has changed, as they were when
-/// the rows were made.
+/// How git says a file stands, how much of a folder has changed, and whether the row is a
+/// link, as they were when the rows were made.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Look {
     pub mark: Option<Mark>,
     pub below: usize,
+    /// The row is a link (`disk::Entry::link`): a link to a folder is not a folder here, and its row says what it is.
+    pub link: bool,
 }
 
 /// What each row of the tree is marked with, by the id of the row.
@@ -173,14 +175,14 @@ pub fn is_path(id: &str) -> bool {
     !id.contains(STAND_IN)
 }
 
-/// A summary of what the rows show: what they are made of, how deep, whether open, and
+/// A summary of what the rows show: what they are made of, whether a link, how deep, whether open, and
 /// what git says of them. When it is the same, the rows are the same.
 pub fn signature(tree: &Files, rows: &[Row], here: Option<&Path>, listed: bool) -> u64 {
     let mut hasher = DefaultHasher::new();
     (listed, here).hash(&mut hasher);
     for row in rows {
         match row {
-            Row::Item { entry, depth, open } => (0u8, &entry.path, &entry.name, entry.dir, depth, open).hash(&mut hasher),
+            Row::Item { entry, depth, open } => (0u8, &entry.path, &entry.name, entry.dir, entry.link, depth, open).hash(&mut hasher),
             Row::More { count, depth } => (1u8, count, depth).hash(&mut hasher),
             Row::Waiting { depth } => (2u8, depth).hash(&mut hasher),
         }
@@ -241,12 +243,12 @@ fn level(rows: &[Row], at: &mut usize, depth: usize, parent: &Path) -> Vec<TreeI
     items
 }
 
-/// What git says of each file and folder of the rows.
+/// What git says of each file and folder of the rows, and which of them are links.
 pub fn looks(tree: &Files, rows: &[Row]) -> HashMap<SharedString, Look> {
     let mut looks = HashMap::new();
     for row in rows {
         if let Row::Item { entry, .. } = row {
-            let look = Look { mark: tree.mark_of(&entry.path), below: if entry.dir { tree.changed_under(&entry.path) } else { 0 } };
+            let look = Look { mark: tree.mark_of(&entry.path), below: if entry.dir { tree.changed_under(&entry.path) } else { 0 }, link: entry.link };
             if look != Look::default() {
                 looks.insert(id_of(&entry.path), look);
             }
@@ -316,6 +318,12 @@ const BOX_SIDE: f32 = 6.0;
 /// the row to clip: the row's own `truncate` stays under the cut for what the sum gets wrong.
 const ROOM_MARGIN: f32 = 4.0;
 
+/// How wide the box of one mark after a name is, in design points: git's letter has one and so does the mark of a link, so that the letters stand in one column at the end of the rows.
+const MARK_BOX: f32 = 14.0;
+
+/// What the mark of a link takes of the room of a name: its box and the gap before it.
+const LINK_ROOM: f32 = design::XS + MARK_BOX;
+
 /// How big the letters of a name are, in design points.
 pub const NAME_SIZE: f32 = 13.0;
 
@@ -361,9 +369,15 @@ fn row_name(window: &Window, name: String, width: f32, listed: bool, depth: usiz
     if width <= 0.0 {
         return name;
     }
-    let after = if marked { design::XS + 14.0 } else if below > 0 { 2.0 * design::XS + 6.0 } else { 0.0 };
+    let after = if marked { design::XS + MARK_BOX } else if below > 0 { 2.0 * design::XS + 6.0 } else { 0.0 };
     let room = if listed { LISTED_NAME_MOST } else { name_room(width, depth, after) };
     shown_name(window, &name, room)
+}
+
+/// The width that the name of a row is cut to fit, for a panel that is `width` design points wide: the panel's own, less what the mark of a link takes where the row is one (it stands
+/// after the name as git's letter does, and the room of its box is taken off the name's as the letter's is). A width that is not known (0) is still not known, and cuts nothing.
+fn name_panel(width: f32, link: bool) -> f32 {
+    if link && width > 0.0 { (width - LINK_ROOM).max(1.0) } else { width }
 }
 
 /// What the tooltip of a row's name says (b322): the whole name, and only where the row shows less of it (`row_name` took its middle out). A
@@ -446,7 +460,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
     let chosen = !dir && shown.chosen.contains(&path);
     let line = line.when(chosen && !picked, |line| line.bg(design::selected(&theme, Tone::Raised)));
     let look = shown.looks.borrow().get(&id).copied().unwrap_or_default();
-    let (mark, below) = (look.mark, look.below);
+    let (mark, below, link) = (look.mark, look.below, look.link);
     let relative = path.strip_prefix(&shown.root).unwrap_or(&path).to_string_lossy().into_owned();
     let tint = mark.map(|mark| match mark {
         Mark::Modified => theme.warn,
@@ -470,7 +484,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
     let icon_ink = icon_ink(shown.icons, &label, dir, &theme);
     // A name that is wider than its row has its middle taken out, so that its extension is seen and the end of it is not clipped.
     let whole = name.clone();
-    let name = row_name(window, name, shown.width, listed, level, mark.is_some(), below);
+    let name = row_name(window, name, name_panel(shown.width, link), listed, level, mark.is_some(), below);
     // The name that was cut says all of it when it is rested on, sooner than the other tips (`widgets::tip_of`), and not while a menu is open.
     let cut_tip = name_tip(&whole, &name).filter(|_| !shown.menu_open);
     let content = div()
@@ -528,13 +542,27 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
                     .child(SharedString::from(folders)),
             )
         })
+        .when(link, |this| {
+            // What the disk says of the row: it is a link, and a link is not followed (one to a folder stands here as a file and is not opened). One quiet glyph in the ink of a quiet name, before git's letter.
+            this.child(probe::named(
+                div()
+                    .id(("link", ix))
+                    .flex_none()
+                    .w(px(MARK_BOX))
+                    .flex()
+                    .justify_center()
+                    .when(!shown.menu_open, |el| el.tooltip(widgets::tip(tr!("Link"), None, None, theme)))
+                    .child(glyph(assets::LINK, crate::controls::ICON_SMALL, theme.text_faint)),
+                || format!("files-link-{}", probe::slug(&relative, || ix.to_string())),
+            ))
+        })
         .when_some(mark, |this, mark| {
             // What git says of the file: one quiet letter, in the colour of what it means. Not a tile.
             this.child(
                 div()
                     .id(("mark", ix))
                     .flex_none()
-                    .w(px(14.0))
+                    .w(px(MARK_BOX))
                     .flex()
                     .justify_center()
                     .text_size(px(11.0))
@@ -573,6 +601,10 @@ mod tip_tests;
 mod tree_click_tests;
 #[cfg(test)]
 mod id_tests;
+#[cfg(test)]
+mod link_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod link_mark_tests;
 
 #[cfg(test)]
 mod tests {
@@ -581,7 +613,7 @@ mod tests {
 
     fn item(path: &str, depth: usize, dir: bool, open: bool) -> Row {
         let name = path.rsplit('/').next().unwrap().to_string();
-        Row::Item { entry: Entry { path: PathBuf::from(path), name, dir }, depth, open }
+        Row::Item { entry: Entry { path: PathBuf::from(path), name, dir, link: false }, depth, open }
     }
 
     fn ids(items: &[TreeItem]) -> Vec<String> {
