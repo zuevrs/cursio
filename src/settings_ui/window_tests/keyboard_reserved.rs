@@ -3,6 +3,7 @@
 
 use super::keyboard_page::{hit, open, plus};
 use super::*;
+use crate::keymap::reserved::switches::{Switch, pretend};
 
 #[gpui_kit::test]
 fn a_key_that_the_system_keeps_is_told_once_under_its_row_with_who_has_it_and_is_still_given(cx: &mut TestAppContext) {
@@ -25,4 +26,18 @@ fn a_key_that_nothing_keeps_is_told_nothing_of(cx: &mut TestAppContext) {
     plus(cx, handle, &view, "find");
     hit(cx, handle, "alt-cmd-y");
     assert!(!said(cx, &view).contains("note under find"), "{}", said(cx, &view));
+}
+
+#[gpui_kit::test]
+fn a_key_that_the_person_switched_off_in_system_settings_is_told_nothing_of_and_one_they_moved_is_told_where_it_stands(cx: &mut TestAppContext) {
+    // The preferences of a Mac whose owner turned off the file search window (65) and gave Command-Space (key code 49) to the language switch (61).
+    let _says = pretend::says(vec![Switch { number: 65, on: false, keys: None }, Switch { number: 61, on: true, keys: Some((49, 1_048_576)) }]);
+    let (_guard, handle, view) = open(cx, &Config::default());
+    plus(cx, handle, &view, "find");
+    hit(cx, handle, "alt-cmd-space");
+    assert!(!said(cx, &view).contains("note under find"), "the system does not keep a key that its owner switched off: {}", said(cx, &view));
+    plus(cx, handle, &view, "find-next");
+    hit(cx, handle, "cmd-space");
+    let told = said(cx, &view);
+    assert!(told.contains("keys: note under find-next: ") && told.contains("switching the keyboard language") && !told.contains("Spotlight"), "{told}");
 }
