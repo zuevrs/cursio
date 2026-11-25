@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[cfg(windows)]
+mod on_windows;
+
 /// A repository in a folder of its own, taken away when the test is done. The test is skipped where there is no git.
 struct Project {
     base: PathBuf,
@@ -120,7 +123,6 @@ impl Project {
         out.split(|byte| *byte == 0).filter(|path| !path.is_empty()).map(|path| String::from_utf8_lossy(path).into_owned()).collect()
     }
 
-    #[cfg(unix)]
     fn mode_of(&self, commit: &str, rel: &str) -> String {
         self.run(&["ls-tree", commit, "--", rel]).split(' ').next().unwrap_or("").to_string()
     }
@@ -135,7 +137,6 @@ impl Project {
     }
 
     /// Another repository, added to this one as a submodule at `sub`.
-    #[cfg(unix)]
     fn add_submodule(&self) {
         let other = self.base.join("other");
         std::fs::create_dir_all(&other).unwrap();
@@ -264,6 +265,7 @@ fn a_repository_with_no_commit_gets_a_checkpoint_with_no_parent() {
     assert!(nothing.paths_of(&nothing.snap("s", "manual").commit).is_empty());
 }
 
+// Stays on Unix: the folder is shut with the mode `0o555` so that a new file cannot be made in it (and `geteuid` says whether the person may write where they like), and a Windows has no mode that shuts a folder.
 #[cfg(unix)]
 #[test]
 fn a_file_that_cannot_be_put_back_says_why_in_plain_words_and_is_left_as_it_is() {
@@ -317,7 +319,6 @@ fn a_detached_head_is_the_parent_and_stays_where_it_is() {
     assert_eq!(p.show(&format!("{}:a.txt", made.commit)), b"edited\n");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_submodule_is_kept_as_the_commit_it_is_at_and_its_files_are_not_followed_or_moved_back() {
     let Some(p) = Project::new("submodule") else { return };
@@ -542,6 +543,7 @@ fn undo_of_a_turn_that_is_back_says_so_and_makes_no_checkpoint() {
     assert_eq!(list(&p.dir, "s").unwrap().len(), made);
 }
 
+// Stays on Unix: what is tested is a symbolic link (`x.txt`, `lnk`) and the executable bit of `tool.sh`; a Windows makes no link without the right to, and its git keeps no executable bit (`core.filemode`).
 #[cfg(unix)]
 #[test]
 fn undo_handles_a_rename_a_link_a_file_that_became_a_link_and_the_executable_bit() {
@@ -687,6 +689,7 @@ fn a_file_that_has_a_filter_is_still_left_to_git_and_is_not_converted() {
     assert_eq!(p.read("plain.md"), "plain before\n");
 }
 
+// Stays on Unix: what is asserted is the executable bit and the mode of the files on the disk, which a Windows has not.
 #[cfg(unix)]
 #[test]
 fn a_project_with_no_attributes_gets_its_files_back_as_they_were_with_the_modes_it_had() {
@@ -710,6 +713,7 @@ fn a_project_with_no_attributes_gets_its_files_back_as_they_were_with_the_modes_
     assert_eq!(tree_now(&p.dir).unwrap(), start.tree);
 }
 
+// Stays on Unix: the test is of the permission bits (`0o600`, `0o700`, `0o750`, ...) of the files that an undo puts back, which a Windows has not.
 #[cfg(unix)]
 #[test]
 fn undo_keeps_the_permissions_of_a_file_it_replaces_and_gives_a_file_it_makes_what_git_recorded() {
@@ -815,6 +819,7 @@ fn a_project_that_is_not_the_home_has_a_dot_claude_folder_of_its_own_that_is_kep
     assert_eq!(p.changes(&start, &end), ["A .claude/commands/review.md", "A .claude/settings.json"], "a `.claude` in the project is the person's own");
 }
 
+// Stays on Unix: the file is made unreadable with the mode `0o000`, which a Windows has not.
 #[cfg(unix)]
 #[test]
 fn a_file_that_cannot_be_read_is_noted_and_the_rest_is_kept() {
@@ -859,6 +864,7 @@ fn a_name_that_windows_would_read_as_another_is_never_written() {
     assert_eq!(safe_path("src/a b/c.rs").unwrap().components().count(), 3, "a path of three names is three folders and files");
 }
 
+// Stays on Unix: what is tested is a symbolic link on the way and in the place of a file, and the executable bit of what is written; a Windows makes no link without the right to.
 #[cfg(unix)]
 #[test]
 fn a_link_on_the_way_is_not_followed_and_a_link_in_the_place_is_replaced_not_written_through() {
@@ -1693,7 +1699,6 @@ fn the_copy_of_the_index_that_a_snapshot_works_on_is_as_old_as_the_index() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg(unix)]
 #[test]
 fn undo_neighbours_hand_edits_mode_changes_directories_and_renames_in_git_and_shadow() {
     #[cfg(unix)]
@@ -1739,11 +1744,16 @@ fn undo_neighbours_hand_edits_mode_changes_directories_and_renames_in_git_and_sh
 
         let report = undo(&p.dir, &s1, &e1, &[]).unwrap();
 
-        // Untouched paths are undone: clean.txt and from.txt are restored, to_reborn.txt is removed.
+        // Untouched paths are undone: clean.txt and from.txt are restored, to_reborn.txt is removed. Where nobody changed the mode of script.sh (the `chmod +x` above is a Unix's), it is untouched too.
+        #[cfg(unix)]
         assert_eq!(report.restored, ["clean.txt", "from.txt"], "{kind}");
+        #[cfg(windows)]
+        assert_eq!(report.restored, ["clean.txt", "from.txt", "script.sh"], "{kind}");
         assert_eq!(report.deleted, ["to_reborn.txt"], "{kind}");
         assert_eq!(p.read("clean.txt"), "c0\n", "{kind}");
         assert_eq!(p.read("from.txt"), "line1\nline2\nline3\n", "{kind}");
+        #[cfg(windows)]
+        assert_eq!(p.read("script.sh"), "#!/bin/sh\necho 0\n", "{kind}");
         assert!(!p.exists("to_reborn.txt"), "{kind}");
 
         // Every post-turn change is reported as a conflict and left intact on disk.
