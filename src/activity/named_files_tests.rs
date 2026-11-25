@@ -75,6 +75,14 @@ fn a_name_that_is_longer_than_a_line_has_room_for_is_cut_between_letters_and_is_
     let name = said.strip_prefix("Edited ").expect("the line says what was done and then the name");
     assert!(name.chars().count() <= NAME_MOST + 1, "a name is cut at the most that a line keeps for it, with the sign of the cut after it: {} letters", name.chars().count());
     assert!(name.ends_with('\u{2026}') && !name.contains('/'), "the cut is marked and it is the name that is cut, not the folders before it: {name:?}");
+    // A letter that is two characters (a base and its accent) is kept whole or left out: the name begins with one other character, so that a cut made at `NAME_MOST` characters
+    // falls between a base and its accent unless the cut is made between letters.
+    let accented = format!("src/x{}.rs", "e\u{301}".repeat(100));
+    let said = named(&changed(&[accented.as_str()]));
+    let name = said.strip_prefix("Edited ").expect("the line says what was done and then the name");
+    let kept = name.strip_suffix('\u{2026}').expect("the cut is marked");
+    assert!(kept.ends_with('\u{301}'), "the cut leaves whole letters and not a base without its accent: {kept:?}");
+    assert!(kept.chars().count() <= NAME_MOST, "{} characters are kept", kept.chars().count());
     // A name that fits is whole.
     assert_eq!(named(&changed(&["src/lexer.rs"])), "Edited lexer.rs");
 }
