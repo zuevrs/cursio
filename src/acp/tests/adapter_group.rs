@@ -192,8 +192,8 @@ fn gone_after(group: Pid, began: Instant, within: Duration) -> Option<Duration> 
 }
 
 /// How long this test lets the group of a stubborn adapter stand after its program was hung up (b3083): what the longest way of the design that ends it needs, and not what the
-/// quiet way takes. The program is given `PROGRAMS_END_WITHIN` to end by itself (its handler ends the group about a second after the hang-up, 1.3 s on a quiet machine) and is
-/// killed when that is over; a group that is left to the holder of a warm adapter is ended after two waits of `LET_GO_FOR` (`warm.rs`: the adapter is given that long to end by
+/// quiet way takes. The program is given `PROGRAMS_END_WITHIN` to end by itself (its handler ends the group a second after the hang-up by the clock, `acp::cli::ended_by`: it
+/// counted a hundred sleeps of 10 ms before, which a busy machine stretched past `PROGRAMS_END_WITHIN`, b4065) and is killed when that is over; a group that is left to the holder of a warm adapter is ended after two waits of `LET_GO_FOR` (`warm.rs`: the adapter is given that long to end by
 /// itself, is asked, and is given it again before it is killed). A margin of 2 s is the machine's own time to start and to schedule, and the sum is stretched by the slack of the
 /// machine, as every bound of a time is. A bound of 3 s from the hang-up is what the quiet way needs and a loaded machine does not keep to.
 fn the_designs_time() -> Duration {

@@ -35,16 +35,20 @@ pub(super) extern "C" fn ended_by(signal: libc::c_int) {
             let _ = os_process::terminate_group(agent);
             // What does not end by it is killed a moment later, as the end of a chat does: the group is the agent's, and
             // nothing else is going to end it when this is gone (a lister that a window gave up on is ended by this alone).
+            // The moment is a second by the clock and not a hundred sleeps of 10 ms: a sleep takes longer than it was asked for where the machine is busy or the
+            // timers of a low priority are coalesced, a hundred of them took more than the two seconds that the server gives a program to end before it kills it,
+            // and a program that is killed in the middle of this leaves nobody to kill what ignores the request (b4065).
             let tick = libc::timespec { tv_sec: 0, tv_nsec: 10_000_000 };
-            let mut left = true;
-            for _ in 0..100 {
-                left = os_process::is_group_alive(agent);
-                if !left {
-                    break;
-                }
-                libc::nanosleep(&tick, std::ptr::null_mut());
-            }
-            if left {
+            let ended = os_process::wait_by_the_clock(
+                1_000_000_000,
+                1000,
+                os_process::monotonic_nanos,
+                || !os_process::is_group_alive(agent),
+                || {
+                    libc::nanosleep(&tick, std::ptr::null_mut());
+                },
+            );
+            if !ended {
                 let _ = os_process::kill_hard_group(agent);
             }
         }
