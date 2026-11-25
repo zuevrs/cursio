@@ -51,6 +51,8 @@ pub struct Facts {
     pub over_fullscreen: bool,
     /// `rail_everywhere` of the config.
     pub everywhere: bool,
+    /// `outside` of the config's `[rail]`: whether the agents that run outside Cursio (chats of Cursor, sessions in iTerm or over ssh) are on the rail. Off until it is turned on.
+    pub outside: bool,
     /// Whether the rail is on the screen at all just now.
     pub shown: bool,
     /// What its windows were asked to be, to be read beside what they are.
@@ -98,6 +100,7 @@ impl Facts {
         out.push_str(&format!("activation policy: {}\n", self.policy.map_or("unknown", Policy::word)));
         out.push_str(&format!("over_fullscreen: {}\n", on(self.over_fullscreen)));
         out.push_str(&format!("rail_everywhere: {}\n", on(self.everywhere)));
+        out.push_str(&format!("rail_outside: {}\n", on(self.outside)));
         if let Some(plan) = &self.meant {
             out.push_str(&format!("asked of the system: level {}; {}", level_words(plan.level), behaviour_words(plan.behaviour)));
             out.push_str(if plan.floating { "; floating panel\n" } else { "\n" });
@@ -162,6 +165,7 @@ impl Facts {
                 "activation_policy": self.policy.map(|policy| format!("{policy:?}").to_lowercase()),
                 "over_fullscreen": self.over_fullscreen,
                 "rail_everywhere": self.everywhere,
+                "rail_outside": self.outside,
                 "over_another_apps_full_screen": self.meant.map(|plan| format!("{:?}", plan.expect).to_lowercase()),
                 "panels": self.panels.iter().map(panel).collect::<Vec<_>>(),
             })
@@ -311,7 +315,8 @@ const USAGE: &str = "usage: cursio rail status [--json]
 
 What the rail's windows are, as the system has them, asked of the running window: the class of the panel, how high it
 sits, which Spaces it is on (the words of NSWindowCollectionBehavior), whether it is on the Space in front, whether the
-app has a Dock icon, and `rail_everywhere` of the config. A scripted run says \"scripted: no window system\".";
+app has a Dock icon, `rail_everywhere` of the config, and `rail_outside`: whether the agents that run outside Cursio are on
+the rail (off until it is turned on). A scripted run says \"scripted: no window system\".";
 
 /// `cursio rail ...`: what it prints, and the status to leave with.
 pub fn run(args: &[String]) -> i32 {
@@ -371,6 +376,7 @@ mod tests {
             policy: Some(policy),
             over_fullscreen: policy == Policy::Accessory,
             everywhere,
+            outside: false,
             shown: true,
             meant: Some(plan),
             panels: vec![pill(&plan)],
@@ -386,6 +392,7 @@ mod tests {
         assert_eq!(json["note"], "no window system");
     }
 
+    // MENDED to the new fact (his A1107a): the report has a line for the switch of the agents that run outside Cursio, `rail_outside`, after `rail_everywhere`.
     #[test]
     fn the_report_says_what_the_panel_is_in_words() {
         let text = facts(Policy::Accessory, true).words();
@@ -395,6 +402,7 @@ mod tests {
              activation policy: accessory (no Dock icon)\n\
              over_fullscreen: on\n\
              rail_everywhere: on\n\
+             rail_outside: off\n\
              asked of the system: level 25 (status); canJoinAllSpaces stationary ignoresCycle fullScreenAuxiliary; floating panel\n\
              over another app's full screen: yes (believed: on every Space, and the app has no Dock icon)\n\
              pill: GPUIPanel (an NSPanel)\n\
@@ -456,6 +464,24 @@ mod tests {
         assert_eq!(json["panels"][0]["collection"], "canJoinAllSpaces stationary ignoresCycle fullScreenAuxiliary");
         assert_eq!(json["panels"][0]["on_active_space"], true);
         assert_eq!(json["panels"][0]["differs"], json!([]));
+    }
+
+    #[test]
+    fn the_report_says_whether_the_agents_that_run_outside_cursio_are_on_the_rail_in_words_and_in_json() {
+        // Off until a person turns it on: what a window of the default config says.
+        let off = facts(Policy::Regular, false);
+        assert!(off.words().contains("\nrail_outside: off\n"), "{}", off.words());
+        let json: Value = serde_json::from_str(&answer("status json", || facts(Policy::Regular, false))).unwrap();
+        assert_eq!(json["rail_outside"], false);
+        // On, both say so, and the line sits beside `rail_everywhere` and not inside what the panels say.
+        let on = Facts { outside: true, ..facts(Policy::Regular, false) };
+        let text = on.words();
+        assert!(text.contains("rail_everywhere: off\nrail_outside: on\n"), "{text}");
+        let json: Value = serde_json::from_str(&answer("status json", || Facts { outside: true, ..facts(Policy::Regular, false) })).unwrap();
+        assert_eq!(json["rail_outside"], true);
+        // A scripted run has no window system to ask and says nothing of it, as of the rest.
+        assert!(!Facts::scripted().words().contains("rail_outside"));
+        assert!(USAGE.contains("`rail_outside`"), "the usage line names the switch");
     }
 
     #[test]
