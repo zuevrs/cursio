@@ -904,6 +904,9 @@ mod codex_refusal_answer;
 mod client_terminal_orphan;
 #[cfg(unix)]
 mod adapter_group;
+// What an agent's commands do when its Thread is over: a command in a group of its own is ended with the agent, and a program that detached itself is not.
+#[cfg(unix)]
+mod agent_commands;
 mod omp_chip_once;
 mod busy_turns;
 mod failed_turn_queue;
