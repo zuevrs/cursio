@@ -18,7 +18,6 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 /// The width of a pane that no window has looked at (`server::UNSEEN_SIZE`).
-#[cfg(unix)]
 const COLUMNS: usize = 110;
 
 /// One pane of the stand-in: the program that the typed line made, what it has written, and whether it has ended.
@@ -42,7 +41,6 @@ struct StandIn {
 
 /// The rows of a pane as `snapshot::text` gives them: wrapped at `COLUMNS`, with no space at the end of a row, nothing after the last row
 /// that has anything in it, and a newline after each.
-#[cfg(unix)]
 fn screen_of(text: &str) -> String {
     let mut rows: Vec<String> = Vec::new();
     for line in text.replace('\r', "").split('\n') {
@@ -188,7 +186,6 @@ fn the_echo_of_the_typed_line_holds_neither_mark() {
     assert_eq!(extract(&screen, &marks).output, "one\ntwo\n");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_command_that_has_not_ended_gives_what_it_has_written() {
     let marks = marks();
@@ -197,7 +194,6 @@ fn a_command_that_has_not_ended_gives_what_it_has_written() {
     assert_eq!(found, Found { output: "first\nsecond\n".into(), truncated: false, code: None });
 }
 
-#[cfg(unix)]
 #[test]
 fn a_shell_that_has_not_got_to_the_script_has_written_nothing() {
     let found = extract("% exec sh -c '...'\n", &marks());
@@ -324,6 +320,7 @@ fn a_command_that_never_ends_is_cut_by_the_time_given_and_its_pane_is_closed() {
     assert!(pane.child.try_wait().expect("the program can be asked").is_some(), "and the program in it is gone");
 }
 
+// Stays on Unix: the hostile word is one of `sh` (`$HOME`, backticks); the words of `cmd` and PowerShell are in `run_verb_cmd_tests.rs` and `run_verb_powershell_tests.rs`.
 #[cfg(unix)]
 #[test]
 fn a_word_with_a_space_and_a_quote_reaches_the_command_as_it_was_given() {
@@ -344,6 +341,7 @@ fn a_command_may_end_the_line_it_runs_with_exit() {
     assert!(!ran.timed_out);
 }
 
+// Stays on Unix: an unclosed quote is a line that `sh` cannot parse; `cmd` has no such line (a `'` is a letter to it).
 #[cfg(unix)]
 #[test]
 fn a_line_that_does_not_parse_says_so_and_does_not_end_with_0() {
@@ -378,6 +376,216 @@ fn a_pane_that_is_gone_is_an_error_and_not_a_run() {
     assert!(finish(&mut stand, 9, &marks(), None).is_err());
 }
 
+// ---- a run against the stand-in, on Windows -------------------------------------------------------------------------------------------------
+
+/// The same runs against `cmd`: the stand-in of the session server runs the line that `run` types into a pane of `cmd` by the real `cmd` (`/d /s /c`, as `cmd_pane` of
+/// `run_verb_cmd_tests.rs` does) with the output and the errors on one pipe, and shows what a pane would show of it (the prompt and the echo of the typed line first, rows
+/// of 110 columns, no space at the end of a row). The programs are lines of `cmd` and a copy of `ping` with a long count, never an agent.
+#[cfg(windows)]
+mod on_cmd {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    /// One pane of the stand-in: the `cmd` that the typed line made, what it has written, and whether it has ended.
+    struct CmdPane {
+        child: std::process::Child,
+        written: Arc<Mutex<Vec<u8>>>,
+        typed: String,
+        ended_at: Option<Instant>,
+        closed: bool,
+    }
+
+    /// The session server as far as `run` asks of it. `lag` is how long after a program ends the last rows it wrote stay off the screen.
+    #[derive(Default)]
+    struct CmdStandIn {
+        panes: Vec<CmdPane>,
+        lag: Duration,
+    }
+
+    impl CmdStandIn {
+        fn pane(&mut self, pane: u32) -> Result<&mut CmdPane, String> {
+            self.panes.get_mut(pane as usize).filter(|pane| !pane.closed).ok_or_else(|| format!("pane {pane} is gone"))
+        }
+    }
+
+    impl Panes for CmdStandIn {
+        fn launch(&mut self, launch: Launch) -> Result<u32, String> {
+            use std::io::Read as _;
+            use std::os::windows::process::CommandExt as _;
+            let typed = launch.input.ok_or("nothing was typed")?;
+            let (mut reader, writer) = std::io::pipe().map_err(|error| error.to_string())?;
+            let mut command = crate::os_exec::command(crate::os_shell::cmd_program());
+            command
+                .args(["/d", "/s", "/c"])
+                .raw_arg(format!("\"{}\"", typed.trim_end_matches('\r')))
+                .stdin(std::process::Stdio::null())
+                .stdout(writer.try_clone().map_err(|error| error.to_string())?)
+                .stderr(writer);
+            // A pane's program has the pane's terminal for a group of its own, and closing the pane ends all that it started.
+            crate::os_process::lead_session(&mut command);
+            let child = command.spawn().map_err(|error| error.to_string())?;
+            // The command holds the writing ends of the pipe until it is dropped: the reading ends when all that was started has gone and they are all closed.
+            drop(command);
+            let written = Arc::new(Mutex::new(Vec::new()));
+            let into = written.clone();
+            std::thread::spawn(move || {
+                let mut chunk = [0u8; 8192];
+                while let Ok(taken) = reader.read(&mut chunk) {
+                    if taken == 0 {
+                        break;
+                    }
+                    into.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).extend_from_slice(&chunk[..taken]);
+                }
+            });
+            self.panes.push(CmdPane { child, written, typed, ended_at: None, closed: false });
+            Ok(self.panes.len() as u32 - 1)
+        }
+
+        fn wait_for_end(&mut self, pane: u32, within: Option<Duration>) -> Result<Option<i32>, String> {
+            let started = Instant::now();
+            let pane = self.pane(pane)?;
+            loop {
+                if let Some(status) = pane.child.try_wait().map_err(|error| error.to_string())? {
+                    pane.ended_at.get_or_insert_with(Instant::now);
+                    return Ok(Some(status.code().unwrap_or(-1)));
+                }
+                if within.is_some_and(|limit| started.elapsed() >= limit) {
+                    return Ok(None);
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
+        fn text(&mut self, pane: u32, rows: usize) -> Result<String, String> {
+            let lag = self.lag;
+            let pane = self.pane(pane)?;
+            let written = String::from_utf8_lossy(&pane.written.lock().unwrap_or_else(|poisoned| poisoned.into_inner())).into_owned();
+            // What the console showed before the line took its place: the prompt and the typed line, which it echoes.
+            let mut shown = format!("C:\\work>{}\n{written}", pane.typed.trim_end_matches('\r'));
+            if pane.ended_at.is_some_and(|at| at.elapsed() < lag)
+                && let Some(at) = shown.rfind("<<cursio-end:")
+            {
+                shown.truncate(at);
+            }
+            let screen = screen_of(&shown);
+            let all: Vec<&str> = screen.lines().collect();
+            let from = all.len().saturating_sub(rows);
+            Ok(all[from..].iter().map(|row| format!("{row}\n")).collect())
+        }
+
+        fn close(&mut self, pane: u32) {
+            if let Ok(pane) = self.pane(pane) {
+                let _ = crate::os_process::kill_hard_group(pane.child.id() as crate::os_process::Pid);
+                let _ = pane.child.wait();
+                pane.closed = true;
+            }
+        }
+    }
+
+    /// Runs `words` as `cursio run -- WORDS` would in a pane of `cmd`, against `stand`, and says what it came to.
+    fn ran_in(stand: &mut CmdStandIn, words: &[&str], timeout: Option<Duration>) -> Ran {
+        let words: Vec<String> = words.iter().map(|word| word.to_string()).collect();
+        let marks = marks();
+        let typed = typed_for_cmd(&cmd_command_line(&words), &marks).expect("a line that can be typed");
+        let pane = stand.launch(Launch { input: Some(typed), ..Launch::default() }).expect("the pane starts");
+        finish(stand, pane, &marks, timeout).expect("the run ends")
+    }
+
+    fn ran(words: &[&str]) -> Ran {
+        ran_in(&mut CmdStandIn::default(), words, Some(Duration::from_secs(30)))
+    }
+
+    #[test]
+    fn a_command_that_ends_with_0_gives_what_it_wrote_in_a_pane_of_cmd() {
+        let ran = ran(&["echo hello & echo there"]);
+        assert_eq!(ran, Ran { exit: 0, output: "hello\nthere\n".into(), truncated: false, timed_out: false });
+    }
+
+    #[test]
+    fn a_command_that_ends_with_7_gives_7_and_what_it_wrote_in_a_pane_of_cmd() {
+        let ran = ran(&["cmd", "/c", "echo failing & echo and more 1>&2 & exit 7"]);
+        assert_eq!(ran, Ran { exit: 7, output: "failing\nand more\n".into(), truncated: false, timed_out: false });
+    }
+
+    #[test]
+    fn a_command_that_wrote_nothing_gives_nothing_in_a_pane_of_cmd() {
+        assert_eq!(ran(&["cmd", "/c", "rem"]), Ran { exit: 0, output: String::new(), truncated: false, timed_out: false });
+        assert_eq!(ran(&["cmd", "/c", "exit 1"]).exit, 1);
+    }
+
+    #[test]
+    fn what_a_command_wrote_without_a_newline_is_given_as_it_is_in_a_pane_of_cmd() {
+        assert_eq!(ran(&["cmd", "/c", "<nul set /p =abc"]).output, "abc");
+        assert_eq!(ran(&["cmd", "/c", "echo abc"]).output, "abc\n");
+    }
+
+    #[test]
+    fn a_command_that_wrote_more_than_64_kb_gives_the_last_64_and_says_it_cut_in_a_pane_of_cmd() {
+        // The numbers from 1 to 20,000, a row each: more than 64 KB. The stand-in keeps all of it, as a pane that keeps 100,000 rows would.
+        let ran = ran(&["(for /L %i in (1,1,20000) do @echo %i)"]);
+        assert_eq!(ran.exit, 0);
+        assert!(ran.truncated);
+        assert!(!ran.timed_out);
+        assert!(ran.output.len() <= MOST_OUTPUT && ran.output.len() > MOST_OUTPUT - 20, "{} bytes", ran.output.len());
+        assert!(ran.output.ends_with("\n20000\n"), "it is the end of the output that is kept");
+        // The rows that are kept are the last rows, one after another (the first may be a part of a row).
+        let numbers: Vec<u32> = ran.output.lines().skip(1).map(|row| row.parse().expect("a row of digits")).collect();
+        assert!(numbers.windows(2).all(|pair| pair[1] == pair[0] + 1));
+    }
+
+    #[test]
+    fn a_command_that_never_ends_is_cut_by_the_time_given_and_its_pane_is_closed_in_a_pane_of_cmd() {
+        let scratch = crate::testkit::scratch::Scratch::new("run-never-ends");
+        let sleeper = crate::testkit::stage_windows::copy_of_system_program(scratch.create(), "sleeper.exe", "PING.EXE");
+        let line = format!("echo started & \"{}\" -n 60 127.0.0.1 > nul", sleeper.display());
+        let mut stand = CmdStandIn::default();
+        let started = Instant::now();
+        let ran = ran_in(&mut stand, &[line.as_str()], Some(Duration::from_millis(600)));
+        assert_eq!(ran.exit, EXIT_TIMEOUT);
+        assert!(ran.timed_out);
+        assert_eq!(ran.output, "started\n", "what it had written so far is given");
+        assert!(started.elapsed() < crate::testkit::slack_for(Duration::from_secs(20)), "it was not waited for");
+        let pane = &mut stand.panes[0];
+        assert!(pane.closed, "the pane is closed after a timeout");
+        assert!(pane.child.try_wait().expect("the program can be asked").is_some(), "and the program in it is gone");
+        // What it started goes with it: the system does not let a file be written while a program runs from it, and that is how a program that is gone is told.
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(3));
+        while crate::testkit::stage_windows::runs(&sleeper) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!crate::testkit::stage_windows::runs(&sleeper), "what the pane's program started is still running");
+    }
+
+    #[test]
+    fn a_command_may_end_the_line_it_runs_with_exit_in_a_pane_of_cmd() {
+        // `exit 3` in the line ends `cmd` there: the marks that follow it are never written, and the run says the code all the same, after the grace.
+        let ran = ran(&["exit 3"]);
+        assert_eq!(ran.exit, 3);
+        assert!(!ran.timed_out);
+    }
+
+    #[test]
+    fn the_end_of_what_a_program_wrote_that_comes_a_moment_after_it_ended_is_waited_for_in_a_pane_of_cmd() {
+        let mut stand = CmdStandIn { lag: Duration::from_millis(400), ..CmdStandIn::default() };
+        let ran = ran_in(&mut stand, &["cmd", "/c", "echo late & exit 4"], Some(Duration::from_secs(30)));
+        assert_eq!(ran, Ran { exit: 4, output: "late\n".into(), truncated: false, timed_out: false });
+    }
+
+    #[test]
+    fn a_long_line_comes_back_as_the_rows_the_pane_showed_in_a_pane_of_cmd() {
+        // A pane shows a line of 250 letters as three rows, and a read gives the rows: the verb's words say that what comes back is what the pane showed.
+        let ran = ran(&["(for /L %i in (1,1,250) do @<nul set /p =x)"]);
+        let rows: Vec<usize> = ran.output.lines().map(str::len).collect();
+        assert_eq!(rows, vec![COLUMNS, COLUMNS, 30]);
+    }
+
+    #[test]
+    fn a_pane_that_is_gone_is_an_error_and_not_a_run_in_a_pane_of_cmd() {
+        let mut stand = CmdStandIn::default();
+        assert!(finish(&mut stand, 9, &marks(), None).is_err());
+    }
+}
+
 // ---- the line that is typed ----------------------------------------------------------------------------------------------------------------
 
 #[test]
@@ -394,7 +602,6 @@ fn the_cap_on_helpers_reads_the_command_through_what_is_typed() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn what_is_typed_is_one_line_that_ends_with_return() {
     let typed = typed_for("echo one", &marks());
