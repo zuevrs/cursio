@@ -26,6 +26,8 @@ pub(crate) use macos::surface::Surface;
 #[cfg(test)]
 mod dialogs_tests;
 #[cfg(test)]
+mod gates_tests;
+#[cfg(test)]
 mod model_tests;
 #[cfg(test)]
 mod suggest_tests;
@@ -45,64 +47,49 @@ use std::sync::{Arc, Mutex};
 #[cfg(all(feature = "offscreen", target_os = "macos"))]
 pub(crate) const STAND_IN_VARIABLE: &str = "CURSIO_NATIVE_STAND_IN";
 
-/// What a web view tells the window: these are the Mac's (Windows' are below). Only a system's web view makes one (`create`), and no test of the window does: it, `Refusal` and the window's way of hearing it are there and nowhere else,
-/// so that the GUI check of a system with no web view yet, its tests included, finds no `dead_code` in them (b2374). What the tests do read (`Change`, the pick's messages) is behind
-/// `any(target_os = "macos", test)`.
-#[cfg(target_os = "macos")]
+/// What a system's web view tells the window: one list for the two systems that have one, the Mac's and Windows' (in the build that has the layers), because a page says the same things on either. The variants marked
+/// `cfg(windows)` are the ones that only Windows' view says: its page is drawn into the window's own composition, so the window has to hear what a view of the system's own would have done by itself (that the web view
+/// cannot go on, that a page is made, the page's cursor, the keys that the window keeps from the page, a clearing that failed). A callback of the system makes one and nothing else (`macos`'s wire, `windows::wire`), which is
+/// why the queue below takes them from any thread. Only a system's web view makes one (`create`), and no test of the window does: it, `Refusal` and the window's way of hearing it are there and nowhere else, so that the GUI
+/// check of a system with no web view yet, its tests included, finds no `dead_code` in them (b2374). What the tests do read (`Change`, the pick's messages) is behind `any(target_os = "macos", test)`.
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]
 #[derive(Debug, PartialEq)]
 pub enum Event {
-    /// A tab's page changed in the way `Change` says.
+    /// A tab's page changed in the way `Change` says: its address, its title, whether it loads, which way it can go in its history, or that it did not load.
     Page { tab: TabId, change: Change },
-    /// A page asked for a window of its own (a link with a target, `window.open`): a new tab at this address.
+    /// A page asked for a window of its own (a link with a target, `window.open`): a new tab at this address. Windows tells it for a page that a person asked for and for no other.
     NewTab { from: TabId, url: String },
     /// Something was not done, and the person is told why.
     Refused { tab: TabId, what: Refusal },
-    /// The mouse went down on the page: the keyboard is the page's now.
+    /// The mouse went down on the page: the keyboard is the page's now. On Windows the window's composition gives a press to the page and not to the card under it, so the card's own focus never hears it.
     Pressed,
-    /// What the script of the pick said (see `pick::decode`).
+    /// What the script of the pick said (see `pick::decode`): the string that its function was called with, from the world that the script runs in.
     Script { tab: TabId, json: String },
-    /// A search in the page ended: whether anything was found.
+    /// A search in the page ended (on Windows also each time that the runtime counts the matches again while a search lives): whether anything was found.
     Found { tab: TabId, found: bool },
-    /// The process that draws a page ended and the page was loaded again.
+    /// The process that draws a page ended (on Windows also the browser process that every page belongs to) and the page is loaded again: the person is told so.
     Crashed { tab: TabId },
     /// What the browser had kept (cookies, logins, caches) is gone.
     Cleared,
-}
-
-/// What the web view of Windows tells the window, in the build that has it: that it cannot go on, that a tab's page is made, that the mouse went down on a page, that the cursor of the page may be another, that a page asked for a window, what a page says of itself (`Change`: it is also how a page that did not load is told), what a page refused to do, how a search in a page ended, that a page was loaded again after its process ended, how the clearing of what the pages kept ended, and what the script of the pick says. What the Mac's tells besides comes with the pages that Windows does not make yet.
-/// A callback of the system makes one and nothing else (`windows::wire`), which is why the queue below takes them from any thread.
-#[cfg(all(windows, feature = "native-browser"))]
-#[derive(Debug, PartialEq)]
-pub enum Event {
     /// The web view cannot go on, for the reason that `why` says (it is for the log): the window keeps the pictures from now on.
+    #[cfg(windows)]
     Down { why: String },
     /// A tab's page is made, and hidden: the window lays the pages out again, which shows it if its tab is in front. A page is made some time after its tab is opened (`Host::open` does not wait for it).
+    #[cfg(windows)]
     Made { tab: TabId },
-    /// The mouse went down on the page: the keyboard is the page's now. The window's composition gives a press to the page and not to the card under it, so the card's own focus never hears it.
-    Pressed,
     /// The cursor that the page asks for may be another: the page said so, or the pointer came to the page or left it. The window is drawn again, and asks `Host::cursor` there.
+    #[cfg(windows)]
     Cursor,
-    /// A tab's page changed in the way `Change` says: its address, its title, whether it loads, which way it can go in its history, or that it did not load.
-    Page { tab: TabId, change: Change },
-    /// A page asked for a window of its own (a link with a target, `window.open`) and a person asked for it: a new tab at this address.
-    NewTab { from: TabId, url: String },
-    /// Something was not done, and the person is told why (the Mac's words).
-    Refused { tab: TabId, what: Refusal },
-    /// A search in the page ended, or its count of matches changed: whether anything was found.
-    Found { tab: TabId, found: bool },
-    /// The process that draws a page ended (or the browser process that every page belongs to) and the page is loaded again: the person is told so, in the Mac's words.
-    Crashed { tab: TabId },
-    /// What the browser had kept (cookies, logins, caches) is gone.
-    Cleared,
     /// What the browser had kept is still there, for the reason that `why` says (it is for the log): the person is told so.
+    #[cfg(windows)]
     NotCleared { why: String },
     /// A key of the window's own (one of its chords) was pressed while the page had the keyboard: the web view showed it to the host before the page and the host took it from the page, so the window runs it as it
     /// runs a key that came to it by itself.
+    #[cfg(windows)]
     Chord(model::Stroke),
     /// A key of the browser's own (the address, reload, find, the size of the page, back to the Thread or the terminal) was pressed while the page had the keyboard, and was taken from the page: the window does what it says.
+    #[cfg(windows)]
     Act(model::Act),
-    /// What the script of the pick said (see `pick::decode`): the string that its function was called with, from the world that the script runs in.
-    Script { tab: TabId, json: String },
 }
 
 /// The same on a system that has no web view (`create`): no event is made there, and an enum with no variant has no value, so `Events::take` is always empty and what the window does
