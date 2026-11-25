@@ -1530,7 +1530,8 @@ mod translations {
         // through `tr!`, `tr_f!`, `tr_n!` and `tr_const!` now, and 84 stay bare on purpose, being no text of a window (the words that an agent is given on its own line, the names of editors and of
         // variables of the environment, the contexts of the keymap, the shell lines that resume or fork an agent, the lines of a dump or a log that a script or a person reads in a file, the code that
         // a plugin's failure is known by): 2104 to 1451 (the scanner of this file said so).
-        ("Workspace", 2093),
+        // On the stack, where the panel at the left of the panes was already gone, 8 of those 653 texts stood in code that went with it and are not lowered a second time: 2093 to 1448 (the scanner of this file said so).
+        ("Workspace", 1448),
         // Lowered by 56 where the body of the sheet of an agent's settings and the open card of a row of the Agents page left (`agent_page_retire`): what they said in bare English is
         // gone, and what the page of an agent says in their place is asked for through `tr!`, `tr_f!` and `tr_n!`; the row is 1907 to 1851 (the scanner of this file said so).
         // Lowered by 276 where `settings_ui.rs` went behind the language layer (`i18n_settings_a`, group A of the slice: 265 texts by the codemod, 11 by hand): 1851 to 1575 (the scanner of this file said so).
