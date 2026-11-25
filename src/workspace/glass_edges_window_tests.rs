@@ -510,7 +510,7 @@ const SIZES: [(f32, f32); 2] = [(1024.0, 660.0), (1440.0, 900.0)];
 /// The scene of each place of the list (at the left, at the right, put away, along the top) that has the most cards in it, the first of them: a card has there every kind of neighbour that
 /// a window gives it, and the float, which is held to nothing, is not one of them.
 fn fullest_scene_of_each_list_place() -> Vec<Scene> {
-    let cards = |scene: &Scene| (if scene.panes == Panes::One { 1 } else { 2 }) + usize::from(scene.files.is_some()) + usize::from(scene.sessions);
+    let cards = |scene: &Scene| (if scene.panes == Panes::One { 1 } else { 2 }) + usize::from(scene.files.is_some());
     [List::Left, List::Right, List::Away, List::Top]
         .into_iter()
         .filter_map(|list| {
