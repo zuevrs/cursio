@@ -420,3 +420,32 @@ fn what_the_states_of_a_thread_say_is_never_machine_speech() {
         assert!(!quiet::is_machine_speech(&line), "{line:?}");
     }
 }
+
+#[test]
+fn the_roster_of_tool_commands_is_machine_speech_by_its_label_and_a_sentence_that_begins_like_it_is_not() {
+    // omp 19.1.0 and later say what they mounted or took back so (a real `notice` of the source `toolCommands`; the words are those of omp's own source): the label is the
+    // speaker, and what follows is `added` or `removed` and names with no space in them, in one part or two.
+    for line in [
+        "Tool commands: added mcp__stubmcp_echo",
+        "Tool commands: removed mcp__stubmcp_echo",
+        "Tool commands: added resolve, reject, propose",
+        "Tool commands: added mcp__a_x, mcp__a_y; removed mcp__b_z",
+        "Tool commands: removed report_issue; added propose",
+    ] {
+        assert!(quiet::is_machine_speech(line), "{line}");
+        assert!(quiet::is_machine_speech(&format!("[{line}]")), "{line}");
+    }
+    // Neighbours of the same family: a sentence that begins with the label, a part that says neither verb, a name that is words, a third part, and the label with nothing after it.
+    for line in [
+        "Tool commands: added the new ones and removed the old",
+        "Tool commands: none are mounted yet",
+        "Tool commands: added",
+        "Tool commands: added ,",
+        "Tool commands: moved mcp__a_x",
+        "Tool commands: added a; removed b; added c",
+        "Tool commands:",
+        "The tool commands: removed mcp__a_x",
+    ] {
+        assert!(!quiet::is_machine_speech(line), "{line}");
+    }
+}

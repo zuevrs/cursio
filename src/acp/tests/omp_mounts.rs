@@ -14,6 +14,9 @@
 //!   `toolResult` alone (that stays, and the last test pins it).
 //!
 //! Each of the five is ONE quiet note now, and a session that is gone back to has none of them after its answer.
+//!
+//! A real omp was measured afterwards (2026-11-25, 19.0.0, 19.1.0 and 19.2.0, one stub MCP server): the line is a `notice` frame with a `source`, and 19.1.0 and later
+//! word the fact as the roster of the tool commands, which the last test pins.
 
 use super::omp_standin::*;
 use super::*;
@@ -130,4 +133,24 @@ fn the_messages_of_the_session_that_are_not_the_persons_or_the_agents_make_no_ro
     let (_wired, log) = up("omp-mounts-roles", &said);
     assert_eq!(raw_rows(&log), Vec::<String>::new(), "{:?}", log.items);
     assert_eq!(log.items.len(), 2, "the person's message and the answer: {:?}", log.items);
+}
+
+#[test]
+fn the_notice_that_a_real_omp_sends_for_a_server_is_the_one_quiet_note_in_the_words_of_every_version() {
+    // The frames as a real omp sent them for ONE stub MCP server (a real run, 2026-11-25): 19.0.0 words the fact as the device, 19.1.0 and 19.2.0 as the
+    // roster of the tool commands. The roster that takes the tool back is the words of omp's own source (`#notifyToolCommandMountDelta`), and it is no row.
+    let frames = [
+        r#"{"type":"notice","level":"info","message":"xd://: mounted mcp__stubmcp_echo","source":"xdev"}"#,
+        r#"{"type":"notice","level":"info","message":"Tool commands: added mcp__stubmcp_echo","source":"toolCommands"}"#,
+    ];
+    let taken_back = r#"{"type":"notice","level":"info","message":"Tool commands: removed mcp__stubmcp_echo","source":"toolCommands"}"#;
+    for (n, line) in frames.iter().enumerate() {
+        let (mut wired, mut log) = up(&format!("omp-mounts-real-{n}"), &[]);
+        let before = log.items.len();
+        omp_says(&mut wired, &mut log, line);
+        assert_eq!(notes(&log), ["Connected to MCP server: stubmcp\nstubmcp: echo"], "{line}: {:?}", log.items);
+        assert_eq!(log.items.len() - before, 1, "{line}: {:?}", log.items);
+        omp_says(&mut wired, &mut log, taken_back);
+        assert_eq!(log.items.len() - before, 1, "{line}, then the tool taken back: {:?}", log.items);
+    }
 }

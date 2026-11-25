@@ -5,15 +5,20 @@
 //! The same device says `unmounted` when it takes the tools back, and that is neither a row nor a note: it is the device's housekeeping, which is read here
 //! by no rule of its own but is one row of the table of machine speech (`quiet`: `<scheme>://: <verb> <names>`), kept in the file of the session.
 //!
-//! Which line of omp's protocol carries the words is not told by any wire that was recorded, so every way that a line of omp's can come to the
-//! Thread as words is read here: a note, and a thought in brackets (the bridge words a status of an extension so). The tests that say what each
-//! way did before this reading are `acp::tests::omp_mounts`.
+//! A real omp sends the fact as one `notice` frame (measured on 2026-11-25 with omp 19.0.0, 19.1.0 and 19.2.0 and one stub MCP server): 19.0.0 with the
+//! words of the device (source `xdev`), 19.1.0 and later with the roster of the tool commands, `Tool commands: added mcp__a_x` (source `toolCommands`),
+//! because 19.1.0 replaced the devices with commands. Every other way that a line of omp's can come to the Thread as words is read here as well: a note,
+//! and a thought in brackets (the bridge words a status of an extension so). The tests that say what each way did before this reading are
+//! `acp::tests::omp_mounts`.
 
 /// What a Thread's note of the servers begins with, as the note of one server and of several (`Connected to MCP server: a`, `... servers: a, b`).
 pub(super) const HEAD: &str = "Connected to MCP server";
 
 /// How the device is written before the word `mounted`.
 const DEVICE: &str = "xd://";
+/// How omp 19.1.0 and later begin the same fact, which they word as the roster of the tool commands (`Tool commands: added mcp__a_x, mcp__a_y; removed mcp__b_z`): the
+/// `notice` that a real omp 19.1.0 and 19.2.0 sent for one stub MCP server had the source `toolCommands`, where 19.0.0 had `xdev` and the words of the device.
+pub(super) const COMMANDS: &str = "Tool commands:";
 /// The names of the tools of an MCP server begin so, in omp: `mcp__<server>_<tool>`.
 const MCP: &str = "mcp__";
 
@@ -21,16 +26,25 @@ const MCP: &str = "mcp__";
 /// and on lines of its own as a status that was worded as a thought, and `mounted mcp__a_x, mcp__a_y` where the notice kept its source apart. A list that omp
 /// itself cut with an ellipsis is read as far as it goes. Anything else is no fact: words that only begin like one, a device that mounted what is no tool of an
 /// MCP server, or a list with a word in it that is no name. What the device says besides (`unmounted`, and every other fact of every other device) is machine
-/// speech, and `quiet` decides it by its form.
+/// speech, and `quiet` decides it by its form. The roster of omp 19.1.0 and later says it as `Tool commands: added mcp__a_x, mcp__a_y`: the `added` part is the
+/// fact (with `; removed ...` after it when some were taken back), and a roster that only takes tools back, or adds what is no tool of an MCP server, is no fact.
 pub(super) fn read(text: &str) -> Option<Vec<String>> {
     let text = text.trim();
     let text = text.strip_prefix('[').and_then(|inner| inner.strip_suffix(']')).map_or(text, str::trim);
+    if let Some(roster) = text.strip_prefix(COMMANDS) {
+        return tools_in(roster.split(';').find_map(|part| part.trim().strip_prefix("added "))?);
+    }
     let text = text.strip_prefix(DEVICE).map_or(text, |after| after.trim_start_matches(':').trim_start());
     let list = text.strip_prefix("mounted")?;
     // `mounted` is a word of its own: `mountedness` and `mounted:` are not it.
     if !list.starts_with(char::is_whitespace) {
         return None;
     }
+    tools_in(list)
+}
+
+/// The tools of a list of names (`mcp__a_x, mcp__a_y`, cut with an ellipsis where omp cut it), when it has one and every name is that of an MCP server's tool.
+fn tools_in(list: &str) -> Option<Vec<String>> {
     let list = list.trim().trim_end_matches('\u{2026}').trim_end_matches("...").trim_end();
     let tools: Vec<String> = list.split(',').map(str::trim).filter(|tool| !tool.is_empty()).map(str::to_string).collect();
     let names = |tool: &String| tool.strip_prefix(MCP).is_some_and(|rest| !rest.is_empty()) && !tool.contains(char::is_whitespace);

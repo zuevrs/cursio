@@ -242,3 +242,52 @@ fn the_servers_are_named_by_the_words_that_their_tools_share() {
         [("alpha".to_string(), vec!["one".to_string(), "three".to_string()]), ("beta".to_string(), vec!["two".to_string()])]
     );
 }
+
+/// What a real omp 19.1.0 and 19.2.0 sent for one stub MCP server in the `notice` frame of the source `toolCommands` (a real run, 2026-11-25); a real
+/// omp 19.0.0 sent `xd://: mounted mcp__stubmcp_echo` for the same server. The words of a roster that takes tools back are those of omp's own source (`#notifyToolCommandMountDelta`).
+const ROSTER: &str = "Tool commands: added mcp__stubmcp_echo";
+
+#[test]
+fn the_roster_of_omp_19_1_and_later_is_the_same_one_quiet_note_and_no_raw_row() {
+    let mut log = ChatLog::default();
+    log.apply(note(ROSTER));
+    assert_eq!(notes(&log), ["Connected to MCP server: stubmcp\nstubmcp: echo"], "{:?}", log.items);
+    assert_eq!(log.items.len(), 1, "and no other row: {:?}", log.items);
+    // The same fact told again as a thought changes nothing; a second server joins the note in its place, and what the roster takes back in the same line is not read.
+    log.apply(thought(ROSTER));
+    log.apply(note("Tool commands: added mcp__hindsight_diagnose, mcp__hindsight_ingest_document; removed mcp__stubmcp_echo"));
+    assert_eq!(notes(&log), ["Connected to MCP servers: stubmcp, hindsight\nstubmcp: echo\nhindsight: diagnose, ingest_document"], "{:?}", log.items);
+    assert_eq!(log.items.len(), 1, "{:?}", log.items);
+}
+
+#[test]
+fn a_roster_that_takes_tools_back_or_adds_what_is_no_mcp_tool_is_no_row_and_changes_no_note() {
+    for text in [
+        "Tool commands: removed mcp__hindsight_diagnose",
+        "Tool commands: removed resolve, reject",
+        "Tool commands: added resolve, reject, propose",
+        "Tool commands: added resolve; removed mcp__stubmcp_echo",
+    ] {
+        // A Thread that has its note of the servers keeps it as it was; one that heard nothing else has no row of the words and no note.
+        let mut log = ChatLog::default();
+        log.apply(note(ROSTER));
+        let before = log.items.clone();
+        log.apply(note(text));
+        log.apply(thought(text));
+        assert_eq!(log.items, before, "{text}: {:?}", log.items);
+        let mut log = ChatLog::default();
+        log.apply(note(text));
+        log.apply(thought(text));
+        assert!(log.items.is_empty(), "{text}: {:?}", log.items);
+    }
+    // A failure is told as it is, and a sentence that only begins with the label is the note it was.
+    let mut log = ChatLog::default();
+    log.apply(Event::Note { text: "Tool commands: removed mcp__stubmcp_echo".into(), bad: true });
+    assert_eq!(log.items.len(), 1, "{:?}", log.items);
+    for text in ["Tool commands: added the new ones and removed the old", "Tool commands: none are mounted yet", "Tool commands: added", "Tool commands: added mcp__a_x and mcp__b_y"] {
+        let mut log = ChatLog::default();
+        log.apply(note(text));
+        assert_eq!(log.items.len(), 1, "{text}: {:?}", log.items);
+        assert!(notes(&log).iter().all(|words| !words.starts_with(mounts::HEAD)), "{text}: {:?}", log.items);
+    }
+}
