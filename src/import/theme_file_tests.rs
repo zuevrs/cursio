@@ -110,7 +110,8 @@ fn the_same_file_chosen_twice_is_one_look_and_a_name_that_is_not_ascii_still_mak
     let (first, second) = (theme_file::bring(&path, &looks).unwrap(), theme_file::bring(&path, &looks).unwrap());
     assert_eq!(first, second);
     assert_eq!(std::fs::read_dir(&looks).unwrap().count(), 1);
-    for name in ["Тёмная", "日本語", "🌙", "a\u{7}b", "."] {
+    // A Unix file can have a bell in its name; a Windows file cannot (the system refuses the name, error 123), so there the name with the bell is left out and the others are tried.
+    for name in ["Тёмная", "日本語", "🌙", "a\u{7}b", "."].into_iter().filter(|name| cfg!(unix) || !name.chars().any(char::is_control)) {
         let look = theme_file::read(&put(&dir, &format!("{name}.conf"), ghostty_theme().as_bytes())).unwrap();
         assert!(valid_id(&look.id), "{name:?} made the id {:?}", look.id);
         assert!(!look.name.is_empty() && !look.name.chars().any(char::is_control), "{name:?} made the name {:?}", look.name);
