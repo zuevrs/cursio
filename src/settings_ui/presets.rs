@@ -183,7 +183,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (label, pick) = group[at].clone();
-        let name_of = |label: &str| format!("{id}-{}", probe::slug(label, String::new));
+        let name_of = |label: &str| format!("{id}-{}", probe::slug(crate::i18n::source(label), String::new));
         let name = name_of(label);
         // A stop of the Tab key: Enter and Space choose it, as a click does.
         let stop = self.stop(&name, cx);
@@ -232,7 +232,7 @@ impl SettingsView {
         let (dark, light) = (mode_theme(Appearance::Dark), mode_theme(Appearance::Light));
         let blocks = window(config::TabsLayout::Horizontal);
         let chosen = self.chosen;
-        let group = [("Dark", Pick::Theme(ThemeChoice::Dark)), ("Light", Pick::Theme(ThemeChoice::Light)), ("Auto", Pick::Theme(ThemeChoice::Auto))];
+        let group = [(tr!("Dark"), Pick::Theme(ThemeChoice::Dark)), (tr!("Light"), Pick::Theme(ThemeChoice::Light)), (tr!("Auto"), Pick::Theme(ThemeChoice::Auto))];
         controls::picture_track(&self.theme).children([
             self.preset("theme", &group, 0, chosen == ThemeChoice::Dark, mock(&blocks, &dark), cx),
             self.preset("theme", &group, 1, chosen == ThemeChoice::Light, mock(&blocks, &light), cx),
@@ -243,7 +243,7 @@ impl SettingsView {
     /// Where the tabs are, as two small windows of the look that is in use: along the top, or down the left side.
     pub(super) fn tabs_presets(&self, cx: &mut Context<Self>) -> Div {
         let chosen = self.config.tabs;
-        let group = [("Horizontal", Pick::Tabs(config::TabsLayout::Horizontal)), ("Vertical", Pick::Tabs(config::TabsLayout::Vertical))];
+        let group = [(tr!("Horizontal"), Pick::Tabs(config::TabsLayout::Horizontal)), (tr!("Vertical"), Pick::Tabs(config::TabsLayout::Vertical))];
         let card = |this: &Self, at: usize, layout: config::TabsLayout, cx: &mut Context<Self>| {
             this.preset("tabs-layout", &group, at, chosen == layout, mock(&window(layout), &this.theme), cx)
         };

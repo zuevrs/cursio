@@ -17,14 +17,14 @@ const NAME_MOST: usize = 22;
 pub(super) fn this_label(name: &str) -> String {
     let shown = crate::graphemes::head(name, NAME_MOST);
     let ellipsis = if shown.len() < name.len() { "\u{2026}" } else { "" };
-    format!("This project: {shown}{ellipsis}")
+    tr_f!("This project: {shown}{ellipsis}", shown = shown, ellipsis = ellipsis)
 }
 
 /// What the dimmed row says of itself.
-pub(super) const SAME_FOR_EVERY_PROJECT: &str = "Same for every project";
+pub(super) const SAME_FOR_EVERY_PROJECT: &str = tr_const!("Same for every project");
 
 /// What the link that takes a project's own setting away says.
-pub(super) const RESET_TO_GENERAL: &str = "Reset to general";
+pub(super) const RESET_TO_GENERAL: &str = tr_const!("Reset to general");
 
 /// How a row that `This project` dims is drawn, as data: the ink of each part of its words and how much of that ink is left (1.0 is the ink as
 /// the theme has it), and how much is left of its control. `row_line` draws the row from this and `tests/dimmed_rows.rs` reads what the words
@@ -229,7 +229,7 @@ impl SettingsView {
                     .text_size(px(11.5))
                     .text_color(theme.text_dim)
                     .hover(move |style| style.text_color(ink))
-                    .child(RESET_TO_GENERAL)
+                    .child(tr!(RESET_TO_GENERAL))
                     // The row of a switch is pressed anywhere to flip it: this press is the link's alone.
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
@@ -248,15 +248,15 @@ impl SettingsView {
         let view = self.shown();
         let said = match view.default_chat_agent.as_deref() {
             Some(name) => SharedString::from(name.to_string()),
-            None => SharedString::from("The first that is ready"),
+            None => SharedString::from(tr!("The first that is ready")),
         };
         let control = named(
             div().flex_none().text_size(px(12.5)).text_color(theme.text_dim).child(said),
             || "settings-project-default-agent".to_string(),
         );
         let row = self.row(
-            "Default agent",
-            "The agent a new Thread in this project starts with. Choose it in the list below",
+            tr!("Default agent"),
+            tr!("The agent a new Thread in this project starts with. Choose it in the list below"),
             "default agent new thread start project first ready",
             control,
         );
@@ -266,7 +266,7 @@ impl SettingsView {
     /// The choice at the top of a page with a row that may differ: `All projects` and `This project: NAME`, one stop of the Tab key.
     pub(super) fn scope_strip(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(front) = &self.front else { return div().into_any_element() };
-        let labels = [SharedString::from("All projects"), SharedString::from(this_label(&front.name))];
+        let labels = [SharedString::from(tr!("All projects")), SharedString::from(this_label(&front.name))];
         let chosen = usize::from(self.scope == Scope::This);
         let theme = self.theme;
         let tabs = labels.into_iter().enumerate().map(|(ix, label)| {
