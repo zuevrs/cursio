@@ -528,7 +528,7 @@ impl Workspace {
         self.note_closing(ix, cx);
         let tab = self.tabs.remove(ix);
         // A question about closing this tab (`close_ask`) has nothing left to be about.
-        if self.close_ask_tab() == Some(tab.id) {
+        if self.close_ask.is_about_tab(tab.id) {
             self.close_ask.dismiss();
         }
         self.goto.forget_tab(tab.id);

@@ -119,6 +119,11 @@ impl State {
         self.open.as_ref().is_some_and(|ask| ask.target == target)
     }
 
+    /// Whether the open question is about this tab, whether or not what it asks about is still there: a tab that is closed puts its question away with it (`close_tab_at`).
+    pub(super) fn is_about_tab(&self, tab: u64) -> bool {
+        self.open.as_ref().is_some_and(|ask| ask.tab == tab)
+    }
+
     /// Whether a question is open, for the tests.
     #[cfg(test)]
     pub(super) fn is_open(&self) -> bool {
@@ -139,9 +144,19 @@ impl State {
 }
 
 impl Workspace {
-    /// The tab that the open question is about: its chip or row is dimmed.
+    /// The tab that the open question is about, while the question is drawn: its chip or row is dimmed. Not once the tab or the pane that it asks about has gone another way (the program of the
+    /// pane ended, the pane was closed from its own menu): no card is drawn then, and a tab that stood back for it would stay faint under none.
     pub(super) fn close_ask_tab(&self) -> Option<u64> {
-        self.close_ask.open.as_ref().map(|ask| ask.tab)
+        self.close_ask.open.as_ref().filter(|ask| self.close_ask_is_about_something(ask)).map(|ask| ask.tab)
+    }
+
+    /// Whether the tab that the question is about is still there, and the pane too where it is about a pane.
+    fn close_ask_is_about_something(&self, ask: &Ask) -> bool {
+        self.tabs.iter().any(|tab| tab.id == ask.tab)
+            && match ask.target {
+                Target::Pane(id) => self.panes.contains_key(&id),
+                Target::Tab(_) => true,
+            }
     }
 
     /// The programs among `leaves` that closing would end: the agents that wait or work, then those that ended while nobody looked (named only where something is busy, so that the
@@ -235,14 +250,7 @@ impl Workspace {
 
     /// The question, or nothing while none is open (or its tab, or its pane, has gone).
     pub(super) fn render_close_ask(&self, size: (f32, f32), cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        let about_something = |ask: &&Ask| {
-            self.tabs.iter().any(|tab| tab.id == ask.tab)
-                && match ask.target {
-                    Target::Pane(id) => self.panes.contains_key(&id),
-                    Target::Tab(_) => true,
-                }
-        };
-        let Some(ask) = self.close_ask.open.as_ref().filter(about_something) else {
+        let Some(ask) = self.close_ask.open.as_ref().filter(|ask| self.close_ask_is_about_something(ask)) else {
             probe::forget_named("close-ask");
             return None;
         };

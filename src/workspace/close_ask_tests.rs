@@ -12,6 +12,9 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::time::Duration;
 
+// A pane that the card asks about ends by itself while the card is up.
+mod pane_gone;
+
 // Numbers that no other test gives a pane.
 const FIRST: PaneId = 9900;
 
