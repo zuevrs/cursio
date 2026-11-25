@@ -2,11 +2,12 @@
 //! say. What runs `curl` is tried on a stand-in program of the test's own; no test reaches a network.
 
 use super::feed::{self, MOST_ENTRIES, read_feed};
-#[cfg(unix)]
 use super::feed::MOST_FEED_BYTES;
 use super::*;
 #[cfg(unix)]
 use crate::testkit::stage;
+#[cfg(windows)]
+use crate::testkit::stage_windows;
 
 const REPO: &str = "cursio-dev/cursio";
 
@@ -122,14 +123,39 @@ fn curl(dir: &Path, body: &str, exit: i32) -> PathBuf {
     stage::executable(&dir.join("curl"), format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{here}/calls'\ncat '{here}/body'\nexit {exit}\n"))
 }
 
-#[cfg(unix)]
+/// The same `curl` on Windows: a program of the test's own, built once by the compiler that builds the tests, for a batch file is given each word in quotes and this one writes
+/// the words as they were given, a line for each start.
+#[cfg(windows)]
+fn curl(dir: &Path, body: &str, exit: i32) -> PathBuf {
+    std::fs::write(dir.join("body"), body).unwrap();
+    std::fs::write(dir.join("exit"), exit.to_string()).unwrap();
+    stage_windows::built(dir, "curl.exe", "update-feed-curl", CURL_SOURCE).expect("a compiler to build the stand-in with")
+}
+
+/// What `curl` is built from on Windows: it writes the words it was given on a line of `calls`, says what `body` beside it holds and ends with what `exit` holds.
+#[cfg(windows)]
+const CURL_SOURCE: &str = r#"
+use std::io::Write as _;
+
+fn main() {
+    let here = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut calls = std::fs::OpenOptions::new().create(true).append(true).open(here.join("calls")).unwrap();
+    writeln!(calls, "{}", args.join(" ")).unwrap();
+    drop(calls);
+    let body = std::fs::read(here.join("body")).unwrap_or_default();
+    std::io::stdout().write_all(&body).unwrap();
+    let code = std::fs::read_to_string(here.join("exit")).ok().and_then(|text| text.trim().parse().ok()).unwrap_or(0);
+    std::process::exit(code);
+}
+"#;
+
 fn world(name: &str) -> PathBuf {
     let dir = crate::testkit::scratch::fresh(&format!("update-feed-{name}"));
     assert!(!dir.to_string_lossy().contains('\''));
     dir
 }
 
-#[cfg(unix)]
 #[test]
 fn the_program_is_asked_once_and_what_it_writes_is_read() {
     let dir = world("ask");
@@ -142,7 +168,6 @@ fn the_program_is_asked_once_and_what_it_writes_is_read() {
     assert!(!calls.contains(env!("CARGO_PKG_VERSION")), "no version of ours is in it");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_program_that_ends_in_an_error_or_is_not_there_or_writes_a_flood_says_why() {
     let dir = world("trouble");
@@ -161,7 +186,6 @@ fn a_program_that_ends_in_an_error_or_is_not_there_or_writes_a_flood_says_why() 
     assert_eq!(answer, Answer::Newest("0.1.0-alpha.4".to_string()), "the head and the first entries are all that is read");
 }
 
-#[cfg(unix)]
 #[test]
 fn the_look_asks_the_channel_the_config_names() {
     let dir = world("channel");

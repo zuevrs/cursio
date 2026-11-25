@@ -1,11 +1,13 @@
 //! `Check for Updates` (`now.rs`): when a press asks and when it does not, the sentence of each way it ends, what curl's own exit codes say, and
-//! what an answer leaves in the record. What runs is a stand-in for `curl`, a script of the test's own staged by `testkit::stage`; no test
+//! what an answer leaves in the record. What runs is a stand-in for `curl`, a script of the test's own staged by `testkit::stage` (a batch file on Windows); no test
 //! starts the real `curl` or reaches a network.
 
 use super::now::{self, Press, curl_words, head_words, press, said};
 use super::*;
 #[cfg(unix)]
 use crate::testkit::stage;
+#[cfg(windows)]
+use crate::testkit::stage_windows;
 
 const REPO: &str = "cursio-dev/cursio";
 const NOW: u64 = 1_800_000_000;
@@ -17,7 +19,6 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 
-#[cfg(unix)]
 fn tag_head(tag: &str) -> String {
     format!("HTTP/2 302 \r\nserver: GitHub.com\r\nlocation: https://github.com/{REPO}/releases/tag/{tag}\r\ncontent-length: 0\r\n\r\n")
 }
@@ -27,6 +28,13 @@ fn tag_head(tag: &str) -> String {
 fn curl(dir: &Path, head: &str, exit: i32) -> PathBuf {
     std::fs::write(dir.join("head.txt"), head).unwrap();
     stage::executable(&dir.join("curl"), format!("#!/bin/sh\ncat '{}/head.txt'\nexit {exit}\n", dir.display()))
+}
+
+/// The same `curl` on Windows: a batch file.
+#[cfg(windows)]
+fn curl(dir: &Path, head: &str, exit: i32) -> PathBuf {
+    std::fs::write(dir.join("head.txt"), head).unwrap();
+    stage_windows::batch(dir, "curl", &format!("type \"{}\\head.txt\"\nexit /b {exit}", dir.display()))
 }
 
 #[test]
@@ -109,7 +117,6 @@ fn a_head_that_is_no_answer_says_what_github_did() {
     assert_eq!(head_words("not a head at all"), "GitHub did not answer");
 }
 
-#[cfg(unix)]
 #[test]
 fn the_ask_that_says_why_reads_what_the_plain_ask_reads() {
     let dir = folder("why-ok");
@@ -118,7 +125,6 @@ fn the_ask_that_says_why_reads_what_the_plain_ask_reads() {
     assert_eq!(ask(program.as_os_str(), REPO), Answer::Newest("0.1.0-alpha.4".into()));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_curl_that_ends_in_an_error_gives_its_words() {
     let dir = folder("why-exit");
@@ -128,7 +134,6 @@ fn a_curl_that_ends_in_an_error_gives_its_words() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_page_that_is_not_there_says_so_and_a_repository_that_is_not_open_is_that_page() {
     let dir = folder("why-404");
@@ -144,11 +149,13 @@ fn a_program_that_is_not_there_says_it_was_not_found() {
     assert_eq!(why.as_deref(), Some("curl was not found"));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_flood_is_no_answer_and_says_so() {
     let dir = folder("why-flood");
+    #[cfg(unix)]
     let program = stage::executable(&dir.join("curl"), "#!/bin/sh\nhead -c 200000 /dev/zero | tr '\\0' 'a'\nexit 0\n");
+    #[cfg(windows)]
+    let program = stage_windows::flood(&dir, "curl", b'a', 200_000);
     let (answer, why) = ask_why(program.as_os_str(), REPO);
     assert_eq!(answer, Answer::Nothing);
     assert_eq!(why.as_deref(), Some("GitHub sent more than a page head is"));
