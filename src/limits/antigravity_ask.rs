@@ -682,37 +682,65 @@ mod tests {
         launch
     }
 
-    #[cfg(unix)]
+    /// `stand_in` for a test of both systems: on a Unix the script that `stand_in` stages from `body`, and on Windows a batch file of the lines `windows`, as strict about its words (`-p /usage`) as the
+    /// script is. The lines say what `body` says (a `%` is `%%` in a batch file), and the batch file ends well where the lines end without an exit of their own.
+    fn stand_in_for(dir: &std::path::Path, body: &str, windows: &str) -> Launch {
+        #[cfg(unix)]
+        {
+            let _ = windows;
+            stand_in(dir, body)
+        }
+        #[cfg(windows)]
+        {
+            let _ = body;
+            let lines = format!("if not \"%~1\"==\"-p\" goto unknown\nif not \"%~2\"==\"/usage\" goto unknown\n{windows}\nexit /b 0\n:unknown\n>&2 echo unknown arguments\nexit /b 2");
+            asking(crate::testkit::stage_windows::batch(dir, "stand-in", &lines))
+        }
+    }
+
+    /// What stands in for a program that says nothing for half a minute: on a Unix the shell that sleeps (`sleep 30`), on Windows a batch file that waits (`ping`) for as long.
+    fn silent_for_half_a_minute(dir: &std::path::Path) -> Launch {
+        #[cfg(unix)]
+        {
+            let _ = dir;
+            Launch { program: PathBuf::from("/bin/sh"), args: vec!["-c".to_string(), "sleep 30".to_string()] }
+        }
+        #[cfg(windows)]
+        {
+            Launch { program: crate::testkit::stage_windows::batch(dir, "silent", "ping -n 31 127.0.0.1 >nul"), args: Vec::new() }
+        }
+    }
+
     #[test]
     fn a_program_that_prints_a_report_is_asked_read_and_ended() {
         let dir = crate::testkit::scratch::Scratch::new("antigravity_ask_stand_in");
         let report = "echo 'Model quota usage'\necho 'Gemini 3.8 Pro   45% used  resets in 3h 12m'\necho 'Claude Sonnet 5.5   90% remaining, resets in 3d'\n";
-        let told = run(&stand_in(dir.create(), report), crate::testkit::slack_for(Duration::from_secs(20)), NOW).expect("the stand-in answers");
+        let windows = "echo Model quota usage\necho Gemini 3.8 Pro   45%% used  resets in 3h 12m\necho Claude Sonnet 5.5   90%% remaining, resets in 3d";
+        let told = run(&stand_in_for(dir.create(), report, windows), crate::testkit::slack_for(Duration::from_secs(20)), NOW).expect("the stand-in answers");
         assert_eq!(told.five_hour.map(|window| window.used), Some(45.0));
         assert_eq!(told.week.map(|window| window.used), Some(10.0));
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_program_that_says_it_is_not_signed_in_on_its_error_stream_is_a_sign_in_and_one_that_prints_no_quota_is_none() {
         let dir = crate::testkit::scratch::Scratch::new("antigravity_ask_errors");
         let within = crate::testkit::slack_for(Duration::from_secs(20));
-        let signed_out = stand_in(dir.create(), "echo 'error: not signed in' >&2\nexit 1");
+        let signed_out = stand_in_for(dir.create(), "echo 'error: not signed in' >&2\nexit 1", ">&2 echo error: not signed in\nexit /b 1");
         assert_eq!(run(&signed_out, within, NOW), Err(Failure::SignIn));
-        let failing = stand_in(dir.create(), "echo 'error: the service is down' >&2\nexit 1");
+        let failing = stand_in_for(dir.create(), "echo 'error: the service is down' >&2\nexit 1", ">&2 echo error: the service is down\nexit /b 1");
         assert_eq!(run(&failing, within, NOW), Err(Failure::Refused("error: the service is down".to_string())));
-        let none = stand_in(dir.create(), "echo 'Quota is unlimited'\nexit 0");
+        let none = stand_in_for(dir.create(), "echo 'Quota is unlimited'\nexit 0", "echo Quota is unlimited\nexit /b 0");
         assert_eq!(run(&none, within, NOW), Err(Failure::NoQuotas));
-        let quiet = stand_in(dir.create(), "exit 0");
+        let quiet = stand_in_for(dir.create(), "exit 0", "exit /b 0");
         assert_eq!(run(&quiet, within, NOW), Err(Failure::Silent));
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_program_that_is_not_there_is_not_installed_and_one_that_says_nothing_is_given_up_on() {
+        let dir = crate::testkit::scratch::Scratch::new("antigravity_ask_silent");
         let missing = asking(PathBuf::from("/nonexistent/agy"));
         assert_eq!(run(&missing, Duration::from_secs(5), NOW), Err(Failure::NotInstalled));
-        let quiet = Launch { program: PathBuf::from("/bin/sh"), args: vec!["-c".to_string(), "sleep 30".to_string()] };
+        let quiet = silent_for_half_a_minute(dir.create());
         let began = Instant::now();
         assert_eq!(run(&quiet, Duration::from_millis(400), NOW), Err(Failure::Silent));
         assert!(began.elapsed() < Duration::from_secs(10), "it gave up when its time was out, and did not wait for the program");
