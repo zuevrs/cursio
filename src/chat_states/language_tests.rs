@@ -87,10 +87,11 @@ fn a_note_of_a_press_that_could_not_be_carried_out_is_known_by_its_key_and_by_th
 
     let _speaking = i18n::forced::speak(Lang::Ru);
     let said = tr!(NOT_SENT_NOT_OPEN);
-    assert_eq!(said, "Thread не открыт: нажмите «Повторить» выше.");
+    // Mended to the new fact: the glossary of the Russian window says Тред for Thread.
+    assert_eq!(said, "Тред не открыт: нажмите «Повторить» выше.");
     assert!(is_refusal(said), "what a Russian window says of the press");
     assert!(is_refusal(NOT_SENT_NOT_OPEN), "and the English text of a place that has not asked the table yet");
-    assert!(!is_refusal("Thread не открыт"), "a note that is neither");
+    assert!(!is_refusal("Тред не открыт"), "a note that is neither");
 }
 
 /// The sources of this slice, as a path from the root of the crate: the Thread's states and the words of an error that it has, the first screen, the

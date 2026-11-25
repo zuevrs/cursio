@@ -84,6 +84,38 @@ fn with_russian_english_words_find_the_row_by_its_english_title_and_its_english_
 }
 
 #[test]
+fn with_russian_a_name_of_the_glossary_is_found_by_its_russian_word_and_by_the_english_one() {
+    const THREAD: &str = "cmd:New Thread";
+    const TASK: &str = "cmd:New task...";
+    let rows = || -> Vec<Entry> { [Command::NewChat, Command::NewTask, Command::Bigger].into_iter().map(Entry::command).collect() };
+
+    // With English the row is what its code wrote, and the Russian word finds nothing.
+    let english = rows();
+    assert_eq!((english[0].title.as_str(), english[1].title.as_str()), ("New Thread", "New task..."));
+    assert!(found(&english, "тред").is_empty() && found(&english, "задача").is_empty());
+    assert_eq!(found(&english, "thread")[0], THREAD);
+
+    // With Russian the row is shown in the words of the glossary (Thread is Тред, a Task is a Задача) and keeps its English title as its key.
+    let _speaking = i18n::forced::speak(Lang::Ru);
+    let russian = rows();
+    let (thread, task) = (russian[0].title.to_lowercase(), russian[1].title.to_lowercase());
+    assert!(thread.contains("тред") && !thread.contains("thread"), "{thread}");
+    assert!(task.contains("задач") && !task.contains("task"), "{task}");
+    assert_eq!((english_title(&russian[0]), english_title(&russian[1])), ("New Thread", "New task..."));
+
+    // The English word finds the row that is shown in Russian, as the Russian word does.
+    assert_eq!(found(&russian, "thread")[0], THREAD);
+    assert_eq!(found(&russian, "new thread")[0], THREAD);
+    assert_eq!(found(&russian, "тред")[0], THREAD);
+    assert_eq!(found(&russian, "task")[0], TASK);
+    assert_eq!(found(&russian, "new task")[0], TASK);
+    assert_eq!(found(&russian, "задач")[0], TASK);
+    // The words of the table's list for the row find it too: the English ones and the Russian ones, and a word that people used before the glossary was written.
+    assert_eq!(found(&russian, "conversation")[0], THREAD);
+    assert_eq!(found(&russian, "чат")[0], THREAD);
+}
+
+#[test]
 fn the_ranker_holds_the_second_title_up_to_the_query_as_it_holds_the_shown_one() {
     let cand = |title| goto::Cand { title, detail: "", keywords: "" };
     let found = |query: &str, rows: &[(&'static str, &'static str)]| {

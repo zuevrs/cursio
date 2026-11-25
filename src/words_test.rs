@@ -1408,8 +1408,24 @@ mod translations {
     /// The words of Russian, as the program reads them.
     const RU: &str = include_str!("../i18n/ru.tsv");
 
-    /// The window's own names, which the words of a table leave in English until the owner has looked at the glossary.
-    const GLOSSARY: &[&str] = &["Thread", "Terminal", "Worktree", "Project", "Session", "Manager", "Board", "Pane", "Computer", "Task", "Folder"];
+    /// The window's own names and the words that the Russian window says for them (the owner's glossary of the Russian interface, approved on 2026-11-25): the English name, its word in the
+    /// nominative, and the stems by which that word is known in every case and number. A word of the name has one entry of the stems (`Рабочее дерево` has two); the stems that a word
+    /// has when none of them is in every form stand with a bar between them (`доск|досок`: the board of a sentence and the boards of a count). `Терминал` is the ordinary word and was
+    /// never asked. A name in a text is said by the words of its row in this Russian word, in the case and the number that the sentence needs, and never in its English one.
+    const GLOSSARY: &[(&str, &str, &[&str])] = &[
+        ("Thread", "Тред", &["тред"]),
+        ("Terminal", "Терминал", &["терминал"]),
+        ("Worktree", "Рабочее дерево", &["рабоч", "дерев"]),
+        ("Automation", "Автоматизация", &["автоматизаци"]),
+        ("Project", "Проект", &["проект"]),
+        ("Session", "Сессия", &["сесси"]),
+        ("Manager", "Менеджер", &["менеджер"]),
+        ("Board", "Доска", &["доск|досок"]),
+        ("Pane", "Панель", &["панел"]),
+        ("Computer", "Компьютер", &["компьютер"]),
+        ("Task", "Задача", &["задач"]),
+        ("Folder", "Папка", &["папк|папок"]),
+    ];
 
     /// The rows of the plan's table (the survey of the window's texts, by area), in the order the plan lists them, and how many English texts of the window each still has outside
     /// `tr!` (`bare_in`). The numbers only go down, and a test fails both ways, as `accent_rules` does: a text that is added to a window file is written through `tr!`, and
@@ -1943,12 +1959,14 @@ mod tests { fn t() { let _ = "A text in a test."; } }
         holes
     }
 
-    /// Whether a text has `word` as a word of its own, or as its plural.
+    /// Whether a text has `word` as a word of its own, or as its plural. An occurrence that a letter, or one of `-`, `_`, `/`, `\`, `<` and `>`, touches is part of a longer word or of a
+    /// name in code (`<project>-worktrees`), and no word of the sentence.
     fn has_word(text: &str, word: &str) -> bool {
         text.match_indices(word).any(|(at, _)| {
             let before = text[..at].chars().next_back();
             let after = text[at + word.len()..].trim_start_matches('s').chars().next();
-            !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+            let touched = |side: Option<char>| side.is_some_and(|c| c.is_alphanumeric() || "-_/\\<>".contains(c));
+            !touched(before) && !touched(after)
         })
     }
 
@@ -2008,8 +2026,36 @@ mod tests { fn t() { let _ = "A text in a test."; } }
         assert!(stale.is_empty(), "{}", stale.join("\n"));
     }
 
+    /// What a person reads of a text: its holes and the spans between backticks are taken out (the way `has_words` reads it).
+    fn read_of(text: &str) -> String {
+        blank_spans(&blank_spans(&text.replace("{{", "").replace("}}", ""), '`', '`', ""), '{', '}', "{}")
+    }
+
+    /// Whether the words of a row say the Russian word of a name of the glossary: each of its words by one of its stems, in any case and number.
+    fn says_in_russian(words: &str, stems: &[&str]) -> bool {
+        let words = read_of(words).to_lowercase();
+        stems.iter().all(|word| word.split('|').any(|stem| words.contains(stem)))
+    }
+
+    /// What is wrong, against the glossary, with the words (each form of a counted noun is one) of the row of a text: a name of the glossary said in English, and a name that the text has
+    /// with its capital, which is the window's own name for the thing, and that the words do not say in its Russian word. A name in plain speech (`folder`, `computers`) is not owed
+    /// in a sentence that is put in other words, but is never left in English either.
+    fn glossary_faults(key: &str, said: &[&str]) -> Vec<String> {
+        let (named, mut faults) = (read_of(key), Vec::new());
+        for (english, russian, stems) in GLOSSARY {
+            for words in said {
+                if has_word(&read_of(words).to_lowercase(), &english.to_lowercase()) {
+                    faults.push(format!("{words:?} says {english} in English: the Russian window says {russian}, in the case and the number that the sentence needs"));
+                } else if has_word(&named, english) && !says_in_russian(words, stems) {
+                    faults.push(format!("{key:?} has the name {english} and {words:?} does not say it as {russian}, in the case and the number that the sentence needs"));
+                }
+            }
+        }
+        faults
+    }
+
     #[test]
-    fn a_word_of_the_glossary_that_a_text_has_stays_english_in_its_words() {
+    fn a_name_of_the_glossary_is_said_in_its_russian_word_by_every_row_and_never_in_its_english_one() {
         let mut wrong = Vec::new();
         for (line, row) in i18n::rows(RU) {
             let (key, said): (&str, Vec<&str>) = match row {
@@ -2017,13 +2063,41 @@ mod tests { fn t() { let _ = "A text in a test."; } }
                 Row::Counted { key, forms } => (key, forms.to_vec()),
                 Row::Bad => continue,
             };
-            for word in GLOSSARY.iter().filter(|word| has_word(key, word)) {
-                for words in said.iter().filter(|words| !words.contains(*word)) {
-                    wrong.push(format!("i18n/ru.tsv:{line}: {key:?} has the word {word} of the glossary and {words:?} does not: it stays English until the owner has looked at the glossary"));
-                }
-            }
+            wrong.extend(glossary_faults(key, &said).into_iter().map(|fault| format!("i18n/ru.tsv:{line}: {fault}")));
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn the_glossary_finds_a_name_that_stays_english_and_a_name_that_the_words_do_not_say_and_lets_the_russian_word_in_every_case_pass() {
+        let faults = |key: &str, said: &[&str]| glossary_faults(key, said).len();
+        // Thread: the name in the cases that a sentence puts it in, and in the plural.
+        assert_eq!(faults("This Thread could not be drawn", &["Этот Тред не удалось отобразить"]), 0);
+        assert_eq!(faults("Not available in a Thread", &["Недоступно в Треде"]), 0);
+        assert_eq!(faults("The Threads of {names} need it", &["Для {names} нужны Треды"]), 0);
+        assert_eq!(faults("{n} Thread", &["{n} Тред", "{n} Треда", "{n} Тредов"]), 0, "each form of a counted noun is read");
+        assert_eq!(faults("This Thread could not be drawn", &["Этот Thread не удалось отобразить"]), 1, "the English name is kept");
+        assert_eq!(faults("This Thread could not be drawn", &["Этот чат не удалось отобразить"]), 1, "another word stands in its place");
+        assert_eq!(faults("{n} Thread", &["{n} Тред", "{n} Threads", "{n} Тредов"]), 1, "one form of three keeps it");
+        // A name of two words has both, and a word with a form that has no first stem (the boards, the folders) is told by the bar.
+        assert_eq!(faults("Removes the task's Worktree", &["Убирает рабочее дерево задачи"]), 0);
+        assert_eq!(faults("Worktrees", &["Рабочие деревья"]), 0);
+        assert_eq!(faults("A Worktree", &["Дерево"]), 1, "the first word of the name is missing");
+        assert_eq!(faults("Boards", &["Досок"]), 0);
+        assert_eq!(faults("Folders", &["Папок"]), 0);
+        assert_eq!(faults("Panes", &["Панели"]), 0);
+        // A name in plain speech is not owed in a sentence that is put in other words, and is never left in English.
+        assert_eq!(faults("Show only online computers", &["Только компьютеры онлайн"]), 0);
+        assert_eq!(faults("Show only online computers", &["Только онлайн"]), 0);
+        assert_eq!(faults("Show only online computers", &["Только computers онлайн"]), 1);
+        // What is a hole or is between backticks is no word of the name: it is a value or code.
+        assert_eq!(faults("Open {folder} in `Terminal`", &["Открыть {folder} в `Terminal`"]), 0);
+        assert_eq!(faults("A folder of the {project}", &["Папка проекта {project}"]), 0);
+        // A word that only holds the letters of a name is another word.
+        assert_eq!(faults("A tasking and a threading", &["Tasking и threading"]), 0);
+        // A name that code joins to another (the folder that is made beside a project) is no word of the sentence; the same name with spaces round it is one.
+        assert_eq!(faults("Next to each project, in <project>-worktrees", &["Рядом с каждым проектом, в <project>-worktrees"]), 0);
+        assert_eq!(faults("Next to each project, in <project>-worktrees", &["Рядом с каждым проектом, в worktrees"]), 1);
     }
 
     /// The texts that the side question (b2426), the ask mode (b2396) and the door of the skills (b2400) put through `tr!` have a row of their own in the table (b2590): they were asked for

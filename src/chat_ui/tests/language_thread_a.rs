@@ -40,7 +40,8 @@ fn a_sentence_of_the_thread_with_a_hole_is_put_together_by_the_sentence_of_the_t
     assert_eq!(away_words("omp", "compact", false), "/compact is not available in a Thread with omp.");
 
     let _speaking = i18n::forced::speak(Lang::Ru);
-    assert_eq!(away_words("", "compact", false), "Команда /compact недоступна в Thread.", "the hole is the name of the command, as the command line knows it");
+    // Mended to the new fact: the glossary of the Russian window says Тред for Thread, here in its prepositional case.
+    assert_eq!(away_words("", "compact", false), "Команда /compact недоступна в Треде.", "the hole is the name of the command, as the command line knows it");
     // A sentence that the table has no words for is the English one with its holes filled, as it always was.
     assert_eq!(away_words("omp", "compact", false), "/compact is not available in a Thread with omp.");
 }
