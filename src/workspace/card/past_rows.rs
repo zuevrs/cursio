@@ -155,7 +155,9 @@ impl Workspace {
     /// The keyboard goes from the filter into the rows, at the first of them, where the keys of the Sessions list are heard (`sessions_list_key`). Where no row is listed (the switch is
     /// off, the words let none through) the keyboard stays where it was, and the answer is no.
     pub(in crate::workspace) fn enter_session_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let any = self.sessions_root().is_some_and(|root| !self.shown_earlier_rows(&root, cx).is_empty());
+        // Rows that the switch has put away are no rows of the list; the card of a strip draws its rows whatever the switch says.
+        let listed = !self.sessions_are_rows() || self.sidebar.past;
+        let any = listed && self.sessions_root().is_some_and(|root| !self.shown_earlier_rows(&root, cx).is_empty());
         if !any {
             return false;
         }

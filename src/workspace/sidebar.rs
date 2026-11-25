@@ -2581,7 +2581,6 @@ impl Workspace {
                 } else {
                     spacer += computers::QUIET;
                 }
-                y += computers::QUIET;
             }
             flush_spacer(&mut list, &mut spacer);
             list
