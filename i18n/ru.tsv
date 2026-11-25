@@ -2013,3 +2013,181 @@ That link does not point at a pull request on GitHub.	Ссылка не указ
 That link does not say what the server is: one program to start, or one web address to reach.	В ссылке не сказано, что это за сервер: нужна одна программа для запуска или один веб-адрес.
 That link gives the server no name that the library can keep: lowercase letters, digits and hyphens.	Ссылка не даёт серверу имени, которое сможет сохранить библиотека: строчные буквы, цифры и дефисы.
 That link does not name an agent and a session that Cursio can go back to, so nothing was opened.	Ссылка не называет агента и сессию, к которым Cursio может вернуться, поэтому ничего не открыто.
+# src/workspace/page_pickers.rs
+Choose folder…	Выбрать папку…
+Add another computer	Добавить ещё один компьютер
+There is no agent to start in that folder	Для этой папки нет агента, которого можно запустить
+# src/workspace/palette.rs
+No computer is known	Нет известных компьютеров
+# src/workspace/pane_minimap.rs
+Pane {number} of {total}	Панель {number} из {total}
+# src/workspace/pane_names.rs
+Name this pane	Назовите эту панель
+# src/workspace/pane_reset.rs
+Terminal reset	Терминал сброшен
+# src/workspace/pane_trail.rs
+There is no other pane to go to	Нет другой панели, куда можно перейти
+There is no earlier pane to go back to	Нет предыдущей панели, к которой можно вернуться
+# src/workspace/pane_view.rs
+Export Thread…	Экспортировать Тред…
+Export Thread as markdown…	Экспортировать Тред как markdown…
+Window menu	Меню окна
+Rename pane	Переименовать панель
+# src/workspace/peek/find.rs
+Find in this change	Найти в этом изменении
+# src/workspace/peek/kit.rs
+line {number}	строка {number}
+old line {number}	старая строка {number}
+sent to {who} · {time}	отправлено {who} · {time}
+edited, not sent	изменено, не отправлено
+Your note	Ваша заметка
+Write the words over	Переписать
+Add to prompt	Добавить в промпт
+Hand the new words to the agent	Передать новый текст агенту
+# src/workspace/peek.rs
+{n} note	{n} заметка	{n} заметки	{n} заметок
+{notes} in {files}	{notes}, {files}
+{n} file	{n} файл	{n} файла	{n} файлов
+sent	отправлено
+edited	изменено
+{n} sent	отправлено: {n}
+{n} edited	изменено: {n}
+That commit changed this file in no line that can be shown.	Этот коммит не изменил в этом файле ни одной строки, которую можно показать.
+the pane in front	панели на переднем плане
+{n} line that differs in whitespace only is hidden: W shows it	{n} строка, отличающаяся только пробелами, скрыта: W покажет её	{n} строки, отличающиеся только пробелами, скрыты: W покажет их	{n} строк, отличающихся только пробелами, скрыто: W покажет их
+# src/workspace/picture_sheet.rs
+This pane is not a Thread, so it has no pictures to show	Эта панель — не Тред, поэтому картинок для показа в ней нет
+# src/workspace/plugin_places.rs
+Plugin · {name}	Плагин · {name}
+# src/workspace/plugin_prompt.rs
+{plugin} asks “{title}”. Type it and press Enter; Esc leaves it.	{plugin} спрашивает «{title}». Введите ответ и нажмите Enter; Esc — выйти.
+{plugin} asks “{title}”. Press Enter to {confirm}; Esc leaves it.	{plugin} спрашивает «{title}». Нажмите Enter: {confirm}; Esc — выйти.
+{plugin}: {title}	{plugin}: {title}
+Nothing to choose from. Type your own answer and press Enter.	Выбирать не из чего. Введите свой ответ и нажмите Enter.
+# src/workspace/proc_card.rs
+Left running by the agent. Stop asks one to end.	Оставлено запущенным агентом. «Остановить» просит процесс завершиться.
+Started in this pane. Stop asks one to end.	Запущено в этой панели. «Остановить» просит процесс завершиться.
+# src/workspace/quick_look.rs
+Quick Look looks at the screen of a Terminal	Quick Look смотрит на экран Терминала
+Quick Look did not open	Quick Look не открылся
+No file on this screen to look at	На этом экране нет файла для просмотра
+No file on this screen to look at: a web address opens with a click	На этом экране нет файла для просмотра: веб-адрес открывается щелчком
+The files on this screen are on another computer	Файлы на этом экране находятся на другом компьютере
+# src/workspace/recent_agents.rs
+No recent agents	Нет недавних агентов
+# src/workspace/recent_path_list.rs
+No recent folders yet. The folders your panes are in, and the ones your commands were run in or named, are listed here.	Недавних папок пока нет. Здесь перечислены папки, в которых находятся ваши панели, и те, где запускались ваши команды или которые в них назывались.
+The recent folders are this Mac's: a window of another computer lists none.	Недавние папки берутся с этого Mac: окно другого компьютера их не перечисляет.
+A program is in front here: nothing was typed	Здесь на переднем плане программа: ничего не введено
+# src/workspace/screen_link_list.rs
+Links are read from the screen of a Terminal	Ссылки считываются с экрана Терминала
+No links on this screen. A web address, a link a program marked and the path of a file that is there are listed here.	На этом экране нет ссылок. Здесь перечислены веб-адреса, ссылки, отмеченные программой, и пути существующих файлов.
+# src/workspace/setting_asks.rs
+Type a number of percent	Введите число процентов
+{typed} is not a number of percent	{typed} — не число процентов
+A line height moves from {least} to {most} percent	Высота строки меняется от {least} до {most} процентов
+Type a line height adjustment in percent, from {least} to {most} (0 is the spacing the font gives). Enter sets it, Esc leaves.	Введите поправку высоты строки в процентах, от {least} до {most} (0 — интервал, который задаёт шрифт). Enter применяет, Esc — выход.
+Line height is now {percent}	Высота строки теперь {percent}
+{why}. Type it again, or press Esc to leave.	{why}. Введите снова или нажмите Esc, чтобы выйти.
+# src/workspace/setting_lists.rs
+light thin	светлый тонкий лёгкий
+Regular	Обычный
+regular normal	обычный нормальный стандартный
+Medium	Средний
+medium	средний
+Custom {number}	Другое: {number}
+custom number	другое число свой вес
+quiet softer low	тихо тише низкая
+Normal	Обычно
+normal default	обычно стандартно по умолчанию
+Loud	Громко
+loud louder high	громко громче высокая
+Top left	Вверху слева
+top left corner	верх лево левый верхний угол
+Top center	Вверху по центру
+top center middle	верх центр середина
+Top right	Вверху справа
+top right corner	верх право правый верхний угол
+Bottom left	Внизу слева
+bottom left corner foot	низ лево левый нижний угол
+Bottom center	Внизу по центру
+bottom center middle foot default	низ центр середина по умолчанию
+Bottom right	Внизу справа
+bottom right corner foot	низ право правый нижний угол
+Both	Оба
+both bold italic all	оба жирный курсив все
+Bold only	Только жирный
+bold heavy no italic	жирный полужирный без курсива
+Italic only	Только курсив
+italic oblique slanted no bold	курсив наклонный без жирного
+Neither	Ни один
+neither none plain regular	ни один нет обычный без
+{setting}: {value}	{setting}: {value}
+# src/workspace/shell_tab.rs
+{name} was not found at {place}, so no tab was opened	{name} не найден в {place}, поэтому вкладка не открыта
+# src/workspace/ship.rs
+Cursio could not open {address}	Cursio не удалось открыть {address}
+# src/workspace/sidebar.rs
+Turn into project	Сделать проектом
+Move into current tab	Переместить в текущую вкладку
+Manual	Вручную
+Created	По созданию
+Title	По названию
+No tab matches	Нет подходящих вкладок
+Try fewer words	Попробуйте меньше слов
+Sort by	Сортировка
+Computers	Компьютеры
+# src/workspace/sidebar_activity.rs
+Activity	Активность
+Drag to keep it open	Перетащите, чтобы оставить открытым
+# src/workspace/sidebar_computers.rs
+All computers	Все компьютеры
+# src/workspace/strip_scope.rs
+All projects	Все проекты
+Open Folder…	Открыть папку…
+Add Computer…	Добавить компьютер…
+Earlier sessions…	Прежние сессии…
+Open {folder}	Открыть {folder}
+No project matches	Нет подходящих проектов
+Show the tabs of one project	Показать вкладки одного проекта
+Filter or create…	Фильтр или создание…
+# src/workspace/tab_ops.rs
+There is no other pane to close	Нет другой панели, которую можно закрыть
+Reopened {title} (as a new Thread: nothing was said in it)	{title} открыт снова (как новый Тред: в нём ничего не говорилось)
+# src/workspace/tab_words.rs
+Limit	Лимит
+# src/workspace/tasks/sheet.rs
+All of it is in {base}. {branch} is kept: it was there before the task.	Всё это уже в {base}. Ветка {branch} сохраняется: она была до задачи.
+Its changes could not be checked, so uncommitted files in it may be lost.	Не удалось проверить изменения в нём, поэтому незакоммиченные файлы могут быть потеряны.
+# src/workspace/tasks.rs
+{why}: look at it again	{why}: посмотрите ещё раз
+Your command before it went did not end well ({command}: {why}). What it said is in {log}.	Ваша команда, запускаемая перед удалением, завершилась неудачно ({command}: {why}). Что она сообщила — в {log}.
+# src/workspace/text_hits.rs
+No search results to go through yet: search the text of the files first	Пока нет результатов поиска, по которым можно переходить: сначала найдите текст в файлах
+# src/workspace/thread_export.rs
+Thread exported to {file}	Тред экспортирован в {file}
+Thread was not exported: {why}	Тред не экспортирован: {why}
+# src/workspace/thread_import.rs
+{file} was not imported: {why}	{file} не импортирован: {why}
+Imported from {file} · choose an agent to go on	Импортировано из {file} · выберите агента, чтобы продолжить
+# src/workspace/thread_link.rs
+No link yet: this pane has not told which session it is in	Ссылки пока нет: эта панель ещё не сообщила, в какой она сессии
+This Mac has no session with that number, so nothing was opened.	На этом Mac нет сессии с таким номером, поэтому ничего не открыто.
+# src/workspace/thread_offer.rs
+{agent} can show this as a Thread	{agent} может показать это как Тред
+Show Thread	Показать Тред
+# src/workspace/thread_scratch.rs
+{shown} is a project now	{shown} теперь проект
+# src/workspace/update_notice.rs
+No command known	Команда неизвестна
+Looked {ago}	Проверено {ago}
+# src/workspace/update_window.rs
+Updates are off	Обновления выключены
+This window cannot install an update by itself	Это окно не может само установить обновление
+This build cannot install an update by itself	Эта сборка не может сама установить обновление
+No update of Cursio is waiting	Обновлений Cursio нет
+This update ends the panes, so the card asks first	Это обновление завершит панели, поэтому карточка сначала спросит
+The new build is starting	Новая сборка запускается
+No agent is at work, so the new build is starting	Ни один агент не работает, поэтому новая сборка запускается
+The update stopped; the card says why	Обновление остановилось; причина — на карточке
+The update installs once no agent is at work	Обновление установится, когда ни один агент не будет работать
