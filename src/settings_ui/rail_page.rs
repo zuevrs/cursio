@@ -8,10 +8,18 @@ use super::*;
 
 // What the rows of the pack "the rail and the tabs" (`build117`) say: the title, the line under it, and the words that find it. The rows and the
 // index that a search looks through (`searchable_of`) both read these, so that a row cannot be listed with one set of words and found by another.
-/// The row of the agents that run outside Cursio (`[rail] outside`, which is off until it is turned on: his A1107a). Its title and the words that find it are said by the row and by the search from
-/// here; the line under it names a terminal that only a Mac has, so each of them says it through `system_words` where it is used (`os_words::SETTINGS_LINES` holds the pair).
+/// The row of the agents that run outside Cursio (`[rail] outside`, which is off until it is turned on: his A1107a). Its title, the words that find it and the line under it are said by the row and
+/// by the search from here, so that a row cannot be listed with one set of words and found by another.
 pub(super) const OUTSIDE_TITLE: &str = tr_const!("Show agents that run outside Cursio");
 pub(super) const OUTSIDE_WORDS: &str = "outside elsewhere iterm cursor vscode terminal ssh under the others with the app they run in";
+
+/// The line under the title of that row. It names a terminal that only a Mac has, so it goes through `system_words` (`os_words::SETTINGS_LINES` holds the pair), and it is written once
+/// for the row and the search.
+pub(super) fn outside_about() -> &'static str {
+    // words-allow: `Chats` is the word of Cursor's own product for the conversations it shows, and the owner's own word for this row (his A1107a); the line names the agents that report from there.
+    tr!(crate::os_words::system_words(tr_const!("Chats of Cursor, sessions in iTerm or over ssh: they tell Cursio about themselves through hooks")))
+}
+
 /// The row of the keys of the tiles (`Ctrl-Opt-1` to `9`): a Mac's alone, as the keys that work from any app are, so a Windows page does not draw it (`mac_only::ABSENT`).
 pub(super) const TILE_KEYS_ROW: (&str, &str, &str) = (
     "Keys for the tiles",
@@ -165,7 +173,7 @@ impl SettingsView {
             self.row("Take an answer back for", "Esc takes a picked answer back", "undo esc", undo_stepper),
             self.row(
                 tr!(OUTSIDE_TITLE),
-                tr!(crate::os_words::system_words(tr_const!("Chats of Cursor, sessions in iTerm or over ssh: they tell Cursio about themselves through hooks"))),
+                outside_about(),
                 OUTSIDE_WORDS,
                 outside,
             ),
