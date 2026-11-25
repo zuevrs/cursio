@@ -1434,51 +1434,96 @@ mod tests {
         command
     }
 
-    #[cfg(unix)]
+    /// `says` for a test of both systems: on a Unix the shell that runs `script`, and on Windows the batch file of the lines `windows`, staged in a folder of its own.
+    fn says_for(script: &str, windows: &str) -> Command {
+        #[cfg(unix)]
+        {
+            let _ = windows;
+            says(script)
+        }
+        #[cfg(windows)]
+        {
+            let _ = script;
+            crate::os_exec::command(crate::testkit::stage_windows::batch(&crate::testkit::scratch::fresh("asked-says"), "says", windows))
+        }
+    }
+
+    /// `stand_in_cursio` for a test of both systems: on a Unix the script that it stages (and runs once, for the first run that a Mac holds back), and on Windows a batch file `cursio.cmd`
+    /// of the lines `windows`, which has no such first run.
+    fn stand_in_cursio_for(name: &str, script: &str, windows: &str) -> PathBuf {
+        #[cfg(unix)]
+        {
+            let _ = windows;
+            stand_in_cursio(name, script)
+        }
+        #[cfg(windows)]
+        {
+            let _ = script;
+            crate::testkit::stage_windows::batch(&crate::testkit::scratch::fresh(&format!("asked-place-{name}")), "cursio", windows)
+        }
+    }
+
+    /// Makes `link` lead to the folder `real`: a symbolic link on a Unix, and on Windows what `link_folder` makes (a junction, where the person has no right to a symbolic link).
+    fn linked(real: &Path, link: &Path) {
+        #[cfg(unix)]
+        crate::os_fs::symlink(real, link).unwrap();
+        #[cfg(windows)]
+        crate::os_fs::link_folder(real, link).unwrap();
+    }
+
     #[test]
     fn the_answer_of_a_run_is_the_sessions_it_printed_and_a_reason_is_what_it_said_on_the_error_output() {
         let two = r#"echo '[{"sessionId":"s1","cwd":"/work/app","title":"Fix it","updatedAt":"2025-10-29T14:22:15Z","resume":"session/load"},{"sessionId":"s2","cwd":"/work/app","resume":"session/resume"}]'"#;
-        let list = ask_with(says(two), Duration::from_secs(20)).expect("an answer");
+        let two_windows = r#"echo [{"sessionId":"s1","cwd":"/work/app","title":"Fix it","updatedAt":"2025-10-29T14:22:15Z","resume":"session/load"},{"sessionId":"s2","cwd":"/work/app","resume":"session/resume"}]"#;
+        let list = ask_with(says_for(two, two_windows), Duration::from_secs(20)).expect("an answer");
         assert_eq!(list.len(), 2);
         assert_eq!((list[0].id.as_str(), list[0].title.as_deref(), list[0].at), ("s1", Some("Fix it"), Some(1_761_747_735)));
         assert_eq!((list[1].title.clone(), list[1].at), (None, None));
         assert_eq!(list[1].title_said(), UNTITLED, "an answer read here has no agent yet, which the cache says: the last resort");
 
         // Nothing, and nothing to say of why: the agent has no sessions there, and that is an answer.
-        assert_eq!(ask_with(says("echo '[]'"), Duration::from_secs(20)), Ok(Vec::new()));
+        assert_eq!(ask_with(says_for("echo '[]'", "echo []"), Duration::from_secs(20)), Ok(Vec::new()));
         // Nothing, for a reason (what is said on the error output): not an answer.
-        let wants = ask_with(says("echo '[]'; echo 'cursio: acp --list: it wants you signed in: Authentication required' >&2"), Duration::from_secs(20));
+        let wants = ask_with(
+            says_for(
+                "echo '[]'; echo 'cursio: acp --list: it wants you signed in: Authentication required' >&2",
+                "echo []\n>&2 echo cursio: acp --list: it wants you signed in: Authentication required",
+            ),
+            Duration::from_secs(20),
+        );
         assert_eq!(wants, Err("it wants you signed in: Authentication required".to_string()));
         // Sessions, and something said besides, are sessions.
-        assert_eq!(ask_with(says(&format!("{two}; echo noise >&2")), Duration::from_secs(20)).expect("an answer").len(), 2);
+        assert_eq!(ask_with(says_for(&format!("{two}; echo noise >&2"), &format!("{two_windows}\n>&2 echo noise")), Duration::from_secs(20)).expect("an answer").len(), 2);
         // The program ended badly, or said what is no list.
-        assert_eq!(ask_with(says("echo 'cursio: acp: cannot run x: not found' >&2; exit 127"), Duration::from_secs(20)), Err("cursio: acp: cannot run x: not found".to_string()));
-        assert_eq!(ask_with(says("exit 3"), Duration::from_secs(20)), Err("it ended with code 3".to_string()));
-        assert!(ask_with(says("echo hello"), Duration::from_secs(20)).unwrap_err().contains("not a list"));
+        assert_eq!(
+            ask_with(says_for("echo 'cursio: acp: cannot run x: not found' >&2; exit 127", ">&2 echo cursio: acp: cannot run x: not found\nexit /b 127"), Duration::from_secs(20)),
+            Err("cursio: acp: cannot run x: not found".to_string())
+        );
+        assert_eq!(ask_with(says_for("exit 3", "exit /b 3"), Duration::from_secs(20)), Err("it ended with code 3".to_string()));
+        assert!(ask_with(says_for("echo hello", "echo hello"), Duration::from_secs(20)).unwrap_err().contains("not a list"));
         assert!(ask_with(Command::new("/nonexistent/cursio"), Duration::from_secs(20)).unwrap_err().contains("cannot run"));
         // The cause is said in words, not as the system's `No such file or directory (os error 2)`.
         assert_eq!(ask_with(Command::new("/nonexistent/cursio"), Duration::from_secs(20)), Err("cannot run it: it is not there".to_string()));
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_run_that_takes_too_long_is_ended_and_what_it_started_with_it() {
         let began = Instant::now();
         // The shell is the program, and the sleep is what it started: both are of the group that is ended.
-        let answer = ask_with(says("sleep 60 & wait"), Duration::from_secs(1));
+        let answer = ask_with(says_for("sleep 60 & wait", "ping -n 61 127.0.0.1 >nul"), Duration::from_secs(1));
         assert_eq!(answer, Err("it did not answer in 1s".to_string()));
         assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(60)), "it was waited for: {:?}", began.elapsed());
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_answer_is_kept_and_what_was_kept_stays_when_it_is_not_given() {
         let dir = std::env::temp_dir().join(format!("cursio-asked-refresh-{}-{}", std::process::id(), unix_now()));
         let root = Path::new("/work/app");
         let asker = Asker { name: "Fake".into(), chat: String::new(), argv: vec!["fake".into()], on_click: false };
         let said_one = r#"echo '[{"sessionId":"new","cwd":"/work/app","title":"Newer","updatedAt":"2025-10-29T14:22:15Z","resume":"session/load"}]'"#;
+        let said_one_windows = r#"echo [{"sessionId":"new","cwd":"/work/app","title":"Newer","updatedAt":"2025-10-29T14:22:15Z","resume":"session/load"}]"#;
         let before = unix_now();
-        let answered = refresh(&dir, says(said_one), root, &asker, Duration::from_secs(20)).expect("an answer");
+        let answered = refresh(&dir, says_for(said_one, said_one_windows), root, &asker, Duration::from_secs(20)).expect("an answer");
         assert!(answered.when >= before);
         assert_eq!((answered.agent.as_str(), answered.root.as_str()), ("Fake", "/work/app"));
         assert_eq!(answered.sessions.len(), 1);
@@ -1486,11 +1531,17 @@ mod tests {
         // It is kept: what is read back is what was answered.
         assert_eq!(load(&dir, None, "Fake", root), Some(answered.clone()));
         // Asked again, and it cannot say: the error is told, and the file is as it was.
-        let failed = refresh(&dir, says("echo '[]'; echo 'cursio: acp --list: it wants you signed in' >&2"), root, &asker, Duration::from_secs(20));
+        let failed = refresh(
+            &dir,
+            says_for("echo '[]'; echo 'cursio: acp --list: it wants you signed in' >&2", "echo []\n>&2 echo cursio: acp --list: it wants you signed in"),
+            root,
+            &asker,
+            Duration::from_secs(20),
+        );
         assert_eq!(failed, Err("it wants you signed in".to_string()));
         assert_eq!(load(&dir, None, "Fake", root), Some(answered.clone()));
         // Asked again, and there are none: that is the answer, and it is kept.
-        let none = refresh(&dir, says("echo '[]'"), root, &asker, Duration::from_secs(20)).expect("an answer");
+        let none = refresh(&dir, says_for("echo '[]'", "echo []"), root, &asker, Duration::from_secs(20)).expect("an answer");
         assert!(none.sessions.is_empty());
         assert!(load(&dir, None, "Fake", root).expect("kept").sessions.is_empty());
         // The command that asks is `cursio acp --list` for the folder, with the agent's words after the `--`.
@@ -1500,7 +1551,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg(unix)]
     #[test]
     fn an_agent_with_no_session_list_is_an_empty_answer_not_a_failure() {
         let dir = std::env::temp_dir().join(format!("cursio-asked-nolist-{}-{}", std::process::id(), unix_now()));
@@ -1509,13 +1559,23 @@ mod tests {
         // What `cursio acp --list` prints for an agent that says in `initialize` that it has no `sessionCapabilities.list`: an empty list,
         // and the reason on the error output. It is nothing wrong with the agent, so the panel has no `Couldn't load` line to draw for it.
         let nothing = "echo '[]'; echo 'cursio: acp --list: this agent does not list its sessions (it has no sessionCapabilities.list)' >&2";
-        let answered = refresh(&dir, says(nothing), root, &asker, Duration::from_secs(20)).expect("an answer, and not a failure");
+        let nothing_windows = "echo []\n>&2 echo cursio: acp --list: this agent does not list its sessions (it has no sessionCapabilities.list)";
+        let answered = refresh(&dir, says_for(nothing, nothing_windows), root, &asker, Duration::from_secs(20)).expect("an answer, and not a failure");
         assert!(answered.sessions.is_empty());
         // It is kept as the answer, as any other that has none: it is not asked again until the answer is old (`due`).
         assert_eq!(load(&dir, None, "Grok", root), Some(answered.clone()));
         assert!(!due(Some(&answered), answered.when + 60));
         // A reason that is something wrong still is a failure, and it keeps nothing new.
-        let wants = refresh(&dir, says("echo '[]'; echo 'cursio: acp --list: it wants you signed in: Authentication required' >&2"), root, &asker, Duration::from_secs(20));
+        let wants = refresh(
+            &dir,
+            says_for(
+                "echo '[]'; echo 'cursio: acp --list: it wants you signed in: Authentication required' >&2",
+                "echo []\n>&2 echo cursio: acp --list: it wants you signed in: Authentication required",
+            ),
+            root,
+            &asker,
+            Duration::from_secs(20),
+        );
         assert_eq!(wants, Err("it wants you signed in: Authentication required".to_string()));
         assert_eq!(load(&dir, None, "Grok", root), Some(answered));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1560,15 +1620,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg(unix)]
     const TWO: &str = r#"echo '[{"sessionId":"s1","cwd":"@ROOT@","title":"Fix it","updatedAt":"2025-10-29T14:22:15Z","resume":"session/load"},{"sessionId":"s2","cwd":"@ROOT@/src","resume":"session/resume"}]'"#;
 
-    #[cfg(unix)]
+    /// `TWO` for a batch file. A folder of Windows is written in a JSON text with its backslashes doubled (`ROOT` is the place as a person writes it).
+    const TWO_WINDOWS: &str = r#"echo [{"sessionId":"s1","cwd":"@ROOT@","title":"Fix it","updatedAt":"2025-10-29T14:22:15Z","resume":"session/load"},{"sessionId":"s2","cwd":"@ROOT@/src","resume":"session/resume"}]"#;
+
+    /// What `TWO` and `TWO_WINDOWS` say of the folder `root`: the same, on a system whose folders have no backslash.
+    fn in_json(root: &str) -> String {
+        root.replace('\\', "\\\\")
+    }
+
     fn place(programs: &[&str], exe: PathBuf) -> Place {
         Place { candidates: agents::candidates(&Config::default()), found: found(programs), exe }
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_computer_asked_about_an_agent_knows_it_by_name_and_runs_nothing_for_what_is_not_there() {
         let folder = crate::os_fs::canonical(std::env::temp_dir()).unwrap();
@@ -1576,7 +1641,7 @@ mod tests {
         let ran = std::env::temp_dir().join(format!("cursio-asked-ran-{}", std::process::id()));
         let _ = std::fs::remove_file(&ran);
         // A Cursio that notes that it was run at all.
-        let noting = stand_in_cursio("noting", &format!("echo run >> {}; echo '[]'", ran.display()));
+        let noting = stand_in_cursio_for("noting", &format!("echo run >> {}; echo '[]'", ran.display()), &format!(">> \"{}\" echo run\necho []", ran.display()));
         let mut here = place(&["cursor-agent", "npx", "claude"], noting);
         // One agent of a person's own that a package runner fetches: the only kind that is asked on a click now.
         here.candidates.push(Agent { name: "Fetched".into(), command: "\"$CURSIO_BIN\" acp --name \"Fetched\" -- npx fetched-agent".into(), listed: true, twin: None });
@@ -1610,30 +1675,38 @@ mod tests {
         let _ = std::fs::remove_file(&ran);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_computer_tells_the_sessions_the_agent_listed_and_why_when_there_are_none_or_it_is_not_a_list() {
         let folder = crate::os_fs::canonical(std::env::temp_dir()).unwrap();
         let root = folder.to_string_lossy().into_owned();
-        let two = stand_in_cursio("two", &TWO.replace("@ROOT@", &root));
+        let two = stand_in_cursio_for("two", &TWO.replace("@ROOT@", &root), &TWO_WINDOWS.replace("@ROOT@", &in_json(&root)));
         let told = place(&["cursor-agent"], two).ask(&root, "Cursor Agent", false).expect("two sessions");
         assert_eq!(told.len(), 2);
         assert_eq!((told[0].session_id.as_str(), told[0].title.as_deref(), told[0].resume.as_str()), ("s1", Some("Fix it"), "session/load"));
         assert_eq!((told[1].cwd.as_str(), told[1].title.clone()), (format!("{root}/src").as_str(), None));
         // What is not a list, and what ended badly, and what is no answer for a reason, say so.
-        let garbage = place(&["cursor-agent"], stand_in_cursio("garbage", "echo 'Welcome! I am an agent.'"));
+        let garbage = place(&["cursor-agent"], stand_in_cursio_for("garbage", "echo 'Welcome! I am an agent.'", "echo Welcome! I am an agent."));
         assert!(garbage.ask(&root, "Cursor Agent", false).unwrap_err().contains("not a list of sessions"));
-        let broke = place(&["cursor-agent"], stand_in_cursio("broke", "echo 'cursio: acp: cannot run cursor-agent: not found' >&2; exit 127"));
+        let broke = place(
+            &["cursor-agent"],
+            stand_in_cursio_for("broke", "echo 'cursio: acp: cannot run cursor-agent: not found' >&2; exit 127", ">&2 echo cursio: acp: cannot run cursor-agent: not found\nexit /b 127"),
+        );
         assert_eq!(broke.ask(&root, "Cursor Agent", false), Err("cursio: acp: cannot run cursor-agent: not found".to_string()));
-        let wants = place(&["cursor-agent"], stand_in_cursio("wants", "echo '[]'; echo 'cursio: acp --list: it wants you signed in: Authentication required' >&2"));
+        let wants = place(
+            &["cursor-agent"],
+            stand_in_cursio_for(
+                "wants",
+                "echo '[]'; echo 'cursio: acp --list: it wants you signed in: Authentication required' >&2",
+                "echo []\n>&2 echo cursio: acp --list: it wants you signed in: Authentication required",
+            ),
+        );
         assert_eq!(wants.ask(&root, "Cursor Agent", false), Err("it wants you signed in: Authentication required".to_string()));
         // A click runs the agent that a package runner fetches, as it is asked to (a person's own: Claude Code is read from its files).
-        let mut fetched = place(&["npx", "claude"], stand_in_cursio("fetched", &TWO.replace("@ROOT@", &root)));
+        let mut fetched = place(&["npx", "claude"], stand_in_cursio_for("fetched", &TWO.replace("@ROOT@", &root), &TWO_WINDOWS.replace("@ROOT@", &in_json(&root))));
         fetched.candidates.push(Agent { name: "Fetched".into(), command: "\"$CURSIO_BIN\" acp --name \"Fetched\" -- npx fetched-agent".into(), listed: true, twin: None });
         assert_eq!(fetched.ask(&root, "Fetched", true).expect("by a click").len(), 2);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_session_that_the_agent_said_in_a_folder_through_a_link_is_told_in_the_folder_that_was_asked_about() {
         let real = crate::os_fs::canonical(std::env::temp_dir()).unwrap().join(format!("cursio-asked-real-{}", std::process::id()));
@@ -1641,12 +1714,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&real);
         let _ = std::fs::remove_file(&link);
         std::fs::create_dir_all(real.join("src")).unwrap();
-        crate::os_fs::symlink(&real, &link).unwrap();
-        let said = stand_in_cursio("linked", &TWO.replace("@ROOT@", &real.to_string_lossy()));
+        linked(&real, &link);
+        let said = stand_in_cursio_for("linked", &TWO.replace("@ROOT@", &real.to_string_lossy()), &TWO_WINDOWS.replace("@ROOT@", &in_json(&real.to_string_lossy())));
         let told = place(&["cursor-agent"], said).ask(&link.to_string_lossy(), "Cursor Agent", false).expect("two sessions");
         let cwds: Vec<&str> = told.iter().map(|one| one.cwd.as_str()).collect();
         assert_eq!(cwds, [link.to_string_lossy().as_ref(), link.join("src").to_string_lossy().as_ref()]);
         let _ = std::fs::remove_file(&link);
+        // A junction is a folder that is taken away as one, and what it led to is taken away after it.
+        #[cfg(windows)]
+        let _ = std::fs::remove_dir(&link);
         let _ = std::fs::remove_dir_all(&real);
     }
 
