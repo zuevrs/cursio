@@ -1384,6 +1384,26 @@ mod tests {
         assert_eq!(CODEX_TAIL_READS.with(std::cell::Cell::get), 1);
         assert_eq!(fourth.five_hour.unwrap().used, 78.0);
 
+        // A tail is cached by its time and its length together: a file that grew and has the time that it had is read again, and so is one that is as long as it was and has another time.
+        let newest_path = sessions.join("2026/10/12/rollout-2026-10-12T09-15-00-r6.jsonl");
+        let stamp = fs::metadata(&newest_path).unwrap().modified().unwrap();
+        {
+            let mut file = OpenOptions::new().append(true).open(&newest_path).unwrap();
+            writeln!(file, "{}", token_count(&rates(81.0, 13.0, soon), "2026-10-12T09:16:00Z")).unwrap();
+        }
+        crate::os_fs::set_modified(&newest_path, stamp).unwrap();
+        CODEX_TAIL_READS.with(|reads| reads.set(0));
+        let fifth = newest_codex(&sessions, seen_five + 1000).unwrap();
+        assert_eq!(CODEX_TAIL_READS.with(std::cell::Cell::get), 1, "a file that grew is read again though its time is what it was");
+        assert_eq!(fifth.five_hour.unwrap().used, 81.0);
+        let rewritten = fs::read_to_string(&newest_path).unwrap().replace("\"used_percent\":81,", "\"used_percent\":82,");
+        fs::write(&newest_path, rewritten).unwrap();
+        crate::os_fs::set_modified(&newest_path, stamp + Duration::from_secs(60)).unwrap();
+        CODEX_TAIL_READS.with(|reads| reads.set(0));
+        let sixth = newest_codex(&sessions, seen_five + 1100).unwrap();
+        assert_eq!(CODEX_TAIL_READS.with(std::cell::Cell::get), 1, "a file that is as long as it was is read again when its time is not the one it had");
+        assert_eq!(sixth.five_hour.unwrap().used, 82.0);
+
         let _ = fs::remove_dir_all(&dir);
     }
 
