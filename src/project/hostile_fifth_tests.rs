@@ -94,6 +94,15 @@ fn a_file_that_ends_at_any_byte_is_paged_as_far_as_it_goes_and_a_place_with_noth
     let mark = page(&file, None, None, 4096).unwrap();
     assert!(mark.lines == 0 && mark.utf16, "a file that is only the mark of UTF-16: {mark:?}");
 
+    // A first letter that is longer than the room by itself (a letter and its accent, with room for one byte) gives its first character, so that the page of a line that has something in it is not
+    // empty; one whose first character is longer than the room gives none, and the page says that it was cut.
+    std::fs::write(&file, "e\u{301}x\n").unwrap();
+    let accent = page(&file, None, None, 1).unwrap();
+    assert_eq!((accent.text.as_str(), accent.cut), ("e", true), "{accent:?}");
+    std::fs::write(&file, "\u{1F468}x\n").unwrap();
+    let wide = page(&file, None, None, 3).unwrap();
+    assert_eq!((wide.text.as_str(), wide.cut), ("", true), "{wide:?}");
+
     let bare = crate::testkit::scratch::fresh("project-bare");
     assert!(files_of(&bare).is_empty(), "a project with no file lists none");
     assert!(files_of(&bare.join("not-there")).is_empty(), "a folder that is not there lists none");
