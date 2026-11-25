@@ -1,4 +1,4 @@
-//! The rest of the fold `Your projects` (pack_wv_set_rest_a, row 3 of the survey): where the project of the form is set up (its folder, and the folder its Worktrees are made in), `Remove` with the
+//! The rest of the fold `Your projects` (pack_wv_set_rest_a, row 3 of the survey): where the project of the form is set up (its folder, the config file that its table is kept in, and the folder its Worktrees are made in), `Remove` with the
 //! question it asks first, and the projects that were taken out of the list, each with `Put back`. A project is renamed by the name box above (`your_projects.rs`); it is removed by writing
 //! `removed = true` in its own table of the config (`[projects."/folder"]`, `Pick::ProjectRemoved`), which takes it out of every list the window makes of projects and does nothing else:
 //! the folder, its Worktrees and its sessions are never touched. The question names what stays on the disk, and the way back is on the page: a project that was taken out is listed
@@ -25,6 +25,16 @@ impl SettingsView {
         (folder, holder)
     }
 
+    /// The rows under the form that say where the project is set up, in the order they are drawn: its folder, the config file that the table of the project (`[projects."/folder"]`) is
+    /// written in and read from (the one file of the window, which is the answer to where a project's name, logo, account and the rest are kept), and where its Worktrees are made when that is known.
+    pub(super) fn project_setup_lines(&self, root: &Path) -> Vec<String> {
+        let (folder, holder) = self.project_places(root);
+        let file = crate::projects::shown(&crate::config::config_path(), super::roots::home().as_deref());
+        let mut lines = vec![tr_f!("Folder: {}", folder), tr_f!("Config file: {}", file)];
+        lines.extend(holder.map(|holder| tr_f!("Worktrees: {}", holder)));
+        lines
+    }
+
     /// What is asked before a project is taken out: that it is taken out of the list and of nothing else, and what stays on the disk (the folder and the Worktrees).
     pub(super) fn remove_question(&self, root: &Path) -> String {
         let (folder, holder) = self.project_places(root);
@@ -43,13 +53,9 @@ impl SettingsView {
     /// Under the form: where the project is set up, and `Remove`, which asks before it does anything.
     pub(super) fn project_setup_block(&self, chosen: &Path, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
-        let (folder, holder) = self.project_places(chosen);
         let asking = self.yours.asking.as_deref() == Some(chosen);
         let dim = |text: String| div().px(px(controls::MD)).text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(text));
-        let mut column = div().flex_none().flex().flex_col().gap(px(controls::SM)).child(dim(tr_f!("Folder: {}", folder)));
-        if let Some(holder) = holder {
-            column = column.child(dim(tr_f!("Worktrees: {}", holder)));
-        }
+        let column = div().flex_none().flex().flex_col().gap(px(controls::SM)).children(self.project_setup_lines(chosen).into_iter().map(dim));
         if !asking {
             return column.child(
                 div().flex().items_center().px(px(controls::MD)).child(named(

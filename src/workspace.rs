@@ -412,6 +412,9 @@ mod pane_margin_press_tests;
 mod warm_watch;
 #[cfg(all(test, feature = "offscreen"))]
 mod warm_watch_tests;
+// The same, one account for a project: what a holder was started against is the account that its folder's project works on.
+#[cfg(all(test, feature = "offscreen"))]
+mod warm_watch_account_tests;
 // The same, the window's side: the agent that a press of New Thread takes is the one that is held for (b2408).
 #[cfg(all(test, feature = "offscreen"))]
 mod warm_first_watch_tests;
