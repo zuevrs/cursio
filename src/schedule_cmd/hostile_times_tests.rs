@@ -24,6 +24,8 @@ fn a_history_with_times_that_no_clock_holds_is_told_for_the_runs_that_are_read_a
         (4, i64::MAX, Some(i64::MIN)),
         (5, 0, Some(i64::MAX)),
         (6, last + 1, None),
+        // The last second that a calendar holds is a time, and the one after it (run 6) is none.
+        (7, last, Some(last)),
     ] {
         let run = Run {
             id,
@@ -40,7 +42,7 @@ fn a_history_with_times_that_no_clock_holds_is_told_for_the_runs_that_are_read_a
     }
     let loaded = runs::load(&path);
     let lines: Vec<String> = loaded.iter().map(|run| history_line(run, now)).collect();
-    assert_eq!(lines.len(), 1, "only the run whose times a clock holds is told: {lines:?}");
+    assert_eq!(lines.len(), 2, "only the runs whose times a clock holds are told, the one at the last second of the calendar among them: {lines:?}");
     assert!(lines[0].contains("42s"), "{lines:?}");
     for run in &loaded {
         let _ = went(run, now);
