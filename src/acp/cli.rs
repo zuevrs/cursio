@@ -346,7 +346,6 @@ impl Backlog {
     }
 
     #[cfg(test)]
-    #[cfg(unix)]
     fn queued(&self) -> usize {
         self.queued.load(Ordering::Acquire)
     }
@@ -2012,6 +2011,9 @@ mod tests {
         parts.iter().map(|part| part.to_string()).collect()
     }
 
+    #[cfg(windows)]
+    mod on_windows;
+
     #[cfg(unix)]
     #[test]
     fn a_sign_in_is_the_agents_program_with_what_the_way_adds_and_how_it_ends_is_the_answer() {
@@ -2041,7 +2043,6 @@ mod tests {
     }
 
     /// A backlog as the window has it, for an agent that says little.
-    #[cfg(unix)]
     fn roomy() -> Arc<Backlog> {
         Arc::new(Backlog::new(MOST_QUEUED))
     }
@@ -2100,7 +2101,6 @@ mod tests {
     }
 
     /// What the engine is told by an agent that was started, as words, until it is gone.
-    #[cfg(unix)]
     fn heard_until_gone(rx: &mpsc::Receiver<Ev>) -> Vec<String> {
         let mut heard = Vec::new();
         while let Ok(ev) = rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(20))) {
@@ -2154,7 +2154,6 @@ mod tests {
     }
 
     /// An event of the engine as a word, for what the tests below look at.
-    #[cfg(unix)]
     fn word_of(ev: &Ev) -> String {
         match ev {
             Ev::Gone(code) => format!("gone: {code:?}"),
@@ -2429,6 +2428,7 @@ mod tests {
         assert_eq!(heard, "one\n{\"two\":2}\nthree\n");
     }
 
+    // Stays on Unix: the child ignores `SIGTERM`, and a Windows program has no request to ignore (`terminate_group` ends at once what it cannot ask).
     #[cfg(unix)]
     #[test]
     fn what_an_agent_left_running_is_ended_with_it_even_when_it_ignores_the_request() {
@@ -2456,6 +2456,7 @@ mod tests {
         assert!(!alive, "the child that ignores SIGTERM was left running");
     }
 
+    // Stays on Unix: the agent ends at `SIGTERM` (`trap 'exit 0' TERM`) and its child ignores it, and a Windows program has no request to end at or to ignore.
     #[cfg(unix)]
     #[test]
     fn an_agent_that_is_let_go_of_takes_its_group_with_it_though_the_agent_itself_ended_at_the_request() {
