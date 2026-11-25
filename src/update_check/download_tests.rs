@@ -5,17 +5,22 @@
 //! SHA-256 is a number that everybody knows, so no sum in here is made by the code under test.
 
 use super::download::{self, Failure, Outcome, allowed, dmg_name, file_url, intel_dmg_name, read_sum, tag_for, updates_dir, whole_file};
-// `System` is named only by the tests that run the `sh` stand-in for `curl` (`Net::fetch_as`), and none of them is built where there is no `sh`.
-#[cfg(unix)]
+// `System` is named by `Net::fetch_as`, which the tests of the two processors of a Mac and the test of a PC's own file call.
 use super::download::{MOST_BYTES, System, Tools, fetch, fetch_for};
 use super::*;
 #[cfg(unix)]
 use crate::testkit::{slack_for, stage};
+#[cfg(windows)]
+use crate::testkit::{slack_for, stage_windows};
 
 const REPO: &str = "cursio-dev/cursio";
 const VERSION: &str = "9.9.9";
 const TAG: &str = "v9.9.9";
+#[cfg(unix)]
 const NAME: &str = "Cursio-9.9.9-arm64.dmg";
+/// The file that a release carries for a PC (`download::zip_name`): what `fetch` asks for there.
+#[cfg(windows)]
+const NAME: &str = "cursio-9.9.9-windows-x64.zip";
 const BODY: &[u8] = b"abc";
 /// The SHA-256 of `abc`.
 const SUM: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
@@ -71,19 +76,96 @@ exit 0
     )
 }
 
+/// The same `curl` for Windows: a program of the test's own, since a batch file would not be given the words of the real one whole (`=https` is a delimiter to it), built by the
+/// compiler that builds the tests (`stage_windows::built`) from the text below and copied into the folder of the test, where it writes down its `calls` and reads what it serves, as
+/// the script does. It does nothing for a file `unreadable-dmg`: a Windows file has no right to read that could be taken from it (`a_file_that_could_not_be_read_for_its_sum_...`).
+#[cfg(windows)]
+fn stand_in(dir: &Path) -> PathBuf {
+    stage_windows::built(dir, "curl.exe", "update-download-curl", CURL_SOURCE).expect("a compiler to build the stand-in with")
+}
+
+/// What `stand_in` is built from: the script's own rules, in the language of the tests.
+#[cfg(windows)]
+const CURL_SOURCE: &str = r#"
+use std::io::Write as _;
+use std::path::Path;
+
+fn main() {
+    let here = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut text = String::new();
+    for word in &args {
+        text.push_str(word);
+        text.push('\n');
+    }
+    text.push_str("--end\n");
+    let mut calls = std::fs::OpenOptions::new().create(true).append(true).open(here.join("calls")).unwrap();
+    calls.write_all(text.as_bytes()).unwrap();
+    drop(calls);
+    let (mut head, mut out, mut resume, mut url) = (false, String::new(), false, String::new());
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            "--head" => head = true,
+            "-o" => out = words.next().cloned().unwrap_or_default(),
+            "-C" => {
+                words.next();
+                resume = true;
+            }
+            "--" => {
+                url = words.next().cloned().unwrap_or_default();
+                break;
+            }
+            _ => {}
+        }
+    }
+    let name = url.rsplit('/').next().unwrap_or("").to_string();
+    let kind = if url.contains(".sha256") { "sum" } else { "dmg" };
+    let read = |file: String| std::fs::read_to_string(here.join(file)).ok();
+    if head {
+        if let Some(only) = read("only".to_string()) {
+            if !only.lines().any(|line| line == name) {
+                print!("HTTP/2 404 \r\n\r\n");
+                return;
+            }
+        }
+        match read(format!("head-{kind}")) {
+            Some(answer) => print!("{answer}"),
+            None => print!("HTTP/2 302 \r\nlocation: https://release-assets.githubusercontent.com/asset/{name}\r\n\r\n"),
+        }
+        return;
+    }
+    if let Some(seconds) = read(format!("sleep-{kind}")) {
+        std::thread::sleep(std::time::Duration::from_secs(seconds.trim().parse().unwrap_or(0)));
+    }
+    if let Some(code) = read(format!("exit-{kind}")) {
+        std::process::exit(code.trim().parse().unwrap_or(1));
+    }
+    let served = std::fs::read(here.join(format!("{kind}.bin"))).unwrap_or_else(|_| std::process::exit(23));
+    if resume && Path::new(&out).exists() {
+        let have = std::fs::metadata(&out).map(|meta| meta.len() as usize).unwrap_or(0);
+        let rest = served.get(have..).unwrap_or(&[]);
+        let done = std::fs::OpenOptions::new().append(true).open(&out).and_then(|mut file| file.write_all(rest));
+        if done.is_err() {
+            std::process::exit(23);
+        }
+    } else if std::fs::write(&out, &served).is_err() {
+        std::process::exit(23);
+    }
+}
+"#;
+
 /// The world of one test: a folder with the stand-in and what it serves, and the folder of Cursio's data.
-#[cfg(unix)]
 struct Net {
     dir: PathBuf,
     root: PathBuf,
     curl: PathBuf,
 }
 
-#[cfg(unix)]
 impl Net {
-    #[cfg(unix)]
     fn new(name: &str) -> Net {
         let dir = crate::testkit::scratch::fresh(&format!("update-download-{name}"));
+        #[cfg(unix)]
         assert!(!dir.to_string_lossy().contains('\''), "the script quotes the folder in single quotes");
         let root = dir.join("data");
         std::fs::create_dir_all(&root).unwrap();
@@ -139,14 +221,12 @@ impl Net {
     }
 }
 
-#[cfg(unix)]
 fn names(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir).map(|entries| entries.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
     names.sort();
     names
 }
 
-#[cfg(unix)]
 fn last_word(run: &[String]) -> &str {
     run.last().map(String::as_str).unwrap_or("")
 }
@@ -320,7 +400,6 @@ fn the_words_of_a_failed_download_are_read_back_as_one_clean_line() {
 
 // ---- what is run, on a stand-in for curl ------------------------------------------------------------------------------------------------
 
-#[cfg(unix)]
 #[test]
 fn a_download_comes_whole_under_its_name_with_its_sum_and_the_folder_keeps_it_alone() {
     let net = Net::new("happy");
@@ -352,7 +431,6 @@ fn a_download_comes_whole_under_its_name_with_its_sum_and_the_folder_keeps_it_al
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn curl_is_told_https_only_nothing_followed_the_size_capped_and_nothing_about_us() {
     let net = Net::new("words");
@@ -391,7 +469,6 @@ fn curl_is_told_https_only_nothing_followed_the_size_capped_and_nothing_about_us
     assert!(!every_word.concat().contains(env!("CARGO_PKG_VERSION")), "no version of this app is in a request");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_file_whose_sum_is_not_the_checksums_is_removed_with_its_half_made_files_and_says_so() {
     let net = Net::new("wrong-sum");
@@ -404,7 +481,6 @@ fn a_file_whose_sum_is_not_the_checksums_is_removed_with_its_half_made_files_and
     assert!(matches!(net.fetch(), Outcome::Whole(_)));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_file_that_came_to_nothing_or_is_short_ends_in_one_state_with_words() {
     let net = Net::new("short");
@@ -416,7 +492,6 @@ fn a_file_that_came_to_nothing_or_is_short_ends_in_one_state_with_words() {
     assert_eq!(names(&net.tag_dir()), Vec::<String>::new());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_file_over_the_cap_is_refused_by_curl_and_again_by_its_size() {
     let net = Net::new("cap");
@@ -430,7 +505,6 @@ fn a_file_over_the_cap_is_refused_by_curl_and_again_by_its_size() {
     assert_eq!(names(&net.tag_dir()), Vec::<String>::new());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_release_with_no_file_is_gone_and_a_missing_checksum_asks_nothing_of_the_big_file() {
     let net = Net::new("gone");
@@ -443,6 +517,7 @@ fn a_release_with_no_file_is_gone_and_a_missing_checksum_asks_nothing_of_the_big
     assert_eq!(names(&net.tag_dir()), Vec::<String>::new(), "the checksum that came is not kept");
 }
 
+// Stays on Unix: the names of the two files that a release carries for the two processors of a Mac (a PC has the one zip, and its own test follows).
 #[cfg(unix)]
 #[test]
 fn each_mac_asks_for_its_own_dmg_alone_and_keeps_it_under_its_own_name() {
@@ -465,6 +540,29 @@ fn each_mac_asks_for_its_own_dmg_alone_and_keeps_it_under_its_own_name() {
     }
 }
 
+/// A PC asks for its own zip and the sum of it and for no other file, and keeps the zip under its own name: what a Mac is held to in `each_mac_asks_for_its_own_dmg_alone_...`,
+/// for the one file that a release carries for Windows.
+#[cfg(windows)]
+#[test]
+fn a_pc_asks_for_its_own_zip_alone_and_keeps_it_under_its_own_name() {
+    let zip = download::zip_name(VERSION);
+    assert_eq!(zip, NAME, "the file of a PC is the one that the other tests of this file serve");
+    let net = Net::new("pc-zip");
+    let file = net.tag_dir().join(&zip);
+    assert_eq!(net.fetch_as(System::Windows), Outcome::Whole(file.clone()));
+    assert_eq!(std::fs::read(&file).unwrap(), BODY);
+    assert_eq!(names(&net.tag_dir()), [zip.clone(), format!("{zip}.sha256")], "a PC keeps its own file and its sum and nothing of a Mac's");
+    // The sum, then the file, each a head and a get: every address names the zip or its sum, and none names a dmg.
+    let urls: Vec<String> = net.calls().iter().map(|run| last_word(run).to_string()).collect();
+    assert_eq!(urls.len(), 4, "{urls:?}");
+    for url in &urls {
+        let asked = url.rsplit('/').next().unwrap();
+        assert!(asked == zip || asked == format!("{zip}.sha256"), "a PC asked for {url}");
+        assert!(!url.contains(".dmg"), "a PC asked for the file of a Mac: {url}");
+    }
+}
+
+// Stays on Unix: the dmg of the other processor of a Mac, which a PC has none of.
 #[cfg(unix)]
 #[test]
 fn the_dmg_of_the_other_cpu_that_the_folder_holds_is_never_taken_for_this_macs_own() {
@@ -482,6 +580,7 @@ fn the_dmg_of_the_other_cpu_that_the_folder_holds_is_never_taken_for_this_macs_o
     }
 }
 
+// Stays on Unix: the Intel dmg that a release may not carry, which is the other processor of a Mac and no file of a PC.
 #[cfg(unix)]
 #[test]
 fn a_release_with_no_intel_dmg_gives_a_mac_with_an_intel_processor_nothing_and_says_so_as_it_does_for_any_missing_file() {
@@ -508,7 +607,6 @@ fn a_release_with_no_intel_dmg_gives_a_mac_with_an_intel_processor_nothing_and_s
     assert!(last_word(&net.calls()[0]).ends_with(&format!("/{NAME}.sha256")), "only the sum of its own file was asked for");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_checksum_that_is_not_a_sum_of_this_file_stops_the_download_before_the_file() {
     let net = Net::new("bad-sum");
@@ -526,7 +624,6 @@ fn a_checksum_that_is_not_a_sum_of_this_file_stops_the_download_before_the_file(
     assert_eq!(net.fetch(), Outcome::Failed(Failure::BadSum), "a checksum that is not the size of a line");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_redirect_to_a_host_that_is_not_github_is_not_followed_and_the_host_is_never_asked() {
     let net = Net::new("foreign");
@@ -543,7 +640,6 @@ fn a_redirect_to_a_host_that_is_not_github_is_not_followed_and_the_host_is_never
     assert_eq!(names(&net.tag_dir()), Vec::<String>::new());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_redirect_with_no_place_and_an_answer_that_is_neither_are_trouble_with_words() {
     let net = Net::new("trouble");
@@ -558,7 +654,6 @@ fn a_redirect_with_no_place_and_an_answer_that_is_neither_are_trouble_with_words
     assert!(matches!(net.fetch(), Outcome::Whole(_)));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_link_that_drops_and_a_program_that_is_not_there_end_in_words_and_leave_no_part() {
     let net = Net::new("drops");
@@ -573,7 +668,6 @@ fn a_link_that_drops_and_a_program_that_is_not_there_end_in_words_and_leave_no_p
     assert_eq!(missing, Outcome::Failed(Failure::Net("curl was not found".into())));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_version_that_is_no_safe_name_is_refused_and_nothing_is_started() {
     let net = Net::new("refused");
@@ -586,7 +680,6 @@ fn a_version_that_is_no_safe_name_is_refused_and_nothing_is_started() {
     assert!(!updates_dir(&net.root).exists(), "and no folder was made");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_disk_that_cannot_take_the_file_says_why_in_the_systems_words() {
     let net = Net::new("disk");
@@ -597,6 +690,7 @@ fn a_disk_that_cannot_take_the_file_says_why_in_the_systems_words() {
     assert!(net.calls().is_empty(), "nothing was asked of the network when there was nowhere to put it");
 }
 
+// Stays on Unix: the folder is made to take no file by its mode bits (0o500), and a Windows folder has none.
 #[cfg(unix)]
 #[test]
 fn a_folder_that_takes_no_file_ends_in_the_disk_sentence_and_no_half_file() {
@@ -622,6 +716,7 @@ fn outcome_words(outcome: &Outcome) -> String {
 // Mended to the new fact (build238, item 1): the sum is made by the program, so there is no `shasum` that could be missing (this test said `a_missing_shasum_...`
 // and pointed the fetch at `/nonexistent/shasum`). What stays true, and is said here: a file that could not be checked is not kept. The stand-in leaves the file
 // it wrote with no permission to read it, which is what `sum_of` cannot work with.
+// Stays on Unix: the stand-in takes the right to read away from the file it wrote (`chmod 000`), and a Windows file has no read bit to take.
 #[cfg(unix)]
 #[test]
 fn a_file_that_could_not_be_read_for_its_sum_is_removed_and_says_it_was_not_checked() {
@@ -633,7 +728,6 @@ fn a_file_that_could_not_be_read_for_its_sum_is_removed_and_says_it_was_not_chec
     assert_eq!(names(&net.tag_dir()), Vec::<String>::new(), "a file that was not checked is not kept");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_part_that_a_killed_download_left_is_resumed_once_and_checked_as_a_whole_file_is() {
     let net = Net::new("resume");
@@ -647,7 +741,6 @@ fn a_part_that_a_killed_download_left_is_resumed_once_and_checked_as_a_whole_fil
     assert_eq!(gets[1].windows(2).filter(|pair| *pair == ["-C", "-"]).count(), 1, "the file goes on from where it stopped, once");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_part_that_is_not_what_the_release_serves_is_never_trusted_and_is_not_resumed_again() {
     let net = Net::new("garbage-part");
@@ -660,7 +753,6 @@ fn a_part_that_is_not_what_the_release_serves_is_never_trusted_and_is_not_resume
     assert!(net.gets().iter().all(|run| !run.windows(2).any(|pair| pair == ["-C", "-"])), "and goes on from nothing: there was no `.part` to resume");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_file_that_is_whole_already_asks_nothing_and_one_that_the_disk_changed_is_fetched_again() {
     let net = Net::new("had");
@@ -675,7 +767,6 @@ fn a_file_that_is_whole_already_asks_nothing_and_one_that_the_disk_changed_is_fe
     assert_eq!(net.gets().len(), 2);
 }
 
-#[cfg(unix)]
 #[test]
 fn two_windows_at_once_make_one_download_and_the_second_is_told_busy() {
     let net = Net::new("two-windows");
@@ -700,7 +791,6 @@ fn two_windows_at_once_make_one_download_and_the_second_is_told_busy() {
     assert!(matches!(net.fetch(), Outcome::Had(_)));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_lock_that_a_dead_process_or_an_old_day_left_is_let_go_of_and_a_lock_of_a_live_one_is_not() {
     let net = Net::new("lock");
