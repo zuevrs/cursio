@@ -315,9 +315,9 @@ impl Status {
     }
 }
 
-/// How far the dots of a tab that is at work stand out of the corner of its card, at the top and at the right, in points (`tile_at`, and `workspace::tab_pulse` where the plate
-/// breathes). The grid is 12 points and its dots take 10 of them, so what is seen of the mark reaches `WORKING_OUT - 1` past the card; a chip or a row that holds a card must
-/// leave that much room round it, or the mark is cut (`workspace::tab_pulse` pins it for the strip's chip and the list's row, `build201_tabs_calm` t3).
+/// How far the mark of a tab that is at work (the sign of three dots, the dotted loader or the pie of a program's number) stands out of the corner of its card, at the top and at the
+/// right, in points (`tile_at`). The box is 12 points and the grid takes 10 of them, so what is seen of it reaches `WORKING_OUT - 1` past the card; the pie fills the box and reaches
+/// `WORKING_OUT`, and the dots of the sign (3.5 points, in the middle of the box) reach less than a point. A chip or a row that holds a card must leave that much room round it, or the mark is cut.
 pub const WORKING_OUT: f32 = 5.0;
 
 /// The tile of an agent or a shell, the one component of it in the tabs, the rows, the rail and the cards: a rounded square (6 points

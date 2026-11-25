@@ -47,8 +47,6 @@ pub(super) const PILE_DODGE_OPACITY: f32 = 0.28;
 pub(super) const PILE_FADE: Move = Move { time: ms(250), curve: EASE };
 /// The bell lights a pane for this long (Tern's is .5 s; ours was 300 ms).
 pub(super) const BELL: Duration = ms(500);
-/// A tab that is at work breathes: its tile pulses as a wave that runs along the row (`tab_pulse`), this far apart from tab to tab.
-pub(super) const PULSE_STEP: Duration = ms(200);
 
 /// How far along its way a move is when `elapsed` of it has gone by: 0 at the start and exactly 1 at the end.
 pub(super) fn along(motion: Move, elapsed: Duration) -> f32 {

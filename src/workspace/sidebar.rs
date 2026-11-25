@@ -103,7 +103,7 @@ fn side_mark(row: &Row, status: Option<mark::Status>, number: Option<gpui_kit::A
     let pile = mark::stack::stack(mark::stack::LIST, 1 + cards, |slot| {
         if slot.depth == 0 {
             // While Cmd is held the number of the key that goes to the tab hangs out of the card's corner (`tab_numbers`).
-            tab_pulse::tile_at(slot.place, row.tint, row.face.clone(), status, theme, ("side-mark", row.tab), row.place, row.colour, in_front, shown)
+            tab_pulse::tile_at(slot.place, row.tint, row.face.clone(), status, theme, ("side-mark", row.tab), row.colour, in_front, shown)
                 .when_some(number.take(), |tile, number| tile.child(number))
                 .into_any_element()
         } else {
