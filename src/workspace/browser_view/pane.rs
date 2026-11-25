@@ -494,31 +494,37 @@ impl Workspace {
             style.gap,
             usize::from(hidden.has("pane-split-right")) + usize::from(hidden.has("pane-split-down")),
         );
-        // What the pane is picked up by, as the name of any pane is: carried to another tab, or against another pane.
+        // The head is a Thread's head (b2357): what waits for the pointer there waits here, on the head's own band (`pane_view::with_head`). The tools of the page and the pane's own buttons come
+        // with the pointer, and stay where a menu of the pane or the card that hangs from the head is open and the pointer is on that (`head_held_open`, as a Thread's head does).
+        let head_group = SharedString::from(format!("pane-head-{id}"));
+        let held_open = self.head_held_open(id) || self.head_pointed_at(id);
+        let buttons = if held_open { SharedString::from(controls::NO_GROUP) } else { head_group.clone() };
+        // What the pane is picked up by, as the name of any pane is: carried to another tab, or against another pane. The tile is drawn at rest where something else does not already say which tab
+        // this is (`tile::tile_at_rest`: the pane's own strip, or the window's list or strip); where nothing does it comes with the pointer on the head, clear and not gone, so it is still what the pane
+        // is picked up by, and the address does not move (`head_plan` keeps its room). It is whole where the head is held whole: a menu of the head is open, or the address is typed in (`editing`).
+        let editing = holds && self.browser_address_has_keyboard(window, cx);
+        let tile_kept = held_open || editing || tile::tile_at_rest(self.browser_strip_drawn(), self.window_names_its_tabs(window));
         let mark = probe::named(
             probe::named(
-                div()
-                    .id(("pane-drag", id))
-                    .flex_none()
-                    .cursor_grab()
-                    .tooltip(widgets::tip_of(name.clone(), None, theme))
-                    .child(mark::tile(tabs::DISC, globe.tint, globe.face, None, theme, ("pane-head-mark", id)))
-                    .on_drag(DraggedPane { id, label: SharedString::from(name.clone()) }, {
-                        let this = cx.entity().downgrade();
-                        move |carried, _, _, cx| park::ghost::take_up(&this, carried, theme, cx)
-                    }),
+                super::super::pane_view::with_head(
+                    div()
+                        .id(("pane-drag", id))
+                        .flex_none()
+                        .cursor_grab()
+                        .tooltip(widgets::tip_of(name.clone(), None, theme))
+                        .child(mark::tile(tabs::DISC, globe.tint, globe.face, None, theme, ("pane-head-mark", id)))
+                        .on_drag(DraggedPane { id, label: SharedString::from(name.clone()) }, {
+                            let this = cx.entity().downgrade();
+                            move |carried, _, _, cx| park::ghost::take_up(&this, carried, theme, cx)
+                        }),
+                    &head_group,
+                    tile_kept,
+                ),
                 move || format!("pane-drag-{id}"),
             ),
             move || format!("pane-head-tile-{id}"),
         );
-        // The head is a Thread's head (b2357): what waits for the pointer there waits here, on the head's own band (`pane_view::with_head`). The tile stays drawn, because it is what the
-        // pane is picked up by and the address beside it asks the person for what to open; the tools of the page and the pane's own buttons come with the pointer, and stay where a
-        // menu of the pane or the card that hangs from the head is open and the pointer is on that (`head_held_open`, as a Thread's head does).
-        let head_group = SharedString::from(format!("pane-head-{id}"));
-        let held_open = self.head_held_open(id) || self.head_pointed_at(id);
-        let buttons = if held_open { SharedString::from(controls::NO_GROUP) } else { head_group.clone() };
         // The first row is the address, and the arrows before it only where `BrowserHead` draws them: with the pointer, while the address is typed in (`editing`) and while a menu of the head is open.
-        let editing = holds && self.browser_address_has_keyboard(window, cx);
         let bar = Bar {
             arrows: self.browser_arrows(live, cx),
             address: self.browser_address(editing, live && self.browser.at.loading, cx).into_any_element(),
@@ -626,8 +632,8 @@ impl Workspace {
                 }),
             );
         let header = probe::named(header.id(("pane-head", id)), move || format!("pane-head-{id}"));
-        // The corner of a window in one row: the room of the window's buttons takes the window by, then the way back for the list and Sessions, before the pane's own mark. The tile is drawn
-        // at rest, as the name and the dot of a Thread that waits stay drawn (`AtRest`): the address beside it asks the person for what to open.
+        // The corner of a window in one row: the room of the window's buttons takes the window by, then the way back for the list and Sessions, before the pane's own mark. The tile keeps its room
+        // whether it is drawn at rest or waits for the pointer (`tile_kept`), so the address stands where `head_plan` put it either way.
         let mut before: Vec<gpui_kit::AnyElement> = corner.and_then(|corner| self.corner_drag(corner)).into_iter().collect();
         before.extend(corner.map(|_| self.corner_buttons(cx)).into_iter().flatten());
         before.push(super::super::pane_view::seen(mark));

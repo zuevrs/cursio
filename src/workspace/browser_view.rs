@@ -24,6 +24,7 @@ mod area;
 mod loading_bar;
 mod native_pane;
 mod pane;
+mod tile;
 #[cfg(test)]
 mod pc_keys_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -81,6 +82,9 @@ mod hard_reload_tests;
 // A line of the foot is information or a refusal as whoever says it says, in any language (b3813).
 #[cfg(all(test, feature = "offscreen"))]
 mod notice_kind_tests;
+// The globe at the head's left is drawn at rest only where the window names its tabs, with a strip of tabs of the pane's own or without one.
+#[cfg(all(test, feature = "offscreen"))]
+mod tile_tests;
 use area::Pick;
 pub(in crate::workspace) use native_pane::PageDo;
 pub(super) use pane::{BrowserSeat, NAME as BROWSER_NAME};
