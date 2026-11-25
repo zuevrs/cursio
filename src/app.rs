@@ -597,10 +597,11 @@ fn field_keys_as(pc: bool) -> Vec<KeyBinding> {
         DeleteToPreviousWordStart, Indent, IndentInline, MoveDown, MoveLeft, MovePageDown, MovePageUp, MoveRight,
         MoveUp, Outdent, OutdentInline, Paste as FieldPaste, Redo as FieldRedo, Replace, Search,
     };
-    use gpui_kit::{Action, Unbind};
+    use gpui_kit::{Action, NoAction, Unbind};
     const IN: Option<&str> = Some("Input");
     const COMPOSER: Option<&str> = Some("Composer > Input");
     const OFFERING: Option<&str> = Some("Offering > Input");
+    const PALETTE_FIELD: Option<&str> = Some("Palette > Input");
     let leave = |keys: &'static str, action: &dyn Action| KeyBinding::new(keys, Unbind(action.name().into()), IN);
     let mut all = vec![
         leave("up", &MoveUp),
@@ -660,6 +661,11 @@ fn field_keys_as(pc: bool) -> Vec<KeyBinding> {
         KeyBinding::new("enter", OfferAccept, OFFERING),
         KeyBinding::new("tab", OfferAccept, OFFERING),
         KeyBinding::new("escape", OfferClose, OFFERING),
+        // Control-J and Control-K are the rows below and above in the palette's lists, as Control-N and Control-P are (b4151): the palette takes them from the key that its field gets (`Palette::key_down`).
+        // The field has Control-K as the delete to the end of the line (above), and the window's keymap may give either key another job, so that the key never got to the palette. In the palette's
+        // field, as deep as the library's keys and bound later, the two keys do nothing of their own and let the keyboard go on to the palette.
+        KeyBinding::new("ctrl-j", NoAction, PALETTE_FIELD),
+        KeyBinding::new("ctrl-k", NoAction, PALETTE_FIELD),
     ]);
     // The lines that wait for their turn, with the keyboard among them: a context of their own, which no field has (`app/queue_keys.rs`).
     all.extend(queue_keys::queue_keys_as(pc));

@@ -4167,6 +4167,10 @@ impl Palette {
             },
             ("up", ..) | ("p", true, ..) => self.step(-1, cx),
             ("down", ..) | ("n", true, ..) => self.step(1, cx),
+            // Control-J and Control-K are the row below and the row above as Control-N and Control-P are (b4151). The window's keymap may give either key another job, and the field's own
+            // line of keys has the two as no action (`app::field_keys_as`), so that whatever the key is bound to elsewhere does not run while the keyboard is in the palette.
+            ("j", true, false, false) if !m.alt => self.step(1, cx),
+            ("k", true, false, false) if !m.alt => self.step(-1, cx),
             // Cursor's `Ctrl+R` and `Ctrl+Shift+R` while its recent files picker is open (b3651): the next and the previous row. Only in the list of the recent paths.
             ("r", true, false, false) if self.recent_path_list => self.step(1, cx),
             ("r", true, false, true) if self.recent_path_list => self.step(-1, cx),
