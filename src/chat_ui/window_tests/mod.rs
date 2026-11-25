@@ -834,3 +834,5 @@ mod ask_empty_ticks;
 mod ask_altgr;
 // A choice of several that the agent gave a least number of ticks for (`minItems`): `Continue` is off until that many are ticked.
 mod ask_min_ticks;
+// The card of the windows that the agent looks at while it works with a computer (his A1105): what the Thread hands it of the conversation, and what it draws of it.
+mod computer_card;

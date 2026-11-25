@@ -694,6 +694,9 @@ impl ChatView {
     pub(super) fn sync(&mut self, cx: &mut Context<Self>) {
         // The end of a turn is the moment that the prompt cache was last used: it is noticed as the program's news comes, with the tab in front or not (`cache_hint`).
         self.cache_look(cx);
+        // The pictures that the agent's calls of computer use brought go to the card of the windows it looks at, as they come (`computer_card.rs`). It is read from the data before any early
+        // return below, so that what the rows are ready for or what is drawn of them never decides what the card is given.
+        self.feed_computer_card(cx);
         // A refusal of the last ask of the sessions' window is answered first, so that its red note is a quiet line by the time the rows are read
         // (`notes/new_tab.rs`, `fix198` t2).
         self.open_refused_by_itself(cx);
