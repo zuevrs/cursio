@@ -1,7 +1,7 @@
 //! What a pane does while its size is dragged (`resize_glide`): the arithmetic, driven with a real emulator grid so that the premise it rests on (what
 //! the grid does with its lines when it gains or loses rows) is tried, and not assumed. How the element draws it and what Settings says are the window tests.
 
-use super::dissolve::{Cells, Picture};
+use super::dissolve::{Cells, Lists, Picture};
 use super::resize_glide::*;
 use crate::resize_look::{ResizeLook, ResizeRewrap};
 use crate::session::GridSize;
@@ -273,10 +273,7 @@ fn faded() -> Glide {
 
 fn picture() -> Rc<Picture> {
     let ground = hsla(0.0, 0.0, 0.0, 1.0);
-    Rc::new(Picture::of(
-        point(px(10.0), px(10.0)),
-        Cells { ground, rects: &[], lines: &[], underlines: &[], fitted: &[], blocks: &[], cell_h: px(20.0), text_dx: px(0.0), strokes: &[] },
-    ))
+    Rc::new(Picture::of(point(px(10.0), px(10.0)), Cells { ground, lists: &Rc::new(Lists::default()), cell_h: px(20.0), text_dx: px(0.0), strokes: &[] }))
 }
 
 /// A drag of the width by a column a frame, from `from` columns to `to` and on to the end, with the frame's time; the columns the grid had at each.

@@ -13,7 +13,7 @@ use crate::echo_ahead;
 use crate::theme::to_hsla;
 use crate::view::{Geometry, TerminalView};
 use crate::resize_look::{ResizeLook, ResizeRewrap};
-use crate::view::dissolve::{Cells, Picture};
+use crate::view::dissolve::{Cells, Lists, Picture};
 use crate::view::resize_glide::Seen;
 use std::rc::Rc;
 use std::time::Instant;
@@ -98,7 +98,8 @@ pub struct Layout {
     cell_h: Pixels,
     hitbox: Hitbox,
     reporting_mouse: bool,
-    rects: Vec<(Bounds<Pixels>, Hsla)>,
+    /// The fills, shaped lines, underlines, held glyphs and block characters of the cells, kept by `Rc` so that the picture a re-wrap dissolves from is these very lists (`dissolve`).
+    lists: Rc<Lists>,
     /// What `padding_colour = "extend"` paints into the band round the cells: outside the box of the cells, so before the mask that keeps the rest in it.
     band: Vec<(Bounds<Pixels>, Hsla)>,
     /// The runs of selected cells on a row, each with which of its corners are round (all square unless `selection_round`) and the colour of its fill: the
@@ -115,12 +116,6 @@ pub struct Layout {
     /// The underline of the link under the pointer.
     link: Vec<Bounds<Pixels>>,
     link_color: Hsla,
-    lines: Vec<(Point<Pixels>, ShapedLine)>,
-    /// Segments of double, dotted, and dashed underlines drawn over cell backgrounds.
-    underlines: Vec<(Bounds<Pixels>, Hsla)>,
-    /// Glyphs drawn on their own, each held to the cells it was given.
-    fitted: Vec<(Bounds<Pixels>, Point<Pixels>, ShapedLine)>,
-    blocks: Vec<(Bounds<Pixels>, char, Hsla)>,
     cursor: Option<CursorPaint>,
     /// The cells that a cursor that jumped crossed, each in the cursor's ink at the strength the trail has now (`cursor_trail`): none at rest.
     trail: Vec<(Bounds<Pixels>, Hsla)>,
@@ -1449,20 +1444,11 @@ impl Element for TerminalElement {
 
         // What a re-wrap dissolves from: this frame's cells are kept for the next, and a dissolve that is going has the frame before painted over them,
         // fainter by the frame (`dissolve`).
+        let lists = Rc::new(Lists { rects, lines, underlines: underlines_out, fitted, blocks: blocks_out });
         let old = if resize.rewrap != ResizeRewrap::Off {
             let picture = Rc::new(Picture::of(
                 bounds.origin,
-                Cells {
-                    ground: to_hsla(palette.bg),
-                    rects: &rects,
-                    lines: &lines,
-                    underlines: &underlines_out,
-                    fitted: &fitted,
-                    blocks: &blocks_out,
-                    cell_h: px(cell_h),
-                    text_dx,
-                    strokes: &strokes,
-                },
+                Cells { ground: to_hsla(palette.bg), lists: &lists, cell_h: px(cell_h), text_dx, strokes: &strokes },
             ));
             self.view.update(cx, |view, _| {
                 let old = view.glide.dissolving(now);
@@ -1486,7 +1472,7 @@ impl Element for TerminalElement {
             cell_h: px(cell_h),
             hitbox,
             reporting_mouse: mode.intersects(TermMode::MOUSE_MODE),
-            rects,
+            lists,
             band,
             flash: (flash, if flash > 0.0 { crate::copy_flash::peak(&palette, accent) } else { palette.selection }),
             selection: selection_rects,
@@ -1496,10 +1482,6 @@ impl Element for TerminalElement {
             found_colors: (theme.find_match, theme.find_current),
             link,
             link_color: accent,
-            lines,
-            underlines: underlines_out,
-            fitted,
-            blocks: blocks_out,
             cursor,
             trail,
             effect,
@@ -1566,7 +1548,7 @@ impl Element for TerminalElement {
                 cx,
             );
 
-            for (rect, color) in &layout.rects {
+            for (rect, color) in &layout.lists.rects {
                 window.paint_quad(fill(*rect, *color));
             }
             for (rect, current) in &layout.found {
@@ -1615,7 +1597,7 @@ impl Element for TerminalElement {
 
             // The text stands in the middle of its cell (`cell_width`), and with `thicken` it is drawn once more a part of a device pixel to the right.
             let moved = |origin: &Point<Pixels>| point(origin.x + layout.text_dx, origin.y);
-            for (origin, line) in &layout.lines {
+            for (origin, line) in &layout.lists.lines {
                 let at = moved(origin);
                 let _ = line.paint(at, layout.cell_h, TextAlign::Left, None, window, cx);
                 for stroke in &layout.strokes {
@@ -1645,10 +1627,10 @@ impl Element for TerminalElement {
                     let _ = hand.line.paint(point(at.x + layout.bold_offset, at.y), layout.cell_h, TextAlign::Left, None, window, cx);
                 }
             }
-            for (rect, color) in &layout.underlines {
+            for (rect, color) in &layout.lists.underlines {
                 window.paint_quad(fill(*rect, *color));
             }
-            for (room, origin, line) in &layout.fitted {
+            for (room, origin, line) in &layout.lists.fitted {
                 window.with_content_mask(Some(ContentMask { bounds: *room }), |window| {
                     let _ = line.paint(*origin, layout.cell_h, TextAlign::Left, None, window, cx);
                     for stroke in &layout.strokes {
@@ -1656,7 +1638,7 @@ impl Element for TerminalElement {
                     }
                 });
             }
-            for (cell, ch, color) in &layout.blocks {
+            for (cell, ch, color) in &layout.lists.blocks {
                 blocks::paint(window, *cell, *ch, *color);
             }
             if let Some((cap, color)) = &layout.hint_cap {
