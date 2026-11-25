@@ -766,6 +766,13 @@ pub fn parent_of(pid: Pid) -> Option<Pid> {
     bsd_info(pid).map(|info| info.pbi_ppid as Pid)
 }
 
+/// The process group that the process `pid` is in, as the system says it now: the number of the process that leads it. None for a process that is gone or is not
+/// ours to ask after. The groups of what runs under an agent tell its own commands from the agent's own group (`acp::engine::command_groups`).
+#[cfg(target_os = "macos")]
+pub fn group_of(pid: Pid) -> Option<Pid> {
+    bsd_info(pid).map(|info| info.pbi_pgid as Pid)
+}
+
 /// When the process `pid` began, in whole seconds since 1970: none for a process that is gone. With its number it names a process, since a number
 /// is given to another program when one ends.
 #[cfg(target_os = "macos")]
@@ -817,6 +824,12 @@ fn stat_fields(pid: Pid) -> Option<Vec<String>> {
 #[cfg(all(unix, not(target_os = "macos")))]
 pub fn parent_of(pid: Pid) -> Option<Pid> {
     stat_fields(pid)?.get(1)?.parse().ok()
+}
+
+/// The process group that `pid` is in (`/proc/<pid>/stat`, the fifth field): none for a process that is gone.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn group_of(pid: Pid) -> Option<Pid> {
+    stat_fields(pid)?.get(2)?.parse().ok()
 }
 
 /// When the process `pid` began, in whole seconds since 1970: the system started at `btime` of `/proc/stat` and the process began `starttime`
@@ -928,6 +941,13 @@ pub fn comm_of(pid: Pid) -> Option<String> {
 /// (`acp::engine::tree`) and what is ended there is what it was.
 #[cfg(windows)]
 pub fn tty_of(pid: Pid) -> Option<u64> {
+    let _ = pid;
+    None
+}
+
+/// A Windows program is in no process group that a number names (what holds a group together there is a job, which the one that made it holds), so none is told.
+#[cfg(windows)]
+pub fn group_of(pid: Pid) -> Option<Pid> {
     let _ = pid;
     None
 }
@@ -1381,6 +1401,8 @@ mod home_pin_tests;
 mod windows_look_tests;
 #[cfg(test)]
 mod parent_tests;
+#[cfg(test)]
+mod group_tests;
 #[cfg(all(test, windows))]
 mod chain_tests;
 

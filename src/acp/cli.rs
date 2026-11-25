@@ -26,6 +26,9 @@ pub(super) extern "C" fn ended_by(signal: libc::c_int) {
     // The commands that the agent asked this program to run are groups of their own, which nothing but this ends (`engine::client_terminal`).
     engine::end_all_from_signal();
     let agent = AGENT.load(Ordering::Relaxed);
+    // What the agent started in groups of its own (the shell of one of Cursor Agent's commands is one) is asked to end with it, from the look that was last kept for this
+    // (`keep_looking_at_commands`), and is killed at the end of this if it did not.
+    let commands_asked_at = engine::command_groups::ask_from_signal(agent);
     if agent > 0 {
         // SAFETY: nanosleep and _exit are async-signal-safe, and so are the kills of `os_process` and `stand_down_from_signal`
         // (loads, kill and waitpid, no lock). The agent has a group of its own, which is all of what it started.
@@ -53,6 +56,7 @@ pub(super) extern "C" fn ended_by(signal: libc::c_int) {
             }
         }
     }
+    engine::command_groups::end_from_signal(agent, commands_asked_at);
     let login = LOGIN.load(Ordering::Relaxed);
     if login > 0 {
         let _ = os_process::terminate(login);
@@ -627,10 +631,13 @@ pub(super) struct Agent {
 impl Agent {
     /// Lets go of it, as a connection that was and is not the one that goes on: what it says from now on is not heard, it
     /// is asked to end, and it is made to if it does not. The agent's own end is not its group's (see `end_group`): it may
-    /// end at the request, and a child of it that ignores the request is left, so what is left of the group is what is asked.
+    /// end at the request, and a child of it that ignores the request is left, so what is left of the group is what is asked. The commands that it started in groups
+    /// of their own are not in its group, and are asked and ended with it (`engine::command_groups`).
     pub(super) fn retire(self) {
         self.retired.store(true, Ordering::Release);
         let Agent { pid, to, held, .. } = self;
+        // The commands are read first: once the agent is gone nobody is their parent, and no look finds them.
+        let commands = engine::command_groups::look(pid);
         // The holder of the group is kept for the two seconds that the group is given, and let go of at their end: one that was let go of now would leave them
         // with nobody to end the group should this program be killed in them, and one that was dropped at the end of this function would end the group at
         // once, which is not what a retired agent is given. It is taken out before the input closes, which would let it go.
@@ -638,6 +645,7 @@ impl Agent {
         drop(to);
         // The agent's group is ours to end.
         let _ = os_process::terminate_group(pid);
+        engine::command_groups::ask(&commands);
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(2));
             // The holder is a member of the group: it is let go of before the group is asked after, or the group would never be found empty by a request that
@@ -650,6 +658,7 @@ impl Agent {
             if os_process::is_group_alive(pid) {
                 let _ = os_process::kill_hard_group(pid);
             }
+            engine::command_groups::end(&commands);
         });
     }
 }
@@ -678,6 +687,22 @@ fn look_for_leftovers(tx: &mpsc::Sender<Ev>) {
         if tx.send(Ev::Procs { unix, seen }).is_err() {
             return;
         }
+    }
+}
+
+/// How often the commands under the agent are looked at for the handler of a signal to end: a few system calls for each program under the agent.
+#[cfg(unix)]
+const COMMANDS_LOOKED_AT_EVERY: Duration = Duration::from_millis(500);
+
+/// Looks at what the agent's commands run in, now and then, for as long as this program runs, and keeps the look for the handler of a signal that ends it, which
+/// cannot take one (`ended_by`).
+#[cfg(unix)]
+fn keep_looking_at_commands() {
+    loop {
+        std::thread::sleep(COMMANDS_LOOKED_AT_EVERY);
+        let agent = AGENT.load(Ordering::Relaxed);
+        let found = if agent > 0 { engine::command_groups::look(agent) } else { Vec::new() };
+        engine::command_groups::keep(agent, &found);
     }
 }
 
@@ -1579,6 +1604,9 @@ fn run(mut options: Options) -> i32 {
         let tx = tx.clone();
         std::thread::spawn(move || look_for_leftovers(&tx));
     }
+    // What the agent's commands run in is looked at from a thread of its own, for every run: a signal's handler takes no look of its own.
+    #[cfg(unix)]
+    std::thread::spawn(keep_looking_at_commands);
     let mut engine = Engine::new(options);
     if by_npx {
         engine.starts_by_npx();
@@ -1866,8 +1894,11 @@ fn run(mut options: Options) -> i32 {
     drop(raw);
     // A Thread that sleeps has no agent to end.
     if let Some(Agent { pid, to, .. }) = agent {
+        // What it started in groups of its own is read first: closing its input may end it, and nobody is the parent of what it leaves.
+        let commands = engine::command_groups::look(pid);
         drop(to);
         end_group(pid, &rx);
+        engine::command_groups::end_gently(&commands, Duration::from_secs(1));
     }
     drop(told_tx);
     let _ = teller.join();

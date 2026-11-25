@@ -28,6 +28,8 @@ mod model_wait;
 mod model_words;
 // What runs under the agent, looked at when a turn begins and after a Stop of it: the program of the pane asks, the engine never does (build230).
 pub(super) mod tree;
+// What an agent's commands run in when each is a group of its own, which the agent's own end does not reach: read while the agent is there and ended with it.
+pub(crate) mod command_groups;
 mod command_end;
 mod paragraph;
 mod login;

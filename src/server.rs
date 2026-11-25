@@ -1541,6 +1541,18 @@ impl Pane {
         self.manager.load(Ordering::Acquire)
     }
 
+    /// What the agent of a Thread in this pane started in groups of its own, read now, while the programs of the pane are there to be read: none for a pane that is no
+    /// Thread, whose shell's jobs are the person's to keep (a job that was left running is left running when the pane is closed).
+    fn commands_of_thread(&self) -> Vec<crate::acp::command_groups::Target> {
+        if self.chat.is_none() || lock(&self.inner).chat_over {
+            return Vec::new();
+        }
+        match crate::os_process::Pid::try_from(self.pid) {
+            Ok(pid) if pid > 1 => crate::acp::command_groups::look(pid),
+            _ => Vec::new(),
+        }
+    }
+
     /// When this pane, as a helper, wakes the pane that started it (`Request::WakeMode`).
     pub(crate) fn wake_mode(&self) -> wire::WakeMode {
         wire::WakeMode::from_u8(self.wake_mode.load(Ordering::Acquire))
@@ -4279,22 +4291,30 @@ impl Server {
         }
         let running = pane.pid != 0 && lock(&pane.inner).exited.is_none();
         if running {
+            // What a Thread's agent started in groups of its own is read before the hang-up: its end leaves them with nobody to find them by.
+            let commands = pane.commands_of_thread();
             pty::hang_up(&pane.master, pane.pid);
+            let until = Instant::now() + Duration::from_secs(2);
             let waited_for = pane.clone();
+            let for_commands = commands.clone();
             let ending = threads::named(format!("pane {id} ends")).spawn(move || {
                 // A program that ignores the hang-up gets a moment, and then
                 // no choice.
-                for _ in 0..40 {
+                let ended = (0..40).any(|_| {
                     std::thread::sleep(Duration::from_millis(50));
-                    if lock(&waited_for.inner).exited.is_some() {
-                        return;
-                    }
+                    lock(&waited_for.inner).exited.is_some()
+                });
+                if !ended {
+                    pty::kill(&waited_for.master, waited_for.pid);
                 }
-                pty::kill(&waited_for.master, waited_for.pid);
+                // The shell of a pane ends at the hang-up while the program that it ran is still ending what it started, and a program that was killed ended nothing:
+                // what is left of the Thread's commands when the moment is over is ended.
+                crate::acp::command_groups::end_by(&for_commands, until);
             });
             // Out of threads: no moment is given, and the program that was told to hang up is ended now.
             if ending.is_err() {
                 pty::kill(&pane.master, pane.pid);
+                crate::acp::command_groups::end(&commands);
             }
         }
         true
@@ -4542,6 +4562,9 @@ impl Server {
             let _ = self.flush_all_atomic(&config::data_dir());
         }
         let panes: Vec<Arc<Pane>> = lock(&self.panes).drain().map(|(_, pane)| pane).collect();
+        // What each Thread's agent started in groups of its own is read before the hang-up, while the agent is there to read it from.
+        let commands: Vec<_> = panes.iter().filter(|pane| lock(&pane.inner).exited.is_none()).flat_map(|pane| pane.commands_of_thread()).collect();
+        let until = Instant::now() + PROGRAMS_END_WITHIN;
         for pane in &panes {
             if lock(&pane.inner).exited.is_none() {
                 pty::hang_up(&pane.master, pane.pid);
@@ -4553,6 +4576,9 @@ impl Server {
                 pty::kill(&pane.master, pane.pid);
             }
         }
+        // The shells end at the hang-up while the programs that they ran are still ending what they started: what is left of the Threads' commands when the moment that
+        // a hang-up is given is over is ended, before the server goes (`close_pane`).
+        crate::acp::command_groups::end_by(&commands, until);
         if self.standalone {
             let _ = std::fs::remove_file(config::socket_path());
             // The pid file goes with the key file, as it does where the server ends itself for having nothing left to keep (`run_daemon`): a
