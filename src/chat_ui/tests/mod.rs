@@ -243,3 +243,5 @@ mod altgr_ask_card;
 mod altgr_digit_pick;
 // The AltGr key of a PC keyboard types a letter, and the keyboard on the words begins a message with it.
 mod altgr_letter;
+// Where the host of a web address ends: at a backslash too, as a browser reads it, so that the question of a link of another computer is not asked past (link_ask).
+mod link_ask_backslash;

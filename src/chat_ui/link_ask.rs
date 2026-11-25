@@ -18,7 +18,8 @@ pub(super) struct LinkAsk {
 /// a person is making is not a link to another place.
 fn is_this_computer(url: &str) -> bool {
     let rest = url.trim().split_once("://").map_or("", |(_, rest)| rest);
-    let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    // A browser reads a backslash of a web address as a slash, so the host ends at it as well: in `evil.example\@localhost` the host is `evil.example`, and not what follows the `@`.
+    let authority = &rest[..rest.find(['/', '\\', '?', '#']).unwrap_or(rest.len())];
     // What stands before an `@` is a name for the page, and the host is what follows it.
     let authority = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
     let host = match authority.strip_prefix('[') {
