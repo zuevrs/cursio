@@ -1556,3 +1556,7 @@ Cross-fade	Плавное смешение
 `agent_start.{agent}` is not a table, so `{key}` cannot be set in it	`agent_start.{agent}` — не таблица, поэтому в ней нельзя задать `{key}`
 `agent_start` is not a table, so what an agent starts with cannot be taken out of it	`agent_start` — не таблица, поэтому из неё нельзя убрать то, с чем запускается агент
 `agent_start.{agent}` is not a table, so `{key}` cannot be taken out of it	`agent_start.{agent}` — не таблица, поэтому из неё нельзя убрать `{key}`
+# What the tests of the computers read in Russian (`src/machines/language_tests.rs`)
+No answer	Нет ответа
+Retry now	Повторить сейчас
+{text} through {jump}	{text} через {jump}

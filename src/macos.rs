@@ -1037,13 +1037,13 @@ pub fn set_login_item_enabled(enable: bool) -> Result<isize, String> {
         return Ok(isize::from(enable));
     }
     let Some(cls) = AnyClass::get(c"SMAppService") else {
-        return Err("Available when Cursio is in Applications".to_string());
+        return Err(tr!("Available when Cursio is in Applications").to_string());
     };
     // SAFETY: `registerAndReturnError:` and `unregisterAndReturnError:` take an out `NSError **` pointer and return `BOOL`.
     unsafe {
         let service: *mut AnyObject = msg_send![cls, mainAppService];
         if service.is_null() {
-            return Err("Available when Cursio is in Applications".to_string());
+            return Err(tr!("Available when Cursio is in Applications").to_string());
         }
         let mut err: *mut AnyObject = std::ptr::null_mut();
         let ok: Bool = if enable {
@@ -1055,7 +1055,7 @@ pub fn set_login_item_enabled(enable: bool) -> Result<isize, String> {
         if ok.as_bool() || (enable && status == 2) {
             Ok(status)
         } else {
-            Err("Move Cursio to Applications to open it at login".to_string())
+            Err(tr!("Move Cursio to Applications to open it at login").to_string())
         }
     }
 }
