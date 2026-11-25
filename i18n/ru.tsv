@@ -1675,7 +1675,7 @@ Add part of the page to the prompt	Добавить часть страницы 
 Open this page in your browser	Открыть эту страницу в вашем браузере
 Zoom in	Увеличить
 Zoom out	Уменьшить
-Actual size	Фактический размер
+Actual size	Реальный размер
 Copy link	Копировать ссылку
 Open in your browser	Открыть в вашем браузере
 Inspect page	Исследовать страницу
@@ -1747,7 +1747,7 @@ The Browser is not on Windows yet	Браузера пока нет в Windows
 It comes in a later build	Он появится в одной из следующих сборок
 The browser you chose is not there	Выбранного вами браузера нет
 Choose a browser…	Выбрать браузер…
-Use the one Cursio finds	Использовать найденный Cursio
+Use the one Cursio finds	Использовать тот, что найдёт Cursio
 No browser to show	Нет браузера для показа
 Install Chrome	Установить Chrome
 Choose	Выбрать
@@ -1831,7 +1831,7 @@ Environment	Среда
 Plain folder	Обычная папка
 Main folder	Основная папка
 Worktree	Рабочее дерево
-Older	Старше
+Older	Старые
 Today	Сегодня
 Yesterday	Вчера
 This month	В этом месяце
@@ -2639,7 +2639,7 @@ The branch {branch} went with it, as git found it merged.	Ветка {branch} у
 The branches are kept.	Ветки сохранены.
 A branch that git found merged went with its Worktree, and the others are kept.	Ветка, которую git признал слитой, удалена вместе со своим Рабочим деревом, а остальные сохранены.
 Cleaned the Worktree of {name}: {why}. {branches}	Очищено Рабочее дерево {name}: {why}. {branches}
-Cleaned {count} Worktrees of Tasks over the limit that you set: {names}. {branches}	Рабочие деревья Задач, очищенные сверх заданного вами лимита ({count}): {names}. {branches}
+Cleaned {count} Worktrees of Tasks over the limit that you set: {names}. {branches}	Сверх заданного вами лимита очищено Рабочих деревьев Задач: {count} ({names}). {branches}
 # src/worktree.rs
 a program holds a file in it: close that program and archive the task again	какая-то программа держит в нём файл: закройте её и архивируйте задачу снова
 git does not take {name} as the name of a branch	git не принимает {name} как имя ветки
@@ -2654,7 +2654,7 @@ Answer…	Ответить…
 Close {n} done. It stays on the Board, with Bring back.	Закрыть {n} завершённого агента. Он останется на Доске: там есть «Вернуть».	Закрыть {n} завершённых агентов. Они останутся на Доске: там есть «Вернуть».	Закрыть {n} завершённых агентов. Они останутся на Доске: там есть «Вернуть».
 Close done	Закрыть завершённых
 Review	Проверить
-Review the work. Opens the Board with these agents in front.	Проверить работу. Открывает Доску с этими агентами в начале.
+Review the work. Opens the Board with these agents in front.	Проверить работу. Открывает Доску, где эти агенты стоят первыми.
 Confirm	Подтвердить
 Stop all	Остановить всех
 Open	Открыть
@@ -2683,8 +2683,8 @@ Ended	Завершено
 Starting	Запуск
 # src/family.rs
 Starting: {stage}	Запуск: {stage}
-End this	Завершить этого
-End this and the agent it started	Завершить этого и запущенного им агента	Завершить этого и запущенных им агентов	Завершить этого и запущенных им агентов
+End this	Завершить этого агента
+End this and the agent it started	Завершить этого агента и запущенного им агента	Завершить этого агента и запущенных им агентов	Завершить этого агента и запущенных им агентов
 Starting agents from an agent is turned off.	Запуск агентов из агента выключен.
 An agent that another agent started may not start agents of its own.	Агент, запущенный другим агентом, не может запускать собственных агентов.
 This agent is too far down a chain of agents to start another.	Этот агент слишком глубоко в цепочке агентов, чтобы запускать ещё одного.
@@ -2724,8 +2724,8 @@ Month	Месяц
 {name} is idle	{name} простаивает
 {name} failed	{name}: ошибка
 Home	Домашняя папка
-{which} limit {percent}% left	Лимит {which}: осталось {percent}%
-{which} limit {}%	Лимит {which}: {}%
+{which} limit {percent}% left	{which}: лимит, осталось {percent}%
+{which} limit {}%	{which}: лимит {}%
 Priority	Приоритет
 Order	Порядок
 Keep the order of the panes	Сохранять порядок панелей
@@ -2760,8 +2760,8 @@ Mark read	Отметить прочитанным
 Automations	Автоматизации
 Mark all read	Отметить все прочитанными
 and {hidden} more	и ещё {hidden}
-enter open the newest · e mark all read · esc	enter — открыть новейшую · e — отметить все прочитанными · esc
-enter open the newest · esc	enter — открыть новейшую · esc
+enter open the newest · e mark all read · esc	enter — открыть последний · e — отметить все прочитанными · esc
+enter open the newest · esc	enter — открыть последний · esc
 # src/rail_ui.rs
 Reply	Ответить
 Your own answer	Свой ответ
@@ -2817,7 +2817,7 @@ Mark as read	Отметить как прочитанное
 Mark as unread	Отметить как непрочитанное
 # src/workspace/helper_doors.rs
 To tab	Во вкладку
-Began by {name}	Запустил {name}
+Began by {name}	Запущен агентом {name}
 A press goes to it	Нажатие ведёт к нему
 Break pane out to a tab	Вынести панель во вкладку
 It is listed under its Manager's row	Он указан под строкой своего Менеджера
@@ -2826,7 +2826,7 @@ This Cursio server was started by an older app. Quit Cursio with “Quit and End
 Needs a newer server: Quit and End All Panes, then open Cursio again	Нужен более новый сервер: «Завершить, остановив все панели», затем снова откройте Cursio
 Add to Manager…	Добавить к Менеджеру…
 Brief this Manager	Дать задание этому Менеджеру
-Unmark this Manager	Снять отметку Менеджера
+Unmark this Manager	Снять отметку с этого Менеджера
 Marked as a Manager	Отмечен как Менеджер
 Manager mark taken away	Отметка Менеджера снята
 The brief is on its line: read it, then send	Задание в его строке: прочитайте и отправьте
