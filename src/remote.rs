@@ -1282,7 +1282,6 @@ pub fn over(machine: &MachineConfig) -> Over {
 #[cfg(test)]
 impl Over {
     /// A stand-in for ssh, in a test.
-    #[cfg(unix)]
     pub fn standing_in(program: &str, machine: &MachineConfig) -> Over {
         Over { program: program.to_string(), machine: machine.clone() }
     }
@@ -1612,6 +1611,10 @@ mod tests {
     mod windows_computer;
     mod windows_ssh;
     mod windows_window;
+    #[cfg(windows)]
+    mod install_windows;
+    #[cfg(windows)]
+    mod stand_in_windows;
 
     #[test]
     fn a_computer_is_told_from_the_build_it_says_it_is() {
@@ -1900,7 +1903,6 @@ mod tests {
         assert_eq!(quote(""), "''");
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_far_end_is_started_the_same_way_whatever_its_login_shell() {
         let command = remote_command(None);
