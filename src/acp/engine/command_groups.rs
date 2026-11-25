@@ -83,17 +83,10 @@ pub(in crate::acp) fn plan(seen: &[Seen], never: &[Pid]) -> Vec<Target> {
     targets
 }
 
-/// The group that this program is in: a pane's, which is ended the way that a pane is and never from here.
-#[cfg(unix)]
+/// The group that this program is in: a pane's, which is ended the way that a pane is and never from here. It is asked the way that the groups under the agent are, so
+/// where a program is in no group that a number names (`procinfo::group_of` says so on Windows) it is 0, and there is nothing found to leave it out of.
 fn this_programs_group() -> Pid {
-    // SAFETY: `getpgrp` only reads the group of the caller.
-    unsafe { libc::getpgrp() }
-}
-
-/// A console program on Windows is in no group that a number names, and `procinfo::group_of` says so for every program, so there is nothing to leave out.
-#[cfg(not(unix))]
-fn this_programs_group() -> Pid {
-    0
+    Pid::try_from(std::process::id()).ok().and_then(procinfo::group_of).unwrap_or(0)
 }
 
 /// What runs under `root` that is to be ended with it, as the system lists it now. Nothing is signalled here: the tree has to be read while `root` is there, for
