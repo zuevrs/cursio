@@ -5,7 +5,8 @@
 //! and goes into the field the way the input method's text does (`type_text`), so the draft, the caret and the undo stack are the field's own.
 //!
 //! What is NOT taken, so that nothing is lost that was not lost before: a key with Command, Control, Option or Fn (Command-C, Command-L, Option
-//! and the dead keys that need Option stay the words' and the window's), every key that has no printable character (Return, Tab, Escape, the arrows,
+//! and the dead keys that need Option stay the words' and the window's; the AltGr key of a PC keyboard is no such key, it says Control and Alt to type a
+//! character, `@` or `{` or `ł`, and that character is taken: `field_keys::altgr_types`), every key that has no printable character (Return, Tab, Escape, the arrows,
 //! Home, End, the page keys, Delete), a dead key or a mark that is no letter (a spacing accent starts a composition and `a` after it must make an `á`),
 //! the first key of an input method that composes (Japanese, Chinese, Korean: the platform's own question, `ime_in_use`), and any stop that is not the
 //! words (a button, a row that opens, a field of its own: the keyboard is not on `msg-row-N` there, and its letters are its own).
@@ -22,7 +23,9 @@ const PLAIN_PUNCTUATION: &str = ".,;:!?()[]{}-_=+/\\|@#$%&*<>";
 /// `key q` sends; the keyboard of a Mac always gives a letter its character) is that character, so that a script can walk the same road.
 pub(super) fn letter_of(keys: &Keystroke) -> Option<String> {
     let modifiers = keys.modifiers;
-    if modifiers.control || modifiers.platform || modifiers.alt || modifiers.function {
+    // The AltGr key of a PC keyboard types a character (`@`, `{`, `ł`), and says Control and Alt to do it: that is text, and no chord of the window's.
+    let altgr = super::field_keys::altgr_types(crate::keymap::windows::windows_keys(), keys);
+    if !altgr && (modifiers.control || modifiers.platform || modifiers.alt || modifiers.function) {
         return None;
     }
     let text = match keys.key_char.as_deref() {

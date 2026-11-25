@@ -618,7 +618,9 @@ impl StartPage {
             self.paste(cx);
             return;
         }
-        if modifiers.control || modifiers.alt || modifiers.function {
+        // The AltGr key of a PC keyboard types a character, and says Control and Alt to do it: that is text, which the page takes as a letter, and the digit of its key is no tile's.
+        let altgr = super::field_keys::altgr_types(crate::keymap::windows::windows_keys(), keys);
+        if !altgr && (modifiers.control || modifiers.alt || modifiers.function) {
             return;
         }
         if modifiers.platform {
@@ -638,7 +640,7 @@ impl StartPage {
             !modifiers.shift && self.move_ring(dir, cx)
         } else if keys.key == "enter" {
             !modifiers.shift && self.choose_ringed(cx)
-        } else if let Some(digit) = keys.key.chars().next().filter(|digit| keys.key.len() == 1 && ('1'..='9').contains(digit)) {
+        } else if let Some(digit) = keys.key.chars().next().filter(|digit| !altgr && keys.key.len() == 1 && ('1'..='9').contains(digit)) {
             !modifiers.shift && self.choose_nth(digit as usize - '1' as usize, cx)
         } else if let Some(text) = super::letter_on_words::letter_of(keys).filter(|_| !super::letter_on_words::ime_in_use()) {
             // The first key of an input method that composes is the method's: its letters are not taken from under it (the arrows, Return and the tiles still work).
