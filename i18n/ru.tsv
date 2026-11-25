@@ -796,3 +796,339 @@ Commit	Коммит
 Pull request	Пулл-реквест
 For example: Commit {branch} in small steps, with the ticket number first.	Например: Сделай коммит {branch} небольшими шагами, номер тикета — в начале.
 For example: Open a pull request for {branch} into {base}. Keep the description short.	Например: Открой пулл-реквест из {branch} в {base}. Описание пусть будет коротким.
+
+# Settings: the Terminal page: the cursor, the font, the colours, copying, the keyboard, scrolling, resizing and the commands (src/settings_ui.rs, src/settings_ui/terminal_page.rs)
+Cursor	Курсор
+Shape	Форма
+Block	Блок
+Rounded	Скруглённый
+Bar	Черта
+Underline	Подчёркивание
+Blink	Мигание
+Auto	Авто
+Auto is what the program asks for	«Авто» — то, что просит программа
+Auto blinks when the program asks for it	«Авто» мигает, когда этого просит программа
+Blink speed	Скорость мигания
+Slow	Медленно
+Fast	Быстро
+Custom	Своя
+Normal is about half a second lit and half a second dark	«Нормально» — около полсекунды светит и полсекунды темно
+Blink interval	Интервал мигания
+The time between blinks in milliseconds, used when Blink speed is Custom; a press makes it so	Время между миганиями в миллисекундах; используется, когда скорость мигания — «Своя»; нажатие делает её такой
+Fade	Затухание
+A blinking cursor fades in and out and does not switch	Мигающий курсор плавно гаснет и загорается, а не переключается
+Does nothing while Blink is off	Ничего не меняет, пока мигание выключено
+Cursor trail	Шлейф курсора
+A cursor that jumps leaves a short trail of fading cells; not where the system is asked for less motion	Прыгающий курсор оставляет короткий шлейф гаснущих ячеек; не действует там, где система просит меньше движения
+Trail style	Стиль шлейфа
+The look of the cursor trail; the sample under the rows plays the one chosen	Вид шлейфа курсора; образец под строками показывает выбранный
+Cells	Ячейки
+Warp	Варп
+Sweep	Взмах
+Comet	Комета
+Blaze	Пламя
+Blaze tapered	Пламя сужающееся
+Blaze no trail	Пламя без шлейфа
+Rainbow	Радуга
+Gradient	Градиент
+Frozen	Заморозка
+Cursor glow	Свечение курсора
+A soft light behind the cursor, brighter for a moment when a pane gets the keyboard	Мягкий свет за курсором, на миг ярче, когда панель получает клавиатуру
+Cursor preview	Предпросмотр курсора
+Flash copied text	Подсвечивать скопированный текст
+The cells you copied light up for a moment; not where the system is asked for less motion	Скопированные ячейки на миг загораются; не действует там, где система просит меньше движения
+Terminal font	Шрифт терминала
+Family	Семейство
+Fixed by the font	Задаётся шрифтом
+A family without that weight is drawn regular	Семейство без такой толщины рисуется обычным
+Size	Размер
+Line height	Высота строки
+1.00 is the default; box lines still join	1.00 — по умолчанию; линии рамок по-прежнему соединяются
+Ligatures	Лигатуры
+Joins -> => != where the font has them	Соединяет -> => != там, где они есть в шрифте
+Spacing and weight	Интервалы и толщина
+Font style	Начертание
+Cell width	Ширина ячейки
+100% is the font’s own width; the text stays in the middle of its cell	100% — собственная ширина шрифта; текст остаётся в середине ячейки
+Thicker text	Более жирный текст
+Adds a second stroke: light is a quarter pixel, strong is half	Добавляет второй штрих: «Светлая» — четверть пикселя, «Сильно» — половина
+Thinner text	Более тонкий текст
+Light and strong draw a lighter weight, where the font has one	«Светлая» и «Сильно» рисуют более лёгкую толщину, если она есть в шрифте
+Strong	Сильно
+Force bold and italic styles	Принудительно жирный и курсив
+A family with no bold or italic gets them drawn by hand	Если у семейства нет жирного или курсива, они дорисовываются вручную
+A face of the family by name; it wins over the weight	Начертание семейства по названию; оно главнее толщины
+Bold and italic	Жирный и курсив
+Which faces bold and italic text is drawn in; one that is left out is drawn regular	Какими начертаниями рисуется жирный и курсивный текст; пропущенное рисуется обычным
+Both	Оба
+Bold only	Только жирный
+Italic only	Только курсив
+Neither	Никакого
+Fallback fonts	Запасные шрифты
+Drawn in place of a glyph the font lacks, like Nerd Font symbols	Рисуются вместо знака, которого нет в шрифте, например символов Nerd Font
+Looking for more…	Ищем ещё…
+{name} (not installed)	{name} (не установлен)
+Font preview	Предпросмотр шрифта
+Preview	Предпросмотр
+Code, diffs and previews	Код, изменения и предпросмотр
+Code font	Шрифт кода
+Code size	Размер кода
+Code in a Thread, diffs and file previews; the panes’ font unless set	Код в Треде, изменения и предпросмотр файлов; шрифт панелей, если не задан другой
+A share of the usual size; 100% changes nothing	Доля обычного размера; 100% ничего не меняет
+Same as the panes	Как у панелей
+By the weight	По толщине
+Thin	Тонкая
+Extra Light	Сверхсветлая
+Semibold	Полужирная
+Bold	Жирная
+Extra Bold	Сверхжирная
+Italic	Курсив
+{weight} Italic	{weight} курсив
+Background	Фон
+Extend	Продлевать
+Extend always	Продлевать всегда
+Pane colours	Цвета панелей
+Match the program's background	Брать фон программы
+The band round a program's screen and the head take its colour	Полоса вокруг экрана программы и заголовок берут его цвет
+Match the head	Брать цвет заголовка
+The head wears it too; off keeps the head's own colour	Заголовок тоже его носит; если выключено, у заголовка остаётся собственный цвет
+Does nothing while Match the program's background is off	Ничего не меняет, пока «Брать фон программы» выключено
+Padding colour	Цвет отступов
+Edge cells' colours run on into it; Extend always leaves none out	Цвета крайних ячеек переходят в него; «Продлевать всегда» не пропускает ни одного
+Extended palette in dark themes	Расширенная палитра в тёмных темах
+Colours 16 to 255 come from the look in dark themes, not from xterm	Цвета с 16 по 255 берутся из оформления в тёмных темах, а не из xterm
+Extended palette in light themes	Расширенная палитра в светлых темах
+Colours 16 to 255 come from the look in light themes, not from xterm	Цвета с 16 по 255 берутся из оформления в светлых темах, а не из xterm
+Use Display P3	Использовать Display P3
+Vivid wide-gamut colours; off matches them as sRGB	Яркие цвета широкого охвата; если выключено, они подгоняются под sRGB
+Make hard-to-read colours readable	Делать читаемыми трудночитаемые цвета
+Lifts text that blends into its background	Поднимает текст, сливающийся с фоном
+Force theme palette for text	Принудительно палитра темы для текста
+Maps 24-bit and 256-colour text to the nearest of the theme’s 16 colours, then corrects contrast	Сопоставляет 24-битный и 256-цветный текст с ближайшим из 16 цветов темы, затем исправляет контраст
+Included automatically while Force theme palette for text is on	Включается автоматически, пока включено «Принудительно палитра темы для текста»
+Reversed selection	Обратное выделение
+The fill is the colour of the text and the text is the colour behind it	Заливка — цвет текста, а текст — цвет позади него
+Round selection corners	Скруглять углы выделения
+Selection colours	Цвета выделения
+Visual bell	Визуальный звонок
+Horizontal padding	Горизонтальные отступы
+The room at the two sides of the text of a pane; 10 is the usual	Место по двум сторонам текста панели; обычно 10
+Vertical padding	Вертикальные отступы
+The room under the last row of the text; 6 is the usual	Место под последней строкой текста; обычно 6
+Reset padding	Сбросить отступы
+Copy and paste	Копирование и вставка
+Copy on select	Копировать при выделении
+Copies selected text to the clipboard when you let go of the mouse	Копирует выделенный текст в буфер обмена, когда вы отпускаете мышь
+Ask before pasting several lines	Спрашивать перед вставкой нескольких строк
+Confirms multi-line pastes when bracketed paste is off	Подтверждает вставку нескольких строк, когда bracketed paste выключен
+Let programs copy to the clipboard	Разрешать программам копировать в буфер обмена
+tmux and vim over ssh copy to this Mac, only while you are in their pane	tmux и vim по ssh копируют на этот Mac, только пока вы в их панели
+Open web links in	Открывать веб-ссылки в
+Where a click on a web link in a pane opens it	Где открывается ссылка, по которой щёлкнули в панели
+Links that open apps	Ссылки, открывающие приложения
+Trusted links	Доверенные ссылки
+Option as Meta	Option как Meta
+Alt sends Escape before the key; Special types the layout’s characters. Auto sends Alt, except where the layout types a plain sign, as the German @, | and [. Applies to every Terminal, also on another computer	Alt шлёт Escape перед клавишей; «Символы» набирает символы раскладки. «Авто» шлёт Alt, кроме случаев, когда раскладка набирает обычный знак, как немецкие @, | и [. Действует для каждого терминала, в том числе на другом компьютере
+Alt	Alt
+Special	Символы
+Secure Keyboard Entry	Защищённый ввод с клавиатуры
+Protect password prompts	Защищать запросы пароля
+Secure Keyboard Entry comes on at a password prompt, but not inside tmux	Защищённый ввод включается при запросе пароля, но не внутри tmux
+Option-click moves the cursor	Щелчок с Option двигает курсор
+Moves the cursor of the line you are typing to where you click, with the arrow keys. Only at a shell prompt, not in a program that has its own screen or takes the mouse	Двигает курсор набираемой строки туда, куда вы щёлкнули, стрелками. Только в приглашении оболочки, но не в программе со своим экраном или управлением мышью
+Display	Экран
+Prefer generated titles	Предпочитать созданные названия
+Show the running program and its folder instead of the titles that programs set	Показывать запущенную программу и её папку вместо названий, которые задают программы
+Scrolling	Прокрутка
+Smooth scrolling	Плавная прокрутка
+Moves the text by the pixel and glides the steps of a wheel	Двигает текст по пикселям и плавно проходит шаги колеса
+Overscroll	Прокрутка за край
+Gives a little at the ends of the history and springs back	Чуть уступает на концах истории и возвращается обратно
+Does nothing while Smooth scrolling is off	Ничего не меняет, пока плавная прокрутка выключена
+Scroll speed	Скорость прокрутки
+Scrollbar	Полоса прокрутки
+Automatic shows it while the history moves	«Автоматически» показывает её, пока история движется
+Scrollback lines	Строк в истории прокрутки
+From the next start	Со следующего запуска
+Resizing	Изменение размера
+Anchor the last line while resizing	Держать последнюю строку при изменении размера
+The last line stays against the lower edge while a pane's height changes, and the history comes in at the top	Последняя строка остаётся у нижнего края, пока меняется высота панели, а история входит сверху
+Slide lines while resizing	Сдвигать строки при изменении размера
+Lines glide to their new places where a change of height moves them, instead of jumping	Строки плавно переезжают на новые места, куда их двигает изменение высоты, вместо прыжка
+Re-wrap while resizing	Переносить строки заново при изменении размера
+What the text does when a pane's width changes: wrap at once, or dissolve into its new lines while you drag	Что делает текст, когда меняется ширина панели: переносится сразу или растворяется в новых строках, пока вы тянете
+Commands	Команды
+Show the rest of a command	Показывать остаток команды
+Tab menu	Меню по Tab
+Tab at a prompt lists completions	Tab в приглашении показывает варианты завершения
+Save each command at once	Сохранять каждую команду сразу
+zsh, in new panes	zsh, в новых панелях
+Let shells say where commands are	Позволять оболочкам сообщать, где находятся команды
+Marks and jumping between prompts need it; applies to new panes	Нужно для меток и переходов между приглашениями; действует для новых панелей
+Mark each command	Отмечать каждую команду
+A tick in the margin shows how it ended; Copy and more on hover	Галочка на поле показывает, чем она закончилась; «Копировать» и другое — при наведении
+Fold old prompts	Сворачивать старые приглашения
+A prompt of several lines shrinks to one once its command has run	Приглашение из нескольких строк сжимается до одной, когда его команда выполнена
+Echo at once on remote panes	Сразу показывать ввод в удалённых панелях
+Shows what you type at once when a computer is slow to answer	Показывает набираемое сразу, когда компьютер медленно отвечает
+Output lenses	Линзы вывода
+Format JSON	Форматировать JSON
+Fold stack frames	Сворачивать кадры стека
+Fold long output	Сворачивать длинный вывод
+Its line in a block’s More list; a lens starts only when asked	Его строка в списке «Ещё» блока; линза запускается только по просьбе
+Its More line and palette command; a lens starts only when asked	Его строка «Ещё» и команда палитры; линза запускается только по просьбе
+Set on the Notifications page	Задаётся на странице «Уведомления»
+Open Notifications	Открыть уведомления
+Where the shell keeps its history	Где оболочка хранит историю
+History file	Файл истории
+Where your shell keeps its history, if Cursio does not find it	Где ваша оболочка хранит историю, если Cursio её не находит
+Reading {}, as you said.	Читаем {}, как вы указали.
+Reading {}, which {} says.	Читаем {}, на который указывает {}.
+Reading {}, where {} keeps it.	Читаем {}, где {} его хранит.
+There is no home folder to look in.	Нет домашней папки, где можно искать.
+History on disk	История на диске
+Keep each pane’s history on disk	Хранить историю каждой панели на диске
+Restores the last 5,000 lines after a restart; off deletes them	Восстанавливает последние 5000 строк после перезапуска; если выключено, они удаляются
+Show recently used paths	Показывать недавно использованные пути
+Insert recent path also lists the paths of the commands you ran, not only the folders of your panes	Вставка недавнего пути показывает и пути команд, которые вы запускали, а не только папки ваших панелей
+Carry on agents after a restart	Продолжать агентов после перезапуска
+Set on the Agents page	Задаётся на странице «Агенты»
+Open Agents	Открыть агентов
+New Terminal pane	Новая панель терминала
+Terminal command	Команда терминала
+Use	Применить
+Reset	Сбросить
+# Settings: the Agents page and the Rail page (src/settings_ui.rs, agent_page.rs, agent_page/, rail_page.rs)
+A program, like my-agent	Программа, например my-agent
+Where the shell keeps it, like ~/.cache/zsh/history	Где оболочка его хранит, например ~/.cache/zsh/history
+Symbols Nerd Font Mono, ...	Symbols Nerd Font Mono, ...
+A folder, like ~/code	Папка, например ~/code
+A name, like My agent	Название, например My agent
+What starts it, like my-agent --fast	Что его запускает, например my-agent --fast
+Name	Название
+Search	Поиск
+A program, like fish or tmux new -A -s main	Программа, например fish или tmux new -A -s main
+A name, like Studio	Название, например Studio
+A command or a key	Команда или клавиша
+e.g., send, submit	например, send, submit
+Advanced	Дополнительно
+{other} uses that already	Это уже использует {other}
+A name, and what starts it: both are needed	Нужны и название, и то, что его запускает
+Cursio there did not say how the agents are	Cursio на том компьютере не сообщил, как дела у агентов
+Cursio there is older and cannot say what is set up: bring it up to date with Update there	Cursio на том компьютере старее и не может сказать, что настроено: обновите его кнопкой «Обновить» там
+Taken away	Убрано
+Given: it takes them up the next time it starts	Выдано: он подхватит их при следующем запуске
+Programs that are agents	Программы, которые являются агентами
+Programs Cursio follows as agents, besides those it knows	Программы, за которыми Cursio следит как за агентами, помимо тех, что он знает
+Add	Добавить
+That is not the name of a program: letters, digits and - _ . + only.	Это не название программы: только буквы, цифры и - _ . +
+Programs for the palette	Программы для палитры
+Started from the palette in a new tab	Запускаются из палитры в новой вкладке
+Agents may start agents	Агенты могут запускать агентов
+Levels down	Уровней вниз
+One is an agent and the agents it started	Один уровень — это агент и запущенные им агенты
+Agents each	Агентов у каждого
+How many an agent may have at work at once; finished ones are not counted	Сколько агентов может быть в работе у одного агента одновременно; завершённые не считаются
+Let agents bring a tab to the front	Разрешать агентам выводить вкладку вперёд
+Keep a checkpoint at each turn	Сохранять контрольную точку на каждом ходу
+Checkpoint limits	Пределы контрольных точек
+Note at the start of a session	Заметка в начале сессии
+Show	Показывать
+Hide	Скрывать
+Smart shows it only while Cursio is behind	В умном режиме боковая полоса видна, только пока Cursio позади
+Side	Сторона
+Which edge of the window the rail sits on	У какого края окна стоит боковая полоса
+Position	Положение
+Drag the rail along its edge, or put it back in the middle	Перетащите боковую полосу вдоль края или верните её в середину
+Take an answer back for	Брать ответ назад в течение
+Esc takes a picked answer back	Esc берёт выбранный ответ назад
+Show agents started outside Cursio	Показывать агентов, запущенных вне Cursio
+In iTerm or an editor’s terminal, once set up	В iTerm или терминале редактора, после настройки
+Words on tabs	Слова на вкладках
+Tabs say in words how their agents stand, and what one that waits asks	Вкладки словами говорят, как дела у их агентов и о чём просит тот, кто ждёт
+How it starts	Как запускается
+What it has	Что у него есть
+Sessions	Сессии
+Homepage and command	Домашняя страница и команда
+Customize agents…	Персонализировать агентов…
+Customize agents	Персонализация агентов
+Found	Найден
+Not there yet	Ещё нет
+Unreadable	Не читается
+Open file	Открыть файл
+Settings file	Файл настроек
+Sign in	Войти
+Update	Обновить
+Version	Версия
+Sign in opens {name}’s own screen in a tab, where it signs you in.	«Войти» открывает во вкладке собственный экран {name}, где вы входите.
+Sign in opens {name}’s own screen in a tab, where it signs you in ({command}).	«Войти» открывает во вкладке собственный экран {name}, где вы входите ({command}).
+Cursio sets itself up for {name} once it is here.	Cursio настроится для {name}, как только он появится.
+Copied	Скопировано
+Copy	Копировать
+Get {name}	Получить {name}
+Get the agent	Получить агента
+Install an agent and open this page again, or add one of your own below	Установите агента и откройте эту страницу снова или добавьте своего ниже
+Open homepage	Открыть домашнюю страницу
+Hide the command	Скрыть команду
+Show the command	Показать команду
+It needs {what} to be installed	Для него должен быть установлен {what}
+It calls itself {who}	Он называет себя {who}
+Status	Состояние
+Cursio in {name}	Cursio в {name}
+Set up	Настроен
+Not set up	Не настроен
+Partly set up	Настроен частично
+Missing: {what}	Не хватает: {what}
+Left alone	Не тронут
+No skill to teach	Нечему учить: навыка нет
+It tells Cursio its status by itself	Он сам сообщает Cursio своё состояние
+Setting up…	Настраиваем…
+Taking out…	Убираем…
+Take out	Убрать
+Hooks and skill	Хуки и навык
+Its tools from Cursio	Его инструменты от Cursio
+{what}, at most. A helper never starts with more power than the Thread that starts it.	Не больше: {what}. Помощник никогда не получает больше возможностей, чем Тред, который его запускает.
+A helper it starts may	Помощник, которого он запускает, может
+Not the default	Не по умолчанию
+Make default	Сделать основным
+New Threads start with it. Without one, the first that is ready starts.	Новые Треды начинаются с него. Если его нет, начинается первый готовый.
+Default agent	Агент по умолчанию
+Left out of the + menu and of the list of agents in a Thread.	Не входит в меню «+» и в список агентов в Треде.
+Listed in the + menu and in the list of agents in a Thread.	Входит в меню «+» и в список агентов в Треде.
+In the + menu	В меню «+»
+Move up	Переместить выше
+Move down	Переместить ниже
+Usual order	Обычный порядок
+Place {place} of {count} among the agents that are here. The agent in use and the default come first.	Место {place} из {count} среди имеющихся агентов. Первыми идут используемый агент и агент по умолчанию.
+Place in the + menu	Место в меню «+»
+Add account…	Добавить аккаунт…
+Account: {name}	Аккаунт: {name}
+The account was not switched: {why}	Аккаунт не переключён: {why}
+{names} and {more} more	{names} и ещё {more}
+Add one in {place}	Добавить можно в {place}
+Install one with {agent}	Установить можно через {agent}
+Add one in Customize	Добавить можно в «Персонализации»
+Opens in Customize	Открывается в «Персонализации»
+The newest was {when}	Последний был {when}
+None yet	Пока нет
+In this project	В этом проекте
+Kept in	Хранится в
+A Thread that runs keeps what it began with.	Работающий Тред сохраняет то, с чем начался.
+Applies to the next Thread	Применится к следующему Треду
+Put back. Applies to the next Thread	Возвращено. Применится к следующему Треду
+Undo	Отменить
+This Thread uses {name}	Этот Тред использует {name}
+omp keeps its settings in its own sheet, over a Thread of omp.	omp хранит свои настройки на собственном листе поверх Треда omp.
+Open omp’s settings	Открыть настройки omp
+A model id, like claude-opus-4-1	Идентификатор модели, например claude-opus-4-1
+A program and its flags, like /opt/tools/gemini --experimental-acp	Программа и её флаги, например /opt/tools/gemini --experimental-acp
+A new Thread starts with {id}. A Thread says so, and ends, if the agent does not offer it.	Новый Тред начинается с {id}. Если агент его не предлагает, Тред сообщает об этом и завершается.
+For a model that the list does not have: its id as the agent spells it.	Для модели, которой нет в списке: её идентификатор в написании агента.
+Model id	Идентификатор модели
+Show all	Показать все
+{shown} of {count} models are in the lists. The model in use always is.	В списках {shown} из {count} моделей. Используемая модель есть всегда.
+Models in the list	Модели в списке
+Program and flags	Программа и флаги
+Cursio starts {line} for it, in place of its own program.	Cursio запускает для него {line} вместо своей программы.
+Not used: {why}. Cursio starts its own program.	Не используется: {why}. Cursio запускает свою программу.
+Without a line here Cursio starts {line}.	Без строки здесь Cursio запускает {line}.
