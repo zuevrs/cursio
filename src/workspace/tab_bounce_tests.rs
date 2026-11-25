@@ -2,108 +2,27 @@
 //! every three seconds while it asks (a failed turn does not hop), the tab in front and a window the person is not in never hop, a tab that is looked at or answered stops, ten tabs at once, a tab that closes in
 //! the middle of its beat. The arc and the rules as numbers are `tab_bounce.rs`. A window of GPUI's test platform with stand-in panes whose agents are set as the server tells them.
 
-use super::door_tests::{quiet_workspace, tab_of};
-use super::popover_kit::{spots, window};
+use super::popover_kit::spots;
+use super::tab_announce_tests::{FIRST, Scene, open_with, pass, says as says_with};
 use super::tab_bounce::{ATTENTION, REPEAT, rise};
 use super::*;
 use crate::config::TabsLayout;
-use crate::wire::{AgentState, PaneStatus};
-use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, TestAppContext};
+use crate::wire::AgentState;
+use gpui_kit::TestAppContext;
 use std::time::Duration;
-
-// Numbers that no other test gives a pane.
-const FIRST: PaneId = 9800;
-
-struct Active;
-
-impl Active {
-    fn new() -> Active {
-        crate::notify::pretend_active(Some(true));
-        Active
-    }
-}
-
-impl Drop for Active {
-    fn drop(&mut self) {
-        crate::notify::pretend_active(None);
-    }
-}
-
-struct Scene {
-    _active: Active,
-    _guard: crate::probe::WindowGuard,
-    _clock: crate::widgets::TestStepClockGuard,
-    handle: AnyWindowHandle,
-    view: Entity<Workspace>,
-}
 
 /// A window with `count` tabs (the first in front), the layout and the switch as asked, at rest.
 fn open(cx: &mut TestAppContext, on: bool, count: PaneId, layout: TabsLayout) -> Scene {
-    let active = Active::new();
-    let clock = crate::widgets::step_clock_in_test();
-    let (guard, handle, view) = window(cx, move |window, cx| {
-        crate::app::bind_keys(cx);
-        let mut ws = quiet_workspace(window, cx);
-        for n in 0..count {
-            tab_of(&mut ws, &[FIRST + n], &format!("tab {n}"), window, cx);
-        }
-        ws.active = 0;
-        ws.config.tabs = layout;
-        ws.config.tab_bounce = on;
-        ws
-    });
-    cx.update_window(handle, |_, window, cx| {
-        window.resize(gpui_kit::size(gpui_kit::px(1400.0), gpui_kit::px(700.0)));
-        window.bounds_changed(cx);
-        view.update(cx, |ws, cx| ws.focus_current(window, cx));
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-    let scene = Scene { _active: active, _guard: guard, _clock: clock, handle, view };
-    pass(cx, &scene, 600);
-    scene
-}
-
-fn status(state: AgentState) -> PaneStatus {
-    PaneStatus {
-        state,
-        message: None,
-        serial: 1,
-        task: None,
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
+    open_with(cx, count, layout, move |config| config.tab_bounce = on)
 }
 
 /// The agent in pane `pane` says it is in `state`, as the server tells the window (`status_changed`, which the pane's event calls).
 fn says(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, was: AgentState, state: AgentState) {
-    cx.update_window(scene.handle, |_, window, cx| {
-        scene.view.update(cx, |ws, cx| {
-            let terminal = ws.panes[&pane].terminal.clone();
-            terminal.update(cx, |terminal, _| terminal.status = Some(status(state)));
-            ws.status_changed(pane, Some(was), window, cx);
-        })
-    })
-    .expect("the window is open");
+    says_with(cx, scene, pane, was, state, None);
 }
 
 fn finishes(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) {
     says(cx, scene, pane, AgentState::Working, AgentState::Done);
-}
-
-/// Time passes (the clock of the window's glides, which is the one a hop is told by) and a frame is drawn with what came of it.
-fn pass(cx: &mut TestAppContext, scene: &Scene, millis: u64) {
-    let time = Duration::from_millis(millis);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    for _ in 0..2 {
-        spots(cx, scene.handle, "tab-disc-");
-    }
 }
 
 /// How high the tile of the tab at place `ix` stands, as its top edge.

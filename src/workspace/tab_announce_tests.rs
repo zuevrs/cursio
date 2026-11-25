@@ -1,6 +1,6 @@
 //! The tab's own line (`tab_announce`, b3318), in a window: off until asked for, a tab behind says the line its agent waits with in the place of its title for five seconds and then has its title back,
 //! the tab in front and a window the person is not in say nothing, the same record is told once, and turning the switch off takes the line away. The rules of the record as numbers are `tab_announce.rs`.
-//! A window of GPUI's test platform with stand-in panes whose agents are set as the server tells them. What the scene keeps (`open`, `says`, `pass`) is the one the tests of the words on a tab use too.
+//! A window of GPUI's test platform with stand-in panes whose agents are set as the server tells them. What the scene keeps (`open`, `open_with`, `says`, `pass`) is the one the tests of the words on a tab and of the beat of its icon (`tab_bounce_tests`) use too.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{spots, window};
@@ -40,6 +40,11 @@ pub(super) struct Scene {
 
 /// A window with `count` tabs along the top (the first in front), the switch as asked, at rest.
 pub(super) fn open(cx: &mut TestAppContext, on: bool, count: PaneId) -> Scene {
+    open_with(cx, count, TabsLayout::Horizontal, move |config| config.tab_words = on)
+}
+
+/// A window with `count` tabs (the first in front) in `layout`, at rest, with `set` given the config to turn on what the test is about (the words of a tab, the beat of its icon).
+pub(super) fn open_with(cx: &mut TestAppContext, count: PaneId, layout: TabsLayout, set: impl FnOnce(&mut crate::config::Config) + 'static) -> Scene {
     let active = Active::new();
     let clock = crate::widgets::step_clock_in_test();
     let (guard, handle, view) = window(cx, move |window, cx| {
@@ -49,8 +54,8 @@ pub(super) fn open(cx: &mut TestAppContext, on: bool, count: PaneId) -> Scene {
             tab_of(&mut ws, &[FIRST + n], &format!("tab {n}"), window, cx);
         }
         ws.active = 0;
-        ws.config.tabs = TabsLayout::Horizontal;
-        ws.config.tab_words = on;
+        ws.config.tabs = layout;
+        set(&mut ws.config);
         ws
     });
     cx.update_window(handle, |_, window, cx| {
