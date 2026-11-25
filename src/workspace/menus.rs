@@ -634,6 +634,13 @@ impl Workspace {
         }
     }
 
+    /// Whether a menu of the window is open with the keyboard in it. What gives the keyboard to the pane in front on its own (the Thread of a page that comes up some seconds after the
+    /// tab that holds it) leaves it where it is then, as a person who has opened the menu would: the next key is the menu's, and the menu gives the keyboard back when it goes.
+    pub(super) fn a_menu_holds_the_keyboard(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        let holds = |focus: &Option<FocusHandle>| focus.as_ref().is_some_and(|focus| focus.contains_focused(window, cx));
+        (self.sidebar.menu.is_some() && holds(&self.sidebar.menu_focus)) || (self.pane_menu.is_some() && holds(&self.pane_menu_focus)) || (self.files_menu.is_some() && holds(&self.files_menu_focus))
+    }
+
     /// Restores the keyboard to the control that had it before the menu opened, or to the current pane. A control that is not drawn any more
     /// (a key opened another tab while the menu stood open, and the pane that held the keyboard is behind it) is no keyboard at all: the window
     /// had no key context and every shortcut was dead until a click (window monkey, seed 2092). The pane in front takes it then.

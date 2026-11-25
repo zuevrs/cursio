@@ -1600,6 +1600,9 @@ mod row_morph_tests;
 // The agents that run outside Cursio are on the rail only when `[rail] outside` is on, and it is off until it is turned on (his A1107a).
 #[cfg(all(test, feature = "offscreen"))]
 mod rail_outside_tests;
+// A menu that is open keeps the keyboard when the Thread of a new page comes up under it (b4091).
+#[cfg(all(test, feature = "offscreen"))]
+mod menu_late_focus_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
