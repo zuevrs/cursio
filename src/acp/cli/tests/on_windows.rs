@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::testkit::scratch::Scratch;
-use crate::testkit::stage_windows::built;
+use crate::testkit::stage_windows::{built, first_run};
 
 /// The text of the stand-in agent. The first word it is given says what it does: `exit-with N`, `sleep SECONDS`, `not-text` (a line that is no text on each output, a message, and a line
 /// of talk), `child-holds-the-outputs` (a copy of itself that waits for half a minute with both outputs it was given, a line on each, and the end with 3), `shut-output SECONDS CODE`,
@@ -130,9 +130,12 @@ fn main() {
 }
 "#;
 
-/// The stand-in agent, built, in `dir`.
+/// The stand-in agent, built, in `dir`, and run once before a test begins: a program that was written a moment ago is read by a scanner before it first runs, and that wait is no part of
+/// what a test counts (the time that a sign-in is given, how soon an output is shut).
 fn agent_in(dir: &Path) -> PathBuf {
-    built(dir, "agent.exe", "acp-cli-agent", AGENT_SOURCE).expect("a compiler to build the stand-in agent with")
+    let exe = built(dir, "agent.exe", "acp-cli-agent", AGENT_SOURCE).expect("a compiler to build the stand-in agent with");
+    first_run(&exe);
+    exe
 }
 
 /// The line that starts the stand-in agent `exe` with `modes` after it.
@@ -300,10 +303,20 @@ fn an_agent_that_says_more_than_is_taken_up_is_not_read_further_until_it_is_on_w
     let backlog = Arc::new(Backlog::new(1 << 20));
     // It says a line of a hundred bytes after another, for ever, as fast as they are read.
     let agent = start_agent(&line(&exe, &["yes"]), &std::env::temp_dir(), &tx, &backlog).unwrap();
-    std::thread::sleep(Duration::from_millis(1000));
-    // Nothing was taken up: what waits is what the bound lets through, and the reader stopped there.
-    let waiting: usize = rx.try_iter().map(|ev| weight(&ev)).sum();
-    let (held, most) = (backlog.queued(), 1 << 20);
+    // Nothing is taken up: what waits is what the bound lets through, and the reader stops there. The agent is given the time that it needs to say that much (a program that a busy machine
+    // began late says it late), and then a quiet moment in which a reader that did not stop would read on.
+    let (most, mut waiting) = (1 << 20, 0usize);
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
+    while Instant::now() < until {
+        waiting += rx.try_iter().map(|ev| weight(&ev)).sum::<usize>();
+        if backlog.queued() >= most {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    waiting += rx.try_iter().map(|ev| weight(&ev)).sum::<usize>();
+    let held = backlog.queued();
     assert!(held >= most && held < most + 1024, "{held} bytes were let through, for a bound of {most}");
     assert_eq!(held, waiting, "what is counted is what waits");
     // It is read again when what waits is taken up.
@@ -514,11 +527,11 @@ fn a_sign_in_with_no_sign_of_the_person_is_ended_when_the_time_is_over_and_says_
     for _round in 1..=3 {
         let _ = std::fs::remove_file(&pid_file);
         let began = Instant::now();
-        let result = run_login_within(&program, None, &std::env::temp_dir(), &[], &[], Duration::from_secs(1), &mut || None);
+        let result = run_login_within(&program, None, &std::env::temp_dir(), &[], &[], Duration::from_secs(3), &mut || None);
         let took = began.elapsed();
-        assert_eq!(result, Err("no sign of the sign-in for 1 second; run it again".to_string()));
-        assert!(took >= Duration::from_secs(1) && took < crate::testkit::slack_below(Duration::from_secs(30), Duration::from_secs(60)), "it was waited for {took:?}");
-        // A program that had not begun in the second it was given (the first run of a file that is read by a scanner) has said no number: it is run again.
+        assert_eq!(result, Err("no sign of the sign-in for 3 seconds; run it again".to_string()));
+        assert!(took >= Duration::from_secs(3) && took < crate::testkit::slack_below(Duration::from_secs(30), Duration::from_secs(60)), "it was waited for {took:?}");
+        // A program that had not begun in the time it was given (a busy machine, a file that a scanner reads) has said no number: it is run again.
         let Some(pid) = std::fs::read_to_string(&pid_file).ok().and_then(|text| text.trim().parse::<i32>().ok()) else { continue };
         // It is ended, and is not left running with the terminal.
         assert!(!os_process::is_alive(pid), "the sign-in is still running");
@@ -562,18 +575,19 @@ fn the_time_for_a_sign_in_is_counted_from_the_last_sign_of_the_person_and_not_fr
     let scratch = Scratch::new("acp-cli-last-sign");
     let dir = scratch.create().to_path_buf();
     let exe = agent_in(&dir);
-    // Without the person it would be ended at 3 seconds. The person is there at 2 seconds, which moves that to 5: the sign-in that is done at 4 is done in time. It is done when the
-    // test says so, by a file, at 4 seconds of the test's own clock: how long a program takes to begin (a file that a scanner reads first, a busy machine) is no part of what is counted.
+    // Without the person it would be ended at 5 seconds. The person is there at 4 seconds, which moves that to 9: the sign-in that is done at 6 is done in time. It is done when the
+    // test says so, by a file, at 6 seconds of the test's own clock: how long a program takes to begin (a file that a scanner reads first, a busy machine) is no part of what is counted,
+    // and the margins are seconds wide for a machine that stops a program for one.
     let (began, done) = (Instant::now(), dir.join("done"));
     let mut typed = || {
         let elapsed = began.elapsed();
-        if elapsed >= Duration::from_secs(4) {
+        if elapsed >= Duration::from_secs(6) {
             let _ = std::fs::write(&done, "done");
         }
-        elapsed.checked_sub(Duration::from_secs(2))
+        elapsed.checked_sub(Duration::from_secs(4))
     };
     let waiting = line(&exe, &["wait-for", &dir.join("done").display().to_string()]);
-    let result = run_login_within(&waiting, None, &std::env::temp_dir(), &[], &[], Duration::from_secs(3), &mut typed);
+    let result = run_login_within(&waiting, None, &std::env::temp_dir(), &[], &[], Duration::from_secs(5), &mut typed);
     assert_eq!(result, Ok(()));
     // How a sign-in that ends by itself is told is as it was.
     let ended = run_login_within(&line(&exe, &["exit-with", "3"]), None, &std::env::temp_dir(), &[], &[], Duration::from_secs(60), &mut || None);
