@@ -660,7 +660,7 @@ Cursio is one crate, `cursio`, that is also its own command line (`fn main` is i
 | the app | the window, for macOS | `cargo build --locked --release` |
 | headless | no window: only the session server that a window on another computer talks to, which runs on remote Linux machines | `cargo build --locked --release --no-default-features` |
 | offscreen | the app, and it can draw a frame straight to a PNG; scripts run on this one ([scripts.md](scripts.md)); not for release builds | `cargo build --locked --release --features offscreen` |
-| native browser | the app as it is released: the Browser's own pages are drawn by the system's web view, which can stand between the panes and the window's menus only where the window is drawn in layers, so this build swaps the whole renderer to GPUI Fast; `./bundle.sh` builds with it, and `CURSIO_NATIVE_BROWSER=0` leaves it out | `cargo build --locked --release --features native-browser` |
+| native browser | the app as it is released: the Browser's own pages are drawn by the system's web view, which can stand between the panes and the window's menus only where the window is drawn in layers, so this build swaps the whole renderer to GPUI Fast; `./bundle.sh` (macOS) and `release/windows/package.ps1` (Windows) build with it, and `CURSIO_NATIVE_BROWSER=0` leaves it out of both | `cargo build --locked --release --features native-browser` |
 
 Always `--locked --release`: the release profile builds incrementally and keeps the dependencies fully optimised. `./sign-dev.sh` makes the certificate that signs the builds you run while you work on Cursio, so that macOS keeps what you allowed it (the screen, the microphone, speech) from one build to the next.
 

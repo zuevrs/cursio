@@ -42,30 +42,61 @@ fn the_readme_of_the_folder_says_what_a_clean_pc_needs_in_the_words_the_program_
         "[target.x86_64-pc-windows-msvc]",
         "`dumpbin /dependents`",
         "`VCRUNTIME140.dll`",
-        // Mended to the new fact (WebView2 is bound in for a later page): the section was `### WebView2: not needed, not read` and said that no pane of Cursio uses it. It says now that a
+        // Mended to the new fact (WebView2 is bound in for a later page): the section was `### WebView2: not needed, not read` and said that no pane of Cursio uses it. It said then that a
         // build with the feature `native-browser` carries the binding, names its three crates and the one thing that takes them in, and that nothing calls it and nothing reads the registry
-        // yet. The lines about the key stand as they were: the later page is to read that very key.
-        "### WebView2: a binding for a later page, not called, not read",
-        "A build with the feature `native-browser` carries a binding for WebView2",
+        // yet. Mended again (b2916), now that the page is written: it says what a person gets, which is WebView2 where the PC has the runtime, the pictures where it has not and nothing
+        // installed; that the program of the zip is built with the feature and how that is left out; and that the key of the runtime is read, and only read.
+        "### WebView2: used when the PC has it, the pictures when not, nothing installed",
+        "are drawn on Windows by WebView2, the web view that Windows has of its own",
+        "there the Browser shows the pictures that the agent's browser draws, as it always did, and Cursio installs nothing for WebView2",
+        "It starts no installer and carries none",
+        "so no `WebView2Loader.dll` stands beside it",
+        "`package.ps1` builds with `cargo build --locked --release --features native-browser`",
+        "`CURSIO_NATIVE_BROWSER=0` in the environment leaves the feature out",
         "`webview2-com` (the binding)",
         "`webview2-com-sys` (the declarations of its calls",
         "`webview2-com-macros` (the macros that make its callbacks)",
-        "Nothing calls the binding yet and nothing reads the registry for WebView2",
-        "Cursio installs nothing for WebView2",
+        "only the files of the Windows page of the Browser (`src/browser/native/windows*`) may name WebView2 or its key",
+        "reading, and only reading, the key by which Microsoft documents that a runtime is there",
         "HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
-        "The page that is to use WebView2 will read the key",
         "the value `pv`",
         "`HKEY_CURRENT_USER\\Software\\Microsoft\\EdgeUpdate\\Clients\\{...}`",
+        // The table of what the programs import measures the program that the script builds (with the feature, which brings in the layers of the window), and says that the loader of WebView2 is no library of its own.
+        "| `cursio.exe`, made by `package.ps1` (with the feature `native-browser`, as the part on WebView2 below says) |",
+        "none of the C runtime and no `WebView2Loader.dll`",
+        // The sentence of the part that says what the script builds with is the one of the script (`package.rs` holds that).
+        "It builds with `cargo build --locked --release --features native-browser`",
     ] {
         assert!(text.contains(needle), "{FOLDER_README} does not say `{needle}`");
     }
     assert!(!text.contains("No pane of Cursio uses WebView2 now"), "{FOLDER_README} still promises that no pane uses WebView2, and the binding is in the build of the native page");
+    for old in ["Nothing calls the binding yet", "a binding for a later page", "so that a later step can draw", "leaves that feature off", "nothing reads the registry for WebView2"] {
+        assert!(!text.contains(old), "{FOLDER_README} still says `{old}`: the page is written, and the program of the zip has it");
+    }
     // The sentence it quotes is the one the program says at start and in `cursio doctor`, and the address is the one of the worktree's sentence.
     assert!(text.contains(&crate::win_git::missing_words()), "the README quotes the words of a missing git:\n{}", crate::win_git::missing_words());
     assert!(text.contains(crate::win_git::GET_IT));
     // The floor that it names is the installer's.
     assert!(unix(&read("release/windows/cursio.iss")).contains("MinVersion=10.0.17763"));
 }
+
+/// What the words of the zip and the table of the builds say of the Browser's pages (b2916): the read-me is the person's (it has no word of a Mac, which `told.rs` holds), and the table says which
+/// scripts build with the feature that shows them.
+#[test]
+fn the_read_me_of_the_zip_and_the_table_of_builds_say_that_webview2_is_used_where_it_is_and_never_installed() {
+    let read_me = unix(&read("release/windows/Read me first.txt")).split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        read_me.contains("no WebView2 to install: the pages that you open yourself in the Browser use the WebView2 that Windows has, when the PC has it, and Cursio installs nothing for it; when the PC has none, the Browser shows pictures of the page"),
+        "the read-me of the zip does not say what is done with WebView2: {read_me}"
+    );
+    assert!(!read_me.contains("no WebView2)"), "the read-me still says `no WebView2`, as if the program did not use it");
+    let reference = unix(&read("docs/REFERENCE.md"));
+    assert!(
+        reference.contains("`./bundle.sh` (macOS) and `release/windows/package.ps1` (Windows) build with it, and `CURSIO_NATIVE_BROWSER=0` leaves it out of both"),
+        "the table of builds does not say that the script of Windows builds with the feature"
+    );
+}
+
 const ROOT_README: &str = "README.md";
 /// The page that holds the steps and the list for a PC, and the heading it holds them under (the README's old `## On Windows`, A881).
 const WINDOWS_PAGE: &str = "docs/WINDOWS.md";
@@ -94,8 +125,9 @@ fn the_readme_has_a_windows_part_with_the_smartscreen_steps_the_logs_and_what_is
         "`server.log`",
         "`crash-<date>-<time>-<number>.txt`",
         "never a path of yours",
-        // Mended to the new fact (WebView2 is bound in for a later page): the step said `no WebView2` and nothing more; it says now that the build of the native page carries a binding that nothing calls.
-        "no WebView2: a build with the feature `native-browser` carries a binding for WebView2 that nothing calls yet, and Cursio installs nothing for it",
+        // Mended to the new fact (WebView2 is bound in for a later page): the step said `no WebView2` and nothing more; it said then that the build of the native page carries a binding that nothing calls.
+        // Mended again (b2916), now that the page is written: the pages that a person opens use the WebView2 that Windows has when the PC has it, they are the pictures when it has not, and nothing is installed.
+        "and no WebView2 to install: the pages that you open yourself in the Browser use the WebView2 that Windows has when the PC has it, they are the pictures of the agent's browser when it has not, and Cursio installs nothing for it",
         // Mended to the new fact: the link is written from `docs/`, so it climbs one folder (it was `(release/windows/README.md)` in the README).
         "[release/windows/README.md](../release/windows/README.md)",
     ] {
@@ -117,6 +149,14 @@ fn the_readme_has_a_windows_part_with_the_smartscreen_steps_the_logs_and_what_is
     }
     assert!(!gaps.contains("the Browser pane (`cursio browser`) are not there"), "the README still says that the browser is not on Windows");
     assert!(gaps.contains("The browser of the agents (`cursio browser`") && gaps.contains("has not been seen by a person"), "the list says what was seen of the browser, and what was not");
+    // The pages that a person opens are a line of the list too (b2916): written and tested without a screen, what a person has seen of them not yet written, and the one constant that says whether the
+    // program shows them. The line says nothing that the constant's value changes, so the switch is one line of the code and the words stand when it is made.
+    assert!(
+        gaps.contains("The pages that you open yourself in the Browser (drawn by WebView2, where the PC has its runtime) are written and tested without a screen, and what a person has seen of them in a real window is not written here yet.")
+            && gaps.contains("The program shows them only where one constant says so (`SHOWN` in `src/browser/native/windows/mod.rs`) and shows the pictures otherwise."),
+        "the list does not say that the pages of the person's own are written, and what decides whether they are shown"
+    );
+    assert!(read("src/browser/native/windows/mod.rs").contains("const SHOWN: bool = "), "the switch that the list names is not in the file that it names");
     // The README keeps ONE sentence about Windows and a link to this part, and the sentence of the floor of the Mac release is where it was.
     // Mended to the new fact: the README had a line about the other systems that named the part as "(On Windows, above)"; the part is not in the README
     // any more, and the README's own line says "On a PC?" and links the heading.

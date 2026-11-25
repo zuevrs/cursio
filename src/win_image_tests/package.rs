@@ -39,6 +39,13 @@ fn the_script_builds_as_a_release_is_built_and_stamps_the_build_with_the_commit(
     ] {
         assert!(text.contains(needle), "{SCRIPT} has no `{needle}`");
     }
+    // A release has the Browser's own pages in it (b2916): the build is asked for the feature that shows them, and the one way to leave it out is the word that bundle.sh has too. The build that
+    // leaves it out is the plain one and the other is the one with the feature, so the build that a person gets by default is the one that has the page.
+    let build = text.split("if ($env:CURSIO_NATIVE_BROWSER -eq '0') {").nth(1).expect("the script does not say how the feature of the Browser's pages is left out");
+    let (without, with) = build.split_once("} else {").expect("the script does not build with the feature when nothing is said");
+    assert!(without.contains("& cargo build --locked --release }") && !without.contains("--features"), "{SCRIPT}: the build that leaves the feature out has no feature");
+    assert!(with.contains("& cargo build --locked --release --features native-browser }"), "{SCRIPT}: a release is built with the feature `native-browser`");
+    assert!(text.contains("Say 'cargo build --locked --release --features native-browser'"), "{SCRIPT} does not say how it builds");
     // A build that anyone makes for themselves has no repository to ask, as with bundle.sh: with none given the variable is removed.
     assert!(text.contains("Remove-Item Env:\\CURSIO_RELEASE_REPO"), "{SCRIPT} must not let a variable of the person's give the program a repository");
     // A program that says another build than the commit's was made before it (a build that was not redone) and is refused.
