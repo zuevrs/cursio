@@ -205,3 +205,53 @@ fn a_row_that_was_let_go_of_settles_for_a_short_while_and_each_let_go_is_its_own
     assert_eq!(settled.serial_of(2, now + Duration::from_secs(6)), Some(2), "the next let-go begins the fade again");
     assert_eq!(settled.serial_of(1, now + Duration::from_secs(6)), None);
 }
+
+/// A block of two rows that were not neighbours: the hole began half over row 2 and half over row 4 (`standing_in`), as two rows of the same height stood there.
+fn block_gap(at: Instant) -> (ListGap, Vec<(HoleAt, f32)>) {
+    let places = vec![(HoleAt::Before(2), 0.5), (HoleAt::Before(4), 0.5)];
+    (ListGap::new(vec![1, 3], vec![1, 2, 3, 4], HoleAt::Before(2), at).standing_in(places.clone()), places)
+}
+
+#[test]
+fn a_carry_that_is_given_up_sends_a_hole_that_began_in_two_places_back_to_those_two_places_so_that_the_row_between_them_does_not_jump() {
+    let now = Instant::now();
+    let (mut gap, places) = block_gap(now);
+    // The pointer took the hole to the end of the list, it is there, and the carry is given up.
+    gap.aim_at(end_of(false, None), Some((4, true)), now, 0.0);
+    let later = now + Duration::from_secs(1);
+    assert!(gap.close(later), "it has a way to go");
+    assert_eq!(gap.shares_at(0.0), vec![(end_of(false, None), 1.0)], "it goes from where the hole was");
+    assert_eq!(gap.shares_at(1.0), places, "and it ends where the carried rows were taken from, in the share of each, so that the list is what it is once the gap is over");
+    for step in 0..=10 {
+        let t = step as f32 / 10.0;
+        assert!((total(&gap, t) - 1.0).abs() < 1e-5, "the list is as long as ever at {t}: {:?}", gap.shares_at(t));
+    }
+}
+
+#[test]
+fn a_hole_that_is_one_at_its_own_place_when_the_carry_is_given_up_is_split_again_by_gliding_and_is_over_once_it_is() {
+    let now = Instant::now();
+    let (mut gap, places) = block_gap(now);
+    // The glide of the pick-up is over long ago: the hole is one, over row 2, and the rows between the two places are not where the list puts them.
+    let later = now + Duration::from_secs(1);
+    assert_eq!(gap.shares_at(1.0), vec![(HoleAt::Before(2), 1.0)]);
+    assert!(gap.close(later), "the gap stays until the rows are in their places");
+    assert_eq!(gap.shares_at(1.0), places);
+    assert!(!gap.close(later + Duration::from_secs(1)), "and it is over once they are");
+}
+
+#[test]
+fn a_carry_taken_up_again_while_the_hole_goes_home_makes_it_one_hole_again_at_the_place_it_was_going_to() {
+    let now = Instant::now();
+    let (mut gap, places) = block_gap(now);
+    let later = now + Duration::from_secs(1);
+    gap.close(later);
+    assert_eq!(gap.shares_at(1.0), places, "it goes home to the two places");
+    gap.reopen(later);
+    assert!(!gap.closing, "the carry is on again");
+    assert_eq!(gap.shares_at(1.0), vec![(HoleAt::Before(2), 1.0)], "and the hole is one, where it stood");
+    for step in 0..=10 {
+        let t = step as f32 / 10.0;
+        assert!((total(&gap, t) - 1.0).abs() < 1e-5, "the list is as long as ever at {t}: {:?}", gap.shares_at(t));
+    }
+}
