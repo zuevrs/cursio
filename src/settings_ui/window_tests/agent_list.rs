@@ -88,12 +88,13 @@ pub(super) fn found(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Ent
 
 // Mended to the NEW fact (build274, the keys of the tiles; build275, the pull of the rail; build276, the peeks): the card of the rail has a sixth row, `Keys for the tiles`, after
 // the one for the agents started outside Cursio, a seventh, `Taps for the pull`, after it, and an eighth, `Peeks`, the last.
+// Mended to the NEW fact (his A1107a): that row is titled `Show agents that run outside Cursio` now, and its switch is off from the start.
 const RAIL_ROWS: [&str; 8] = [
     "Show",
     "Side",
     "Position",
     "Take an answer back for",
-    "Show agents started outside Cursio",
+    "Show agents that run outside Cursio",
     "Keys for the tiles",
     "Taps for the pull",
     "Peeks",
@@ -153,6 +154,7 @@ fn the_controls_of_the_rail_page_write_the_keys_that_they_wrote_on_the_agents_pa
     click(cx, handle, "rail-side-left");
     click(cx, handle, "rail-show-off");
     click(cx, handle, "undo-up");
+    // Mended to the NEW fact (his A1107a): the switch of the agents that run outside Cursio is OFF from the start, so its press turns them on.
     click(cx, handle, "rail-outside");
     // The switch of the keys of the tiles is on from the start, so its press turns them off, and writes the key of its own and not the one beside it.
     click(cx, handle, "rail-tile-keys");
@@ -168,7 +170,7 @@ fn the_controls_of_the_rail_page_write_the_keys_that_they_wrote_on_the_agents_pa
             Pick::RailSide(config::RailSide::Left),
             Pick::RailShow(config::RailShow::Never),
             Pick::RailUndo(2.5),
-            Pick::RailOutside(false),
+            Pick::RailOutside(true),
             Pick::RailTileKeys(false),
             Pick::RailHaptics(false),
             Pick::RailPeeks(config::RailPeeks::Never)
@@ -184,7 +186,7 @@ fn a_search_for_a_rail_word_opens_the_rail_page_and_one_for_an_agent_word_the_ag
         ("rail", "rail/Show"),
         ("notch", "rail/Show"),
         ("undo", "rail/Take an answer back for"),
-        ("iterm", "rail/Show agents started outside Cursio"),
+        ("iterm", "rail/Show agents that run outside Cursio"),
         ("middle", "rail/Position"),
         ("tiles", "rail/Keys for the tiles"),
         ("trackpad", "rail/Taps for the pull"),
