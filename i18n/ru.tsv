@@ -1615,7 +1615,7 @@ This agent	Этот агент
 # src/workspace/ask_first.rs
 Unpin this tab? Unpin it again to confirm	Открепить эту вкладку? Открепите её ещё раз, чтобы подтвердить
 Archive this session? Archive it again to confirm	Архивировать эту сессию? Архивируйте её ещё раз, чтобы подтвердить
-A program is running in it. Close it again to confirm	Здесь есть запущенные программы. Закройте ещё раз, чтобы подтвердить	Здесь есть запущенные программы. Закройте ещё раз, чтобы подтвердить	Здесь есть запущенные программы. Закройте ещё раз, чтобы подтвердить
+A program is running in it. Close it again to confirm	Здесь запущена программа. Закройте ещё раз, чтобы подтвердить	Здесь запущены программы. Закройте ещё раз, чтобы подтвердить	Здесь запущены программы. Закройте ещё раз, чтобы подтвердить
 # src/workspace/attention.rs
 Tracking {name}	Отслеживается {name}
 The config was not saved	Конфигурация не сохранена
@@ -1778,7 +1778,7 @@ Undo works without it. Start one to review and commit what changes here	Отме
 Starting a git repository…	Создаём git-репозиторий…
 The git repository did not start	Не удалось создать git-репозиторий
 The folder is not there any more	Папки больше нет
-A git repository will start in {folder}	git-репозиторий будет создан в {folder}
+A git repository will start in {folder}	Репозиторий git будет создан в {folder}
 # src/workspace/card/preview/blame.rs
 Not committed yet	Ещё не закоммичено
 This line is in the folder only; no commit has it	Эта строка есть только в папке; ни в одном коммите её нет
@@ -2295,7 +2295,7 @@ Go to Recent Pane	Перейти к недавней панели
 Go to Recent Pane in Tab	Перейти к недавней панели во вкладке
 Focus Back in Window	Вернуть фокус в окне
 Focus Back in Tab	Вернуть фокус во вкладке
-Next Pane That Needs You	Следующая панель, которой вы нужны
+Next Pane That Needs You	Следующая панель, которая ждёт вас
 Next Computer	Следующий компьютер
 Previous Computer	Предыдущий компьютер
 Help	Справка
@@ -2996,7 +2996,7 @@ A value you pick is given to {agent} when a Thread starts; its files are not tou
 # src/agents_health.rs
 It keeps no list of its sessions that Cursio can read: Cursio shows the Threads it began	Он не ведёт список своих сессий, который может прочитать Cursio: Cursio показывает Треды, которые сам начал
 # src/assets/sheet.rs
-{} pictures, stroke {} on the grid of 24, drawn at {} points	{} картинок, штрих {} на сетке 24, размер рисунка {} пт
+{} pictures, stroke {} on the grid of 24, drawn at {} points	Картинок: {}, штрих {} на сетке 24, размер {} пт
 Icons	Значки
 # src/browser/native/dialogs.rs
 This page says	Эта страница сообщает
@@ -3090,7 +3090,7 @@ Grouping 23 merged pull requests into features and fixes for the release notes.	
 Working	Работает
 Release notes v2.4	Заметки о выпуске v2.4
 Primary	Основная
-Quiet	Тихо
+Quiet	Тихая
 Ghost	Призрачная
 Details	Подробности
 Danger	Опасная
@@ -3249,7 +3249,7 @@ The file came short to {host} ({said}): it was not put in place, and nothing was
 Sent {names} to {host}:{inside}	Отправлено {names} на {host}:{inside}
 {path} is not a place a file can go to.	{path} — не то место, куда можно положить файл.
 cannot write in {folder}: {why}	не удаётся записать в {folder}: {why}
-{written} bytes came and {size} were expected: the file changed on {host} while it was fetched, or the connection broke. It was not put in place.	Пришло байт: {written}, ожидалось: {size}: файл изменился на {host}, пока загружался, или соединение оборвалось. Он не поставлен на место.
+{written} bytes came and {size} were expected: the file changed on {host} while it was fetched, or the connection broke. It was not put in place.	Пришло байт: {written} (ожидалось: {size}). Файл изменился на {host}, пока загружался, или соединение оборвалось. Он не поставлен на место.
 {path} changed while you looked: what came was not put in place. Fetch it again to see what is there now.	{path} изменился, пока вы смотрели: то, что пришло, не поставлено на место. Загрузите его снова, чтобы увидеть, что там сейчас.
 cannot put {path} in place: {why}	не удаётся поставить {path} на место: {why}
 # src/vendors/cursor.rs
