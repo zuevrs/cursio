@@ -318,3 +318,5 @@ keys.{id} is not a command: it is left out	keys.{id} — не команда, с
 # The Rail page of Settings: the switch for the agents that run outside Cursio (his words, A1107a)
 Show agents that run outside Cursio	Показывать агентов, запущенных вне Cursio
 Chats of Cursor, sessions in iTerm or over ssh: they tell Cursio about themselves through hooks	Чаты Cursor, сессии в iTerm или по ssh: они сами сообщают о себе через хуки
+# The card that a page is drawn in, named for a screen reader in the window's tree (src/workspace/browser_view/native_pane.rs)
+Web page: {name}	Веб-страница: {name}

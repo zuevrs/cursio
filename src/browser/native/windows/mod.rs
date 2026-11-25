@@ -22,6 +22,12 @@
 //! where it was, by the tabs when the window next places them. A page is zoomed in the window's steps and has its inspector (`web`), and a word that the window looks for in it is found by the runtime, which says whether it was (`find`). It is chosen by nothing
 //! yet: `caps()` looks for the web view's runtime (`runtime`: it is a system with none that keeps the pictures for good) and, where the runtime is there, still says that the system cannot keep a
 //! person's logins between runs (`SHOWN`), so `resolve` gives the pictures, as it does where no web view is made at all.
+//!
+//! A screen reader finds a page through the runtime, not through the window's own tree: while a page is shown the runtime keeps a window of its own over the page's rectangle (it stands where `SetBounds` puts the card),
+//! and the whole page (the document, its headings, links, buttons and fields) is that window's tree for UI Automation, which a client finds from the desktop, beside the program's window and not under it, and finds empty while
+//! the page is hidden. The provider that the composition controller gives (`ICoreWebView2CompositionController2::AutomationProvider`) is a fragment root with no children and no embedded roots in this hosting, so it is not
+//! hung on the window's tree, where it would stand holding nothing; that is what a client outside the program found of the runtime 158.0.4370.33 in a window of its own. The window's own tree names the card that the page stands
+//! in (`Web page: ` and the title: `native_pane.rs`). What Narrator says of the page has not been heard.
 
 mod chords;
 mod cursor;
