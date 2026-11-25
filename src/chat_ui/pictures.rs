@@ -357,7 +357,7 @@ pub(super) fn prose_box((width, height): (u32, u32)) -> (f32, f32) {
 /// height, whatever size the box says (Taffy's rule for a leaf that has a ratio): a picture that is wider than its box was laid out as
 /// high as that, a 241-wide box of 136 points was 180 high, and what did not fit was cut off at the bottom and not fitted. Laid over the
 /// box, it has the box's size to the point.
-fn laid_over(source: ImageSource, words: impl Fn() -> AnyElement + 'static) -> AnyElement {
+pub(super) fn laid_over(source: ImageSource, words: impl Fn() -> AnyElement + 'static) -> AnyElement {
     img(source).absolute().top_0().left_0().size_full().rounded(px(R_SMALL)).object_fit(ObjectFit::Contain).with_fallback(words).into_any_element()
 }
 

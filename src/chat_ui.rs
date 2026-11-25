@@ -1589,6 +1589,10 @@ pub struct ChatView {
     sticky_todos: bool,
     /// The windows that the agent's calls of computer use brought pictures of, as the small card at the top of the Thread shows them (`computer_card.rs`).
     computer_card: computer_card::Card,
+    /// Whether the pointer is on the card, which shows its close button (`computer_card::pointer_on_card` keeps it).
+    computer_card_hot: bool,
+    /// The time that the window was last asked to be drawn again for, and the wait for it: the card draws a frame only for half a minute, and nothing else need move at the end of it.
+    computer_card_wake: Option<(Instant, gpui_kit::Task<()>)>,
     /// The quiet line of tips under the field of the empty Thread (the switch `Show tips in a new Thread` of the settings: what the file says when the Thread is made, and what the settings
     /// say after that, `set_show_tips`), and what it keeps of its change from one tip to the next (`tips`).
     tips: tips::Tips,
@@ -2244,6 +2248,8 @@ impl ChatView {
             sticky_prompt: config_of_the_thread().sticky_prompt(),
             sticky_todos: config_of_the_thread().sticky_todos(),
             computer_card: Default::default(),
+            computer_card_hot: false,
+            computer_card_wake: None,
             tips: tips::Tips::of(config_of_the_thread().show_tips),
             show_status_bar: config_of_the_thread().show_status_bar,
             stars: model_stars::Book::of(&config_of_the_thread().model_stars),

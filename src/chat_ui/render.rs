@@ -365,6 +365,7 @@ impl ChatView {
         forget_named("chat-suggest-");
         forget_named("chat-stop-spinner");
         forget_named("chat-sticky-");
+        forget_named("computer-card");
         forget_named("chat-todos-");
         forget_named("chat-todo-");
         forget_named("chat-subagents-");
@@ -1031,6 +1032,8 @@ impl ChatView {
         // under it, sticks to the top of the list.
         let todos = self.todos_drawer(cx);
         let sticky = self.sticky_card(cx);
+        // The windows that the agent looks at, as a small card over the top right of the list while it works with a computer.
+        let computer_card = self.computer_card_layer(margin, gutter, window, cx);
         let history_rail = history_rail::draw(self, has_todos, cx);
         let selection = self.selection_menu(window, cx);
         let format = self.format_bar(window, cx);
@@ -1524,7 +1527,8 @@ impl ChatView {
                                         this.child(
                                             in_column(named(stand, || "chat-sticky-ground".to_string())).absolute().top_0().left_0().right_0().pl(px(margin + gutter)).pr(px(margin)),
                                         )
-                                    }),
+                                    })
+                                    .children(computer_card),
                             )
                         })
                         .when(nothing && !covered, |this| this.child(greeting(&who, &cwd, hints, theme)))

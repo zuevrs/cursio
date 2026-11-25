@@ -1565,3 +1565,6 @@ From this folder, {n} times	Из этой папки: {n} раз	Из этой �
 Reads {read} to 1 on the pane; needs {least}. The look's own fill is used	Контраст {read} к 1 на панели, нужно {least}. Используется заливка самой темы
 This Mac	Этот Mac
 this Mac	этот Mac
+# The card of the windows that the agent looks at while it works with a computer (src/chat_ui/computer_card.rs)
+Window {number}	Окно {number}
+Close	Закрыть

@@ -296,3 +296,18 @@ fn a_frame_that_the_turn_has_not_renewed_goes_when_the_rows_are_read_after_half_
     assert!(card.take(&log, now + FRAME_LIFE + Duration::from_secs(1)), "after it, it is gone");
     assert!(card.frames().is_empty());
 }
+
+#[test]
+fn the_window_draws_only_the_frames_within_their_half_minute_and_asks_to_be_drawn_when_the_first_is_due() {
+    let (now, mut card) = (Instant::now(), Card::default());
+    assert_eq!(card.next_to_go(now), None, "a card with no frame has nothing due");
+    card.feed("c1", of("w:1", "Window 1"), file("due-a"), now);
+    card.feed("c2", of("w:2", "Window 2"), file("due-b"), now + Duration::from_secs(20));
+    let shown = |at: Instant| card.shown(at).map(|frame| frame.of.key.as_str()).collect::<Vec<_>>();
+    assert_eq!(shown(now + FRAME_LIFE), ["w:2", "w:1"], "at the half minute the first is still drawn");
+    assert_eq!(shown(now + FRAME_LIFE + Duration::from_secs(1)), ["w:2"], "a second later it is not drawn, though nothing has read the conversation since");
+    assert_eq!(keys(&card), ["w:2", "w:1"], "the model lets it go when the rows are next read");
+    assert_eq!(card.next_to_go(now + Duration::from_secs(5)), Some(now + FRAME_LIFE), "the first to go is the one that has stood longest");
+    assert_eq!(card.next_to_go(now + FRAME_LIFE + Duration::from_secs(1)), Some(now + Duration::from_secs(20) + FRAME_LIFE), "and after it the next");
+    assert_eq!(card.next_to_go(now + Duration::from_secs(51)), None, "with none left nothing is due");
+}
