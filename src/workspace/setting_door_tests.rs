@@ -74,14 +74,16 @@ fn the_name_of_a_row_finds_it_and_return_hands_the_page_and_the_row_on(cx: &mut 
     let o = open(cx);
     press(cx, &o, "cmd-p");
     let rest = palette_says(cx, &o);
-    assert!(!rest.contains("Ligatures"), "nothing typed lists no row of the settings: {rest}");
-    type_words(cx, &o, "ligatures");
+    // MENDED to the new fact: the row that this walks is `Terminal anchoring`, no switch's row. It was `Ligatures`, which is the row of the switch `font-ligatures` (`rows_of_switches.tsv`)
+    // and so has its command for the one line, as `a_switch_has_one_line_and_the_other_rows_have_their_doors_in_the_list_of_set` says of a switch.
+    assert!(!rest.contains("Terminal anchoring"), "nothing typed lists no row of the settings: {rest}");
+    type_words(cx, &o, "terminal anchoring");
     let said = palette_says(cx, &o);
-    assert!(said.contains("> Ligatures"), "the row is the one the keys are on: {said}");
+    assert!(said.contains("> Terminal anchoring"), "the row is the one the keys are on: {said}");
     assert!(said.contains("[Terminal"), "and says the page it is on: {said}");
     assert!(!said.contains("narrowed"), "no prefix narrowed it: {said}");
     press(cx, &o, "enter");
-    assert_eq!(*o.heard.borrow(), [(Page::Terminal, "Ligatures", None)]);
+    assert_eq!(*o.heard.borrow(), [(Page::Terminal, "Terminal anchoring", None)]);
     assert!(cx.update(|cx| o.view.read(cx).palette.is_none()), "the list is gone");
 }
 

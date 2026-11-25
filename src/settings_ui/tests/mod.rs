@@ -73,6 +73,8 @@ mod reset_rows;
 mod row_link;
 // The two rows of the extended palette and the palette: no door stands before the command that turns it on (b3499).
 mod extended_palette_doors;
+// The row that each switch is drawn on, and that exactly one door (its command) leads to each switch, whatever words its name and its row's title share.
+mod switch_rows;
 // The cut of the label of a page in the list of pages at the side of the window: whole words, whatever the room and the language.
 mod rail_labels;
 // The carousel of looks on the Appearance page: its cards, its pages and its glide (b3478).

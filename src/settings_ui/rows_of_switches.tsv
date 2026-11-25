@@ -1,0 +1,58 @@
+# The row that each switch of `switches::SWITCHES` is drawn on: the id of the switch, a tab, and the title of its row on the switch's own page, as `rows.tsv` has it (a Mac's words).
+# A line that starts with `#` is a remark. `tests/switch_rows.rs` says which switch has no line here and which line names no switch or no row.
+copy-on-select	Copy on select
+copy-flash	Flash copied text
+tab-title-generated	Prefer generated titles
+paste-confirm	Ask before pasting several lines
+terminal-min-contrast	Make hard-to-read colours readable
+force-palette	Force theme palette for text
+clipboard-osc52	Let programs copy to the clipboard
+secure-keyboard-entry	Secure Keyboard Entry
+auto-secure-input	Protect password prompts
+visual-bell	Visual bell
+smooth-scroll	Smooth scrolling
+overscroll	Overscroll
+remote-echo	Echo at once on remote panes
+suggest	Show the rest of a command
+tab-menu	Tab menu
+history-at-once	Save each command at once
+shell-integration	Let shells say where commands are
+command-blocks	Mark each command
+transient-prompts	Fold old prompts
+lens-json	Format JSON
+lens-stacktrace	Fold stack frames
+lens-long	Fold long output
+cursor-fade	Fade
+cursor-trail	Cursor trail
+cursor-glow	Cursor glow
+font-ligatures	Ligatures
+font-force-styles	Force bold and italic styles
+scrollback-saved	Keep each pane’s history on disk
+recent-paths	Show recently used paths
+resize-anchors	Anchor the last line while resizing
+resize-slides	Slide lines while resizing
+match-program-background	Match the program's background
+match-program-head	Match the head
+extended-palette-dark	Extended palette in dark themes
+extended-palette-light	Extended palette in light themes
+display-p3	Use Display P3
+smooth-resize	Smooth resizing
+alt-click-moves-cursor	Option-click moves the cursor
+selection-round	Round selection corners
+selection-reverse	Reversed selection
+autobalance-panes	Keep panes even
+fade-window-inactive	Fade panes when the window is in the back
+focus-border-sheen	Rim light on the line
+pane-buttons-at-rest	Pane buttons at rest
+focus-border	Highlight the pane in front
+focus-follows-mouse	Focus follows mouse
+notifications	Banners
+dock-badge	Dock badge
+told-bell	Bell
+told-programs	Messages from programs
+notify-commands	Say how it ended
+told-buttons	Buttons on banners
+told-limit-reset	Tell me when a limit resets
+told-focus-mute	Stay quiet in a Focus
+settings-limit-go-on	Go on when a limit resets
+settings-limit-near	Warn when a limit is near

@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::keymap::table::ROWS;
-use crate::settings_ui::rows;
+use crate::settings_ui::{rows, switches};
 use std::collections::BTreeSet;
 
 /// The pages whose rows are settings that a person asks for by name (`rows.rs` says which pages are left out, and why).
@@ -130,17 +130,58 @@ fn the_rows_that_a_page_shows_only_in_some_state_have_doors_and_the_commands_of_
 #[test]
 fn a_row_that_a_switch_or_a_command_is_the_door_to_has_no_second_line() {
     for title in ["Visual bell", "Copy on select", "Prefer generated titles", "Flash copied text"] {
-        assert!(rows::covered_by_a_switch(title), "{title}: the palette has `Enable` or `Disable` for it");
+        assert!(rows::covered_by_a_switch(Page::Terminal, title), "{title}: the palette has `Enable` or `Disable` for it");
     }
-    for title in ["Ligatures", "Show", "Family", "Theme", "Line height"] {
-        assert!(!rows::covered_by_a_switch(title), "{title}: no switch is this row");
+    // MENDED to the new fact: a row is covered by the switch that is drawn on it (`rows_of_switches.tsv`), and not by the words that its title shares with a switch's name. `Ligatures` is the row of
+    // `font-ligatures`, so its command is the one line for it; `Bold and italic` (the weights) shares all its words with the name of another switch (`forcing of bold and italic styles`),
+    // and is no switch's row; a title on another page than the switch's is not its row either.
+    assert!(rows::covered_by_a_switch(Page::Terminal, "Ligatures"), "the row of font-ligatures has its command");
+    for title in ["Show", "Family", "Theme", "Line height", "Bold and italic"] {
+        assert!(!rows::covered_by_a_switch(Page::Terminal, title), "{title}: no switch is drawn on this row");
     }
+    assert!(!rows::covered_by_a_switch(Page::General, "Visual bell"), "a switch covers the row of its own page and no other");
     for (page, title) in rows::HAS_ITS_OWN {
         assert!(rows::doors().iter().any(|door| door.page == page && door.title == title), "{title} is a row of the table, which a command is the door to");
         assert!(!rows::listed().iter().any(|door| door.page == page && door.title == title), "{title} has its command and no second line");
     }
-    assert!(rows::listed().iter().any(|door| door.title == "Ligatures"));
+    assert!(rows::listed().iter().any(|door| door.title == "Family"));
+    assert!(rows::listed().iter().any(|door| door.title == "Bold and italic"), "the row that only shared words with a switch's name has its own door");
+    assert!(!rows::listed().iter().any(|door| door.title == "Ligatures"));
     assert!(!rows::listed().iter().any(|door| door.title == "Visual bell"));
+}
+
+/// What the page says of each of its rows is what a search finds it by (`searchable_plan`: the title, the line under it and the words). The words of a switch (`switches.rs`: what finds it
+/// besides its name) are said by the row that it is drawn on, so a row whose text holds every one of them and is the only row of the page that does is that switch's row, whatever its name shares
+/// with the row's title.
+#[gpui_kit::test]
+fn a_row_that_a_switch_is_drawn_on_is_never_a_second_door_to_it_whichever_words_the_switch_and_the_row_share(cx: &mut TestAppContext) {
+    let (_guard, _handle, view) = settings_window(cx, Page::General, &everything_on());
+    let words = |text: &str| -> Vec<String> { text.to_lowercase().split_whitespace().map(str::to_string).collect() };
+    let listed = rows::listed();
+    let (mut judged, mut twice) = (0, Vec::new());
+    for switch in switches::SWITCHES {
+        let wanted = words(switch.words);
+        if wanted.is_empty() {
+            continue;
+        }
+        let plan = cx.update(|cx| view.read(cx).searchable_plan(switch.page));
+        let drawn_on: Vec<&str> = plan
+            .iter()
+            .filter(|(title, detail, row_words, _)| {
+                let said = words(&format!("{title} {detail} {row_words}"));
+                wanted.iter().all(|word| said.contains(word))
+            })
+            .map(|(title, ..)| *title)
+            .collect();
+        // Words that more than one row says (the fade of the cursor among the rows of its blink) do not tell which of them is the switch's.
+        let [title] = drawn_on.as_slice() else { continue };
+        judged += 1;
+        if listed.iter().any(|door| door.page == switch.page && door.title == *title) {
+            twice.push(format!("{} is drawn on `{title}`, which the palette lists as a second door to it", switch.id));
+        }
+    }
+    assert!(judged * 2 > switches::SWITCHES.len(), "the words of most of the switches name one row: {judged} of {}", switches::SWITCHES.len());
+    assert!(twice.is_empty(), "two ways in to one command: {twice:#?}");
 }
 
 #[gpui_kit::test]
