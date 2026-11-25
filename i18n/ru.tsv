@@ -1725,7 +1725,7 @@ Open localhost:{first_port}	Открыть localhost:{first_port}
 Open local dev server	Открыть локальный dev-сервер
 Open in Browser	Открыть в Браузере
 Stop loading	Остановить загрузку
-Reload	Обновить
+Reload	Перезагрузить
 Where your passkeys, security keys and saved passwords work	Где работают ваши ключи доступа, ключи безопасности и сохранённые пароли
 Passkeys and security keys do not work in this block	Ключи доступа и ключи безопасности в этом блоке не работают
 Loading the page…	Загружаем страницу…
@@ -2197,7 +2197,6 @@ What changed	Что изменилось
 Leave Zen mode	Выйти из режима Zen
 Zen mode: press Escape twice to leave	Режим Zen: чтобы выйти, дважды нажмите Escape
 # src/app.rs
-Cursio	Cursio
 Exit Full Screen	Выйти из полноэкранного режима
 Enter Full Screen	Перейти в полноэкранный режим
 Top	Сверху
@@ -2225,7 +2224,6 @@ Quit Cursio	Завершить Cursio
 Quit and End All Panes	Завершить, остановив все панели
 Shell	Оболочка
 New Tab	Новая вкладка
-New Thread	Новый Тред
 New Terminal	Новый Терминал
 New Thread on Computer…	Новый Тред на компьютере…
 Split Right	Разделить вправо
@@ -2413,7 +2411,7 @@ Cursio has a prefix already, and the keys after it follow that one	В Cursio п�
 Prefix {glyphs}	Префикс {glyphs}
 Prefix	Префикс
 # src/import_ui.rs
-Cursio reads the UTF-8 config files of Ghostty, WezTerm (Lua) and Alacritty (TOML or YAML), the JSON settings of Windows Terminal, and the XML or binary property lists of iTerm2 and Terminal.app.	Cursio читает конфигурационные файлы Ghostty, WezTerm (Lua) и Alacritty (TOML или YAML) в UTF-8, настройки Windows Terminal в JSON, а также XML- и двоичные списки свойств iTerm2 и Terminal.app.
+Cursio reads the UTF-8 config files of Ghostty, WezTerm (Lua) and Alacritty (TOML or YAML), the JSON settings of Windows Terminal, and the XML or binary property lists of iTerm2 and Terminal.app.	Cursio читает конфигурационные файлы Ghostty, WezTerm (Lua) и Alacritty (TOML или YAML) в UTF-8, настройки Терминала Windows в JSON, а также XML- и двоичные списки свойств iTerm2 и программы «Терминал» из macOS.
 Written to {}.	Записано в {}.
 There was no config before this one, so there is no copy to keep.	До этого конфига другого не было, поэтому копии для хранения нет.
 The colours are a look of their own, “{}”, and it is chosen.	Цвета вынесены в отдельную схему «{}», и она выбрана.
@@ -2427,7 +2425,7 @@ Done	Готово
 Undo import puts the config back as it was.	«Отменить импорт» вернёт конфиг, каким он был.
 Undone	Отменено
 It did not work	Не получилось
-No settings of another terminal were found on this Mac (Ghostty, WezTerm, iTerm2, Alacritty, Terminal.app).	На этом Mac не найдено настроек другого терминала (Ghostty, WezTerm, iTerm2, Alacritty, Terminal.app).
+No settings of another terminal were found on this Mac (Ghostty, WezTerm, iTerm2, Alacritty, Terminal.app).	На этом Mac не найдено настроек другого терминала (Ghostty, WezTerm, iTerm2, Alacritty, «Терминал»).
 These terminals left settings on this Mac. Read shows what would come along; nothing changes until you press Import.	Эти терминалы оставили настройки на этом Mac. «Прочитать» покажет, что будет перенесено; пока вы не нажмёте «Импортировать», ничего не меняется.
 SETTINGS · APPEARANCE	НАСТРОЙКИ · ВНЕШНИЙ ВИД
 Import from another terminal	Импорт из другого терминала

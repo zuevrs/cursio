@@ -40,9 +40,15 @@ fn a_counted_noun_of_a_family_takes_the_form_of_its_count_in_each_language() {
     ] {
         assert_eq!(chat_words(count), words);
     }
-    // A noun that the table has no row for is English still, in its two forms.
-    assert_eq!(closed_words(4), "Closed 4 agents. Bring them back on the Board.");
-    assert_eq!(end_words(1), "End this and the agent it started");
+    // These two nouns had no row when this was written and were English still: mended to the new fact, which is the rows that the Russian words of the window brought.
+    // The second says no number in its forms, as the English of its key has no hole to put one in.
+    for (count, words) in [(1, "Закрыт 1 агент. Вернуть его можно на Доске."), (4, "Закрыто 4 агента. Вернуть их можно на Доске."), (5, "Закрыто 5 агентов. Вернуть их можно на Доске."), (21, "Закрыт 21 агент. Вернуть его можно на Доске.")] {
+        assert_eq!(closed_words(count), words);
+    }
+    assert_eq!(
+        [end_words(0), end_words(1), end_words(3)],
+        ["Завершить этого агента", "Завершить этого агента и запущенного им агента", "Завершить этого агента и запущенных им агентов"]
+    );
 }
 
 #[test]

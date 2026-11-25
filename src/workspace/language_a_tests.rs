@@ -111,9 +111,13 @@ fn a_counted_noun_of_the_tab_strip_is_what_the_code_wrote_in_english_and_takes_i
     assert_eq!(tabs::fold_tip(&names(2), 0, 0, 0), "tab 0, tab 1", "nothing asks: the names are the tip, in any language");
 
     let _speaking = i18n::forced::speak(Lang::Ru);
-    // `{n} tabs` has a row of three forms; `{n} ask something of you` has none yet, so it is still the English of the code with its number in it.
+    // `{n} tabs` and `{n} ask something of you` each have a row of three forms. The second had none when this was written and stayed the English of the code with its number in it:
+    // mended to the new fact, which is the row that the Russian words of the window brought.
     for (count, said) in [(1, "1 вкладка"), (2, "2 вкладки"), (4, "4 вкладки"), (5, "5 вкладок"), (11, "11 вкладок"), (21, "21 вкладка"), (22, "22 вкладки"), (112, "112 вкладок")] {
-        assert_eq!(tip(count, 3), format!("{said}, 3 ask something of you"), "{count} tabs");
+        assert_eq!(tip(count, 3), format!("{said}, 3 спрашивают вас"), "{count} tabs");
+    }
+    for (asking, said) in [(1, "1 спрашивает вас"), (2, "2 спрашивают вас"), (5, "5 спрашивают вас"), (11, "11 спрашивают вас"), (21, "21 спрашивает вас")] {
+        assert_eq!(tip(2, asking), format!("2 вкладки, {said}"), "{asking} ask something of you");
     }
     assert_eq!(tabs::fold_tip(&names(2), 0, 0, 0), "tab 0, tab 1", "the names of the tabs are the person's own");
 }
@@ -130,9 +134,10 @@ fn a_sentence_of_the_catalogue_with_a_hole_is_made_from_its_row_and_the_name_in_
     // What was typed goes in as it was typed: a `{name}` or a brace in it is not a hole of the row.
     assert_eq!(said("{name}"), "{name} — не имя переменной: заглавные буквы, цифры и _, например MY_AGENT_API_KEY");
     assert_eq!(catalogue::check_env_name("MY_AGENT_API_KEY"), Ok(()));
-    // A sentence that has no row yet is the English of the code with its hole filled.
+    // A sentence whose hole is filled by a number of the code is made from its row too. It had none when this was written and was the English of the code with its hole
+    // filled: mended to the new fact, which is the row that the Russian words of the window brought.
     let too_many = catalogue::env_names(&(0..99).map(|n| format!("KEY_{n}")).collect::<Vec<_>>().join(" ")).expect_err("more than the most");
-    assert!(too_many.starts_with("At most ") && too_many.ends_with(" variables") && !too_many.contains('{'), "{too_many}");
+    assert_eq!(too_many, "Не больше 16 переменных");
 }
 
 #[test]
@@ -144,7 +149,8 @@ fn a_text_that_a_const_keeps_is_the_key_in_every_language_and_is_looked_up_where
     let _speaking = i18n::forced::speak(Lang::Ru);
     assert_eq!(tabs::TAB_NAME_CLEARED, "Empty: automatic name", "the const stays the key: what a pin or a script compares it with is English in every language");
     assert_eq!(tabs::tab_name_hint(true), "Пусто: автоматическое имя", "where it is used the row is found");
-    assert_eq!(tabs::tab_name_hint(false), "Name this tab", "a text that has no row yet is the English of the code");
+    // This one had no row when the test was written and was the English of the code: mended to the new fact, which is the row that the Russian words of the window brought.
+    assert_eq!(tabs::tab_name_hint(false), "Назовите эту вкладку");
 }
 
 #[test]

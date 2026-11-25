@@ -32,10 +32,12 @@ fn with_russian_a_sentence_with_the_name_of_an_editor_and_of_a_computer_is_the_r
     assert_eq!(door_title(Editor::Zed, Some("devbox")), "Открыть в Zed на devbox");
     assert_eq!(door_title(Editor::SublimeText, Some("old Mac")), "Открыть в Sublime Text на old Mac", "the name is put in as it is, whatever it holds");
 
-    // A sentence that the table has no row for is English still, with its holes filled as the code wrote them.
-    assert_eq!(door_title(Editor::Zed, None), "Open in Zed");
-    assert_eq!(door_hint(Editor::Zed, Some("devbox")), "Zed reaches devbox over ssh and opens it there");
-    assert_eq!(auto_line(Editor::VsCode, Why::Env("EDITOR")), "Auto: VS Code, the one $EDITOR names");
+    // These three sentences had no row when this was written and were English still, with their holes filled as the code wrote them: mended to the new fact,
+    // which is the rows that the Russian words of the window brought; the holes are filled in the same way.
+    assert_eq!(door_title(Editor::Zed, None), "Открыть в Zed");
+    assert_eq!(door_hint(Editor::Zed, Some("devbox")), "Zed подключается к devbox по ssh и открывает его там");
+    assert_eq!(door_hint(Editor::Cursor, None), "Открывает его в Cursor на этом Mac");
+    assert_eq!(auto_line(Editor::VsCode, Why::Env("EDITOR")), "Авто: VS Code, тот, что назван в $EDITOR");
 }
 
 #[test]

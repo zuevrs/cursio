@@ -17,9 +17,9 @@ fn a_text_that_a_const_holds_is_the_key_in_every_language_and_is_asked_for_where
     let _speaking = i18n::forced::speak(Lang::Ru);
     assert_eq!(undrawable::TITLE, "This Thread could not be drawn", "the const is the English text of the code, which a row is found by");
     assert_eq!(undrawable::RELOAD, "Reload");
-    // Mended to the new fact: the glossary of the Russian window says Тред for Thread.
+    // Mended to the new fact: the glossary of the Russian window says Тред for Thread, and `Reload` had no row when this was written and was the English of the code; the Russian words of the window brought it one.
     assert_eq!(i18n::text(undrawable::TITLE), "Этот Тред не удалось отобразить");
-    assert_eq!(i18n::text(undrawable::RELOAD), "Reload", "a text that has no row is the English of the code");
+    assert_eq!(i18n::text(undrawable::RELOAD), "Перезагрузить");
 }
 
 #[test]

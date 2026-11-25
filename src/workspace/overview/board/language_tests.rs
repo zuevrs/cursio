@@ -24,6 +24,6 @@ fn the_files_to_look_over_are_said_in_the_form_of_their_count_and_a_cut_count_is
     }
     assert_eq!(said(1, true), "1+ файлов на проверку", "at least one is many, in Russian too, and the plus is part of what the count reads");
     assert_eq!(said(21, true), "21+ файлов на проверку", "a cut count does not take the form that 21 would");
-    // What has no row is English still.
-    assert_eq!(said(0, false), "Ready to look over");
+    // The line for no files had no row when this was written and was English still: mended to the new fact, which is the row that the Russian words of the window brought.
+    assert_eq!(said(0, false), "Готово к просмотру");
 }
