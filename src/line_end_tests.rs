@@ -156,3 +156,19 @@ fn the_four_lists_of_test_modules_are_merged_by_union_in_the_tracked_gitattribut
         faults.join("\n")
     );
 }
+
+/// b3198: the Russian words are ONE file that nearly every pack adds rows to at the same place, so two changes that each add a row there stopped at a conflict that is none (six i18n packs stood
+/// still on it on 2026-11-22, and each landing after the first had to be merged by hand). With `merge=union` git keeps the rows of both sides; a row with the same English text on both sides stays
+/// twice and the loader reads it as one. Like the four lists above, this reads the tracked `.gitattributes`, so that a clone has the line too, and then asks git, which finds a later line that
+/// takes the rule away again (`i18n/ru.tsv -merge`, `*.tsv merge=text`).
+#[test]
+fn the_table_of_russian_words_is_merged_by_union_in_the_tracked_gitattributes() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let written = std::fs::read_to_string(root.join(".gitattributes")).expect(".gitattributes");
+    let rules: Vec<&str> = written.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')).collect();
+    assert!(rules.contains(&"i18n/ru.tsv merge=union"), ".gitattributes has no line `i18n/ru.tsv merge=union`: two packs that each add a Russian row conflict where they should not");
+    assert!(root.join("i18n/ru.tsv").is_file(), "i18n/ru.tsv is not a file any more: the line has to follow the table to its new place (and `src/i18n.rs` reads it there)");
+    let Some(said) = attributes_of(&["i18n/ru.tsv"], &["merge"]) else { return };
+    let merge = said.iter().find(|(name, asked, _)| name == "i18n/ru.tsv" && asked == "merge").map(|(_, _, value)| value.as_str()).unwrap_or("(not said)");
+    assert_eq!(merge, "union", "git does not merge i18n/ru.tsv by union: a later line of .gitattributes takes the rule away");
+}
