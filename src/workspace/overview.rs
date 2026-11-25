@@ -53,6 +53,9 @@ mod keys_tests;
 /// The Board's solid ground, its own close, and the panels that put it away.
 #[cfg(all(test, feature = "offscreen"))]
 mod close_tests;
+/// The card that closing a tab asks while its agent works or waits, raised from a card of the Board: the Board stays under it.
+#[cfg(all(test, feature = "offscreen"))]
+mod close_ask_tests;
 /// H, J, K and L in the overview go where the arrows go.
 #[cfg(all(test, feature = "offscreen"))]
 mod hjkl_tests;
@@ -72,8 +75,8 @@ const CARD_CORNER: f32 = crate::design::card::CORNER_IN;
 
 /// Whether the overview is over by itself, asked before each frame: the palette is up (it has the keyboard), another tab is in front than the
 /// one it was opened over (a click on the strip), or the keyboard is somewhere that is not the overview, which means the person has moved on.
-/// The form of a task that came up over it (`form_open`) is the one place the keyboard may be besides the overview: it is where the person
-/// went on purpose, over the overview and not away from it, and the form gives the keyboard back when it goes (`keyboard_after_form`).
+/// The form of a task that came up over it, and the card that closing a tab asks (`form_open`), are the one place the keyboard may be besides the overview: it is where the person
+/// went on purpose, over the overview and not away from it, and each gives the keyboard back when it goes (`keyboard_after_form`, `answer_close_ask`).
 pub(super) fn overview_left(palette_open: bool, front_is_active: bool, focused: bool, form_open: bool) -> bool {
     palette_open || !front_is_active || !(focused || form_open)
 }
@@ -621,12 +624,20 @@ impl Workspace {
         if ix >= self.tabs.len() {
             return;
         }
-        // A pinned tab asks first: the card stays until it is asked again (and not by the second click of a double click).
+        // A pinned tab asks first: the card stays until it is asked again (and not by the second click of a double click). An agent that works or waits asks with the card that names
+        // it (`close_ask`), which the overview stays under, and whose `Close` ends the same way as this (`board_after_tab_closed`).
         let before = self.tabs.len();
         self.request_close_tab_with(ix, repeated, window, cx);
         if self.tabs.len() == before {
             return;
         }
+        self.board_after_tab_closed(ix, window, cx);
+    }
+
+    /// The overview once the tab that stood at `ix` is gone (its card was middle-clicked, or the card that closing asked of an agent at work was answered `Close`): it stays, with the tab now in
+    /// front as its front (another one reads as the person having moved on, `overview_left`), its keys on a card that is still there, and the keyboard back in it, which closing a tab gave to the pane
+    /// in front. Nothing where no overview is open.
+    pub(super) fn board_after_tab_closed(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let (count, front) = (self.tabs.len(), self.active);
         let Some(overview) = self.overview.as_mut() else {
             return;
@@ -695,13 +706,16 @@ impl Workspace {
     /// Looked at before each frame: whether it is to go on, and how the cards lie in the room there is.
     pub(super) fn overview_settle(&mut self, viewport: (f32, f32), window: &mut Window, cx: &mut Context<Self>) {
         let bar_h = self.bar_height();
+        // A form of a task over the overview has the keyboard by right, and so has the card that closing a tab asks (`close_ask`): a middle click on the card of an agent at work raises it,
+        // and it is drawn while what it asks about is there. Asked before the overview is borrowed, since it reads the tabs and the panes.
+        let form_open = self.task.is_some() || self.close_ask_tab().is_some();
         let Some(overview) = self.overview.as_mut() else {
             return;
         };
         let now = widgets::now();
         // The palette has the keyboard when it is open; the keyboard gone somewhere else, or another tab in front by
-        // a click on the strip, means the person has moved on. A form of a task over the overview has the keyboard by right.
-        let moved_on = overview_left(self.palette.is_some(), overview.front == self.active, overview.focus.contains_focused(window, cx), self.task.is_some());
+        // a click on the strip, means the person has moved on.
+        let moved_on = overview_left(self.palette.is_some(), overview.front == self.active, overview.focus.contains_focused(window, cx), form_open);
         if moved_on {
             self.overview = None;
             if self.palette.is_none() {

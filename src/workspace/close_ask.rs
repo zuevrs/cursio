@@ -6,6 +6,9 @@
 //! What did not change: a second press of the close, once the question could be read and in a few seconds (`confirm::Confirm`), is still the yes, and it takes the card away with it. A tab
 //! that is only pinned or locked, a program that runs in front of a shell, and the bulk closes (the tabs but one, a project's tabs, the chosen ones) ask with the line as before: the card
 //! is for a tab or a pane that has a program to name. Only the card's rows are the pane's own words; the question and the answers are the window's.
+//!
+//! Over the Board (a middle click on the card of a tab raises it) the card is a form that has the keyboard by right, as the question of a task is (`overview_left`): the Board stays under it,
+//! `Cancel` and `Close` give the keyboard back to the Board, and `Go to pane` is the person leaving the Board for the pane.
 
 use super::tab_ops::Busy;
 use super::*;
@@ -213,13 +216,19 @@ impl Workspace {
         true
     }
 
-    /// The question was answered. `Cancel` leaves everything as it was, `Go` takes the person to the pane that wants them first (the first row's), and `Close` is the yes.
+    /// The question was answered. `Cancel` leaves everything as it was, `Go` takes the person to the pane that wants them first (the first row's), and `Close` is the yes. Over the Board (a middle click
+    /// on a card raised the question) `Cancel` and `Close` leave the Board standing with the keyboard back in it, as the answer to the question of a task does; `Go` is the person leaving the Board for
+    /// the pane, which the Board reads at the next frame.
     pub(super) fn answer_close_ask(&mut self, answer: Answer, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ask) = self.close_ask.open.take() else { return };
         probe::forget_named("close-ask");
         self.closing_pinned.forget();
         match answer {
-            Answer::Cancel => self.focus_current(window, cx),
+            Answer::Cancel => {
+                if !self.focus_overview(window, cx) {
+                    self.focus_current(window, cx);
+                }
+            }
             Answer::Go => match (self.tabs.iter().position(|tab| tab.id == ask.tab), ask.rows.first()) {
                 (Some(ix), Some(line)) => {
                     self.select_tab_at(ix, window, cx);
@@ -231,6 +240,7 @@ impl Workspace {
                 Target::Tab(id) => {
                     if let Some(ix) = self.tabs.iter().position(|tab| tab.id == id) {
                         self.close_tab_at(ix, window, cx);
+                        self.board_after_tab_closed(ix, window, cx);
                     }
                 }
                 Target::Pane(id) => {
@@ -238,8 +248,11 @@ impl Workspace {
                         // The only pane of a tab is the tab, as `request_close_pane` has it.
                         if self.float.panes(&self.tabs[ix]).len() == 1 {
                             self.close_tab_at(ix, window, cx);
+                            self.board_after_tab_closed(ix, window, cx);
                         } else {
+                            // The tab stays, so the Board's front and keys are as they were: only the keyboard, which closing a pane gave to the pane in front, goes back.
                             self.close_pane_by_id(id, window, cx);
+                            self.focus_overview(window, cx);
                         }
                     }
                 }
