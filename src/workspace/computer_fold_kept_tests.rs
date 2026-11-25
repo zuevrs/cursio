@@ -5,7 +5,7 @@
 
 use super::list_sort_tests::saved_tab;
 use super::popover_kit::{click, window};
-use super::sidebar_computers_tests::{add, told};
+use super::sidebar::computers_tests::{add, told};
 use super::tab_list_rows_tests::open;
 use super::*;
 use crate::machines::{Known, Machines, Status};
