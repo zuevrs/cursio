@@ -190,9 +190,11 @@ pub(super) fn drawer_edge(width: f32, out: f32) -> f32 {
     crate::scale::lens(width) + crate::scale::lens(-width * (1.0 - out))
 }
 
-/// How far inside the drawer's edge the cut of its shadow begins: one point, the width of the hairline, which lies over it. The scene drops a shadow whose own rectangle does not reach into the clip it is drawn in
-/// (`Scene::insert_primitive`), and the rectangle of a shadow with no spread ends where its box does, so a cut that began exactly at the edge would drop it. One hair in, the shadow's body shows only under the hairline.
-const CAST_UNDER_HAIR: f32 = 1.0;
+/// How far past the drawer's edge the box that casts its shadow reaches into the cut that begins at that edge: one point. The scene drops a shadow whose own rectangle does not reach into the clip it is drawn in
+/// (`Scene::insert_primitive`), and the rectangle of a shadow with no spread ends where its box does, so a box that ended exactly at the edge would be dropped. The cut used to begin one hair INSIDE the edge,
+/// so that the body of the shadow lay under the drawer's own hairline; the card's line has moved out of the drawer (`tabs-drawer-line`), and in a Light look of the Glass there is no line at all, so that column
+/// showed the body of the shadow as a dark line of its own that a list put away by hand does not have (his A1085g). Past the edge, the strip is the window's ground and the shadow falls on the panes only.
+const CAST_PAST_EDGE: f32 = 1.0;
 
 impl Workspace {
     /// Whether the setting asks for a list that hides: it is `auto` or `hidden` and the tabs are in the list.
@@ -548,7 +550,8 @@ impl Workspace {
                 .occlude()
                 .child(column)
                 // The line is the card's own (`design::card_line`) and stands where the card's line stands when the list is docked: in the first column of what is beside the drawer, a point outside
-                // its box, so that a list put away by hand and one that the pointer brings end at one line (his A1085g). None where a card has none (`card_has_outline`, a Light look of the Glass).
+                // its box, so that a list put away by hand and one that the pointer brings end at one line (his A1085g). None where a card has none (`card_has_outline`, a Light look of the Glass),
+                // and then no column at the drawer's edge is darker than the ground either (`CAST_PAST_EDGE`).
                 .when(self.card_has_outline(), |this| {
                     this.child(probe::named(
                         div()
@@ -603,14 +606,15 @@ impl Workspace {
     }
 
     /// The shadow of a drawer that lays no fill, cast beside the strip and not under it. A shadow is not cut out under the box that casts it (only an inset one is clipped to its box), so on a box that lets the glass
-    /// through it would darken the strip itself, and a test cannot see a shadow to tell. It is cast from a second box that has the drawer's own place and size, inside a cut that begins at the drawer's edge (`CAST_UNDER_HAIR`
-    /// says why one hair inside it), so that what shows of it is what falls on the panes. It takes no press and no hover: it is a box with no handler, and the drawer's own box occludes.
+    /// through it would darken the strip itself, and a test cannot see a shadow to tell. It is cast from a second box of the drawer's own size, one hair further out than the drawer (`CAST_PAST_EDGE` says why),
+    /// inside a cut that begins at the drawer's edge, so that what shows of it is what falls on the panes and no column of the strip is darkened. It takes no press and no hover: it is a box with no handler, and the
+    /// drawer's own box occludes.
     pub(super) fn render_drawer_cast(&self, width: f32, out: f32) -> AnyElement {
         let theme = self.theme;
         let at_right = self.list_at_right();
-        let begins = drawer_edge(width, out) - CAST_UNDER_HAIR;
-        // The drawer's place inside that cut: `width` back from the edge it comes out of, and the hair that the cut begins inside it.
-        let behind = CAST_UNDER_HAIR - crate::scale::lens(width);
+        let begins = drawer_edge(width, out);
+        // The box's place inside that cut: `width` back from the edge it comes out of, and the hair that it reaches past it.
+        let behind = CAST_PAST_EDGE - crate::scale::lens(width);
         div()
             .absolute()
             .top_0()
