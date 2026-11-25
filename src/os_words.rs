@@ -372,3 +372,7 @@ mod tests {
         }
     }
 }
+
+// The notices of the files that the list above does not have.
+#[cfg(test)]
+mod notice_files_tests;
