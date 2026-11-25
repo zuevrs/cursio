@@ -80,7 +80,9 @@ fn what_the_read_me_says_of_closing_and_of_quitting_is_what_the_window_does() {
     let row = keys.lines().find(|line| line.trim_start().starts_with("keys(\"quit-and-end-sessions\"")).expect("the keys of Windows have no row for quit-and-end-sessions");
     assert!(row.contains("\"alt-shift-q\""), "Quit and end all panes is no longer Alt+Shift+Q");
     let label = read("src/keymap/table.rs");
-    assert!(label.contains("row(\"quit-and-end-sessions\", \"Quit and end all panes\""), "the command is no longer called `Quit and end all panes`");
+    // MENDED to the new fact (his A1033, the key table behind the language layer): the titles of the key table's rows stand behind it, so the row reads `tr_const!("Quit and end all panes")` where it
+    // read the bare text; the command's id and its words are the same as they were.
+    assert!(label.contains("row(\"quit-and-end-sessions\", tr_const!(\"Quit and end all panes\")"), "the command is no longer called `Quit and end all panes`");
     for said in ["Closing the window leaves", "session server", "Quit and end all panes", "Alt+Shift+Q"] {
         assert!(read_me.contains(said), "the read-me does not say `{said}` of closing the window");
     }
