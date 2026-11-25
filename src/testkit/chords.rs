@@ -106,9 +106,32 @@ pub fn stop_of_a_side_on(system: System) -> Option<&'static str> {
     }
 }
 
+/// The Redo that a text field has of its own, as the kit binds it: Command, Shift and Z on a Mac, Control and Y on Windows and Linux. The Redo of an archive in the list of sessions is a chord of the table
+/// that a window test binds the Mac's way on every system (`cmd-shift-z`), which on Windows and Linux is the key of the system itself with Shift and Z: the field has no Redo on that, so a test that
+/// wants the field's presses this.
+pub fn field_redo() -> &'static str {
+    field_redo_on(System::HERE)
+}
+
+/// `field_redo` for a system that is named.
+pub fn field_redo_on(system: System) -> &'static str {
+    match system {
+        System::Mac => "cmd-shift-z",
+        System::Windows | System::Linux => "ctrl-y",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_redo_of_a_field_is_shift_command_z_on_a_mac_and_control_y_on_windows_and_linux() {
+        assert_eq!(field_redo_on(System::Mac), secondary_on(System::Mac, "shift-z"));
+        assert_eq!(field_redo_on(System::Windows), "ctrl-y");
+        assert_eq!(field_redo_on(System::Linux), "ctrl-y");
+        assert_eq!(field_redo(), field_redo_on(System::HERE));
+    }
 
     #[test]
     fn a_shortcut_takes_command_on_a_mac_and_control_on_windows_and_linux() {
