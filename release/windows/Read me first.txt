@@ -21,7 +21,9 @@ menu of Explorer. There is no setup program yet, so this version has neither; a 
 From the zip you start Cursio with cursio-launch.exe, as above, or with cursio.cmd in a terminal.
 
 Cursio needs Git for Windows for its Worktrees and its Changes. Get it at https://git-scm.com/download/win and install it with
-its default choices. It does not need anything else installed (no Visual C++ redistributable, no WebView2).
+its default choices. It does not need anything else installed (no Visual C++ redistributable, and no WebView2 to install: the pages that
+you open yourself in the Browser use the WebView2 that Windows has, when the PC has it, and Cursio installs nothing for it; when the PC
+has none, the Browser shows pictures of the page).
 
 Its logs are in %LOCALAPPDATA%\cursio\logs. The licences are in the folder of the version: LICENSE-APACHE and LICENSE-MIT, NOTICES.md,
 and THIRD-PARTY-LICENSES.txt for the software of other people.

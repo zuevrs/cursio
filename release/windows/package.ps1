@@ -3,7 +3,8 @@
 Makes the zip of Cursio for Windows (x64) from the commit that is checked out, UNSIGNED.
 
 .DESCRIPTION
-The Windows twin of bundle.sh. It builds the app the way a release is built (cargo build --locked --release, the build stamped with
+The Windows twin of bundle.sh. It builds the app the way a release is built (cargo build --locked --release --features native-browser, which
+CURSIO_NATIVE_BROWSER=0 leaves the feature out of, as it does for bundle.sh; the build stamped with
 the commit in CURSIO_BUILD, the C runtime linked in, the cargo folder written as /cargo), checks that the program needs no
 redistributable and that cursio-launch.exe (the small program a double-click starts, built by the same command) is of the window
 subsystem, merges the long-path setting of release\windows\cursio.manifest into the manifest that GPUI gives the app (with mt.exe of the Windows SDK,
@@ -175,9 +176,19 @@ $Stub = [IO.Path]::GetFullPath([IO.Path]::Combine($Root, $target, 'release', 'cu
 if ($SkipBuild) {
     Say "no build: $Exe and $Stub as they are"
 } else {
-    Say 'cargo build --locked --release'
+    # The Browser's own pages are drawn by the system's web view (WebView2, where the PC has its runtime), and only a program built with the feature `native-browser` can show them: the
+    # feature gives the window the layer that a page is put in between its content and its menus, and brings in the binding for WebView2 (Cargo.toml). So the program is built with it, as
+    # bundle.sh does on a Mac. CURSIO_NATIVE_BROWSER=0 leaves it out, and the Browser then draws pictures only.
     Push-Location $Root
-    try { Run { & cargo build --locked --release } } finally { Pop-Location }
+    try {
+        if ($env:CURSIO_NATIVE_BROWSER -eq '0') {
+            Say 'cargo build --locked --release (CURSIO_NATIVE_BROWSER=0: the program has no page of the system for the Browser)'
+            Run { & cargo build --locked --release }
+        } else {
+            Say 'cargo build --locked --release --features native-browser'
+            Run { & cargo build --locked --release --features native-browser }
+        }
+    } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { Fail "cargo build failed (exit $LASTEXITCODE)" }
 }
 if (-not (Test-Path -LiteralPath $Exe)) { Fail "$Exe is not there" }

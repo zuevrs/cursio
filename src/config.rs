@@ -5477,7 +5477,7 @@ pub struct Config {
     /// written, `ChromeWhenListAway::UNTIL_SAID` in a person's own window and `always` in a window that a script drives and in a unit test, unless
     /// `CURSIO_CHROME=calm` (as the calm set of buttons is). Read it through `chrome_when_list_away`.
     pub chrome_when_list_away: Option<ChromeWhenListAway>,
-    /// `native` or `mirror`: what the Browser's pages that the person opens are drawn by (`browser/native`). `native` is the system's own web view (macOS 14 and later) with the
+    /// `native` or `mirror`: what the Browser's pages that the person opens are drawn by (`browser/native`). `native` is the system's own web view (macOS 14 and later; on Windows the one that Windows has of its own, where the PC has it, and Cursio installs none) with the
     /// person's logins kept between runs; `mirror` is the pictures of the agent's browser. Not written, the window's own default (`browser::native::model::DEFAULT_VIEW`, which is
     /// `native`), and `mirror` wherever the system cannot show the native page. `mirror` is the way back that a file can still ask for: no text of the window says it. Read it
     /// through `browser::native::model::resolve`.
