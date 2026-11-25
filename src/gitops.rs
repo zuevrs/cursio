@@ -2516,37 +2516,37 @@ mod tests {
     /// any `api`) is read in the place of the general one where there is such a file.
     #[cfg(windows)]
     const FAKE_GH_SOURCE: &str = r#"
-use std::io::{Read, Write};
+    use std::io::{Read, Write};
 
-fn main() {
-    let args: Vec<String> = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect();
-    let exe = std::env::current_exe().unwrap();
-    let dir = exe.parent().unwrap().parent().unwrap().to_path_buf();
-    let mut kept = String::new();
-    for arg in &args {
-        kept.push_str(arg);
-        kept.push('\n');
+    fn main() {
+        let args: Vec<String> = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect();
+        let exe = std::env::current_exe().unwrap();
+        let dir = exe.parent().unwrap().parent().unwrap().to_path_buf();
+        let mut kept = String::new();
+        for arg in &args {
+            kept.push_str(arg);
+            kept.push('\n');
+        }
+        kept.push_str("---\n");
+        std::fs::OpenOptions::new().create(true).append(true).open(dir.join("gh-args")).unwrap().write_all(kept.as_bytes()).unwrap();
+        let mut input = Vec::new();
+        let _ = std::io::stdin().read_to_end(&mut input);
+        std::fs::write(dir.join("gh-stdin"), &input).unwrap();
+        let first = args.first().cloned().unwrap_or_default();
+        let verb = if first == "api" { first } else { format!("{}-{}", first, args.get(1).cloned().unwrap_or_default()) };
+        let pick = |what: &str| {
+            let own = dir.join(format!("gh-{what}-{verb}"));
+            if own.is_file() { own } else { dir.join(format!("gh-{what}")) }
+        };
+        if let Ok(out) = std::fs::read(pick("out")) {
+            let _ = std::io::stdout().write_all(&out);
+        }
+        if let Ok(err) = std::fs::read(pick("err")) {
+            let _ = std::io::stderr().write_all(&err);
+        }
+        let code = std::fs::read_to_string(pick("code")).ok().and_then(|text| text.trim().parse::<i32>().ok()).unwrap_or(0);
+        std::process::exit(code);
     }
-    kept.push_str("---\n");
-    std::fs::OpenOptions::new().create(true).append(true).open(dir.join("gh-args")).unwrap().write_all(kept.as_bytes()).unwrap();
-    let mut input = Vec::new();
-    let _ = std::io::stdin().read_to_end(&mut input);
-    std::fs::write(dir.join("gh-stdin"), &input).unwrap();
-    let first = args.first().cloned().unwrap_or_default();
-    let verb = if first == "api" { first } else { format!("{}-{}", first, args.get(1).cloned().unwrap_or_default()) };
-    let pick = |what: &str| {
-        let own = dir.join(format!("gh-{what}-{verb}"));
-        if own.is_file() { own } else { dir.join(format!("gh-{what}")) }
-    };
-    if let Ok(out) = std::fs::read(pick("out")) {
-        let _ = std::io::stdout().write_all(&out);
-    }
-    if let Ok(err) = std::fs::read(pick("err")) {
-        let _ = std::io::stderr().write_all(&err);
-    }
-    let code = std::fs::read_to_string(pick("code")).ok().and_then(|text| text.trim().parse::<i32>().ok()).unwrap_or(0);
-    std::process::exit(code);
-}
 "#;
 
     /// The program that the tests of `run` start on Windows, in the place of the shell and of `yes`, `printf` and `cat` that the tests of a Unix start. The first word it is given says what
@@ -2554,57 +2554,57 @@ fn main() {
     /// `env` says two of the variables it has, `tree` starts the copy of itself that stands beside it as `child.exe` and writes the file that it is told when that has started, and `idle` waits.
     #[cfg(windows)]
     const RUN_PROBE_SOURCE: &str = r#"
-use std::io::{Read, Write};
+    use std::io::{Read, Write};
 
-fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    match args.get(1).map(String::as_str).unwrap_or("") {
-        "flood" => {
-            let chunk = b"y\n".repeat(8192);
-            let mut out = std::io::stdout().lock();
-            let mut left = 10_000_000usize;
-            while left > 0 {
-                let count = left.min(chunk.len());
-                if out.write_all(&chunk[..count]).is_err() {
-                    break;
+    fn main() {
+        let args: Vec<String> = std::env::args().collect();
+        match args.get(1).map(String::as_str).unwrap_or("") {
+            "flood" => {
+                let chunk = b"y\n".repeat(8192);
+                let mut out = std::io::stdout().lock();
+                let mut left = 10_000_000usize;
+                while left > 0 {
+                    let count = left.min(chunk.len());
+                    if out.write_all(&chunk[..count]).is_err() {
+                        break;
+                    }
+                    left -= count;
                 }
-                left -= count;
             }
-        }
-        "show" => {
-            std::io::stdout().write_all(args[2].as_bytes()).unwrap();
-        }
-        "cat" => {
-            let mut input = std::io::stdin().lock();
-            let mut out = std::io::stdout().lock();
-            let mut chunk = vec![0u8; 65536];
-            loop {
-                let count = input.read(&mut chunk).unwrap();
-                if count == 0 {
-                    break;
+            "show" => {
+                std::io::stdout().write_all(args[2].as_bytes()).unwrap();
+            }
+            "cat" => {
+                let mut input = std::io::stdin().lock();
+                let mut out = std::io::stdout().lock();
+                let mut chunk = vec![0u8; 65536];
+                loop {
+                    let count = input.read(&mut chunk).unwrap();
+                    if count == 0 {
+                        break;
+                    }
+                    out.write_all(&chunk[..count]).unwrap();
+                    out.flush().unwrap();
                 }
-                out.write_all(&chunk[..count]).unwrap();
-                out.flush().unwrap();
             }
+            "says" => {
+                println!("out");
+                eprintln!("err");
+                std::process::exit(3);
+            }
+            "env" => {
+                println!("{} {}", std::env::var("CURSIO_X").unwrap_or_default(), std::env::var("GIT_TERMINAL_PROMPT").unwrap_or_default());
+            }
+            "tree" => {
+                let child = std::env::current_exe().unwrap().with_file_name("child.exe");
+                let mut child = std::process::Command::new(child).arg("idle").spawn().unwrap();
+                std::fs::write(&args[2], "started").unwrap();
+                let _ = child.wait();
+            }
+            "idle" => std::thread::sleep(std::time::Duration::from_secs(60)),
+            _ => std::process::exit(2),
         }
-        "says" => {
-            println!("out");
-            eprintln!("err");
-            std::process::exit(3);
-        }
-        "env" => {
-            println!("{} {}", std::env::var("CURSIO_X").unwrap_or_default(), std::env::var("GIT_TERMINAL_PROMPT").unwrap_or_default());
-        }
-        "tree" => {
-            let child = std::env::current_exe().unwrap().with_file_name("child.exe");
-            let mut child = std::process::Command::new(child).arg("idle").spawn().unwrap();
-            std::fs::write(&args[2], "started").unwrap();
-            let _ = child.wait();
-        }
-        "idle" => std::thread::sleep(std::time::Duration::from_secs(60)),
-        _ => std::process::exit(2),
     }
-}
 "#;
 
     /// A place of a test's own: a folder with a home in it (a git config of a person, and hooks), and the repositories

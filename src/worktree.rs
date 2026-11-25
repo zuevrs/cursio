@@ -3294,10 +3294,8 @@ mod tests {
         let took = began.elapsed();
         assert!(made.path.join("web/file.txt").exists(), "the worktree is there");
         assert!(took < crate::testkit::slack_below(Duration::from_secs(9), Duration::from_secs(12)), "making the task waited for what the hook left running: {took:?}");
-        for _ in 0..60 {
-            if fs::remove_dir_all(&dir).is_ok() {
-                break;
-            }
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
+        while fs::remove_dir_all(&dir).is_err() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(500));
         }
     }
@@ -3570,7 +3568,7 @@ mod tests {
         let flags = crate::os_shell::command_args(&cmd);
         let line = "start /b cmd /c \"type nul > began & ping -n 4 127.0.0.1 > nul & type nul > still-here\" & ping -n 31 127.0.0.1 > nul";
         let mut ended = false;
-        for _ in 0..3 {
+        for _round in 1..=3 {
             let _ = fs::remove_file(&began);
             let _ = fs::remove_file(&marker);
             let started = Instant::now();
