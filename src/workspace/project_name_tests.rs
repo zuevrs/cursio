@@ -69,6 +69,35 @@ fn a_project_is_drawn_by_the_name_and_the_logo_it_was_given_and_by_its_folder_wh
     let _ = std::fs::remove_dir_all(notes.parent().expect("a parent"));
 }
 
+#[gpui_kit::test]
+fn two_rows_of_one_title_are_told_apart_by_the_name_and_the_logo_their_project_was_given_and_not_by_its_folder(cx: &mut TestAppContext) {
+    let notes = a_folder("afters");
+    let roots = notes.clone();
+    let (_guard, _handle, workspace) = window(cx, move |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        ws.config = config_of(&roots, "name = \"Daily pages\"\nlogo = \"\u{1f680}\"\n");
+        ws.projects.recents = projects::Recents::new(&[]);
+        tab_of(&mut ws, &[41], "work", window, cx);
+        tab_of(&mut ws, &[42], "work", window, cx);
+        ws.active = 0;
+        ws
+    });
+    let (twins, said) = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        let mut rows = ws.sidebar_rows(cx);
+        for row in &mut rows {
+            row.folder = None;
+            row.project = Some(notes.clone());
+        }
+        let twins: Vec<usize> = rows.iter().enumerate().filter(|(_, row)| row.title == "work").map(|(at, _)| at).collect();
+        (twins, ws.sidebar_afters(&rows))
+    });
+    assert_eq!(twins.len(), 2, "the premise: two rows are called work");
+    assert_eq!(said[twins[0]].as_deref(), Some("\u{1f680} Daily pages"), "the first of the two says its project as the window draws it, with the logo it was given");
+    assert_eq!(said[twins[1]].as_deref(), Some("\u{1f680} Daily pages \u{b7} 2"), "and the second, which is in the same place, says which of them it is");
+    let _ = std::fs::remove_dir_all(notes.parent().expect("a parent"));
+}
+
 /// Where a project is still named by its folder (`projects::name_of`) in the code of the program, and why: the file, how many times, and what the folder's name is for there. A place that
 /// DRAWS a project says what the person gave it (`Config::project_label`, or `project_name` for the name alone), so a new line that names one by its folder is told here, and has to say
 /// why the folder's name is the right word there before it is let in.

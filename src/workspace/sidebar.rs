@@ -1336,6 +1336,12 @@ impl Workspace {
             .collect()
     }
 
+    /// `sidebar_after_words` for this window's own list, where a project is called what the window calls it (`Config::project_label`): the list, the card of the eye and the description
+    /// of the window all say the words of a row through this one, so that a row has one name for its project wherever it is drawn.
+    pub(super) fn sidebar_afters(&self, rows: &[Row]) -> Vec<Option<String>> {
+        Self::sidebar_after_words(rows, &|root| self.config.project_label(root))
+    }
+
     /// One tab, as a row of the one list is (`build130_tab_list_one_list`): ONE line at rest whatever the tab is (an agent with a Thread's title, an agent
     /// with none, a plain Terminal): its tile, its name at 13 points and nothing at the right. The tab in front and a tab chosen with others are one flat
     /// step of the ground (`design::selected`): the tab in front's is the plate that lies under the rows and glides to the row picked (`side_plate`), a chosen
@@ -2128,7 +2134,7 @@ impl Workspace {
                 ranks
             });
             // Which tabs have a name that another has: those say where they are.
-            let afters = Self::sidebar_after_words(&rows, &|root| self.config.project_label(root));
+            let afters = self.sidebar_afters(&rows);
             let (count, front) = {
                 let machines = self.machines.read(cx);
                 (machines.chips.len(), machines.active)
@@ -3444,7 +3450,7 @@ impl Workspace {
         }
         // The last group of the list: closed or open, how many rows it has, and which of them the keyboard has picked.
         out.push_str(&self.describe_earlier(cx));
-        let afters = Self::sidebar_after_words(&rows, &|root| self.config.project_label(root));
+        let afters = self.sidebar_afters(&rows);
         let machines = self.machines.read(cx);
         let (sections, front_away) = self.sidebar_sections_counted(&rows, self.list_narrowed_now(), cx);
         for (ix, chip) in machines.chips.iter().enumerate() {

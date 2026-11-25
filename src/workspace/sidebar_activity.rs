@@ -282,7 +282,7 @@ impl Workspace {
 
         // The rows are the vertical list's in its eye's mode: what the agents do, by project, in the order that the list is put in.
         let rows = self.sidebar_rows(cx);
-        let afters = Self::sidebar_after_words(&rows, &|root| self.config.project_label(root));
+        let afters = self.sidebar_afters(&rows);
         let (sections, _) = self.sidebar_sections_with(true, &rows, false, cx);
         let mut body = div().id("activity-card-body").flex().flex_col().max_h(px(room)).overflow_y_scroll();
         let (mut any, mut heading) = (false, 0);
