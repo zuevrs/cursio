@@ -688,12 +688,9 @@ impl Workspace {
             (_, Some(Kind::Renamed | Kind::Copied)) => theme.text_dim,
             _ => theme.warn,
         };
-        let plain = entry.file.path.trim_end_matches('/');
-        let slash = if entry.file.path.ends_with('/') { "/" } else { "" };
-        let (folders, name) = match plain.rsplit_once('/') {
-            Some((folders, name)) => (format!("{folders}/"), format!("{name}{slash}")),
-            None => (String::new(), format!("{plain}{slash}")),
-        };
+        // Git names a file from the top of the working tree; the row says it from the project's folder, which is where a person looks for it (b4014). The name that actions and the viewer take stays git's.
+        let prefix = ship.read.as_ref().map_or("", |read| ship.prefix_for(&read.root));
+        let (folders, name) = ship::shown_name(prefix, &entry.file.path);
         // A rename, a delete and a conflict are said in words where the folders would be.
         let told = matches!(entry.group, Group::Conflicts) || matches!(kind, Some(Kind::Renamed | Kind::Copied | Kind::Deleted | Kind::TypeChanged));
         // In `Colour` (`file_icons`, build148) the row has the glyph of its file before the name, as the Files tree has it, 16 points and the row's own gap;
@@ -787,7 +784,7 @@ impl Workspace {
         });
         let menu_open = self.files_menu.is_some();
         // The whole path, for a row that shows less of it, and not while a menu is open (a tip over a menu is in the way).
-        let whole_path = path_tip(&entry.file.path, &folders, &aside).filter(|_| !menu_open);
+        let whole_path = path_tip(&ship::from_project(prefix, &entry.file.path), &folders, &aside).filter(|_| !menu_open);
         let discarding = if armed {
             let button = div()
                 .id(("ship-discard", ix))
