@@ -401,7 +401,14 @@ impl SettingsView {
                         || "agent-page-name".to_string(),
                     ))
                     .child(named(
-                        div().max_w_full().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(rows::tone_of(stand, working.is_some(), &theme)).child(rows::word_of(stand, working)),
+                        div()
+                            .max_w_full()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_color(rows::tone_of(stand, working.is_some(), &theme))
+                            .child(head_word(stand, working, self.agent_page_data(agent).map(|data| &data.status))),
                         || "agent-page-word".to_string(),
                     )),
             )
@@ -845,7 +852,7 @@ impl SettingsView {
         let stand = self.agent_page_known(row).stand();
         let working = self.row_working(row.entry, &row.line);
         let step = self.row_step(row.entry, &row.line, stand, working.is_some()).filter(|step| !matches!(step, Step::SetUp(_))).map_or("none", Step::label);
-        out.push_str(&format!("    picked: {} | {} | {}\n", row.agent.spec().key, rows::word_of(stand, working), step));
+        out.push_str(&format!("    picked: {} | {} | {}\n", row.agent.spec().key, head_word(stand, working, self.agent_page_data(row.agent).map(|data| &data.status)), step));
         out.push_str(&self.agent_page_program_describe(row));
         if stand == Stand::SignIn {
             out.push_str(&format!("    says: {}\n", Self::agent_page_sign_in_text(row.agent)));
@@ -879,6 +886,27 @@ impl SettingsView {
         out.push_str(&self.agent_page_cursio_describe(row));
         out.push_str(&self.agent_page_has_describe(data));
         out
+    }
+}
+
+/// The word of the head of the page: how the agent stands (`rows::word_of`), and where it stands at its one step and the status of Cursio's part in it is a fault (its hooks are not in place, or not
+/// whole), after a colon what that status says (`Needs one step: hooks are not installed`). The head then says WHICH step it is, and not only that there is one, which the frame `Cursio in <Agent>`
+/// said two screens down. While a press is at work its own word stands alone, and an agent that stands any other way has no step of Cursio's to name.
+fn head_word(stand: Stand, working: Option<&'static str>, status: Option<&crate::agent_page::Status>) -> SharedString {
+    let word = rows::word_of(stand, working);
+    match status {
+        Some(status) if stand == Stand::OneStep && working.is_none() && status.fault && !status.words.is_empty() => SharedString::from(format!("{word}: {}", after_a_colon(&status.words))),
+        _ => SharedString::from(word),
+    }
+}
+
+/// The words of a line of status where they follow a colon: the first letter lower where the first word is a plain one (`Hooks are not installed` after `Needs one step:`), and as they stand where it is a name.
+fn after_a_colon(words: &str) -> String {
+    let first = words.split(' ').next().unwrap_or_default();
+    let mut letters = words.chars();
+    match letters.next() {
+        Some(letter) if first.chars().skip(1).all(|rest| !rest.is_uppercase()) => letter.to_lowercase().chain(letters).collect(),
+        _ => words.to_string(),
     }
 }
 
