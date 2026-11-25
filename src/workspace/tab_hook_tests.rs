@@ -755,6 +755,82 @@ fn an_answer_to_another_door_moves_no_pane(cx: &mut TestAppContext) {
     assert_eq!(order(cx, &world), vec![world.lead, world.codex, world.plain, world.shell], "the pane stays a tab of its own, as it always did");
 }
 
+// A block of chosen tabs (`block_of`) carried onto a Manager: every agent of it is added, as the agent of one tab is (b4000).
+
+/// The tabs at `a` and `b` are chosen together, as a Cmd-click chooses them: the one at `a` is the one in front of the choice.
+fn choose_two(cx: &mut TestAppContext, world: &World, a: usize, b: usize) {
+    cx.update_window(world.handle(), |_, window, cx| {
+        world.workspace().update(cx, |ws, _| {
+            let (front, other) = (ws.tabs[a].id, ws.tabs[b].id);
+            ws.chosen.toggle(other, front);
+        });
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_block_of_agents_carried_onto_a_manager_is_added_under_it_one_after_the_other_as_one_tab_is(cx: &mut TestAppContext) {
+    let world = world(cx, 9700);
+    let lead = name_of(cx, &world, world.lead);
+    choose_two(cx, &world, 1, 2);
+    pick_up(cx, &world, 1);
+    assert_eq!(drawn(cx, &world, "side-crown-"), vec!["side-crown-0".to_string()], "the Manager that could take them has the faint crown, as it has for one tab");
+    let middle = at_row(cx, &world, 0, 0.5);
+    glide(cx, &world, middle);
+    assert_eq!(pill(cx, &world), slug(&format!("Hold to add to {lead}")), "before the hold the pill says to hold");
+    widgets::advance_clock(HOLD);
+    cx.update_window(world.handle(), |_, window, cx| window.render_frame(cx)).unwrap();
+    assert_eq!(pill(cx, &world), slug(&format!("Add to {lead}")), "and after it, that a drop adds");
+    assert_eq!(drawn(cx, &world, "side-crown-lit-"), vec!["side-crown-lit-0".to_string()], "the row of the Manager is the one that takes them");
+    release(cx, &world, middle);
+    assert_eq!(asking(cx, &world), Some((world.codex, world.lead)), "the first of them is asked for, and nothing moves yet");
+    assert_eq!(order(cx, &world), vec![world.lead, world.codex, world.plain, world.shell]);
+    // The server says that the first is under the Manager: the next of the block is asked for, and when it is under too there is nothing more to ask.
+    tell_parent(cx, &world, world.codex, world.lead);
+    assert_eq!(asking(cx, &world), Some((world.plain, world.lead)), "the answer for the first asks for the second");
+    tell_parent(cx, &world, world.plain, world.lead);
+    assert_eq!(asking(cx, &world), None, "and that is all of them");
+    cx.update(|cx| {
+        let ws = world.workspace().read(cx);
+        assert_eq!(ws.session.parent_pane(world.codex), Some(world.lead));
+        assert_eq!(ws.session.parent_pane(world.plain), Some(world.lead));
+        assert!(ws.sidebar.asked.is_none(), "the add is done");
+    });
+}
+
+#[gpui_kit::test]
+fn a_block_added_where_helpers_open_beside_stands_beside_its_manager_in_the_order_of_the_list(cx: &mut TestAppContext) {
+    let world = beside_world(cx, 9710);
+    choose_two(cx, &world, 1, 2);
+    drop_on(cx, &world, 1, 0, 0.5, true);
+    tell_parent(cx, &world, world.codex, world.lead);
+    tell_parent(cx, &world, world.plain, world.lead);
+    assert_eq!(order(cx, &world), vec![world.lead, world.shell], "both tabs went into the Manager's");
+    assert_eq!(panes_of(cx, &world, 0), vec![world.lead, world.codex, world.plain], "as two added one after the other stand");
+}
+
+#[gpui_kit::test]
+fn a_shell_in_a_block_that_is_added_stays_where_it_is_and_the_agent_of_the_block_joins(cx: &mut TestAppContext) {
+    let world = world(cx, 9720);
+    choose_two(cx, &world, 1, 3);
+    drop_on(cx, &world, 1, 0, 0.5, true);
+    assert_eq!(asking(cx, &world), Some((world.codex, world.lead)), "the agent of the block is asked for, and the shell is not");
+    tell_parent(cx, &world, world.codex, world.lead);
+    assert_eq!(asking(cx, &world), None, "a shell is no agent: nothing more is asked");
+    cx.update(|cx| assert_eq!(world.workspace().read(cx).session.parent_pane(world.shell), None));
+    assert_eq!(order(cx, &world), vec![world.lead, world.codex, world.plain, world.shell], "no tab moved");
+}
+
+#[gpui_kit::test]
+fn a_block_held_over_an_agent_that_is_no_manager_only_moves_and_makes_no_manager(cx: &mut TestAppContext) {
+    let world = world(cx, 9730);
+    choose_two(cx, &world, 1, 3);
+    drop_on(cx, &world, 1, 2, 0.5, true);
+    assert!(!is_manager(cx, &world, world.plain), "no Manager is made for a block");
+    assert_eq!(asking(cx, &world), None);
+}
+
 #[gpui_kit::test]
 fn a_drop_after_the_hold_over_a_shell_says_it_is_not_an_agent_and_moves_nothing(cx: &mut TestAppContext) {
     let world = world(cx, 9510);

@@ -257,6 +257,8 @@ pub(super) struct Asked {
     pub(super) manager: Option<PaneId>,
     /// The drop made that agent a Manager a moment ago for this add, so an answer of no that names no reason takes the mark away again.
     pub(super) made: bool,
+    /// The add is of a block of tabs carried together (`block_of`), whose agents are added one after the other: the answer for this one asks for the next.
+    pub(super) block: bool,
     pub(super) at: Instant,
 }
 
@@ -535,11 +537,22 @@ impl Workspace {
     pub(super) fn hook_facts(&self, carried: u64, at: usize, cx: &gpui_kit::App) -> Option<Facts> {
         let from = self.tabs.iter().position(|tab| tab.id == carried)?;
         let row = self.tabs.get(at)?;
-        // Tabs carried together as a block only move (`block_of`): no agent of theirs is added under a Manager, and the place of the block is no one tab's, so every drop beside a row is
-        // a move (`from` is no place of the list for `hook_of`'s `landing`) and a row of the block itself is the block's own.
-        if self.block_of(carried).len() > 1 {
-            let itself = self.block_of(carried).contains(&row.id);
-            return Some(Facts { from: usize::MAX, at, itself, carried_agent: false, target: Target::Other, block: None });
+        // Tabs carried together as a block (`block_of`) have no one place in the list, so every drop beside a row is a move (`from` is no place of the list for `hook_of`'s `landing`) and a row of the
+        // block itself is the block's own. Over a Manager's row they add their agents under it, as the agent of one tab is added (b4000): what stops the add is what stops every one of them.
+        let block = self.block_of(carried);
+        if block.len() > 1 {
+            let itself = block.contains(&row.id);
+            let agents = self.hook_agents(carried, cx);
+            let lead = self.lead_in(row).filter(|_| !itself && !agents.is_empty());
+            let (target, why) = match lead {
+                Some(lead) => {
+                    let whys: Vec<Option<Why>> = agents.iter().map(|agent| self.hook_block(*agent, lead, cx)).collect();
+                    let stopped = whys.iter().all(Option::is_some);
+                    (Target::Lead(lead, SharedString::from(self.pane_name(lead, cx))), whys.into_iter().next().flatten().filter(|_| stopped))
+                }
+                None => (Target::Other, None),
+            };
+            return Some(Facts { from: usize::MAX, at, itself, carried_agent: lead.is_some(), target, block: why });
         }
         let child = self.tabs[from].focused;
         let carried_agent = self.has_agent(child, cx);
@@ -578,7 +591,17 @@ impl Workspace {
         let Some(carry) = self.sidebar.carry.as_ref() else { return looks };
         let Some(from) = self.tabs.iter().position(|tab| tab.id == carry.tab) else { return looks };
         let child = self.tabs[from].focused;
-        if self.has_agent(child, cx) && self.block_of(carry.tab).len() == 1 {
+        let block = self.block_of(carry.tab);
+        if block.len() > 1 {
+            // Tabs carried together: a Manager that could take at least one of their agents has the crown.
+            let agents = self.hook_agents(carry.tab, cx);
+            for (ix, row) in self.tabs.iter().enumerate() {
+                let takes = !block.contains(&row.id) && self.lead_in(row).is_some_and(|lead| agents.iter().any(|agent| self.hook_block(*agent, lead, cx).is_none()));
+                if takes {
+                    looks[ix].crown = Crown::Faint;
+                }
+            }
+        } else if self.has_agent(child, cx) {
             for (ix, row) in self.tabs.iter().enumerate() {
                 let takes = ix != from && self.lead_in(row).is_some_and(|lead| self.hook_block(child, lead, cx).is_none());
                 if takes {
@@ -607,7 +630,7 @@ impl Workspace {
     /// The line of the menu of a tab: the list of the Managers that the agent in `pane` could go under opens, and the one that is picked
     /// adds it as a drop on its row does, so that the pane stands beside it.
     pub(super) fn hook_pick(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        self.sidebar.asked = Some(Asked { pane, manager: None, made: false, at: Instant::now() });
+        self.sidebar.asked = Some(Asked { pane, manager: None, made: false, block: false, at: Instant::now() });
         self.pick_manager_for(pane, window, cx);
         // With no list opened (a note says there is no Manager) nothing waits for a pick.
         if self.pick.is_none() {
@@ -626,6 +649,13 @@ impl Workspace {
         // A tab that lands among the rows of a section is in that section from then on, and one that lands among the others is in none (`list_sections.rs`); a drop that does nothing changes nothing.
         let lands = !matches!(hook, Some(Hook::Idle | Hook::Refuses(_)));
         let row = self.tabs.get(ix).map(|tab| tab.id);
+        // The tabs that follow the row into its section: the one that is carried, and where a block is added under a Manager, each of the block that has an agent in it.
+        let followers: Vec<u64> = match hook {
+            Some(Hook::Takes(..)) if self.block_of(carried.id).len() > 1 => {
+                self.block_of(carried.id).into_iter().filter(|id| self.tabs.iter().find(|tab| tab.id == *id).is_some_and(|tab| self.has_agent(tab.focused, cx))).collect()
+            }
+            _ => vec![carried.id],
+        };
         match hook {
             None => self.drop_tab_on(carried.id, ix, cx),
             Some(Hook::Idle) => {}
@@ -639,19 +669,60 @@ impl Workspace {
             Some(Hook::Refuses(why)) => self.say_here(why.note(), true, cx),
         }
         if lands && let Some(row) = row {
-            self.follow_section_of(carried.id, row, cx);
+            for tab in followers {
+                self.follow_section_of(tab, row, cx);
+            }
         }
     }
 
     /// The agent of the carried tab goes under the Manager in `manager`: the server is asked, and when it says yes the pane stands beside its
-    /// Manager (`parent_heard`).
+    /// Manager (`parent_heard`). Tabs carried together (`block_of`) are added one after the other: the window waits for one answer at a time, so the next
+    /// agent is asked for when the server says that the one before it is under the Manager (`hook_next_of_block`, b4000).
     pub(super) fn hook_adopt(&mut self, tab: u64, manager: PaneId, made: bool, cx: &mut Context<Self>) {
+        if self.block_of(tab).len() > 1 {
+            for pane in self.block_agents(tab, manager, cx) {
+                if self.hook_ask(pane, manager, made, true, cx) {
+                    break;
+                }
+            }
+            return;
+        }
         let Some(pane) = self.tabs.iter().find(|found| found.id == tab).map(|found| found.focused) else { return };
-        self.sidebar.asked = Some(Asked { pane, manager: Some(manager), made, at: Instant::now() });
+        self.hook_ask(pane, manager, made, false, cx);
+    }
+
+    /// Asks for `pane` to go under `manager` on behalf of the list of the tabs (`block`: it is one agent of a block, and the next is asked for when this one is done), and says whether a request is
+    /// out and waits for its answer.
+    fn hook_ask(&mut self, pane: PaneId, manager: PaneId, made: bool, block: bool, cx: &mut Context<Self>) -> bool {
+        self.sidebar.asked = Some(Asked { pane, manager: Some(manager), made, block, at: Instant::now() });
         self.adopt_under(pane, manager, cx);
         // A request that was not made (a note says why) has no answer to wait for.
-        if !matches!(self.adopting, Some((asked, lead, _)) if asked == pane && lead == manager) {
+        let out = matches!(self.adopting, Some((asked, lead, _)) if asked == pane && lead == manager);
+        if !out {
             self.sidebar.asked = None;
+        }
+        out
+    }
+
+    /// The panes that have the keyboard in the tabs carried with `carried` (`block_of`), in the order of the list, where an agent runs in them: the ones that a block adds.
+    fn hook_agents(&self, carried: u64, cx: &gpui_kit::App) -> Vec<PaneId> {
+        let tabs: Vec<&Tab> = self.block_of(carried).into_iter().filter_map(|id| self.tabs.iter().find(|tab| tab.id == id)).collect();
+        tabs.into_iter().map(|tab| tab.focused).filter(|pane| self.has_agent(*pane, cx)).collect()
+    }
+
+    /// The agents of the block of `carried` that could still go under `manager` as far as the window can see: the ones under it already and the ones that it has no room for are not.
+    fn block_agents(&self, carried: u64, manager: PaneId, cx: &gpui_kit::App) -> Vec<PaneId> {
+        self.hook_agents(carried, cx).into_iter().filter(|pane| self.hook_block(*pane, manager, cx).is_none()).collect()
+    }
+
+    /// The server says that `done`, which was added with the tabs that are carried together with its own, is under `manager`: the next agent of the block is asked for. The block is what is chosen still; a
+    /// choice that was let go of has no next, and the adds that are over stay.
+    fn hook_next_of_block(&mut self, done: PaneId, manager: PaneId, cx: &mut Context<Self>) {
+        let Some(tab) = self.tab_of_pane(done).map(|at| self.tabs[at].id) else { return };
+        for pane in self.block_agents(tab, manager, cx) {
+            if self.hook_ask(pane, manager, false, true, cx) {
+                break;
+            }
         }
     }
 
@@ -696,9 +767,13 @@ impl Workspace {
         let asked = self.sidebar.asked.filter(|asked| asked.pane == pane && asked.at.elapsed() < super::managers::ADOPT_WAIT);
         let ours = matches!(self.adopting, Some((who, _, _)) if who == pane);
         self.adoption_heard(pane, cx);
-        if let Some(Asked { manager: Some(manager), .. }) = asked.filter(|_| ours) {
+        if let Some(Asked { manager: Some(manager), block, .. }) = asked.filter(|_| ours) {
             if self.session.parent_pane(pane) == Some(manager) {
                 self.sidebar.asked = None;
+                // A block goes on with its next agent before anything moves: the tabs are the block's still.
+                if block {
+                    self.hook_next_of_block(pane, manager, cx);
+                }
                 self.stand_beside(pane, manager, window, cx);
             }
             return;
