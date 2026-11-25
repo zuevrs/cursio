@@ -204,8 +204,8 @@ impl Workspace {
             .count()
     }
 
-    /// The panes among `panes` where an agent is working or waiting for an answer, with what each agent is called.
-    fn busy_in(&self, panes: &[PaneId], cx: &gpui_kit::App) -> Vec<(Busy, String)> {
+    /// The panes among `panes` where an agent is working or waiting for an answer, with what each agent is called (the card that closing asks, `close_ask`, names them).
+    pub(super) fn busy_in(&self, panes: &[PaneId], cx: &gpui_kit::App) -> Vec<(Busy, String)> {
         let agents = self.agents(cx);
         let mut out = Vec::new();
         for id in panes {
@@ -378,10 +378,15 @@ impl Workspace {
         if let Some(words) = closing_asks_with_children(held, panes, &borrowed, &started_busy).or_else(|| self.running_asks(&[id], cx)) {
             let key = if panes == 1 { tab_id } else { pane_confirm_key(id) };
             if !self.closing_pinned.press(key, Instant::now(), repeated) {
-                self.say_here(words, false, cx);
+                // A busy agent is asked about with a card that names it (`close_ask`, b3322); what else asks (a program in front of the shell) asks with its line.
+                let target = if panes == 1 { close_ask::Target::Tab(tab_id) } else { close_ask::Target::Pane(id) };
+                if !self.ask_to_close(target, &[id], window, cx) {
+                    self.say_here(words, false, cx);
+                }
                 return;
             }
             self.closing_pinned.forget();
+            self.close_ask.dismiss();
             if panes == 1 {
                 self.close_tab_at(ix, window, cx);
                 return;
@@ -522,6 +527,10 @@ impl Workspace {
         let back_to = if ix == self.active { self.tab_to_return_to(ix) } else { None };
         self.note_closing(ix, cx);
         let tab = self.tabs.remove(ix);
+        // A question about closing this tab (`close_ask`) has nothing left to be about.
+        if self.close_ask_tab() == Some(tab.id) {
+            self.close_ask.dismiss();
+        }
         self.goto.forget_tab(tab.id);
         self.forget_gone_chosen();
         // Every pane of the tab ends with it: the floats too, which are in no tree.
@@ -959,10 +968,14 @@ impl Workspace {
         if let Some(words) = closing_asks_with_children(held, 1, &borrowed, &started_busy).or_else(|| self.running_asks(&leaves, cx))
             && !self.closing_pinned.press(id, Instant::now(), repeated)
         {
-            self.say_here(words, false, cx);
+            // A busy agent is asked about with a card that names it (`close_ask`, b3322); a pinned tab and a program in front of the shell ask with their line.
+            if !self.ask_to_close(close_ask::Target::Tab(id), &leaves, window, cx) {
+                self.say_here(words, false, cx);
+            }
             return;
         }
         self.closing_pinned.forget();
+        self.close_ask.dismiss();
         self.close_tab_at(ix, window, cx);
     }
 
@@ -1527,27 +1540,27 @@ mod tests {
 
         let _ = handle.update(cx, |_, window, cx| {
             workspace.update(cx, |ws, cx| {
-                // Working Thread (tab 0, pane 1): first press asks, second press after pause closes.
+                // Working Thread (tab 0, pane 1): first press asks, second press after pause closes. Mended to the new fact of b3322: the question is the card that names the agent
+                // (`close_ask`), not a line in the pane, and the card goes with the tab.
                 ws.request_close_pane(1, false, window, cx);
                 assert_eq!(ws.tabs.len(), 5);
-                assert_eq!(
-                    ws.panes[&1].note.as_ref().map(|note| note.text.as_str()),
-                    Some("Claude Code is working. Close it again to confirm")
-                );
+                assert!(ws.close_ask.is_open(), "the card is up");
+                assert_eq!(ws.close_ask.named().iter().map(|line| line.who.as_str()).collect::<Vec<_>>(), ["Claude Code"]);
+                assert!(ws.panes[&1].note.is_none(), "and no line says it as well");
                 ws.closing_pinned.age_for_test(Duration::from_secs(1));
                 ws.request_close_pane(1, false, window, cx);
                 assert_eq!(ws.tabs.len(), 4);
+                assert!(!ws.close_ask.is_open(), "the card goes with the tab");
 
                 // Waiting Thread (now tab 0, pane 2): first press on tab asks, second press after pause closes.
                 ws.request_close_tab(0, window, cx);
                 assert_eq!(ws.tabs.len(), 4);
-                assert_eq!(
-                    ws.panes[&2].note.as_ref().map(|note| note.text.as_str()),
-                    Some("Cursor Agent is waiting for your answer. Close it again to confirm")
-                );
+                assert!(ws.close_ask.is_open(), "the card is up");
+                assert_eq!(ws.close_ask.named().iter().map(|line| (line.who.as_str(), line.stand)).collect::<Vec<_>>(), [("Cursor Agent", close_ask::Stand::Waiting)]);
                 ws.closing_pinned.age_for_test(Duration::from_secs(1));
                 ws.request_close_tab(0, window, cx);
                 assert_eq!(ws.tabs.len(), 3);
+                assert!(!ws.close_ask.is_open());
 
                 // Idle Thread (now tab 0, pane 3): closes on one press.
                 ws.request_close_tab(0, window, cx);

@@ -1564,6 +1564,10 @@ mod alt_click_window_tests;
 // The pill and the card that are carried down the list lean with the pointer and swing back where motion is shown (b3345).
 #[cfg(all(test, feature = "offscreen"))]
 mod lean_ghost_tests;
+// The card that closing a tab or a pane asks while an agent of it is busy: it names each program, and is answered by `Cancel`, `Go to pane` or `Close` (b3322).
+mod close_ask;
+#[cfg(all(test, feature = "offscreen"))]
+mod close_ask_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2616,6 +2620,8 @@ pub struct Workspace {
     closed: Vec<crate::config::ClosedTab>,
     /// A pinned tab that was asked to be closed, and when: asking again soon enough closes it.
     closing_pinned: confirm::Confirm<u64>,
+    /// The card that asks about closing a tab or a pane whose agent is busy, while it is up (`close_ask.rs`).
+    close_ask: close_ask::State,
     /// The project whose tabs were asked to be closed all at once, and when: the same ask again closes them.
     closing_project: confirm::Confirm<PathBuf>,
     /// The press of Unpin on a tab, or of Archive on a session, that asked first because the switch of `Ask first` is on (`ask_first.rs`), and when: the same press again answers it.
@@ -3744,6 +3750,10 @@ impl Render for Workspace {
         }
         // The question that the first run of a line of a key that runs a program asks (`key_run.rs`): over the panes, under the menus.
         if let Some(ask) = self.render_key_run_ask((f32::from(viewport.width), f32::from(viewport.height)), cx) {
+            root = root.child(ask);
+        }
+        // The question that closing a tab or a pane with a busy agent asks (`close_ask.rs`): over the panes, under the menus.
+        if let Some(ask) = self.render_close_ask((f32::from(viewport.width), f32::from(viewport.height)), cx) {
             root = root.child(ask);
         }
         if let Some(menu) = self.session_menu_layer(cx) {

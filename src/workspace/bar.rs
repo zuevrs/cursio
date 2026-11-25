@@ -669,7 +669,9 @@ impl Workspace {
                     // A pill, half the chip's height (17 on the row's 34, 16 on the compact look's 32, 13 on the foot's 26): the reference window's tab surface is a pill too, 16.5 on its 34.
                     .rounded(px(design::capsule_corner(chip_h)))
                     .cursor_pointer()
-                    .when(selected || (active && !plated), |this| this.picked_pill(&theme));
+                    .when(selected || (active && !plated), |this| this.picked_pill(&theme))
+                    // The tab that the question of a close is about stands back while the card is up (`close_ask`, b3322).
+                    .when(self.close_ask_tab() == Some(tab.id), |this| this.opacity(super::close_ask::DIM));
                 // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame. The chip that the plate is still on its way to keeps the look of one
                 // that is pointed at until the plate has come (as a row of the list does).
                 let chip = controls::lit_on(
