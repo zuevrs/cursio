@@ -459,6 +459,8 @@ impl Workspace {
             Command::ToggleGitBlame if self.preview_blame_on() => while_on(command, entry).showing(Show::On),
             // The row that puts the floats away brings them back while none is drawn and a press of it put some away: the title says which a press does (b2272).
             Command::MinimizeAllFloatingPanes if self.tabs.get(self.active).is_some_and(|tab| self.float.all_can_come_back(tab.id)) => while_on(command, entry),
+            // The title says what a press does to the tab in front: it lets the tab speak again while it is muted, and mutes it otherwise (b4152).
+            Command::MuteTab if self.tabs.get(self.active).is_some_and(|tab| self.muted.is(tab.id)) => while_on(command, entry),
             // The title says the side a press goes to; there is no `On` for a choice of two places.
             Command::TabsSide if self.config.tabs_side == TabsSide::Right => while_on(command, entry),
             // The same for the strip's edge: the title says the edge a press goes to.
@@ -739,6 +741,8 @@ impl Workspace {
                     // The pin and the project line that fit the tab in front; what needs another tab, or a closed one.
                     Command::PinTab => !front.is_some_and(|tab| tab.pinned),
                     Command::UnpinTab => front.is_some_and(|tab| tab.pinned),
+                    // One row mutes the tab in front and lets it speak again: it is listed over any tab, and its title says which a press does (`command_entry`, b4152).
+                    Command::MuteTab => front.is_some(),
                     Command::KeepWithProject => {
                         front.is_some_and(|tab| tab.kept_with.is_none() && self.tab_group(tab).is_some())
                     }

@@ -84,6 +84,13 @@ impl Workspace {
                     self.set_pinned(id, false, cx);
                 }
             }
+            // The row mutes the tab in front, or lets it speak again when it is muted (b4152). `set_tab_muted` is the one function that the line of the tab's menu runs as well.
+            Command::MuteTab => {
+                if let Some(tab) = self.tabs.get(self.active) {
+                    let (id, muted) = (tab.id, self.muted.is(tab.id));
+                    self.set_tab_muted(id, !muted, cx);
+                }
+            }
             Command::KeepWithProject => self.keep_front_tab(cx),
             Command::LetGoOfProject => self.let_go_front_tab(cx),
             Command::CloseOtherTabs | Command::CloseTabsToTheRight => {

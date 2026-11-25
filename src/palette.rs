@@ -108,6 +108,9 @@ pub enum Command {
     PinTab,
     /// The tab in front taken off the start of the row.
     UnpinTab,
+    /// The tab in front muted, so that it tells the system nothing (Rex Beta's `Mute Tab`); while it is muted the same row lets it speak again, and says so. Cursio gives it no key: the row
+    /// made for it on the Keyboard page is where a person gives it one (`keymap/commands.rs`).
+    MuteTab,
     /// A colour and a picture for the agent in the pane in front, to tell it
     /// by in the tabs and the rail.
     MarkAgent,
@@ -752,6 +755,7 @@ impl Command {
         Command::UnfoldProjects,
         Command::PinTab,
         Command::UnpinTab,
+        Command::MuteTab,
         Command::KeepWithProject,
         Command::LetGoOfProject,
         Command::CloseOtherTabs,
@@ -1019,6 +1023,7 @@ impl Command {
             Command::UnfoldProjects => tr_const!("Unfold the projects' tabs"),
             Command::PinTab => tr_const!("Pin tab"),
             Command::UnpinTab => tr_const!("Unpin tab"),
+            Command::MuteTab => tr_const!("Mute tab"),
             Command::KeepWithProject => tr_const!("Keep tab with project"),
             Command::LetGoOfProject => tr_const!("Let tab go of project"),
             Command::CloseOtherTabs => tr_const!("Close other tabs"),
@@ -1303,6 +1308,8 @@ impl Command {
             // The row that puts the floats away is the way back while none is drawn and its last press put some away (b2272).
             Command::MinimizeAllFloatingPanes => tr!("Show all floating panes"),
             Command::ToggleGitBlame => tr!("Hide git blame"),
+            // The row that mutes the tab in front lets it speak again while the tab is muted (b4152): the one command, the state it goes to in its title.
+            Command::MuteTab => tr!("Unmute tab"),
             _ => return None,
         })
     }
@@ -1421,6 +1428,7 @@ impl Command {
             | Command::UnfoldProjects
             | Command::KeepWithProject
             | Command::LetGoOfProject
+            | Command::MuteTab
             | Command::CloseOtherTabs
             | Command::CloseTabsToTheRight
             | Command::ReopenClosedTabs
@@ -1724,6 +1732,7 @@ impl Command {
             Command::UnfoldProjects => tr_const!("expand show tabs project group fold collapse open all back"),
             Command::PinTab => tr_const!("pin tab start first left small compact favourite favorite browser stick keep fixed"),
             Command::UnpinTab => tr_const!("unpin tab release unstick start first left small compact browser"),
+            Command::MuteTab => tr_const!("mute tab unmute silence quiet banner sound bell dock notification notifications speak"),
             Command::KeepWithProject => tr_const!("pin keep stay tab project group fixed lock anchor attach sticky cd away drift moves"),
             Command::LetGoOfProject => tr_const!("unpin release unlock detach free tab project group let go loose"),
             Command::CloseOtherTabs => tr_const!("close tabs others rest all but except kill remove end"),
@@ -4518,6 +4527,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Command(Command::GoForward) => return "nav-forward".to_string(),
         Choice::Command(Command::NextArea) => return "focus-next-area".to_string(),
         Choice::Command(Command::PreviousArea) => return "focus-previous-area".to_string(),
+        // `ctl palette-mute-tab` (b4152): the one row that mutes the tab in front and lets it speak again; not counted among the commands either.
+        Choice::Command(Command::MuteTab) => return "palette-mute-tab".to_string(),
         Choice::Scheme(_) => "scheme",
         Choice::Style(_) => "style",
         Choice::Pick { .. } => "value",
