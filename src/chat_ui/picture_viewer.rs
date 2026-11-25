@@ -424,7 +424,7 @@ impl PictureViewer {
 
     fn on_key(&mut self, event: &gpui_kit::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let (key, typed, modifiers) = (event.keystroke.key.as_str(), event.keystroke.key_char.as_deref().unwrap_or(""), event.keystroke.modifiers);
-        // A sheet for drawing has Undo (Command and Z) and Done (Return) of its own; every other key is the sheet's as it was.
+        // A sheet for drawing has Undo (Command and Z, Control and Z on a PC) and Done (Return) of its own; every other key is the sheet's as it was.
         if self.marking_key(event, window, cx) {
             cx.stop_propagation();
             return;

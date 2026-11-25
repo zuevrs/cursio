@@ -339,14 +339,15 @@ impl PictureViewer {
         .detach();
     }
 
-    /// The keys that a sheet for drawing has besides the zoom and the pan: Command and Z take the last stroke back, Return is Done. Whether the key was one of them.
+    /// The keys that a sheet for drawing has besides the zoom and the pan: Command and Z (Control and Z on a PC, where the Windows key is the system's own: `windows::secondary_alone`) take the
+    /// last stroke back, Return is Done. Whether the key was one of them.
     pub(super) fn marking_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.marking.is_none() {
             return false;
         }
         let (key, modifiers) = (event.keystroke.key.as_str(), event.keystroke.modifiers);
         match key {
-            "z" if modifiers.platform && !modifiers.shift && !modifiers.control && !modifiers.alt => self.undo_mark(cx),
+            "z" if crate::keymap::windows::secondary_alone(&modifiers) => self.undo_mark(cx),
             "enter" if !modifiers.platform && !modifiers.control && !modifiers.alt => self.finish_marks(window, cx),
             _ => return false,
         }
