@@ -26,12 +26,27 @@ fn stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
 /// test starts it. `mcp_setup::run` gives a program five seconds in a test, and a file that was written a moment ago is held back by the system's first look
 /// at it (the program that looks at what is written, one file at a time over the whole machine), so that on a machine that is busy the five run out before the
 /// batch file has started and the call says `it did not answer in 5s, and was ended` of a program that ends in a moment. The first run is paid HERE, with
-/// a minute of its own, so that what the call is given its five seconds for is the program's work. A stand-in that does not end at once (it waits, it asks
-/// again, it never ends) is not run here: it is `stand_in`.
+/// a minute of its own, and the call that follows is made with `run` below, which gives it a minute too: the first run does not pay for the start of every one
+/// that follows it (on a busy machine, six calls of this file said `it did not answer in 5s` of a stand-in that had been run once before, b4068). A stand-in
+/// that does not end at once (it waits, it asks again, it never ends) is not run here: it is `stand_in`.
 fn quick_stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
     let program = stand_in(dir, name, body);
     first_run(&program);
     program
+}
+
+/// How long a test that is not about the wait gives a program to end in: a minute, as the program has outside a test. What such a test judges is what is said of a
+/// program that ends in a moment, and a machine that is at its limit starts a batch file later than the five seconds that stand in, in a test, for a program
+/// that never ends.
+fn patience() -> Duration {
+    slack_for(Duration::from_secs(60))
+}
+
+/// `mcp_setup::run` for a test that is not about the wait (see `patience`): the calls that this thread makes give the program a minute. It sets that on the
+/// thread that calls it, which is the one of a call that a test hands to a thread of its own.
+fn run(program: &Path, words: &[String]) -> Result<String, String> {
+    let _patient = mcp_setup::be_patient_for(patience());
+    mcp_setup::run(program, words)
 }
 
 /// Runs the program once with nothing to read and nothing to say, and waits for it to end or for a minute, whatever it says and however it ends.
@@ -106,13 +121,13 @@ struct Ended {
     gone: bool,
 }
 
-/// Makes the call on a thread of its own and looks at `image` while it waits, and after.
-fn watch(image: &Path, marker: Option<&Path>, call: impl FnOnce() -> Result<String, String> + Send + 'static) -> Ended {
+/// Makes the call on a thread of its own and looks at `image` while it waits, and after. The call has `patience` to end the program in, and is given 30 s more to say so.
+fn watch(image: &Path, marker: Option<&Path>, patience: Duration, call: impl FnOnce() -> Result<String, String> + Send + 'static) -> Ended {
     let (tell, hear) = mpsc::channel();
     std::thread::spawn(move || {
         let _ = tell.send(call());
     });
-    let deadline = Instant::now() + slack_for(Duration::from_secs(30));
+    let deadline = Instant::now() + patience + slack_for(Duration::from_secs(30));
     let (mut seen_running, mut said) = (false, None);
     while said.is_none() && Instant::now() < deadline {
         seen_running |= marker.is_none_or(|marker| marker.exists()) && runs(image);
@@ -128,6 +143,28 @@ fn watch(image: &Path, marker: Option<&Path>, call: impl FnOnce() -> Result<Stri
     Ended { seen_running, said, gone }
 }
 
+/// The call that is to be ended, watched as `watch` does: with the five seconds of a test first and, where the program was not seen to run in them, with more (20 s, and
+/// then a minute). A machine that is at its limit starts a batch file later than five seconds, and a wait that was over before the program began has shown nothing of what
+/// it does with one; a second look with more time is a look at the same thing, and the one that is judged is the first in which the program was seen, or the last.
+fn watch_with_more_time_where_the_program_was_not_seen(image: &Path, marker: Option<&Path>, program: &Path, words: &[String]) -> Ended {
+    let try_for = |seconds: u64| {
+        let patience = slack_for(Duration::from_secs(seconds));
+        let (program, words) = (program.to_path_buf(), words.to_vec());
+        watch(image, marker, patience, move || {
+            let _patient = mcp_setup::be_patient_for(patience);
+            mcp_setup::run(&program, &words)
+        })
+    };
+    let mut ended = try_for(5);
+    for seconds in [20, 60] {
+        if ended.seen_running {
+            break;
+        }
+        ended = try_for(seconds);
+    }
+    ended
+}
+
 fn said_the_wait_was_ended(why: &str) -> bool {
     why.contains("did not") || why.contains("no answer") || why.contains("too long") || why.contains("gave up")
 }
@@ -137,7 +174,7 @@ fn a_batch_file_that_exits_0_and_says_nothing_is_done_and_says_nothing() {
     let scratch = Scratch::new("agent-files-mcp-win-quiet");
     let dir = scratch.create().to_path_buf();
     let program = quick_stand_in(&dir, "claude", "exit /b 0");
-    assert_eq!(mcp_setup::run(&program, &words(&["mcp", "add"])), Ok(String::new()));
+    assert_eq!(run(&program, &words(&["mcp", "add"])), Ok(String::new()));
 }
 
 #[test]
@@ -145,7 +182,7 @@ fn a_batch_file_that_fails_with_its_own_words_is_told_in_one_line_and_those_are_
     let scratch = Scratch::new("agent-files-mcp-win-fails");
     let dir = scratch.create().to_path_buf();
     let program = quick_stand_in(&dir, "claude", ">&2 echo error: unknown option '--scope'\n>&2 echo Did you mean --socpe?\nexit /b 1");
-    let said = mcp_setup::run(&program, &words(&["mcp", "add"])).unwrap_err();
+    let said = run(&program, &words(&["mcp", "add"])).unwrap_err();
     assert!(said.contains("unknown option"), "the program's own words are told: {said}");
     one_line(&said).unwrap_or_else(|fault| panic!("what is told is not ONE line ({fault}): {said:?}"));
 }
@@ -155,7 +192,17 @@ fn a_batch_file_that_fails_and_says_nothing_is_told_by_its_exit_code() {
     let scratch = Scratch::new("agent-files-mcp-win-mute");
     let dir = scratch.create().to_path_buf();
     let program = quick_stand_in(&dir, "claude", "exit /b 7");
-    assert_eq!(mcp_setup::run(&program, &[]), Err("it failed (7)".to_string()));
+    assert_eq!(run(&program, &[]), Err("it failed (7)".to_string()));
+}
+
+/// A start that is late is what a machine at its limit does to every stand-in of this file, and it was the whole of what the red ones said (`it did not answer in 5s`,
+/// b4068). Six seconds before the first word is more than the five that a call has in a test, and a test that is not about the wait is given a minute (`run`).
+#[test]
+fn a_batch_file_that_begins_six_seconds_late_is_waited_for_by_a_test_that_is_not_about_the_wait() {
+    let scratch = Scratch::new("agent-files-mcp-win-late");
+    let dir = scratch.create().to_path_buf();
+    let program = stand_in(&dir, "claude", "ping -n 7 127.0.0.1 >nul\n>&2 echo error: begun late\nexit /b 1");
+    assert_eq!(run(&program, &words(&["mcp", "add"])), Err("error: begun late".to_string()));
 }
 
 #[test]
@@ -165,10 +212,10 @@ fn a_batch_file_that_prints_two_megabytes_is_told_in_a_short_line_and_does_not_f
     // 20,000 lines of a hundred letters with their line ends: two million bytes, which a batch file can only say by the `type` of a file.
     std::fs::write(dir.join("big.txt"), format!("{}\r\n", "x".repeat(98)).repeat(20_000)).unwrap();
     let program = quick_stand_in(&dir, "claude", "type \"%~dp0big.txt\" 1>&2\nexit /b 1");
-    let said = within(20, move || mcp_setup::run(&program, &[])).expect("it came back").unwrap_err();
+    let said = within(20, move || run(&program, &[])).expect("it came back").unwrap_err();
     one_line(&said).unwrap_or_else(|fault| panic!("what is told of two megabytes is not a line of words ({fault})"));
     let program = quick_stand_in(&dir, "codex", "type \"%~dp0big.txt\"\nexit /b 0");
-    let said = within(20, move || mcp_setup::run(&program, &[])).expect("it came back").unwrap();
+    let said = within(20, move || run(&program, &[])).expect("it came back").unwrap();
     assert!(said.len() <= 2_000_000, "what a program that succeeds printed is kept at most as it was");
 }
 
@@ -183,8 +230,8 @@ fn a_batch_file_that_never_ends_is_waited_for_a_bounded_time_and_ended_with_what
     let marker = dir.join("started.txt");
     let program = stand_in(&dir, "claude", "echo started> \"%~dp0started.txt\"\n\"%~dp0waits.exe\" -n 120 127.0.0.1 >nul");
     let started = Instant::now();
-    let ended = watch(&image, Some(&marker), move || mcp_setup::run(&program, &words(&["mcp", "add"])));
-    assert!(ended.seen_running, "the stand-in was never seen to run (a machine that is at its limit can be too slow for the five seconds of a test)");
+    let ended = watch_with_more_time_where_the_program_was_not_seen(&image, Some(&marker), &program, &words(&["mcp", "add"]));
+    assert!(ended.seen_running, "the stand-in was never seen to run, with five seconds and then with twenty and then with a minute");
     let said = ended.said.unwrap_or_else(|| panic!("the call is not bounded: it was still waiting for a program that never ends after {:?}", started.elapsed()));
     let why = said.unwrap_err();
     one_line(&why).unwrap_or_else(|fault| panic!("what is told is not a line of words ({fault}): {why:?}"));
@@ -200,8 +247,8 @@ fn a_program_of_the_native_kind_that_never_ends_is_waited_for_a_bounded_time_and
     std::fs::copy(system_program("PING.EXE"), &program).unwrap();
     let started = Instant::now();
     let image = program.clone();
-    let ended = watch(&image, None, move || mcp_setup::run(&program, &words(&["-n", "120", "127.0.0.1"])));
-    assert!(ended.seen_running, "the stand-in was never seen to run");
+    let ended = watch_with_more_time_where_the_program_was_not_seen(&image, None, &program, &words(&["-n", "120", "127.0.0.1"]));
+    assert!(ended.seen_running, "the stand-in was never seen to run, with five seconds and then with twenty and then with a minute");
     let said = ended.said.unwrap_or_else(|| panic!("the call is not bounded: it was still waiting for a program that never ends after {:?}", started.elapsed()));
     let why = said.unwrap_err();
     one_line(&why).unwrap_or_else(|fault| panic!("what is told is not a line of words ({fault}): {why:?}"));
@@ -214,7 +261,7 @@ fn a_batch_file_that_asks_a_question_on_its_input_gets_no_answer_and_comes_back_
     let scratch = Scratch::new("agent-files-mcp-win-asks");
     let dir = scratch.create().to_path_buf();
     let program = quick_stand_in(&dir, "claude", "set /p answer=Overwrite cursio? [y/N] \nif /i \"%answer%\"==\"y\" exit /b 0\n>&2 echo aborted: no answer\nexit /b 1");
-    let said = within(30, move || mcp_setup::run(&program, &[])).expect("the call did not wait for an answer that cannot come");
+    let said = within(30, move || run(&program, &[])).expect("the call did not wait for an answer that cannot come");
     assert_eq!(said, Err("aborted: no answer".to_string()));
     // one that asks again until it is answered is not waited for for ever either
     let program = stand_in(&dir, "pi", ":again\nset /p answer=Overwrite cursio? [y/N] \nping -n 2 127.0.0.1 >nul\nif /i \"%answer%\"==\"y\" exit /b 0\ngoto again");
@@ -230,7 +277,7 @@ fn a_batch_file_that_says_the_server_is_there_already_is_told_in_its_words() {
     let scratch = Scratch::new("agent-files-mcp-win-there");
     let dir = scratch.create().to_path_buf();
     let program = quick_stand_in(&dir, "claude", ">&2 echo MCP server cursio already exists in user config\nexit /b 1");
-    assert_eq!(mcp_setup::run(&program, &[]), Err("MCP server cursio already exists in user config".to_string()));
+    assert_eq!(run(&program, &[]), Err("MCP server cursio already exists in user config".to_string()));
 }
 
 #[test]
@@ -259,6 +306,7 @@ fn lines_of(test: &str, body: &str, remove: bool, with_shim_of_a_shell: bool) ->
             std::fs::write(folder.join("bin").join("claude"), "#!/bin/sh\nexit 0\n").unwrap();
         }
         let remove = folder.join("remove").exists();
+        let _patient = mcp_setup::be_patient_for(patience());
         let lines = mcp_setup::change_one(Agent::Claude, remove, false, false, &[], &exe);
         let said = lines.iter().map(|line| format!("{}{}", if line.bad { "BAD " } else { "" }, line.text)).collect::<Vec<_>>().join("\n");
         std::fs::write(folder.join("said"), said).unwrap();
@@ -347,7 +395,7 @@ fn what_the_command_interpreter_says_of_a_command_that_is_not_there_is_told_in_t
     // The batch file of an agent whose program was taken away from the computer: the command interpreter says that it cannot find it, in the words and the code
     // page of the computer (a Russian one prints in 866), which is not UTF-8 and is told as a row of replacement characters when it is read as if it were.
     let program = quick_stand_in(&dir, "claude", "cursio-no-such-program-here");
-    let said = mcp_setup::run(&program, &[]).unwrap_err();
+    let said = run(&program, &[]).unwrap_err();
     assert!(!said.contains('\u{fffd}'), "a line of replacement characters is no words: {said:?}");
     assert!(said.contains("cursio-no-such-program-here"), "the line says which command it was: {said:?}");
     one_line(&said).unwrap_or_else(|fault| panic!("({fault}): {said:?}"));

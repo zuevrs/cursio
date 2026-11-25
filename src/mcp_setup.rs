@@ -416,10 +416,43 @@ fn read(args: &[String]) -> Result<Asked, String> {
 
 /// How long an agent's own program has to put Cursio on its list or take it off. It writes one entry into its own file, so a minute is a long
 /// time; a program that is waiting for a question or for the network is ended with everything it started, because the page of tools keeps
-/// its rows busy until this comes back. Five seconds in a test: long enough for a stand-in program to start on a machine that is at its
-/// limit, short enough to stand in for a program that never ends.
+/// its rows busy until this comes back. Five seconds in a test: short enough to stand in for a program that never ends, and what a test that is not about
+/// the wait asks to be longer (`be_patient_for`): a machine that is at its limit starts a batch file later than that, and the call then says `it did not
+/// answer in 5s, and was ended` of a program that was never given the time to begin.
 fn patience() -> Duration {
-    if cfg!(test) { Duration::from_secs(5) } else { Duration::from_secs(60) }
+    #[cfg(test)]
+    {
+        AT_LEAST.with(std::cell::Cell::get).max(Duration::from_secs(5))
+    }
+    #[cfg(not(test))]
+    {
+        Duration::from_secs(60)
+    }
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// The least that `patience` is for the calls of this thread, that a test asked for (`be_patient_for`); none, until one does.
+    static AT_LEAST: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
+}
+
+/// For a test that judges what is said of a program that ends, and not how long a program is waited for: the calls of this thread give a program `at_least` to end in
+/// (never less than the five seconds of a test), until the value that is given back is dropped. A call that another thread makes is not asked to wait more, so the
+/// closure that a test hands to a thread of its own asks for it itself.
+#[cfg(test)]
+pub(crate) fn be_patient_for(at_least: Duration) -> Patient {
+    Patient(AT_LEAST.with(|least| least.replace(at_least)))
+}
+
+/// What `be_patient_for` gives back: the patience that the thread had, which it has again when this is dropped.
+#[cfg(test)]
+pub(crate) struct Patient(Duration);
+
+#[cfg(test)]
+impl Drop for Patient {
+    fn drop(&mut self) {
+        AT_LEAST.with(|least| least.set(self.0));
+    }
 }
 
 /// What is kept of what a program said. The one line that is told of a failure is its first; the rest is read and let go, so that a program
@@ -786,6 +819,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
         path
+    }
+
+    #[test]
+    fn the_five_seconds_of_a_test_are_the_least_and_a_test_that_is_patient_has_more_for_its_own_thread_only() {
+        assert_eq!(patience(), Duration::from_secs(5));
+        {
+            let _patient = be_patient_for(Duration::from_secs(40));
+            assert_eq!(patience(), Duration::from_secs(40));
+            assert_eq!(std::thread::spawn(patience).join().unwrap(), Duration::from_secs(5), "the other threads are not asked to wait more");
+            let _less = be_patient_for(Duration::from_secs(2));
+            assert_eq!(patience(), Duration::from_secs(5), "what is asked for that is less than the five does not take them away");
+        }
+        assert_eq!(patience(), Duration::from_secs(5), "the thread is as it was when the ones that asked are gone");
     }
 
     #[test]
