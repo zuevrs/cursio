@@ -66,24 +66,33 @@ pub(super) fn parse(table: &'static str) -> Vec<Door> {
 /// row would be two lines for one thing.
 pub(super) const HAS_ITS_OWN: [(Page, &str); 3] = [(Page::Terminal, "Shape"), (Page::Terminal, "Blink interval"), (Page::Terminal, "Option as Meta")];
 
-/// Whether a switch of the palette (`set bell`) is this row already: the command acts on the row at once, so a line that only opened the page at it would be two lines for one thing. The
-/// names that the table of switches gives are the words of the row's own title, with some left out or put around (`generated titles` for `Prefer generated titles`), so the row is
-/// covered when all the words of the shorter of the two are among the words of the longer; one word alone covers only a row of that one word (`Show` is not `show thinking`).
-pub(super) fn covered_by_a_switch(title: &str) -> bool {
-    let words = |text: &str| text.to_lowercase().split_whitespace().map(str::to_string).collect::<Vec<String>>();
-    let row = words(title);
-    switches::SWITCHES.iter().any(|switch| {
-        let named = words(switch.named);
-        let (short, long) = if named.len() <= row.len() { (&named, &row) } else { (&row, &named) };
-        (short.len() >= 2 || short == long) && short.iter().all(|word| long.contains(word))
-    })
+/// The row that each switch of the table (`switches::SWITCHES`) is drawn on: the id of the switch, and the title of its row on the switch's own page, as `rows.tsv` has it (a Mac's words). The
+/// list is `rows_of_switches.tsv`. A switch is bound to its row by this and not by the words that the two share: the palette names a switch as it names a command (`Enable minimum contrast`)
+/// and the page names its row as it reads to a person (`Make hard-to-read colours readable`), and words that two names share do not make them one thing: the row `Bold and italic` (the weights of
+/// the font) has every word of `forcing of bold and italic styles` that it shares with it, and is not the row of that switch, while `Ligatures` has one word of `font ligatures` and is. A switch
+/// that the file does not have a line for is told by `tests/switch_rows.rs`, which says the row that the page draws it on.
+pub(super) fn its_rows() -> &'static [(&'static str, &'static str)] {
+    static ALL: OnceLock<Vec<(&'static str, &'static str)>> = OnceLock::new();
+    ALL.get_or_init(|| include_str!("rows_of_switches.tsv").lines().filter(|line| !line.is_empty() && !line.starts_with('#')).filter_map(|line| line.split_once('\t')).collect())
+}
+
+/// The row of the page that `switch` is drawn on, in the table of doors: none for a switch that `its_rows` has no line for, or whose row the table of doors does not have.
+pub(crate) fn row_of(switch: &switches::Switch) -> Option<&'static Door> {
+    let (_, title) = its_rows().iter().find(|(id, _)| *id == switch.id)?;
+    doors().iter().find(|door| door.page == switch.page && door.title == *title)
+}
+
+/// Whether a switch of the palette (`Enable bell`) is drawn on this row of `page` already: the command acts on the row at once, so a line that only opened the page at it would be two lines
+/// for one thing (two ways in to one command). Only the row that a switch is bound to (`row_of`) is covered, and only on the page that the switch is on.
+pub(super) fn covered_by_a_switch(page: Page, title: &str) -> bool {
+    switches::SWITCHES.iter().any(|switch| row_of(switch).is_some_and(|door| door.page == page && door.title == title))
 }
 
 /// The doors that no command is the door to already, for a window of this system: a row that only a Mac's page draws has none where the page is a Windows one.
 pub(crate) fn listed() -> Vec<&'static Door> {
     static OPEN: OnceLock<Vec<Door>> = OnceLock::new();
     let open = OPEN.get_or_init(|| {
-        doors().iter().copied().filter(|door| !HAS_ITS_OWN.contains(&(door.page, door.title)) && !covered_by_a_switch(door.title)).collect()
+        doors().iter().copied().filter(|door| !HAS_ITS_OWN.contains(&(door.page, door.title)) && !covered_by_a_switch(door.page, door.title)).collect()
     });
     let windows = mac_only::hides_rows();
     open.iter().filter(|door| !mac_only::absent_on(windows, door.page, door.title)).collect()
