@@ -380,6 +380,10 @@ pub(super) fn ask_key_target(keys: &Keystroke, reach: usize, permits: bool, page
     if crate::keymap::windows::secondary_alone(modifiers) && keys.key == "v" {
         return Keyed::Paste;
     }
+    // The AltGr key of a PC keyboard types a character: whatever Control and Alt it says, it is text, and the digit or the letter of its key is no row's.
+    if super::field_keys::altgr_types(crate::keymap::windows::windows_keys(), keys) {
+        return written(keys).map_or(Keyed::Past, Keyed::Message);
+    }
     // Every other key with Control, Command, Option or Fn is a command, and not text.
     if modifiers.control || modifiers.platform || modifiers.alt || modifiers.function {
         return Keyed::Past;

@@ -36,6 +36,14 @@ pub(super) fn edits_the_nearest(pc: bool, keys: &Keystroke) -> bool {
     }
 }
 
+/// Whether a press is the AltGr key of a PC keyboard typing a character: Windows says AltGr as Control and Alt held together, and the character that the key makes on a layout that has it
+/// (`@`, `{`, `[` and `\` on a German or a French keyboard, `€`, `ł` on a Polish one) is the press's `key_char`. Such a press is text and no chord, so a place that reads Control or Alt as a
+/// command lets it go on to the person's words. A Mac says no such thing: Control with Option is a chord there, so `pc` is false.
+pub(super) fn altgr_types(pc: bool, keys: &Keystroke) -> bool {
+    let held = &keys.modifiers;
+    pc && held.control && held.alt && !held.platform && !held.function && keys.key_char.as_deref().is_some_and(|typed| typed.chars().any(|ch| !ch.is_control() && !ch.is_whitespace()))
+}
+
 /// The level after the one that is in use, round to the first after the last: none where there is no other level to go to, and the first where the agent has not said which one is in use.
 pub(super) fn next_level(rows: &[Pick]) -> Option<&Pick> {
     if rows.len() < 2 {
