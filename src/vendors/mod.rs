@@ -327,6 +327,8 @@ pub(crate) mod yaml_block;
 #[cfg(test)]
 mod hermes_hooks_tests;
 #[cfg(test)]
+mod hermes_offer_tests;
+#[cfg(test)]
 mod yaml_block_tests;
 // Cursio's own entry on a list of servers that is YAML (Hermes's `mcp_servers:`), one block of its lines.
 pub(crate) mod yaml_mcp;
@@ -1562,6 +1564,12 @@ pub trait VendorHooks: Send + Sync {
 
     /// Runs `install`, `uninstall`, or `status` inside `folder` (`trust` applies to Codex's `config.toml`).
     fn install_or_remove_in(&self, folder: &Path, verb: &str, dry: bool, trust: bool) -> (Vec<String>, Option<String>);
+
+    /// Why Cursio sets nothing of this agent up on the system it runs on, in the words that the refusal of every verb says (Hermes on Windows); none where it does. What is offered is read from
+    /// the same answer as what is refused, so that a head, a page or a list never shows a `Set up` that a press then turns down.
+    fn refusal_here(&self) -> Option<&'static str> {
+        None
+    }
 
     /// Standard-output reply required by the agent after a hook runs (`Some("{}")` for Gemini, event-specific JSON for Cursor, `None` for the rest).
     fn reply_of(&self, _report: Option<&serde_json::Value>) -> Option<&'static str> {

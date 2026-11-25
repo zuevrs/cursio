@@ -297,11 +297,31 @@ const ADDED_HOOKS: (&str, &str) = (crate::install::ADDED, crate::install::HAS);
 const ADDED_CONSENT: (&str, &str) = ("allowed Cursio's hooks in", "already allows Cursio's hooks");
 const TOOK_CONSENT: (&str, &str) = ("took Cursio's hooks out of", "has none of Cursio's hooks");
 
+/// What a person is told of Hermes's hooks where Cursio does not set them up: the refusal of every verb says it, and so does what a page, the head of a pane and the first run's list say of Hermes
+/// in place of an offer.
+const NOT_OFFERED_WORDS: &str = "Hermes was never run on Windows to see how it reads its hooks, so Cursio writes nothing there";
+
+/// Whether Cursio offers to set Hermes's hooks up on a system (`windows`: it is a Windows). This ONE answer is read by the offer (`standing_on`, which the head of a pane, a page and the first
+/// run's list stand on) and by the refusal (`command_at_on`), so that Cursio never shows a `Set up` that it then refuses.
+pub(crate) fn offered_on(windows: bool) -> bool {
+    !windows
+}
+
+/// The words that say why Hermes's hooks are not set up on a system, or none where they are offered.
+pub(crate) fn refusal_on(windows: bool) -> Option<&'static str> {
+    (!offered_on(windows)).then_some(NOT_OFFERED_WORDS)
+}
+
 /// What `install`, `uninstall` and `status` come to in Hermes's folder: the lines to say and what went wrong. Hermes makes `config.yaml` itself when it first runs, so a folder
 /// that has none is told to be started once (Cursio does not make a file that Hermes then reads as its whole settings).
 pub(crate) fn command_at(folder: &Path, verb: &str, dry: bool) -> (Vec<String>, Option<String>) {
-    if cfg!(windows) {
-        return (Vec::new(), Some("Hermes was never run on Windows to see how it reads its hooks, so Cursio writes nothing there".to_string()));
+    command_at_on(cfg!(windows), folder, verb, dry)
+}
+
+/// `command_at` on the system that is given: where the hooks are not offered, every verb says why and writes nothing.
+pub(crate) fn command_at_on(windows: bool, folder: &Path, verb: &str, dry: bool) -> (Vec<String>, Option<String>) {
+    if let Some(why) = refusal_on(windows) {
+        return (Vec::new(), Some(why.to_string()));
     }
     let (config, allowlist) = (folder.join(CONFIG_FILE), folder.join(ALLOWLIST_FILE));
     match verb {
@@ -355,8 +375,17 @@ fn uninstall(config: &Path, allowlist: &Path, dry: bool) -> (Vec<String>, Option
 
 /// How the folder stands: the settings and the allowlist read, nothing changed.
 fn standing(folder: &Path) -> (Hooked, String) {
+    standing_on(cfg!(windows), folder)
+}
+
+/// How the folder stands on the system that is given. Where the hooks are not offered, what comes back is the words that say why, in the one answer that no head, page or list offers a setup for
+/// (`Hooked::Unreadable`), and that for a folder that is not there as well: Hermes may be here and keep its home elsewhere.
+pub(crate) fn standing_on(windows: bool, folder: &Path) -> (Hooked, String) {
     let (config, allowlist) = (folder.join(CONFIG_FILE), folder.join(ALLOWLIST_FILE));
     let place = shown(&config);
+    if let Some(why) = refusal_on(windows) {
+        return (Hooked::Unreadable(why.to_string()), place);
+    }
     if !folder.exists() {
         return (Hooked::NotHere, place);
     }
@@ -502,6 +531,10 @@ impl VendorHooks for HermesHooks {
 
     fn install_or_remove_in(&self, folder: &Path, verb: &str, dry: bool, _trust: bool) -> (Vec<String>, Option<String>) {
         command_at(folder, verb, dry)
+    }
+
+    fn refusal_here(&self) -> Option<&'static str> {
+        refusal_on(cfg!(windows))
     }
 
     fn runs_apart(&self) -> bool {

@@ -4,7 +4,8 @@
 //! are GPUI's test platform and the program in front of the pane is only named: nothing starts, and no real Hermes is run. The folder is the throwaway home that the window pins for the test
 //! (`probe::lock_window`); a `HERMES_HOME` in the environment of the test would move Hermes's folder to the person's own, so the tests do nothing then rather than write there.
 //! What the pill writes is read only where Cursio writes it: on Windows `hermes_hooks::command_at` says that Hermes was never run there and writes nothing, so the six tests that read
-//! what was written are not built on Windows, and `on_windows_the_pill_is_pressed_to_a_red_note_that_says_why_and_nothing_is_written` is what proves there what the press comes to.
+//! what was written are not built on Windows. There the head offers no pill at all (`hermes_hooks::offered_on`), and the two tests that are built there prove it (a folder that was made, and one that was not),
+//! the first of them also what a press that comes by another way comes to.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::window;
@@ -23,7 +24,8 @@ type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 /// What a person's own config says before Cursio is there: keys that are Hermes's and the person's, none of them `hooks`.
 const OWN: &str = "model:\n  default: glm-5.3-flash\n  provider: custom\n\ndisplay:\n  theme: default\n";
 
-/// Hermes Agent is made from its card, as Droid is.
+/// Hermes Agent is made from its card, as Droid is. (Only the tests that are not built on Windows name it: there no pill is offered.)
+#[cfg(not(windows))]
 fn hermes_agent() -> crate::welcome::Agent {
     crate::welcome::Agent::from(crate::vendors::VendorId::Hermes)
 }
@@ -100,23 +102,37 @@ fn note_of(cx: &mut TestAppContext, opened: &Opened) -> Option<(String, bool)> {
     cx.update(|cx| opened.2.read(cx).panes[&1].note.as_ref().map(|note| (note.text.clone(), note.bad)))
 }
 
-/// On Windows the folder of a Hermes that ran says nothing of Cursio's, so the head offers the pill as it does elsewhere; what the press comes to is the word of `command_at` (Hermes was never
-/// run there to see how it reads its hooks) in a red note, and nothing is written: the config is as it was, and no consent is made for hooks that were not put in.
+/// On Windows the head offers no pill for Hermes: Cursio writes nothing of its hooks there (Hermes was never run there to see how it reads them, `hermes_hooks::offered_on`). This test pinned the
+/// pill, which a press then turned down; it is mended to the new fact (the offer now agrees with the refusal). A press that comes by another way (`set_up_pane`) still ends in the word of
+/// `command_at` in a red note, and nothing is written: the config is as it was, and no consent is made for hooks that were not put in.
 #[cfg(windows)]
 #[gpui_kit::test]
-fn on_windows_the_pill_is_pressed_to_a_red_note_that_says_why_and_nothing_is_written(cx: &mut TestAppContext) {
+fn on_windows_the_head_offers_no_pill_and_a_press_that_comes_by_another_way_is_a_red_note_that_says_why(cx: &mut TestAppContext) {
     if hermes_home_is_named() {
         return;
     }
     let opened = hermes_window(cx);
     make_config(OWN);
     look(cx, &opened);
-    assert_eq!(silence(cx, &opened, false), Some(crate::rail::Silence::SetUp(hermes_agent())), "the head offers the pill, for the folder says nothing of Cursio's");
+    assert_eq!(silence(cx, &opened, false), None, "no pill: Cursio sets nothing of Hermes's hooks up on Windows, whatever its folder says");
     press_set_up(cx, &opened);
     let (said, bad) = note_of(cx, &opened).expect("the pane says what happened");
     assert!(bad && said.contains("never run on Windows"), "the note is red and says why: {said}");
     assert_eq!(config(), OWN, "the config is as it was");
     assert!(!hermes_folder().join("shell-hooks-allowlist.json").exists(), "nothing is allowed for hooks that were not put in");
+}
+
+/// A Hermes that is here and has made no folder yet (its program is in front of the pane) is no case for a pill on Windows either: it was offered one, and the press turned it down.
+#[cfg(windows)]
+#[gpui_kit::test]
+fn on_windows_a_hermes_that_has_made_no_folder_is_offered_no_pill_either(cx: &mut TestAppContext) {
+    if hermes_home_is_named() {
+        return;
+    }
+    let opened = hermes_window(cx);
+    assert!(!hermes_folder().exists(), "the throwaway home has no Hermes in it yet");
+    look(cx, &opened);
+    assert_eq!(silence(cx, &opened, false), None, "no pill, for a folder that is not there as for one that is");
 }
 
 #[cfg(not(windows))]
