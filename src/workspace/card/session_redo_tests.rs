@@ -280,13 +280,14 @@ fn a_field_that_has_the_keyboard_keeps_its_own_redo_and_the_key_is_the_lists_aga
     archive(cx, &view, &list[0]);
     press_z(cx, handle, &view);
     assert!(!is_put_away(cx, &view, &list[0]));
-    // A name is being typed for another session: the field has the keyboard and Shift-Command-Z is the field's.
+    // A name is being typed for another session: the field has the keyboard and Shift-Command-Z is the field's. What is pressed is the Redo that the field has (Control and Y where it is not a Mac's:
+    // the list's chord below is the Windows key and Shift-Z in a window test there, which the field has no Redo on).
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |ws, cx| ws.start_naming(NameFor::Session(key(&list[2])), "plan", window, cx));
         window.render_frame(cx);
     })
     .expect("the window is open");
-    press_key(cx, handle, "cmd-shift-z");
+    press_key(cx, handle, crate::testkit::chords::field_redo());
     assert!(!is_put_away(cx, &view, &list[0]), "the field took the key: the archive was not put away again from under a person who is typing");
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |ws, cx| ws.finish_naming(false, true, window, cx));
