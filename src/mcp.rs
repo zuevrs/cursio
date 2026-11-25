@@ -69,7 +69,7 @@ pub fn usage() -> String {
 
 /// The versions of the protocol that are spoken, newest first. What the tools
 /// need of it is the same in all of them.
-const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+pub(crate) const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// The most an answer says (an agent reads it all, so it costs); and the
 /// largest picture that is sent.
@@ -3263,7 +3263,8 @@ impl Server {
 
     fn initialize(&self, params: &Value) -> Value {
         let asked = params.get("protocolVersion").and_then(Value::as_str);
-        let version = asked.filter(|asked| VERSIONS.contains(asked)).unwrap_or(VERSIONS[1]);
+        // The revision that the client asked for when it is one that is spoken; else the newest that is (the protocol says that the answer to one that is not spoken SHOULD be the latest the server speaks).
+        let version = asked.filter(|asked| VERSIONS.contains(asked)).unwrap_or(VERSIONS[0]);
         json!({
             "protocolVersion": version,
             "capabilities": { "tools": { "listChanged": true } },
@@ -4009,6 +4010,7 @@ mod tests {
     mod start_helpers;
     mod next_work_words;
     mod handshake;
+    mod handshake_fallback;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
@@ -4919,12 +4921,13 @@ mod tests {
             )
             .unwrap()
         };
-        // The version it asks for, when it is one that is spoken; else the one that is recommended.
+        // The version it asks for, when it is one that is spoken; else the newest that is spoken. (Mended to the new fact: these two lines pinned `2025-06-18`, the second of the versions, for a
+        // revision that is not spoken; the protocol says that the answer to one is the latest that the server speaks, and `handshake_fallback` holds that for more shapes of the question.)
         for version in VERSIONS {
             assert_eq!(init(json!(version))["result"]["protocolVersion"], *version);
         }
-        assert_eq!(init(json!("1999-01-01"))["result"]["protocolVersion"], "2025-06-18");
-        assert_eq!(init(Value::Null)["result"]["protocolVersion"], "2025-06-18");
+        assert_eq!(init(json!("1999-01-01"))["result"]["protocolVersion"], VERSIONS[0]);
+        assert_eq!(init(Value::Null)["result"]["protocolVersion"], VERSIONS[0]);
 
         let answer = init(json!("2025-06-18"));
         assert_eq!(answer["id"], "first", "a request is answered with its own id, whatever that is");
