@@ -1525,6 +1525,11 @@ mod translations {
         // (`keymap/reserved/switches.rs`) are read as prose by the scanner of this file, and the group Earlier (`list_earlier.rs`) and a line of the Files menu (`menus.rs`) are gone: 2093 to 2095.
         // Lowered by 1 where the line of the tab's menu that mutes a tab takes its words from the palette's command (Mute tab, b4152) and no longer says them bare: 2094 to 2093 on the stack with the line above (the scanner of this file said so).
         // Lowered by 1 where the notice that a window of another computer gives for the recent paths was a bare constant and is asked for through `tr_f!` now, with the one word for the computer: 2094 to 2093 on the stack with the line above.
+        // Lowered by 653 where the second slice of the Workspace files was put behind the language layer (`i18n_workspace_b`, his A1033: 51 files in four groups, the Sessions card and its preview,
+        // the ship view and its parts, the cards and bars of the workspace, the Files panel and its choices, the forms, the asks of git and the floating panes): 737 texts were listed, 653 are asked for
+        // through `tr!`, `tr_f!`, `tr_n!` and `tr_const!` now, and 84 stay bare on purpose, being no text of a window (the words that an agent is given on its own line, the names of editors and of
+        // variables of the environment, the contexts of the keymap, the shell lines that resume or fork an agent, the lines of a dump or a log that a script or a person reads in a file, the code that
+        // a plugin's failure is known by): 2104 to 1451 (the scanner of this file said so).
         ("Workspace", 2093),
         // Lowered by 56 where the body of the sheet of an agent's settings and the open card of a row of the Agents page left (`agent_page_retire`): what they said in bare English is
         // gone, and what the page of an agent says in their place is asked for through `tr!`, `tr_f!` and `tr_n!`; the row is 1907 to 1851 (the scanner of this file said so).

@@ -2992,3 +2992,9 @@ mod git_init_window_tests;
 #[cfg(test)]
 #[path = "card/dsh_workers_tests.rs"]
 mod dsh_workers_tests;
+
+// What the second slice of the Workspace files says in the language of the window (`i18n_workspace_b`): a counted noun, a sentence with a hole and a text that a `const` keeps,
+// and that no name that a machine reads is behind the language.
+#[cfg(test)]
+#[path = "card/language_b_tests.rs"]
+mod language_b_tests;
