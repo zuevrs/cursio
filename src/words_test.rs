@@ -799,7 +799,9 @@ fn scan(file: &str, source: &str) -> Vec<Hit> {
 /// 25 since fix377: two markers for the owner's question whether a person is told that a Task makes a copy of the project (the chip of a new Task says `a copy of
 /// this project, in <folder>`, and the line under its field says it once): the words that a person who has never heard of a Worktree understands, where the
 /// glossary's `worktree of` would send them to the word that the question was about.
-const WORDS_ALLOW_CAP: usize = 25;
+/// 26 since A1107a: one marker for the line under the row `Show agents that run outside Cursio` (`settings_ui/rail_page.rs`, `outside_about`), which says `Chats of Cursor`: the word of
+/// Cursor's own product for what it shows, and the owner's own words for the row (the line is written once and the row and the search both read it).
+const WORDS_ALLOW_CAP: usize = 26;
 const WORDS_ALLOW_TAG: &str = "// words-allow:";
 
 /// Extracts the reason after `// words-allow:` on `line`, if present.

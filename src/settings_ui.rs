@@ -5169,7 +5169,7 @@ impl SettingsView {
                 (tr!("Take an answer back for"), tr!("Esc takes a picked answer back").to_string(), "undo esc", None),
                 (
                     tr!(rail_page::OUTSIDE_TITLE),
-                    tr!(crate::os_words::system_words(tr_const!("Chats of Cursor, sessions in iTerm or over ssh: they tell Cursio about themselves through hooks"))).to_string(),
+                    rail_page::outside_about().to_string(),
                     rail_page::OUTSIDE_WORDS,
                     None,
                 ),
