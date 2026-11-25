@@ -23,6 +23,7 @@ use std::path::Path;
 use std::ptr::{NonNull, null_mut};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// What the decision handlers of WebKit are given: `WKNavigationActionPolicy` and `WKNavigationResponsePolicy` are both these.
 const CANCEL: isize = 0;
@@ -846,6 +847,193 @@ pub fn caps() -> Caps {
     Caps { composition: cfg!(feature = "native-browser"), persistent_store: persistent }
 }
 
+/// The most lines that the presses outside the page may write in one run of the window. A window in good order writes one when its state changes (a press of the head that finds the same window
+/// in the same state is not written again at once), so this is a bound for a window that is not in good order, and the log's own start and end lines are never pushed out by a flood of presses.
+const MOST_PRESS_LINES: u32 = 400;
+
+/// How long a press that finds the same state as the last one written waits before it is written again: a window that stays in a state that is not right then says so about every twenty
+/// seconds, with the counts of what was heard.
+const SAME_STATE_AGAIN: Duration = Duration::from_secs(20);
+
+/// Which of the three buttons an `NSEventType` is about (the left, the right, and every other), and whether it is the lift of it.
+fn button_of(kind: usize) -> Option<(usize, bool)> {
+    match kind {
+        1 => Some((0, false)),
+        2 => Some((0, true)),
+        3 => Some((1, false)),
+        4 => Some((1, true)),
+        25 => Some((2, false)),
+        26 => Some((2, true)),
+        _ => None,
+    }
+}
+
+/// A place in whole points as the log says it: left, top, width and height.
+fn place_words(at: [f64; 4]) -> String {
+    format!("{} {} {} {}", at[0].round() as i64, at[1].round() as i64, at[2].round() as i64, at[3].round() as i64)
+}
+
+/// The class of the view that a press at `at` (the window's points from its bottom left) would reach, asked the way the window's composition asks (`hitTest:` of the window's own view, with
+/// the point in its parent's terms). It runs no handler of the window: the overlay answers from the regions it was given at its last frame.
+fn view_under(own: &AnyObject, at: NSPoint) -> String {
+    // SAFETY: `superview`, `convertPoint:fromView:` and `hitTest:` are the views' own, asked on the main thread by the monitor, which is outside the window's updates.
+    unsafe {
+        let parent: Option<Retained<AnyObject>> = msg_send![own, superview];
+        let Some(parent) = parent else { return "no view".to_string() };
+        let point: NSPoint = msg_send![&*parent, convertPoint: at, fromView: None::<&AnyObject>];
+        let hit: Option<Retained<AnyObject>> = msg_send![own, hitTest: point];
+        hit.as_deref().map_or_else(|| "nothing".to_string(), class_name)
+    }
+}
+
+/// What the page's watch has heard of the mouse and of the frames, kept for the lines of the window's log. A press that the page never saw, a lift that never came and a window that stopped
+/// drawing show in these and in where the container stands; nothing of a page is kept here, no address, no title, no text.
+#[derive(Default)]
+struct Heard {
+    /// The presses and the lifts heard in the window for the left, the right and the other buttons.
+    downs: [Cell<u32>; 3],
+    ups: [Cell<u32>; 3],
+    /// The place that the pane last gave the container, in the window's points (left, top, width, height); none while the page's card is not drawn.
+    slot: Cell<Option<[f64; 4]>>,
+    /// How many frames put the page in its place, and when the last did.
+    frames: Cell<u64>,
+    last_frame: Cell<Option<Instant>>,
+    /// What the window believed at its last frame, as it said it (`Host::believes`).
+    believes: RefCell<String>,
+    /// The state that the last line of a press told and when, and how many lines of presses were written.
+    told: RefCell<(String, Option<Instant>)>,
+    written: Cell<u32>,
+}
+
+impl Heard {
+    /// Whether a press that finds `state` is written: when it is not the state that the last line told, or when that was long ago, and while the budget lasts.
+    fn wants_line(&self, state: &str, now: Instant) -> bool {
+        if self.written.get() >= MOST_PRESS_LINES {
+            return false;
+        }
+        let mut told = self.told.borrow_mut();
+        if told.0 == state && told.1.is_some_and(|at| now.saturating_duration_since(at) < SAME_STATE_AGAIN) {
+            return false;
+        }
+        *told = (state.to_string(), Some(now));
+        self.written.set(self.written.get() + 1);
+        true
+    }
+
+    /// The window as the system says it, in plain words: whether it is the one in front, whether the app is, whether AppKit sees it, who has the keyboard, whether a sheet or a modal loop is up, how
+    /// many windows hang on it, where the container stands beside the place the pane gave it, and what the window believes.
+    fn state(&self, container: &AnyObject) -> String {
+        let yes = |on: bool| if on { "yes" } else { "no" };
+        let mut said: Vec<String> = Vec::new();
+        // SAFETY: plain reads of the container, of its window and of the app on the main thread, where the monitor and the window's frame ask; nothing that is read is kept.
+        unsafe {
+            let window: Option<Retained<AnyObject>> = msg_send![container, window];
+            let Some(window) = window else { return "the container is in no window".to_string() };
+            let key: Bool = msg_send![&*window, isKeyWindow];
+            said.push(format!("window in front {}", yes(key.as_bool())));
+            if let Ok(app_class) = class(c"NSApplication") {
+                let app: Retained<AnyObject> = msg_send![app_class, sharedApplication];
+                let active: Bool = msg_send![&*app, isActive];
+                said.push(format!("app in front {}", yes(active.as_bool())));
+                let modal: Option<Retained<AnyObject>> = msg_send![&*app, modalWindow];
+                said.push(format!("modal loop {}", yes(modal.is_some())));
+                if !key.as_bool() {
+                    let other: Option<Retained<AnyObject>> = msg_send![&*app, keyWindow];
+                    said.push(format!("the key window is {}", other.as_deref().map_or_else(|| "none".to_string(), class_name)));
+                }
+            }
+            let seen: usize = msg_send![&*window, occlusionState];
+            said.push(format!("AppKit sees the window {}", yes(seen & 2 != 0)));
+            let holder = responder_in(&window, Some(container)).holder();
+            let responder: Option<Retained<AnyObject>> = msg_send![&*window, firstResponder];
+            let in_what = match responder.as_deref() {
+                None => "nothing".to_string(),
+                Some(responder) if std::ptr::eq(responder as *const AnyObject, &*window as *const AnyObject) => "the window itself".to_string(),
+                Some(responder) => class_name(responder),
+            };
+            let who = match holder {
+                Holder::Page => "page",
+                Holder::Window => "window",
+                Holder::Nobody => "nobody",
+            };
+            said.push(format!("keyboard {who} in {in_what}"));
+            let sheet: Option<Retained<AnyObject>> = msg_send![&*window, attachedSheet];
+            said.push(format!("sheet {}", yes(sheet.is_some())));
+            let children: Option<Retained<AnyObject>> = msg_send![&*window, childWindows];
+            let count: usize = match children.as_deref() {
+                Some(list) => msg_send![list, count],
+                None => 0,
+            };
+            said.push(format!("child windows {count}"));
+            // Where the container stands, from the window's top left, in points.
+            let own: NSRect = msg_send![container, bounds];
+            let in_window: NSRect = msg_send![container, convertRect: own, toView: None::<&AnyObject>];
+            let content: Option<Retained<AnyObject>> = msg_send![&*window, contentView];
+            let height = match content.as_deref() {
+                Some(content) => {
+                    let frame: NSRect = msg_send![content, bounds];
+                    frame.size.height
+                }
+                None => 0.0,
+            };
+            let hidden: Bool = msg_send![container, isHiddenOrHasHiddenAncestor];
+            let there = [in_window.origin.x, height - in_window.origin.y - in_window.size.height, in_window.size.width, in_window.size.height];
+            said.push(format!("container {} {}", place_words(there), if hidden.as_bool() { "hidden" } else { "shown" }));
+        }
+        said.push(match self.slot.get() {
+            Some(slot) => format!("the pane gave {}", place_words(slot)),
+            None => "the pane gave no place".to_string(),
+        });
+        said.push(format!("window believes {}", self.believes.borrow()));
+        said.join(", ")
+    }
+
+    /// What the pointer's way into the window looks like, in plain words: what the system says is down, whether the window takes moved events and how many tracking areas its view has, the counts of
+    /// what was heard, and how long ago the page was last put in its place by a frame.
+    fn pointer(&self, own: Option<&AnyObject>) -> String {
+        let mut said: Vec<String> = Vec::new();
+        if let Ok(nsevent) = class(c"NSEvent") {
+            // SAFETY: a class method of `NSEvent` that answers a mask.
+            let down: usize = unsafe { msg_send![nsevent, pressedMouseButtons] };
+            said.push(format!("the system says buttons down {down}"));
+        }
+        if let Some(own) = own {
+            // SAFETY: plain reads of the window's own view and its window on the main thread.
+            unsafe {
+                let areas: Option<Retained<AnyObject>> = msg_send![own, trackingAreas];
+                let count: usize = match areas.as_deref() {
+                    Some(list) => msg_send![list, count],
+                    None => 0,
+                };
+                said.push(format!("tracking areas {count}"));
+                let window: Option<Retained<AnyObject>> = msg_send![own, window];
+                if let Some(window) = window {
+                    let moved: Bool = msg_send![&*window, acceptsMouseMovedEvents];
+                    said.push(format!("window takes moved events {}", if moved.as_bool() { "yes" } else { "no" }));
+                }
+            }
+        }
+        let names = ["left", "right", "other"];
+        let counts: Vec<String> = names.iter().enumerate().map(|(at, name)| format!("{name} {} down {} up", self.downs[at].get(), self.ups[at].get())).collect();
+        said.push(format!("heard {}", counts.join(", ")));
+        let last = self.last_frame.get().map_or_else(|| "never".to_string(), |at| format!("{} ms ago", Instant::now().saturating_duration_since(at).as_millis()));
+        said.push(format!("frames that put the page in its place {}, the last {last}", self.frames.get()));
+        said.join(", ")
+    }
+
+    /// A press outside the page while the page is in front: two lines of the window's log, when `wants_line` says so.
+    fn press_outside(&self, container: &AnyObject, own: Option<&AnyObject>, at: NSPoint, button: usize) {
+        let reaches = own.map_or_else(|| "nothing known".to_string(), |own| view_under(own, at));
+        let state = self.state(container);
+        if !self.wants_line(&format!("{reaches}|{state}"), Instant::now()) {
+            return;
+        }
+        let name = ["left", "right", "other"][button.min(2)];
+        crate::window_log::note(&format!("press outside the page, {name} button, the press reaches {reaches}, {state}"));
+        crate::window_log::note(&format!("after that press: {}", self.pointer(own)));
+    }
+}
+
 /// The pages of a window on a Mac: the container that the composition gives, a web view in it for each tab, and the store that they keep their logins in.
 pub struct Page {
     surface: surface::Surface,
@@ -863,6 +1051,8 @@ pub struct Page {
     monitor: RefCell<Option<Retained<AnyObject>>>,
     /// The colour of the pane's ground that the views were last given as the colour under their pages (`Host::ground`); a view made later is given it too.
     ground: Cell<Option<[u8; 4]>>,
+    /// What the watch of presses heard and what the window believed, for the lines of the window's log.
+    heard: Rc<Heard>,
 }
 
 impl Page {
@@ -901,15 +1091,20 @@ impl Page {
             fitted: Cell::new((None, 0.0, 0.0)),
             monitor: RefCell::new(None),
             ground: Cell::new(None),
+            heard: Rc::new(Heard::default()),
         };
         page.watch_presses();
         Ok(page)
     }
 
-    /// A mouse press on the page is told to the window, which then gives the page its focus (the system gives the web view the keyboard, and the window's own focus is told).
+    /// A mouse press on the page is told to the window, which then gives the page its focus (the system gives the web view the keyboard, and the window's own focus is told). Every press and every lift in the
+    /// window is counted, and a press that lands outside the page while the page is in front is written in the window's log (`Heard::press_outside`): what it would reach, who has the keyboard, where the
+    /// container stands. A press that the window never took, or a window that is not the one in front, is told there and nowhere else.
     fn watch_presses(&self) {
         let container = &*self.container as *const AnyObject as usize;
         let events = self.events.clone();
+        let heard = self.heard.clone();
+        let own = self.own_view.clone();
         let handler = RcBlock::new(move |event: NonNull<AnyObject>| -> *mut AnyObject {
             let container = container as *const AnyObject;
             // SAFETY: the monitor is removed before the container goes (`Drop`), and the event is the system's own `NSEvent`.
@@ -920,20 +1115,28 @@ impl Page {
                 if let (Some(same), Some(mine)) = (same, mine)
                     && Retained::as_ptr(&same) == Retained::as_ptr(&mine)
                 {
-                    let at: NSPoint = msg_send![event_ref, locationInWindow];
-                    let local: NSPoint = msg_send![&*container, convertPoint: at, fromView: None::<&AnyObject>];
-                    let hidden: Bool = msg_send![&*container, isHidden];
-                    let bounds: NSRect = msg_send![&*container, bounds];
-                    let inside = local.x >= 0.0 && local.y >= 0.0 && local.x < bounds.size.width && local.y < bounds.size.height;
-                    if inside && !hidden.as_bool() {
-                        events.push(Event::Pressed);
+                    let kind: usize = msg_send![event_ref, type];
+                    let Some((button, lift)) = button_of(kind) else { return event.as_ptr() };
+                    let counter = if lift { &heard.ups[button] } else { &heard.downs[button] };
+                    counter.set(counter.get().saturating_add(1));
+                    if !lift {
+                        let at: NSPoint = msg_send![event_ref, locationInWindow];
+                        let local: NSPoint = msg_send![&*container, convertPoint: at, fromView: None::<&AnyObject>];
+                        let hidden: Bool = msg_send![&*container, isHidden];
+                        let bounds: NSRect = msg_send![&*container, bounds];
+                        let inside = local.x >= 0.0 && local.y >= 0.0 && local.x < bounds.size.width && local.y < bounds.size.height;
+                        if inside && !hidden.as_bool() {
+                            events.push(Event::Pressed);
+                        } else if !hidden.as_bool() {
+                            heard.press_outside(&*container, own.as_deref(), at, button);
+                        }
                     }
                 }
             }
             event.as_ptr()
         });
-        // The mask is the three buttons going down: left (1), right (3) and the others (25).
-        let mask: u64 = (1 << 1) | (1 << 3) | (1 << 25);
+        // The mask is the three buttons going down: left (1), right (3) and the others (25), and their lifts (2, 4 and 26), which are only counted.
+        let mask: u64 = (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 25) | (1 << 26);
         let Ok(nsevent) = class(c"NSEvent") else { return };
         // SAFETY: `addLocalMonitorForEventsMatchingMask:handler:` copies the block and answers the token that removes it.
         let token: Option<Retained<AnyObject>> = unsafe { msg_send![nsevent, addLocalMonitorForEventsMatchingMask: mask, handler: &*handler] };
@@ -1078,8 +1281,13 @@ impl Drop for Page {
 
 impl Host for Page {
     fn place(&self, window: &mut Window, bounds: Option<Bounds<Pixels>>) {
-        match bounds.filter(|bounds| bounds.size.width > px(2.0) && bounds.size.height > px(2.0)) {
+        let bounds = bounds.filter(|bounds| bounds.size.width > px(2.0) && bounds.size.height > px(2.0));
+        // What the pane gave is kept for the lines of the log, which put it beside where the container stands.
+        self.heard.slot.set(bounds.map(|bounds| [bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height].map(|at| f64::from(f32::from(at)))));
+        match bounds {
             Some(bounds) => {
+                self.heard.frames.set(self.heard.frames.get().saturating_add(1));
+                self.heard.last_frame.set(Some(Instant::now()));
                 if self.surface.show(window, bounds) {
                     self.fit();
                 }
@@ -1089,6 +1297,17 @@ impl Host for Page {
                 self.give_back();
                 self.surface.hide();
             }
+        }
+    }
+
+    fn facts(&self) -> Vec<String> {
+        vec![self.heard.state(&self.container), self.heard.pointer(self.own_view.as_deref())]
+    }
+
+    fn believes(&self, words: &str) {
+        let mut held = self.heard.believes.borrow_mut();
+        if *held != words {
+            *held = words.to_string();
         }
     }
 
@@ -1303,6 +1522,42 @@ mod tests {
         assert_eq!(failure_words("WebKitErrorDomain", -1004, "Cannot show URL"), "Cannot show URL", "-1004 of another domain is not a refused connection");
         assert_eq!(failure_words("NSURLErrorDomain", -1004, ""), "the connection was refused", "the system's own words are not needed where we have ours");
         assert!(failure_words("NSURLErrorDomain", -1200, &"x".repeat(900)).chars().count() <= 200, "and a long text is cut");
+    }
+
+    /// The watch of the mouse counts the three buttons apart, and a lift apart from a press; a move and the wheel are no button.
+    #[test]
+    fn the_events_of_the_three_buttons_are_told_apart_and_a_lift_from_a_press() {
+        assert_eq!(button_of(1), Some((0, false)));
+        assert_eq!(button_of(2), Some((0, true)));
+        assert_eq!(button_of(3), Some((1, false)));
+        assert_eq!(button_of(4), Some((1, true)));
+        assert_eq!(button_of(25), Some((2, false)));
+        assert_eq!(button_of(26), Some((2, true)));
+        assert_eq!(button_of(5), None, "a move of the mouse is no button");
+        assert_eq!(button_of(22), None, "and neither is the wheel");
+    }
+
+    /// A press outside the page that finds the window in the state that the last line told is written again only after a while, a press that finds another state is written at once, and the lines of
+    /// a run have a bound, so that a window in good order leaves the log's own lines where they are.
+    #[test]
+    fn a_press_outside_the_page_is_written_when_the_state_changes_or_after_a_while_and_within_a_budget() {
+        let heard = Heard::default();
+        let start = Instant::now();
+        assert!(heard.wants_line("a", start), "the first press is written");
+        assert!(!heard.wants_line("a", start + Duration::from_secs(1)), "the same state a second later is not");
+        assert!(heard.wants_line("b", start + Duration::from_secs(2)), "another state is written at once");
+        assert!(!heard.wants_line("b", start + Duration::from_secs(21)), "nineteen seconds after the line of that state it is not written again");
+        assert!(heard.wants_line("b", start + Duration::from_secs(23)), "twenty-one seconds after it is");
+        let busy = Heard::default();
+        let told = (0..MOST_PRESS_LINES + 50).filter(|at| busy.wants_line(&format!("state {at}"), start)).count();
+        assert_eq!(told, MOST_PRESS_LINES as usize, "a window that is never in the same state writes no more lines than the budget");
+    }
+
+    /// A place is told in whole points, and a hair under zero is no minus.
+    #[test]
+    fn a_place_is_told_in_whole_points() {
+        assert_eq!(place_words([0.4, 39.6, 1200.0, 659.5]), "0 40 1200 660");
+        assert_eq!(place_words([-0.2, 0.0, 10.0, 10.0]), "0 0 10 10");
     }
 }
 

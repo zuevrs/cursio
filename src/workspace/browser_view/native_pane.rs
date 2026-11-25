@@ -40,6 +40,8 @@ mod menu_tests;
 mod suggest_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod pick_tests;
+#[cfg(all(test, feature = "offscreen", target_os = "macos"))]
+mod pick_leaves_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod suggest_hangs_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -119,8 +121,37 @@ pub(super) struct Native {
     marked: Vec<u32>,
     /// Whether the page's script is picking an element now.
     picking: bool,
+    /// What the window last believed of the pick and of the page, as told to the host (`believed_words`): told again only when it changes.
+    believed: Option<(bool, bool, bool, bool)>,
     /// The rows under the address field (`native_pane/suggest.rs`).
     suggest: suggest::Suggest,
+}
+
+/// What the window believes of the pick and of the page, as the lines of its log say it: whether the picker is on, whether the page's script was told to pick, whether the page is drawn, and whether
+/// the pane has the focus.
+fn believed_words((picking, script, drawn, focused): (bool, bool, bool, bool)) -> String {
+    let yes = |on: bool| if on { "yes" } else { "no" };
+    format!("pick {} and the page's script {}, page drawn {}, pane focused {}", yes(picking), yes(script), yes(drawn), yes(focused))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The lines that the window of a test wrote for its log: a test reads them here, and none of them reaches the person's own file.
+    static WRITTEN: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// One line for the window's log (`window.log`), written as the window's other lines are. A test keeps it instead (`window_said`).
+fn window_says(words: &str) {
+    #[cfg(test)]
+    WRITTEN.with(|written| written.borrow_mut().push(words.to_string()));
+    #[cfg(not(test))]
+    crate::window_log::note(words);
+}
+
+/// The lines that the window wrote for its log, in the order it wrote them, for a test.
+#[cfg(all(test, target_os = "macos"))]
+pub(super) fn window_said() -> Vec<String> {
+    WRITTEN.with(|written| written.borrow().clone())
 }
 
 /// What a tab is called on its chip: the page's title, or where it is, or `New tab`.
@@ -390,6 +421,7 @@ impl Workspace {
             agent_at: At::default(),
             marked: Vec::new(),
             picking: false,
+            believed: None,
             suggest: Self::native_suggest_new(window, cx),
         });
         self.browser.native_failed = false;
@@ -458,6 +490,12 @@ impl Workspace {
             (on, _) => native.host.focus(on),
         }
         let pick = drawn && picking;
+        // What the window believes is told to the host when it changes, before anything is written with it: the host's own lines (a press outside the page) put it beside what the system says.
+        let believed = (picking, pick, drawn, page_has);
+        if native.believed != Some(believed) {
+            native.believed = Some(believed);
+            native.host.believes(&believed_words(believed));
+        }
         if pick != native.picking {
             native.picking = pick;
             if pick {
@@ -465,6 +503,12 @@ impl Workspace {
                 native.host.script(native.current, &script);
             } else {
                 native.host.script(native.current, picker::STOP);
+            }
+            // The pick's two moments are told in the window's log, each with what the window believes and what the system says (a window that took no press after a pick has its state here).
+            let moment = if pick { "on" } else { "off" };
+            window_says(&format!("pick {moment}: the window believes {}", believed_words(believed)));
+            for fact in native.host.facts() {
+                window_says(&format!("pick {moment}: {fact}"));
             }
         }
         if numbers != native.marked {

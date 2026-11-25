@@ -202,6 +202,15 @@ pub trait Host {
     }
     /// Takes away what the person's browser has kept: cookies, logins, caches.
     fn clear_data(&self);
+    /// What the host can say of the pages and the window for the window's log, in plain words, a line for each part: who is in front, who has the keyboard, whether a sheet or a modal loop is up, where the
+    /// container stands beside the place the pane gave it, what the pointer's way into the window looks like and how many presses and lifts of each button it heard. Nothing of a page: no address, no title,
+    /// no text. A host that has nothing to say says none.
+    fn facts(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// What the window believed at its last frame, in plain words (whether it picks, whether the page is drawn and has the focus): a host that writes lines of its own keeps it, so that its line puts what
+    /// the window believed beside what the system said. A host that writes none does nothing.
+    fn believes(&self, _words: &str) {}
     /// The colour of the pane's own ground, as four bytes of sRGB, asked in every frame that draws the card: what a view shows where no page is painted over it (before the first
     /// paint, and past the edge of a page that is dragged) is this and not the system's white. A page that paints its own background covers it, and the page's own canvas is the page's.
     /// A host that cannot be told does nothing.
