@@ -4,13 +4,16 @@
 
 /// As the name of the computer in a list: `This Mac` on a Mac and in a test of the window, `This PC` on Windows.
 pub fn in_a_list() -> &'static str {
-    crate::os_words::system_words("This Mac")
+    tr!(crate::os_words::system_words(tr_const!("This Mac")))
 }
 
 /// Inside a sentence: `this Mac` on a Mac and in a test of the window, `this PC` on Windows.
 pub fn in_a_sentence() -> &'static str {
-    crate::os_words::system_words("this Mac")
+    tr!(crate::os_words::system_words(tr_const!("this Mac")))
 }
+
+#[cfg(test)]
+mod language_tests;
 
 #[cfg(test)]
 mod tests {

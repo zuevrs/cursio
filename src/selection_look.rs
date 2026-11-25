@@ -73,11 +73,12 @@ pub enum Against {
 impl LeftOut {
     /// The sentence that the Settings page says beside the field of the colour: how it read, what it has to be, and what is used instead.
     pub fn words(&self) -> String {
-        let (read, least) = (self.read, self.least);
+        // The numbers are made first, to one place of the decimals, and the finished pieces are what the sentence is given.
+        let (read, least) = (format!("{:.1}", self.read), format!("{:.1}", self.least));
         match self.against {
-            Against::Pane => format!("Reads {read:.1} to 1 on the pane; needs {least:.1}. The look's own fill is used"),
-            Against::PaneText => format!("The pane's text reads {read:.1} to 1 on it; needs {least:.1}. The look's own fill is used"),
-            Against::Fill => format!("Reads {read:.1} to 1 on the fill; needs {least:.1}. The look's own text colour is used"),
+            Against::Pane => tr_f!("Reads {read} to 1 on the pane; needs {least}. The look's own fill is used", read = read, least = least),
+            Against::PaneText => tr_f!("The pane's text reads {read} to 1 on it; needs {least}. The look's own fill is used", read = read, least = least),
+            Against::Fill => tr_f!("Reads {read} to 1 on the fill; needs {least}. The look's own text colour is used", read = read, least = least),
         }
     }
 }
@@ -185,6 +186,9 @@ pub fn round_corners(above: Option<&[bool]>, below: Option<&[bool]>, from: usize
     let last = to.saturating_sub(1).max(from);
     [!at(above, from), !at(above, last), !at(below, last), !at(below, from)]
 }
+
+#[cfg(test)]
+mod language_tests;
 
 #[cfg(test)]
 mod tests {

@@ -21,21 +21,22 @@ pub fn word_key() -> &'static str {
 /// the same word as the cap (`accept`) so that the two are one thing.
 #[cfg(feature = "gui")]
 pub fn keys() -> [(&'static str, &'static str); 2] {
-    [(ALL_KEY, "Accept all"), (word_key(), "Accept a word")]
+    [(ALL_KEY, tr!("Accept all")), (word_key(), tr!("Accept a word"))]
 }
 
 /// What the line under the setting `Show the rest of a command` says of the keys, and what its search is listed with.
 #[cfg(feature = "gui")]
 pub fn about() -> &'static str {
-    crate::keymap::live::kept(format!("{ALL_KEY} takes it, {} one word", word_key()))
+    crate::keymap::live::kept(tr_f!("{all} takes it, {word} one word", all = ALL_KEY, word = word_key()))
 }
 
 /// Where a suggestion came from, as the card says it.
 pub fn origin(why: &Why) -> String {
     match why {
-        Why::Folder { times: 1 } => "From this folder, once".to_string(),
-        Why::Folder { times } => format!("From this folder, {times} times"),
-        Why::History => "From your history".to_string(),
+        Why::Folder { times: 1 } => tr!("From this folder, once").to_string(),
+        // Only two or more reach here, and a language may word the count by its own rule (Russian has three forms).
+        Why::Folder { times } => tr_n!(*times, "From this folder, {n} times", "From this folder, {n} times"),
+        Why::History => tr!("From your history").to_string(),
     }
 }
 
@@ -45,3 +46,6 @@ pub fn origin(why: &Why) -> String {
 pub fn card(why: &Why) -> Vec<(String, Option<String>)> {
     std::iter::once((origin(why), None)).chain(keys().iter().map(|(keys, what)| (what.to_string(), Some(keys.to_string())))).collect()
 }
+
+#[cfg(test)]
+mod language_tests;

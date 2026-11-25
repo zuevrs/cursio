@@ -106,7 +106,7 @@ impl Voice {
         }
         self.asking = true;
         (self.senses.ask)(self.sink.clone());
-        self.show(Caption::Notice("Allow the microphone and speech recognition when macOS asks".to_string()), now);
+        self.show(Caption::Notice(tr!("Allow the microphone and speech recognition when macOS asks").to_string()), now);
     }
 
     /// The key went down. The words that are done with, if this was the end
@@ -122,7 +122,7 @@ impl Voice {
                         (self.senses.ask)(self.sink.clone());
                     }
                     self.show(
-                        Caption::Notice("Allow the microphone and speech recognition when macOS asks".to_string()),
+                        Caption::Notice(tr!("Allow the microphone and speech recognition when macOS asks").to_string()),
                         now,
                     );
                     return None;
@@ -155,7 +155,7 @@ impl Voice {
                 self.asking = false;
                 self.show(
                     match answer {
-                        Ok(()) => Caption::Notice("Allowed. Press the key again, and talk".to_string()),
+                        Ok(()) => Caption::Notice(tr!("Allowed. Press the key again, and talk").to_string()),
                         Err(why) => Caption::Failed(why),
                     },
                     now,

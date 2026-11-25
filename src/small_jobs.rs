@@ -372,7 +372,7 @@ fn left_out(agent: &str, asked: &str) -> bool {
 /// What the row says under its choices when the model that is set for the agent `name` is not used: it is not among what the agent lists now,
 /// or the last try could not use it. None where nothing is known against it, which is also where nothing was seen.
 pub(crate) fn not_used_words(agent: &str, name: &str, set: &str) -> Option<String> {
-    (is_listed(agent, set) == Some(false) || left_out(agent, set)).then(|| format!("{name} does not list {set} now, so the model it starts with writes them."))
+    (is_listed(agent, set) == Some(false) || left_out(agent, set)).then(|| tr_f!("{name} does not list {set} now, so the model it starts with writes them.", name = name, set = set))
 }
 
 /// What a chip says for the model `value` of the agent with this key: the name that the agent gave it where a Thread of it said, else the value,

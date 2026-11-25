@@ -39,8 +39,8 @@ pub use early::PREVIEW_HOLD;
 /// window binds for it on a PC, or none where a person took them away) or in the Sessions panel at the left of the window.
 pub(crate) fn open_sessions_hint() -> String {
     match crate::keymap::live::keys_or("go-to-session", "\u{2318}\u{21e7}S") {
-        Some(keys) => format!("open Sessions in the search ({keys}) or in the Sessions panel"),
-        None => "open Sessions in the search or in the Sessions panel".to_string(),
+        Some(keys) => tr_f!("open Sessions in the search ({keys}) or in the Sessions panel", keys = keys),
+        None => tr!("open Sessions in the search or in the Sessions panel").to_string(),
     }
 }
 
@@ -1405,10 +1405,10 @@ impl Terminal {
         }
         self.status = Some(PaneStatus {
             state: AgentState::Working,
-            message: Some("Resuming".to_string()),
+            message: Some(tr!("Resuming").to_string()),
             serial: 0,
             task: None,
-            activity: Some("Resuming".to_string()),
+            activity: Some(tr!("Resuming").to_string()),
             agent: Some(agent_label.to_string()),
             subagents: Vec::new(),
             session,
@@ -1845,8 +1845,11 @@ impl Terminal {
                     && self.chat_command.is_none()
                 {
                     let hint = open_sessions_hint();
-                    let note = format!(
-                        "{agent_label} could not resume session {session} (the session is gone) \u{2014} {hint} to pick another session."
+                    let note = tr_f!(
+                        "{agent_label} could not resume session {session} (the session is gone) \u{2014} {hint} to pick another session.",
+                        agent_label = agent_label,
+                        session = session,
+                        hint = hint
                     );
                     self.note_quiet_line(&note, cx);
                 }
@@ -1978,8 +1981,11 @@ impl Terminal {
             // A Thread that did not come up has its card and what the agent said (`thread_ended`, below): that its session is gone is a guess, and a screen's.
             if self.chat_command.is_none() {
                 let hint = open_sessions_hint();
-                let note = format!(
-                    "{agent_label} could not resume session {session} (the session is gone) \u{2014} {hint} to pick another session."
+                let note = tr_f!(
+                    "{agent_label} could not resume session {session} (the session is gone) \u{2014} {hint} to pick another session.",
+                    agent_label = agent_label,
+                    session = session,
+                    hint = hint
                 );
                 self.note_quiet_line(&note, cx);
             }
@@ -2000,8 +2006,8 @@ impl Terminal {
         }
         let failed = matches!(done.exit, Some(code) if code != 0);
         let text = match done.exit {
-            Some(code) => format!("Command finished: exit {code}"),
-            None => "Command finished".to_string(),
+            Some(code) => tr_f!("Command finished: exit {code}", code = code),
+            None => tr!("Command finished").to_string(),
         };
         cx.emit(TerminalEvent::CommandDone { failed, text });
     }

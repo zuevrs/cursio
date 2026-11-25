@@ -1599,7 +1599,12 @@ mod translations {
         // `send.rs`, `table.rs`): 283 texts were listed and 83 stay. The titles of the table's rows are `tr_const!` and asked for where the page and the lists say them (`Row::title`, `Group::words`), and every line
         // that names a key, a command, a mode or a program is one whole sentence through `tr_f!` and `tr_n!`; what stays bare is the key contexts, the caps of a PC's keyboard (`Ctrl`, `Up`, `Del` ... the same in
         // every language, and words that a button of the window says too), the names that two terminals are called by in a preset and the debug line of a row: 775 to 575 (the scanner of this file said so).
-        ("Other window files", 575),
+        // Lowered by 120 with the slice `i18n_other_c` (his A1033, the last of the files of this row: the computers, the runs, the sessions, the speech and the voice, the terminal's notes, the counts of the TSP
+        // view, the names of the looks, the system's own word for the computer, the prices and the screen-recording words): the texts that a person reads are asked for through `tr!`, `tr_f!`, `tr_n!`
+        // and `tr_const!` (a `const` is asked for where it is said, a line that was two pieces is one sentence with its holes, a number with a format is made first); what stays bare is the names that a machine
+        // reads (the variables of the environment, the thread names, the ids of the looks, the classes of Apple and the C strings of the calls), the key contexts of the tables of keys, the terminal's escape
+        // bytes, the names of fonts and folders, the caps of a PC's keyboard, and the lines of the dumps and the logs that scripts and people read in English: 575 to 455 (the scanner of this file said so).
+        ("Other window files", 455),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the

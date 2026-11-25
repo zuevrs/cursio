@@ -429,7 +429,7 @@ impl Sink {
                 // A picture that a program named by a file and the window did not take is said once in the pane, in red as a problem of
                 // the server is: without it the picture is not there and nothing says why.
                 if let Some(words) = lock(&self.images).untold_refusal() {
-                    self.proxy.send(Incoming::Problem(format!("a picture was not shown: {words}")));
+                    self.proxy.send(Incoming::Problem(tr_f!("a picture was not shown: {words}", words = words)));
                 }
                 for done in std::mem::take(&mut lock(&self.taps).finished) {
                     self.proxy.send(Incoming::CommandDone(done));
@@ -895,7 +895,7 @@ struct Open {
 
 /// The far end was ready, and is gone before it said welcome.
 fn hung_up() -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "the session server hung up before it said welcome")
+    std::io::Error::new(std::io::ErrorKind::UnexpectedEof, tr!("the session server hung up before it said welcome"))
 }
 
 /// What a greeting that did not come says, in a person's words: the far end was ready, and it did not say welcome. The kind of the failure
@@ -903,11 +903,11 @@ fn hung_up() -> std::io::Error {
 fn no_welcome(error: std::io::Error, wait: Duration, late: &AtomicBool) -> std::io::Error {
     use std::io::ErrorKind;
     let words = if late.load(Ordering::Acquire) || matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) {
-        format!("the session server did not say welcome within {}", crate::elapsed::took(wait.max(Duration::from_secs(1))))
+        tr_f!("the session server did not say welcome within {time}", time = crate::elapsed::took(wait.max(Duration::from_secs(1))))
     } else if matches!(error.kind(), ErrorKind::UnexpectedEof | ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted) {
         return hung_up();
     } else {
-        format!("the session server said something that is not a welcome: {}", crate::io_words::why(&error))
+        tr_f!("the session server said something that is not a welcome: {why}", why = crate::io_words::why(&error))
     };
     std::io::Error::new(error.kind(), words)
 }
@@ -953,7 +953,7 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
         Outgoing::Reply(Reply::Error { message, .. }) => {
             return Err(std::io::Error::other(message));
         }
-        _ => return Err(std::io::Error::other("the session server said something that is not a welcome")),
+        _ => return Err(std::io::Error::other(tr!("the session server said something that is not a welcome"))),
     };
     // A far end that hung up right after its welcome refuses this too (macOS says `Invalid argument`): the welcome is whole, and the next
     // read says that the line is gone.
@@ -1890,7 +1890,7 @@ impl Session {
         let began = Instant::now();
         while key_file.exists() {
             if began.elapsed() >= within {
-                return Err("the server that holds your panes did not end in time".to_string());
+                return Err(tr!("the server that holds your panes did not end in time").to_string());
             }
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -2433,14 +2433,15 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
 /// as a server of an older Cursio does. `host` is what the computer is called to ssh, empty for the server on this Mac.
 fn keys_missing(host: &str) -> String {
     if host.is_empty() {
-        "This Thread is not heard: the session server here is from an older Cursio and gives Threads no key. End it with \
-         `cursio --kill-server` (the programs it runs end with it), and start the Thread again."
+        tr!("This Thread is not heard: the session server here is from an older Cursio and gives Threads no key. End it with \
+             `cursio --kill-server` (the programs it runs end with it), and start the Thread again.")
             .to_string()
     } else {
-        format!(
+        tr_f!(
             "This Thread is not heard: the session server on {host} is from an older Cursio and gives Threads no key. \
              Update Cursio on {host} (Settings, Computers, Update there), and end the old server with \
-             `ssh {host} cursio --kill-server`: the programs it runs end with it."
+             `ssh {host} cursio --kill-server`: the programs it runs end with it.",
+            host = host
         )
     }
 }
