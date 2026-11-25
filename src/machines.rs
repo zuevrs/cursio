@@ -159,8 +159,8 @@ pub struct Machines {
 }
 
 /// What the chip of a computer that does not answer says, and what its button is called.
-pub const NO_ANSWER_CHIP: &str = "No answer";
-pub const RETRY_NOW: &str = "Retry now";
+pub const NO_ANSWER_CHIP: &str = tr_const!("No answer");
+pub const RETRY_NOW: &str = tr_const!("Retry now");
 
 impl Machines {
     pub fn new(this_mac: String, known: Vec<Known>) -> Self {
@@ -430,10 +430,11 @@ impl SshHost {
         if let Some(port) = self.port {
             text.push_str(&format!(":{port}"));
         }
-        if let Some(jump) = &self.proxy_jump {
-            text.push_str(&format!(" through {jump}"));
+        // The whole line is one sentence with two holes, so that a language can put the jump where it says it.
+        match &self.proxy_jump {
+            Some(jump) => Some(tr_f!("{text} through {jump}", text = text, jump = jump)),
+            None => Some(text),
         }
-        Some(text)
     }
 
     /// Whether Cursio's own list of computers has it already, by the name it gives or by where it goes.
@@ -833,6 +834,9 @@ pub fn test_ssh_hosts() -> Option<Vec<SshHost>> {
 #[cfg(test)]
 mod ssh_seam_tests;
 
+#[cfg(test)]
+mod language_tests;
+
 /// Reads the files of ssh again, and gives what is kept after it. For a thread that is not the window's.
 pub fn read_ssh_hosts() -> Vec<SshHost> {
     KEPT_HOSTS.refresh_with(ssh_hosts);
@@ -975,9 +979,9 @@ pub fn chips_in(machines: &Entity<Machines>, theme: Theme, words: bool, this_mac
             // What is wrong, in words, and what can be done about it. A computer that is up and does not answer says so in a word and
             // offers to cut the link and try again at once: nothing is cut for it, it may only be slow.
             let (said, again) = match chip.status {
-                Status::Reconnecting(tries) => (Some((format!("Reconnecting (try {tries})"), theme.warn)), Some("Reconnect now")),
-                Status::Stuck(short) => (Some((short.to_string(), theme.danger)), Some("Try again")),
-                Status::Ready if model.is_quiet(chip.name.as_ref()) => (Some((NO_ANSWER_CHIP.to_string(), theme.warn)), Some(RETRY_NOW)),
+                Status::Reconnecting(tries) => (Some((tr_f!("Reconnecting (try {tries})", tries = tries), theme.warn)), Some(tr!("Reconnect now"))),
+                Status::Stuck(short) => (Some((short.to_string(), theme.danger)), Some(tr!("Try again"))),
+                Status::Ready if model.is_quiet(chip.name.as_ref()) => (Some((tr!(NO_ANSWER_CHIP).to_string(), theme.warn)), Some(tr!(RETRY_NOW))),
                 _ => (None, None),
             };
             let (said, again) = if words { (said, again) } else { (None, None) };

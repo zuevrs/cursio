@@ -66,7 +66,7 @@ impl Tap {
     /// `twice` for a window of a PC (`pc`) or not, so that one test says both.
     pub fn twice_as(self, pc: bool) -> String {
         let key = self.glyph_as(pc);
-        if pc { format!("Double {key}") } else { format!("{key}{key}") }
+        if pc { tr_f!("Double {key}", key = key) } else { format!("{key}{key}") }
     }
 
     /// The key that the window is told when the modifier is let go alone.

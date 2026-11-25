@@ -165,11 +165,11 @@ pub fn capture_command(region: (i64, i64, i64, i64), out: &Path) -> (&'static st
 
 /// What the card says when macOS has not let Cursio record the screen: the title, and the one thing to do. The page of the
 /// settings is called "Screen & System Audio Recording" from macOS 15 and "Screen Recording" before.
-pub const ACCESS_TITLE: &str = "Cursio cannot see the screen yet";
-pub const ACCESS_TODO: &str = "To take a picture of the part you frame, macOS has to let Cursio record the screen. \
+pub const ACCESS_TITLE: &str = tr_const!("Cursio cannot see the screen yet");
+pub const ACCESS_TODO: &str = tr_const!("To take a picture of the part you frame, macOS has to let Cursio record the screen. \
     Press Open Settings and switch Cursio on under Privacy & Security \u{203a} Screen & System Audio Recording \
     (Screen Recording before macOS 15), then press the key again: macOS may ask to reopen Cursio. \
-    It records nothing until you point at something, and only what is inside the frame.";
+    It records nothing until you point at something, and only what is inside the frame.");
 
 /// Why a picture could not be taken, in words that say what to do. Where the system has not let Cursio record the screen
 /// that is the reason, whatever its tool said of it (it says "could not create image from rect"); what it said stays
@@ -178,8 +178,9 @@ pub fn explain(why: &str, may_record: bool) -> String {
     if may_record {
         return why.to_string();
     }
-    format!(
-        "macOS has not let Cursio record the screen. Switch Cursio on under Privacy & Security \u{203a} Screen & System Audio Recording, then point again ({why})"
+    tr_f!(
+        "macOS has not let Cursio record the screen. Switch Cursio on under Privacy & Security \u{203a} Screen & System Audio Recording, then point again ({why})",
+        why = why
     )
 }
 
@@ -271,23 +272,25 @@ pub fn times_asked() -> u32 {
 /// screen, and must not touch the real one.
 pub fn take(area: (i64, i64, i64, i64), out: &Path, stand_in: bool) -> Result<(), String> {
     if let Some(dir) = out.parent() {
-        make_dir(dir).map_err(|error| format!("{} cannot be made: {}", dir.display(), crate::io_words::why(&crate::atomic_file::folder_cause(dir, error))))?;
+        make_dir(dir).map_err(|error| {
+            tr_f!("{folder} cannot be made: {why}", folder = dir.display(), why = crate::io_words::why(&crate::atomic_file::folder_cause(dir, error)))
+        })?;
     }
     let _ = std::fs::remove_file(out);
     if stand_in {
-        std::fs::write(out, placeholder()).map_err(|error| format!("{} cannot be written: {}", out.display(), crate::io_words::why(&error)))?;
+        std::fs::write(out, placeholder()).map_err(|error| tr_f!("{path} cannot be written: {why}", path = out.display(), why = crate::io_words::why(&error)))?;
     } else {
         if !cfg!(target_os = "macos") {
-            return Err("the screen can only be pictured on a Mac".to_string());
+            return Err(tr!("the screen can only be pictured on a Mac").to_string());
         }
         let (tool, args) = capture_command(area, out);
         let done = std::process::Command::new(tool)
             .args(args)
             .output()
-            .map_err(|error| format!("screencapture could not be run: {}", crate::io_words::why(&error)))?;
+            .map_err(|error| tr_f!("screencapture could not be run: {why}", why = crate::io_words::why(&error)))?;
         let said = String::from_utf8_lossy(&done.stderr).trim().to_string();
         if !done.status.success() || !out.exists() {
-            return Err(if said.is_empty() { "screencapture made no picture".to_string() } else { said });
+            return Err(if said.is_empty() { tr!("screencapture made no picture").to_string() } else { said });
         }
     }
     // What was on the screen is for the user, and the agent they pointed it out to.

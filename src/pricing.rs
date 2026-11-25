@@ -271,25 +271,27 @@ pub fn headline(worth: &Worth) -> Option<String> {
         return None;
     }
     match (worth.cents, worth.left_out) {
-        (0, 0) => Some("under $0.01".to_string()),
+        (0, 0) => Some(tr!("under $0.01").to_string()),
         (0, _) => None,
-        (cents, 0) => Some(format!("about {}", cost_said(cents))),
-        (cents, _) => Some(format!("at least {}", cost_said(cents))),
+        (cents, 0) => Some(tr_f!("about {amount}", amount = cost_said(cents))),
+        (cents, _) => Some(tr_f!("at least {amount}", amount = cost_said(cents))),
     }
 }
 
 /// What the amount is, said in a tooltip: what it would cost at the vendors' public prices and that it is not a bill, that the
 /// table may be out of date when it is old, and which models were left out.
 pub fn tip(now: SystemTime, left_out: &[String]) -> String {
-    let mut said = "What these tokens would cost at the vendors' public API prices. A plan can cost you less. This is not your bill.".to_string();
+    // Each sentence is one text of its own (the table has no row that begins with a blank), joined by a blank.
+    let mut said = vec![tr!("What these tokens would cost at the vendors' public API prices. A plan can cost you less. This is not your bill.").to_string()];
     if is_old(now) {
         let (year, month, day) = READ_ON;
-        said.push_str(&format!(" The prices were read on {year:04}-{month:02}-{day:02}, more than {OLD_AFTER_DAYS} days ago, and may have changed."));
+        let read_on = format!("{year:04}-{month:02}-{day:02}");
+        said.push(tr_f!("The prices were read on {read_on}, more than {days} days ago, and may have changed.", read_on = read_on, days = OLD_AFTER_DAYS));
     }
     if !left_out.is_empty() {
-        said.push_str(&format!(" Not in the amount, for it has no price: {}.", left_out.join(", ")));
+        said.push(tr_f!("Not in the amount, for it has no price: {models}.", models = left_out.join(", ")));
     }
-    said
+    said.join(" ")
 }
 
 #[cfg(test)]
