@@ -1,13 +1,17 @@
 //! The trail of a cursor that jumped (`cursor_trail`) while the pane's size is dragged (b4011). A pane that is made taller pulls rows of its history in above the text, and the cursor, which is on its text,
 //! goes down by the rows that the grid gained: the cell it is on changes at every frame of the drag, though the program did not move it. That is no jump of the cursor, and no trail is lit for it.
+//! On Windows a taller screen pulls no history in (`os_pty::resize_grid`: a console has none, it paints the rows it had from the top and empty ones below), so the cursor stays on its row; there the pane is dragged
+//! shorter, which takes the top row into the history and the cursor up with the text on every system: the same change of cell by the drag, and the same fact that no trail is lit for it.
 use super::*;
 
-/// The window made one row taller (a row of the pane's cell height) a frame after the last, and drawn: the grid gains one row.
-fn gain_a_row(cx: &mut TestAppContext, pane: &Pane) {
+/// The window was dragged one row (a row of the pane's cell height) from what it was a frame before, and drawn: taller by a row, where the grid then gains a row and the cursor goes down with the text, and
+/// shorter by a row on Windows, where the grid gains nothing and the cursor goes up with the text.
+fn drag_a_row(cx: &mut TestAppContext, pane: &Pane) {
     let row = cx.update(|cx| f32::from(pane.view.read(cx).geometry.cell.height));
+    let by = if cfg!(windows) { -row } else { row };
     cx.update_window(pane.handle, |_, window, cx| {
         let now = window.viewport_size();
-        window.resize(gpui_kit::size(now.width, now.height + px(row)));
+        window.resize(gpui_kit::size(now.width, now.height + px(by)));
         window.bounds_changed(cx);
     })
     .expect("the window is open");
@@ -36,7 +40,7 @@ fn the_rows_that_the_grid_gains_while_the_size_of_the_pane_is_dragged_move_the_c
     let mut cells = Vec::new();
     let mut lit_at = Vec::new();
     for frame in 0..10 {
-        gain_a_row(cx, &pane);
+        drag_a_row(cx, &pane);
         cells.push(pane.cell(cx).1);
         if trail_now(cx, &pane) > 0 {
             lit_at.push(frame);
