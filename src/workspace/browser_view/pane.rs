@@ -36,11 +36,11 @@ pub(in crate::workspace) fn tab_name(title: &str, url: &str) -> String {
         return title.to_string();
     }
     let address = shown_address(url);
-    if address.is_empty() { NAME.to_string() } else { address }
+    if address.is_empty() { tr!(NAME).to_string() } else { address }
 }
 
 /// What the Browser is called where there is no page: the word of the tile, the palette's line and the row's name before a page has a title.
-pub(in crate::workspace) const NAME: &str = "Browser";
+pub(in crate::workspace) const NAME: &str = tr_const!("Browser");
 
 /// The room of `count` buttons side by side, in points.
 fn run_of(count: usize) -> f32 {
@@ -551,7 +551,7 @@ impl Workspace {
                     controls::icon_button(("pane-split-right", id), assets::SPLIT_RIGHT, theme)
                         .chrome()
                         .shown_with(buttons.clone())
-                        .tooltip(widgets::tip("Split right", None, crate::keymap::live::tip_keys("split-right", "\u{2318}D"), theme))
+                        .tooltip(widgets::tip(tr!("Split right"), None, crate::keymap::live::tip_keys("split-right", "\u{2318}D"), theme))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
                             this.focus_pane(id, window, cx);
@@ -566,7 +566,7 @@ impl Workspace {
                     controls::icon_button(("pane-split-down", id), assets::SPLIT_DOWN, theme)
                         .chrome()
                         .shown_with(buttons.clone())
-                        .tooltip(widgets::tip("Split down", None, crate::keymap::live::tip_keys("split-down", "\u{21e7}\u{2318}D"), theme))
+                        .tooltip(widgets::tip(tr!("Split down"), None, crate::keymap::live::tip_keys("split-down", "\u{21e7}\u{2318}D"), theme))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
                             this.focus_pane(id, window, cx);
@@ -582,7 +582,7 @@ impl Workspace {
                     .chrome()
                     .shown_with(buttons.clone())
                     .opens_list(false)
-                    .tooltip(widgets::tip("More", None, None, theme))
+                    .tooltip(widgets::tip(tr!("More"), None, None, theme))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.open_head_menu(id, event.position(), window, cx);
@@ -594,7 +594,7 @@ impl Workspace {
                 controls::icon_button(("pane-close", id), assets::CLOSE, theme)
                     .chrome()
                     .shown_with(buttons.clone())
-                    .tip("Close pane", crate::keymap::live::keys_or("close-pane", "\u{2318}W"))
+                    .tip(tr!("Close pane"), crate::keymap::live::keys_or("close-pane", "\u{2318}W"))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.request_close_pane(id, event.click_count() > 1, window, cx);
@@ -654,8 +654,8 @@ impl Workspace {
                     }),
                 )
                 .child(
-                    state_block(Phase::Empty, Room::Page, "The browser is in the other Browser pane", &theme)
-                        .hint("Press here to bring it to this one")
+                    state_block(Phase::Empty, Room::Page, tr!("The browser is in the other Browser pane"), &theme)
+                        .hint(tr!("Press here to bring it to this one"))
                         .named("state-browser-elsewhere"),
                 )
                 .into_any_element()

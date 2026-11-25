@@ -104,7 +104,7 @@ const MOST_LISTED: usize = 500;
 /// The one name of the act of putting a file, some of its lines, a piece of a change or the comments on an agent's prompt: the head of
 /// a file, the diff's hunk row, the search's foot, the menu of a row and the bar of several files all say it. Nothing is sent: the
 /// text lands on the input line and the person adds the question (the owner took this word over `Ask agent`, 2026-10-20).
-pub(in crate::workspace) const ADD_TO_PROMPT: &str = "Add to prompt";
+pub(in crate::workspace) const ADD_TO_PROMPT: &str = tr_const!("Add to prompt");
 /// The picture of that act, on every door that says it: the plus the window already has for adding (the field's attach button wears
 /// it). Never `assets::SEND`, the arrow of a message that has left: a door that only puts words on the line must not wear it.
 pub(in crate::workspace) const ADD_ICON: &str = assets::PLUS;
@@ -127,10 +127,10 @@ impl View {
 
     fn label(self) -> &'static str {
         match self {
-            View::Sessions => "Sessions",
-            View::Files => "Files",
-            View::Changes => "Changes",
-            View::Plugin => "Plugin",
+            View::Sessions => tr!("Sessions"),
+            View::Files => tr!("Files"),
+            View::Changes => tr!("Changes"),
+            View::Plugin => tr!("Plugin"),
         }
     }
 
@@ -567,7 +567,7 @@ impl There {
         match told {
             Ok(told) => There { askers: asked::askers_told(&told), said: None, older: false, at },
             Err(why) if far::is_older(&why) => {
-                let said = format!("Cursio on {host} is older than this one: update it there (Settings, Computers) to see the sessions of its other agents.");
+                let said = tr_f!("Cursio on {host} is older than this one: update it there (Settings, Computers) to see the sessions of its other agents.", host = host);
                 There { askers: Vec::new(), said: Some(said), older: true, at }
             }
             Err(why) => There { askers: known, said: Some(far::explained(&why, host)), older: false, at },
@@ -987,14 +987,20 @@ fn quiet(icon: &'static str, text: impl Into<SharedString>, theme: Theme) -> Sta
 /// What a panel says of a tab whose computer is not in the config any more: the sentence, and the line under it that says what to do
 /// about it. `what` is what the panel cannot read without the computer ("sessions", "files").
 fn computer_gone_words(machine: &str, what: &str) -> (String, String) {
-    (format!("{machine} is not in the config any more"), format!("Add it again to read its {what}"))
+    // The two things a panel cannot read are told in a whole sentence each, so that a language can say them in its own order and its own case.
+    let line = match what {
+        "sessions" => tr!("Add it again to read its sessions").to_string(),
+        "files" => tr!("Add it again to read its files").to_string(),
+        other => tr_f!("Add it again to read its {what}", what = other),
+    };
+    (tr_f!("{machine} is not in the config any more", machine = machine), line)
 }
 
 /// The panel of a tab whose computer is not in the config any more: a failure whose button opens Settings at Computers, where it is
 /// added again. `name` is the button's name for scripted runs.
 pub(super) fn computer_gone(machine: &str, what: &str, name: &'static str, theme: Theme, cx: &mut Context<Workspace>) -> StateBlock {
     let (title, line) = computer_gone_words(machine, what);
-    let open = Way::new(name, "Open Computers", cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WorkspaceEvent::AddComputer)));
+    let open = Way::new(name, tr!("Open Computers"), cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WorkspaceEvent::AddComputer)));
     StateBlock::failed(Room::Panel, title, Why::plain(line), open, &theme)
 }
 
@@ -1002,9 +1008,9 @@ pub(super) fn computer_gone(machine: &str, what: &str, name: &'static str, theme
 /// nothing has changed, or, in a folder that is in no git repository, that it is in none (the line under it says what that leaves).
 fn nothing_changed(in_repository: bool) -> &'static str {
     if in_repository {
-        "No changes"
+        tr!("No changes")
     } else {
-        "Not in a git repository"
+        tr!("Not in a git repository")
     }
 }
 
@@ -1013,9 +1019,9 @@ fn nothing_changed(in_repository: bool) -> &'static str {
 /// folder of this computer the button is there and says its own line (`git_init`).
 fn nothing_changed_hint(in_repository: bool) -> &'static str {
     if in_repository {
-        "What you change shows here, to review and commit"
+        tr!("What you change shows here, to review and commit")
     } else {
-        "Undo works without it. Run git init in this folder to start one"
+        tr!("Undo works without it. Run git init in this folder to start one")
     }
 }
 
@@ -1030,10 +1036,10 @@ fn nothing_changed_line(in_repository: bool, branch: Option<&str>) -> String {
 
 /// The button of a panel that has no folder to show: the list of projects, where the folder is chosen (the chip in the head of the
 /// panels opens the same one).
-pub(super) const GO_TO_PROJECT: &str = "Go to a Project";
+pub(super) const GO_TO_PROJECT: &str = tr_const!("Go to a Project");
 
 /// What the Sessions list says of itself when it is empty: what it is for (the one button under it starts a thread).
-const SESSIONS_ARE_FOR: &str = "Your agents' sessions show here, to open again";
+const SESSIONS_ARE_FOR: &str = tr_const!("Your agents' sessions show here, to open again");
 
 /// What the line of an agent that is asked when it is clicked offers on its right (`ask_row`), by where it stands: before it was asked, to
 /// load its sessions (the word says what the click does, which is to start the agent for a moment; `Show` was read as unfolding a list that
@@ -1041,31 +1047,31 @@ const SESSIONS_ARE_FOR: &str = "Your agents' sessions show here, to open again";
 fn ask_offer(asking: bool, failed: bool, kept: bool) -> Option<&'static str> {
     match (asking, failed, kept) {
         (true, _, _) => None,
-        (false, true, _) => Some("Retry"),
-        (false, false, true) => Some("Refresh"),
-        (false, false, false) => Some("Load"),
+        (false, true, _) => Some(tr!("Retry")),
+        (false, false, true) => Some(tr!("Refresh")),
+        (false, false, false) => Some(tr!("Load")),
     }
 }
 
 /// What the one line says when agents that are asked by themselves did not tell: all their names, as the line of one of them said its own.
 fn failed_words(names: &[&str]) -> String {
-    format!("Couldn\u{2019}t load {} sessions", names.join(", "))
+    tr_f!("Couldn\u{2019}t load {names} sessions", names = names.join(", "))
 }
 
 /// The tooltip's first words for them, and what it adds: why each did not tell.
 fn failed_tip_title(failed: &[(&str, &String)]) -> String {
     match failed {
-        [(name, _)] => format!("{name} did not list its sessions"),
-        _ => format!("{} did not list their sessions", failed.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ")),
+        [(name, _)] => tr_f!("{name} did not list its sessions", name = name),
+        _ => tr_f!("{names} did not list their sessions", names = failed.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ")),
     }
 }
 
 fn failed_tip_body(failed: &[(&str, &String)]) -> String {
     match failed {
-        [(_, why)] => format!("{} Check that it starts in a terminal, then try again.", controls::reason_line(why)),
+        [(_, why)] => tr_f!("{reason} Check that it starts in a terminal, then try again.", reason = controls::reason_line(why)),
         _ => {
             let each: Vec<String> = failed.iter().map(|(name, why)| format!("{name}: {}", controls::reason_line(why))).collect();
-            format!("{} Check that they start in a terminal, then try again.", each.join(" "))
+            tr_f!("{reasons} Check that they start in a terminal, then try again.", reasons = each.join(" "))
         }
     }
 }
@@ -1090,7 +1096,7 @@ fn fold_row(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
 /// What the last row says when the read of the sessions stopped at its bound (build164 s4): the list is the newest of what there is, and
 /// older sessions are in the one search and in the agent's own screen, not here. The number is the bound itself.
 fn cut_words(bound: usize) -> String {
-    format!("Newest {bound} shown")
+    tr_f!("Newest {bound} shown", bound = bound)
 }
 
 /// What the list of All folders says of the agents that are asked (build164 s8): each can say only what it was asked of, which is the folders
@@ -1099,9 +1105,9 @@ fn scope_words(names: &[String]) -> String {
     let who = match names {
         [] => String::new(),
         [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [rest @ .., last] => tr_f!("{rest} and {last}", rest = rest.join(", "), last = last),
     };
-    format!("{who} {} only the folders you opened here", if names.len() == 1 { "shows" } else { "show" })
+    tr_n!(names.len(), "{who} shows only the folders you opened here", "{who} show only the folders you opened here", who = who)
 }
 
 /// The tile of an agent at the head of a row of the Sessions panel: a small rounded square, the same wherever an agent is shown.
@@ -1141,19 +1147,24 @@ fn earlier_tip(title: &str, first: &str, named: bool, recap: Option<&str>, used:
     };
     let mut told = Vec::new();
     if named {
-        told.push(format!("First asked: {}", sentence(first)));
+        told.push(tr_f!("First asked: {text}", text = sentence(first)));
     }
     if let Some(recap) = recap.filter(|recap| !recap.trim().is_empty()) {
-        told.push(format!("It ended: {}", sentence(recap)));
+        told.push(tr_f!("It ended: {text}", text = sentence(recap)));
     }
     if let Some(usage) = used {
-        told.push(format!(
-            "Used {} tokens ({} written, {} read for the first time){}.",
-            sessions::tokens_said(usage.total()),
-            sessions::tokens_said(usage.out),
-            sessions::tokens_said(usage.fresh),
-            if usage.cached > 0 { format!(", and read {} more from its cache", sessions::tokens_said(usage.cached)) } else { String::new() },
-        ));
+        let (total, out, fresh) = (sessions::tokens_said(usage.total()), sessions::tokens_said(usage.out), sessions::tokens_said(usage.fresh));
+        told.push(if usage.cached > 0 {
+            tr_f!(
+                "Used {total} tokens ({out} written, {fresh} read for the first time), and read {cached} more from its cache.",
+                total = total,
+                out = out,
+                fresh = fresh,
+                cached = sessions::tokens_said(usage.cached)
+            )
+        } else {
+            tr_f!("Used {total} tokens ({out} written, {fresh} read for the first time).", total = total, out = out, fresh = fresh)
+        });
     }
     (title.to_string(), told.join(" "))
 }
@@ -1803,7 +1814,7 @@ impl Workspace {
         }
         if self.machine.is_none() && !past.cwd.is_dir() {
             let shown = projects::shown(&past.cwd, crate::procinfo::home().as_deref());
-            cx.emit(WorkspaceEvent::Tell(format!("{shown} is not there any more.")));
+            cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is not there any more.", shown = shown)));
             return;
         }
         let line = format!("{command}\r");
@@ -1867,7 +1878,7 @@ impl Workspace {
         // files tell of): the command is typed there, and `$CURSIO_BIN` is the Cursio of that computer.
         if self.machine.is_none() && !cwd.is_dir() {
             let shown = projects::shown(&cwd, crate::procinfo::home().as_deref());
-            cx.emit(WorkspaceEvent::Tell(format!("{shown} is not there any more.")));
+            cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is not there any more.", shown = shown)));
             return;
         }
         let pane = self.start_session_at(at, Some(cwd), format!("{command}\r"), Some(said.id.clone()), window, cx);
@@ -1912,10 +1923,10 @@ impl Workspace {
         let field = cx.new(|cx| {
             // A name that is there shows what an empty one does once it is cleared; a note's hint is its own (an empty note takes the note away).
             let hint = match (&target_for_hint, current.is_empty()) {
-                (NameFor::Note(_), _) => session_note_rows::ADD_NOTE,
+                (NameFor::Note(_), _) => tr!(session_note_rows::ADD_NOTE),
                 (NameFor::Group(_), _) => tr!("Name the group"),
-                (_, true) => "Name it",
-                (NameFor::Session(_), false) => crate::tabs::SESSION_NAME_CLEARED,
+                (_, true) => tr!("Name it"),
+                (NameFor::Session(_), false) => tr!(crate::tabs::SESSION_NAME_CLEARED),
             };
             let mut field = Field::new(hint, theme, 12.5, window, cx);
             field.preset(current, window, cx);
@@ -2059,9 +2070,9 @@ impl Workspace {
     /// What the sessions' list says where there is no folder to list the sessions of: one sentence and the way to a project. The panel's and the open group's of the
     /// list of tabs (`list_earlier.rs`) say the same.
     pub(super) fn sessions_nofolder(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        state_block(Phase::Empty, Room::Panel, "Open a folder to see its sessions", &self.theme)
+        state_block(Phase::Empty, Room::Panel, tr!("Open a folder to see its sessions"), &self.theme)
             .icon(assets::FOLDER)
-            .action("sessions-go-to-project", GO_TO_PROJECT, cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
+            .action("sessions-go-to-project", tr!(GO_TO_PROJECT), cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
             .named("state-sessions-nofolder")
             .into_any_element()
     }
@@ -2123,7 +2134,7 @@ impl Workspace {
         let busy = |name: &str| card.asking.iter().any(|asking| asking.name == name && asking.root == root);
         let asking: Vec<&str> = by_themselves().filter(|asker| busy(&asker.name)).map(|asker| asker.name.as_str()).collect();
         if !asking.is_empty() {
-            notes.push(said(format!("Asking {}\u{2026}", asking.join(", ")), theme).into_any_element());
+            notes.push(said(tr_f!("Asking {names}\u{2026}", names = asking.join(", ")), theme).into_any_element());
         }
         // ONE line for every agent that did not tell, with one `Retry` that asks them all (build164 s6): a line for the first of them only
         // hid the others, and each of them was asked again behind the person's back.
@@ -2131,7 +2142,7 @@ impl Workspace {
         let failed: Vec<(&str, &String)> = by_themselves().filter_map(|asker| unsaid(&asker.name).map(|why| (asker.name.as_str(), why))).collect();
         if let Some(&(first, _)) = failed.first() {
             let action = probe::named(
-                controls::chip("sessions-retry-failed", "Retry", theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.retry_failed(cx))),
+                controls::chip("sessions-retry-failed", tr!("Retry"), theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.retry_failed(cx))),
                 || "sessions-retry-failed".to_string(),
             );
             notes.push(
@@ -2178,26 +2189,26 @@ impl Workspace {
         // What the line offers, the words of the line, and what its tooltip adds: the reason of a failure, how long ago it was asked.
         let offer = ask_offer(asking, failed.is_some(), kept.is_some());
         let (words, tip) = if asking {
-            (format!("{name} sessions"), Some(("It can take a minute".to_string(), "Its program may be fetched first.".to_string())))
+            (tr_f!("{name} sessions", name = name), Some((tr!("It can take a minute").to_string(), tr!("Its program may be fetched first.").to_string())))
         } else if let Some(why) = failed {
             (
-                format!("Couldn\u{2019}t load {name} sessions"),
-                Some((format!("{name} did not list its sessions"), format!("{} Check that it starts in a terminal, then try again.", controls::reason_line(why)))),
+                tr_f!("Couldn\u{2019}t load {name} sessions", name = name),
+                Some((tr_f!("{name} did not list its sessions", name = name), tr_f!("{reason} Check that it starts in a terminal, then try again.", reason = controls::reason_line(why)))),
             )
         } else if let Some(kept) = kept {
             let at = asked::time_of(kept.when);
             let count = kept.sessions.len();
             (
-                format!("{name} sessions"),
+                tr_f!("{name} sessions", name = name),
                 Some((
-                    format!("Asked {}", crate::elapsed::ago_at(sessions::wall_now(), at)),
-                    format!("{count} session{} in this project.", if count == 1 { "" } else { "s" }),
+                    tr_f!("Asked {ago}", ago = crate::elapsed::ago_at(sessions::wall_now(), at)),
+                    tr_n!(count, "{n} session in this project.", "{n} sessions in this project."),
                 )),
             )
         } else {
             (
-                format!("{name} sessions"),
-                Some((format!("Load the sessions of {name}"), "Starts it for a moment to list the sessions of this project.".to_string())),
+                tr_f!("{name} sessions", name = name),
+                Some((tr_f!("Load the sessions of {name}", name = name), tr!("Starts it for a moment to list the sessions of this project.").to_string())),
             )
         };
         let lead = if failed.is_some() && !asking {
@@ -2207,7 +2218,7 @@ impl Workspace {
         };
         let end = match offer {
             Some(label) => Some(div().flex_none().px(px(design::SM)).text_size(px(11.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_dim).child(label).into_any_element()),
-            None => Some(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child("Asking\u{2026}").into_any_element()),
+            None => Some(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(tr!("Asking\u{2026}")).into_any_element()),
         };
         let asked_name = asker.name.clone();
         let line = calm::note_line(lead, words, end, theme);
