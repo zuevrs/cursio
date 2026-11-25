@@ -232,6 +232,8 @@ pub(super) struct Telling {
     /// Thread and no part of the conversation, told again to a window that comes later.
     suggestion: Option<chat::Event>,
     recommended: Option<chat::Event>,
+    /// The levels of effort that each of the agent's models says it has (`Event::Efforts`): a state of the Thread, told again to a window that comes later.
+    efforts: Option<chat::Event>,
 }
 
 /// How often a window is told that the program is there, which is how a window that comes later knows that it
@@ -1460,6 +1462,7 @@ impl Engine {
             chat::Event::Goal { .. } => self.chat.goal = Some(event.clone()),
             chat::Event::Suggestion { .. } => self.chat.suggestion = Some(event.clone()),
             chat::Event::Recommended { .. } => self.chat.recommended = Some(event.clone()),
+            chat::Event::Efforts { .. } => self.chat.efforts = Some(event.clone()),
             chat::Event::Takes { .. } => self.chat.takes = Some(event.clone()),
             chat::Event::Wakeable { .. } => self.chat.wakeable = Some(event.clone()),
             chat::Event::TakesInTurn { .. } => self.chat.takes_in_turn = Some(event.clone()),
@@ -1678,6 +1681,9 @@ impl Engine {
         }
         if let Some(recommended) = self.chat.recommended.clone() {
             out.push(Out::Chat(recommended));
+        }
+        if let Some(efforts) = self.chat.efforts.clone() {
+            out.push(Out::Chat(efforts));
         }
         if let Some(takes) = self.chat.takes.clone() {
             out.push(Out::Chat(takes));

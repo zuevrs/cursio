@@ -23,6 +23,7 @@ fn footer(chip: &str, level: Option<&str>) -> Footer {
             forced: None,
             ran: None,
             recommended: Vec::new(),
+            efforts: Vec::new(),
         }),
         mode: None,
         others: Vec::new(),

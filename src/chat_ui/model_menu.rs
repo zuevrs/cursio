@@ -255,20 +255,21 @@ fn list_items(
                       thinks: bool,
                       lead: model_marks::Lead,
                       id_note: Option<repeats::Second>,
+                      range: Option<&chat_options::ModelRange>,
                       starred: Option<&model_stars::StarList>| {
         place += 1;
-        side_item(view, what, id, value, title, tip, current, thinks, lead, id_note, live.clone(), place - 1, starred, most)
+        side_item(view, what, id, value, title, tip, current, thinks, lead, id_note, range, live.clone(), place - 1, starred, most)
     };
     for line in &lines {
         let item = match line {
             Line::Group(name) => quiet_label(name, format!("chat-model-group-{}", crate::probe::slug(name, || "group".to_string())), live.clone()),
             Line::Model(row) => {
                 let lead = model_marks::lead_of(marks.get(row.value.as_str()).copied(), has_marks);
-                chosen(WHAT_MODEL, &control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks, lead, repeats::second_of(&repeating, row, card), stars)
+                chosen(WHAT_MODEL, &control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks, lead, repeats::second_of(&repeating, row, card), control.range_of(&row.value), stars)
             }
             Line::Rule => PopupMenuItem::separator(),
-            Line::Level(level) => chosen(WHAT_THINKING, levels_id, &level.value, &level.label, level.tip.as_deref(), level.current, false, model_marks::Lead::Nothing, None, None),
-            Line::Context(row) => chosen(WHAT_CONTEXT, context_id, &row.value, &row.label, row.tip.as_deref(), row.current, false, model_marks::Lead::Nothing, None, None),
+            Line::Level(level) => chosen(WHAT_THINKING, levels_id, &level.value, &level.label, level.tip.as_deref(), level.current, false, model_marks::Lead::Nothing, None, None, None),
+            Line::Context(row) => chosen(WHAT_CONTEXT, context_id, &row.value, &row.label, row.tip.as_deref(), row.current, false, model_marks::Lead::Nothing, None, None, None),
             Line::Note(note) => note_item(note, live.clone()),
             // Fast mode is a plain on/off by the way `footer` picks it, so a row that is not one is only a guard: it is left out.
             Line::Fast(fast) => match switch_row(view, fast, live.clone()) {
@@ -296,6 +297,7 @@ fn side_item(
     thinks: bool,
     lead: model_marks::Lead,
     id_note: Option<repeats::Second>,
+    range: Option<&chat_options::ModelRange>,
     live: LiveTheme,
     place: usize,
     stars: Option<&model_stars::StarList>,
@@ -303,15 +305,16 @@ fn side_item(
 ) -> PopupMenuItem {
     let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
     let called = Called { what, title: title.to_string() };
-    PopupMenuItem::element(side_row(&view, &id, &value, title, tip, thinks, lead, id_note, live, place, stars, most))
+    PopupMenuItem::element(side_row(&view, &id, &value, title, tip, thinks, lead, id_note, range, live, place, stars, most))
         .checked(current)
         .on_click(move |_, _, cx| {
             view.update(cx, |this, cx| this.set(id.clone(), value.clone(), Some(called.clone()), cx)).ok();
         })
 }
 
-/// What a value's row draws, without the menu's item round it: the name, the second text where another row has the name too, the mark of the company, the brain and the
-/// star. The library's list puts it in an item (`side_item`); the first menu's tab puts it in a line of its own (`tabs_view`), so that the two lists look as one.
+/// What a value's row draws, without the menu's item round it: the name, the second text where another row has the name too, the mark of the company, the brain, the levels of effort
+/// that the agent says the model has (`range`, at the right end of the line) and the star. The library's list puts it in an item (`side_item`); the first menu's tab puts it in a line of
+/// its own (`tabs_view`), so that the two lists look as one.
 #[allow(clippy::too_many_arguments)]
 fn side_row(
     view: &WeakEntity<ChatView>,
@@ -322,6 +325,7 @@ fn side_row(
     thinks: bool,
     lead: model_marks::Lead,
     id_note: Option<repeats::Second>,
+    range: Option<&chat_options::ModelRange>,
     live: LiveTheme,
     place: usize,
     stars: Option<&model_stars::StarList>,
@@ -329,6 +333,9 @@ fn side_row(
 ) -> impl Fn(&mut Window, &mut App) -> gpui::Stateful<Div> + 'static {
     let (id, value) = (id.to_string(), value.to_string());
     let probe = id_note.as_ref().map(|_| format!("chat-menu-{id}-{}-id", crate::probe::slug(&value, || "value".to_string())));
+    // The levels that the model says it has stand at the right end of its line, quiet, and the one that the agent recommends is said in the row's tooltip. The words are made once; the room
+    // they take is taken off the name's each time the row is drawn, in the window's own font.
+    let levels = range.map(|range| (SharedString::from(range.words()), range.recommended_line(), format!("chat-menu-{id}-{}-efforts", crate::probe::slug(&value, || "value".to_string()))));
     // Whether the card says that the row is only another spelling of a twin: its second text is in the quietest ink.
     let alias = id_note.as_ref().is_some_and(|second| second.quiet);
     let quiet = live;
@@ -339,13 +346,22 @@ fn side_row(
     let star = stars.map(|stars| (stars.clone(), value.clone(), title.clone(), view.clone()));
     let (row_id, row_value) = (id.clone(), value.clone());
     move |window, cx| {
-        let room = name_room(most, !matches!(lead, model_marks::Lead::Nothing), thinks, star.is_some());
+        // What the levels take of the line: their words and the gap before them.
+        let spare = levels.as_ref().map_or(0.0, |(words, ..)| meta_width(window, words) + 2.0 * RANGE_GAP);
+        let room = (name_room(most, !matches!(lead, model_marks::Lead::Nothing), thinks, star.is_some()) - spare).max(0.0);
         let told = repeats::told(&title, tip.as_deref(), &row_value, id_note.as_ref().map(|second| second.words.as_str()), room, &|text| name_width(window, text), &|text| meta_width(window, text));
         let under = match (&told.second, &probe) {
             (Some(words), Some(name)) => Some(SecondLine { words: SharedString::from(words.clone()), probe: name.clone(), ink: repeats::second_ink(&quiet.get(), alias) }),
             _ => None,
         };
-        let row = choice_row_marked(&row_id, &row_value, &told.name.text, told.tip.as_deref(), thinks, lead, under, quiet.clone())(window, cx);
+        let trailing = levels.as_ref().map(|(words, _, probe)| Trailing { words: words.clone(), probe: probe.clone(), ink: quiet.get().text_dim });
+        // The tooltip says the level that the agent recommends for the model after what it says of the row already.
+        let tip_said = match (&told.tip, &levels) {
+            (Some(said), Some((_, recommended, _))) => Some(format!("{said}\n{recommended}")),
+            (None, Some((_, recommended, _))) => Some(recommended.clone()),
+            (said, None) => said.clone(),
+        };
+        let row = choice_row_marked(&row_id, &row_value, &told.name.text, tip_said.as_deref(), thinks, lead, under, trailing, quiet.clone())(window, cx);
         let row = match &star {
             Some((stars, value, title, view)) => model_stars::with_star(row, stars, value, title, view, quiet.get()),
             None => row,
@@ -391,6 +407,10 @@ fn squeezed(list: SideList, width: f32, room: Option<f32>) -> SideList {
         None => list,
     }
 }
+
+/// How far the levels of a model stand from what comes before them on its line: the gap that a row's own children are set apart by (`choice_row_marked`), which they have twice, for the
+/// spacer that keeps them at the right end of the row stands between them and the name.
+const RANGE_GAP: f32 = S2 - 2.0;
 
 /// How many points the name has in a row of a list, at most (b920): a list is as wide as a list gets once a name is too long for it (`most`, `MODEL_MENU_MAX`, or the
 /// room of a pane under 300: `room_of`), less what stands round the name in the row: the library's padding of the list and of its item, the place of the check and
@@ -439,6 +459,7 @@ fn live_control(chat: &Entity<ChatView>, cx: &App) -> Option<chat_options::Model
     let here = chat.read(cx).agent_is_here();
     let mut footer = chat_options::footer_ran(&log.who, &log.settings, log.folder_text_here(here).as_deref(), terminal.ran());
     footer.recommend(&log.recommended);
+    footer.efforts(&log.efforts);
     footer.model
 }
 

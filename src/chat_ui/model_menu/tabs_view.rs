@@ -567,7 +567,9 @@ impl AgentTabs {
                         (format!("{}-{}", self.control.id, pick.who.slug()), model_marks::Lead::Nothing, None)
                     };
                     let most = most - if star_tab { ROW_MARK + S2 - 2.0 } else { 0.0 };
-                    let row = side_row(&self.view, &id, &pick.value, &pick.title, pick.tip.as_deref(), pick.thinks, lead, second, self.live.clone(), place - 1, stars.as_ref(), most)(window, cx);
+                    // The levels that the agent says one of its own models has stand at the end of the row; another agent's models say none here.
+                    let range = if own { self.control.range_of(&pick.value) } else { None };
+                    let row = side_row(&self.view, &id, &pick.value, &pick.title, pick.tip.as_deref(), pick.thinks, lead, second, range, self.live.clone(), place - 1, stars.as_ref(), most)(window, cx);
                     // In the star tab the agent's own mark stands before the name, so that a starred model says whose it is.
                     if star_tab {
                         let tile = widgets::disc(ROW_MARK, crate::mark::auto_rgb(&pick.who.name), agent_list::face_of(&pick.who.name), None, *theme);

@@ -296,6 +296,7 @@ fn the_first_menu_counts_its_rows_its_hairlines_and_the_block_of_the_levels() {
         forced: None,
         ran: None,
         recommended: Vec::new(),
+        efforts: Vec::new(),
     };
     // One model row and nothing else: the air and the row.
     assert_eq!(menus::first(&model(0, 3), 0, false), 10.0 + 30.0);

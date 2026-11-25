@@ -292,6 +292,18 @@ pub struct Choose {
     pub group: String,
 }
 
+/// The levels of effort that the agent says one of its models has, before that model is the one in use (`_meta.jetbrains.air.reasoningEfforts` on the model's own entry in its option,
+/// `acp::air::reasoning_efforts_of`): `Event::Efforts` tells one of these for each model that says any, and the model's menu says them after its name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelEfforts {
+    /// The model's own value in the agent's list of models.
+    pub model: String,
+    /// The agent's ids of the levels, the lowest first: at least one, each named once.
+    pub values: Vec<String>,
+    /// The level that the agent recommends for this model: one of `values`.
+    pub recommended: String,
+}
+
 /// A command that the agent has of its own, which a message that begins with `/` runs: `/compact`, `/review`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Command {
@@ -714,6 +726,13 @@ pub enum Event {
         on: bool,
         #[serde(default)]
         escape: bool,
+    },
+    /// The levels of effort that each of the agent's models says it has (AIR `reasoningEfforts` on the entries of the option of the model, `acp::air::efforts_in`): one `ModelEfforts` for
+    /// each model that says any, the whole of them each time, so a model that says none is not in it. The menu of the model says each model's own levels before it is picked
+    /// (`chat_options::Footer::efforts`). A state of the Thread and no part of the conversation, told again to a window that comes later. A window that does not know it lets it go.
+    Efforts {
+        #[serde(default)]
+        table: Vec<ModelEfforts>,
     },
 }
 
@@ -1893,6 +1912,8 @@ pub struct ChatLog {
     pub suggestion: Option<(u64, String)>,
     /// The values that the agent recommends for its settings, `(setting id, value)` (`Event::Recommended`).
     pub recommended: Vec<(String, String)>,
+    /// The levels of effort that each of the agent's models says it has, for the models that say any (`Event::Efforts`).
+    pub efforts: Vec<ModelEfforts>,
     /// The questions that the agent asked and does not wait for, `(id, how many questions, the first)` (`Event::Later`): one capsule in the working line stands for them until they are
     /// opened, taken back or the turn ends. No part of what waits for the person: `asked` never says them.
     pub later: Vec<(u64, usize, String)>,
@@ -3022,6 +3043,7 @@ impl ChatLog {
             Event::Suggestion { text } => self.suggestion = text.map(|text| (self.told, text)),
             Event::Failure { failure } => self.record_failure(failure),
             Event::Recommended { values } => self.recommended = values,
+            Event::Efforts { table } => self.efforts = table,
             Event::Later { id, count, title } => match self.later.iter_mut().find(|(known, ..)| *known == id) {
                 Some(held) => *held = (id, count, title),
                 None => self.later.push((id, count, title)),
@@ -4833,6 +4855,7 @@ mod tests {
                 },
             },
             Event::Recommended { values: vec![("model".into(), "sonnet".into())] },
+            Event::Efforts { table: vec![ModelEfforts { model: "opus".into(), values: vec!["low".into(), "high".into(), "max".into()], recommended: "high".into() }] },
             Event::Later { id: 7, count: 2, title: "Which environment?".into() },
             Event::LaterGone { id: 7 },
         ];

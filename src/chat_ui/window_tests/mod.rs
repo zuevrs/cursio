@@ -539,6 +539,7 @@ mod earlier_by_itself;
 mod keys_foot;
 mod binary_and_slash;
 mod dsh_rows_window;
+mod model_efforts;
 mod new_room_low;
 mod page_pickers;
 mod thought_words_under_labels;

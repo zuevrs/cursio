@@ -956,6 +956,7 @@ mod hostile_fourth;
 mod hostile_fifth;
 mod air;
 mod air_later;
+mod reasoning_efforts;
 // A question that the agent does not wait for is released with the turn that asked it, and holds no place against the asks that wait (b2831).
 mod air_later_turn;
 // A form of more fields than a person is asked in one card is cut there, with a line that says so (b2831).

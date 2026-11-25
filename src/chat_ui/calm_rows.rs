@@ -77,9 +77,11 @@ impl ChatView {
         // The folder says which settings files of the agent are read for the level that they force (`chat_options::footer_in`), where the agent is on this computer. What the agent says its
         // last turn ran at (`Terminal::ran`) is held against the pick, and says so where it is another level (`chat_options::footer_ran`).
         let mut footer = chat_options::footer_ran(&who, &settings, folder.as_deref(), term.ran());
-        // What the agent itself recommends for its model and its levels (AIR `recommendedValue`) stands in the control that the chip and the menu are made of.
+        // What the agent itself recommends for its model and its levels (AIR `recommendedValue`) stands in the control that the chip and the menu are made of, and so do the levels of effort that
+        // each of its models says it has (AIR `reasoningEfforts`).
         if let Some(log) = log.filter(|_| ready) {
             footer.recommend(&log.recommended);
+            footer.efforts(&log.efforts);
         }
         // The models that the person left out of this agent's list (`[model_hidden]`) are no rows of it, in the menu of the chip and in the first menu's own tab; the one in use is.
         if let Some(model) = footer.model.as_mut() {

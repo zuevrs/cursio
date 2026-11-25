@@ -257,6 +257,7 @@ mod tests {
             forced: None,
             ran: None,
             recommended: Vec::new(),
+            efforts: Vec::new(),
         }
     }
 

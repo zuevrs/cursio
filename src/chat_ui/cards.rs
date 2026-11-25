@@ -1294,7 +1294,7 @@ pub(super) fn choice_row_element(
     thinks: bool,
     live: LiveTheme,
 ) -> impl Fn(&mut Window, &mut App) -> gpui::Stateful<Div> + 'static {
-    choice_row_marked(id, value, title, tip, thinks, model_marks::Lead::Nothing, None, live)
+    choice_row_marked(id, value, title, tip, thinks, model_marks::Lead::Nothing, None, None, live)
 }
 
 /// What a row says on a line of its own under its name where another row of its list has the same name (`model_menu::repeats`): the words that tell it from
@@ -1307,11 +1307,22 @@ pub(super) struct SecondLine {
     pub(super) ink: gpui::Hsla,
 }
 
+/// What a model's row says at its right end, on the line of its name: the levels of effort that the agent says the model has (`Low to Max`, `chat_options::ModelRange`), at the size of a second
+/// text and in the ink that is read to choose by. The room it takes is taken off the name's (`model_menu::side_row`), so a long name is cut before it, and the name that a script reads it by is
+/// `chat-menu-{id}-{value}-efforts`.
+#[derive(Clone)]
+pub(super) struct Trailing {
+    pub(super) words: SharedString,
+    pub(super) probe: String,
+    pub(super) ink: gpui::Hsla,
+}
+
 /// The same row with the mark of the company that made the model (`model_marks`) before its name, where there is one: a logo of the one-colour
 /// set, drawn in the dim ink of the window so that it follows the theme as a glyph does, and named `chat-menu-{id}-{value}-mark-{company}` (and
 /// `chat-model-mark-{company}` for a script that only wants to know the company is there). A row of a list that has marks and has none of its own
 /// keeps the empty place of one, so that the names stand in one column; a row of a list with no marks is the row as it was. A row that has a `second` text is
-/// two lines, the name and under it that text, with the mark at the left and the brain after the name; every other row is the one line it always was.
+/// two lines, the name and under it that text, with the mark at the left and the brain after the name; every other row is the one line it always was. A row that has a `trailing` text says it
+/// at its right end on the line of the name (the levels of a model, `Trailing`), whatever else the row has.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn choice_row_marked(
     id: &str,
@@ -1321,6 +1332,7 @@ pub(super) fn choice_row_marked(
     thinks: bool,
     lead: model_marks::Lead,
     second: Option<SecondLine>,
+    trailing: Option<Trailing>,
     live: LiveTheme,
 ) -> impl Fn(&mut Window, &mut App) -> gpui::Stateful<Div> + 'static {
     let slug = crate::probe::slug(value, || "value".to_string());
@@ -1370,6 +1382,14 @@ pub(super) fn choice_row_marked(
                 row.child(div().min_w_0().flex().flex_col().py(px(S1 / 2.0)).child(first).child(under))
             }
             None => row.child(words).when(thinks, |this| this.child(brain)),
+        };
+        let row = match trailing.clone() {
+            // The room that the line has left is a spacer's, so that the levels stand against the right end of the row: a star after them (`model_stars::with_star`) asks for the room by an
+            // auto margin too, and two such margins would share it and leave the levels half way.
+            Some(Trailing { words: said, probe, ink }) => row
+                .child(div().flex_1().min_w_0())
+                .child(named(div().flex_none().text_size(px(META)).text_color(ink).child(said), move || probe.clone())),
+            None => row,
         };
         let row = row.when_some(tip.clone(), |this, tip| this.tooltip(widgets::tip_of(tip, None, theme)));
         named(row, {

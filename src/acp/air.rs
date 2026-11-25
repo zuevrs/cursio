@@ -195,6 +195,58 @@ pub(super) fn recommended_of(option: &Value) -> Option<String> {
     option.get("options").and_then(Value::as_array).filter(|list| listed(list)).map(|_| value.to_string())
 }
 
+/// The most models of a model option whose levels are kept, the most levels that one model has, and the most bytes of the id of a model and of a level. The table is ONE event that a window takes
+/// whole (`osc::REPORT_LIMIT`) and no model has more than a handful of levels, so a table that these bounds hold is far under what a window takes. A model past the first 64 is left out; a
+/// model with more levels than that, or with an id that long, says no key at all: a level that was cut to fit would be none of the agent's.
+const MOST_EFFORT_MODELS: usize = 64;
+const MOST_EFFORT_LEVELS: usize = 10;
+const MOST_MODEL_ID: usize = 128;
+const MOST_LEVEL_ID: usize = 48;
+
+/// The levels of effort that one entry of a model option says its model has (`_meta.jetbrains.air.reasoningEfforts` of the entry: `{"values": [ids, the lowest first], "recommended": one of them}`),
+/// or none. Nothing is read of the key unless all of it is well made: the entry names its model by a `value`, the key is an object, `values` is a list of strings that are none blank, have no
+/// control character and are not many nor long (`MOST_EFFORT_LEVELS`, `MOST_LEVEL_ID`) and is not empty (a level that is named twice is kept once, where it first stood), and `recommended` is one
+/// of them. Anything else is no key at all: that model has no levels of its own to say, and the agent's option of how much it thinks says what it says of the model in use, as it did.
+pub(super) fn reasoning_efforts_of(entry: &Value) -> Option<chat::ModelEfforts> {
+    let model = entry.get("value")?.as_str().filter(|model| !model.is_empty() && model.len() <= MOST_MODEL_ID)?;
+    let said = air_in(entry.get("_meta"))?.get("reasoningEfforts").filter(|said| said.is_object())?;
+    let mut values: Vec<String> = Vec::new();
+    for level in said.get("values")?.as_array()? {
+        let level = level.as_str().filter(|level| !level.trim().is_empty() && level.len() <= MOST_LEVEL_ID && !level.chars().any(char::is_control))?;
+        if !values.iter().any(|known| known == level) {
+            values.push(level.to_string());
+            if values.len() > MOST_EFFORT_LEVELS {
+                return None;
+            }
+        }
+    }
+    let recommended = said.get("recommended")?.as_str()?.trim();
+    (!values.is_empty() && values.iter().any(|level| level == recommended)).then(|| chat::ModelEfforts { model: model.to_string(), values, recommended: recommended.to_string() })
+}
+
+/// The levels that each model of a model option says it has: `reasoning_efforts_of` for each entry of its list (the entries of a group are among them), in the order of the list, for the models that
+/// say any, the first `MOST_EFFORT_MODELS` of them. A model that the list has twice is read once, where it first stands.
+pub(super) fn efforts_in(option: &Value) -> Vec<chat::ModelEfforts> {
+    let mut table: Vec<chat::ModelEfforts> = Vec::new();
+    for one in option.get("options").and_then(Value::as_array).into_iter().flatten() {
+        let entries = match one.get("options").and_then(Value::as_array) {
+            Some(group) => group.as_slice(),
+            None => std::slice::from_ref(one),
+        };
+        for entry in entries {
+            if table.len() >= MOST_EFFORT_MODELS {
+                return table;
+            }
+            if let Some(efforts) = reasoning_efforts_of(entry)
+                && !table.iter().any(|known| known.model == efforts.model)
+            {
+                table.push(efforts);
+            }
+        }
+    }
+    table
+}
+
 /// The numbers of a compaction that its report carries (`_meta.jetbrains.air.contextCompaction`, version 1): how big the context was before and after.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Compaction {
