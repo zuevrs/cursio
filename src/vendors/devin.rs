@@ -511,9 +511,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     rpc_ui: super::rpc_ui::NO_RPC_UI,
     refuses_programs: false,
     // False, as in every card, and Devin is the one card that wants it on: its page says it runs its commands through the CLIENT's terminals and sends the shell source of a
-    // command in `command` with no `args` (read 2026-11-18), and the engine of a Thread runs `command` as the name of a program and refuses anything else (`acp::engine::
-    // client_terminal`), so a turn of Devin begun with the flag would end its first command with a refusal. It is turned on after one real turn has shown what a command of
-    // Devin carries and that Stop ends it (`devin_terminals`, and the checks owed for the card).
+    // command in `command` with no `args` (read 2026-11-18), which the engine of a Thread reads as a line for a shell and runs (`acp::engine::client_terminal`, `devin_terminals`).
+    // It is turned on after one real turn has shown what a command of Devin really carries and that Stop ends it (the checks owed for the card).
     client_terminal: false,
     outer_session_env: &[],
     draft_frame: None,
