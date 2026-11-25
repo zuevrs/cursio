@@ -27,8 +27,8 @@ pub const SCHEMA: u32 = 1;
 /// method and no way to ask which ones a card replaced. `cards_tests` reads the source of every card and fails when a card overrides a
 /// method that is not named here, or the other way round, so this table cannot go stale unseen.
 const QUIRKS: [(VendorId, &[&str]); 13] = [
-    // Mended to the new fact (build226): `warm_initialize` is how long the adapter takes to answer `initialize`, written only on the two cards whose
-    // adapters are slow enough to be held ahead of a switch to a Thread (Claude Code here, OpenCode below).
+    // Mended to the new fact (build226): `warm_initialize` is how long the adapter takes to answer `initialize`, written only on the cards whose
+    // adapters are slow enough to be held ahead of a switch to a Thread (Claude Code here, OpenCode and Cursor Agent below).
     // Mended to the new fact (b2387): `hidden_commands` names the twelve commands that Claude Code's adapter advertises and its own screen hides; the `/` menu leaves them out.
     (
         VendorId::Claude,
@@ -74,7 +74,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
         &["permission_ask_shape", "pre_turn_notify", "should_retry_without_mcp_servers", "modes_repeat_thinking", "adapter_line", "startup_info"],
     ),
     // Mended to the new fact (fix471): `warm_on_screen` says that the adapter is held from the moment the agent's own screen is up; OpenCode and Cursor Agent say it.
-    (VendorId::Cursor, &["handle_custom_rpc", "failure_in_answer", "kindless_title_words", "warm_on_screen"]),
+    // Mended to the new fact (the measurement of 2026-11-25): Cursor Agent's card now gives `warm_initialize` too (1.31 s), the time that makes holding its adapter worth it.
+    (VendorId::Cursor, &["handle_custom_rpc", "failure_in_answer", "kindless_title_words", "warm_on_screen", "warm_initialize"]),
     (VendorId::OpenCode, &["steer_into_turn_request", "extract_task_subagent", "silent_start_note", "own_log", "warm_initialize", "warm_on_screen", "failure_in_answer"]),
     (VendorId::Gemini, &[]),
     (VendorId::Grok, &[]),

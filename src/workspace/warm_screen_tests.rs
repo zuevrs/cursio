@@ -17,7 +17,8 @@ fn folder() -> PathBuf {
     PathBuf::from("/work/app")
 }
 
-/// The times that the cards give: OpenCode's and Claude Code's, none for Cursor Agent (never measured).
+/// The times that the cards give in these scenes: OpenCode's and Claude Code's, and none for Cursor Agent, which stands in for a card that says `warm_on_screen` and gives no time
+/// (the real card of Cursor Agent gives one since 2026-11-25: `the_cards_say_it_for_opencode_and_cursor_agent_and_for_no_other_agent`).
 fn card(product: Product) -> Option<Duration> {
     match product {
         Product::OpenCode => Some(Duration::from_millis(2500)),
@@ -69,7 +70,7 @@ fn a_screen_of_an_agent_that_is_held_from_the_screen_gets_its_adapter_at_the_fir
 
 #[test]
 fn a_card_that_says_it_and_gives_no_time_holds_nothing_yet() {
-    // Cursor Agent says `warm_on_screen`, and its `initialize` was never measured: the time is what says that a held adapter is worth its memory.
+    // The stand-in card of these scenes gives Cursor Agent no time, as a card that says `warm_on_screen` and was not measured would: the time is what says that a held adapter is worth its memory.
     assert!(plan_at(500, &[screen(CURSOR, 0), screen(CURSOR, 30)], &[]).is_empty());
 }
 
@@ -131,5 +132,6 @@ fn the_cards_say_it_for_opencode_and_cursor_agent_and_for_no_other_agent() {
         assert_eq!(said, *product == OPENCODE || *product == CURSOR, "{}", product.key());
     }
     assert!(OPENCODE.spec().acp_quirks.warm_initialize().is_some_and(|time| time >= SLOW_FROM), "OpenCode has the time that makes holding one worth it");
-    assert_eq!(CURSOR.spec().acp_quirks.warm_initialize(), None, "Cursor Agent has none, so nothing is held for it until one is measured");
+    // Mended to the new fact (the measurement of 2026-11-25, 1.31 s): this said `None`, "nothing is held for it until one is measured".
+    assert!(CURSOR.spec().acp_quirks.warm_initialize().is_some_and(|time| time >= SLOW_FROM), "Cursor Agent has the time that makes holding one worth it");
 }

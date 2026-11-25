@@ -704,10 +704,16 @@ fn cut(line: &str, most: usize) -> String {
 }
 
 impl VendorAcpQuirks for CursorQuirks {
-    /// Held from the moment its screen is up, as OpenCode's is, once `warm_initialize` gives a time for it (fix471, his A986b). It gives none: how long Cursor Agent's adapter takes
-    /// to answer `initialize` was never measured with the real agent, so nothing is held for it yet and this says only what is to be done when a number is written.
+    /// Held from the moment its screen is up, as OpenCode's is, once `warm_initialize` gives a time for it (fix471, his A986b). It gives one now: 1.31 s, measured with the real
+    /// adapter, so the adapter is started when a pane goes to Cursor Agent's own screen and the Thread that comes back takes it.
     fn warm_on_screen(&self) -> bool {
         true
+    }
+
+    /// How long `cursor-agent acp` takes to answer `initialize`: the median of five starts of the real adapter in a private home with no model call, 1,309 ms, and 1,235 ms with a
+    /// proxy that never answers, so it does not wait for the network. It is long enough to be worth holding (more than `workspace::warm::SLOW_FROM`).
+    fn warm_initialize(&self) -> Option<std::time::Duration> {
+        Some(std::time::Duration::from_millis(1310))
     }
 
     fn handle_custom_rpc(
