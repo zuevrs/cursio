@@ -18,12 +18,12 @@ pub(super) fn other_key(opens: config::NewTabOpens) -> String {
 /// `other_key` for a window of a PC (`pc`) or not, so that one test says both.
 pub(super) fn other_key_as(pc: bool, opens: config::NewTabOpens) -> String {
     let (keys, kind) = match opens {
-        config::NewTabOpens::Thread => (crate::keymap::live::keys_or_as(pc, "new-terminal", "\u{2325}\u{2318}T"), "Terminal"),
-        config::NewTabOpens::Terminal => (crate::keymap::live::keys_or_as(pc, "new-thread", "\u{2325}\u{2318}N"), "Thread"),
+        config::NewTabOpens::Thread => (crate::keymap::live::keys_or_as(pc, "new-terminal", "\u{2325}\u{2318}T"), tr!("Terminal")),
+        config::NewTabOpens::Terminal => (crate::keymap::live::keys_or_as(pc, "new-thread", "\u{2325}\u{2318}N"), tr!("Thread")),
     };
     match keys {
-        Some(keys) => format!("{keys} opens a {kind}"),
-        None => format!("A {kind} has no key here"),
+        Some(keys) => tr_f!("{keys} opens a {kind}", keys = keys, kind = kind),
+        None => tr_f!("A {kind} has no key here", kind = kind),
     }
 }
 
@@ -36,13 +36,13 @@ impl SettingsView {
         let choice = named(
             self.segments(
                 "settings-new-tab",
-                &[("Thread", config::NewTabOpens::Thread), ("Terminal", config::NewTabOpens::Terminal)],
+                &[(tr!("Thread"), config::NewTabOpens::Thread), (tr!("Terminal"), config::NewTabOpens::Terminal)],
                 opens,
                 Pick::NewTab,
                 cx,
             ),
             || "settings-new-tab".to_string(),
         );
-        self.row_told("New tab opens", Some((SharedString::from(other_key(opens)), self.theme.text_dim)), NEW_TAB_WORDS, choice)
+        self.row_told(tr!("New tab opens"), Some((SharedString::from(other_key(opens)), self.theme.text_dim)), NEW_TAB_WORDS, choice)
     }
 }

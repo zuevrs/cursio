@@ -10,12 +10,12 @@ use crate::config::grid::{STATES, State, WAYS, Way};
 
 /// The word over the first card of the page: the two switches of the banners and of the badge and the choice of what the badge counts, which
 /// stand over the grid (`design51`, his A835). It names what the card holds without a word that is a Mac's alone.
-pub(super) const FIRST_CARD: &str = "Banners and badge";
+pub(super) const FIRST_CARD: &str = tr_const!("Banners and badge");
 /// What the grid is called, over it, and in a search.
-pub(super) const GRID_TITLE: &str = "How each state is told";
+pub(super) const GRID_TITLE: &str = tr_const!("How each state is told");
 /// The line under that, which names the four ways. ONE line where the page is 624 points wide, which leaves 552 for it (build170 p3): it was two,
 /// and nothing else moved. What Badge counts is said by the rows under the grid (`dock-badge`), so this line does not.
-pub(super) const GRID_ABOUT: &str = "Mark is the dot on a tab. Banner, Badge and Sound reach you elsewhere";
+pub(super) const GRID_ABOUT: &str = tr_const!("Mark is the dot on a tab. Banner, Badge and Sound reach you elsewhere");
 /// The words that find the grid besides its name.
 pub(super) const GRID_WORDS: &str = "notifications grid states ways working needs you waiting error failed done finished mark tab dot ring banner dock badge number sound tone chime beep quiet";
 
@@ -55,17 +55,17 @@ pub(super) fn notice_position_about() -> &'static str {
 pub(super) const NOTICE_POSITION_WORDS: &str = "notice position where notices appear toast toasts corner banner position top bottom left right middle center centre line message notifications";
 
 /// The two segments of the row `Dock badge counts`.
-pub(super) const DOCK_WAITING: &str = "Waiting";
-pub(super) const DOCK_WAITING_AND_DONE: &str = "Waiting and done";
+pub(super) const DOCK_WAITING: &str = tr_const!("Waiting");
+pub(super) const DOCK_WAITING_AND_DONE: &str = tr_const!("Waiting and done");
 /// What the row `Dock badge counts` says under its title: what its two choices are.
-pub(super) const DOCK_COUNTS_DETAIL: &str = "Done adds tabs that finished or failed unseen";
+pub(super) const DOCK_COUNTS_DETAIL: &str = tr_const!("Done adds tabs that finished or failed unseen");
 /// What it says under its title instead, while no choice is lit because the Error and the Done Badge cells say something else: where that is
 /// said. It ends with the heading of the grid (a test pins that), so a heading that is renamed carries it along.
-pub(super) const DOCK_COUNTS_SET_IN_GRID: &str = "Set in How each state is told";
+pub(super) const DOCK_COUNTS_SET_IN_GRID: &str = tr_const!("Set in How each state is told");
 
 /// The line under the title of the row `Dock badge counts`, for the choice that is lit now (none when the grid says something else).
 pub(super) fn dock_counts_detail(lit: Option<config::DockCounts>) -> &'static str {
-    if lit.is_some() { DOCK_COUNTS_DETAIL } else { DOCK_COUNTS_SET_IN_GRID }
+    if lit.is_some() { tr!(DOCK_COUNTS_DETAIL) } else { tr!(DOCK_COUNTS_SET_IN_GRID) }
 }
 
 /// The width of a column of the grid: the switch (36 points) with room on each side, so that four of them and a name fit the card of a
@@ -89,20 +89,20 @@ const IDLE: f32 = 0.5;
 pub(super) fn faded_columns_words(banner_faded: bool, badge_faded: bool) -> Option<&'static str> {
     match (banner_faded, badge_faded) {
         (false, false) => None,
-        (true, false) => Some("Turn on Banners above to use the Banner column"),
-        (false, true) => Some("Turn on Dock badge above to use the Badge column"),
-        (true, true) => Some("Turn on Banners and Dock badge above to use the Banner and Badge columns"),
+        (true, false) => Some(tr!("Turn on Banners above to use the Banner column")),
+        (false, true) => Some(tr!("Turn on Dock badge above to use the Badge column")),
+        (true, true) => Some(tr!("Turn on Banners and Dock badge above to use the Banner and Badge columns")),
     }
 }
 
 impl SettingsView {
     /// The heading, the line under it and the card of the grid, for the Notifications page.
     pub(super) fn notify_grid_items(&self, told: &config::NotificationConfig, cx: &mut Context<Self>) -> Vec<Item> {
-        let mut items = vec![Item::Heading(GRID_TITLE), Item::About(GRID_ABOUT)];
+        let mut items = vec![Item::Heading(tr!(GRID_TITLE)), Item::About(tr!(GRID_ABOUT))];
         if let Some(words) = faded_columns_words(self.grid_idle(Way::Banner, told), self.grid_idle(Way::Badge, told)) {
             items.push(Item::About(words));
         }
-        items.push(Item::Card { label: GRID_TITLE, words: GRID_WORDS, body: self.notify_grid(told, cx).into_any_element() });
+        items.push(Item::Card { label: tr!(GRID_TITLE), words: GRID_WORDS, body: self.notify_grid(told, cx).into_any_element() });
         items
     }
 
@@ -119,8 +119,8 @@ impl SettingsView {
             .collect();
         // The row above the grid lights a segment only while the grid says what the choice says; otherwise it says where the rest is told.
         let row = match self.config.dock_counts_row() {
-            Some(config::DockCounts::Waiting) => DOCK_WAITING.to_string(),
-            Some(config::DockCounts::WaitingAndDone) => DOCK_WAITING_AND_DONE.to_string(),
+            Some(config::DockCounts::Waiting) => tr!(DOCK_WAITING).to_string(),
+            Some(config::DockCounts::WaitingAndDone) => tr!(DOCK_WAITING_AND_DONE).to_string(),
             None => format!("none lit [{}]", dock_counts_detail(None)),
         };
         format!("  notify grid: {}\n  dock badge counts: {}\n", rows.join(" | "), row)
@@ -151,7 +151,7 @@ impl SettingsView {
             .h(px(HEAD))
             .child(div().flex_1().min_w(px(NAME_LEAST)).when_some(look, |side, look| {
                 side.child(named(
-                    div().text_size(px(11.5)).text_color(look.note.0).child(project_scope::SAME_FOR_EVERY_PROJECT),
+                    div().text_size(px(11.5)).text_color(look.note.0).child(tr!(project_scope::SAME_FOR_EVERY_PROJECT)),
                     || "settings-same-notification-grid".to_string(),
                 ))
             }))
@@ -244,7 +244,7 @@ impl SettingsView {
 
 /// What the search is given of the grid: its name, nothing under it, and the words that find it.
 pub(super) fn searchable() -> (&'static str, String, &'static str, Option<&'static str>) {
-    (GRID_TITLE, String::new(), GRID_WORDS, None)
+    (tr!(GRID_TITLE), String::new(), GRID_WORDS, None)
 }
 
 #[cfg(test)]
