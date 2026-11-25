@@ -4286,6 +4286,7 @@ impl Shell {
             policy,
             over_fullscreen: self.over_fullscreen,
             everywhere: self.config.rail_everywhere(),
+            outside: self.config.rail.outside,
             shown: panels.iter().any(|panel| panel.visible),
             meant,
             panels,
