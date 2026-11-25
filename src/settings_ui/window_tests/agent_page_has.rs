@@ -64,7 +64,7 @@ fn a_line_of_what_it_has_says_the_names_and_how_many_and_what_cursio_put_in_is_o
     assert!(count.right() <= line.right() + 0.5 && says.x < count.x, "the count is at the right of the names: {count:?} {says:?} in {line:?}");
     // The column of the page holds the frame, under the frame of Cursio in the agent.
     let (has, cursio) = (boxes.at("agent-page-frame-has"), boxes.at("agent-page-frame-cursio"));
-    assert!(same(has.w, 360.0) && has.y >= cursio.bottom() - 0.5, "{cursio:?} {has:?}");
+    assert!(same(has.w, cursio.w) && has.y >= cursio.bottom() - 0.5, "{cursio:?} {has:?}");
 }
 
 #[gpui_kit::test]
@@ -155,7 +155,7 @@ fn the_sessions_block_says_how_many_the_project_has_the_newest_and_where_they_ar
     }
     // It stands under the lines of what it has, in the same column, and the earlier sessions are no longer a line of how it starts.
     let (has, sessions, starts) = (boxes.at("agent-page-frame-has"), boxes.at("agent-page-frame-sessions"), boxes.at("agent-page-frame-starts"));
-    assert!(sessions.y >= has.bottom() - 0.5 && same(sessions.w, 360.0) && same(sessions.x, has.x), "{has:?} {sessions:?}");
+    assert!(sessions.y >= has.bottom() - 0.5 && same(sessions.w, has.w) && same(sessions.x, has.x), "{has:?} {sessions:?}");
     assert!(!boxes.has("agent-page-earlier") && starts.bottom() <= has.y + 0.5, "{starts:?} {has:?}");
     // The block only reads: both files are where they were.
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2, "both sessions are still there");

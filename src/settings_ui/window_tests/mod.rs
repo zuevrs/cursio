@@ -143,8 +143,8 @@ fn stand_in_computer() {
     editor_row::set_test_editors(Some(editors.to_vec()));
 }
 
-/// The settings on `page` with this config, in a window that is as GPUI's test platform gives it. The card is 680 points high there:
-/// the page under its head, which is 56 high, is 624.
+/// The settings on `page` with this config, in a window that is as GPUI's test platform gives it. The card is the biggest one there (`MOST_DOWN` high):
+/// the page is that less its head.
 pub(super) fn settings_window(cx: &mut TestAppContext, page: Page, config: &Config) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     let guard = lock_window();
     let (handle, view) = settings_window_held(cx, page, config);
@@ -739,3 +739,5 @@ mod scratch_threads_switch;
 mod show_status_bar_switch;
 // The row `Option-click moves the cursor` of the Terminal page (b3631): on until the file says `alt_click_moves_cursor = false`, a press picks the other end, and a search finds it.
 mod alt_click_row;
+// The card of the settings as it is drawn in the windows of a person, and the column of the page of an agent in it (his A1085j).
+mod sheet_room_drawn;

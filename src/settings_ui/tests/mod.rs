@@ -77,3 +77,5 @@ mod extended_palette_doors;
 mod theme_carousel;
 // The caption under the row `Animation style` (b3447): which of the style and Reduce motion say that animation is disabled.
 mod animation_caption;
+// The card of the settings for a window of a given size and the room that the page of an agent has in it (his A1085j: the sheet was too small for the settings in it).
+mod sheet_room;

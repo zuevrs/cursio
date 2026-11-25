@@ -326,9 +326,21 @@ fn lines_shown(lines: usize) -> String {
     if lines >= 1000 && lines.is_multiple_of(1000) { format!("{}k", lines / 1000) } else { lines.to_string() }
 }
 
+/// The card of the sheet of Customize, which has no list of pages beside it: it keeps the width it had. (The card of the settings follows the window: `card_shape`.)
 const WIDTH: f32 = 820.0;
-/// The side of the card that lists the pages.
-const SIDEBAR: f32 = 196.0;
+/// The side of the card that lists the pages: 200, the least that Rex Beta gives the list of its settings window (its divider is held between 200 and 240) and the
+/// most that Cursor's settings give theirs (a quarter of the room, never over 200). It was 196, under the least of Rex's; what a card has beyond it goes to the page.
+const SIDEBAR: f32 = 200.0;
+/// How much of the window's width the card takes, up to `MOST_ACROSS`.
+const SHARE_ACROSS: f32 = 0.94;
+/// Down it takes 92 %, where it took 88: the list of pages and the file under it want a card 678 high, and at the window that a person starts with (760 high) the card was
+/// 669, so the last page was cut and faded.
+const SHARE_DOWN: f32 = 0.92;
+/// The most that the card is wide. Beyond it the sheet stops growing: a row's words are a line of about a hundred letters there (the page is 792 wide, less the card's room, the
+/// control and the gap), and a wider sheet over a big window would be a wall; neither Rex's settings window nor Cursor's page has a limit, but neither is a sheet.
+const MOST_ACROSS: f32 = 1040.0;
+/// The most that it is high: the shape that Rex's window opens in, 740 across and 520 down, at the width of `MOST_ACROSS` (730.8, to a whole point).
+const MOST_DOWN: f32 = 731.0;
 /// The row under the field of the programs, where a refused name is told.
 const NOTE_HEIGHT: f32 = 16.0;
 /// The room between one section of a page and the next: what a heading has over it.
@@ -358,6 +370,8 @@ struct Shape {
     narrow: bool,
     /// The strip is of two lines, the room over the card is less and the head of the page is lower.
     compact: bool,
+    /// How wide the card is: the window's share of it, up to `MOST_ACROSS`.
+    across: f32,
     /// The height of the card, the room over it, and the height of the head of the page where it has no lead.
     card: f32,
     top: f32,
@@ -366,15 +380,18 @@ struct Shape {
     lead: bool,
 }
 
-/// The card for a window of `width` x `height` points. It is most of the window, and in a low and narrow one (the strip of
-/// pages would take two thirds of it) it is all of the window but a margin.
+/// The card for a window of `width` x `height` points. It is most of the window up to `MOST_ACROSS` by `MOST_DOWN`, and in a low and narrow one (the strip of
+/// pages would take two thirds of it) it is all of the window but a margin. Where the window gives it more than the most it stands in the middle of it.
 fn card_shape(width: f32, height: f32) -> Shape {
     let narrow = width < NARROW;
     let compact = narrow && height < COMPACT;
-    let top = if compact { 12.0 } else { (height * 0.06).max(24.0) };
-    let card = if compact { (height - 2.0 * top).min(680.0) } else { (height * 0.88).min(680.0) };
+    // Whole points, and the room over the card too: a card that stands at half a point puts every row in it at half a point, and the boxes that a script or a test reads are rounded to a
+    // whole point one by one, so two rows that touch are read a point apart (a head and the word under it, a row and the next).
+    let across = (width * SHARE_ACROSS).min(MOST_ACROSS).round();
+    let card = (if compact { height - 2.0 * 12.0 } else { height * SHARE_DOWN }).min(MOST_DOWN).round();
+    let top = if compact { 12.0 } else { ((height - card) / 2.0).floor().max(24.0) };
     let head = if compact { 40.0 } else { 56.0 };
-    Shape { narrow, compact, card, top, head, lead: !compact && rhythm::lead_fits(card, narrow, head) }
+    Shape { narrow, compact, across, card, top, head, lead: !compact && rhythm::lead_fits(card, narrow, head) }
 }
 /// How wide the first of two fields of a form is: the name of what is added.
 const FORM_NAME: f32 = 160.0;
@@ -5702,7 +5719,7 @@ fn over_each(listed: &[Page]) -> Vec<Option<Over>> {
 }
 
 /// How tall a row of the list of pages is and how far one is from the next. They are tighter than the lists of the window (`controls::ROW`, 32) so
-/// that the whole list, with the names of its groups, stands in the biggest card (`WIDTH` by 680) with no scroll; in a lower window it scrolls. A row was 30 high until the
+/// that the whole list, with the names of its groups, stands in the biggest card (`MOST_ACROSS` by `MOST_DOWN`) with no scroll; in a lower window it scrolls. A row was 30 high until the
 /// Diagnostics page (b2609) and the page of macOS permissions (b2608) each made the list one row longer (32 points with its gap): each alone was met by 28 (sixteen rows of 28 and
 /// their gaps are as long as the fifteen of 30 were), and with both on a Mac the seventeen rows are 26 high (seventeen rows of 26 and their gaps are 474, under the 478 that the
 /// fifteen of 30 took, and a row is still a hand tall: `controls::HIT` is 24). The page of the places that a plugin may fill (b2703) is the eighteenth row on a Mac, and 18 rows of 26 and
@@ -6001,8 +6018,8 @@ impl Render for SettingsView {
                     .rounded(px(controls::RADIUS_BIG))
                     .flex_row()
                     .when(in_rows, |card| card.flex_col())
-                    .w(px(WIDTH))
-                    .max_w(gpui_kit::relative(0.94))
+                    .w(px(if self.sheet { WIDTH } else { shape.across }))
+                    .max_w(gpui_kit::relative(SHARE_ACROSS))
                     .h(px(shape.card))
                     // A click inside is not a click on the scrim; it takes the
                     // keyboard back from the field.
@@ -6059,7 +6076,9 @@ impl Render for SettingsView {
                                         .child(SharedString::from(problem)),
                                 )
                             }),
-                    ),
+                    )
+                    // The card's own box, for the tests and the scripts that read how big the sheet is.
+                    .children(probe::mark(|| "settings-card".to_string())),
                 "settings-card",
             ))
     }

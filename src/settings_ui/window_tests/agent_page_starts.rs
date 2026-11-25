@@ -50,7 +50,7 @@ fn the_three_rows_stand_in_the_frame_of_how_it_starts_one_under_another_after_th
         assert!(boxes.has(&format!("select-agent-page-{row}")), "{row} has its menu: {:?}", names(&boxes));
         above = spot.bottom();
     }
-    assert!(same(frame.w, 360.0) && same(frame.x, column.x), "{frame:?} {column:?}");
+    assert!(same(frame.w, column.w) && same(frame.x, column.x), "{frame:?} {column:?}");
     // Claude Code writes none of its own file: the one sentence says that a value is given to it when a Thread starts.
     assert!(boxes.has("agent-page-starts-note") && boxes.at("agent-page-starts-note").y >= above - 0.5, "{:?}", names(&boxes));
     assert!(seen.contains("    start note: A value you pick is given to Claude Code when a Thread starts; its files are not touched.\n"), "{seen}");
