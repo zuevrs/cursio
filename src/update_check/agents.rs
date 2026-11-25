@@ -308,7 +308,6 @@ pub fn check(curl: &OsStr, dirs: &[PathBuf], record: Record, now: u64, pause: Du
 
 /// `check` on what `path` holds, keeping what came there: the whole of a look as the tests run it.
 #[cfg(test)]
-#[cfg(unix)]
 pub fn run(curl: &OsStr, dirs: &[PathBuf], path: &std::path::Path, now: u64) -> Record {
     let before = Record::load(path);
     let after = check(curl, dirs, before.clone(), now, Duration::ZERO);

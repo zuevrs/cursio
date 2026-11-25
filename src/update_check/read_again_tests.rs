@@ -1,20 +1,18 @@
 //! The version of an agent read AGAIN, after an update that the window followed (`agents::read_again`, build139). The programs are stand-ins that the
-//! test stages itself under the names of the cards (`testkit::stage`): one that says the version that a file of the test's own holds, so that the test can
+//! test stages itself under the names of the cards (`testkit::stage`; on Windows `testkit::stage_windows`): one that says the version that a file of the test's own holds, so that the test can
 //! change what the agent says between two reads, as an update does. No real agent runs, nothing is asked of a network, and the places that agents are
 //! searched in are given.
 
 use super::agents::*;
 #[cfg(unix)]
 use crate::testkit::stage;
-#[cfg(unix)]
+#[cfg(windows)]
+use crate::testkit::stage_windows;
 use crate::vendors::VendorId;
-#[cfg(unix)]
 use std::path::{Path, PathBuf};
-#[cfg(unix)]
 use std::time::Duration;
 
 /// A folder of this test's own: `bin` is where its agents are.
-#[cfg(unix)]
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-read-again-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -43,12 +41,25 @@ fn updatable(dir: &Path, name: &str, now: &str) {
     agent(dir, name, &format!("if [ \"$1\" = \"--version\" ]; then cat '{}/version'; fi", dir.display()));
 }
 
-#[cfg(unix)]
+/// `agent` for Windows: a batch file in `bin` (`name.cmd`) that does the same with `body`, a batch snippet, and is run once with no words.
+#[cfg(windows)]
+fn agent(dir: &Path, name: &str, body: &str) {
+    let here = dir.display();
+    let program = stage_windows::batch(&dir.join("bin"), name, &format!("if \"%~1\"==\"\" exit /b 0\n>>\"{here}\\asked\" echo %*\n{body}"));
+    stage_windows::first_run(&program);
+}
+
+/// `updatable` for Windows.
+#[cfg(windows)]
+fn updatable(dir: &Path, name: &str, now: &str) {
+    std::fs::write(dir.join("version"), now).unwrap();
+    agent(dir, name, &format!("if \"%~1\"==\"--version\" type \"{}\\version\"", dir.display()));
+}
+
 fn places(dir: &Path) -> Vec<PathBuf> {
     vec![dir.join("bin")]
 }
 
-#[cfg(unix)]
 fn asked(dir: &Path) -> Vec<String> {
     std::fs::read_to_string(dir.join("asked")).map_or_else(|_| Vec::new(), |text| text.lines().map(str::to_string).collect())
 }
@@ -58,17 +69,14 @@ fn asked(dir: &Path) -> Vec<String> {
 /// once on a loaded Mac starts a script later than that now and then (the system looks at each program that it starts, one at a time over the whole Mac), and the read
 /// then said `NO_ANSWER` to a test that was about what a read SAYS (b1481). What a read does when the program is too slow is pinned by
 /// `a_program_that_does_not_answer_in_time_is_ended_and_says_so`, with a patience of its own.
-#[cfg(unix)]
 const LOADED_GATE: Duration = Duration::from_secs(120);
 
 /// The read that `read_again` makes of the agent's version in `dir`, given `LOADED_GATE` for the answer. The start is retried by the read itself until that time
 /// (`catalogue::spawn_until`: a start that the system refuses for a moment is made again), so a program that is staged whole and run once is never given up on early.
-#[cfg(unix)]
 fn read(vendor: VendorId, dir: &Path) -> Result<String, String> {
     read_within(vendor, &places(dir), LOADED_GATE)
 }
 
-#[cfg(unix)]
 #[test]
 fn the_version_that_the_program_says_now_is_read_and_a_change_between_two_reads_is_seen() {
     let dir = folder("changes");
@@ -81,7 +89,6 @@ fn the_version_that_the_program_says_now_is_read_and_a_change_between_two_reads_
     assert_eq!(asked(&dir), ["--version", "--version"]);
 }
 
-#[cfg(unix)]
 #[test]
 fn it_reads_the_line_of_each_agent_as_the_first_look_does() {
     let dir = folder("lines");
@@ -97,7 +104,6 @@ fn it_reads_the_line_of_each_agent_as_the_first_look_does() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_program_that_is_not_there_says_so_in_the_systems_words() {
     let dir = folder("absent");
@@ -109,23 +115,31 @@ fn a_program_that_is_not_there_says_so_in_the_systems_words() {
     assert_eq!(read_again(VendorId::Claude, &[PathBuf::from("relative/bin")]), Err("it is not there".to_string()), "a relative place is no place");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_program_that_ends_with_an_error_or_says_no_version_has_its_own_words() {
     let dir = folder("fails");
+    #[cfg(unix)]
     agent(&dir, "claude", "exit 3");
+    #[cfg(windows)]
+    agent(&dir, "claude", "exit /b 3");
     assert_eq!(read(VendorId::Claude, &dir), Err(FAILED.to_string()));
     for (said, why) in [("", NO_VERSION), ("hello", NO_VERSION), ("build 9", NO_VERSION), ("\u{1b}[31m\u{1b}[0m", NO_VERSION)] {
+        #[cfg(unix)]
         agent(&dir, "claude", &format!("printf '%s\\n' '{said}'"));
+        #[cfg(windows)]
+        agent(&dir, "claude", &format!("echo.{said}"));
         assert_eq!(read(VendorId::Claude, &dir), Err(why.to_string()), "it said {said:?}");
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_program_that_does_not_answer_in_time_is_ended_and_says_so() {
     let dir = folder("hangs");
+    #[cfg(unix)]
     agent(&dir, "claude", "sleep 30");
+    // A program that waits half a minute: `ping` to this computer, once a second.
+    #[cfg(windows)]
+    agent(&dir, "claude", "ping -n 31 127.0.0.1 >nul");
     let began = std::time::Instant::now();
     assert_eq!(read_within(VendorId::Claude, &places(&dir), Duration::from_millis(300)), Err(NO_ANSWER.to_string()));
     // Under the stand-in's `sleep 30`, which is what tells a program that was let go of from one that was waited for.
@@ -135,15 +149,16 @@ fn a_program_that_does_not_answer_in_time_is_ended_and_says_so() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn a_version_that_the_program_says_on_its_other_output_is_read_too() {
     let dir = folder("stderr");
+    #[cfg(unix)]
     agent(&dir, "claude", "echo '2.1.9 (Claude Code)' >&2");
+    #[cfg(windows)]
+    agent(&dir, "claude", ">&2 echo 2.1.9 (Claude Code)");
     assert_eq!(read(VendorId::Claude, &dir), Ok("2.1.9".to_string()));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_card_with_no_way_to_ask_starts_nothing() {
     let dir = folder("no-way");
@@ -162,7 +177,6 @@ fn the_words_that_say_why_are_plain_and_go_after_a_colon() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn the_first_look_reads_from_the_card_too_and_an_agent_that_is_not_installed_is_not_a_candidate() {
     let dir = folder("candidates");
@@ -190,3 +204,28 @@ fn a_script_shim_on_windows_is_given_the_longer_time_to_say_its_version_and_a_pl
     assert_eq!(read_program(&plain, &["--version"], given, true), Err(NO_ANSWER.to_string()), "a plain program on Windows keeps what the read was given");
     assert_eq!(read_program(&shim, &["--version"], given, false), Err(NO_ANSWER.to_string()), "on a Mac the ending means nothing: the shim keeps it too");
 }
+
+/// The same on Windows, with the two programs that the names stand for: a batch file (`agent.cmd`, what npm and an agent's own installer put on a PATH) and a plain program that
+/// says the same after the same second.
+#[cfg(windows)]
+#[test]
+fn a_cmd_shim_is_given_the_longer_time_to_say_its_version_and_a_plain_program_what_the_read_was_given_on_windows() {
+    let dir = folder("shim");
+    let bin = dir.join("bin");
+    let shim = stage_windows::batch(&bin, "agent", "ping -n 2 127.0.0.1 >nul\necho 2.1.9 (Claude Code)");
+    let plain = stage_windows::built(&bin, "agent.exe", "read-again-slow", SLOW_PLAIN_SOURCE).expect("a compiler to build the stand-in with");
+    assert_eq!(shim.extension().and_then(|kind| kind.to_str()), Some("cmd"));
+    let given = Duration::from_millis(300);
+    assert_eq!(read_program(&shim, &["--version"], given, true), Ok("2.1.9".to_string()), "a shim on Windows is given the shim's time");
+    assert_eq!(read_program(&plain, &["--version"], given, true), Err(NO_ANSWER.to_string()), "a plain program on Windows keeps what the read was given");
+    assert_eq!(read_program(&shim, &["--version"], given, false), Err(NO_ANSWER.to_string()), "on a Mac the ending means nothing: the shim keeps it too");
+}
+
+/// A plain program that says its version after a second.
+#[cfg(windows)]
+const SLOW_PLAIN_SOURCE: &str = r#"
+fn main() {
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    println!("2.1.9 (Claude Code)");
+}
+"#;

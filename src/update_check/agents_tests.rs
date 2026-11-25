@@ -1,28 +1,25 @@
 //! The agents' half of the pass (`agents.rs`), each rule with a test. What runs here are stand-ins that the test stages itself, whole under
-//! their names and runnable at once (`testkit::stage`): a `curl` that writes down how it was asked and answers from a file for each address,
+//! their names and runnable at once (`testkit::stage`; on Windows `testkit::stage_windows`, batch files and a program that the test builds): a `curl` that writes down how it was asked and answers from a file for each address,
 //! and agents that print a version for `--version` and write down that they were started (each agent is run once when it is staged, ending at once,
 //! so that the system's first look at a program that it has not seen is not paid out of the five seconds that the read of a version is given: see
 //! `agent`). No real `curl`, no real agent, no network and no environment is read: the programs and the places they are searched in are given.
 
 use super::agents::*;
+use super::latest_url;
 use super::{Record, DAY};
 #[cfg(unix)]
-use super::latest_url;
-#[cfg(unix)]
 use crate::testkit::stage;
+#[cfg(windows)]
+use crate::testkit::stage_windows;
 use crate::vendors::VendorId;
-#[cfg(unix)]
 use crate::vendors::update_feed::Feed;
-use std::path::PathBuf;
-#[cfg(unix)]
 use std::path::Path;
-#[cfg(unix)]
+use std::path::PathBuf;
 use std::time::Duration;
 
 const NOW: u64 = 1_800_000_000;
 
 /// What tells the first run of an agent that this run only pays the system's first look at the program: the agent ends at once and writes nothing down.
-#[cfg(unix)]
 const FIRST_LOOK: &str = "CURSIO_AGENT_FIRST_LOOK";
 
 /// A folder of this test's own: `bin` is where its agents are, `answers` is what its `curl` says.
@@ -36,7 +33,6 @@ pub(crate) fn folder(name: &str) -> PathBuf {
 }
 
 /// What the stand-in `curl` calls the file that holds its answer for an address: every sign that is not a letter or a digit is an underscore.
-#[cfg(unix)]
 fn answer_name(url: &str) -> String {
     url.chars().map(|sign| if sign.is_ascii_alphanumeric() { sign } else { '_' }).collect()
 }
@@ -55,20 +51,50 @@ pub(crate) fn curl(dir: &Path) -> PathBuf {
     )
 }
 
+/// The `curl` of a Windows: a program of the test's own, built once by the compiler that builds the tests, for a batch file is not given the words of the real one whole (`=https` is a
+/// delimiter to it) and has no `tr`. It writes down its `calls` as the script does, takes the last word for the address and says what `answers/ADDRESS` beside it holds, or ends in 22.
+#[cfg(windows)]
+pub(crate) fn curl(dir: &Path) -> PathBuf {
+    stage_windows::built(dir, "curl.exe", "update-agents-curl", CURL_SOURCE).expect("a compiler to build the stand-in with")
+}
+
+/// What `curl` is built from on Windows: the rules of the script, in the language of the tests.
+#[cfg(windows)]
+const CURL_SOURCE: &str = r#"
+use std::io::Write as _;
+
+fn main() {
+    let here = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut text = String::new();
+    for word in &args {
+        text.push_str(word);
+        text.push('\n');
+    }
+    text.push_str("--end\n");
+    let mut calls = std::fs::OpenOptions::new().create(true).append(true).open(here.join("calls")).unwrap();
+    calls.write_all(text.as_bytes()).unwrap();
+    drop(calls);
+    let last = args.last().cloned().unwrap_or_default();
+    let name: String = last.chars().map(|sign| if sign.is_ascii_alphanumeric() { sign } else { '_' }).collect();
+    match std::fs::read(here.join("answers").join(name)) {
+        Ok(body) => std::io::stdout().write_all(&body).unwrap(),
+        Err(_) => std::process::exit(22),
+    }
+}
+"#;
+
 /// What `curl` will say for this address.
-#[cfg(unix)]
 pub(crate) fn says(dir: &Path, url: &str, body: &str) {
     std::fs::write(dir.join("answers").join(answer_name(url)), body).unwrap();
 }
 
 /// How many times the stand-in `curl` was started.
-#[cfg(unix)]
 pub(super) fn runs(dir: &Path) -> usize {
     std::fs::read_to_string(dir.join("calls")).map_or(0, |calls| calls.lines().filter(|line| *line == "--end").count())
 }
 
 /// The words the stand-in `curl` was started with, the first start's.
-#[cfg(unix)]
 pub(super) fn first_call(dir: &Path) -> Vec<String> {
     let calls = std::fs::read_to_string(dir.join("calls")).unwrap();
     calls.lines().take_while(|line| *line != "--end").map(str::to_string).collect()
@@ -99,12 +125,30 @@ pub(crate) fn agent(dir: &Path, name: &str, line: &str) {
     });
 }
 
-#[cfg(unix)]
+/// The agent of a Windows: a batch file in `bin` (`name.cmd`, as a package manager puts one there) that does what the script does.
+#[cfg(windows)]
+fn stand_in(dir: &Path, name: &str, line: &str) -> PathBuf {
+    let here = dir.display();
+    stage_windows::batch(
+        &dir.join("bin"),
+        name,
+        &format!("if defined {FIRST_LOOK} exit /b 0\n>>\"{here}\\agent-runs\" echo {name} %*\nif \"%~1\"==\"--version\" echo {line}\nexit /b 0"),
+    )
+}
+
+/// `agent` for Windows: `stand_in`, run once with the first look told.
+#[cfg(windows)]
+pub(crate) fn agent(dir: &Path, name: &str, line: &str) {
+    let program = stand_in(dir, name, line);
+    stage_windows::first_run_with(&program, |command| {
+        command.env(FIRST_LOOK, "1");
+    });
+}
+
 pub(super) fn bin(dir: &Path) -> Vec<PathBuf> {
     vec![dir.join("bin")]
 }
 
-#[cfg(unix)]
 pub(crate) fn feed_url(vendor: VendorId) -> String {
     match vendor.spec().update_feed {
         Feed::Text(url) => url.to_string(),
@@ -120,7 +164,6 @@ fn manifest(version: &str) -> String {
     format!("{{\"name\":\"x\",\"version\":\"{version}\",\"dependencies\":{{\"a\":\"^1.0.0\"}},\"dist\":{{\"tarball\":\"https://registry.npmjs.org/x.tgz\"}}}}")
 }
 
-#[cfg(unix)]
 fn tag_head(repo: &str, tag: &str) -> String {
     format!("HTTP/2 302 \r\nserver: GitHub.com\r\nlocation: https://github.com/{repo}/releases/tag/{tag}\r\ncontent-length: 0\r\n\r\n")
 }
@@ -182,7 +225,6 @@ fn a_manifest_names_its_top_level_version_and_anything_else_names_none() {
     assert_eq!(read_manifest(big.as_bytes()).as_deref(), Some("2.0.0"));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_page_feed_is_one_request_that_fails_on_an_error_is_https_only_and_follows_nothing() {
     let dir = folder("text");
@@ -200,7 +242,6 @@ fn a_page_feed_is_one_request_that_fails_on_an_error_is_https_only_and_follows_n
     assert!(!words.iter().any(|word| word.contains(env!("CARGO_PKG_VERSION"))), "no version of this app is in the request");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_github_feed_is_the_head_of_the_latest_release_that_the_apps_own_check_asks_for() {
     let dir = folder("github");
@@ -220,7 +261,6 @@ fn a_github_feed_is_the_head_of_the_latest_release_that_the_apps_own_check_asks_
     assert_eq!(ask_feed(program.as_os_str(), Feed::GithubTag("other/thing")), None);
 }
 
-#[cfg(unix)]
 #[test]
 fn an_npm_feed_asks_the_latest_of_the_package_at_the_registry_and_reads_its_version() {
     let dir = folder("npm");
@@ -231,7 +271,6 @@ fn an_npm_feed_asks_the_latest_of_the_package_at_the_registry_and_reads_its_vers
     assert_eq!(ask_feed(program.as_os_str(), Feed::Npm("opencode-ai")), None, "a package that the registry does not have says nothing");
 }
 
-#[cfg(unix)]
 #[test]
 fn an_agent_with_no_feed_is_never_asked_and_a_place_that_answers_wrongly_says_nothing() {
     let dir = folder("wrong");
@@ -242,16 +281,22 @@ fn an_agent_with_no_feed_is_never_asked_and_a_place_that_answers_wrongly_says_no
     says(&dir, url, "<html>Sign in</html>");
     assert_eq!(ask_feed(program.as_os_str(), Feed::Text(url)), None, "a page that is not a version");
     // A body of more than the most there is room for is not read to the end and says nothing, and the program is let go.
+    #[cfg(unix)]
     let flood = stage::executable(&dir.join("flood"), "#!/bin/sh\nhead -c 3000000 /dev/zero | tr '\\0' '1'\n");
+    // On Windows the flood is a batch file that prints a file of three million bytes of `1`.
+    #[cfg(windows)]
+    let flood = stage_windows::flood(&dir, "flood", b'1', 3_000_000);
     assert_eq!(ask_feed(flood.as_os_str(), Feed::Text(url)), None);
     assert_eq!(ask_feed(flood.as_os_str(), Feed::Npm("opencode-ai")), None);
     // A program that is not there, and one that ends in an error with a good body in its output, say nothing.
     assert_eq!(ask_feed(dir.join("nothing-here").as_os_str(), Feed::Text(url)), None);
+    #[cfg(unix)]
     let broken = stage::executable(&dir.join("broken"), "#!/bin/sh\necho 2.1.9\nexit 22\n");
+    #[cfg(windows)]
+    let broken = stage_windows::batch(&dir, "broken", "echo 2.1.9\nexit /b 22");
     assert_eq!(ask_feed(broken.as_os_str(), Feed::Text(url)), None, "an error is not an answer, whatever it printed");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_program_that_says_no_version_is_not_asked_about_and_one_that_does_has_its_feed_asked_once() {
     let dir = folder("look");
@@ -273,7 +318,6 @@ fn a_program_that_says_no_version_is_not_asked_about_and_one_that_does_has_its_f
     assert!(started.lines().all(|line| line.ends_with(" --version")), "{started}");
 }
 
-#[cfg(unix)]
 #[test]
 fn the_agents_that_are_looked_at_are_the_installed_ones_that_have_a_feed_in_the_order_of_the_agents_page() {
     let dir = folder("candidates");
@@ -377,7 +421,6 @@ fn the_agents_have_a_day_of_their_own_and_the_rule_of_the_apps_ask() {
     assert!(super::due(&agents_answered, NOW) && !due(&agents_answered, NOW));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_whole_look_runs_each_installed_agent_once_a_day_and_never_starts_a_real_one() {
     let dir = folder("whole");
@@ -411,7 +454,6 @@ fn a_whole_look_runs_each_installed_agent_once_a_day_and_never_starts_a_real_one
     assert!(all.lines().all(|line| line.ends_with(" --version")), "{all}");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_failed_look_is_made_again_at_the_next_start_twice_in_a_day_at_the_most() {
     let dir = folder("failing");
@@ -431,7 +473,6 @@ fn a_failed_look_is_made_again_at_the_next_start_twice_in_a_day_at_the_most() {
     assert_eq!((next.agents, next.agents_failed.len(), next.agents_answered), (vec![found("claude", "2.1.2", "2.1.9")], 0, NOW + DAY + 500));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_look_that_pauses_between_agents_makes_the_pause_and_one_that_is_not_due_makes_none() {
     let dir = folder("pause");
