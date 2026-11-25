@@ -1865,3 +1865,151 @@ Archived, not deleted: Show archived in the funnel lists it again.	Заархи�
 Show {count} more	Показать ещё {count}
 This pane has no session yet to put away	В этой панели ещё нет сессии, которую можно архивировать
 This pane has no session yet to take out of the fold	В этой панели ещё нет сессии, которую можно вернуть из архива
+# src/workspace/card/session_rows.rs
+Filter or group sessions	Фильтр и группировка сессий
+State	Состояние
+Show archived	Показать архивные
+Archive all	Архивировать все
+Mark all as read	Отметить все как прочитанные
+Archive older sessions	Архивировать старые сессии
+Copy session as markdown	Копировать сессию как markdown
+Branch copied	Ветка скопирована
+Pull request link copied	Ссылка на пул-реквест скопирована
+# src/workspace/card/session_select.rs
+{count} chosen	Выбрано: {count}
+{n} session archived, not deleted: Show archived in the funnel lists it again.	Заархивирована {n} сессия, не удалена: «Показать архивные» в фильтре покажет её снова.	Заархивировано {n} сессии, не удалены: «Показать архивные» в фильтре покажет их снова.	Заархивировано {n} сессий, не удалены: «Показать архивные» в фильтре покажет их снова.
+{n} session archived, not deleted: it is under Archived at the foot of the list.	Заархивирована {n} сессия, не удалена: она в разделе «Архивные» внизу списка.	Заархивировано {n} сессии, не удалены: они в разделе «Архивные» внизу списка.	Заархивировано {n} сессий, не удалены: они в разделе «Архивные» внизу списка.
+Unarchive	Вернуть из архива
+Let go of them	Снять выбор
+# src/workspace/card/session_show.rs
+Branch	Ветка
+Show	Показать
+# src/workspace/card/session_stands.rs
+Done, not seen	Готово, не просмотрено
+The rest	Остальные
+# src/workspace/card/ship_depth.rs
+Copy name	Копировать имя
+Copied branch name to clipboard	Имя ветки скопировано в буфер обмена
+# src/workspace/card/ship_view.rs
+merged	слит
+closed	закрыт
+# src/workspace/card.rs
+On branch {name}	В ветке {name}
+Name the group	Назовите группу
+# src/workspace/close_ask.rs
+is waiting for your answer	ждёт вашего ответа
+is still working	ещё работает
+has finished, and you have not looked yet	закончил, а вы ещё не смотрели
+Go to pane	Перейти к панели
+and {n} more	и ещё {n}	и ещё {n}	и ещё {n}
+Close this tab?	Закрыть эту вкладку?
+Close this pane?	Закрыть эту панель?
+Closing it ends what is running in it.	Закрытие остановит всё, что в ней запущено.
+# src/workspace/computer_menu.rs
+Reconnect now	Переподключиться сейчас
+Retry now	Повторить сейчас
+Set up in a Terminal tab	Настроить во вкладке Терминала
+Edit in Settings	Изменить в Настройках
+Remove	Удалить
+Removed {name}: what runs there carries on	Удалён {name}: то, что там запущено, продолжает работать
+# src/workspace/continue_all.rs
+No Thread is waiting to go on after the restart	Нет Тредов, ожидающих продолжения после перезапуска
+# src/workspace/customize_view.rs
+{place}, hides when not in use	{place}, скрывается, когда не используется
+Change Theme…	Сменить тему…
+Hides when not in use	Скрывается, когда не используется
+# src/workspace/each_rows.rs
+Put the panes away	Убрать панели
+Show the panes	Показать панели
+Close pane	Закрыть панель
+# src/workspace/files_fill.rs
+The files fill the window only while the tab list is on show: the window's own buttons stand on the first card	Файлы занимают всё окно, только пока виден список вкладок: собственные кнопки окна стоят на первой карточке
+# src/workspace/files_ops.rs
+What was copied is not there any more.	Того, что было скопировано, больше нет.
+The folder to paste into is not there any more.	Папки для вставки больше нет.
+A folder is not copied into itself.	Папку нельзя скопировать в саму себя.
+{name} was not pasted: {why}.	{name} не вставлен: {why}.
+Copy remote URL	Копировать URL удалённого репозитория
+Move to Trash	Переместить в Корзину
+it has too many copies here already	здесь уже слишком много его копий
+it is not a file or a folder	это не файл и не папка
+{name} is not there any more.	{name} больше нет.
+{name} was not moved to the Trash: {why}.	{name} не перемещён в Корзину: {why}.
+Copied {name}. Paste it into a folder.	{name} скопирован. Вставьте его в папку.
+Nothing was copied yet: copy a file or a folder first.	Пока ничего не скопировано: сначала скопируйте файл или папку.
+Pasted {name}.	{name} вставлен.
+The project folder is not moved to the Trash from its own list.	Папку проекта нельзя переместить в Корзину из её собственного списка.
+Moved {name} to the Trash.	{name} перемещён в Корзину.
+# src/workspace/files_remote_url.rs
+Copied the remote URL of {name}.	URL удалённого репозитория для {name} скопирован.
+{name} is not in git yet, so it has no page on the remote.	{name} ещё не в git, поэтому у него нет страницы на удалённом сервере.
+The remote of this project is not on GitHub, GitLab or Bitbucket: Cursio does not know its web addresses.	Удалённый репозиторий этого проекта не на GitHub, GitLab или Bitbucket: Cursio не знает его веб-адресов.
+This file is not in a project that git keeps.	Этого файла нет в проекте, который ведёт git.
+This project has no remote yet.	У этого проекта ещё нет удалённого репозитория.
+The remote URL was not copied: {why}.	URL удалённого репозитория не скопирован: {why}.
+# src/workspace/files_view.rs
+Find a file	Найти файл
+Nothing here yet	Здесь пока ничего нет
+New file	Новый файл
+# src/workspace/float/fresh.rs
+New floating pane	Новая плавающая панель
+# src/workspace/foot_filter.rs
+Filter	Фильтр
+Clear the filter	Сбросить фильтр
+# src/workspace/git_bar/checkout.rs
+Save changes before switching to {}	Сохранить изменения перед переключением на {}
+Put the changes aside and switched to {}	Изменения отложены, переключено на {}
+Committed the changes and switched to {}	Изменения закоммичены, переключено на {}
+Threw the changes away and switched to {}	Изменения отброшены, переключено на {}
+Something is being done: wait for it	Идёт другая операция: дождитесь её
+# src/workspace/git_bar/turn_card.rs
+The pull request could not be read: {error}	Не удалось прочитать пул-реквест: {error}
+# src/workspace/go_to_directory.rs
+No other folder yet. The folders of your other panes, and of the commands you ran, are listed here.	Других папок пока нет. Здесь перечислены папки ваших других панелей и выполненных вами команд.
+The folders to go to are this Mac's: a window of another computer lists none.	Папки для перехода берутся с этого Mac: окно другого компьютера их не перечисляет.
+Go to folder types a cd, so it needs a shell at its prompt: this pane has a program in it	«Перейти в папку» вводит cd, поэтому нужна оболочка с приглашением: в этой панели запущена программа
+# src/workspace/handoff.rs
+{agent} was started without the hand-off brief: this shell cannot take a message of several lines as its first one	{agent} запущен без сводки передачи: эта оболочка не принимает многострочное сообщение первым
+# src/workspace/isolation.rs
+, on {branch}	, в ветке {branch}
+Your command for a new Worktree did not end well ({command}: {why}). What it said is in {log}.	Ваша команда для нового Рабочего дерева завершилась неудачно ({command}: {why}). Что она сообщила — в {log}.
+# src/workspace/limit_near.rs
+5-hour limit	Лимит на 5 часов
+Weekly limit	Недельный лимит
+Monthly limit	Месячный лимит
+{window} has {left}% left. It resets in {resets_in} ({at}).	{window}: осталось {left}%. Сброс через {resets_in} ({at}).
+{window} is {percent}% used. It resets in {resets_in} ({at}).	{window}: использовано {percent}%. Сброс через {resets_in} ({at}).
+# src/workspace/list_sections.rs
+Section	Раздел
+A section named {name} is there already	Раздел «{name}» уже есть
+Section name	Название раздела
+Rename section	Переименовать раздел
+Move section up	Переместить раздел вверх
+Move section down	Переместить раздел вниз
+Delete section	Удалить раздел
+New section…	Новый раздел…
+# src/workspace/look.rs
+{look} is kept for when the system is light.	{look} используется, когда система в светлой теме.
+{look} is kept for when the system is dark.	{look} используется, когда система в тёмной теме.
+{look} is kept for when the system is light. This window does not follow the system, so it stays as it is.	{look} используется, когда система в светлой теме. Это окно не следует за системой, поэтому остаётся как есть.
+{look} is kept for when the system is dark. This window does not follow the system, so it stays as it is.	{look} используется, когда система в тёмной теме. Это окно не следует за системой, поэтому остаётся как есть.
+# src/workspace/luau_half.rs
+its code runs in the window of the computer it is on, and this window shows another Computer	его код выполняется в окне компьютера, на котором он находится, а это окно показывает другой Компьютер
+# src/workspace/menus.rs
+Reset terminal	Сбросить терминал
+Rename pane…	Переименовать панель…
+Close other panes	Закрыть другие панели
+Show in Finder	Показать в Finder
+Preview	Просмотр
+Show all	Показать все
+# src/workspace/open_from_outside.rs
+That link is not whole, so nothing was opened.	Ссылка неполная, поэтому ничего не открыто.
+That link is too long, so nothing was opened.	Ссылка слишком длинная, поэтому ничего не открыто.
+That link asks for something that Cursio does not do, so nothing was opened.	Ссылка просит о том, чего Cursio не делает, поэтому ничего не открыто.
+That link has no words to put on a Thread.	В этой ссылке нет текста для Треда.
+That link has more words than Cursio takes from a link, so nothing was opened.	В ссылке больше текста, чем Cursio берёт из ссылки, поэтому ничего не открыто.
+That link hides something in its words, so nothing was opened.	Ссылка что-то скрывает в своём тексте, поэтому ничего не открыто.
+That link does not point at a pull request on GitHub.	Ссылка не указывает на пул-реквест на GitHub.
+That link does not say what the server is: one program to start, or one web address to reach.	В ссылке не сказано, что это за сервер: нужна одна программа для запуска или один веб-адрес.
+That link gives the server no name that the library can keep: lowercase letters, digits and hyphens.	Ссылка не даёт серверу имени, которое сможет сохранить библиотека: строчные буквы, цифры и дефисы.
+That link does not name an agent and a session that Cursio can go back to, so nothing was opened.	Ссылка не называет агента и сессию, к которым Cursio может вернуться, поэтому ничего не открыто.
