@@ -597,6 +597,8 @@ mod tests {
         let drawn = "\u{2502} \u{1b}[1mPro\u{1b}[0m \u{2503}\u{2588}\u{2588}\u{2588}\u{2588}\u{2591}\u{2591}\u{2591}\u{2591} 50% used \u{b7} resets in 2h \u{2502}";
         assert_eq!(quota_of(drawn).map(|quota| (quota.used, quota.resets_in)), Some((50.0, 7200)));
         assert_eq!(plain("\u{1b}]0;title\u{7}ok \u{1b}[2K"), "ok ");
+        // What is left of the drawn line is its words: the box lines, the bars and the dot between two words are blanks.
+        assert_eq!(plain(drawn).split_whitespace().collect::<Vec<_>>(), ["pro", "50%", "used", "resets", "in", "2h"]);
     }
 
     #[test]
