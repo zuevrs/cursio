@@ -10,6 +10,9 @@ pub(super) struct Leaving {
     pub since: Instant,
     /// What the tab said of itself as it was closed (its mark, its title, how it was).
     pub row: crate::sidebar::Row,
+    /// Whether its chip in the strip wore the plate that glides under the tab in front and not a pill of its own (`strip_moves::wears_the_plate`): its picture then fills none, and the plate
+    /// is the pill that goes on.
+    pub plated: bool,
     /// How wide its chip was in the strip, and how high its row was in the sidebar.
     pub width: f32,
     pub height: f32,
@@ -466,6 +469,7 @@ impl Workspace {
                 }
                 // A strip that shows one project keeps the tab in front among that project's (`strip_scope.rs`).
                 self.keep_to_scope(ix);
+                self.plate_goes_on_from(removed.id);
             }
         }
         self.drop_pane(id, cx);
@@ -550,6 +554,7 @@ impl Workspace {
         }
         // A strip that shows one project keeps the tab in front among that project's: the last tab of the scope closing is every project again (`strip_scope.rs`).
         self.keep_to_scope(ix);
+        self.plate_goes_on_from(tab.id);
         self.focus_current(window, cx);
         self.touch(cx);
         cx.notify();
@@ -1192,8 +1197,9 @@ impl Workspace {
             Some((pinned, project, above)) => ((pinned, project), above),
             None => ((tab.pinned, None), None),
         };
+        let plated = super::strip_moves::wears_the_plate(ix == self.active, tab.pinned, self.is_chosen(id));
         self.leaving.retain(|ghost| tabs::is_closing(ghost.age()));
-        self.leaving.push(Leaving { serial: id, since: widgets::now(), row, width, height, next, group, above });
+        self.leaving.push(Leaving { serial: id, since: widgets::now(), row, plated, width, height, next, group, above });
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(tabs::CLOSING + Duration::from_millis(40)).await;
             let _ = this.update(cx, |this, cx| {
@@ -1202,6 +1208,17 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// The tab `id` is gone and the one in front is settled: the picture of the closed tab gives its pill to the plate (`Leaving::plated`) only where the tab that takes its place wears the plate to go
+    /// on with. A pinned chip is in a row that the plate does not cross, and one chosen with others has a pill of its own: the picture keeps the pill it had while it narrows.
+    fn plate_goes_on_from(&mut self, id: u64) {
+        let carried = self.tabs.get(self.active).is_some_and(|front| super::strip_moves::wears_the_plate(true, front.pinned, self.is_chosen(front.id)));
+        if !carried {
+            for ghost in self.leaving.iter_mut().filter(|ghost| ghost.serial == id) {
+                ghost.plated = false;
+            }
+        }
     }
 
     /// Brings back a tab that was closed: the latest, or the one at `at` in the list of them. A new tab opens in the
