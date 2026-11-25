@@ -19,7 +19,7 @@ const TABLE: &str = "native-stand-in.txt";
 /// Whether the run asks for these pages: the variable is set to something that is not nothing and not `0`. A scene says it in its header (`# env:`).
 pub(super) fn asked() -> bool {
     static ASKED: OnceLock<bool> = OnceLock::new();
-    *ASKED.get_or_init(|| std::env::var("CURSIO_NATIVE_STAND_IN").is_ok_and(|asked| !asked.is_empty() && asked != "0"))
+    *ASKED.get_or_init(|| std::env::var(crate::browser::native::STAND_IN_VARIABLE).is_ok_and(|asked| !asked.is_empty() && asked != "0"))
 }
 
 /// What the file says a page is: its title, whether it goes on loading, or why it did not load.
