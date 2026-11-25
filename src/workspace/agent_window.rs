@@ -49,7 +49,8 @@ pub(crate) fn is_agent(window: WindowId, cx: &App) -> bool {
 pub(in crate::workspace) struct Seat {
     /// The agent's pane.
     pub(in crate::workspace) pane: PaneId,
-    /// Where its tab stood among the tabs, for the way back and for the layout file.
+    /// Where its tab stood among all the tabs of the window with the tabs of the agents that are out counted as well (`place_among_all`), for the way back (`place_among_those_here`) and
+    /// for the layout file. Counted among the tabs that were there when it went, it would be a place too early for an agent that went out after another one that stood before it.
     pub(in crate::workspace) at: usize,
     /// The window it is in, and the workspace of that window.
     pub(in crate::workspace) window: AnyWindowHandle,
@@ -294,6 +295,7 @@ impl Workspace {
         };
         match open_agent_window(setup, carried, cx) {
             Ok((handle, workspace)) => {
+                let at = self.place_among_all(at);
                 self.moved.push(Seat { pane: id, at, window: handle, workspace: workspace.downgrade() });
                 // The last tab that leaves is the last tab that closes, to the shell: it decides what a window with none shows.
                 if self.tabs.is_empty() {
@@ -394,13 +396,33 @@ impl Workspace {
 
     /// The agent that was out in a window of its own comes back as a tab, at the place its tab stood.
     pub(in crate::workspace) fn take_back(&mut self, carried: Carried, window: &mut Window, cx: &mut Context<Self>) {
-        let at = self.moved.iter().position(|seat| seat.pane == carried.id).map(|ix| self.moved.remove(ix).at);
+        let seat = self.moved.iter().position(|seat| seat.pane == carried.id).map(|ix| self.moved.remove(ix));
+        let at = seat.map(|seat| self.place_among_those_here(seat.at));
         self.receive_pane(carried, at, window, cx);
     }
 
-    /// The agent in pane `id` is not in a window of its own any more, and is nowhere (its program ended): its place in the layout is let go of.
+    /// The place among all the tabs (`Seat::at`) of the tab that stands at `here` among the tabs that are in this window: the places of the agents that are out are left out of the count
+    /// of the tabs here, so it is the `here`-th place that none of them has.
+    fn place_among_all(&self, here: usize) -> usize {
+        let mut out: Vec<usize> = self.moved.iter().map(|seat| seat.at).collect();
+        out.sort_unstable();
+        out.into_iter().fold(here, |place, at| if at <= place { place + 1 } else { place })
+    }
+
+    /// The place among the tabs that are in this window of the tab that stood at `place` among all of them (`Seat::at`): the agents that are out and stood before it are not here.
+    fn place_among_those_here(&self, place: usize) -> usize {
+        place.saturating_sub(self.moved.iter().filter(|seat| seat.at < place).count())
+    }
+
+    /// The agent in pane `id` is not in a window of its own any more, and is nowhere (its program ended): its place in the layout is let go of, and the agents that stood after it stand
+    /// one place nearer to the front among all the tabs.
     fn forget_seat(&mut self, id: PaneId, cx: &mut Context<Self>) {
-        self.moved.retain(|seat| seat.pane != id);
+        if let Some(ix) = self.moved.iter().position(|seat| seat.pane == id) {
+            let gone = self.moved.remove(ix).at;
+            for seat in self.moved.iter_mut().filter(|seat| seat.at > gone) {
+                seat.at -= 1;
+            }
+        }
         self.touch(cx);
         cx.notify();
     }
