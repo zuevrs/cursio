@@ -312,13 +312,32 @@ impl Holes {
 
 /// What the pointer says about where the hole should be.
 #[derive(Clone, Debug, PartialEq)]
-enum Wanted {
+pub(super) enum Wanted {
     /// Nothing is said (the pointer is in the hole, in the middle of a row that takes the tab, or between rows): the hole stays.
     Keep,
-    /// A drop would change nothing, or would be made where a line is the way to say it: the hole is where the carried rows were.
+    /// A drop would change nothing, or is refused, or would be made where a line is the way to say it: the hole is where the carried rows were.
     Own,
     /// Here, and a drop on it does this.
     Slot(HoleAt, (u64, bool)),
+}
+
+/// What a state of the drop asks of the hole while the pointer is over the row of `tab`: `same_kind` says that the carried rows and that row are both pinned or both not.
+pub(super) fn hole_for(hook: &Hook, tab: u64, same_kind: bool, listed: &[Listed], carried: &[u64], now: &HoleAt) -> Wanted {
+    match hook {
+        Hook::Takes(..) | Hook::Makes(..) => Wanted::Keep,
+        // A refused hold has no hole of its own: a hole that stayed where the earlier `Move` put it would stand under the pointer, and a drop would land in it and move the tab with no
+        // word said. The hole goes home, the row is under the pointer again, and a drop on it meets the refusal (`hook_drop`), which says why and moves nothing.
+        Hook::Idle | Hook::Refuses(_) => Wanted::Own,
+        Hook::Move { after } => match slot_for(listed, carried, tab, *after).filter(|_| same_kind) {
+            Some(slot) => Wanted::Slot(slot, (tab, *after)),
+            None => Wanted::Own,
+        },
+        // The middle of a row that the agent could be added under: the row stays where it is, so that the hold can run.
+        Hook::Holds { .. } | Hook::HoldsMake { .. } => match near_slot(listed, carried, tab, now).filter(|_| same_kind) {
+            Some((slot, after)) => Wanted::Slot(slot, (tab, after)),
+            None => Wanted::Own,
+        },
+    }
 }
 
 impl Workspace {
@@ -349,19 +368,7 @@ impl Workspace {
         // A pinned tab stays among the pinned and one that is not among the rest: across the two the line is the old answer.
         let kind = |id: u64| self.tabs.iter().find(|tab| tab.id == id).map(|tab| tab.pinned);
         let same_kind = carried.first().is_some_and(|first| kind(*first) == kind(over.tab));
-        match hook {
-            Hook::Takes(..) | Hook::Makes(..) | Hook::Refuses(_) => Wanted::Keep,
-            Hook::Idle => Wanted::Own,
-            Hook::Move { after } => match slot_for(listed, carried, over.tab, *after).filter(|_| same_kind) {
-                Some(slot) => Wanted::Slot(slot, (over.tab, *after)),
-                None => Wanted::Own,
-            },
-            // The middle of a row that the agent could be added under: the row stays where it is, so that the hold can run.
-            Hook::Holds { .. } | Hook::HoldsMake { .. } => match near_slot(listed, carried, over.tab, now).filter(|_| same_kind) {
-                Some((slot, after)) => Wanted::Slot(slot, (over.tab, after)),
-                None => Wanted::Own,
-            },
-        }
+        hole_for(hook, over.tab, same_kind, listed, carried, now)
     }
 
     /// Which side of the row of `tab` the hole is on while it is beside that row: a drop on the row goes where the hole is, so that what is done is what was shown.
