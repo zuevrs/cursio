@@ -2844,3 +2844,176 @@ Manager	Менеджер
 The agents it starts report to it	Запускаемые им агенты подчиняются ему
 # src/workspace/overview/board.rs
 Answer	Ответить
+# src/workspace/overview/board.rs
+Ship	Выпустить
+Fix CI	Починить CI
+Fix review	Исправить замечания
+Merge	Слить
+Bring back	Вернуть
+Bringing back…	Возвращаю…
+Failing	Не проходят
+Pending	Ожидают
+Passing	Проходят
+{n} check failing	{n} проверка не проходит	{n} проверки не проходят	{n} проверок не проходят
+Failing: {only}	Не проходит: {only}
+Failing: {first} and {} more	Не проходят: {first} и ещё {}
+Changes requested on #{}	Запрошены изменения в #{}
+Ready to look over	Готово к просмотру
+This tab is not in a project folder	Эта вкладка не в папке проекта
+No agent is here: what pull request #{number} says is copied	Здесь нет агента: текст пул-реквеста #{number} скопирован
+# src/acp/engine/asks.rs
+The agent asked {all} questions at once. The first {kept} are asked and {left} are left out.	Агент задал сразу много вопросов: {all}. Заданы первые {kept}, пропущено: {left}.
+# src/acp/engine/asleep.rs
+the agent was let go to save memory: a message brings it back	агента отпустили, чтобы сэкономить память: сообщение вернёт его
+waking {who}…	пробуждаю {who}…
+{who} is back	{who} снова на месте
+# src/acp/engine/door.rs
+{name} cannot use Cursio's question card, so where it needs an answer it asks in words.	{name} не может пользоваться карточкой вопросов Cursio, поэтому там, где нужен ответ, спрашивает словами.
+{name} does not take tools at an address, so Cursio cannot give it its tool that asks you with a card.	{name} не принимает инструменты по адресу, поэтому Cursio не может дать ему инструмент, который спрашивает вас карточкой.
+{who} could not reach Cursio's tools, so this Thread has none	{who} не смог добраться до инструментов Cursio, поэтому в этом Треде их нет
+{who} takes tools only at an address, so {names} is left out: only Cursio's own tools are given to it.	{who} принимает инструменты только по адресу, поэтому {names} пропущен: ему даны только собственные инструменты Cursio.	{who} принимает инструменты только по адресу, поэтому {names} пропущены: ему даны только собственные инструменты Cursio.	{who} принимает инструменты только по адресу, поэтому {names} пропущены: ему даны только собственные инструменты Cursio.
+No tools	Нет инструментов
+Cursio could not open an address to give its tools to {who}: {why}.	Cursio не смог открыть адрес, чтобы дать {who} свои инструменты: {why}.
+Start a new Thread to try again.	Начните новый Тред, чтобы попробовать снова.
+{who} could not reach the address that Cursio opened for its tools, so this Thread has none.	{who} не смог добраться до адреса, который Cursio открыл для своих инструментов, поэтому в этом Треде их нет.
+{who} takes tools at an address: Cursio's tools ({level}) reach it at a private address of this Thread, on this computer only	{who} принимает инструменты по адресу: инструменты Cursio ({level}) доходят до него по закрытому адресу этого Треда, только на этом компьютере
+{names} and {last}	{names} и {last}
+# src/acp/engine/folder.rs
+Your message was not sent: it is back in the field.	Ваше сообщение не отправлено: оно вернулось в поле.	Ваши сообщения не отправлены: они вернулись в поле.	Ваши сообщения не отправлены: они вернулись в поле.
+The folder of this Thread is gone. Start a new Thread in the project to go on.	Папки этого Треда больше нет. Начните новый Тред в проекте, чтобы продолжить.
+{shown} is not there any more.	{shown} больше нет.
+the folder of this Thread is gone ({shown}): start a new Thread in the project to go on	папки этого Треда больше нет ({shown}): начните новый Тред в проекте, чтобы продолжить
+# src/acp/engine/keep.rs
+This turn cannot be undone	Этот ход нельзя отменить
+Undo off	Отмена выключена
+Undo is off for this turn: the folder was slow to read.	Отмена выключена для этого хода: папка читалась слишком медленно.
+Nothing is needed: the next turn tries again.	Ничего делать не нужно: следующий ход попробует снова.
+Cursio keeps the files as they were before each turn with git, and git is not installed on this computer.	Cursio сохраняет файлы такими, какими они были до каждого хода, с помощью git, а git не установлен на этом компьютере.
+Install git, then open a new Thread.	Установите git, затем откройте новый Тред.
+This folder is a bare git repository, which has no files to keep.	Эта папка — «голый» git-репозиторий (bare), в нём нет файлов для сохранения.
+Open the Thread in a folder that has the files.	Откройте Тред в папке, где есть файлы.
+The folder of this Thread is not there any more.	Папки этого Треда больше нет.
+Open the Thread in a folder that exists.	Откройте Тред в существующей папке.
+Cursio could not open this folder to keep its files for undo.	Cursio не смог открыть эту папку, чтобы сохранять её файлы для отмены.
+Open the Thread in a folder with a git repository, or none.	Откройте Тред в папке с git-репозиторием или без него.
+Open the Thread in a smaller folder.	Откройте Тред в папке поменьше.
+The name of this Thread cannot be used to keep its files.	Имя этого Треда нельзя использовать для хранения его файлов.
+Open a new Thread.	Откройте новый Тред.
+The name is {name}	Имя: {name}
+Cursio lost the place where it keeps the files for undo.	Cursio потерял место, где хранит файлы для отмены.
+it said nothing	он ничего не сказал
+Git could not save the files for undo.	Git не смог сохранить файлы для отмены.
+Try again in the next turn. If it stays, check that git works in this folder.	Попробуйте снова в следующем ходе. Если не пройдёт, проверьте, что git работает в этой папке.
+git said: {}	git сообщил: {}
+# src/acp/engine/login.rs
+Signing in to {name}: omp asked for a page that is not a plain https address, so it was not opened: {shown}	Вход в {name}: omp запросил страницу, которая не является обычным https-адресом, поэтому она не открыта: {shown}
+Signing in to {name}: the page is {address}	Вход в {name}: страница — {address}
+Signed in to {name}.	Вход в {name} выполнен.
+omp gave no reason	omp не назвал причину
+Signing in to {name} failed: {why}	Не удалось войти в {name}: {why}
+# src/acp/engine/session.rs
+{name} needs Bun {minimum} or newer, and this computer has {found}: run `{command}`, then start the Thread again	Для {name} нужен Bun {minimum} или новее, а на этом компьютере {found}: выполните `{command}` и снова начните Тред
+omp ended before it answered. This Thread starts it again with omp acp.	omp завершился, не ответив. Этот Тред запускает его снова командой omp acp.
+omp ended before it answered. This Thread starts it again in its plain mode, where omp cannot ask you questions.	omp завершился, не ответив. Этот Тред запускает его снова в простом режиме, где omp не может задавать вам вопросы.
+Signing in…	Вход…
+Signing in at the terminal of this pane (Ctrl-C there gives it up)	Вход в терминале этой панели (Ctrl-C там отменяет его)
+signed in: {}	вход выполнен: {}
+signing in: {}	выполняется вход: {}
+{} does not take tools, so this Thread has none of Cursio's tools	{} не принимает инструменты, поэтому в этом Треде нет инструментов Cursio
+{} cannot fork a session. Cursio starts a new session with what was said before…	{} не умеет ответвлять сессию. Cursio начинает новую сессию с тем, что было сказано раньше…
+{} cannot fork a session	{} не умеет ответвлять сессию
+The agent made no fork. Cursio starts a new session with what was said before…	Агент не сделал ответвление. Cursio начинает новую сессию с тем, что было сказано раньше…
+Forked, but the agent would not show what was said in the new session: {}	Ответвлено, но агент не показал, что было сказано в новой сессии: {}
+The fork failed ({}). Cursio starts a new session with what was said before…	Ответвление не удалось ({}). Cursio начинает новую сессию с тем, что было сказано раньше…
+{who} does not take tools from other programs, so this Thread has none of Cursio's.	{who} не принимает инструменты от других программ, поэтому в этом Треде нет инструментов Cursio.
+Nothing to do: this is how this agent works.	Делать ничего не нужно: так работает этот агент.
+effort `{requested}` is not offered by {} (it offers no effort)	усилие `{requested}` не предлагается {} (усилий он не предлагает)
+mode `{requested}` is not offered by {} (it offers no mode)	режим `{requested}` не предлагается {} (режимов он не предлагает)
+effort `{requested}` is not offered by {} (offered: {})	усилие `{requested}` не предлагается {} (предлагается: {})
+mode `{requested}` is not offered by {} (offered: {})	режим `{requested}` не предлагается {} (предлагается: {})
+no answer	нет ответа
+# src/acp/engine/text_only.rs
+{name} was not sent: this model takes no pictures	{name}: не отправлено — эта модель не принимает картинки
+# src/acp/omp_form/answer.rs
+Select at least one	Выберите хотя бы один
+Required	Обязательно
+Enter a number	Введите число
+Must be at least {least}	Не меньше {least}
+Must be at most {most}	Не больше {most}
+Needs at least {least} characters	Минимум символов: {least}
+At most {most} characters	Максимум символов: {most}
+Enter an email address	Введите адрес электронной почты
+Enter a full URL	Введите полный URL
+Must match {pattern}	Должно соответствовать {pattern}
+# src/acp/omp_form.rs
+Choice {number}	Вариант {number}
+The form could not be answered ({field}: {why}), so it was cancelled and the turn is over.	На форму не удалось ответить ({field}: {why}), поэтому она отменена, и ход завершён.
+The form could not be answered ({why}), so it was cancelled and the turn is over.	На форму не удалось ответить ({why}), поэтому она отменена, и ход завершён.
+# src/acp/omp_helper.rs
+More calls of this helper are left out.	Остальные вызовы этого помощника пропущены.
+# src/acp/omp_rpc.rs
+The question was cancelled, so the turn is over.	Вопрос отменён, поэтому ход завершён.
+A long message from omp came in pieces that did not fit together, so it was left out.	Длинное сообщение от omp пришло частями, которые не сошлись, поэтому оно пропущено.
+The MCP server {name} did not start: {why}	MCP-сервер {name} не запустился: {why}
+omp asked for something this build cannot show yet, so it was cancelled.	omp запросил то, что эта сборка пока не умеет показывать, поэтому запрос отменён.
+omp asked a form with nothing in it that can be answered, so it was cancelled and the turn is over.	omp прислал форму, в которой не на что отвечать, поэтому она отменена, и ход завершён.
+# src/acp/omp_tree.rs
+omp could not read the tree	omp не смог прочитать дерево
+# src/acp_registry/parse.rs
+Registry agent	Агент из реестра
+# src/agent_page/cursio.rs
+Look only	Только смотреть
+Panes and browser	Панели и браузер
+Also the screen	И экран
+Same as all agents	Как у всех агентов
+Set for {agent} only	Задано только для {agent}
+{level}, by this project’s rule	{level} по правилу этого проекта
+{level}, as the Tools page has it	{level}, как на странице «Инструменты»
+This project’s rule lowers it to {level}	Правило этого проекта снижает его до {level}
+Off while remote control is off	Выключено, пока выключено удалённое управление
+ask first	спрашивать сначала
+ask before it acts	спрашивать перед действием
+edit files	править файлы
+change files without asking	менять файлы без вопросов
+do anything	делать что угодно
+do anything without asking	делать что угодно без вопросов
+# src/agent_page/starts.rs
+Model	Модель
+Effort	Усилие
+Mode	Режим
+Approval	Одобрение
+Sandbox	Песочница
+from {file}	из {file}
+saved in {file}	сохранено в {file}
+saved in Cursio’s settings	сохранено в настройках Cursio
+{agent}’s own default	собственное значение {agent} по умолчанию
+{file} cannot be read	{file} не удаётся прочитать
+Default	По умолчанию
+Unknown	Неизвестно
+Start a Thread of it to list its models	Начните его Тред, чтобы увидеть список его моделей
+A model you pick is given to {agent} when a Thread starts, not saved in its file. A Thread that runs keeps what it began with.	Выбранная вами модель передаётся {agent} при запуске Треда и не сохраняется в его файле. Работающий Тред сохраняет то, с чем начал.
+A value you pick is given to {agent} when a Thread starts; its files are not touched.	Выбранное вами значение передаётся {agent} при запуске Треда; его файлы не затрагиваются.
+# src/agents_health.rs
+It keeps no list of its sessions that Cursio can read: Cursio shows the Threads it began	Он не ведёт список своих сессий, который может прочитать Cursio: Cursio показывает Треды, которые сам начал
+# src/assets/sheet.rs
+{} pictures, stroke {} on the grid of 24, drawn at {} points	{} картинок, штрих {} на сетке 24, размер рисунка {} пт
+Icons	Значки
+# src/browser/native/dialogs.rs
+This page says	Эта страница сообщает
+{host} says	{host} сообщает
+OK	OK
+Cancel	Отмена
+# src/browser/native/model.rs
+Zoom {percent}%	Масштаб {percent}%
+# src/browser/native/suggest.rs
+Open address	Открыть адрес
+Search the web	Искать в интернете
+# src/browser/native/windows/nav.rs
+The site's certificate is for another name	Сертификат сайта выдан на другое имя
+The site's certificate has expired	Срок действия сертификата сайта истёк
+The certificate that was sent to the site has errors	В сертификате, отправленном сайту, есть ошибки
+The site's certificate was revoked	Сертификат сайта отозван
+The site's certificate is not valid	Сертификат сайта недействителен
+The server could not be reached	Не удалось связаться с сервером
+The server took too long to answer	Сервер слишком долго не отвечал
+The server's answer could not be understood	Не удалось понять ответ сервера
