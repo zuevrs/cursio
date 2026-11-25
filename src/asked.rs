@@ -15,7 +15,7 @@ use crate::agents::{self, Agent, Form};
 use crate::far::{self, Far, Question};
 use crate::sessions::Product;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -798,6 +798,8 @@ pub struct Shown {
 /// and what has no time last. A session with no title is a row like the others here (the list arranges it behind `No title (N)`).
 pub fn shown(caches: &[Cache], roots: &[PathBuf], known: &HashSet<&str>, most: usize) -> Shown {
     let mut all: Vec<Said> = Vec::new();
+    // Where each session stands in `all`, by its agent and its id: a cache of thousands of sessions is looked through once, and not once for each of them.
+    let mut place: HashMap<(&str, &str), usize> = HashMap::new();
     for cache in caches {
         let product = Product::named(&cache.agent);
         for session in &cache.sessions {
@@ -815,12 +817,13 @@ pub fn shown(caches: &[Cache], roots: &[PathBuf], known: &HashSet<&str>, most: u
                 continue;
             }
             // A session that the answers list twice is one row, and it is the copy with the later time (it has the words of the later turn; a copy with a time is later than one with none).
-            if let Some(held) = all.iter_mut().find(|one| one.agent == cache.agent && one.id == session.id) {
-                if session.at > held.at {
-                    *held = Said { agent: cache.agent.clone(), ..session.clone() };
+            if let Some(&at) = place.get(&(cache.agent.as_str(), session.id.as_str())) {
+                if session.at > all[at].at {
+                    all[at] = Said { agent: cache.agent.clone(), ..session.clone() };
                 }
                 continue;
             }
+            place.insert((cache.agent.as_str(), session.id.as_str()), all.len());
             all.push(Said { agent: cache.agent.clone(), ..session.clone() });
         }
     }
@@ -1113,7 +1116,11 @@ mod own_program_tests;
 #[cfg(test)]
 mod windows_paths_tests;
 #[cfg(test)]
+mod hostile_fourth_tests;
+#[cfg(test)]
 mod same_session_twice_tests;
+#[cfg(test)]
+mod many_sessions_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
