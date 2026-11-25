@@ -883,6 +883,39 @@ fn settled_in(place: &Place, root: &Path, status: &gitops::Status) -> Vec<String
     }
 }
 
+/// The place of the project `root` in its working tree, as git writes it after `--show-prefix`: the folders from the top of the tree to it, a slash after each, and nothing where it is the top (b4014).
+pub(super) fn prefix_of(root: &Path) -> String {
+    let top = gitops::top_of(root);
+    root.strip_prefix(&top).map(|rest| rest.components().map(|part| format!("{}/", part.as_os_str().to_string_lossy())).collect()).unwrap_or_default()
+}
+
+/// A name that git gave, said from the project's folder (b4014): git names a file from the top of the working tree, so a project that is a folder inside the tree has `app/src/lib.rs` for the file that it
+/// has as `src/lib.rs`. `prefix` is where the project stands in the tree (`prefix_of`). A file of the tree that is outside the project is said as git says it from a folder, up and over (`../docs/a.md`),
+/// a folder that is new keeps its slash, and the project's own folder is a dot.
+pub(super) fn from_project(prefix: &str, path: &str) -> String {
+    if prefix.is_empty() {
+        return path.to_string();
+    }
+    if let Some(inside) = path.strip_prefix(prefix) {
+        return if inside.is_empty() { "./".to_string() } else { inside.to_string() };
+    }
+    let project: Vec<&str> = prefix.split('/').filter(|part| !part.is_empty()).collect();
+    let named: Vec<&str> = path.split('/').collect();
+    let shared = project.iter().zip(&named).take_while(|(one, other)| one == other).count();
+    format!("{}{}", "../".repeat(project.len() - shared), named[shared..].join("/"))
+}
+
+/// How the row of a changed file says its name: the folders it is in, with a slash after each, and the name (a folder that is new keeps its slash), from the project's folder (`from_project`).
+pub(super) fn shown_name(prefix: &str, path: &str) -> (String, String) {
+    let said = from_project(prefix, path);
+    let plain = said.trim_end_matches('/');
+    let slash = if said.ends_with('/') { "/" } else { "" };
+    match plain.rsplit_once('/') {
+        Some((folders, name)) => (format!("{folders}/"), format!("{name}{slash}")),
+        None => (String::new(), format!("{plain}{slash}")),
+    }
+}
+
 /// Whether a text has no line that begins a conflict or ends it (`<<<<<<< HEAD`, `>>>>>>> branch`). The line between them
 /// is not looked for: it is a heading's underline as well.
 pub(super) fn settled_text(text: &str) -> bool {
@@ -1047,6 +1080,8 @@ pub(super) const HALFWAY_BLOCK: &str = "The switch stopped halfway: put the file
 pub(super) struct Ship {
     pub read: Option<Read>,
     pub reading: Option<Task<()>>,
+    /// The place of the project in its working tree (`prefix_of`), read once for each project: git names the files from the top of the tree, and the rows say them from the project (`shown_name`).
+    pub prefix: Option<(PathBuf, String)>,
     /// The files were seen to change, or something was done: asked again at the next look.
     pub stale: bool,
     /// Why git could not say what has changed.
@@ -1139,6 +1174,11 @@ pub(super) struct BaseRead {
 }
 
 impl Ship {
+    /// The place of the project `root` in its working tree, as it was read for that project (`prefix_of`). A project that it was not read for has none, and its names are as git gives them.
+    pub(super) fn prefix_for(&self, root: &Path) -> &str {
+        self.prefix.as_ref().filter(|(known, _)| known == root).map_or("", |(_, prefix)| prefix.as_str())
+    }
+
     /// The base that a person picked in the Branch view of `root` to compare the branch with, for the files of the Branch scope to be read against: what the list of them, and the change of
     /// each when it is opened, are read against. A pull request goes into the base that GitHub has for it, so a base that was picked is only for a branch that has none; none where nothing was picked.
     pub(super) fn picked_base(&self, root: &Path) -> Option<String> {
@@ -1335,6 +1375,7 @@ impl Workspace {
         let waiting = backing_off(ship.failed_at.as_ref(), root, ship.stale, Instant::now());
         let of = (ship.reading.is_none() && !fresh && !waiting).then(|| tree.changes().to_vec());
         let ask_author = ship.authoring.is_none() && ship.author.as_ref().is_none_or(|(known, _)| known != root);
+        let known_prefix = ship.prefix.as_ref().filter(|(known, _)| known == root).map(|(_, prefix)| prefix.clone());
         if let Some(of) = of {
             let ship = &mut self.files.card.ship;
             ship.stale = false;
@@ -1342,7 +1383,7 @@ impl Workspace {
             let there = place.clone();
             ship.reading = Some(cx.spawn(async move |this, cx| {
                 let (at, kept) = (asked.clone(), of);
-                let (said, branch_changes, settled) = cx
+                let (said, branch_changes, settled, prefix) = cx
                     .background_executor()
                     .spawn(async move {
                         let said = ask(&there, &at, &Do::Status);
@@ -1356,10 +1397,12 @@ impl Workspace {
                             Ok(value) => field::<gitops::Status>(value, "status").map(|status| settled_in(&there, &at, &status)).unwrap_or_default(),
                             Err(_) => Vec::new(),
                         };
-                        (said, branch_changes, settled)
+                        // Where the project stands in its working tree is asked once for each project, and where it is on this computer (the names of a far one are as that computer says them).
+                        let prefix = known_prefix.unwrap_or_else(|| if matches!(there, Place::Here) { prefix_of(&at) } else { String::new() });
+                        (said, branch_changes, settled, prefix)
                     })
                     .await;
-                let _ = this.update(cx, |this, cx| this.ship_read(asked, kept, said, branch_changes, settled, cx));
+                let _ = this.update(cx, |this, cx| this.ship_read(asked, kept, said, branch_changes, settled, prefix, cx));
             }));
         }
         // The picker belongs to the project it was opened for.
@@ -1421,6 +1464,7 @@ impl Workspace {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn ship_read(
         &mut self,
         root: PathBuf,
@@ -1428,6 +1472,7 @@ impl Workspace {
         said: Result<Value, gitops::Error>,
         branch_changes: Option<gitops::BranchChanges>,
         settled: Vec<String>,
+        prefix: String,
         cx: &mut Context<Self>,
     ) {
         let ship = &mut self.files.card.ship;
@@ -1437,6 +1482,7 @@ impl Workspace {
                 ship.failed_at = None;
                 if let Some(status) = field::<gitops::Status>(&value, "status") {
                     ship.trouble = None;
+                    ship.prefix = Some((root.clone(), prefix));
                     let news = ship.read.as_ref().map(|read| (&read.root, &read.status, &read.branch_changes, &read.settled))
                         != Some((&root, &status, &branch_changes, &settled));
                     let looked = root.clone();
