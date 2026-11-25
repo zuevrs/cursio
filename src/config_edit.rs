@@ -17,6 +17,8 @@ use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, Val
 mod rename;
 #[cfg(test)]
 mod rename_tests;
+#[cfg(test)]
+mod restore_newer_tests;
 
 /// What a key is set to.
 #[derive(Clone, Debug, PartialEq)]
@@ -2263,8 +2265,20 @@ fn apply_lf(text: &str, changes: &[Change]) -> Result<String, String> {
         after.push('\n');
     }
     // What is written must be a config that is read: a change that leaves
-    // none is not made.
-    let read = Config::parse(&after).map_err(|error| format!("would not be a config that Cursio can read after the change ({error})"))?;
+    // none is not made. A file that has a key the reader leaves out already (a word of a newer build, a slip of a hand: the window works with the rest of it)
+    // is still a file that is changed: what is refused is a change that leaves a key out that the file did not have out, or has out for another reason.
+    let read = match Config::parse(&after) {
+        Ok(read) => read,
+        Err(error) => {
+            let refused = format!("would not be a config that Cursio can read after the change ({error})");
+            let Ok((read, left_out)) = Config::parse_keeping_the_good_keys(&after) else { return Err(refused) };
+            let had: Vec<(String, String)> = Config::parse_keeping_the_good_keys(text).map(|(_, left)| left.into_iter().map(|one| (one.key, one.said)).collect()).unwrap_or_default();
+            if left_out.is_empty() || left_out.iter().any(|one| !had.iter().any(|(key, said)| *key == one.key && *said == one.said)) {
+                return Err(refused);
+            }
+            read
+        }
+    };
     // A schedule the reader would leave out (it keeps the others) is not written: it would be a schedule that never runs.
     for name in &written {
         if !read.schedules.list.iter().any(|one| schedule_word(&one.name) == schedule_word(name)) {
