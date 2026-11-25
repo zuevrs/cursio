@@ -8,8 +8,8 @@
 //! that neither says is left out and said so beside its line, never guessed.
 //!
 //! SEEN on 1.5.11, in short (each is told again where its field is):
-//! - Its hooks (`HOOKS`): six events, a file of NAMED hooks, and a file of the wrong shape is skipped. They were seen with `agy acp` ONLY: what stdin of a hook of a run in a pane (the
-//!   screen) holds was not seen, so the parser reads the words that the ACP run gave and a report of a screen run may differ.
+//! - Its hooks (`HOOKS`): six events, a file of NAMED hooks, and a file of the wrong shape is skipped. They were seen with `agy acp` first, and the stdin of a hook of a run in a pane (the
+//!   screen) was seen after it: the same words (the first of the two lines at the end of this list).
 //! - Two roots under `~/.gemini/`: `config/` (what a person customizes) and `antigravity-cli/` (its state); `HOME` moves both and no variable of its own does.
 //! - `agy --version` prints `1.5.11`, and `1.5.14` once the program had replaced itself; `agy version` is an error.
 //! - Its newest version is told by one JSON file for each kind of computer (`update_feed`: `manifests/darwin_arm64.json`, `darwin_amd64.json` and `linux_amd64.json` each answered `"version": "1.5.14"`
@@ -18,10 +18,13 @@
 //! - Over ACP its modes are `default`, `accept-edits` and `plan`, and a listed session carries the id that its hook payloads call `conversationId`.
 //! - In a window (1.5.14): a Thread of it answered a real turn and was ready 1.2 s after it was opened; the first switch to its own screen asks `Do you trust the contents of this project?`
 //!   (the window shows `Needs approval`), and then the screen runs `agy --conversation <the id of the Thread's session>` and shows the SAME turn, and the way back shows the same two lines.
+//! - The hooks of a SCREEN run (1.5.14 and 1.5.17, 2026-11-26): they fired inside the process tree of `agy` itself, with the same payload words as the ACP run, and INHERITED `CURSIO_PANE` and
+//!   `CURSIO_SOCK` (set in 12 of 12 events), so a hook can tell its pane by the environment; `SessionStart` came when the first message was typed, not when the program opened.
+//! - A server given in `session/new` (the same two versions, over `agy acp`): a stdio entry was TAKEN although its `initialize` has no `mcpCapabilities`, and a turn that used its tool showed a row
+//!   named `mcp_<server>_<tool>` of kind `other` with no result text on the wire, and one permission ask with the options `allow` and `deny`. That the tool's answer reaches the MODEL was not proved:
+//!   the route of that run lost the results of every tool, the program's own as well.
 //!
-//! OWED to one more real run, each left `Unknown` or off until it is seen: the stdin of a hook of a screen run; a turn that calls one of Cursio's own tools through `--tools` (its
-//! `initialize` has no `mcpCapabilities`);
-//! `agy plugin install` and where a plugin is kept; the commands and the subagents of the Customize view; which route its sign-in takes and
+//! OWED to one more real run, each left `Unknown` or off until it is seen: `agy plugin install` and where a plugin is kept; the commands and the subagents of the Customize view; which route its sign-in takes and
 //! whether that sign-in writes `modelProvider` into its settings (it keeps the route in the system keyring, which is never read here); and a Thread that comes back after it was let go of
 //! while quiet (`wake`).
 
@@ -604,7 +607,9 @@ pub const SPEC: VendorSpec = VendorSpec {
         "its start says it can load and resume a session; a Thread of it came back from its own screen with the same turn, but none was seen to come back after it was let go of while quiet, and no recording of its start is kept in `traces/`",
     ),
     // Its real `initialize` of 1.5.11 has no `mcpCapabilities` (that field names only http and sse), and a stdio entry is the protocol's baseline that every agent has to take, so the door
-    // stays `Stdio`. Whether `agy acp` takes `--tools` (Cursio's own tools in `session/new`) is NOT seen: no turn of it called one, and a card has no word yet for "takes no tool server".
+    // stays `Stdio`. SEEN on 1.5.14 and 1.5.17 (2026-11-26, over `agy acp`): a `session/new` with one stdio entry was taken, the program started that server and a turn called its tool (the row
+    // `mcp_<server>_<tool>`, kind `other`, no result text, one ask with `allow` and `deny`). That the answer of the tool reaches the model was not proved (the route of that run lost the results
+    // of every tool).
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
     // The installer that the real program was put on a Mac with, into `~/.local/bin` (no other way is on a page that was read): shown, copied or typed, never run by

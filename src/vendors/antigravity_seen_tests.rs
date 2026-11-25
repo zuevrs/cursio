@@ -237,8 +237,6 @@ fn the_newest_version_of_agy_is_told_by_the_file_of_its_kind_of_computer_and_its
 fn what_is_owed_to_one_more_real_run_is_listed_in_the_header_and_left_off_in_the_card() {
     let said = prose();
     for owed in [
-        "the stdin of a hook of a screen run",
-        "a turn that calls one of Cursio's own tools through `--tools`",
         "`agy plugin install` and where a plugin is kept",
         "the commands and the subagents of the Customize view",
         "which route its sign-in takes and whether that sign-in writes `modelProvider` into its settings",
@@ -246,6 +244,11 @@ fn what_is_owed_to_one_more_real_run_is_listed_in_the_header_and_left_off_in_the
     ] {
         assert!(said.contains(owed), "the header does not say that this is owed: {owed}");
     }
+    // Mended to the new fact (two real runs of 1.5.14 and 1.5.17, 2026-11-26): the stdin of a hook of a screen run and a turn that calls one of Cursio's own tools through `--tools` were owed, and
+    // were seen, so they are off the list of what is owed and the header says what each run showed.
+    assert!(!said.contains("the stdin of a hook of a screen run") && !said.contains("a turn that calls one of Cursio's own tools through `--tools`"));
+    assert!(said.contains("The hooks of a SCREEN run (1.5.14 and 1.5.17, 2026-11-26): they fired inside the process tree of `agy` itself"), "the header says what the hooks of a screen did");
+    assert!(said.contains("A server given in `session/new` (the same two versions, over `agy acp`): a stdio entry was TAKEN"), "and that a stdio entry of `session/new` was taken");
     // Mended to the new fact (the window run): an `agy --conversation` run on a screen was owed, and was seen, so it is not on the list of what is owed.
     assert!(!said.contains("an `agy --conversation` run on a screen with the id of a Thread"));
     // Mended to the new fact (the real look of 2026-11-21): an update feed was owed, and its place and its line were seen, so it is not on the list of what is owed either.
@@ -264,15 +267,17 @@ fn what_is_owed_to_one_more_real_run_is_listed_in_the_header_and_left_off_in_the
     assert!(spec.extension.is_none());
 }
 
+/// Mended to the new fact (two real runs of 1.5.14 and 1.5.17, 2026-11-26): the hooks were seen with `agy acp` ONLY, and the stdin of a hook of a run in a pane was owed. It was seen, with the same
+/// words, so the header says that the hooks were seen with `agy acp` first and in a run in a pane after it.
 #[test]
-fn the_header_says_which_facts_were_seen_and_which_come_from_its_pages_and_that_only_acp_was_run_with_hooks() {
+fn the_header_says_which_facts_were_seen_and_which_come_from_its_pages_and_that_a_run_in_a_pane_was_seen_with_hooks_after_the_acp_one() {
     let said = prose();
     assert!(said.contains("SEEN: read off a real `agy` 1.5.11 on 2026-11-21"), "the header says what was seen, and when");
     assert!(said.contains("no account, key or keyring of anyone's was used"), "and that no sign-in was used");
     assert!(said.contains("was then run beside a Cursio window: a Thread of it, its own screen, and the way back"), "and that a window run came after it");
     assert!(said.contains("`1.5.14` once the program had replaced itself"), "and that the version moved under it");
     assert!(said.contains("PAGES: read in its own pages (CLI commands, Headless mode) on 2026-11-18"), "and what is only from its pages");
-    assert!(said.contains("They were seen with `agy acp` ONLY"), "{said}");
-    assert!(said.contains("what stdin of a hook of a run in a pane (the screen) holds was not seen"), "{said}");
+    assert!(said.contains("They were seen with `agy acp` first, and the stdin of a hook of a run in a pane (the screen) was seen after it: the same words"), "{said}");
+    assert!(said.contains("INHERITED `CURSIO_PANE` and `CURSIO_SOCK` (set in 12 of 12 events)"), "{said}");
     assert!(said.contains("A fact that neither says is left out and said so beside its line, never guessed"));
 }
