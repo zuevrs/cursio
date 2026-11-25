@@ -335,6 +335,10 @@ impl Workspace {
         if new.secure_input_indication != old.secure_input_indication {
             cx.notify();
         }
+        if new.rail.outside != old.rail.outside {
+            // The agents that run outside Cursio come onto the rail and into the count, or leave them, at once (`elsewhere.rs`).
+            self.outside_switched(cx);
+        }
         if new.tabs != old.tabs {
             self.tabs_layout_changed(new.tabs);
         }

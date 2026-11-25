@@ -8173,6 +8173,14 @@ mod tests {
         Some((path, server))
     }
 
+    /// The same, for a person who has turned `[rail] outside` on. The setting is off until it is turned on (his A1107a), and the server reads it from the file a few times a minute: the
+    /// tests of the table say what the file said as it was last read, an hour ahead, as `a_server_told_not_to_take_them_in_says_nothing_of_them` does for the other answer.
+    fn serve_taking_outside_in(dir: &Path, rules: Option<outside::Rules>) -> Option<(PathBuf, Arc<Server>)> {
+        let (path, server) = serve_with(dir, rules)?;
+        lock(&server.outside).wanted = Some((Instant::now() + Duration::from_secs(3600), true));
+        Some((path, server))
+    }
+
     /// A window: what the server says to it arrives on a channel.
     struct Window {
         stream: UnixStream,
@@ -9285,7 +9293,7 @@ sleep 6
     #[test]
     fn an_agent_outside_is_told_to_the_windows_that_asked_and_to_no_other() {
         let dir = folder("outside-told");
-        let Some(path) = serve_in(&dir) else { return };
+        let Some((path, _server)) = serve_taking_outside_in(&dir, None) else { return };
         let watcher = Window::hearing(&path);
         let plain = Window::open(&path);
         tell_within(&path, &outside_word("claude:a", Some(AgentState::Waiting), Some("Wants to run ls"), None), Duration::from_secs(2)).unwrap();
@@ -9300,7 +9308,7 @@ sleep 6
     #[test]
     fn a_window_that_joins_later_is_told_what_is_there_at_once_and_the_end_of_a_session_takes_the_row_away() {
         let dir = folder("outside-joins");
-        let Some(path) = serve_in(&dir) else { return };
+        let Some((path, _server)) = serve_taking_outside_in(&dir, None) else { return };
         tell_within(&path, &outside_word("claude:a", Some(AgentState::Working), None, None), Duration::from_secs(2)).unwrap();
         let late = Window::hearing(&path);
         assert!(elsewhere_heard(&late, crate::testkit::slack_for(Duration::from_secs(3)), |list| list.len() == 1).is_some(), "told on joining");
@@ -9313,7 +9321,7 @@ sleep 6
     #[test]
     fn what_is_said_in_a_burst_is_told_in_a_few_lists_and_the_last_has_all() {
         let dir = folder("outside-burst");
-        let Some(path) = serve_in(&dir) else { return };
+        let Some((path, _server)) = serve_taking_outside_in(&dir, None) else { return };
         let watcher = Window::hearing(&path);
         let words: Vec<Request> = (0..10).map(|n| outside_word(&format!("claude:{n}"), Some(AgentState::Working), None, None)).collect();
         tell_all_within(&path, &words, crate::testkit::slack_for(Duration::from_secs(2))).unwrap();
@@ -9331,7 +9339,7 @@ sleep 6
     #[test]
     fn an_agent_whose_process_is_gone_is_found_out_and_the_sweep_ends_with_the_last_of_them() {
         let dir = folder("outside-gone");
-        let Some((path, server)) = serve_with(&dir, Some(outside::Rules::scaled(Duration::from_millis(1000)))) else { return };
+        let Some((path, server)) = serve_taking_outside_in(&dir, Some(outside::Rules::scaled(Duration::from_millis(1000)))) else { return };
         let watcher = Window::hearing(&path);
         let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
         tell_within(&path, &outside_word("claude:a", Some(AgentState::Working), None, Some(child.id())), Duration::from_secs(2)).unwrap();
@@ -9353,7 +9361,7 @@ sleep 6
     #[test]
     fn an_agent_that_is_done_is_let_go_of_after_its_time() {
         let dir = folder("outside-linger");
-        let Some((path, _server)) = serve_with(&dir, Some(outside::Rules::scaled(Duration::from_millis(600)))) else { return };
+        let Some((path, _server)) = serve_taking_outside_in(&dir, Some(outside::Rules::scaled(Duration::from_millis(600)))) else { return };
         let watcher = Window::hearing(&path);
         tell_within(&path, &outside_word("claude:a", Some(AgentState::Done), None, None), Duration::from_secs(2)).unwrap();
         assert!(elsewhere_heard(&watcher, crate::testkit::slack_for(Duration::from_secs(3)), |list| list.len() == 1).is_some());
