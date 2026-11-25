@@ -58,6 +58,9 @@ mod waiting_nothing_tests;
 mod secure_input_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod banner_buttons_tests;
+// The picture on a banner, from the shell's side: whose tile the next banner of a pane wears (b3508).
+#[cfg(all(test, feature = "offscreen"))]
+mod banner_picture_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_reset_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1174,6 +1177,7 @@ impl Shell {
                 if asked_in_a_pane {
                     self.notifier.bounce_if_needed(note.kind);
                 } else {
+                    self.dress_banner(&note.machine, note.pane, cx);
                     self.notifier.deliver(note.clone(), cx);
                 }
                 self.flash_if_asked(window);
@@ -1227,6 +1231,7 @@ impl Shell {
             WorkspaceEvent::BoardAnswer { pane, option, label } => self.answer_from_board(source, *pane, *option, label, window, cx),
             WorkspaceEvent::LimitReset { note, thread, all } => {
                 self.notifier.set_buttons(self.config.notifications.banner_buttons);
+                self.dress_banner(&note.machine, note.pane, cx);
                 self.notifier.limit_reset(note.clone(), thread, *all, cx);
             }
             // The palette's `Change keybinding...`: the Keyboard page, with the command's row waiting for the keys.
