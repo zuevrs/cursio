@@ -3421,8 +3421,9 @@ impl SettingsView {
                                 .text_color(look.map_or(theme.text, |look| look.title.0))
                                 .when_some(look.filter(|look| look.title.1 < 1.0), |title, look| title.opacity(look.title.1))
                                 .child(row.title),
-                            // The title's own box, for the scripts that read what a page's type comes to: `settings-row-NAME`.
-                            || format!("settings-row-{}", probe::slug(row.title, || "row".to_string())),
+                            // The title's own box, for the scripts that read what a page's type comes to: `settings-row-NAME`. The name is made of the English of the title: in a Russian window the
+                            // title is another word, and a word with no Latin letters has no name (`i18n::source`).
+                            || format!("settings-row-{}", probe::slug(crate::i18n::source(row.title), || "row".to_string())),
                         );
                         // A row with something to say beside its title has a line for both; any other keeps the title as the column's own.
                         if dim || mark.is_some() {
@@ -3439,7 +3440,7 @@ impl SettingsView {
                                             .text_color(look.map_or(theme.text_faint, |look| look.note.0))
                                             .when_some(look.filter(|look| look.note.1 < 1.0), |note, look| note.opacity(look.note.1))
                                             .child(project_scope::SAME_FOR_EVERY_PROJECT),
-                                        move || format!("settings-same-{}", probe::slug(title, || "row".to_string())),
+                                        move || format!("settings-same-{}", probe::slug(crate::i18n::source(title), || "row".to_string())),
                                     ))
                                 })
                                 .children(mark)
@@ -3478,11 +3479,11 @@ impl SettingsView {
                     // The control's own box, for the tests of the kit's row rule (`window_tests/row_kit.rs`): only a row of one line, the rest
                     // (a picture tile, chips that wrap) is not of that kind, and only while such a test asks (`probing_controls`).
                     .when(row.fit == RowFit::Line && probing_controls(), |control| {
-                        named(control, move || format!("settings-control-{}", probe::slug(title, || "row".to_string())))
+                        named(control, move || format!("settings-control-{}", probe::slug(crate::i18n::source(title), || "row".to_string())))
                     }),
             )
             // The row's own box for the tests that say a row grew with its chips: `settings-line-NAME`.
-            .when(chips, |line| named(line, move || format!("settings-line-{}", probe::slug(title, || "row".to_string()))));
+            .when(chips, |line| named(line, move || format!("settings-line-{}", probe::slug(crate::i18n::source(title), || "row".to_string()))));
         // The row of a switch is the switch's to the last point: a press on the words flips it too, and the pointer says so.
         match flip {
             Some(flip) => line
