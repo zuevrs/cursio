@@ -1047,6 +1047,10 @@ mod strip_bottom_tests;
 mod strip_hide;
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_hide_tests;
+// The card of a tab of the strip hangs from the chip and not from the pointer, so its edge is not across the labels of the chips beside (b3989).
+mod strip_card;
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_card_tests;
 // The margin that keeps the strip that hides and the way it moves (a fade of 120 ms with a slide of eight points, no wait): Rex Beta's numbers, read for the strip.
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_motion_tests;

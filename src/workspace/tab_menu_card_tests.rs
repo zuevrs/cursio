@@ -13,19 +13,19 @@ use gpui_kit::{KeyDownEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, 
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-fn center_of(name: &str) -> Point<Pixels> {
+pub(super) fn center_of(name: &str) -> Point<Pixels> {
     let (x, y) = probe::centre(name).unwrap_or_else(|| panic!("missing control {name:?}; seen:\n{}", probe::all()));
     point(px(x), px(y))
 }
 
-fn render_frame(handle: gpui_kit::AnyWindowHandle, cx: &mut TestAppContext) {
+pub(super) fn render_frame(handle: gpui_kit::AnyWindowHandle, cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
     })
     .unwrap();
 }
 
-fn move_to(handle: gpui_kit::AnyWindowHandle, at: Point<Pixels>, cx: &mut TestAppContext) {
+pub(super) fn move_to(handle: gpui_kit::AnyWindowHandle, at: Point<Pixels>, cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         let _ = window.dispatch_event(gpui_kit::PlatformInput::MouseMove(MouseMoveEvent {
             position: at,

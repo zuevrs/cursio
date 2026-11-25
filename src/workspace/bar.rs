@@ -695,7 +695,12 @@ impl Workspace {
                 // while a menu of the tabs is open: the menu and the card are never up together).
                 // The first real title of a tab comes in clear of nothing (`title_hold.rs`): where motion is wanted, and only once.
                 let title_clear = self.title_clear(tab.id);
-                let card = (!renaming && !menu_open).then(|| self.facts_card(ix, label.clone(), folder.clone(), cx)).flatten();
+                // The card hangs from the chip and not from the pointer (`strip_card.rs`); a pinned chip is in the row that does not scroll, which has no slot among the chips of the strip's.
+                let slot = (!tab.pinned).then(|| at.checked_sub(pinned_items)).flatten();
+                let card = (!renaming && !menu_open)
+                    .then(|| self.facts_card(ix, label.clone(), folder.clone(), cx))
+                    .flatten()
+                    .map(|card| super::strip_card::hung(self.tab_scroll.clone(), card, slot, !self.strip_below()));
                 // A compact chip has no name to read: it says it when it is rested on, unless it has a card that says more.
                 let says = (compact && !menu_open).then(|| {
                     widgets::tip_with(label.clone(), folder.clone().unwrap_or_else(|| if muted { tr!("Pinned tab, muted") } else { tr!("Pinned tab") }.to_string()), theme)
