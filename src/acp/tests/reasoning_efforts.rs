@@ -140,7 +140,7 @@ fn what_the_models_say_of_their_levels_is_told_once_and_again_only_when_it_chang
     let mut talk = up_with(vec![both.clone(), effort_option()]);
     let table = vec![said("sonnet", &["low", "high"], "high"), said("opus", &["low", "medium", "max"], "medium")];
     let told = talk.heard();
-    assert_eq!(efforts_told(&told), [table.clone()], "told once, with the levels of the models that say them, in the order of the list: {told:?}");
+    assert_eq!(efforts_told(&told), std::slice::from_ref(&table), "told once, with the levels of the models that say them, in the order of the list: {told:?}");
     // The same snapshot of the options tells nothing again.
     talk.update(snapshot(vec![both.clone(), effort_option()]));
     assert!(efforts_told(&talk.heard()).is_empty());

@@ -7,6 +7,9 @@ use super::menus_and_slash::{chip_of, close_menu, levels_of, models_of, open_par
 use super::model_list_edge::in_a_window;
 use super::*;
 
+/// One Thread of the test: who it is with, its settings, what its bridge says of the levels, the models of its list and the models whose rows say levels.
+type Thread<'a> = (&'a str, &'a Vec<chat::Setting>, &'a [chat::ModelEfforts], &'a [&'a str], &'a [&'a str]);
+
 fn said(model: &str, values: &[&str], recommended: &str) -> chat::ModelEfforts {
     chat::ModelEfforts { model: model.into(), values: values.iter().map(|value| (*value).to_string()).collect(), recommended: recommended.into() }
 }
@@ -57,7 +60,7 @@ fn a_models_levels_stand_after_its_name_before_it_is_picked_and_a_model_that_say
     let mut wrong = Vec::new();
     without_motion(cx, |cx| {
         // (who, its settings, what its bridge says, the models of its list, the models whose rows say levels)
-        let threads: [(&str, &Vec<chat::Setting>, &[chat::ModelEfforts], &[&str], &[&str]); 4] = [
+        let threads: [Thread<'_>; 4] = [
             ("Claude Code", &claude, &claude_says, &["claude-sonnet", "claude-opus", "claude-haiku"], &["claude-sonnet", "claude-opus"]),
             ("Codex", &codex, &codex_says, &["gpt-big", "gpt-small"], &["gpt-big", "gpt-small"]),
             // An agent that says none (omp, OpenCode, Cursor Agent, dsh send no such key): its rows are the rows that they were.
