@@ -882,11 +882,34 @@ fn socket_at(socket: PathBuf) -> Option<PathBuf> {
     (if cfg!(windows) { meta.is_file() } else { meta.file_type().is_socket() }).then_some(socket)
 }
 
+/// Whose report this is, which is not always the one whose command ran: Cursor runs the commands in `~/.claude/settings.json` as well as its own,
+/// and hands the first its own report (every one says `cursor_version`). That is Cursor Agent speaking, so it is told as Cursor Agent and under
+/// the key of Cursor's own hook, and a chat is one row on the rail, not a second one called Claude Code. The reply on standard output stays the command's.
+fn told_by<'a>(agent: &'a str, report: Option<&Value>) -> &'a str {
+    match report {
+        Some(report) if agent == "claude" && report.get("cursor_version").is_some() => "cursor",
+        _ => agent,
+    }
+}
+
+/// The folder an agent outside Cursio works in: what its report says, else for Cursor Agent the first folder its window has open and none for a chat
+/// in a window with no folder (a hook runs in the folder of a settings file, which says nothing of the chat), else the folder the hook runs in.
+fn outside_cwd(agent: &str, report: &Value) -> Option<String> {
+    if let Some(cwd) = first_text(report, &["cwd"]) {
+        return Some(cwd.to_string());
+    }
+    if agent == "cursor" {
+        return report.get("workspace_roots")?.get(0)?.as_str().filter(|root| !root.is_empty()).map(str::to_string);
+    }
+    std::env::current_dir().ok().map(|dir| dir.to_string_lossy().into_owned())
+}
+
 /// What an agent that runs outside Cursio says is put to the server as it is: the agent is found among the
 /// processes above the hook (the hook is run by a shell it started), and its session, or failing that its terminal
 /// and process, tells which agent it is. Never anything for a helper of the agent, and never a fault: the agent is not
 /// to be held up by a server that is slow or old. On Windows the processes are those of the list that the system gives (`outside::processes`).
 fn tell_outside(agent: &str, socket: &std::path::Path, report: &Value, verdict: Verdict) -> std::io::Result<()> {
+    let agent = told_by(agent, Some(report));
     let told = match with_session(verdict, report) {
         Verdict::Say(told) if told.subagent.is_none() => told,
         Verdict::Say(_) | Verdict::Nothing => return Ok(()),
@@ -895,9 +918,7 @@ fn tell_outside(agent: &str, socket: &std::path::Path, report: &Value, verdict: 
     let parent = crate::os_process::parent_id();
     let (pid, tty) = crate::outside::find_agent(parent, crate::outside::processes()).unwrap_or((parent, "??".to_string()));
     let session = told.session.clone().or_else(|| session_of(report));
-    let cwd = first_text(report, &["cwd"])
-        .map(str::to_string)
-        .or_else(|| std::env::current_dir().ok().map(|dir| dir.to_string_lossy().into_owned()));
+    let cwd = outside_cwd(agent, report);
     let request = Request::Outside {
         agent: told.agent.clone().unwrap_or_else(|| agent_name(agent)),
         key: crate::outside::key_of(agent, session.as_deref(), &tty, pid),
@@ -1077,7 +1098,7 @@ pub fn hook_command(args: &[String]) -> i32 {
                 if told.subagent.is_none() {
                     told.act = note_of(report);
                     if told.agent.is_none() && agent != "warp" {
-                        told.agent = Some(agent_name(agent));
+                        told.agent = Some(agent_name(told_by(agent, Some(report))));
                     }
                 }
                 tell(target, told)
@@ -1503,6 +1524,9 @@ mod windows_paths_tests;
 mod odd_names_tests;
 #[cfg(test)]
 mod agent_name_tests;
+/// A chat of Cursor that runs the hooks of Claude Code's settings is one row, named for Cursor Agent, in the folder of the chat.
+#[cfg(test)]
+mod cursor_by_claude_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
