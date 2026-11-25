@@ -110,6 +110,12 @@ impl ChatView {
             self.hold_again(at, words, files, cx);
             return;
         }
+        // A program that has ended has no queue to take it, and what is told to it is told to nobody: the message waits for the Thread to come back, where the words that are typed in
+        // such a Thread wait (`send_with`), and the engine's queue it came out of is gone with the program.
+        if self.terminal.read(cx).chat().is_some_and(|log| log.over) {
+            self.hold_again(self.held.len(), words, files, cx);
+            return;
+        }
         let end = self.terminal.read(cx).chat().map_or(0, rows::waiting_at_end);
         if !self.tell(&chat::Input::Say { text: words, files }, cx) {
             return;
