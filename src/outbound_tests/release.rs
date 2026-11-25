@@ -187,7 +187,17 @@ fn a_run_step_reads_what_an_event_says_through_env_and_never_inline() {
 #[test]
 fn the_token_reads_everything_and_writes_in_the_one_job_that_makes_the_draft() {
     let mut writes = Vec::new();
-    for file in WORKFLOWS {
+    // Every workflow of the folder, and not only the ones that the other tests of this file name: a file that is added comes under the same rule.
+    let mut files: Vec<String> = std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join(".github/workflows"))
+        .expect("the folder of the workflows")
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".yml"))
+        .map(|name| format!(".github/workflows/{name}"))
+        .collect();
+    files.sort();
+    assert!(WORKFLOWS.iter().all(|file| files.iter().any(|found| found == file)), "the workflows that this file names are in the folder: {files:?}");
+    for file in &files {
         let text = read(file);
         assert!(text.contains("\npermissions:\n  contents: read\n"), "{file} has no top `permissions:` with `contents: read` alone");
         for (number, line) in code_lines(&text) {
