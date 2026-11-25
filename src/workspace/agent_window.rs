@@ -131,6 +131,9 @@ pub(in crate::workspace) struct Setup {
     pub(in crate::workspace) this_mac: String,
     pub(in crate::workspace) font_size: f32,
     pub(in crate::workspace) bounds: Bounds<Pixels>,
+    /// The screen that `bounds` is on, which the system is told as the first window tells it for its own place (`app::saved_place_on_windows`): Windows checks the place of a
+    /// new window against the main screen only, unless it is told which screen the place is on, and puts a window that does not fit there at a default place of the main one.
+    pub(in crate::workspace) display: Option<gpui_kit::DisplayId>,
     pub(in crate::workspace) home: Home,
 }
 
@@ -154,8 +157,8 @@ pub(in crate::workspace) struct AgentWindow {
 /// Opens the window of an agent: a second window of this process, dressed as the first is (`app::window_options`), with a workspace of its own that holds `carried` and
 /// nothing else. Where the system will not make a window nothing is changed: the agent is given back, to stay where it was.
 pub(in crate::workspace) fn open_agent_window(setup: Setup, carried: Carried, cx: &mut App) -> Result<(AnyWindowHandle, Entity<Workspace>), Box<Carried>> {
-    let Setup { scheme, config, session, machine, this_mac, font_size, bounds, home } = setup;
-    let options = crate::app::window_options(&config, WindowBounds::Windowed(bounds), None, true, true);
+    let Setup { scheme, config, session, machine, this_mac, font_size, bounds, display, home } = setup;
+    let options = crate::app::window_options(&config, WindowBounds::Windowed(bounds), display, true, true);
     let look = crate::theme::Theme::from_scheme(scheme);
     let behind = crate::backdrop::chosen(config.interface_style);
     let machines = cx.new(|_| Machines::new(this_mac, Vec::new()));
@@ -219,6 +222,8 @@ impl Workspace {
             this_mac: self.machines.read(cx).chips[0].name.to_string(),
             font_size: self.font_size,
             bounds,
+            // The screen is named where the system has to be told it, which is Windows (`app::saved_place_on_windows`); a Mac's first window names none (`app::saved_place`), and so does this one.
+            display: if cfg!(windows) { window.display(cx).map(|display| display.id()) } else { None },
             home: Home { workspace: cx.entity().downgrade(), window: window.window_handle() },
         }
     }
