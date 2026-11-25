@@ -563,10 +563,17 @@ pub(super) fn with_scratch_line(mut items: Vec<(&'static str, &'static str, TabD
 }
 
 /// The line of the menu of a tab that mutes it, or lets it speak again (`muted` is how it stands now): after the line that pins it, with the lines
-/// that say how the tab is kept (`tab_mute.rs`).
+/// that say how the tab is kept (`tab_mute.rs`). Its words are the palette's command's own, in the language of the window (b4152): the title while the tab speaks, `title_while_on` while it is muted.
 pub(super) fn with_mute_line(mut items: Vec<(&'static str, &'static str, TabDo)>, muted: bool) -> Vec<(&'static str, &'static str, TabDo)> {
     let at = items.iter().position(|(_, _, what)| matches!(what, TabDo::Pin | TabDo::Unpin)).map_or(items.len(), |at| at + 1);
-    items.insert(at, if muted { ("Unmute tab", "unmute", TabDo::Unmute) } else { ("Mute tab", "mute", TabDo::Mute) });
+    items.insert(
+        at,
+        if muted {
+            (Command::MuteTab.title_while_on().unwrap_or_default(), "unmute", TabDo::Unmute)
+        } else {
+            (Command::MuteTab.label(), "mute", TabDo::Mute)
+        },
+    );
     items
 }
 
