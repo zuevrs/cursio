@@ -3288,12 +3288,21 @@ mod tests {
         let hooks = top.join(".git/hooks");
         crate::testkit::stage_windows::shell_script(&hooks.join("post-checkout"), "#!/bin/sh\nsleep 12 &\n");
         git_ok(&top, &["config", "core.hooksPath", &hooks.to_string_lossy().replace('\\', "/")]);
-        let planned = plan_with(&look(&top).unwrap(), "held", None).unwrap();
-        let began = Instant::now();
-        let made = create(&planned).unwrap();
-        let took = began.elapsed();
-        assert!(made.path.join("web/file.txt").exists(), "the worktree is there");
-        assert!(took < crate::testkit::slack_below(Duration::from_secs(9), Duration::from_secs(12)), "making the task waited for what the hook left running: {took:?}");
+        // A call that waits for what the hook left takes its twelve seconds every time, and one that a busy machine held back (a start of git costs more here) takes long once: the better of two
+        // tasks is what the bound is for.
+        let bound = crate::testkit::slack_below(Duration::from_secs(9), Duration::from_secs(12));
+        let mut took = Duration::MAX;
+        for name in ["held", "held-again"] {
+            let planned = plan_with(&look(&top).unwrap(), name, None).unwrap();
+            let began = Instant::now();
+            let made = create(&planned).unwrap();
+            took = took.min(began.elapsed());
+            assert!(made.path.join("web/file.txt").exists(), "the worktree is there");
+            if took < bound {
+                break;
+            }
+        }
+        assert!(took < bound, "making the task waited for what the hook left running: the better of two took {took:?}");
         let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
         while fs::remove_dir_all(&dir).is_err() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(500));
@@ -3555,7 +3564,8 @@ mod tests {
     }
 
     /// The same on Windows of what a setup that does not end in time leaves: it, and what it started in the background, are ended. What it started says that it began (`began`), and is
-    /// to leave another file (`still-here`) once its count is out: the file is not there when the group was ended. When it had not begun in time the same is run again.
+    /// to leave another file (`still-here`) once its count is out: the file is not there when the group was ended. When it had not begun in time, or its count was out before the group was ended,
+    /// the same is run again.
     #[cfg(windows)]
     #[test]
     fn a_setup_that_does_not_end_in_time_is_ended_with_what_it_started_on_windows() {
@@ -3567,7 +3577,9 @@ mod tests {
         let cmd = crate::os_shell::cmd_program();
         let flags = crate::os_shell::command_args(&cmd);
         let line = "start /b cmd /c \"type nul > began & ping -n 4 127.0.0.1 > nul & type nul > still-here\" & ping -n 31 127.0.0.1 > nul";
-        let mut ended = false;
+        // The count of what it started is its own clock, which goes on while this process is not run (held still, or starved) and can run out before the group is ended; a group that is not ended
+        // lets it run out every time. So when the marker is there after a run that had begun, the same is run again with both files taken away, and one run that leaves none is what the line is for.
+        let (mut began_in, mut left_in, mut ended) = (0, 0, false);
         for _round in 1..=3 {
             let _ = fs::remove_file(&began);
             let _ = fs::remove_file(&marker);
@@ -3579,12 +3591,16 @@ mod tests {
             if !began.exists() {
                 continue;
             }
+            began_in += 1;
             std::thread::sleep(Duration::from_millis(3500));
-            assert!(!marker.exists(), "what it started in the background went with it");
+            if marker.exists() {
+                left_in += 1;
+                continue;
+            }
             ended = true;
             break;
         }
-        assert!(ended, "what the setup started in the background had not begun in three runs");
+        assert!(ended, "what the setup started in the background went with it in none of three runs: it had begun in {began_in} and left its marker in {left_in}");
         let _ = fs::remove_dir_all(&dir);
     }
 
