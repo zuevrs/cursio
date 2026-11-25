@@ -20,7 +20,7 @@ pub const BLOCKS: &str = "cursio/program-blocks.svg";
 pub const CONTAINER: &str = "cursio/program-container.svg";
 /// A snake with its head up: Python.
 pub const SNAKE: &str = "cursio/program-snake.svg";
-/// A key: the remote shell.
+/// A key: the remote shell, and `curl`.
 pub const KEY: &str = "cursio/program-key.svg";
 /// Six arms from one point: Nix.
 pub const SNOWFLAKE: &str = "cursio/program-snowflake.svg";
@@ -92,6 +92,8 @@ const PROGRAMS: &[(&str, Glyph)] = &[
     ("ssh", Glyph::Key),
     ("mosh", Glyph::Key),
     ("sftp", Glyph::Key),
+    // `curl` reaches a computer over the network as they do: the key is the nearest picture the table has (b4166).
+    ("curl", Glyph::Key),
     ("nix", Glyph::Snowflake),
     ("nix-shell", Glyph::Snowflake),
     ("nix-build", Glyph::Snowflake),

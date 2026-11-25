@@ -419,9 +419,9 @@ pub enum Glyph {
     Prompt,
     /// A hexagon: Node, and what runs on it.
     Node,
-    /// A page of code: an editor of the terminal.
+    /// A page of code: an editor of the terminal, and the page that `man` shows.
     Editor,
-    /// A branch: git, and the screens that are made for it.
+    /// A branch: git, the screens that are made for it, and `gh`.
     Git,
     // The programs below have their pictures in `programs` (build101 t1), which says which names each is told by.
     /// A window cut in panes: tmux, zellij and the other multiplexers.
@@ -434,7 +434,7 @@ pub enum Glyph {
     Container,
     /// A snake: Python, its shells and its scripts.
     Snake,
-    /// A key: ssh and the other remote shells.
+    /// A key: ssh and the other remote shells, and `curl`, which reaches a computer as they do.
     Key,
     /// Six arms from one point: Nix.
     Snowflake,
@@ -511,8 +511,10 @@ pub fn program_glyph(process: Option<&str>) -> Glyph {
     let name = programs::program_of(name);
     match name.as_str() {
         "node" | "nodejs" | "npm" | "npx" | "pnpm" | "yarn" | "bun" | "deno" | "tsx" | "ts-node" => Glyph::Node,
-        "vim" | "nvim" | "vi" | "view" | "vimdiff" | "nano" | "emacs" | "hx" | "helix" | "micro" | "kak" => Glyph::Editor,
-        "git" | "lazygit" | "tig" | "gitui" => Glyph::Git,
+        // `man` is the page of the editors: what it shows is a page to read (b4166).
+        "vim" | "nvim" | "vi" | "view" | "vimdiff" | "nano" | "emacs" | "hx" | "helix" | "micro" | "kak" | "man" => Glyph::Editor,
+        // `gh` is the branch of git: its pull requests are the branches that git has (b4166).
+        "git" | "lazygit" | "tig" | "gitui" | "gh" => Glyph::Git,
         script if [".js", ".mjs", ".cjs", ".ts"].iter().any(|ending| script.ends_with(ending)) => Glyph::Node,
         // The rest of the table, which is in its own file (build101 t1): tmux, kubectl, cargo ...
         other => programs::glyph_of(other).unwrap_or(Glyph::Prompt),
@@ -835,8 +837,8 @@ mod tests {
     fn a_program_is_told_by_the_picture_of_its_kind_and_a_shell_or_a_stranger_by_the_prompt() {
         // Nothing in front, the shells (a login shell has a dash before its name) and what the table does not have: `>_`.
         // `make` and `cargo` stood in this list until build101 t1 gave each a picture of its own (`programs`): this pin is mended to the new
-        // fact, and `ls` and `curl` are the strangers now.
-        for name in [None, Some("zsh"), Some("-zsh"), Some("bash"), Some("fish"), Some("ls"), Some("curl"), Some(""), Some("claude")] {
+        // fact, and `ls` is the stranger now. `curl` stood in it as well until b4166 gave it the key of `ssh` (`gh_man_curl_tests.rs`): mended to that fact too.
+        for name in [None, Some("zsh"), Some("-zsh"), Some("bash"), Some("fish"), Some("ls"), Some(""), Some("claude")] {
             assert_eq!(program_glyph(name), Glyph::Prompt, "{name:?}");
         }
         for name in ["node", "nodejs", "npm", "npx", "pnpm", "yarn", "bun", "deno", "tsx"] {
