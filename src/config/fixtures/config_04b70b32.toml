@@ -1,0 +1,8 @@
+# What the settings file said before 04b70b32 (2026-11-23): the room round the text of a pane was the one number `padding`, 12 at the sides and 2 less
+# under the last row. The build of 04b70b32 gave the sides and the bottom a key each (`padding_x`, `padding_y`), and the build of bc3890f1 made `padding`
+# a key that is read only where a file says it, so a file of the days before keeps the room that it had.
+check_updates = true
+
+[terminal]
+padding = 14.0
+scrollback = 5000

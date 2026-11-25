@@ -1,0 +1,15 @@
+# What the settings file of the build of 258e7533 (2026-11-18) said: the key `agent_page` was the switch of the page of one agent in Settings, Agents.
+# The build of bf4a78c7 took that page and the key away, and a file that still has the key is read without it.
+agent_page = true
+check_updates = true
+language = "ru"
+
+[terminal]
+scrollback = 5000
+
+[notifications]
+banner_buttons = false
+
+[[machine]]
+name = "devbox"
+host = "me@devbox.example.com"

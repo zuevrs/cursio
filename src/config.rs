@@ -9531,6 +9531,12 @@ mod restore_state3_tests;
 mod restore_config3_tests;
 
 #[cfg(test)]
+mod restore_state4_tests;
+
+#[cfg(test)]
+mod restore_config4_tests;
+
+#[cfg(test)]
 mod restore_odd_paths_tests;
 
 #[cfg(test)]
