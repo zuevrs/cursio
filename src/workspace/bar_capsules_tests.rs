@@ -35,14 +35,34 @@ fn each_group_of_the_right_side_stands_in_a_capsule_that_holds_its_buttons_and_t
 fn a_group_with_none_of_its_buttons_drawn_has_no_capsule_and_the_other_group_keeps_its_own(cx: &mut TestAppContext) {
     let scene = open(cx, 1100.0, false);
     scene.view.update(cx, |ws, cx| {
+        // The eye of the tabs along the top (b3344) is a button of this group too, the first in it: it is hidden with the search and the Board, or the group has a button left.
+        ws.config.bar_buttons_hidden = Some(vec!["palette".to_string(), "bar-activity".to_string(), "bar-board".to_string()]);
+        cx.notify();
+    });
+    spots(cx, scene.handle, "");
+    let all = spots(cx, scene.handle, "");
+    assert!(
+        !all.contains_key("palette") && !all.contains_key("bar-activity") && !all.contains_key("bar-board"),
+        "the buttons of the first group are hidden: {:?}",
+        all.keys().collect::<Vec<_>>()
+    );
+    assert!(!all.contains_key("bar-capsule-actions"), "a capsule round nothing is not drawn: {:?}", all.keys().collect::<Vec<_>>());
+    assert!(all.contains_key("bar-capsule-window") && all.contains_key("files") && all.contains_key("bar-more"), "the other group stands in its own: {:?}", all.keys().collect::<Vec<_>>());
+}
+
+#[gpui_kit::test]
+fn the_eye_that_is_all_a_group_has_left_keeps_the_capsule_of_that_group(cx: &mut TestAppContext) {
+    let scene = open(cx, 1100.0, false);
+    scene.view.update(cx, |ws, cx| {
         ws.config.bar_buttons_hidden = Some(vec!["palette".to_string(), "bar-board".to_string()]);
         cx.notify();
     });
     spots(cx, scene.handle, "");
     let all = spots(cx, scene.handle, "");
-    assert!(!all.contains_key("palette") && !all.contains_key("bar-board"), "the buttons of the first group are hidden: {:?}", all.keys().collect::<Vec<_>>());
-    assert!(!all.contains_key("bar-capsule-actions"), "a capsule round nothing is not drawn: {:?}", all.keys().collect::<Vec<_>>());
-    assert!(all.contains_key("bar-capsule-window") && all.contains_key("files") && all.contains_key("bar-more"), "the other group stands in its own: {:?}", all.keys().collect::<Vec<_>>());
+    assert!(!all.contains_key("palette") && !all.contains_key("bar-board"), "the search and the Board are hidden: {:?}", all.keys().collect::<Vec<_>>());
+    let have = |name: &str| *all.get(name).unwrap_or_else(|| panic!("{name} is not drawn: {:?}", all.keys().collect::<Vec<_>>()));
+    let (eye, capsule) = (have("bar-activity"), have("bar-capsule-actions"));
+    assert!(inside(eye, capsule), "the eye {eye:?} stands in the capsule {capsule:?} that is left of its group");
 }
 
 #[gpui_kit::test]
