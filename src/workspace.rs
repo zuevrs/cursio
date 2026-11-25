@@ -1519,6 +1519,9 @@ mod recent_path_keys_tests;
 // Control-J and Control-K in the lists of the palette, as Control-N and Control-P are, also where the key has another job (b4151).
 #[cfg(all(test, feature = "offscreen"))]
 mod palette_ctrl_jk_tests;
+// Mute tab in the palette: the row that fits the tab in front, and one switch with the line of the tab's menu (b4152).
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_mute_palette_tests;
 // What a pane is given for its size being dragged: the look the file names, and the look it takes when the setting moves with the window open.
 #[cfg(all(test, feature = "offscreen"))]
 mod resize_look_window_tests;
