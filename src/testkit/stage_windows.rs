@@ -82,6 +82,16 @@ pub fn shell_script(path: &Path, text: impl AsRef<[u8]>) -> PathBuf {
     write_whole(path, text.as_ref())
 }
 
+/// A program `name` in `dir` that prints `count` bytes of `byte` and ends well, for the test of what is done with more than there is room for: the batch file prints
+/// (`type`) a file beside it that holds them, so that it is the system's own program that writes the flood and not a loop of the batch file's.
+#[cfg(windows)]
+pub fn flood(dir: &Path, name: &str, byte: u8, count: usize) -> PathBuf {
+    std::fs::create_dir_all(dir).unwrap_or_else(|error| panic!("cannot make {}: {error}", dir.display()));
+    let bytes = dir.join(format!("{name}.flood"));
+    std::fs::write(&bytes, vec![byte; count]).unwrap_or_else(|error| panic!("cannot write {}: {error}", bytes.display()));
+    batch(dir, name, &format!("type \"{}\"", bytes.display()))
+}
+
 /// Runs the program once, with no arguments and nothing to read, and waits for it to end (or for `FIRST_RUN_WITHIN`), whatever it says and however it ends: the
 /// twin of `stage::first_run`, for a program that does nothing when it has nothing to read.
 #[cfg(windows)]
@@ -246,6 +256,20 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"@echo off\r\nexit /b 0\r\n");
         assert_eq!(ran(&path).1, Some(0));
         assert_eq!(names(path.parent().unwrap()), ["ends.cmd"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_flood_is_as_many_bytes_of_the_one_byte_as_it_was_told_and_ends_well() {
+        let scratch = Scratch::new("stage-flood");
+        let dir = scratch.create().to_path_buf();
+        let program = flood(&dir.join("not-made-yet"), "many", b'a', 300_000);
+        let mut command = crate::os_exec::command(&program);
+        command.stdin(std::process::Stdio::null());
+        let out = command.output().unwrap();
+        assert_eq!(out.status.code(), Some(0));
+        assert_eq!(out.stdout.len(), 300_000);
+        assert!(out.stdout.iter().all(|byte| *byte == b'a'), "nothing but the byte, and no line end that the batch file would add");
     }
 
     #[cfg(windows)]

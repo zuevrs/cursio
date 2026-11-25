@@ -6,10 +6,11 @@
 use super::agents::*;
 use crate::vendors::{update_feed::Feed, VendorId};
 
-#[cfg(unix)]
 use super::agents_tests::{agent, bin, curl, first_call, folder, runs, says};
 #[cfg(unix)]
 use crate::testkit::stage;
+#[cfg(windows)]
+use crate::testkit::stage_windows;
 
 /// The text that stands before the version in Cursor Agent's script, as its card says it.
 const MARKER: &str = "https://downloads.cursor.com/lab/";
@@ -17,8 +18,7 @@ const MARKER: &str = "https://downloads.cursor.com/lab/";
 /// The line of the real script that names the newest build (looked at on 2026-11-14), the build it names, and the build that runs on a Mac eight days behind.
 const LINE: &str = "DOWNLOAD_URL=\"https://downloads.cursor.com/lab/2026.11.13-eacade1/${OS}/${ARCH}/agent-cli-package.tar.gz\"";
 const NEWEST: &str = "2026.11.13-eacade1";
-/// The build of a Cursor Agent that is eight days behind: only the test that stages `curl` and the agent as shell scripts says it, and that test is for a Unix.
-#[cfg(unix)]
+/// The build of a Cursor Agent that is eight days behind: only the test that stages `curl` and the agent says it.
 const BEHIND: &str = "2026.11.05-86047df";
 
 /// A script of the shape the real one has: words and functions around the one line.
@@ -149,7 +149,6 @@ fn the_card_of_cursor_agent_names_the_install_script_and_the_text_that_stands_be
 }
 
 /// The script's request: one start of `curl`, the words of every other page's request and the script's address last, and no more than the room of 64 KiB is read.
-#[cfg(unix)]
 #[test]
 fn the_script_is_one_plain_request_that_fails_on_an_error_is_https_only_and_follows_nothing() {
     let dir = folder("script_one");
@@ -174,7 +173,6 @@ fn the_script_is_one_plain_request_that_fails_on_an_error_is_https_only_and_foll
     assert_eq!(ask_feed(program.as_os_str(), feed), None);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_script_of_more_than_64_kib_is_not_read_to_the_end_and_a_body_of_a_megabyte_says_nothing() {
     let dir = folder("script_cap");
@@ -190,25 +188,33 @@ fn a_script_of_more_than_64_kib_is_not_read_to_the_end_and_a_body_of_a_megabyte_
     let (full, over) = (dir.join("full.txt"), dir.join("over.txt"));
     std::fs::write(&full, exactly(64 * 1024)).unwrap();
     std::fs::write(&over, exactly(64 * 1024 + 1)).unwrap();
+    #[cfg(unix)]
     let cat = |name: &str, file: &std::path::Path| stage::executable(&dir.join(name), format!("#!/bin/sh\ncat '{}'\n", file.display()));
+    #[cfg(windows)]
+    let cat = |name: &str, file: &std::path::Path| stage_windows::batch(&dir, name, &format!("type \"{}\"", file.display()));
     assert_eq!(ask_feed(cat("full", &full).as_os_str(), feed).as_deref(), Some(NEWEST), "64 KiB are read");
     assert_eq!(ask_feed(cat("over", &over).as_os_str(), feed), None, "64 KiB and one byte are not");
     // A megabyte and more of the right line's own text: the program is let go and nothing is told.
+    #[cfg(unix)]
     let flood = stage::executable(&dir.join("flood"), "#!/bin/sh\nhead -c 3000000 /dev/zero | tr '\\0' '1'\n");
+    #[cfg(windows)]
+    let flood = stage_windows::flood(&dir, "flood", b'1', 3_000_000);
     assert_eq!(ask_feed(flood.as_os_str(), feed), None);
     let megabyte = dir.join("megabyte.txt");
     std::fs::write(&megabyte, format!("{LINE}\n{}", "# padding\n".repeat(110_000))).unwrap();
     assert!(std::fs::metadata(&megabyte).unwrap().len() > 1_000_000);
     assert_eq!(ask_feed(cat("megabyte", &megabyte).as_os_str(), feed), None, "the line is at the top of a page of a megabyte: still a page that is not a script");
     // A program that ends in an error with the good page in its output, and a program that is not there, say nothing.
+    #[cfg(unix)]
     let broken = stage::executable(&dir.join("broken"), format!("#!/bin/sh\ncat '{}'\nexit 22\n", full.display()));
+    #[cfg(windows)]
+    let broken = stage_windows::batch(&dir, "broken", &format!("type \"{}\"\nexit /b 22", full.display()));
     assert_eq!(ask_feed(broken.as_os_str(), feed), None, "an error is not an answer, whatever it printed");
     assert_eq!(ask_feed(dir.join("nothing-here").as_os_str(), feed), None);
 }
 
 /// The whole look at an installed Cursor Agent, with the programs staged: the version it prints is read, the script is asked once, and the row follows
 /// the day: eight days behind is a row, the same day with another hash is none, and a program that prints no build is not even asked about.
-#[cfg(unix)]
 #[test]
 fn a_cursor_agent_that_is_eight_days_behind_has_a_row_and_one_of_the_same_day_has_none() {
     let dir = folder("script_look");

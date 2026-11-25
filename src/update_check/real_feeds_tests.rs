@@ -2,69 +2,50 @@
 //! manifests): each is asked as its kind asks, is given the body that was seen, and says what the version that runs is compared with. The programs and `curl` are
 //! stand-ins of the test's own (`agents_tests.rs`): no real agent, no real network.
 
-#[cfg(unix)]
 use super::agents::*;
-#[cfg(unix)]
 use super::agents_tests::{agent, bin, curl, folder, runs, says};
-#[cfg(unix)]
 use super::{latest_url, Record, DAY};
-#[cfg(unix)]
 use crate::vendors::update_feed::{platform_here, platform_word, Feed};
-#[cfg(unix)]
 use crate::vendors::VendorId;
-#[cfg(unix)]
 use std::path::Path;
 
-#[cfg(unix)]
 const NOW: u64 = 1_800_000_000;
 
 /// The page of Droid's newest build (SEEN, 2026-11-21: 200, a body that is only `1.17.1`).
-#[cfg(unix)]
 const DROID_PAGE: &str = "https://downloads.factory.ai/factory-cli/LATEST";
 /// The repository that Hermes Agent is released from (SEEN: `releases/latest` answered 302 to `.../releases/tag/v0.23.3`).
-#[cfg(unix)]
 const HERMES_REPO: &str = "NousResearch/hermes-agent";
 /// The registry's `latest` of dsh (SEEN: `0.2.2-rc.5`). The body is a fixture in the shape of the registry's answer: only its `version` is read.
-#[cfg(unix)]
 const DSH_LATEST: &str = "https://registry.npmjs.org/@deepseek-ai/dsh/latest";
-#[cfg(unix)]
 pub(crate) const DSH_BODY: &str = r#"{"name":"@deepseek-ai/dsh","version":"0.2.2-rc.5","license":"MIT","bin":{"dsh":"bin/dsh.js"},"dependencies":{"commander":"^12.0.0"}}"#;
 
-#[cfg(unix)]
 fn found(key: &str, installed: &str, newest: &str) -> AgentLook {
     AgentLook { key: key.into(), installed: installed.into(), newest: newest.into() }
 }
 
 /// Devin's file (SEEN, 2026-11-21: 200, about 2 KB, `{"version":"3000.14.30821","platforms":{...}}`). The body is a fixture in that shape, with the files of two platforms under
 /// `platforms` that nothing reads: only the top-level `version` is.
-#[cfg(unix)]
 const DEVIN_FILE: &str = "https://static.devin.ai/cli/current/manifest.json";
-#[cfg(unix)]
 pub(crate) const DEVIN_BODY: &str = r#"{"version":"3000.14.30821","platforms":{"darwin-arm64":{"url":"https://example.invalid/devin-darwin-arm64.tgz","sha256":"00"},"linux-x64":{"url":"https://example.invalid/devin-linux-x64.tgz","sha256":"00"}}}"#;
 
 /// Antigravity's file for the kind of computer whose word is `word` (SEEN: `darwin_arm64`, `darwin_amd64` and `linux_amd64` each answered 200 with `"version": "1.5.14"`).
-#[cfg(unix)]
 fn agy_file(word: &str) -> String {
     format!("https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/{word}.json")
 }
-#[cfg(unix)]
 const AGY_BODY: &str = "{\n  \"version\": \"1.5.14\",\n  \"files\": {}\n}\n";
 
 /// What GitHub says to a HEAD of `releases/latest`: a redirect to the page of the tag.
-#[cfg(unix)]
 pub(crate) fn tag_head(repo: &str, tag: &str) -> String {
     format!("HTTP/2 302 \r\nserver: GitHub.com\r\nlocation: https://github.com/{repo}/releases/tag/{tag}\r\ncontent-length: 0\r\n\r\n")
 }
 
 /// The address of each request that the stand-in `curl` was made, in order: the last word before each `--end`.
-#[cfg(unix)]
 fn asked(dir: &Path) -> Vec<String> {
     let calls = std::fs::read_to_string(dir.join("calls")).unwrap_or_default();
     let words: Vec<&str> = calls.lines().collect();
     words.iter().enumerate().filter(|(_, word)| **word == "--end").filter_map(|(at, _)| at.checked_sub(1).map(|before| words[before].to_string())).collect()
 }
 
-#[cfg(unix)]
 #[test]
 fn droid_hermes_and_dsh_have_their_newest_read_from_the_bodies_that_were_seen_and_each_newer_one_is_a_row_with_its_line() {
     let dir = folder("real-three");
@@ -95,7 +76,6 @@ fn droid_hermes_and_dsh_have_their_newest_read_from_the_bodies_that_were_seen_an
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn a_body_of_another_shape_from_any_of_the_three_places_is_no_version_and_no_guess() {
     let dir = folder("real-three-wrong");
@@ -128,7 +108,6 @@ fn a_body_of_another_shape_from_any_of_the_three_places_is_no_version_and_no_gue
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn devin_and_antigravity_have_their_newest_read_from_the_manifests_that_were_seen_and_a_newer_one_is_a_row_with_its_line() {
     let dir = folder("real-two");
@@ -166,7 +145,6 @@ fn devin_and_antigravity_have_their_newest_read_from_the_manifests_that_were_see
     assert_eq!(rows(&next), if agy_here.is_some() { vec![agy_row, devin_row] } else { vec![devin_row] });
 }
 
-#[cfg(unix)]
 #[test]
 fn antigravity_asks_the_file_of_the_kind_of_computer_it_is_and_a_kind_that_has_no_word_is_asked_nothing() {
     let dir = folder("real-agy-platforms");
@@ -196,13 +174,11 @@ fn antigravity_asks_the_file_of_the_kind_of_computer_it_is_and_a_kind_that_has_n
 }
 
 /// A body of exactly `len` bytes that names `version`, the rest of it a field that nothing reads.
-#[cfg(unix)]
 fn manifest_of(version: &str, len: usize) -> String {
     let (head, tail) = (format!("{{\"version\":\"{version}\",\"pad\":\""), "\"}");
     format!("{head}{}{tail}", "x".repeat(len - head.len() - tail.len()))
 }
 
-#[cfg(unix)]
 #[test]
 fn a_body_of_another_shape_or_of_more_than_the_cap_from_either_manifest_is_no_version_and_no_guess() {
     let dir = folder("real-two-wrong");
