@@ -84,6 +84,10 @@ pub(super) struct Mark {
     /// When it was last changed, in milliseconds since 1970: of two changes to one session the later one stands.
     #[serde(default)]
     pub at: u64,
+    /// The words of the mark that this build has no place for: a newer build wrote them, and a change that this build writes puts them back where they were, so that a step
+    /// back to this build and forward again does not cost what the newer one kept.
+    #[serde(flatten, skip_serializing_if = "BTreeMap::is_empty")]
+    later: BTreeMap<String, serde_json::Value>,
 }
 
 fn is_zero(number: &u64) -> bool {
@@ -91,9 +95,9 @@ fn is_zero(number: &u64) -> bool {
 }
 
 impl Mark {
-    /// Nothing is left of it: it is not kept.
+    /// Nothing is left of it: it is not kept. A mark that holds a word of a newer build is something, whatever this build can say of it.
     fn is_plain(&self) -> bool {
-        self.name.is_none() && !self.pinned && !self.hidden && self.group.is_none()
+        self.name.is_none() && !self.pinned && !self.hidden && self.group.is_none() && self.later.is_empty()
     }
 }
 
@@ -104,6 +108,9 @@ pub(super) struct Group {
     /// What it is kept under: made from the moment it was made, so that two windows that each make one do not make the same.
     pub id: String,
     pub name: String,
+    /// The words of the group that this build has no place for (see `Mark::later`).
+    #[serde(flatten, skip_serializing_if = "BTreeMap::is_empty")]
+    later: BTreeMap<String, serde_json::Value>,
 }
 
 /// How a session stood in the fold at some moment: whether it was archived, and the moment that was done at (0 for none). It is what a
@@ -172,6 +179,9 @@ pub(super) struct Marks {
     /// The groups of the person's own, in the order they stand. Not written while there are none: a file is as it was before groups.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     groups: Vec<Group>,
+    /// The words of the file that this build has no place for (see `Mark::later`).
+    #[serde(flatten, skip_serializing_if = "BTreeMap::is_empty")]
+    later: BTreeMap<String, serde_json::Value>,
 }
 
 impl Marks {
@@ -264,7 +274,7 @@ impl Marks {
                 if id.trim().is_empty() || self.groups_full() || self.groups.iter().any(|group| group.id == *id) {
                     return;
                 }
-                self.groups.push(Group { id: id.clone(), name });
+                self.groups.push(Group { id: id.clone(), name, ..Group::default() });
             }
             GroupEdit::Rename { id, name } => {
                 if let (Some(name), Some(group)) = (clean_name(name), self.groups.iter_mut().find(|group| group.id == *id)) {
@@ -332,6 +342,15 @@ impl Marks {
         for (_, _, key) in order.into_iter().take(self.marks.len() - MOST) {
             self.marks.remove(&key);
         }
+    }
+
+    /// The same marks without the words of a newer build in them (`Mark::later`): what is written when those would make a file that the next read refuses.
+    fn without_later(&self) -> Marks {
+        let mut plain = self.clone();
+        plain.later.clear();
+        plain.groups.iter_mut().for_each(|group| group.later.clear());
+        plain.marks.values_mut().for_each(|mark| mark.later.clear());
+        plain
     }
 }
 
@@ -404,7 +423,12 @@ fn keep_before_writing(path: &Path, unread: bool) -> std::io::Result<()> {
 /// (`mark_session`) and once when an older layout's names are taken in (`card_read_marks`), and a full flush there (tens of milliseconds
 /// on a Mac) is a stall of the window. What a power cut can cost is the last mark.
 fn save(path: &Path, marks: &Marks) -> std::io::Result<()> {
-    let text = serde_json::to_string_pretty(marks).map_err(std::io::Error::other)?;
+    let mut text = serde_json::to_string_pretty(marks).map_err(std::io::Error::other)?;
+    // The words of a newer build go back into the file while it stays one that is read: the next read takes no more than `MOST_BYTES`, and the names and pins of the person
+    // are worth more than what a newer build kept beside them.
+    if text.len() as u64 > MOST_BYTES {
+        text = serde_json::to_string_pretty(&marks.without_later()).map_err(std::io::Error::other)?;
+    }
     crate::atomic_file::write_quick(path, text.as_bytes(), crate::atomic_file::PRIVATE)
 }
 
@@ -479,6 +503,8 @@ mod sync_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod groups_tests;
+#[cfg(test)]
+mod restore_shapes_tests;
 
 #[cfg(test)]
 mod tests {
