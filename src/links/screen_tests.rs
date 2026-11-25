@@ -86,7 +86,8 @@ fn a_path_that_names_a_file_is_listed_with_the_line_it_wrote_and_a_path_with_no_
     let (_scratch, root) = project("screen-links-files");
     let found = found("error in src/main.rs:12:5 and in gone.rs:3\r\n", 80, 8, Some(&root));
     assert_eq!(found.len(), 1, "{found:?}");
-    let file = root.join("src/main.rs");
+    // Joined a part at a time: a `/` in a name that is joined to the folder stays a `/` on Windows, and the word of the click (`uri`) is the path as that system spells it, with `\`.
+    let file = root.join("src").join("main.rs");
     assert_eq!(found[0].file, Some(FileAt { path: file.clone(), line: Some(12), column: Some(5) }));
     assert_eq!(found[0].shown, "src/main.rs:12:5", "as the screen wrote it");
     assert_eq!(found[0].uri, format!("{}:12", file.display()), "the word that a click on it gives the window");
