@@ -1521,7 +1521,10 @@ mod translations {
         // Lowered by 1 where the entry `Open in NAME` of the Files menu is asked for through `tr_f!` as the door's own title is (`workspace/menus.rs`, b4077): 2094 to 2093 (the scanner of this file says the true number).
         // Raised by 4 and lowered by 1 where the packs of the stack came in: three messages of the asserts of the dictation dot's breath (`hud.rs`) and one word of the Mac's table of keys
         // (`keymap/reserved/switches.rs`) are read as prose by the scanner of this file, and a line of the Files menu (`menus.rs`) is gone: 2093 to 2096.
-        ("Workspace", 2096),
+        // Raised by 4 and lowered by 2 where the packs of the stack came in: three messages of the asserts of the dictation dot's breath (`hud.rs`) and one word of the Mac's table of keys
+        // (`keymap/reserved/switches.rs`) are read as prose by the scanner of this file, and the group Earlier (`list_earlier.rs`) and a line of the Files menu (`menus.rs`) are gone: 2093 to 2095.
+        // Lowered by 1 where the line of the tab's menu that mutes a tab takes its words from the palette's command (Mute tab, b4152) and no longer says them bare: 2094 to 2093 on the stack with the line above (the scanner of this file said so).
+        ("Workspace", 2093),
         // Lowered by 56 where the body of the sheet of an agent's settings and the open card of a row of the Agents page left (`agent_page_retire`): what they said in bare English is
         // gone, and what the page of an agent says in their place is asked for through `tr!`, `tr_f!` and `tr_n!`; the row is 1907 to 1851 (the scanner of this file said so).
         // Lowered by 276 where `settings_ui.rs` went behind the language layer (`i18n_settings_a`, group A of the slice: 265 texts by the codemod, 11 by hand): 1851 to 1575 (the scanner of this file said so).
