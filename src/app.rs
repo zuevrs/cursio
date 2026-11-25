@@ -253,6 +253,9 @@ pub fn run() {
             }
         })
         .detach();
+        // The glass that a window kept under its panes goes with the window, which is no longer there to be asked for it (`macos::place_pane_glass`).
+        #[cfg(target_os = "macos")]
+        cx.on_window_closed(|_, window| macos::forget_pane_glass(window)).detach();
 
         // What the window opens in: a test's word (`CURSIO_THEME`), else what was picked last time (a scheme's id,
         // `dark` or `light`), else what the file says; the system's light or dark when none of them says.
