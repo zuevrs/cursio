@@ -278,8 +278,8 @@ fn fresh_nonce() -> String {
 impl Workspace {
     // ---- whether the pages are native ---------------------------------------------------------------------------------------------
 
-    /// The window has the person's native pages.
-    pub(in crate::workspace) fn native_active(&self) -> bool {
+    /// The window has the person's native pages. The shell asks it too: while it is true the window's own layer is drawn deferred, and a sheet of the shell has to be drawn over that layer.
+    pub(crate) fn native_active(&self) -> bool {
         self.browser.native.is_some()
     }
 

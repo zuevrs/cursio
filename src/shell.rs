@@ -4951,6 +4951,17 @@ impl Shell {
     }
 }
 
+/// The priority of a sheet that is drawn after the tree: one over the window's own layer, which has the default, 0 (`Workspace::render`), and under the menus of the library, which have 2.
+const SHEET_PRIORITY: usize = 1;
+
+/// A sheet over the whole window (the settings, the first-run screen, the import, the Looks editor). It is the last child of the shell, which is over everything of the window while the
+/// window draws its layers in order. Once the window has the person's own pages its own layer (the bar, the list of tabs, the palette, the menus) is drawn deferred, after the whole tree, and
+/// stands over a sheet that is only a child: the list was drawn across the settings and took the clicks that were meant for them. There `layer_deferred` is true, and the sheet is drawn
+/// after the tree as well, one step over that layer; the sheets keep the order they have in the tree.
+fn over_the_window(layer_deferred: bool, sheet: impl IntoElement) -> AnyElement {
+    if layer_deferred { gpui_kit::deferred(sheet).with_priority(SHEET_PRIORITY).into_any_element() } else { sheet.into_any_element() }
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The root view: one count for each frame that draws the window (`frame_log.rs`).
@@ -4970,6 +4981,11 @@ impl Render for Shell {
             let workspace = workspace.clone();
             cx.defer(move |cx| workspace.update(cx, |workspace, cx| workspace.set_update_covered(covered, cx)));
         }
+        // Where the window in front has the person's own pages its whole layer is drawn after the tree, so a sheet has to be drawn there too, over it (`over_the_window`).
+        let layer_deferred = match &self.list[self.active].slot {
+            Slot::Ready { workspace, .. } => workspace.read(cx).native_active(),
+            _ => false,
+        };
         let theme = self.local().read(cx).theme;
         let content = div()
             .size_full()
@@ -5016,10 +5032,10 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &OpenWelcome, window, cx| this.open_welcome(window, cx)))
             .child(body)
             // Over everything else, with the keyboard.
-            .children(self.settings.clone())
-            .children(self.welcome.clone())
-            .children(self.import.clone())
-            .children(self.theme_editor.as_ref().map(|open| open.view.clone()));
+            .children(self.settings.clone().map(|sheet| over_the_window(layer_deferred, sheet)))
+            .children(self.welcome.clone().map(|sheet| over_the_window(layer_deferred, sheet)))
+            .children(self.import.clone().map(|sheet| over_the_window(layer_deferred, sheet)))
+            .children(self.theme_editor.as_ref().map(|open| over_the_window(layer_deferred, open.view.clone())));
         // A Windows window has no buttons of the system's in its bar: its three buttons go over all of this, at the right end of the bar, and a strip that moves the window stays
         // over a sheet that covers it (a Mac's content is what it was).
         crate::caption::wrap(content, theme, covered, window)
