@@ -125,10 +125,10 @@ fn a_file_that_is_picked_to_be_imported_is_a_thread_or_is_refused_in_words_whate
             // The bytes stay where they are while the file is read: what is held is counted from before them, so the reader is held to what it holds above them.
             std::fs::write(&file, &bytes).map_err(|why| format!("the file was not written: {why}"))?;
             let read = read_file(&file);
-            if let (Ok(thread), true) = (&read, name.starts_with("a title")) {
-                if thread.title.chars().count() > 120 {
-                    return Err(format!("a title of {} chars was kept", thread.title.chars().count()));
-                }
+            if let (Ok(thread), true) = (&read, name.starts_with("a title"))
+                && thread.title.chars().count() > 120
+            {
+                return Err(format!("a title of {} chars was kept", thread.title.chars().count()));
             }
             judge(read, &expect)
         });
