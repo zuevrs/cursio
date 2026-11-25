@@ -282,6 +282,16 @@ impl Status {
         marks.into_iter().flatten().min()
     }
 
+    /// Whether a pane in this state comes to the front of its tab's stack (`workspace::tab_stack::promote`, b3329): it waits for the person, failed, stopped at a limit, or ended while
+    /// nobody looked. A pane at work never does: the sign tells its work, and a stack that re-ordered itself for every turn would not stand still. Every kind is named, so that a new
+    /// one has to say which it is.
+    pub fn is_promoted(self) -> bool {
+        match self {
+            Status::Needs | Status::Failed | Status::Limit | Status::Unseen => true,
+            Status::Working => false,
+        }
+    }
+
     /// The colour of its DOT: `waiting` and `done` are made to be seen at 3 to 1 on what they lie on. Words that say the same are read at 4.5 to 1
     /// and take `word_colour`; `look_rules` refuses this one to `text_color`.
     pub fn colour(self, theme: crate::theme::Theme) -> gpui_kit::Hsla {

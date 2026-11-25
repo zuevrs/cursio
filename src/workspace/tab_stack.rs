@@ -3,6 +3,10 @@
 //! tab). The geometry and the box are `mark::stack`; the paint of a card is `widgets::stack_card`; this file is what a press on the stack does and the one dot of
 //! how the tab stands, which sits at the corner of the front card (the pane that most wants a look, `Status::most_pressing`, as the single tile had it).
 //!
+//! The pane that has a state that wants the person (waits for an answer, failed, stopped at a limit, ended while nobody looked) is the one in front (`promote`, b3329, his A1065a: Rex
+//! Beta's way), so that the one dot sits on the card of the pane it is about and not on whichever card had the keyboard; where no pane has one, the pane that names the tab stays in
+//! front. A pane at work is never brought forward: the sign tells it, and a stack that re-ordered itself for every turn would not stand still.
+//!
 //! When another pane takes the front of the stack the new card fades in where it stands (`swap_in`, b3326, his A1065a: Rex Beta's stack does the same): nothing travels, as A669 asked.
 //!
 //! A card in front is pressed where it is (`tab-disc-IX-0`: it brings that pane to the keyboard, a right press marks it). A card behind shows a strip of `peek`
@@ -26,6 +30,16 @@ pub(super) fn more_label(words: String, theme: Theme) -> gpui_kit::Div {
 /// How long a card that takes the front of a stack fades in over, and how clear it is when it begins: it is never gone, so that a stack that changes its front is not a tab that blinks.
 const SWAP_IN: std::time::Duration = std::time::Duration::from_millis(150);
 const SWAP_FROM: f32 = 0.3;
+
+/// The order the cards of a stack stand in once the pane that wants a look is brought forward (b3329): `badges` come with the pane that names the tab first, and the one whose
+/// state asks most (`Status::most_pressing` of the states that `is_promoted`) is put in front of them, the others keeping their order. With no such pane nothing moves.
+pub(super) fn promote(badges: &mut [Badge]) {
+    let front = badges.iter().filter_map(|badge| badge.status().filter(|status| status.is_promoted()).map(|status| (status, badge.pane))).min();
+    let Some((_, pane)) = front else { return };
+    if let Some(at) = badges.iter().position(|badge| badge.pane == pane) {
+        badges[..=at].rotate_right(1);
+    }
+}
 
 /// The card in front of the stack of tab `tab_id`, which is `pane`'s: it is the card as it stands, and when another pane has taken the front (`swaps` is how many times, from
 /// `Bounces::front_swaps`: none for the card that the stack was first drawn with, so that a window that comes up or a tab that is opened does not fade) it is a card with an id of its own,
@@ -123,7 +137,7 @@ impl Workspace {
             )
             .into_any_element()
         };
-        // The cards stand in the order the keyboard gives them on the frame after it moved: they do not swing past each other (`build201_tabs_calm` t3, A669, who did not
+        // The cards stand in the order they are given (`promote`) on the frame after it changed: they do not swing past each other (`build201_tabs_calm` t3, A669, who did not
         // like what moved when the keyboard went to another pane of the tab). A tab behind that beats (`tab_bounce`) is the one move left, and it is made for another tab.
         let cards = stack::stack(shape, panes, |slot| match badges.get(slot.depth) {
             Some(badge) if slot.depth == 0 => {
