@@ -1,10 +1,9 @@
 //! The check, each rule with a test. What runs here is a stand-in for `curl`: a script of the test's own, staged by `testkit::stage` (whole
-//! under its name, runnable at once), that writes down how it was asked and says what the test put in `head.txt`. No test starts the real
+//! under its name, runnable at once; on Windows a batch file of `testkit::stage_windows`), that writes down how it was asked and says what the test put in `head.txt`. No test starts the real
 //! `curl`, reaches a network or reads the environment: the program and the repository are given.
 
 use super::*;
-#[cfg(unix)]
-use crate::testkit::stage;
+use crate::testkit::stage_windows::program;
 
 const REPO: &str = "cursio-dev/cursio";
 const NOW: u64 = 1_800_000_000;
@@ -17,30 +16,40 @@ fn folder(name: &str) -> PathBuf {
 }
 
 /// The head that GitHub gives for a release.
-#[cfg(unix)]
 fn tag_head(tag: &str) -> String {
     format!("HTTP/2 302 \r\nserver: GitHub.com\r\nlocation: https://github.com/{REPO}/releases/tag/{tag}\r\ncontent-length: 0\r\n\r\n")
 }
 
 /// A `curl` that writes down its arguments (a line for each, then `--end`) in `calls` and prints what `head.txt` holds, then ends with
 /// `exit`. The head is a file so that a test can change the answer between two runs.
-#[cfg(unix)]
 fn curl(dir: &Path, head: &str, exit: i32) -> PathBuf {
     std::fs::write(dir.join("head.txt"), head).unwrap();
     let here = dir.display();
-    stage::executable(
-        &dir.join("curl"),
-        format!("#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{here}/calls'\nprintf -- '--end\\n' >> '{here}/calls'\ncat '{here}/head.txt'\nexit {exit}\n"),
+    program(
+        dir,
+        "curl",
+        &format!("#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{here}/calls'\nprintf -- '--end\\n' >> '{here}/calls'\ncat '{here}/head.txt'\nexit {exit}\n"),
+        // The batch file is given each word in quotes, which `%~1` takes off, and the folder it is in is kept before `shift` moves `%0` along with the words.
+        &format!(
+            r#"set "here=%~dp0"
+:next
+if "%~1"=="" goto done
+>>"%here%calls" echo %~1
+shift
+goto next
+:done
+>>"%here%calls" echo --end
+type "%here%head.txt"
+exit /b {exit}"#
+        ),
     )
 }
 
 /// How many times the stand-in was started.
-#[cfg(unix)]
 fn runs(dir: &Path) -> usize {
     std::fs::read_to_string(dir.join("calls")).map_or(0, |calls| calls.lines().filter(|line| *line == "--end").count())
 }
 
-#[cfg(unix)]
 #[test]
 fn the_request_is_one_head_of_the_latest_page_that_is_not_followed_and_names_no_version() {
     let dir = folder("request");
@@ -69,7 +78,6 @@ fn the_request_is_one_head_of_the_latest_page_that_is_not_followed_and_names_no_
     assert!(!calls.contains(env!("CARGO_PKG_VERSION")), "no version of this app is in the request");
 }
 
-#[cfg(unix)]
 #[test]
 fn an_answer_is_kept_for_a_day_and_the_program_is_not_started_again_inside_it() {
     let dir = folder("day");
@@ -90,7 +98,6 @@ fn an_answer_is_kept_for_a_day_and_the_program_is_not_started_again_inside_it() 
     assert_eq!(runs(&dir), 2);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_repository_with_no_full_release_yet_is_an_answer_that_names_no_version() {
     let dir = folder("none");
@@ -104,7 +111,6 @@ fn a_repository_with_no_full_release_yet_is_an_answer_that_names_no_version() {
     assert_eq!(runs(&dir), 1);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_failed_answer_is_retried_at_the_next_start_and_never_more_than_twice_in_a_day() {
     let dir = folder("failed");
@@ -123,7 +129,6 @@ fn a_failed_answer_is_retried_at_the_next_start_and_never_more_than_twice_in_a_d
     assert_eq!(later.failed, [NOW + 600, NOW + DAY + 1], "what is older than a day is forgotten");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_failed_ask_leaves_what_was_found_before_it_and_a_failed_program_says_nothing() {
     let dir = folder("kept");
@@ -142,7 +147,6 @@ fn a_failed_ask_leaves_what_was_found_before_it_and_a_failed_program_says_nothin
     assert_eq!(ask(program.as_os_str(), REPO), Answer::Nothing);
 }
 
-#[cfg(unix)]
 #[test]
 fn what_a_program_writes_is_read_to_a_limit_and_a_flood_is_not_an_answer() {
     let dir = folder("flood");
