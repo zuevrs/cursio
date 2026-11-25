@@ -90,3 +90,24 @@ fn a_command_given_the_key_of_another_wins_where_it_is_bound_later_and_the_twins
     let lines = edit::problems(&given(&[("split-right", &["cmd-t"])]));
     assert!(lines.iter().any(|line| line.contains("both have")), "{lines:?}");
 }
+
+#[gpui_kit::test]
+fn a_key_that_two_commands_have_in_two_places_is_named_by_the_order_of_the_commands_and_not_of_the_places(cx: &mut TestAppContext) {
+    bound(cx);
+    // Command-L is Quote the selection's in the bar of a Thread and Add to prompt's in a change that is looked at, and neither can be changed. The table lists the two commands in that order, and the
+    // places in an order that the keys of another command move (Select all has keys in a change too), so what the page names must follow the commands.
+    assert_eq!(taken(cx, "new-tab", "cmd-l"), Some("quote-selection"));
+    let held: Vec<&str> = cx.update(|cx| edit::holders(cx, row_of("new-tab").expect("a command of the table"), &press("cmd-l")).iter().map(|row| row.id).collect());
+    assert_eq!(held, ["quote-selection", "add-to-prompt"], "both hold it, each once, in the table's order of commands");
+}
+
+#[gpui_kit::test]
+fn a_command_that_cannot_be_changed_is_named_before_one_that_can_because_a_replace_would_not_free_the_key(cx: &mut TestAppContext) {
+    let library = bound(cx);
+    cx.update(|cx| layout_keys::follow(cx, library));
+    // Split right is given Command-L by a hand in the file: it has the key in the whole window, where the two commands that cannot be changed have it in their places.
+    cx.update(|cx| rebind_keys(cx, &given(&[("split-right", &["cmd-l"])])));
+    let held: Vec<&str> = cx.update(|cx| edit::holders(cx, row_of("new-tab").expect("a command of the table"), &press("cmd-l")).iter().map(|row| row.id).collect());
+    assert!(held.contains(&"split-right") && held.contains(&"quote-selection"), "{held:?}");
+    assert_eq!(taken(cx, "new-tab", "cmd-l"), Some("quote-selection"), "the page offers a Replace for the one it names, so that one must be the one a Replace cannot move");
+}

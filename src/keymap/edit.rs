@@ -393,10 +393,18 @@ fn places() -> Vec<&'static str> {
 
 /// The other command that this press runs, where `row` has keys: in any place the keyboard can be that `row`'s own keys work in or that is inside
 /// one of them (a key given to a command of the window is shadowed by the terminal's own use of it). What the keymap runs is asked, so that a
-/// press that arrives as another key than the table writes it (a twin on a French keyboard) is met as well.
+/// press that arrives as another key than the table writes it (a twin on a French keyboard) is met as well. When more than one command has the press, it is the first of `holders`.
 pub fn taken_by(cx: &App, row: &Row, press: &Keystroke) -> Option<&'static Row> {
+    holders(cx, row, press).first().copied()
+}
+
+/// Every other command that this press runs in the places `taken_by` looks in, each once. A command that cannot be changed comes before one that can, because the Keyboard page offers to take the key
+/// from the one it names, and that offer frees nothing while another holder of the key stays out of its reach. The rest follow the order of the table: the order in which the places are met moves
+/// whenever another command is given a key in a place of its own, and a key would then be said to be taken by another command each time.
+pub fn holders(cx: &App, row: &Row, press: &Keystroke) -> Vec<&'static Row> {
     let keymap = cx.key_bindings();
     let keymap = keymap.borrow();
+    let mut held: Vec<&'static Row> = Vec::new();
     for place in places() {
         // A place matters to the command when it is one of its own contexts, inside one of them, or the command works anywhere.
         let matters = row.contexts().any(|own| overlap(own, place));
@@ -405,11 +413,14 @@ pub fn taken_by(cx: &App, row: &Row, press: &Keystroke) -> Option<&'static Row> 
         }
         let (found, _) = keymap.bindings_for_input(std::slice::from_ref(press), &stack_of(place));
         let Some(action) = found.first().map(|binding| binding.action().boxed_clone()) else { continue };
-        if let Some(other) = table::all().iter().find(|other| other.id != row.id && !take_turns(row.id, other.id) && other.action().partial_eq(&*action)) {
-            return Some(other);
+        if let Some(other) = table::all().iter().find(|other| other.id != row.id && !take_turns(row.id, other.id) && other.action().partial_eq(&*action))
+            && !held.iter().any(|already| already.id == other.id)
+        {
+            held.push(other);
         }
     }
-    None
+    held.sort_by_key(|other| (other.rebindable, table::all().iter().position(|each| each.id == other.id)));
+    held
 }
 
 /// A chord as it is compared between commands: Shift and a sign (`cmd-shift-]`) are the one key that makes the shifted sign (`cmd-}`), which is what
