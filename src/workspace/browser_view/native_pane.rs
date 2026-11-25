@@ -203,6 +203,13 @@ fn page_stays(draws: bool, carried: bool, drag_is_the_page_s: bool) -> bool {
     draws && (!carried || drag_is_the_page_s)
 }
 
+/// A colour as four bytes of sRGB, for the system's view: opaque, so that a card which lets the desktop through gives the colour it has of its own and not a see-through one.
+pub(super) fn ground_bytes(colour: Hsla) -> [u8; 4] {
+    let rgb = Hsla { a: 1.0, ..colour }.to_rgb();
+    let part = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    [part(rgb.r), part(rgb.g), part(rgb.b), 255]
+}
+
 /// A colour as a page's style says it.
 fn css(colour: Hsla) -> String {
     let rgb = colour.to_rgb();
@@ -440,6 +447,8 @@ impl Workspace {
         // A page that did not load is not drawn: the window says so in its place (`native_failure`), and the picker over a page that is not there ends.
         let failed = self.native_tab().is_some_and(|tab| tab.page.failed.is_some());
         let Some(native) = self.browser.native.as_mut() else { return };
+        // What a view shows where its page has not painted yet is the pane's own ground, as the place of a page that is not drawn is (`native_page`).
+        native.host.ground(ground_bytes(theme.card));
         let drawn = shown && native.source == Source::Person && native.sheet.is_none() && !blank && !failed;
         let want = drawn && page_has;
         // Who has the keyboard is asked, not only whether the page has it: a page that was hidden or taken out while it had the keyboard left it with the window itself, which
@@ -1341,7 +1350,8 @@ impl Workspace {
     }
 
     /// The page's place. The system's view is put in it by the canvas (`Host::place`); a page with nothing to draw says so, and a card (history, settings) stands where the page
-    /// would.
+    /// would. The place has no fill of its own: where no page is drawn (a tab that is empty, a load that failed, a card) it is the pane's own ground, the one the head stands on, and
+    /// not a darker well of another colour (his A1085a: «браузер некрасиво выглядит», the black page under a grey head). A page that is drawn covers it with its own pixels.
     fn native_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let Some(native) = self.browser.native.as_ref() else { return div().into_any_element() };
@@ -1360,7 +1370,6 @@ impl Workspace {
                 .min_h_0()
                 .relative()
                 .overflow_hidden()
-                .tone(&theme, Tone::Sunken)
                 .track_focus(&self.browser.focus)
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.native_key(event, window, cx)))
                 .child(
@@ -1501,10 +1510,8 @@ impl Workspace {
                     || "native-clear-data".to_string(),
                 )),
         };
-        probe::named(
-            div().absolute().top_0().left_0().size_full().flex().flex_col().tone(&theme, Tone::Sunken).child(head).child(body),
-            || "native-sheet".to_string(),
-        )
+        // It stands on the page's place, which is the pane's own ground: no fill of its own, so the card is one surface with the head over it.
+        probe::named(div().absolute().top_0().left_0().size_full().flex().flex_col().child(head).child(body), || "native-sheet".to_string())
         .into_any_element()
     }
 

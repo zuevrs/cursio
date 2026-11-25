@@ -202,6 +202,10 @@ pub trait Host {
     }
     /// Takes away what the person's browser has kept: cookies, logins, caches.
     fn clear_data(&self);
+    /// The colour of the pane's own ground, as four bytes of sRGB, asked in every frame that draws the card: what a view shows where no page is painted over it (before the first
+    /// paint, and past the edge of a page that is dragged) is this and not the system's white. A page that paints its own background covers it, and the page's own canvas is the page's.
+    /// A host that cannot be told does nothing.
+    fn ground(&self, _rgba: [u8; 4]) {}
     /// The cursor that the page in front asks for, while the pointer is over it; none where it is not (or the page is none). A page that is drawn into the window's composition is not a window of its own that the system asks
     /// for a cursor, so the window shows the page's (asked in every frame that draws the card, with the paint). Only Windows has pages of that kind.
     #[cfg(all(windows, feature = "native-browser"))]
