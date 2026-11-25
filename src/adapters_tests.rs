@@ -2,7 +2,6 @@ use super::*;
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use crate::testkit::stage;
-#[cfg(unix)]
 use std::sync::{Arc, Mutex};
 
 /// A stand-in `npm`. What it does is told by files that lie beside it (`latest`, `delay`, `fail`, `binstring`), never by the
@@ -44,14 +43,90 @@ esac
 exit 3
 "#;
 
+/// The stand-in `npm` of a Windows, where a script is no program: a small program of the test's own that does what the script above does, with the files that lie beside it. The `npm` that
+/// is found there is a batch file, as the real one is (`npm.cmd`), which hands what it was given to this program.
+#[cfg(windows)]
+pub(super) const NPM_SOURCE: &str = r#"
+use std::io::Write;
+use std::path::PathBuf;
+
+fn read(here: &PathBuf, name: &str) -> Option<String> {
+    std::fs::read_to_string(here.join(name)).ok()
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let here: PathBuf = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+    let mut log = std::fs::OpenOptions::new().create(true).append(true).open(here.join("log")).unwrap();
+    writeln!(log, "{}", args.join(" ")).unwrap();
+    drop(log);
+    let _ = std::fs::write(here.join("path"), std::env::var("PATH").unwrap_or_default());
+    if let Some(delay) = read(&here, "delay") {
+        std::thread::sleep(std::time::Duration::from_secs_f64(delay.trim().parse().unwrap_or(0.0)));
+    }
+    if let Some(text) = read(&here, "fail") {
+        eprint!("{text}");
+        std::process::exit(1);
+    }
+    let verb = args.first().cloned().unwrap_or_default();
+    if verb == "install" {
+        if let Some(text) = read(&here, "failinstall") {
+            eprint!("{text}");
+            std::process::exit(1);
+        }
+    }
+    match verb.as_str() {
+        "view" => {
+            print!("{}", read(&here, "latest").unwrap_or_default());
+        }
+        "install" => {
+            let (mut prefix, mut spec) = (String::new(), String::new());
+            let mut rest = args[1..].iter();
+            while let Some(arg) = rest.next() {
+                if arg == "--prefix" {
+                    prefix = rest.next().cloned().unwrap_or_default();
+                } else if !arg.starts_with("--") {
+                    spec = arg.clone();
+                }
+            }
+            let (package, mut version) = match spec.rfind('@') {
+                Some(at) => (spec[..at].to_string(), spec[at + 1..].to_string()),
+                None => (spec.clone(), spec.clone()),
+            };
+            if version == "latest" {
+                version = read(&here, "latest").unwrap_or_default().trim().to_string();
+            }
+            let dir = PathBuf::from(&prefix).join("node_modules").join(&package);
+            std::fs::create_dir_all(dir.join("dist")).unwrap();
+            std::fs::create_dir_all(PathBuf::from(&prefix).join("node_modules").join(".bin")).unwrap();
+            let short = package.rsplit('/').next().unwrap_or(&package).to_string();
+            let json = if here.join("binstring").exists() {
+                format!("{{\"name\":\"{package}\",\"version\":\"{version}\",\"bin\":\"dist/index.js\"}}")
+            } else {
+                format!("{{\"name\":\"{package}\",\"version\":\"{version}\",\"bin\":{{\"{short}\":\"dist/index.js\"}}}}")
+            };
+            std::fs::write(dir.join("package.json"), json).unwrap();
+            std::fs::write(dir.join("dist").join("index.js"), format!("// stand-in {version}\n")).unwrap();
+        }
+        _ => std::process::exit(3),
+    }
+}
+"#;
+
+/// The program of a Windows that says the variable that Node reads for its compile cache, and `none` where it is not set: what the script of a Unix says with `printf`.
+#[cfg(windows)]
+const SAYS_ENV_SOURCE: &str = r#"
+fn main() {
+    print!("{}", std::env::var("NODE_COMPILE_CACHE").unwrap_or_else(|_| "none".to_string()));
+}
+"#;
+
 /// A computer with a stand-in `npx`, `npm` and `node` in one folder, and a folder of the adapters.
-#[cfg(unix)]
 struct Machine {
     root: Scratch,
     bin: PathBuf,
 }
 
-#[cfg(unix)]
 impl Machine {
     #[cfg(unix)]
     fn new(name: &str) -> Machine {
@@ -62,6 +137,23 @@ impl Machine {
         stage::executable(&bin.join("npx"), "#!/bin/sh\nexit 0\n");
         stage::executable(&bin.join("node"), "#!/bin/sh\nexit 0\n");
         stage::executable(&bin.join("npm"), NPM);
+        fs::write(bin.join("latest"), "0.9.1").unwrap();
+        Machine { root, bin }
+    }
+
+    /// The same on a Windows: `npx` and `node` are batch files that end well, and `npm` is the batch file that a real one is, handing what it is given to the program that
+    /// stands for it beside it.
+    #[cfg(windows)]
+    fn new(name: &str) -> Machine {
+        use crate::testkit::stage_windows::{batch, built};
+        let root = Scratch::new(name);
+        root.create();
+        let bin = root.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        batch(&bin, "npx", "exit /b 0");
+        batch(&bin, "node", "exit /b 0");
+        built(&bin, "npm-stand-in.exe", "adapters-npm", NPM_SOURCE).expect("a compiler to build the stand-in npm with");
+        batch(&bin, "npm", "\"%~dp0npm-stand-in.exe\" %*\nexit /b %errorlevel%");
         fs::write(bin.join("latest"), "0.9.1").unwrap();
         Machine { root, bin }
     }
@@ -103,7 +195,6 @@ fn adapter(name: &str) -> Adapter {
     Adapter { pin: None, ..pinned(name) }
 }
 
-#[cfg(unix)]
 fn nothing() -> impl FnMut(Duration) {
     |_| {}
 }
@@ -162,7 +253,6 @@ fn an_npx_line_is_taken_apart_and_anything_else_is_left_alone() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn the_first_start_installs_once_into_a_folder_of_its_own_and_starts_node_directly() {
     let machine = Machine::new("adapters_layout");
@@ -184,7 +274,17 @@ fn the_first_start_installs_once_into_a_folder_of_its_own_and_starts_node_direct
     match start_in(&w, &words("npx -y @agentclientprotocol/codex-acp --flag")) {
         Start::Direct { in_use, argv, bin_dir } => {
             assert_eq!((in_use.folder.as_str(), in_use.trial), (format!("codex-{pin}").as_str(), false));
+            #[cfg(unix)]
             assert_eq!(argv, [machine.bin.join("node").to_string_lossy().into_owned(), package.join("dist/index.js").to_string_lossy().into_owned(), "--flag".to_string()]);
+            // The node that is found is the batch file `node.cmd`, and a place is spelled with `\` where the name that the test gives it has a `/`.
+            #[cfg(windows)]
+            {
+                let spelled = |path: PathBuf| path.to_string_lossy().replace('/', "\\");
+                assert_eq!(
+                    argv.iter().map(|word| word.replace('/', "\\")).collect::<Vec<_>>(),
+                    [spelled(machine.bin.join("node.cmd")), spelled(package.join("dist/index.js")), "--flag".to_string()]
+                );
+            }
             assert_eq!(bin_dir, w.home.join(format!("codex-{pin}/node_modules/.bin")));
         }
         other => panic!("{other:?}"),
@@ -196,7 +296,6 @@ fn the_first_start_installs_once_into_a_folder_of_its_own_and_starts_node_direct
     assert!(left.iter().all(|name| !name.contains("installing") && !name.starts_with(".npm-")), "{left:?}");
 }
 
-#[cfg(unix)]
 #[test]
 fn the_file_to_start_is_the_one_the_package_names_whatever_its_form() {
     let machine = Machine::new("adapters_bin_forms");
@@ -217,7 +316,6 @@ fn the_file_to_start_is_the_one_the_package_names_whatever_its_form() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_half_finished_install_is_never_used() {
     let machine = Machine::new("adapters_half");
@@ -242,7 +340,6 @@ fn a_half_finished_install_is_never_used() {
     assert!(matches!(start_in(&w, &line), Start::Direct { .. }));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_newer_adapter_waits_beside_the_old_and_is_taken_on_the_next_start() {
     let machine = Machine::new("adapters_flip");
@@ -279,7 +376,6 @@ fn a_newer_adapter_waits_beside_the_old_and_is_taken_on_the_next_start() {
     assert_eq!(fs::read_to_string(w.home.join("codex.current")).unwrap().trim(), "codex-1.0.0");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_failed_update_leaves_the_old_adapter_working_and_what_did_not_start_is_not_installed_again() {
     let machine = Machine::new("adapters_failed_update");
@@ -312,7 +408,6 @@ fn a_failed_update_leaves_the_old_adapter_working_and_what_did_not_start_is_not_
     assert!(!w.home.join("codex.skip").exists(), "a version that works clears what was said of the one before");
 }
 
-#[cfg(unix)]
 #[test]
 fn an_adapter_that_ended_before_it_answered_and_has_no_older_one_leaves_the_npx_line() {
     let machine = Machine::new("adapters_no_older");
@@ -335,7 +430,6 @@ fn an_adapter_that_ended_before_it_answered_and_has_no_older_one_leaves_the_npx_
     distrust(&w, &codex, "../codex-0.9.1");
 }
 
-#[cfg(unix)]
 #[test]
 fn what_cannot_be_done_leaves_the_npx_line_and_the_person_chooses_their_own() {
     let line = words("npx -y @agentclientprotocol/codex-acp");
@@ -344,7 +438,10 @@ fn what_cannot_be_done_leaves_the_npx_line_and_the_person_chooses_their_own() {
     let machine = Machine::new("adapters_standin_npx");
     let standin = machine.root.join("standin");
     fs::create_dir_all(&standin).unwrap();
+    #[cfg(unix)]
     stage::executable(&standin.join("npx"), "#!/bin/sh\nexit 0\n");
+    #[cfg(windows)]
+    crate::testkit::stage_windows::batch(&standin, "npx", "exit /b 0");
     let w = Where { home: machine.root.join("adapters"), path: std::env::join_paths([&standin, &machine.bin]).unwrap() };
     assert_eq!(make_ready_in(&w, &line, &mut { none }), Ready::Npx { why: None });
     assert_eq!(machine.log(), "", "nothing was run");
@@ -375,7 +472,6 @@ fn what_cannot_be_done_leaves_the_npx_line_and_the_person_chooses_their_own() {
     assert!(off_by(Some("npx")) && off_by(Some(" NPX ")) && !off_by(Some("direct")) && !off_by(Some("")) && !off_by(None));
 }
 
-#[cfg(unix)]
 #[test]
 fn two_windows_installing_at_once_install_once() {
     let machine = Machine::new("adapters_two_windows");
@@ -396,7 +492,6 @@ fn two_windows_installing_at_once_install_once() {
     assert!(!told.lock().unwrap().is_empty(), "the one that waits is told how long, as the one that installs is");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_lock_of_a_process_that_is_gone_or_that_took_too_long_is_taken_over() {
     let machine = Machine::new("adapters_stale_lock");
@@ -418,7 +513,6 @@ fn a_lock_of_a_process_that_is_gone_or_that_took_too_long_is_taken_over() {
     assert!(!Lock::is_stale(&path));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_newer_one_is_looked_for_once_a_day() {
     let machine = Machine::new("adapters_daily");
@@ -443,7 +537,6 @@ fn a_newer_one_is_looked_for_once_a_day() {
     assert!(matches!(update(&w, &codex, failed_at, true, &mut nothing()), Err(Failed(words)) if words.contains("not one")));
 }
 
-#[cfg(unix)]
 #[test]
 fn the_time_that_npm_takes_is_told_while_it_works() {
     let machine = Machine::new("adapters_progress");
@@ -464,7 +557,6 @@ fn the_time_that_npm_takes_is_told_while_it_works() {
     assert!(told.last().unwrap() <= &took, "the last report says {:?} of a call that took {took:?}: {told:?}", told.last().unwrap());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_start_that_makes_the_adapter_ready_says_how_it_will_start() {
     let machine = Machine::new("adapters_make_ready");
@@ -491,7 +583,6 @@ fn a_start_that_makes_the_adapter_ready_says_how_it_will_start() {
     assert_eq!(make_ready_in(&machine.w(), &words("omp acp"), &mut |_, _| {}).how(), None);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_reason_is_said_once() {
     let machine = Machine::new("adapters_said_once");
@@ -505,7 +596,6 @@ fn a_reason_is_said_once() {
     assert!(said_once(&w, &codex, "Codex starts through npx: node was not found"));
 }
 
-#[cfg(unix)]
 #[test]
 fn the_listing_says_what_is_there_in_a_table_and_as_data() {
     let machine = Machine::new("adapters_listing");
@@ -519,7 +609,15 @@ fn the_listing_says_what_is_there_in_a_table_and_as_data() {
     let rows = rows_of(&w);
     let row = rows.iter().find(|row| row.name == "codex").unwrap();
     assert_eq!((row.current.as_deref(), row.next.as_deref()), (Some("codex-0.9.1"), Some("codex-1.0.0")));
+    #[cfg(unix)]
     assert!(row.program.as_deref().is_some_and(|file| file.ends_with("codex-1.0.0/node_modules/@agentclientprotocol/codex-acp/dist/index.js")), "the next start takes the newer one");
+    // The place is spelled with `\` where a Windows joins its parts, and with the `/` that the name of the package and the `bin` of its file have in them.
+    #[cfg(windows)]
+    assert!(
+        row.program.as_deref().is_some_and(|file| file.replace('\\', "/").ends_with("codex-1.0.0/node_modules/@agentclientprotocol/codex-acp/dist/index.js")),
+        "the next start takes the newer one: {:?}",
+        row.program
+    );
     let text = table(&rows, SystemTime::now());
     let codex_line = text.lines().find(|line| line.starts_with("codex")).unwrap();
     // Mended to the new fact of fix153 t1: the rows are the cards', and the cards pin their adapter, so the last column says the pin and not when a newer
@@ -539,13 +637,11 @@ fn the_listing_says_what_is_there_in_a_table_and_as_data() {
 }
 
 /// `rows` shadows the function inside the test above, which wants both.
-#[cfg(unix)]
 fn rows_of(w: &Where) -> Vec<Row> {
     rows(w)
 }
 
 /// A file of the compile cache, of this size and this age.
-#[cfg(unix)]
 fn cached(home: &Path, name: &str, bytes: usize, age: Duration, now: SystemTime) -> PathBuf {
     let file = compile_cache_in(home).join("v22.12.0-arm64-1f").join(name);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -554,7 +650,6 @@ fn cached(home: &Path, name: &str, bytes: usize, age: Duration, now: SystemTime)
     file
 }
 
-#[cfg(unix)]
 #[test]
 fn a_direct_start_gets_the_compile_cache_and_the_npx_line_does_not() {
     let machine = Machine::new("adapters_compile_cache_env");
@@ -562,11 +657,18 @@ fn a_direct_start_gets_the_compile_cache_and_the_npx_line_does_not() {
     ensure(&w, &codex, &mut nothing()).unwrap();
     let line = words("npx -y @agentclientprotocol/codex-acp");
     // The `node` of this machine says when it is run: finding out how to start must never run it (no `node --version`).
+    #[cfg(unix)]
     stage::executable(&machine.bin.join("node"), "#!/bin/sh\ntouch \"$(dirname \"$0\")/node-ran\"\nexit 0\n");
+    #[cfg(windows)]
+    crate::testkit::stage_windows::batch(&machine.bin, "node", "echo ran> \"%~dp0node-ran\"\nexit /b 0");
     // A stand-in program that says what its environment holds. The variable is taken out of what it inherits first, so that the
     // answer is what the start gave and nothing of this process.
+    #[cfg(unix)]
     let says = machine.bin.join("says_env");
+    #[cfg(unix)]
     stage::executable(&says, "#!/bin/sh\nprintf '%s' \"${NODE_COMPILE_CACHE-none}\"\n");
+    #[cfg(windows)]
+    let says = crate::testkit::stage_windows::built(&machine.bin, "says_env.exe", "adapters-says-env", SAYS_ENV_SOURCE).expect("a compiler to build the program with");
     let said = |env: Vec<(&'static str, PathBuf)>| {
         let out = crate::os_exec::command(&says).env_remove(COMPILE_CACHE_VAR).envs(env).output().unwrap();
         String::from_utf8(out.stdout).unwrap()
@@ -584,7 +686,6 @@ fn a_direct_start_gets_the_compile_cache_and_the_npx_line_does_not() {
     assert!(!machine.bin.join("node-ran").exists());
 }
 
-#[cfg(unix)]
 #[test]
 fn the_compile_cache_is_kept_for_a_day_and_never_over_its_size() {
     let machine = Machine::new("adapters_compile_cache_tidy");
@@ -610,7 +711,6 @@ fn the_compile_cache_is_kept_for_a_day_and_never_over_its_size() {
     assert_eq!(compile_cache_size(&w.home), 0);
 }
 
-#[cfg(unix)]
 #[test]
 fn the_compile_cache_tidy_never_follows_a_link_out_of_the_cache() {
     let machine = Machine::new("adapters_compile_cache_link");
@@ -620,11 +720,21 @@ fn the_compile_cache_tidy_never_follows_a_link_out_of_the_cache() {
     fs::write(&outside, "not the cache's").unwrap();
     let folder = compile_cache_in(&w.home).join("v22.12.0-arm64-1f");
     fs::create_dir_all(&folder).unwrap();
+    #[cfg(unix)]
     crate::os_fs::symlink(&outside, folder.join("link")).unwrap();
+    // A symbolic link to a file needs the right to make one on Windows (Developer Mode, or an administrator): where it is not held there is no link of that kind to
+    // test, and it is said so; the link to a folder is a junction, which needs none.
+    #[cfg(windows)]
+    if let Err(error) = crate::os_fs::symlink(&outside, folder.join("link")) {
+        println!("SKIPPED: the link to a file: {error}");
+    }
     let elsewhere = machine.root.join("elsewhere");
     fs::create_dir_all(&elsewhere).unwrap();
     fs::write(elsewhere.join("kept"), "x").unwrap();
+    #[cfg(unix)]
     crate::os_fs::symlink(&elsewhere, compile_cache_in(&w.home).join("dir-link")).unwrap();
+    #[cfg(windows)]
+    crate::os_fs::link_folder(&elsewhere, &compile_cache_in(&w.home).join("dir-link")).unwrap();
     tidy_cache_at(&w.home, now + KEEP_OLD_FOR * 3, 0);
     assert!(outside.is_file() && elsewhere.join("kept").is_file(), "a link is not followed, and nothing it points at is touched");
     // A cache that is not there is not an error.
@@ -632,7 +742,6 @@ fn the_compile_cache_tidy_never_follows_a_link_out_of_the_cache() {
     assert_eq!(compile_cache_size(&machine.root.join("none")), 0);
 }
 
-#[cfg(unix)]
 #[test]
 fn the_listing_says_how_much_the_compile_cache_holds() {
     let machine = Machine::new("adapters_compile_cache_listing");
@@ -649,12 +758,10 @@ fn the_listing_says_how_much_the_compile_cache_holds() {
 // ---- put on the computer ahead (build81_thread_ready_start, b4) -------------------------------------------------------------------------
 
 /// What `wanted_ahead` finds, by the names of the agents.
-#[cfg(unix)]
 fn ahead(w: &Where, has: &[&str]) -> Vec<&'static str> {
     wanted_ahead(w, &|adapter| has.contains(&adapter.name)).into_iter().map(|adapter| adapter.name).collect()
 }
 
-#[cfg(unix)]
 #[test]
 fn an_agent_the_person_has_and_that_has_no_adapter_yet_is_put_on_the_computer_ahead_and_the_first_thread_finds_it() {
     let machine = Machine::new("adapters_ahead_first");
@@ -675,7 +782,6 @@ fn an_agent_the_person_has_and_that_has_no_adapter_yet_is_put_on_the_computer_ah
     assert_eq!(ahead(&w, &["codex", "claude"]), ["claude", "codex"], "an adapter that is not the pin is moved, and one that is the pin is not wanted again");
 }
 
-#[cfg(unix)]
 #[test]
 fn an_adapter_that_was_installed_and_did_not_start_is_not_put_on_the_computer_again_behind_the_persons_back() {
     let machine = Machine::new("adapters_ahead_skip");
@@ -685,7 +791,6 @@ fn an_adapter_that_was_installed_and_did_not_start_is_not_put_on_the_computer_ag
     assert_eq!(ahead(&w, &["pi", "claude"]), ["claude"], "what did not start waits for the look of the day, which tries a newer one");
 }
 
-#[cfg(unix)]
 #[test]
 fn the_install_ahead_is_made_once_a_day_even_when_npm_cannot_be_reached() {
     let machine = Machine::new("adapters_ahead_daily");
@@ -700,7 +805,6 @@ fn the_install_ahead_is_made_once_a_day_even_when_npm_cannot_be_reached() {
     assert_eq!(ensure(&w, &claude, &mut nothing()), Ok("claude-0.9.1".to_string()), "a Thread that finds none installs it");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_thread_that_starts_while_the_install_ahead_goes_on_joins_it_and_is_told_how_long_it_waits() {
     let machine = Machine::new("adapters_ahead_joined");
@@ -728,7 +832,6 @@ fn a_thread_that_starts_while_the_install_ahead_goes_on_joins_it_and_is_told_how
     assert!(!told.lock().unwrap().is_empty(), "the Thread that waited was told, as the one that installs is (`Getting Codex ready`)");
 }
 
-#[cfg(unix)]
 #[test]
 fn an_install_that_waited_for_the_lock_finds_the_work_done_and_does_not_do_it_again() {
     // A look of the day that took the lock after a Thread's own install: the adapter is there, and npm is not asked to put it there again.
@@ -750,6 +853,7 @@ fn an_install_that_waited_for_the_lock_finds_the_work_done_and_does_not_do_it_ag
     assert_eq!(machine.asked("install"), 1, "{}", machine.log());
 }
 
+// Stays on Unix: the priority is a `nice` (`getpriority`), and on Windows `lower_priority` does nothing yet (it says so where it is), so there is none to read.
 /// The priority of a process (`nice`), read from outside it; none for a process that is no longer there (`getpriority` says -1 for that, and a
 /// program that nobody made special never has a nice of -1).
 #[cfg(unix)]
@@ -810,6 +914,17 @@ fn an_install_that_nobody_waits_for_runs_at_a_lower_priority_than_one_a_thread_w
     let (thread, own_now) = niceness_of_the_install("adapters_ahead_nice_waited", false);
     assert_eq!(ahead, (own_then + NICE_AHEAD).min(19), "the install ahead is nicer than the window by NICE_AHEAD, as far as 19 allows");
     assert_eq!(thread, own_now, "the install that a Thread waits for runs as the window does");
+    LOWER.with(|lower| assert!(!lower.get(), "the thread is not left at a low priority"));
+}
+
+/// What the priority test above can say on Windows: an install that nobody waits for is made and comes out whole, and the thread is not left marked for a low priority after it (the priority itself
+/// is not set on Windows yet).
+#[cfg(windows)]
+#[test]
+fn an_install_that_nobody_waits_for_leaves_the_thread_as_it_was_on_windows() {
+    let machine = Machine::new("adapters_ahead_marked");
+    let (w, codex) = (machine.w(), adapter("codex"));
+    assert_eq!(install_quietly(&w, &codex), Ok(Looked::Installed("codex-0.9.1".into())));
     LOWER.with(|lower| assert!(!lower.get(), "the thread is not left at a low priority"));
 }
 
