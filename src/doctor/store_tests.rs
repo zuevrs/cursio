@@ -83,7 +83,9 @@ fn the_gap_is_said_in_the_unit_a_person_reads() {
     let home = home(&scratch);
     let now = SystemTime::now();
     put(&home, "state_5.sqlite", now, 0);
-    for (ago, gap) in [(90, "90 s"), (600, "10 min"), (7_100, "118 min"), (7_300, "2 h"), (150_000, "41 h"), (3 * 86_400 + 100, "3 days"), (5 * 86_400, "5 days")] {
+    // Each unit begins at its own second: one before it is the unit below, and the second itself is the unit above (two minutes, two hours and two days are told in minutes, hours and days).
+    let edges = [(119, "119 s"), (120, "2 min"), (7_199, "119 min"), (7_200, "2 h"), (172_799, "47 h"), (172_800, "2 days")];
+    for (ago, gap) in [(90, "90 s"), (600, "10 min"), (7_100, "118 min"), (7_300, "2 h"), (150_000, "41 h"), (3 * 86_400 + 100, "3 days"), (5 * 86_400, "5 days")].into_iter().chain(edges) {
         let file = put(&home, &rollout("12", ID), now, ago);
         let line = said(&home, Some(&file)).expect("a line");
         assert!(line.contains(&format!("was written {gap} after")), "{ago}: {line}");
