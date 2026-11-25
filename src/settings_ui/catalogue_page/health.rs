@@ -106,12 +106,12 @@ pub(in crate::settings_ui) struct Told {
 /// colour of a fault, under the line (`health_failed`).
 pub(in crate::settings_ui) fn told_of(press: Press, course: &Course, fresh: bool, extension: bool) -> Option<Told> {
     let (subject, thing, is) = agents_health::hooks_words(extension);
-    let installing = if extension { format!("Installing the {thing}") } else { format!("Installing {thing}") };
+    let installing = if extension { tr_f!("Installing the {thing}", thing = thing) } else { tr_f!("Installing {thing}", thing = thing) };
     let (kind, words, going) = match (press, course) {
         (Press::Hooks, Course::Going(_)) => (Of::Hooks, installing, true),
-        (Press::Hooks, Course::Done(_)) => (Of::Hooks, format!("{subject} {is} installed"), false),
-        (Press::Move, Course::Going(Some(to))) => (Of::Adapter, format!("Moving to {to}"), true),
-        (Press::Move, Course::Done(Some(version))) => (Of::Adapter, format!("Version {version}"), false),
+        (Press::Hooks, Course::Done(_)) => (Of::Hooks, tr_f!("{subject} {is} installed", subject = subject, is = is), false),
+        (Press::Move, Course::Going(Some(to))) => (Of::Adapter, tr_f!("Moving to {to}", to = to), true),
+        (Press::Move, Course::Done(Some(version))) => (Of::Adapter, tr_f!("Version {version}", version = version), false),
         _ => return None,
     };
     Some(Told { kind, words, going, fresh })

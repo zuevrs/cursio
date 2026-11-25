@@ -44,7 +44,7 @@ impl SettingsView {
         let config = &self.config;
         let keep_awake = self.segments(
             "keep-awake",
-            &[("Off", config::KeepAwake::Off), ("While agents work", config::KeepAwake::WhileWorking)],
+            &[(tr!("Off"), config::KeepAwake::Off), (tr!("While agents work"), config::KeepAwake::WhileWorking)],
             config.keep_awake,
             Pick::KeepAwake,
             cx,
@@ -62,7 +62,7 @@ impl SettingsView {
         let gestures = self.switch("trackpad-gestures", config.trackpad_gestures, Pick::TrackpadGestures, cx);
         let launch = self.switch("show-window-on-launch", config.show_window_on_launch, Pick::ShowWindowOnLaunch, cx);
         let mut items = vec![
-            Item::Heading("Startup"),
+            Item::Heading(tr!("Startup")),
             self.new_tab_item(cx),
             self.app_icon_item(cx),
             self.app_icon_art_item(cx),

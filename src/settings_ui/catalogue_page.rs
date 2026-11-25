@@ -32,7 +32,7 @@ const MOST_CONCURRENT_CHECKS: usize = 4;
 pub(super) const CURSIO_IN: &str = tr_const!("Cursio in the agent");
 
 /// What the list of agents is called for a search: the title that finds the page, whose list stands at the left of it.
-pub(super) const AGENT_LIST: &str = "Agents on this computer";
+pub(super) const AGENT_LIST: &str = tr_const!("Agents on this computer");
 
 /// What the list is found by in a search, besides its title: the words of an agent's page and of what can be done with it.
 pub(super) const AGENT_LIST_WORDS: &str = "agents list catalogue set up setup your my about hooks hook skill skills teach teaching taught cursio library welcome first run thread threads terminal opens as enter default start new check update updates newer version out sign in sign-in signin login install homepage claude codex gemini cursor opencode omp pi grok goose ready needs one step not installed failed account details command about use heard";
@@ -129,9 +129,9 @@ impl CataloguePage {
             _bad: None,
             copied: None,
             adding: false,
-            name: field("A name, like My agent", theme, window, cx),
-            line: field("What runs it, like my-agent --acp", theme, window, cx),
-            env: field("Variables it reads, like MY_API_KEY (names only)", theme, window, cx),
+            name: field(tr!("A name, like My agent"), theme, window, cx),
+            line: field(tr!("What runs it, like my-agent --acp"), theme, window, cx),
+            env: field(tr!("Variables it reads, like MY_API_KEY (names only)"), theme, window, cx),
             note: None,
             sure: None,
             command: false,
@@ -833,11 +833,11 @@ impl SettingsView {
             .flex_col()
             .gap(px(controls::SM))
             .child(self.block_title(
-                "Add an agent of your own",
-                "The command that runs a Thread agent, as given and never in a shell",
+                tr!("Add an agent of your own"),
+                tr!("The command that runs a Thread agent, as given and never in a shell"),
             ))
             .child(div().flex().child(named(
-                widgets::button("catalogue-add", "Add an agent\u{2026}", Kind::Secondary, theme)
+                widgets::button("catalogue-add", tr!("Add an agent\u{2026}"), Kind::Secondary, theme)
                     .disabled(page.adding)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.catalogue_open_form(window, cx))),
                 || "catalogue-add".to_string(),
@@ -845,7 +845,7 @@ impl SettingsView {
             .when(page.adding, |form| {
                 form.child(div().flex().items_center().gap(px(8.0)).child(name).child(line))
                     .child(div().flex().items_center().gap(px(8.0)).child(env).child(named(
-                        widgets::button("catalogue-add-save", "Add", if ready { Kind::Primary } else { Kind::Secondary }, theme)
+                        widgets::button("catalogue-add-save", tr!("Add"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
                             .disabled(!ready)
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.catalogue_submit(window, cx))),
                         || "catalogue-add-save".to_string(),
@@ -868,7 +868,7 @@ impl SettingsView {
                                     .when_some(shown, |row, note| row.child(SharedString::from(note))),
                             )
                             .child(named(
-                                widgets::button("catalogue-add-cancel", "Cancel", Kind::Quiet, theme)
+                                widgets::button("catalogue-add-cancel", tr!("Cancel"), Kind::Quiet, theme)
                                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.catalogue_close_form(window, cx))),
                                 || "catalogue-add-cancel".to_string(),
                             )),

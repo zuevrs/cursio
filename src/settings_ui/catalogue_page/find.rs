@@ -12,10 +12,10 @@ use super::*;
 use crate::acp_registry::{self, How, Look, Row, Source, Why};
 
 /// What the section is called: its row's name, what a search finds it by, and what it says of itself.
-pub(in crate::settings_ui) const FIND_AGENT: &str = "Find an agent";
-pub(in crate::settings_ui) const FIND_AGENT_ABOUT: &str = "Agents from the official list. Opening it reads one file from the internet.";
+pub(in crate::settings_ui) const FIND_AGENT: &str = tr_const!("Find an agent");
+pub(in crate::settings_ui) const FIND_AGENT_ABOUT: &str = tr_const!("Agents from the official list. Opening it reads one file from the internet.");
 /// What the button that opens the list says of it where it is pressed, and not in a paragraph of the card.
-const FIND_AGENT_SAYS: &str = "Cursio downloads and runs nothing, and Add only fills in the form for an agent of your own.";
+const FIND_AGENT_SAYS: &str = tr_const!("Cursio downloads and runs nothing, and Add only fills in the form for an agent of your own.");
 pub(in crate::settings_ui) const FIND_AGENT_WORDS: &str =
     "find agent registry official search list add agents available npx uvx client acp internet network read file new more own custom homepage added";
 
@@ -47,7 +47,7 @@ pub(in crate::settings_ui) struct Find {
 
 impl Find {
     pub(in crate::settings_ui) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Find {
-        let search = field("Search agents", theme, window, cx);
+        let search = field(tr!("Search agents"), theme, window, cx);
         // The rows are narrowed as the words are typed, so the page is drawn again when they change.
         cx.subscribe(&search, |_, _, _: &FieldEvent, cx| cx.notify()).detach();
         Find { shown: Shown::Closed, search, source: None, cache: None, _task: None }
@@ -57,25 +57,25 @@ impl Find {
 /// Why nothing new came, in the words of the card.
 fn why_words(why: Why) -> &'static str {
     match why {
-        Why::NoNetwork => "No network",
-        Why::TooBig => "The list is too big to read",
-        Why::Unreadable => "The list could not be read",
+        Why::NoNetwork => tr!("No network"),
+        Why::TooBig => tr!("The list is too big to read"),
+        Why::Unreadable => tr!("The list could not be read"),
     }
 }
 
 fn agents_count(count: usize) -> String {
-    if count == 1 { "1 agent".to_string() } else { format!("{count} agents") }
+    tr_n!(count, "{n} agent", "{n} agents")
 }
 
 /// The line under the rows: how many agents there are, how old the file is, and why it is not newer.
 fn foot_words(look: &Look) -> String {
     let count = agents_count(look.registry.rows.len());
     let left_out = look.registry.skipped;
-    let count = if left_out > 0 { format!("{count} and {left_out} that could not be read") } else { count };
+    let count = if left_out > 0 { tr_f!("{count} and {left_out} that could not be read", count = count, left_out = left_out) } else { count };
     let age = crate::elapsed::ago(look.age.unwrap_or_default());
     match look.trouble {
-        None => format!("{count}. Read {age}."),
-        Some(why) => format!("{count}. A copy read {age}. {}.", why_words(why)),
+        None => tr_f!("{count}. Read {age}.", count = count, age = age),
+        Some(why) => tr_f!("{count}. A copy read {age}. {}.", why_words(why), count = count, age = age),
     }
 }
 
@@ -185,11 +185,11 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(2.0))
-            .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(FIND_AGENT))
-            .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(FIND_AGENT_ABOUT));
-        let mut open_button = widgets::button("agents-find-open", if open { "Close" } else { "Open" }, Kind::Secondary, theme)
+            .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!(FIND_AGENT)))
+            .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(tr!(FIND_AGENT_ABOUT)));
+        let mut open_button = widgets::button("agents-find-open", if open { tr!("Close") } else { tr!("Open") }, Kind::Secondary, theme)
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.find_toggle(window, cx)));
-        open_button.interactivity().tooltip(widgets::tip(if open { "Close the list" } else { "Open the list" }, Some(FIND_AGENT_SAYS), None, theme));
+        open_button.interactivity().tooltip(widgets::tip(if open { tr!("Close the list") } else { tr!("Open the list") }, Some(tr!(FIND_AGENT_SAYS)), None, theme));
         let button = named(open_button, || "agents-find-open".to_string());
         let head = self.list_row().when(stacked, |row| row.flex_col().items_start()).child(words).child(button);
         let mut rows = vec![head];
@@ -208,7 +208,7 @@ impl SettingsView {
         };
         let look = match &self.catalogue.find.shown {
             Shown::Closed => return Vec::new(),
-            Shown::Reading => return vec![div().child(line("agents-find-says", "Reading the list\u{2026}".to_string(), theme.text_dim))],
+            Shown::Reading => return vec![div().child(line("agents-find-says", tr!("Reading the list\u{2026}").to_string(), theme.text_dim))],
             Shown::Read(look) => look,
         };
         // Nothing to list: no network, a file that is too big or is no registry, and no old copy to show. The list of agents made by hand above is
@@ -235,9 +235,9 @@ impl SettingsView {
             ))
         };
         if found.is_empty() {
-            rows.push(quiet("agents-find-none", "No agent has these words in it".to_string()));
+            rows.push(quiet("agents-find-none", tr!("No agent has these words in it").to_string()));
         } else if found.len() > SHOWN_AT_MOST {
-            rows.push(quiet("agents-find-more", format!("The first {SHOWN_AT_MOST} of {}: type to narrow the list", found.len())));
+            rows.push(quiet("agents-find-more", tr_f!("The first {shown} of {}: type to narrow the list", found.len(), shown = SHOWN_AT_MOST)));
         }
         rows.push(quiet("agents-find-foot", foot_words(look)));
         rows
@@ -277,26 +277,26 @@ impl SettingsView {
             .when(row.how == How::Binary, |words| {
                 let id = id.clone();
                 words.child(named(
-                    one_line().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(format!(
+                    one_line().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(tr_f!(
                         "Needs {} on {} first",
                         row.command.first().cloned().unwrap_or_default(),
-                        crate::os_words::system_words("your Mac")
+                        tr!(crate::os_words::system_words(tr_const!("your Mac")))
                     ))),
                     move || format!("agents-find-needs-{id}"),
                 ))
             });
         let homepage = (!row.homepage.is_empty()).then(|| {
             let url = row.homepage.clone();
-            self.catalogue_button("agents-find-homepage", &id, "Homepage", Kind::Quiet, cx, move |_, _, _, cx| cx.open_url(&url))
+            self.catalogue_button("agents-find-homepage", &id, tr!("Homepage"), Kind::Quiet, cx, move |_, _, _, cx| cx.open_url(&url))
         });
         let add = if added {
-            named(div().flex_none().px(px(controls::SM)).text_size(px(12.0)).text_color(theme.text_dim).child("Added"), {
+            named(div().flex_none().px(px(controls::SM)).text_size(px(12.0)).text_color(theme.text_dim).child(tr!("Added")), {
                 let id = id.clone();
                 move || format!("agents-find-added-{id}")
             })
             .into_any_element()
         } else {
-            self.catalogue_button("agents-find-add", &id, "Add", Kind::Secondary, cx, |this, id, window, cx| this.find_add(id, window, cx))
+            self.catalogue_button("agents-find-add", &id, tr!("Add"), Kind::Secondary, cx, |this, id, window, cx| this.find_add(id, window, cx))
         };
         let buttons = div().flex_none().flex().items_center().gap(px(controls::SM)).children(homepage).child(add);
         let line = self.list_row().when(stacked, |line| line.flex_col().items_start()).child(words).child(buttons);
@@ -335,6 +335,8 @@ impl SettingsView {
     }
 }
 
+#[cfg(test)]
+mod language_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

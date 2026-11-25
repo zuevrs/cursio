@@ -7,7 +7,7 @@ use super::*;
 use crate::welcome::stand::Stand;
 
 /// The one sentence that the page opens with: the first screen's own words, without its promise of a way back.
-pub(in crate::settings_ui) const SENTENCE: &str = "Cursio watches your agents to tell you when one needs you, and teaches them to use it.";
+pub(in crate::settings_ui) const SENTENCE: &str = tr_const!("Cursio watches your agents to tell you when one needs you, and teaches them to use it.");
 
 /// What the tooltips of `Set up` and `Take out` say on the page of an agent, and the sentence at its foot that sends to Computers: each is said in one place, which the tests of the words read.
 pub(in crate::settings_ui) const SET_UP_TIP: &str = tr_const!("Lets the agent tell Cursio when it works or waits, and teaches it about Cursio. Applies to new sessions");
@@ -44,7 +44,7 @@ impl Step {
         let word = match self {
             Step::SetUp(_) => Stand::OneStep.action(),
             Step::SignIn => Stand::SignIn.action(),
-            Step::OpenInTab => Some("Open in a tab"),
+            Step::OpenInTab => Some(tr!("Open in a tab")),
             Step::Install => Stand::NotInstalled.action(),
             Step::Check => Stand::Failed.action(),
             Step::Update(_) => Stand::Update.action(),
@@ -77,9 +77,9 @@ pub(in crate::settings_ui) fn step_of(entry: &Entry, line: &Line, stand: Stand) 
 /// What an agent is doing now, in place of its word: it is being asked, or its files are being changed.
 pub(in crate::settings_ui) fn working_of(checking: bool, changing: Option<bool>) -> Option<&'static str> {
     match (checking, changing) {
-        (true, _) => Some("Checking\u{2026}"),
-        (false, Some(true)) => Some("Setting up\u{2026}"),
-        (false, Some(false)) => Some("Taking out\u{2026}"),
+        (true, _) => Some(tr!("Checking\u{2026}")),
+        (false, Some(true)) => Some(tr!("Setting up\u{2026}")),
+        (false, Some(false)) => Some(tr!("Taking out\u{2026}")),
         (false, None) => None,
     }
 }

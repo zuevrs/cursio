@@ -10,10 +10,10 @@ use super::*;
 use crate::editor::{self, Editor, Word};
 
 /// What the Editor row says when none is installed: it has nothing to pick from, so this line stands where a control would, and tells what to do.
-pub(super) const NO_EDITOR: &str = "No editor found. Install VS Code, Cursor or Zed.";
+pub(super) const NO_EDITOR: &str = tr_const!("No editor found. Install VS Code, Cursor or Zed.");
 
 /// What the row says under its name when a named editor is the choice: what the choice is for.
-pub(super) const EDITOR_SAYS: &str = "Open in Editor uses this one.";
+pub(super) const EDITOR_SAYS: &str = tr_const!("Open in Editor uses this one.");
 
 /// The words that find the row, which it does not say itself.
 pub(super) const EDITOR_WORDS: &str = "editor open in cursor zed vs code vscode ide folder file project ssh remote computer auto";
@@ -79,13 +79,13 @@ pub(super) fn set_test_editors(found: Option<Vec<editor::Found>>) {
 /// what Auto takes instead, once, and the file is left as it is. Another word (an app, a program of a terminal) is not one of these editors; the
 /// head of a file still takes it, and the doors go by Auto.
 fn line_of(ask: &editor::Ask, found: &[editor::Found]) -> String {
-    let Some((auto, why)) = editor::auto(ask, found) else { return NO_EDITOR.to_string() };
+    let Some((auto, why)) = editor::auto(ask, found) else { return tr!(NO_EDITOR).to_string() };
     let takes = editor::auto_line(auto.editor, why);
     match editor::word_of(ask.word) {
         Word::Auto => takes,
-        Word::Named(named) if found.iter().any(|have| have.editor == named) => EDITOR_SAYS.to_string(),
-        Word::Named(named) => format!("{} is not installed here; {takes}", named.name()),
-        Word::Other => format!("\u{201c}{}\u{201d} is not one of these editors; {takes}", ask.word.unwrap_or_default().trim()),
+        Word::Named(named) if found.iter().any(|have| have.editor == named) => tr!(EDITOR_SAYS).to_string(),
+        Word::Named(named) => tr_f!("{} is not installed here; {takes}", named.name(), takes = takes),
+        Word::Other => tr_f!("\u{201c}{}\u{201d} is not one of these editors; {takes}", ask.word.unwrap_or_default().trim(), takes = takes),
     }
 }
 
@@ -105,7 +105,7 @@ pub(super) fn lit_of(word: Option<&str>, choices: &[Option<Editor>]) -> usize {
 
 /// What a choice is called, and the word a press on it writes.
 fn label_of(choice: Option<Editor>) -> &'static str {
-    choice.map_or("Auto", Editor::name)
+    choice.map_or(tr!("Auto"), Editor::name)
 }
 
 pub(super) fn word_of_choice(choice: Option<Editor>) -> String {
@@ -122,7 +122,7 @@ fn not_installed(found: &[editor::Found]) -> Vec<&'static str> {
 fn not_installed_line(found: &[editor::Found], everything: bool) -> Option<String> {
     let names = not_installed(found);
     let few = names.len() <= MOST_NOT_INSTALLED_LISTED;
-    (!names.is_empty() && (few || everything) && !found.is_empty()).then(|| format!("Not installed here: {}", names.join(", ")))
+    (!names.is_empty() && (few || everything) && !found.is_empty()).then(|| tr_f!("Not installed here: {}", names.join(", ")))
 }
 
 /// A line that depends on what is installed, as the `&'static str` that `Item::About` takes: kept once for each text that was asked for (the
@@ -177,25 +177,25 @@ impl SettingsView {
             Stands::Nothing => {
                 let first = Editor::ALL[0];
                 let url = first.download();
-                let get = widgets::button(SharedString::from("editor-get"), format!("Get {}", first.name()), Kind::Quiet, theme)
+                let get = widgets::button(SharedString::from("editor-get"), tr_f!("Get {}", first.name()), Kind::Quiet, theme)
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(url)));
                 let control = named(div().flex_none().child(named(get, || "editor-get".to_string())), || "editor-none".to_string());
-                items.push(self.row_told("Editor", line, EDITOR_WORDS, control));
+                items.push(self.row_told(tr!("Editor"), line, EDITOR_WORDS, control));
             }
             Stands::One if !opened => {
-                let more = widgets::button(SharedString::from("editor-choose-another"), "Choose another\u{2026}", Kind::Quiet, theme)
+                let more = widgets::button(SharedString::from("editor-choose-another"), tr!("Choose another\u{2026}"), Kind::Quiet, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.editor_more = true;
                         cx.notify();
                     }));
                 let control = div().flex_none().child(named(more, || "editor-choose-another".to_string()));
-                items.push(self.row_told("Editor", line, EDITOR_WORDS, control));
+                items.push(self.row_told(tr!("Editor"), line, EDITOR_WORDS, control));
             }
             Stands::One | Stands::Many => {
                 let choices = choices(&found);
                 let lit = lit_of(self.config.editor.as_deref(), &choices);
                 let control = if fits_a_pill(&choices) { self.editor_pill(&choices, lit, cx) } else { self.editor_select(&choices, lit, cx) };
-                items.push(self.row_told("Editor", line, EDITOR_WORDS, control));
+                items.push(self.row_told(tr!("Editor"), line, EDITOR_WORDS, control));
             }
         }
         items.extend(not_installed_line(&found, opened).map(|line| Item::About(kept(line))));
@@ -209,7 +209,7 @@ impl SettingsView {
         let picks: Vec<Pick> = choices.iter().map(|choice| Pick::Editor(word_of_choice(*choice))).collect();
         let theme = self.theme;
         let tabs = choices.iter().enumerate().map(|(at, choice)| {
-            let slug = probe::slug(label_of(*choice), || "editor".to_string());
+            let slug = probe::slug(crate::i18n::source(label_of(*choice)), || "editor".to_string());
             named(Tab::new().label(label_of(*choice)).children(controls::chosen_lift(&theme, at, Some(lit))), move || format!("editor-{slug}"))
         });
         let for_clicks = picks.clone();

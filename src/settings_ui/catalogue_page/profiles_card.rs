@@ -14,10 +14,10 @@ use crate::config::{MOST_PROFILE_NAME, MOST_PROFILE_WHEN, MOST_PROFILE_WORD, MOS
 use crate::vendors::{self, VendorId};
 
 /// What the card is called: its title for a search, and what it says of itself.
-pub(in crate::settings_ui) const PROFILES: &str = "Profiles";
+pub(in crate::settings_ui) const PROFILES: &str = tr_const!("Profiles");
 /// One line, as the other cards say theirs (build170 p2), in the 394 points that the card leaves beside its button: what a profile is and where it
 /// is listed. The form says its parts, and the search finds the card by `PROFILES_WORDS` (helper, manager, effort, mode ...).
-pub(in crate::settings_ui) const PROFILES_ABOUT: &str = "A named way to start an agent; the + menu lists them";
+pub(in crate::settings_ui) const PROFILES_ABOUT: &str = tr_const!("A named way to start an agent; the + menu lists them");
 pub(in crate::settings_ui) const PROFILES_WORDS: &str = "profiles profile named preset presets way start agent model effort mode when to use helper manager plus menu new thread add remove review plan edit \
      default starts with last used permission";
 
@@ -56,7 +56,7 @@ pub(in crate::settings_ui) struct Profiles {
 
 impl Profiles {
     pub(in crate::settings_ui) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Profiles {
-        let name = field("A name, like Review", theme, window, cx);
+        let name = field(tr!("A name, like Review"), theme, window, cx);
         // The Add button is lit when the form is right, so the page is drawn again as the name is typed.
         cx.subscribe(&name, |_, _, _: &FieldEvent, cx| cx.notify()).detach();
         Profiles {
@@ -67,7 +67,7 @@ impl Profiles {
             effort: None,
             mode: None,
             models: Vec::new(),
-            when: field("When to use it, in one line", theme, window, cx),
+            when: field(tr!("When to use it, in one line"), theme, window, cx),
             note: None,
         }
     }
@@ -119,27 +119,33 @@ impl SettingsView {
         let text = |field: &Entity<Field>| field.read(cx).text().to_string();
         let name = said(&text(&page.name)).unwrap_or_default();
         if name.is_empty() {
-            return Some("Give it a name".to_string());
+            return Some(tr!("Give it a name").to_string());
         }
         if name.chars().count() > MOST_PROFILE_NAME {
-            return Some(format!("A name is at most {MOST_PROFILE_NAME} letters"));
+            return Some(tr_f!("A name is at most {most} letters", most = MOST_PROFILE_NAME));
         }
         if ProfileConfig::find(&self.config.profiles, &name).is_some() {
-            return Some(format!("A profile called {name} is there already"));
+            return Some(tr_f!("A profile called {name} is there already", name = name));
         }
         if page.agent.is_none() {
-            return Some("Choose the agent it starts".to_string());
+            return Some(tr!("Choose the agent it starts").to_string());
         }
         if self.config.profiles.len() >= MOST_PROFILES {
-            return Some(format!("There are {MOST_PROFILES} profiles: take one away first"));
+            return Some(tr_f!("There are {most} profiles: take one away first", most = MOST_PROFILES));
         }
-        for (word, what) in [(&page.model, "A model"), (&page.effort, "An effort"), (&page.mode, "A mode")] {
+        // Each part says its own sentence whole.
+        let parts: [(&Option<String>, fn(usize) -> String); 3] = [
+            (&page.model, |most| tr_f!("A model is at most {most} letters", most = most)),
+            (&page.effort, |most| tr_f!("An effort is at most {most} letters", most = most)),
+            (&page.mode, |most| tr_f!("A mode is at most {most} letters", most = most)),
+        ];
+        for (word, said) in parts {
             if word.as_deref().is_some_and(|word| word.chars().count() > MOST_PROFILE_WORD) {
-                return Some(format!("{what} is at most {MOST_PROFILE_WORD} letters"));
+                return Some(said(MOST_PROFILE_WORD));
             }
         }
         if said(&text(&page.when)).is_some_and(|word| word.chars().count() > MOST_PROFILE_WHEN) {
-            return Some(format!("The line that says when to use it is at most {MOST_PROFILE_WHEN} letters"));
+            return Some(tr_f!("The line that says when to use it is at most {most} letters", most = MOST_PROFILE_WHEN));
         }
         None
     }
@@ -300,10 +306,10 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(2.0))
-            .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(PROFILES))
-            .child(named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(PROFILES_ABOUT), || "agents-profiles-about".to_string()));
+            .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!(PROFILES)))
+            .child(named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(tr!(PROFILES_ABOUT)), || "agents-profiles-about".to_string()));
         let add = named(
-            widgets::button("agents-profile-add", "Add a profile\u{2026}", Kind::Secondary, theme)
+            widgets::button("agents-profile-add", tr!("Add a profile\u{2026}"), Kind::Secondary, theme)
                 .disabled(page.adding)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.profile_open_form(window, cx))),
             || "agents-profile-add".to_string(),
@@ -359,7 +365,7 @@ impl SettingsView {
             }));
         }
         let name = profile.name.clone();
-        let remove = self.catalogue_button("agents-profile-remove", &slug, "Remove", Kind::Quiet, cx, move |this, _, _, cx| this.profile_remove(&name, cx));
+        let remove = self.catalogue_button("agents-profile-remove", &slug, tr!("Remove"), Kind::Quiet, cx, move |this, _, _, cx| this.profile_remove(&name, cx));
         let row = self.list_row().when(stacked, |row| row.flex_col().items_start()).child(words).child(div().flex_none().child(remove));
         div().flex_none().child(named(row, move || format!("agents-profile-row-{slug}")))
     }
@@ -394,19 +400,22 @@ impl SettingsView {
     pub(in crate::settings_ui) fn profile_grey_words(&self, profile: &ProfileConfig, standing: &Standing) -> Option<String> {
         match standing {
             Standing::Ready => None,
-            Standing::NoSuchAgent => Some(format!("No agent is called {}: the agents are in the list above", profile.agent)),
+            Standing::NoSuchAgent => Some(tr_f!("No agent is called {}: the agents are in the list above", profile.agent)),
             Standing::NotHere => {
                 let card = profile.card()?;
-                let hint = self
+                let command = self
                     .catalogue
                     .merged
                     .entries
                     .iter()
                     .find(|entry| vendors::by_name(&entry.name) == Some(card))
                     .and_then(|entry| entry.how_to_install.first())
-                    .map(|hint| format!(": {}", hint.command))
-                    .unwrap_or_default();
-                Some(format!("{} is not installed here. To install it{hint}", card.spec().display_name))
+                    .map(|hint| hint.command.clone());
+                let name = card.spec().display_name;
+                Some(match command {
+                    Some(command) => tr_f!("{name} is not installed here. To install it: {command}", name = name, command = command),
+                    None => tr_f!("{name} is not installed here. To install it", name = name),
+                })
             }
         }
     }
@@ -481,7 +490,7 @@ impl SettingsView {
             .child(div().flex().flex_wrap().items_center().gap(px(8.0)).child(name).children(model))
             .child(div().flex().flex_wrap().items_center().gap(px(8.0)).children(effort).children(mode))
             .child(div().flex().items_center().gap(px(8.0)).child(when).child(named(
-                widgets::button("agents-profile-save", "Add", if ready { Kind::Primary } else { Kind::Secondary }, theme)
+                widgets::button("agents-profile-save", tr!("Add"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
                     .disabled(!ready)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.profile_submit(window, cx))),
                 || "agents-profile-save".to_string(),
@@ -499,7 +508,7 @@ impl SettingsView {
                         ),
                     )
                     .child(named(
-                        widgets::button("agents-profile-cancel", "Cancel", Kind::Quiet, theme)
+                        widgets::button("agents-profile-cancel", tr!("Cancel"), Kind::Quiet, theme)
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.profile_close_form(window, cx))),
                         || "agents-profile-cancel".to_string(),
                     )),
