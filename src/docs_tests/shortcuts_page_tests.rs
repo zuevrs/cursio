@@ -20,6 +20,11 @@ fn usage_of(words: &str) -> Option<String> {
     (!paragraph.is_empty()).then_some(paragraph)
 }
 
+/// Whether `flag` is a word of the usage, and not only the beginning of one (`--time` is in `--timeout`, and is no flag of the verb).
+fn has_flag(usage: &str, flag: &str) -> bool {
+    usage.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '-')).any(|word| word == flag)
+}
+
 /// The scripts page, and the section of it for the Shortcuts app.
 fn recipe_of(page: &str) -> &str {
     section(page, "Run a command from the Shortcuts app")
@@ -53,7 +58,7 @@ fn every_command_of_the_shortcuts_recipe_is_a_verb_of_the_usage_and_every_flag_i
             .find_map(|verb| usage_of(verb).map(|usage| (verb.to_string(), usage)))
             .unwrap_or_else(|| panic!("`{command}` begins with no verb of `cursio --help`"));
         for flag in words.iter().take_while(|word| **word != "--").filter(|word| word.starts_with("--")) {
-            assert!((*flag == "--machine" && every_verb_takes_machine) || usage.contains(*flag), "`{command}` gives {flag}, which the usage of `{verb}` does not have:\n{usage}");
+            assert!((*flag == "--machine" && every_verb_takes_machine) || has_flag(&usage, flag), "`{command}` gives {flag}, which the usage of `{verb}` does not have:\n{usage}");
         }
         seen.push(verb);
     }
