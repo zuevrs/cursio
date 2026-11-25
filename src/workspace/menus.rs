@@ -995,7 +995,7 @@ impl Workspace {
                 if door.is_some_and(|(chosen, _)| crate::editor::Editor::from_word(editor.app) == Some(*chosen)) {
                     continue;
                 }
-                items.push((format!("Open in {}", editor.name), format!("edit-{}", probe::slug(editor.name, || "editor".into())), FilesDo::Edit(editor.app)));
+                items.push((tr_f!("Open in {}", editor.name), format!("edit-{}", probe::slug(editor.name, || "editor".into())), FilesDo::Edit(editor.app)));
             }
         }
         items.push(item("Copy path", "copy", FilesDo::CopyPath));
