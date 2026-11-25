@@ -90,6 +90,20 @@ pub(super) fn draw(cx: &mut gpui_kit::TestAppContext, handle: AnyWindowHandle) {
 }
 
 #[gpui_kit::test]
+fn the_window_of_an_agent_is_asked_for_on_the_screen_of_the_window_it_comes_from_where_a_window_has_to_be_told_it(cx: &mut gpui_kit::TestAppContext) {
+    // Windows checks the place of a new window against the main screen only, unless it is told which screen the place is on (`app::saved_place_on_windows` does it for the first window): a
+    // window that stands on another screen has the window of its agent put by the system at a default place of the main screen, and not down and to the right of itself. A test platform
+    // has the one screen and cannot show where the system puts a window, so this is what the window is asked for. Nothing is said on any other system (`app::saved_place`).
+    let (_guard, handle, first) = a_first_window(cx);
+    let (setup, on) = handle
+        .update(cx, |_, window, cx| (first.update(cx, |ws, cx| ws.agent_setup(window, cx)), window.display(cx).map(|display| display.id())))
+        .expect("the first window is open");
+    assert!(on.is_some(), "the window of the test is on a screen");
+    let asked = if cfg!(windows) { on } else { None };
+    assert_eq!(setup.display, asked, "the agent's window is asked for on the screen of the window it comes from, where the system has to be told it");
+}
+
+#[gpui_kit::test]
 fn an_agent_is_taken_into_a_window_of_its_own_that_holds_it_and_nothing_else(cx: &mut gpui_kit::TestAppContext) {
     let (_guard, handle, first) = a_first_window(cx);
     give_a_tab(cx, handle, &first, 1);
