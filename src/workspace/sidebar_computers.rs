@@ -4,8 +4,9 @@
 //! drawing them starts nothing and connects nothing: it only reads what is there. A press on one of those rows asks the shell to bring that computer to
 //! the front and go to the tab (`MachinesEvent::OpenTab`). A computer whose link dropped keeps its rows, veiled, and a press on one of them brings the
 //! computer to the front as its heading does and goes no further: nothing typed there is sent while the link is down. A computer with no row to
-//! list says so in one quiet line, and a heading folds (`Machines::toggle_fold`, in memory: each computer's window has a fold of its own for its
-//! projects, and a computer's fold that went with the window in front would change with it).
+//! list says so in one quiet line, and a heading folds (`Machines::toggle_fold`: the fold is the list's, shared by every window, for each computer's window has a fold
+//! of its own for its projects, and a computer's fold that went with the window in front would change with it). The folds are kept with the layout of this Mac's window by the
+//! computers' names (`State::computers_folded`, b4162), as the folds of the Sessions' groups are, and come back folded when it opens; a computer that is gone leaves no row.
 //!
 //! The switch `Only online` (`computers_only_online`, his A1046c, off unless the person turns it on) leaves out of the list a computer that is not connected now: its heading is not drawn (it has no rows to draw: one with rows is never left out), and one quiet line after
 //! the last computer says how many are left out. Two kinds stay whatever their link says: the computer in front, and a computer whose window has rows in the list (a link that dropped
@@ -405,6 +406,19 @@ impl Workspace {
     /// The chevron of the heading of the computer at `ix` was pressed: its rows are put away but what waits, or, pressed again, are all listed.
     pub(super) fn toggle_computer_fold(&mut self, ix: usize, cx: &mut Context<Self>) {
         self.machines.update(cx, |machines, cx| machines.toggle_fold(ix, cx));
+    }
+
+    /// The computers told something (the list that every window shares changed): when a heading was folded or unfolded, in whichever window it was, the layout of this Mac's window is written with the
+    /// folds as they are now (`State::computers_folded`). A status that came and went, a row, a chip: no fold changed, and nothing is asked of the disk. Another computer's window keeps none of it.
+    pub(super) fn computer_folds_changed(&mut self, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            return;
+        }
+        let now = self.machines.read(cx).folded_names();
+        if now != self.computer_folds {
+            self.computer_folds = now;
+            self.touch(cx);
+        }
     }
 
     /// A row of the computer at `ix` was pressed: that computer comes to the front and the tab is gone to. While its link is down the press goes no

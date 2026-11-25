@@ -8776,6 +8776,12 @@ pub struct State {
     /// is none of `LAYOUT_KEYS`: a save keeps the file's list unless this process changed it. A layout from before has none, and none writes no key.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub list_sections: Vec<String>,
+    /// The computers whose heading in the list at the side is folded (`workspace/sidebar_computers.rs`), by their names in the order they were folded: kept as the folds of the Sessions' groups are
+    /// (`session_groups`), so that a heading that was folded when the program was closed is folded when it is opened. It is this Mac's window that writes it (a computer's own layout has none), and it is the
+    /// person's memory and not a layout, so it is none of `LAYOUT_KEYS`: a save keeps the file's list unless this process changed it. A computer that is gone, named by no `[[machine]]` and open no more, is
+    /// left out when it is written and when it is read (`Machines::folded_names`). A layout from before has none, and none writes no key.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub computers_folded: Vec<String>,
     /// The panes that are the Browser (`workspace/browser_view/pane.rs`: a tab of the Browser kind), as their numbers: a pane is a plain shell to the server, and what makes it the
     /// Browser is the window's, so the layout says which they are. The number is what a layout names a tab by, as `muted` does, and it is of the same run of the server as `tabs`
     /// is, so it stands or falls with it (`LAYOUT_KEYS`). A layout from before has none, and a number that no pane has any more makes nothing the Browser.
@@ -10769,6 +10775,7 @@ mod tests {
             muted: vec![1, 3],
             list_tabs: vec![ListTab { panes: vec![1, 2], section: Some("Review".into()), opened: Some(1_700_000_000) }],
             list_sections: vec!["Review".into(), "Later".into()],
+            computers_folded: vec!["devbox".into(), "studio".into()],
             browsers: vec![2],
             key_runs_allowed: vec!["~/bin/thing".into()],
             trusted_link_schemes: vec!["vscode".into(), "slack".into()],
@@ -10796,6 +10803,10 @@ mod tests {
         assert!(text.contains(r#""list_sections":["Review","Later"]"#), "{text}");
         assert!(!serde_json::to_string(&State { list_sections: Vec::new(), ..state.clone() }).unwrap().contains("list_sections"));
         assert!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().list_sections.is_empty());
+        // The computers whose heading is folded are written by their names in the order they were folded, and a layout with none writes no key (`workspace/computer_fold_kept_tests.rs`, b4162).
+        assert!(text.contains(r#""computers_folded":["devbox","studio"]"#), "{text}");
+        assert!(!serde_json::to_string(&State { computers_folded: Vec::new(), ..state.clone() }).unwrap().contains("computers_folded"));
+        assert!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().computers_folded.is_empty());
         // The panes that are the Browser are written as their numbers, and a layout with none writes no key (`workspace/browser_view/pane.rs`).
         assert!(text.contains(r#""browsers":[2]"#), "{text}");
         assert!(!serde_json::to_string(&State { browsers: Vec::new(), ..state.clone() }).unwrap().contains("browsers"));

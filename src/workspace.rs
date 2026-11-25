@@ -2730,6 +2730,8 @@ pub struct Workspace {
     /// what breaks the turn off.
     switching: confirm::Confirm<PaneId>,
     persist: bool,
+    /// The folds of the headings of the computers as the layout last had them (`State::computers_folded`): news from the computers that changes none asks for no write (`sidebar_computers.rs`).
+    computer_folds: Vec<String>,
     /// The user picked light or dark with the keyboard, and means it.
     appearance_chosen: bool,
     look: look::Look,

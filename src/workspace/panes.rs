@@ -72,8 +72,11 @@ impl Workspace {
                 async {}
             }
         }));
-        // The chips in the bar change when the machines do.
-        subscriptions.push(cx.observe(&machines, |_, _, cx| cx.notify()));
+        // The chips in the bar change when the machines do, and a fold of a computer's heading in the list is written with the layout (`computer_folds_changed`).
+        subscriptions.push(cx.observe(&machines, |this, _, cx| {
+            this.computer_folds_changed(cx);
+            cx.notify();
+        }));
         // Escape lets go of a pane that is being carried (the drag ends, nothing moves), and is not typed into the pane under it. With
         // nothing carried it puts away the card that the head of the pane the keyboard is in has open (`escape_card`), also before the
         // program in the pane is given the key.
@@ -228,6 +231,7 @@ impl Workspace {
             ask_hints: 0,
             peek_focus: cx.focus_handle(),
             persist,
+            computer_folds: Vec::new(),
             screen_first: persist && state.screen_first,
             switching: Default::default(),
             appearance_chosen,
@@ -336,6 +340,13 @@ impl Workspace {
         // The sections of the list at the side come back by their names, before the tabs that were in them (`list_sections.rs`).
         if self.persist {
             self.list.restore_names(&state.list_sections);
+        }
+        // The headings of the computers that were folded come back folded, by the computers' names (`State::computers_folded`): the window of this Mac reads them into the list that every window shares, and
+        // a name that no computer has any more is let go there. What the layout has now is noted, so that this is no news for the write that follows.
+        if self.persist && self.machine.is_none() {
+            let names = state.computers_folded.clone();
+            self.machines.update(cx, |machines, cx| machines.restore_folds(&names, cx));
+            self.computer_folds = self.machines.read(cx).folded_names();
         }
 
         // The saved tabs, then the saved cards of the pile, which are made as tabs and then put away. Each is put right first (`config::mend`, b490): a
