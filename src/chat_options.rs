@@ -1469,6 +1469,9 @@ mod window_lookups_tests;
 mod chip_room_tests;
 
 #[cfg(test)]
+mod place_tests;
+
+#[cfg(test)]
 mod tests {
     use super::fixtures;
     use crate::vendors::omp::OMP_DEFAULT_MODE_NOTE;

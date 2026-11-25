@@ -15,7 +15,7 @@
 //! The cards moved again and the two files were read again on 2026-11-25: `claude-agent-acp 0.112.0` (Claude Code 2.1.330) and `codex-acp 2.12.0`
 //! (codex-cli 0.166.0). Their modes, models and levels are the same; what moved is the ORDER of `configOptions` (model, effort, the extra switch, mode; Codex:
 //! model, reasoning effort, Fast mode, mode, collaboration mode) and the category of Codex's Fast mode (`speed`, it was `model_config`), so nothing of the Thread
-//! may read an option by its place.
+//! may read an option by its place (`chat_options/place_tests.rs` makes both frames into a footer in their own order and in the reverse of it).
 //!
 //! What is tied: (1) the files hold ids and names only; (2) every mode that an agent offers has a row in its card, and an option that only looks
 //! like a mode is named in `NOT_POWER_MODES` with the reason it is none; (3) every row that a card has and its agent does not offer is named in
