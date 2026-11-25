@@ -244,6 +244,7 @@ impl Workspace {
         let theme = self.theme;
         let (width, serial, row) = (ghost.width, ghost.serial, &ghost.row);
         let chip = self.chip_height();
+        let own_pill = row.front && !ghost.plated;
         // The chip is its full size inside a box that narrows: a padding would keep the box from reaching nothing.
         let inside = div()
             .w(px(width))
@@ -254,7 +255,8 @@ impl Workspace {
             .gap(px(controls::SM))
             .pl(px(mark_room_in(chip)))
             .rounded(px(design::capsule_corner(chip)))
-            .when(row.front, |this| this.picked_pill(&theme))
+            .when(own_pill, |this| this.picked_pill(&theme))
+            .when(own_pill, |this| this.child(probe::named(div().absolute().size(px(0.0)), move || format!("tab-leaves-pill-{serial}"))))
             .child(self.side_face_small(row))
             .when(!row.pinned, |this| {
                 this.child(
@@ -268,6 +270,7 @@ impl Workspace {
                         .child(SharedString::from(row.title.clone())),
                 )
             });
+        let inside = probe::named(inside, move || format!("tab-leaves-{serial}"));
         let outside = div().h(px(chip)).w(px(width)).flex_none().overflow_hidden().child(inside);
         widgets::eased(true, outside, ("tab-leaves", serial), tabs::CLOSING, move |outside: gpui_kit::Div, done| {
             let (left, _) = tabs::closing_look(done);
@@ -603,7 +606,7 @@ impl Workspace {
                 let selected = self.is_chosen(tab.id);
                 // The pill of the tab in front is the plate that lies under the chips and glides from tab to tab (`strip_moves.rs`, b3313): the chip in the scrolling row that is
                 // picked alone wears it. A pinned chip is in a row that does not move, and a chip that was chosen with others each has a pill of its own.
-                let plated = active && !tab.pinned && !selected;
+                let plated = super::strip_moves::wears_the_plate(active, tab.pinned, selected);
                 if plated {
                     self.strip_moves.wear(tab.id);
                 }

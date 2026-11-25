@@ -1,7 +1,8 @@
 //! The plate of the strip in a window of GPUI's test platform (b3313, Rex Beta's way): the pill of the picked tab is ONE box under the chips, as the vertical list's is
 //! (`sidebar_plate_tests.rs`), that stands under the chip in front at rest, glides to the chip that a pick chooses over a tenth of a second and not at once, is at the new chip in the
 //! same frame where motion is not wanted, goes with its chip when the strip is scrolled and does not glide for that, and is not there for a pinned tab, which is in a row that does not
-//! move and keeps a pill of its own. The numbers of the glide are in `sidebar/plate_tests.rs`; here the window is asked what it drew.
+//! move and keeps a pill of its own. The picture of a tab that is closed from the strip fills a pill of its own where its chip had one (a pinned chip, a chip that was
+//! chosen with others) or where no plate goes on from it (a pinned tab takes its place), and none where the plate is its pill and glides on (b3872). The numbers of the glide are in `sidebar/plate_tests.rs`; here the window is asked what it drew.
 //!
 //! A probe writes where a box stands in whole points, so a place is read to within a point and a half.
 
@@ -250,4 +251,79 @@ fn a_pinned_tab_in_front_has_a_pill_of_its_own_and_no_plate_lies_under_the_strip
     pick(cx, handle, &workspace, 1);
     let (plate, chip) = plate_and_chip(&seen(cx, handle), 1);
     under(plate, chip, "a tab of the strip picked after a pinned one");
+}
+
+/// Whether the picture of the closed tab `id` is in the strip, and whether that picture fills a pill of its own.
+fn picture_of(boxes: &BTreeMap<String, [f32; 4]>, id: u64) -> (bool, bool) {
+    (boxes.contains_key(&format!("tab-leaves-{id}")), boxes.contains_key(&format!("tab-leaves-pill-{id}")))
+}
+
+#[gpui_kit::test]
+fn the_picture_of_the_tab_in_front_closed_has_no_pill_while_the_plate_is_the_pill_that_goes_on(cx: &mut TestAppContext) {
+    let (_held, handle, workspace) = open(cx, 3, 1000.0);
+    assert!(motion(cx, true), "motion is wanted in this test");
+    pick(cx, handle, &workspace, 2);
+    settle(cx, handle);
+    let id = cx.update(|cx| workspace.read(cx).tabs[2].id);
+
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.request_close_tab(2, window, cx))).expect("the window is open");
+    let boxes = seen(cx, handle);
+    assert!(boxes.contains_key("tab-plate"), "the plate is drawn and goes on to the tab that takes the place; seen: {:?}", boxes.keys().collect::<Vec<_>>());
+    assert_eq!(picture_of(&boxes, id), (true, false), "the closed chip is a picture that is in the strip and fills no pill of its own: the plate is its pill, as the list's is");
+}
+
+#[gpui_kit::test]
+fn the_picture_of_a_pinned_tab_closed_keeps_the_pill_its_chip_had_of_its_own(cx: &mut TestAppContext) {
+    let (_held, handle, workspace) = open(cx, 3, 1000.0);
+    assert!(motion(cx, true), "motion is wanted in this test");
+    let id = cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.tabs[0].pinned = true;
+            cx.notify();
+        });
+        workspace.read(cx).tabs[0].id
+    });
+    settle(cx, handle);
+
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.close_tab_at(0, window, cx))).expect("the window is open");
+    assert_eq!(picture_of(&seen(cx, handle), id), (true, true), "a pinned chip is in a row that does not move: its picture goes with the pill it had");
+}
+
+#[gpui_kit::test]
+fn the_picture_of_a_tab_in_front_closed_that_was_chosen_with_others_keeps_its_own_pill(cx: &mut TestAppContext) {
+    let (_held, handle, workspace) = open(cx, 3, 1000.0);
+    assert!(motion(cx, true), "motion is wanted in this test");
+    pick(cx, handle, &workspace, 2);
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.choose_tab(1, false, window, cx))).expect("the window is open");
+    settle(cx, handle);
+    let id = cx.update(|cx| workspace.read(cx).tabs[2].id);
+    assert!(cx.update(|cx| workspace.read(cx).is_chosen(id)), "the premise: the tab in front is one of the chosen");
+
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.close_tab_at(2, window, cx))).expect("the window is open");
+    assert_eq!(picture_of(&seen(cx, handle), id), (true, true), "a chip that was chosen with others had a pill of its own: its picture goes with it");
+}
+
+#[gpui_kit::test]
+fn the_picture_of_the_tab_in_front_closed_keeps_its_pill_where_a_pinned_tab_takes_its_place_and_no_plate_goes_on(cx: &mut TestAppContext) {
+    let (_held, handle, workspace) = open(cx, 3, 1000.0);
+    assert!(motion(cx, true), "motion is wanted in this test");
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.tabs[0].pinned = true;
+            ws.tabs[1].pinned = true;
+            cx.notify();
+        })
+    });
+    pick(cx, handle, &workspace, 2);
+    settle(cx, handle);
+    let id = cx.update(|cx| workspace.read(cx).tabs[2].id);
+    assert!(seen(cx, handle).contains_key("tab-plate"), "the premise: the tab in front, in the row that moves, wears the plate");
+
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.close_tab_at(2, window, cx))).expect("the window is open");
+    let front = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.tabs[ws.active].pinned
+    });
+    assert!(front, "the premise: a pinned tab takes its place, in a row that the plate does not cross");
+    assert_eq!(picture_of(&seen(cx, handle), id), (true, true), "no plate goes on from the closed chip, so its picture keeps the pill it had while it narrows");
 }

@@ -65,6 +65,12 @@ fn measuring(give: impl Fn(Bounds<Pixels>) + 'static) -> gpui_kit::AnyElement {
     canvas(move |bounds, _, _| give(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full().into_any_element()
 }
 
+/// Whether the chip of a tab wears the plate that glides to the tab in front (b3313) and so fills no pill of its own: the tab in front, in the row that scrolls, with no others chosen beside it.
+/// A pinned chip is in a row that the plate does not cross, and a tab chosen with others keeps a pill each; the picture of a tab that was closed takes the same answer from here.
+pub(super) fn wears_the_plate(front: bool, pinned: bool, chosen: bool) -> bool {
+    front && !pinned && !chosen
+}
+
 impl Workspace {
     /// The row of the pinned chips measures itself, for `StripMoves::reach`.
     pub(super) fn measure_pins(&self) -> gpui_kit::AnyElement {
