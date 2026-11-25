@@ -1569,7 +1569,11 @@ mod translations {
         // Raised by 19 with the seven editors that the table of `Open in` gained (`editor/table.rs`): the name of each row (`VSCodium`, `Trae`, `Positron`, `Void`, `Lapce`, `BBEdit`, `TextMate`: 7), the path of its program
         // inside the Mac's app folder (7) and the path of its program on Windows (5, as `Lapce/lapce.exe`) are names for the system's calls and no text of the window, so no `tr!` can hold them; the rows beside them stand bare in the
         // same way, and the capitals in them are what make the scanner read them as English: 744 to 763 (the scanner of this file said so).
-        ("Other window files", 763),
+        // Raised by 12 with the picture on a banner (b3508, `macos/banner.rs`): the names of the twelve things that the system is asked for by name when a banner is handed over with its
+        // attachment (the classes of its notification calls and of Foundation, and the one constant that names the type of an attachment's file) are the system's own names and no text of the window,
+        // so no `tr!` can hold them, as with the class names of b2608; the reasons that a refusal is logged with are lower case words that the scanner reads as no prose: 763 to 775 (the scanner of this file said so).
+        // The two raises meet here (the seven editors of `Open in` on main, +19, and the picture on a banner, +12: the lane's rebase of 2026-11-25): 744 and 31 more.
+        ("Other window files", 775),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the

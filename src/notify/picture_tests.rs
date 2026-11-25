@@ -160,7 +160,7 @@ fn a_logo_file_that_is_not_what_it_should_be_gives_no_tile_and_never_a_panic() {
 
 #[test]
 fn a_picture_is_written_for_the_system_to_take_and_the_request_has_the_banners_words_buttons_and_name() {
-    let dir = crate::testkit::scratch::fresh("banner-picture");
+    let dir = crate::testkit::scratch::fresh("banner-picture").join("pictures");
     let look = look_of(VendorId::Claude, Theme::new(Appearance::Dark));
     let told = notification("cursio:ask-5");
     let request = request_in(&dir, &told, &look, Some(Status::Needs), &renderer()).expect("a request is made");
@@ -179,7 +179,7 @@ fn a_picture_is_written_for_the_system_to_take_and_the_request_has_the_banners_w
 
 #[test]
 fn a_banner_without_buttons_has_a_request_without_buttons_and_two_banners_never_share_a_file() {
-    let dir = crate::testkit::scratch::fresh("banner-picture-two");
+    let dir = crate::testkit::scratch::fresh("banner-picture-two").join("pictures");
     let look = look_of(VendorId::Codex, Theme::new(Appearance::Light));
     let mut plain = notification("cursio:3");
     plain.actions.clear();
@@ -196,6 +196,37 @@ fn a_face_that_is_no_logo_makes_no_request_and_writes_nothing() {
     let look = Look { face: Face::Initials("AB".to_string()), tint: Tint::from(0x336699), theme: Theme::new(Appearance::Dark) };
     assert_eq!(request_in(&dir, &notification("cursio:1"), &look, Some(Status::Needs), &renderer()), None);
     assert_eq!(std::fs::read_dir(&dir).map(|entries| entries.count()).unwrap_or(0), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_someone_else_could_have_made_is_never_written_in_and_one_of_the_persons_own_is_made_shut_to_the_others() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mode_of = |path: &std::path::Path| std::fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777;
+    let root = crate::testkit::scratch::fresh("banner-picture-private");
+    let look = look_of(VendorId::Claude, Theme::new(Appearance::Dark));
+    let told = notification("cursio:4");
+    // The temporary folder is `/tmp` where `TMPDIR` says so, and a folder that the others can enter may be one that one of them made first.
+    for (name, mode) in [("group", 0o770), ("others-read", 0o755), ("others-write", 0o777)] {
+        let open = root.join(name);
+        std::fs::create_dir(&open).unwrap();
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(mode)).unwrap();
+        assert_eq!(request_in(&open, &told, &look, Some(Status::Needs), &renderer()), None, "{name}");
+        assert_eq!(std::fs::read_dir(&open).unwrap().count(), 0, "{name}: nothing is written in it");
+    }
+    // A link under the name is a place that someone chose, though it leads to a folder of the person's own.
+    let target = root.join("target");
+    std::fs::create_dir(&target).unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o700)).unwrap();
+    crate::os_fs::symlink(&target, root.join("linked")).unwrap();
+    assert_eq!(request_in(&root.join("linked"), &told, &look, Some(Status::Needs), &renderer()), None);
+    assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0, "nothing is put where the link leads");
+    // The folder that is not there is made for the person alone, and what is written in it is the person's alone.
+    let own = root.join("own");
+    let request = request_in(&own, &told, &look, Some(Status::Needs), &renderer()).expect("the person's own folder is written in");
+    assert_eq!(mode_of(&own), 0o700);
+    assert_eq!(mode_of(&request.attachment.path), 0o600);
+    assert!(request_in(&own, &told, &look, Some(Status::Needs), &renderer()).is_some(), "and again, now that it is there");
 }
 
 #[test]

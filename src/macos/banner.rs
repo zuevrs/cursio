@@ -10,6 +10,7 @@
 
 use crate::notify::picture::{self, Request};
 use block2::RcBlock;
+use log::{info, warn};
 use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool};
@@ -21,6 +22,11 @@ use std::time::{Duration, Instant};
 
 /// How long one banner may keep the window's thread waiting for the system, for all its answers together.
 const WAIT: Duration = Duration::from_millis(400);
+
+/// The classes of the system that are asked for by name in more than one place here.
+const CENTER: &CStr = c"UNUserNotificationCenter";
+const ARRAY: &CStr = c"NSArray";
+const MUTABLE_ARRAY: &CStr = c"NSMutableArray";
 
 /// Set when the system did not answer within `WAIT`: no picture is tried again in this run.
 static DOWN: AtomicBool = AtomicBool::new(false);
@@ -62,7 +68,7 @@ pub fn ready() -> bool {
     !DOWN.load(Ordering::Relaxed)
         && objc2::MainThreadMarker::new().is_some()
         && objc2_foundation::NSBundle::mainBundle().bundleIdentifier().is_some()
-        && AnyClass::get(c"UNUserNotificationCenter").is_some()
+        && AnyClass::get(CENTER).is_some()
 }
 
 /// Hands `request` to the system. Whether it took it: false is a banner for GPUI to post, plain.
@@ -70,19 +76,19 @@ pub fn post(request: &Request) -> bool {
     match send(request) {
         Ok(()) => true,
         Err(Failed::Refused(why)) => {
-            log::info!("a banner with a picture was not taken, so it is told without: {why}");
+            info!("a banner with a picture was not taken, so it is told without: {why}");
             false
         }
         Err(Failed::Stalled) => {
             DOWN.store(true, Ordering::Relaxed);
-            log::warn!("the system did not answer a banner with a picture in time, so banners are told without one from now on");
+            warn!("the system did not answer a banner with a picture in time, so banners are told without one from now on");
             false
         }
     }
 }
 
 fn class(name: &'static CStr) -> Result<&'static AnyClass, Failed> {
-    AnyClass::get(name).ok_or_else(|| Failed::Refused(format!("the system has no {}", name.to_string_lossy())))
+    AnyClass::get(name).ok_or_else(|| Failed::Refused(["the system has no class", &*name.to_string_lossy()].join(" ")))
 }
 
 /// The one string that an `NSString` of the system holds, for a log line.
@@ -106,7 +112,7 @@ fn type_hint_key() -> Option<&'static AnyObject> {
 
 fn send(request: &Request) -> Result<(), Failed> {
     let wait = Wait::from_now();
-    let centers = class(c"UNUserNotificationCenter")?;
+    let centers = class(CENTER)?;
     let center: Retained<AnyObject> = {
         // SAFETY: `+[UNUserNotificationCenter currentNotificationCenter]` is the shared center, which `ready` has made sure is there for a program in an app bundle.
         let center: Option<Retained<AnyObject>> = unsafe { msg_send![centers, currentNotificationCenter] };
@@ -122,7 +128,7 @@ fn send(request: &Request) -> Result<(), Failed> {
         let content: Retained<AnyObject> = msg_send![class(c"UNMutableNotificationContent")?, new];
         let _: () = msg_send![&*content, setTitle: &*NSString::from_str(&request.title)];
         let _: () = msg_send![&*content, setBody: &*NSString::from_str(&request.body)];
-        let pictures: Retained<AnyObject> = msg_send![class(c"NSArray")?, arrayWithObject: &*attachment];
+        let pictures: Retained<AnyObject> = msg_send![class(ARRAY)?, arrayWithObject: &*attachment];
         let _: () = msg_send![&*content, setAttachments: &*pictures];
         if !request.buttons.is_empty() {
             let name = register_category(&center, request, &wait)?;
@@ -218,7 +224,7 @@ fn register_category(center: &AnyObject, request: &Request, wait: &Wait) -> Resu
     let Held(before) = wait.hear(&heard)?;
     // SAFETY: the selectors are the framework's and Foundation's own, with the types that their headers give; the objects are held by their `Retained` while they are used.
     unsafe {
-        let actions: Retained<AnyObject> = msg_send![class(c"NSMutableArray")?, arrayWithCapacity: request.buttons.len()];
+        let actions: Retained<AnyObject> = msg_send![class(MUTABLE_ARRAY)?, arrayWithCapacity: request.buttons.len()];
         for (id, label) in &request.buttons {
             let action: Option<Retained<AnyObject>> = msg_send![
                 class(c"UNNotificationAction")?,
@@ -230,7 +236,7 @@ fn register_category(center: &AnyObject, request: &Request, wait: &Wait) -> Resu
                 let _: () = msg_send![&*actions, addObject: &*action];
             }
         }
-        let no_intents: Retained<AnyObject> = msg_send![class(c"NSArray")?, array];
+        let no_intents: Retained<AnyObject> = msg_send![class(ARRAY)?, array];
         let category: Retained<AnyObject> = msg_send![
             class(c"UNNotificationCategory")?,
             categoryWithIdentifier: &*name,
@@ -238,7 +244,7 @@ fn register_category(center: &AnyObject, request: &Request, wait: &Wait) -> Resu
             intentIdentifiers: &*no_intents,
             options: 0usize
         ];
-        let kept: Retained<AnyObject> = msg_send![class(c"NSMutableArray")?, arrayWithCapacity: 1usize];
+        let kept: Retained<AnyObject> = msg_send![class(MUTABLE_ARRAY)?, arrayWithCapacity: 1usize];
         if let Some(before) = before {
             let all: Retained<AnyObject> = msg_send![&*before, allObjects];
             let count: usize = msg_send![&*all, count];

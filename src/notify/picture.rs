@@ -68,9 +68,9 @@ pub(super) struct Logo<'a> {
     pub(super) inner: &'a str,
 }
 
-/// The value of the attribute `name` of an opening tag.
-fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
-    let at = tag.find(&format!(" {name}=\""))? + name.len() + 3;
+/// The value of the attribute of an opening tag that begins with `opening`: a blank, its name and the quote that opens its value.
+fn attribute<'a>(tag: &'a str, opening: &str) -> Option<&'a str> {
+    let at = tag.find(opening)? + opening.len();
     let rest = &tag[at..];
     Some(&rest[..rest.find('"')?])
 }
@@ -81,9 +81,9 @@ pub(super) fn parts_of(svg: &str) -> Option<Logo<'_>> {
     let end = open + svg[open..].find('>')?;
     let root = &svg[open..end];
     let close = svg.rfind("</svg>").filter(|close| *close > end)?;
-    let numbers = attribute(root, "viewBox")?.split([' ', ',']).filter(|part| !part.is_empty()).map(|part| part.parse().ok()).collect::<Option<Vec<f32>>>()?;
+    let numbers = attribute(root, " viewBox=\"")?.split([' ', ',']).filter(|part| !part.is_empty()).map(|part| part.parse().ok()).collect::<Option<Vec<f32>>>()?;
     let view = <[f32; 4]>::try_from(numbers).ok().filter(|view| view.iter().all(|number| number.is_finite()) && view[2] > 0.0 && view[3] > 0.0)?;
-    Some(Logo { view, rule: attribute(root, "fill-rule"), inner: &svg[end + 1..close] })
+    Some(Logo { view, rule: attribute(root, " fill-rule=\""), inner: &svg[end + 1..close] })
 }
 
 /// The colour of the dot that says how an agent stands, as it reads on the plate it sits on: the colour of the state (`Status::colour`), laid over the plate where it has an opacity of its own (the colour of work is the text's, which
@@ -185,7 +185,7 @@ pub struct Request {
     pub attachment: Attachment,
 }
 
-/// Where the pictures are written until the system takes them.
+/// Where the pictures are written until the system takes them: a folder of Cursio's own in the temporary folder, which `request_in` makes for the person alone.
 pub fn folder() -> PathBuf {
     std::env::temp_dir().join("cursio-banners")
 }
@@ -220,12 +220,15 @@ pub fn category_name(buttons: &[(String, String)]) -> String {
 static FILES: AtomicU64 = AtomicU64::new(0);
 
 /// The request for `notification` with the tile of `look` for its picture, the PNG written in `folder`. None where there is no picture to make (the face is no logo, the renderer or the
-/// disk refuses). This is the whole of what a banner's picture is except the post itself, and it posts nothing.
+/// disk refuses, the folder is not the person's alone). This is the whole of what a banner's picture is except the post itself, and it posts nothing.
 pub fn request_in(folder: &Path, notification: &SystemNotification, look: &Look, dot: Option<Status>, renderer: &gpui_kit::SvgRenderer) -> Option<Request> {
     let png = png_of(&tile_svg(look, dot)?, renderer)?;
+    // A folder that someone else made first (the temporary folder is `/tmp`, anyone's, where `TMPDIR` says so) is not written in: the file would go through a link that they left under its
+    // name, and the names here are the ones that a process number and a count make.
+    crate::atomic_file::private_folder(folder).ok()?;
     sweep(folder, SystemTime::now(), STALE);
     let path = folder.join(format!("banner-{}-{}.png", std::process::id(), FILES.fetch_add(1, Ordering::Relaxed)));
-    crate::atomic_file::write_quick(&path, &png, crate::atomic_file::Mode::Usual).ok()?;
+    crate::atomic_file::write_quick(&path, &png, crate::atomic_file::PRIVATE).ok()?;
     Some(Request {
         identifier: notification.tag.to_string(),
         title: notification.title.to_string(),
