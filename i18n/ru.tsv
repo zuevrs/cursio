@@ -3548,7 +3548,6 @@ Something is being done: wait for it	Идёт другая операция: д�
 The pull request could not be read: {error}	Не удалось прочитать пулл-реквест: {error}
 # src/workspace/go_to_directory.rs
 No other folder yet. The folders of your other panes, and of the commands you ran, are listed here.	Других папок пока нет. Здесь перечислены папки ваших других панелей и выполненных вами команд.
-The folders to go to are this Mac's: a window of another computer lists none.	Папки для перехода берутся с этого Mac: окно другого компьютера их не перечисляет.
 Go to folder types a cd, so it needs a shell at its prompt: this pane has a program in it	«Перейти в папку» вводит cd, поэтому нужна оболочка с приглашением: в этой панели запущена программа
 # src/workspace/handoff.rs
 {agent} was started without the hand-off brief: this shell cannot take a message of several lines as its first one	{agent} запущен без сводки передачи: эта оболочка не принимает многострочное сообщение первым
@@ -3658,7 +3657,6 @@ The files on this screen are on another computer	Файлы на этом экр
 No recent agents	Нет недавних агентов
 # src/workspace/recent_path_list.rs
 No recent folders yet. The folders your panes are in, and the ones your commands were run in or named, are listed here.	Недавних папок пока нет. Здесь перечислены папки, в которых находятся ваши панели, и те, где запускались ваши команды или которые в них назывались.
-The recent folders are this Mac's: a window of another computer lists none.	Недавние папки берутся с этого Mac: окно другого компьютера их не перечисляет.
 A program is in front here: nothing was typed	Здесь на переднем плане программа: ничего не введено
 # src/workspace/screen_link_list.rs
 Links are read from the screen of a Terminal	Ссылки считываются с экрана терминала
@@ -3753,7 +3751,6 @@ Thread was not exported: {why}	Тред не экспортирован: {why}
 Imported from {file} · choose an agent to go on	Импортировано из {file} · выберите агента, чтобы продолжить
 # src/workspace/thread_link.rs
 No link yet: this pane has not told which session it is in	Ссылки пока нет: эта панель ещё не сообщила, в какой она сессии
-This Mac has no session with that number, so nothing was opened.	На этом Mac нет сессии с таким номером, поэтому ничего не открыто.
 # src/workspace/thread_offer.rs
 {agent} can show this as a Thread	{agent} может показать это как Тред
 Show Thread	Показать Тред
@@ -4249,8 +4246,6 @@ Open {name}	Открыть {name}
 {count} · {failed} failed	{count} · с ошибкой: {failed}
 {count} · {}, {failed} failed	{count} · {}, с ошибкой: {failed}
 {} started	запущено: {}
-Show the agents it started.	Показать агентов, которых он запустил.
-Hide the agents it started.	Скрыть агентов, которых он запустил.
 {} not told	{}: не сообщено
 All {ended} done	Все {ended} готовы
 All {ended} failed	Все {ended} с ошибкой
@@ -4384,13 +4379,9 @@ That is not one of the choices	Такого варианта нет среди �
 Nothing to say	Сказать нечего
 option {}	вариант {}
 # src/workspace/card/family_rows.rs
-Manager: if stuck	Менеджер: если застрял
-Manager: never	Менеджер: никогда
 Tell the Manager: every end	Сообщать Менеджеру: о каждом завершении
 Tell the Manager: only when stuck	Сообщать Менеджеру: только если застрял
 Tell the Manager: never	Сообщать Менеджеру: никогда
-{means} Open Settings, Agents.	{means} Откройте Настройки, Агенты.
-Open Settings, Agents.	Откройте Настройки, Агенты.
 Open parent	Открыть родительского агента
 Mark as read	Отметить как прочитанное
 Mark as unread	Отметить как непрочитанное
@@ -4873,5 +4864,4 @@ Empty: it is called This Mac.	Пусто: он называется This Mac.
 # The words that src/workspace/card/language_b_tests.rs reads, one row for each kind of text the second slice of the Workspace files asks for: a counted noun, a sentence with holes, the key of a const (i18n_workspace_b)
 {count} file	{count} файл	{count} файла	{count} файлов
 {agent} has no second screen: {why}	У {agent} нет второго экрана: {why}
-Active again	Снова активна
 Its agent wrote to it after you archived it.	Её агент писал в неё после того, как вы её архивировали.
