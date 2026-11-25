@@ -3328,8 +3328,8 @@ pub struct RailConfig {
     /// from anywhere, ready to be answered with the number keys. Empty for
     /// none.
     pub key: String,
-    /// Whether the agents that were started outside Cursio (in iTerm, in the terminal of an IDE) and say how they are
-    /// through their hooks are taken in, and shown on the rail under the ones in panes.
+    /// Whether the agents that run outside Cursio (a chat of Cursor, a session in iTerm or over ssh) and say how they are through their hooks are taken in,
+    /// and shown on the rail under the ones in panes. Off until a person turns it on: the rail is the agents of Cursio's own panes.
     pub outside: bool,
     /// Whether Ctrl-Opt-1 to Ctrl-Opt-9 open the card of the first nine tiles, from anywhere (a key is held only for a tile that is drawn).
     pub tile_keys: bool,
@@ -3347,7 +3347,7 @@ impl Default for RailConfig {
             side: RailSide::default(),
             undo: 2.0,
             key: key_at_start(ANSWER_KEY),
-            outside: true,
+            outside: false,
             tile_keys: true,
             haptics: true,
             peeks: RailPeeks::default(),
@@ -7303,8 +7303,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # shortcut that brings the card of the agent that wants you most from
 # anywhere, ready for the number keys (empty for none). Agents that you start
 # somewhere else (iTerm, the terminal of Cursor or VS Code) are on the rail too,
-# under the others, once `cursio hooks install` has put its hooks in them; the
-# `outside` setting turns that off. Ctrl-Opt-1 to Ctrl-Opt-9 open the card of the
+# under the others, once `cursio hooks install` has put its hooks in them, and
+# only when `outside` is turned on: it is off, so the rail is the agents in
+# Cursio's own panes. Ctrl-Opt-1 to Ctrl-Opt-9 open the card of the
 # first nine tiles, in the order they are drawn, from anywhere; `tile_keys` turns
 # them off. Pull the rail away from the edge and let go past the point where the
 # trackpad taps, and it stays out when the pointer leaves; pull it again and it
@@ -7319,7 +7320,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # side = "right"
 # undo = 2
 # key = "ctrl-alt-i"
-# outside = true
+# outside = false
 # tile_keys = true
 # haptics = true
 # peeks = "briefly"
@@ -11053,13 +11054,32 @@ mod tests {
         assert!(Config::parse("[rail]\nside = \"top\"").is_err());
     }
 
+    // MENDED to the new fact (his A1107a, the form `rail_outside`: `hide_default`): the agents that run outside Cursio are NOT on the rail until a person turns `outside` on; this pin said the
+    // opposite (`..._are_shown_unless_the_user_says_not`, a file that said nothing showed them).
     #[test]
-    fn agents_started_outside_cursio_are_shown_unless_the_user_says_not() {
-        assert!(Config::parse("").unwrap().rail.outside);
-        assert!(Config::parse("[rail]\nshow = \"never\"").unwrap().rail.outside);
+    fn agents_that_run_outside_cursio_are_hidden_unless_the_user_turns_them_on() {
+        assert!(!Config::default().rail.outside, "the program's own default");
+        assert!(!Config::parse("").unwrap().rail.outside, "a file that says nothing gets the new default");
+        assert!(!Config::parse("[rail]\nshow = \"never\"").unwrap().rail.outside, "so does a file that speaks of the rail and not of this key");
         assert!(!Config::parse("[rail]\noutside = false").unwrap().rail.outside);
-        assert!(Config::parse("[rail]\noutside = true").unwrap().rail.outside);
+        assert!(Config::parse("[rail]\noutside = true").unwrap().rail.outside, "a file that says true keeps them");
         assert!(Config::parse("[rail]\noutside = \"no\"").is_err());
+    }
+
+    #[test]
+    fn the_switch_for_agents_outside_cursio_is_written_as_the_one_key_and_read_back_and_the_sample_says_the_default() {
+        // What Settings writes when the switch is turned on over a file that has none: this key, in the table of the rail, and nothing else.
+        let on = crate::config_edit::apply("", &crate::config_edit::Pick::RailOutside(true).changes()).unwrap();
+        assert!(on.contains("[rail]") && on.contains("outside = true"), "{on}");
+        assert!(Config::parse(&on).unwrap().rail.outside);
+        // Turned off again, the file says it and the config reads it.
+        let off = crate::config_edit::apply(&on, &crate::config_edit::Pick::RailOutside(false).changes()).unwrap();
+        assert!(off.contains("outside = false") && !Config::parse(&off).unwrap().rail.outside, "{off}");
+        // The sample is all comments, so a file made from it is the default; its line for the key is read apart, under the table that it belongs to.
+        assert!(!Config::parse(TEMPLATE).unwrap().rail.outside);
+        let line: String = TEMPLATE.lines().filter(|line| line.starts_with("# outside =")).map(|line| format!("{}\n", &line[2..])).collect();
+        assert_eq!(line.lines().count(), 1, "one sample line for the key");
+        assert_eq!(Config::parse(&format!("[rail]\n{line}")).unwrap().rail.outside, Config::default().rail.outside, "the sample line says the default");
     }
 
     #[test]

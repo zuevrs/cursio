@@ -66,7 +66,7 @@ impl Workspace {
         self.elsewhere.rows = rows;
         self.elsewhere.heard = Some(Instant::now());
         let settings = &self.config.notifications;
-        if self.config.rail.outside && !notify::window_active(window) {
+        if self.elsewhere_on() && !notify::window_active(window) {
             // Each by its own cell of the notification grid: the banner under the master of the banners, the tone as it is.
             for (row, kind) in notes {
                 let (wanted, toned) = self.told_by_grid(kind, settings);
@@ -129,9 +129,23 @@ impl Workspace {
             && self.elsewhere_quiet_for(row) >= Duration::from_millis(row.stale_after_ms)
     }
 
+    /// Whether the agents that run outside Cursio are to be seen at all: `[rail] outside`, which is off until a person turns it on. This is the one place that reads the key for them: the rows that
+    /// the tiles, their numbers, the count that the tabs and the Dock carry and the notes are made from (`elsewhere_shown`), and the notes of `on_elsewhere`, ask here. What the server says is kept
+    /// whether the key is on or off, so that turning it on shows what the window was last told at once.
+    fn elsewhere_on(&self) -> bool {
+        self.config.rail.outside
+    }
+
+    /// The key was turned (`apply_config`): the count that this computer's chip carries is made again, since it is kept between what the server says, and the rail, which is drawn from the rows, is
+    /// asked for again. The rows are not touched: off, they are only not shown, so turned on they are all there as the server last told them.
+    pub(super) fn outside_switched(&mut self, cx: &mut Context<Self>) {
+        self.report_attention(cx);
+        cx.notify();
+    }
+
     /// The rows the user can see: those the setting allows, and that were not sent away.
     fn elsewhere_shown(&self) -> impl Iterator<Item = &wire::Elsewhere> {
-        let on = self.config.rail.outside;
+        let on = self.elsewhere_on();
         self.elsewhere
             .rows
             .iter()
@@ -186,7 +200,8 @@ impl Workspace {
     /// An agent that was at work and has said nothing for a while turns quiet with nothing to tell of it: this is
     /// how the rail comes to say so.
     pub(super) fn look_for_quiet_elsewhere(&mut self, cx: &mut Context<Self>) {
-        if self.elsewhere.rows.is_empty() {
+        // Off, nothing of them is drawn, so nothing is looked at, and nothing is asked to be drawn again every second for a row that is not shown.
+        if self.elsewhere.rows.is_empty() || !self.elsewhere_on() {
             return;
         }
         let now: HashSet<String> =
