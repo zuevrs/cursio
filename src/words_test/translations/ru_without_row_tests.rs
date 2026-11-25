@@ -11,13 +11,13 @@ use super::*;
 /// The texts that the code asks for and the table of Russian has no row for, in the areas of `BARE_ENGLISH` and in its order: a text with a word in it (`has_words`; a text that is
 /// only holes and signs is no text that a language says), counted once, in the area of the file where it stands first.
 const RU_WITHOUT_ROW: [(&str, usize); 7] = [
-    ("Workspace", 788),
-    ("Settings", 707),
-    ("Thread", 1173),
+    ("Workspace", 782),
+    ("Settings", 400),
+    ("Thread", 1158),
     ("Other window files", 419),
-    ("Palette", 631),
-    ("Rail, Manager, Board", 179),
-    ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 221),
+    ("Palette", 629),
+    ("Rail, Manager, Board", 178),
+    ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 219),
 ];
 
 /// The file of a place that `asked()` gives (`src/palette.rs:120`).
