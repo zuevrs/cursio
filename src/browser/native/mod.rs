@@ -24,6 +24,8 @@ mod windows;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::surface::Surface;
 #[cfg(test)]
+mod access_tests;
+#[cfg(test)]
 mod dialogs_tests;
 #[cfg(test)]
 mod gates_tests;

@@ -157,6 +157,13 @@ fn tab_label(page: &PageState) -> String {
     if place.is_empty() { tr!("New tab").to_string() } else { place }
 }
 
+/// What a screen reader is told of the card that the page stands in, in the window's own tree: `Web page: ` and what the tab's chip calls the page, while a page is drawn in the card, and nothing
+/// where none is (a blank tab, a load that failed, the history and the settings say themselves in elements of their own). The page's own tree is not a branch of the window's: on Windows the
+/// runtime keeps a window of its own over the card, and what a reader finds in the page is that window's (`windows/mod.rs`); this is the one thing the window can say of where the page is.
+fn page_landmark(draws: bool, page: Option<&PageState>) -> Option<String> {
+    page.filter(|_| draws).map(|page| tr_f!("Web page: {name}", name = tab_label(page)))
+}
+
 /// Whether a page has nothing to draw yet: no address, or the blank page, and no load on its way.
 fn is_blank(page: &PageState) -> bool {
     !page.loading && (page.url.is_empty() || page.url == "about:blank")
@@ -1366,6 +1373,7 @@ impl Workspace {
         // the one that knows what the person typed).
         let failure = self.native_tab().and_then(|tab| tab.page.failed.clone().map(|why| (tab.page.url.clone(), why)));
         let draws = !blank && sheet.is_none() && failure.is_none();
+        let landmark = page_landmark(draws, self.native_tab().map(|tab| &tab.page));
         probe::named(
             div()
                 .id("browser-page")
@@ -1375,6 +1383,7 @@ impl Workspace {
                 .overflow_hidden()
                 .track_focus(&self.browser.focus)
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.native_key(event, window, cx)))
+                .when_some(landmark, |card, name| card.role(gpui_kit::Role::Group).aria_label(SharedString::from(name)))
                 .child(
                     canvas(
                         move |bounds, window, cx| {
@@ -1603,6 +1612,16 @@ mod tests {
         assert_eq!(tab_label(&page), "example.com/docs");
         page.title = "  Docs  ".to_string();
         assert_eq!(tab_label(&page), "Docs");
+    }
+
+    #[test]
+    fn the_card_is_named_for_the_page_that_is_drawn_in_it_and_for_nothing_else() {
+        let mut page = PageState { url: "https://example.com/docs/".to_string(), ..PageState::default() };
+        assert_eq!(page_landmark(true, Some(&page)).as_deref(), Some("Web page: example.com/docs"));
+        page.title = "  Docs  ".to_string();
+        assert_eq!(page_landmark(true, Some(&page)).as_deref(), Some("Web page: Docs"), "the page is called what its tab's chip calls it");
+        assert_eq!(page_landmark(false, Some(&page)), None, "a card that draws no page (a blank tab, a failed load, the history) is named for none");
+        assert_eq!(page_landmark(true, None), None, "and a window with no tab has none");
     }
 
     #[test]
