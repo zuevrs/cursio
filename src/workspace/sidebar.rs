@@ -188,7 +188,7 @@ pub(super) struct SidebarState {
     /// The menu of a tab, while it is open.
     pub(super) menu: Option<TabMenu>,
     /// Where the keyboard was put while the menu was open, to be taken out of it if the menu goes without being closed.
-    menu_focus: Option<FocusHandle>,
+    pub(super) menu_focus: Option<FocusHandle>,
     /// The scroll area of the list: the tabs and the group `Earlier` after them are laid in it, and the body of that group (`card::list_earlier`) reads how far it is scrolled.
     pub(super) scroll: ScrollHandle,
     /// The tab that was in front when the list last showed its row, to know when another comes to the front: the list is scrolled to

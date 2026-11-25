@@ -303,16 +303,19 @@ impl Workspace {
             {
                 chat.update(cx, |chat, cx| chat.show_message(number, cx));
             }
-            // The keyboard goes where it will be wanted: to say something to the agent.
+            // The keyboard goes where it will be wanted: to say something to the agent, unless a menu that was opened meanwhile has it (the Thread of a new page comes up some seconds
+            // after the tab: a menu opened in that time is closed by the next Escape).
             if here {
                 self.close_peek(window, cx);
-                self.focus_current(window, cx);
+                if !self.a_menu_holds_the_keyboard(window, cx) {
+                    self.focus_current(window, cx);
+                }
             }
         } else if !has && had {
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = None;
             }
-            if here {
+            if here && !self.a_menu_holds_the_keyboard(window, cx) {
                 self.focus_current(window, cx);
             }
         } else if has && had {
@@ -322,7 +325,7 @@ impl Workspace {
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat_shown = !signing_in;
             }
-            if here {
+            if here && !self.a_menu_holds_the_keyboard(window, cx) {
                 self.focus_current(window, cx);
             }
         }
