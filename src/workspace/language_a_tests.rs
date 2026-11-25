@@ -82,7 +82,7 @@ fn is_a_name_for_a_machine(text: &str) -> bool {
 /// Texts that stay bare on purpose in the files of the slice, and where each stands: the name of a variable that the window reads, the name of a probe, a key of the
 /// keymap's contexts, a key of a protocol's JSON, the reply of a command that an agent runs, and the words that a notice is known by. A move of the code fails here
 /// and does not pass for nothing.
-const BARE: [(&str, &str); 18] = [
+const BARE: [(&str, &str); 16] = [
     ("src/app.rs", "CURSIO_FONT"),
     ("src/app.rs", "cmd-]"),
     ("src/catalogue.rs", "CURSIO_PANE"),
@@ -99,8 +99,6 @@ const BARE: [(&str, &str); 18] = [
     ("src/workspace.rs", "CURSIO_LIGHT_AFTER_MS"),
     ("src/workspace/awake.rs", "CURSIO_SCRIPT"),
     ("src/workspace/browser_view.rs", "browser-passkey-open"),
-    ("src/workspace/browser_view.rs", "Click any element"),
-    ("src/workspace/browser_view.rs", "Hover to highlight"),
 ];
 
 #[test]
