@@ -15,6 +15,7 @@ use super::running_card::{how_long, now_secs};
 use super::tray::Tray;
 use super::*;
 use crate::words_running::PROCESSES;
+use gpui_kit::deferred;
 
 /// How many programs the card names; the others are one line, `and 2 more`.
 const MOST: usize = 3;
@@ -219,8 +220,12 @@ impl ChatView {
             .edged(design::edge_on(&theme, field_ground(theme)))
             .child(words)
             .child(buttons);
-        // The room the tray has beneath it: the card stands where the tray stands, and ends in the same gap over the field.
-        Some(named(div().w_full().min_w_0().pb(px(S2)).child(named(card, || "chat-leaving".to_string())), || "chat-leaving-strip".to_string()).into_any_element())
+        // The room the tray has beneath it: the card stands where the tray stands, and ends in the same gap over the field. It is what the person has to answer before the
+        // switch goes on, so it is drawn over the card of a failed turn, which floats over the field and takes the presses of what lies under it (`foot_chips::card_shell`): a
+        // Thread at its limit has that card up, and a press on `Keep` or `Switch anyway` would be a press on it. The card takes the presses of its own part of the window too,
+        // so that what lies under a part of it that holds no control is no way through.
+        let card = named(card, || "chat-leaving".to_string()).occlude();
+        Some(deferred(named(div().w_full().min_w_0().pb(px(S2)).child(card), || "chat-leaving-strip".to_string())).into_any_element())
     }
 }
 
