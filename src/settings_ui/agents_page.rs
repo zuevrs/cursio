@@ -90,25 +90,25 @@ pub(super) fn setup_of(look: &Look) -> Setup {
     match &look.hooks {
         None => {}
         Some(Hooks::Done | Hooks::Itself) => present = true,
-        Some(Hooks::Absent | Hooks::Open) => missing.push("status"),
+        Some(Hooks::Absent | Hooks::Open) => missing.push(tr!("status")),
         Some(Hooks::Some(..)) => {
             present = true;
-            missing.push("part of the status");
+            missing.push(tr!("part of the status"));
         }
         Some(Hooks::Untrusted) => {
             present = true;
-            missing.push("trust for the status");
+            missing.push(tr!("trust for the status"));
         }
         Some(Hooks::Old) => {
             present = true;
-            missing.push("the newer extension");
+            missing.push(tr!("the newer extension"));
         }
         Some(Hooks::Trouble(why)) => left = Some(why.clone()),
     }
     match &look.skill {
         None => {}
         Some(Has::Installed) => present = true,
-        Some(Has::Not) => missing.push("skill"),
+        Some(Has::Not) => missing.push(tr!("skill")),
         Some(Has::Different(why)) => left = left.or_else(|| Some(why.clone())),
     }
     if let Some(why) = left {
@@ -129,18 +129,18 @@ pub(super) fn setup_words(can: Can, setup: &Setup) -> Option<(String, bool)> {
     if both == (false, false) {
         return None;
     }
-    // What it lacks, so that a person is told why there is one of the two only.
-    let lacks = match both {
-        (true, false) => " No skill to teach.",
-        (false, true) => " It tells Cursio its status by itself.",
-        _ => "",
+    // What it lacks, so that a person is told why there is one of the two only: each sentence is told whole, for a language to word as it likes.
+    let (set_up, not_set_up) = match both {
+        (true, false) => (tr!("Set up. No skill to teach."), tr!("Not set up. No skill to teach.")),
+        (false, true) => (tr!("Set up. It tells Cursio its status by itself."), tr!("Not set up. It tells Cursio its status by itself.")),
+        _ => (tr!("Set up."), tr!("Not set up.")),
     };
     match setup {
         Setup::Nothing => None,
-        Setup::On => Some((format!("Set up.{lacks}"), false)),
-        Setup::Off => Some((format!("Not set up.{lacks}"), false)),
-        Setup::Part(missing) => Some((format!("Partly set up. Missing: {}.", missing.join(", ")), true)),
-        Setup::Left(why) => Some((format!("Left alone: {why}"), true)),
+        Setup::On => Some((set_up.to_string(), false)),
+        Setup::Off => Some((not_set_up.to_string(), false)),
+        Setup::Part(missing) => Some((tr_f!("Partly set up. Missing: {}.", missing.join(", ")), true)),
+        Setup::Left(why) => Some((tr_f!("Left alone: {why}", why = why), true)),
     }
 }
 
@@ -159,7 +159,7 @@ pub(super) struct Line {
 
 /// The word that tells how an agent stands: what Check learned, or that it is being asked now.
 pub(super) fn status_of(state: &State, busy: bool) -> &'static str {
-    if busy { "checking\u{2026}" } else { state.word() }
+    if busy { tr!("checking\u{2026}") } else { state.word() }
 }
 
 /// What a row is. `thread` is how the config has the agent open (a Thread, where it asks for one), `both` whether it can open both
@@ -396,8 +396,8 @@ impl Before {
             }
         }
         match left.into_iter().next() {
-            None => format!("{title} was left as it was before this try"),
-            Some(first) => format!("{title}: what this try put in could not all be taken away again: {first}"),
+            None => tr_f!("{title} was left as it was before this try", title = title),
+            Some(first) => tr_f!("{title}: what this try put in could not all be taken away again: {first}", title = title, first = first),
         }
     }
 }
@@ -459,12 +459,17 @@ const SETUP_PLACE_MOST: usize = 32;
 /// (`Cursio could not be set up for Codex`): an error that opens with `Could not` fails `words_test` (r182 mended the first wording to this).
 pub(super) fn setup_failed(agent: welcome::Agent, remove: bool, on: Option<&str>) -> String {
     let title = agent.title();
-    let mut said = if remove { format!("Cursio could not be taken out of {title}") } else { format!("Cursio could not be set up for {title}") };
-    if let Some(computer) = on.map(str::trim).filter(|computer| !computer.is_empty()) {
+    // The computer, when it is not this one, cut to its room.
+    let place = on.map(str::trim).filter(|computer| !computer.is_empty()).map(|computer| {
         let shown = crate::graphemes::head(computer, SETUP_PLACE_MOST);
-        said.push_str(&format!(" on {}{}", shown.trim_end(), if shown.len() < computer.len() { "\u{2026}" } else { "" }));
+        format!("{}{}", shown.trim_end(), if shown.len() < computer.len() { "\u{2026}" } else { "" })
+    });
+    match (remove, place) {
+        (true, None) => tr_f!("Cursio could not be taken out of {title}", title = title),
+        (true, Some(place)) => tr_f!("Cursio could not be taken out of {title} on {place}", title = title, place = place),
+        (false, None) => tr_f!("Cursio could not be set up for {title}", title = title),
+        (false, Some(place)) => tr_f!("Cursio could not be set up for {title} on {place}", title = title, place = place),
     }
-    said
 }
 
 /// What a failed change leaves under the row: the title first and then the lines that say why (`change`), and nothing when nothing failed.
@@ -483,8 +488,8 @@ pub(super) fn failed_lines(agent: welcome::Agent, remove: bool, trouble: Vec<Str
 /// (`2m` and `3h`, never `2 min` and never `3 h`: `words_test::spelled_time`).
 pub(super) fn heard_word(ago: Option<Duration>) -> String {
     match ago {
-        Some(ago) => format!("Heard {}", crate::elapsed::ago(ago.as_secs())),
-        None => "Not heard yet".to_string(),
+        Some(ago) => tr_f!("Heard {}", crate::elapsed::ago(ago.as_secs())),
+        None => tr!("Not heard yet").to_string(),
     }
 }
 
@@ -607,13 +612,13 @@ impl SettingsView {
     /// key that the old switch of how they start wrote, `acp_agents`.
     pub(super) fn opens_choice(&self, id: &str, name: &str, thread: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let options: [(&'static str, bool); 2] = [("Thread", true), ("Terminal", false)];
+        let options: [(&'static str, bool); 2] = [(tr!("Thread"), true), (tr!("Terminal"), false)];
         let chosen = if thread { 0 } else { 1 };
         #[cfg(all(test, feature = "offscreen"))]
         options.iter().for_each(|(_, thread)| built(Pick::AcpAgent(name.to_string(), *thread)));
         let stem = format!("opens-{id}");
         let tabs = options.iter().enumerate().map(|(at, (label, _))| {
-            let slug = probe::slug(label, || (*label).to_string());
+            let slug = probe::slug(crate::i18n::source(label), || (*label).to_string());
             let probe_name = format!("{stem}-{slug}");
             named(Tab::new().label(SharedString::from(*label)).children(controls::chosen_lift(&theme, at, Some(chosen))), move || probe_name)
         });
@@ -658,8 +663,8 @@ impl SettingsView {
                     .id(SharedString::from(format!("opens-as-{id}")))
                     .text_size(px(12.0))
                     .text_color(theme.text_dim)
-                    .tooltip(widgets::tip("Enter in the palette starts the agent this way", Some("Alt-Enter starts the other"), None, theme))
-                    .child("Opens as"),
+                    .tooltip(widgets::tip(tr!("Enter in the palette starts the agent this way"), Some(tr!("Alt-Enter starts the other")), None, theme))
+                    .child(tr!("Opens as")),
             )
             .child(choice)
             .into_any_element()
@@ -768,7 +773,7 @@ impl SettingsView {
         match moved {
             Ok(version) => self.setup.presses.end(agent, Press::Move, Course::Done(Some(version)), now),
             Err(why) => {
-                let title = format!("Cursio could not move the {} adapter to {pin}", agent.title());
+                let title = tr_f!("Cursio could not move the {} adapter to {pin}", agent.title(), pin = pin);
                 self.setup.presses.end(agent, Press::Move, Course::Failed(vec![title, format!("{}: {why}", agent.title())]), now);
             }
         }

@@ -29,7 +29,7 @@ const MAX_SHOWN: usize = 80;
 #[cfg(test)]
 const MAX_RULE_FILES: usize = 40;
 /// What is said of a key that is there and is not one value (a list, a table): that it is set, and nothing of what is in it.
-const SET_NOT_SHOWN: &str = "Set, not shown";
+const SET_NOT_SHOWN: &str = tr_const!("Set, not shown");
 
 /// Where an agent keeps its files on this computer. `here` is what the agent itself would use now (its own environment variables for the
 /// folder included); `under` is a home laid out as the agent's card says by default, which a test makes in a throwaway folder.
@@ -210,12 +210,12 @@ impl Why {
 
     fn sentence(self) -> &'static str {
         match self {
-            Why::Missing => "There is no file.",
-            Why::NotAFile => "It is not a plain file.",
-            Why::TooBig => "It is very large, so Cursio did not read it.",
-            Why::Denied => "Cursio may not read it.",
-            Why::NotText => "It is not text.",
-            Why::Other => "Cursio could not read it.",
+            Why::Missing => tr!("There is no file."),
+            Why::NotAFile => tr!("It is not a plain file."),
+            Why::TooBig => tr!("It is very large, so Cursio did not read it."),
+            Why::Denied => tr!("Cursio may not read it."),
+            Why::NotText => tr!("It is not text."),
+            Why::Other => tr!("Cursio could not read it."),
         }
     }
 }
@@ -251,13 +251,13 @@ fn parse(text: &str, format: FileFormat) -> Result<Value, String> {
             // The reader of JSON with comments reports the line of the first mistake it met when it read the text as plain JSON: with a
             // comment above, that is the comment's line and not the mistake's. So a line is told only when no comment can be above it.
             let comment_above = text.lines().take(line).any(|above| above.contains("//") || above.contains("/*"));
-            if comment_above { "Not valid JSON.".to_string() } else { format!("Not valid JSON at line {line}.") }
+            if comment_above { tr!("Not valid JSON.").to_string() } else { tr_f!("Not valid JSON at line {line}.", line = line) }
         }),
         FileFormat::Toml => match toml::from_str::<toml::Table>(text) {
             Ok(table) => Ok(serde_json::to_value(table).unwrap_or(Value::Null)),
             Err(error) => match error.span() {
-                Some(span) => Err(format!("Not valid TOML at line {}.", line_at(text, span.start))),
-                None => Err("Not valid TOML.".to_string()),
+                Some(span) => Err(tr_f!("Not valid TOML at line {}.", line_at(text, span.start))),
+                None => Err(tr!("Not valid TOML.").to_string()),
             },
         },
     }
@@ -289,11 +289,15 @@ fn as_text(value: &Value) -> Option<String> {
 /// The count of what an agent allows, asks about and denies, from a `permissions` table: `4 allowed · 2 denied`; none when it has no rule.
 fn rules_sentence(table: &Value) -> Option<String> {
     let count = |key: &str| table.get(key).and_then(Value::as_array).map_or(0, Vec::len);
-    let parts: Vec<String> = [(count("allow"), "allowed"), (count("ask"), "ask first"), (count("deny"), "denied")]
-        .into_iter()
-        .filter(|(n, _)| *n > 0)
-        .map(|(n, word)| format!("{n} {word}"))
-        .collect();
+    let (allow, ask, deny) = (count("allow"), count("ask"), count("deny"));
+    let parts: Vec<String> = [
+        (allow > 0).then(|| tr_f!("{n} allowed", n = allow)),
+        (ask > 0).then(|| tr_f!("{n} ask first", n = ask)),
+        (deny > 0).then(|| tr_f!("{n} denied", n = deny)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     if parts.is_empty() { None } else { Some(parts.join(" \u{b7} ")) }
 }
 
@@ -305,12 +309,12 @@ fn shown_of(key: &SettingKey, root: &Value) -> Option<String> {
     }
     Some(match key.kind {
         KeyKind::Switch | KeyKind::Toggle => match value {
-            Value::Bool(true) => "On".to_string(),
-            Value::Bool(false) => "Off".to_string(),
-            other => as_text(other).map_or_else(|| SET_NOT_SHOWN.to_string(), |text| cut(&text)),
+            Value::Bool(true) => tr!("On").to_string(),
+            Value::Bool(false) => tr!("Off").to_string(),
+            other => as_text(other).map_or_else(|| tr!(SET_NOT_SHOWN).to_string(), |text| cut(&text)),
         },
         KeyKind::Choice(_) | KeyKind::Pick(_) => choice_words(&key.kind.words(), value),
-        KeyKind::Text | KeyKind::PermissionRules => as_text(value).map_or_else(|| SET_NOT_SHOWN.to_string(), |text| cut(&text)),
+        KeyKind::Text | KeyKind::PermissionRules => as_text(value).map_or_else(|| tr!(SET_NOT_SHOWN).to_string(), |text| cut(&text)),
     })
 }
 
@@ -318,7 +322,7 @@ fn shown_of(key: &SettingKey, root: &Value) -> Option<String> {
 fn choice_words(words: &[Word], value: &Value) -> String {
     match as_text(value) {
         Some(text) => words.iter().find(|word| word.value == text).map_or_else(|| cut(&text), |word| word.shown.to_string()),
-        None => SET_NOT_SHOWN.to_string(),
+        None => tr!(SET_NOT_SHOWN).to_string(),
     }
 }
 
@@ -376,12 +380,12 @@ fn how_it_runs(entry: &Value) -> String {
     let address = ["url", "serverUrl", "httpUrl"].iter().find_map(|key| entry.get(*key).and_then(Value::as_str));
     match address {
         Some(url) => host_of(url),
-        None => "No command or address".to_string(),
+        None => tr!("No command or address").to_string(),
     }
 }
 
 /// What the page says of an address that it will not tell.
-const ADDRESS_NOT_TOLD: &str = "A web address";
+const ADDRESS_NOT_TOLD: &str = tr_const!("A web address");
 
 /// The host of an address, and its port: no user name, no password, no path, no query. An address that has an `@` after the end of its host
 /// is a path with one in it, or a login whose password has a `/`, `?` or `#` written in it, and what stands before the `@` cannot then be
@@ -390,14 +394,14 @@ fn host_of(url: &str) -> String {
     let rest = url.split("://").nth(1).unwrap_or(url);
     let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
     if rest[authority.len()..].contains('@') {
-        return ADDRESS_NOT_TOLD.to_string();
+        return tr!(ADDRESS_NOT_TOLD).to_string();
     }
     let host = authority.rsplit('@').next().unwrap_or(authority);
     let (name, port) = host.split_once(':').map_or((host, None), |(name, port)| (name, Some(port)));
     let plain = !name.is_empty()
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
         && port.is_none_or(|port| !port.is_empty() && port.len() <= 5 && port.chars().all(|c| c.is_ascii_digit()));
-    if plain { cut(host) } else { ADDRESS_NOT_TOLD.to_string() }
+    if plain { cut(host) } else { tr!(ADDRESS_NOT_TOLD).to_string() }
 }
 
 fn servers_of(root: &Value, shape: McpConfigShape, scope: &'static str, out: &mut Vec<ServerFact>) {
@@ -554,8 +558,15 @@ impl Facts {
             for counted in sheet.counted {
                 match walk(tree, counted.path).map_or(0, entries_of) {
                     0 => {}
-                    1 => facts.file_notes.push(format!("1 {} is set here. Its value is not shown.", counted.one)),
-                    many => facts.file_notes.push(format!("{many} {} are set here. Their values are not shown.", counted.many)),
+                    n => {
+                        let noun = if n == 1 { counted.one } else { counted.many };
+                        facts.file_notes.push(tr_n!(
+                            n,
+                            "{n} {noun} is set here. Its value is not shown.",
+                            "{n} {noun} are set here. Their values are not shown.",
+                            noun = noun
+                        ));
+                    }
                 }
             }
         }
@@ -680,3 +691,5 @@ mod never_tests;
 mod thread_tests;
 #[cfg(test)]
 mod mark_tests;
+#[cfg(test)]
+mod language_tests;

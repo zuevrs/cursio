@@ -32,15 +32,15 @@ fn profile_dir() -> PathBuf {
 /// that name is taken away as a link, not followed to what it points at.
 fn clear_profile(dir: &Path) -> Result<bool, String> {
     if dir.file_name().and_then(|name| name.to_str()) != Some("profile") {
-        return Err(format!("{} is not a profile folder of the browser, and is not touched", dir.display()));
+        return Err(tr_f!("{} is not a profile folder of the browser, and is not touched", dir.display()));
     }
     let meta = match std::fs::symlink_metadata(dir) {
         Ok(meta) => meta,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(format!("the profile could not be looked at: {}", crate::io_words::why(&error))),
+        Err(error) => return Err(tr_f!("the profile could not be looked at: {}", crate::io_words::why(&error))),
     };
     let gone = if meta.is_dir() { std::fs::remove_dir_all(dir) } else { std::fs::remove_file(dir) };
-    gone.map(|()| true).map_err(|error| format!("the profile could not be removed: {}", crate::io_words::why(&error)))
+    gone.map(|()| true).map_err(|error| tr_f!("the profile could not be removed: {}", crate::io_words::why(&error)))
 }
 
 /// Whether an agent opened a page a moment ago. A clock that is behind the file's own is taken as "now": better not to stop it.
@@ -72,7 +72,7 @@ fn reset_profile(dir: &Path) -> Result<String, String> {
     let profile = browser::DEFAULT_PROFILE;
     match first(browser::running(profile), browser::opened_at(profile), SystemTime::now()) {
         First::Refuse => {
-            return Err("An agent used the browser a moment ago, so it was left as it is. Try again when it is done".to_string());
+            return Err(tr!("An agent used the browser a moment ago, so it was left as it is. Try again when it is done").to_string());
         }
         First::Stop => {
             browser::command(&["stop".to_string()]);
@@ -82,14 +82,14 @@ fn reset_profile(dir: &Path) -> Result<String, String> {
                 std::thread::sleep(Duration::from_millis(100));
             }
             if browser::running(profile) {
-                return Err("The browser did not stop, so its profile was left as it is".to_string());
+                return Err(tr!("The browser did not stop, so its profile was left as it is").to_string());
             }
         }
         First::Nothing => {}
     }
     match clear_profile(dir)? {
-        true => Ok("The browser's profile was cleared: what was signed in to there is signed out, and the next page starts fresh".to_string()),
-        false => Ok("The browser has no profile yet, so there was nothing to clear".to_string()),
+        true => Ok(tr!("The browser's profile was cleared: what was signed in to there is signed out, and the next page starts fresh").to_string()),
+        false => Ok(tr!("The browser has no profile yet, so there was nothing to clear").to_string()),
     }
 }
 
@@ -99,7 +99,7 @@ fn reset_profile(dir: &Path) -> Result<String, String> {
 const TRY_WITHIN: Duration = Duration::from_secs(20);
 
 /// What the row of chips says under its title.
-pub(super) const FOUND_ABOUT: &str = "Agents use the highlighted browser";
+pub(super) const FOUND_ABOUT: &str = tr_const!("Agents use the highlighted browser");
 
 /// What finds the row of how the browser stands, besides its title and what it says.
 pub(super) const BROWSER_WORDS: &str = "browser chrome chromium edge brave arc vivaldi path setup install choose test works missing not found windows agents web";
@@ -129,10 +129,10 @@ impl Button {
 
     fn label(self) -> &'static str {
         match self {
-            Button::Choose => "Choose a browser\u{2026}",
-            Button::Install => "Install Chrome",
-            Button::Test => "Test",
-            Button::UseFound => "Use the one Cursio finds",
+            Button::Choose => tr!("Choose a browser\u{2026}"),
+            Button::Install => tr!("Install Chrome"),
+            Button::Test => tr!("Test"),
+            Button::UseFound => tr!("Use the one Cursio finds"),
         }
     }
 }
@@ -160,17 +160,17 @@ fn works(product: &str) -> String {
     let name = name.strip_prefix("Headless").unwrap_or(name).trim();
     let major = version.split('.').next().unwrap_or("").trim();
     match (name.is_empty(), major.is_empty()) {
-        (true, _) => "Works".to_string(),
-        (false, true) => format!("Works: {name}"),
-        (false, false) => format!("Works: {name} {major}"),
+        (true, _) => tr!("Works").to_string(),
+        (false, true) => tr_f!("Works: {name}", name = name),
+        (false, false) => tr_f!("Works: {name} {major}", name = name, major = major),
     }
 }
 
 /// What a test says when it did not: the first line of the reason, not a log.
 fn did_not_work(why: &str) -> String {
     match controls::reason_line(why) {
-        line if line.is_empty() => "Did not work".to_string(),
-        line => format!("Did not work: {line}"),
+        line if line.is_empty() => tr!("Did not work").to_string(),
+        line => tr_f!("Did not work: {line}", line = line),
     }
 }
 
@@ -295,7 +295,7 @@ impl SettingsView {
         }
         self.browser.sure = false;
         self.browser.busy = true;
-        self.browser.said = Some(("Resetting the browser's profile".to_string(), false));
+        self.browser.said = Some((tr!("Resetting the browser's profile").to_string(), false));
         cx.notify();
         cx.spawn(async move |this, cx| {
             let answer = cx.background_executor().spawn(async { reset_profile(&profile_dir()) }).await;
@@ -331,7 +331,7 @@ impl SettingsView {
 
     /// `Choose a browser…`: the system's file picker (a script answers it with `answer_paths`) for a program or, on a Mac, an app.
     fn choose_browser(&mut self, cx: &mut Context<Self>) {
-        let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Choose".into()) });
+        let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr!("Choose").into()) });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = asked.await
                 && let Some(path) = paths.into_iter().next()
@@ -375,7 +375,7 @@ impl SettingsView {
         let sentence = browser.standing.sentence();
         match &browser.tried {
             Some((tried, wrong)) => (format!("{sentence} \u{b7} {tried}"), if *wrong { Tone::Bad } else { Tone::Good }),
-            None if browser.trying => (format!("{sentence} \u{b7} Testing\u{2026}"), Tone::Quiet),
+            None if browser.trying => (tr_f!("{sentence} \u{b7} Testing\u{2026}", sentence = sentence), Tone::Quiet),
             None => (sentence, if browser.standing.needs_attention() { Tone::Warn } else { Tone::Quiet }),
         }
     }
@@ -384,8 +384,8 @@ impl SettingsView {
     pub(super) fn browser_reset_line(&self) -> (String, Tone) {
         match (&self.browser.said, self.browser.sure) {
             (Some((said, wrong)), _) => (said.clone(), if *wrong { Tone::Bad } else { Tone::Good }),
-            (None, true) => ("Press again to sign the agents' browser out of everything".to_string(), Tone::Bad),
-            (None, false) => ("Signs the agents\u{2019} browser out of everything".to_string(), Tone::Quiet),
+            (None, true) => (tr!("Press again to sign the agents' browser out of everything").to_string(), Tone::Bad),
+            (None, false) => (tr!("Signs the agents\u{2019} browser out of everything").to_string(), Tone::Quiet),
         }
     }
 
@@ -424,14 +424,14 @@ impl SettingsView {
         let buttons = buttons(&self.browser.standing, self.config.browser_path.is_some()).into_iter().map(|which| {
             let going = which == Button::Test && trying;
             named(
-                widgets::button(which.id(), if going { "Testing\u{2026}" } else { which.label() }, widgets::Kind::Secondary, theme)
+                widgets::button(which.id(), if going { tr!("Testing\u{2026}") } else { which.label() }, widgets::Kind::Secondary, theme)
                     .disabled(going)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.browser_pressed(which, cx))),
                 move || which.id().to_string(),
             )
         });
         let control = div().flex().flex_wrap().justify_end().gap(px(controls::SM)).children(buttons);
-        self.row_told("Browser", Some((SharedString::from(text), self.browser_colour(tone))), BROWSER_WORDS, control)
+        self.row_told(tr!("Browser"), Some((SharedString::from(text), self.browser_colour(tone))), BROWSER_WORDS, control)
     }
 
     /// The card: how the browser stands (`browser_status_item`, the first row, where the buttons that state can use are), when the panel opens, what the address field searches with,
@@ -441,7 +441,7 @@ impl SettingsView {
         let browser = &self.browser;
         let panel = self.segments(
             "settings-browser-panel",
-            &[("Auto", BrowserPanel::Auto), ("Manual", BrowserPanel::Manual)],
+            &[(tr!("Auto"), BrowserPanel::Auto), (tr!("Manual"), BrowserPanel::Manual)],
             self.config.browser_panel,
             Pick::BrowserPanel,
             cx,
@@ -457,19 +457,19 @@ impl SettingsView {
         let (reset_text, reset_tone) = self.browser_reset_line();
         // Reset signs the agents' browser out of everything: it asks first, and is filled only in its second press.
         let reset = named(
-            controls::destructive_button("settings-browser-reset", if browser.sure { "Sure? Reset it" } else { "Reset" }, browser.sure, theme)
+            controls::destructive_button("settings-browser-reset", if browser.sure { tr!("Sure? Reset it") } else { tr!("Reset") }, browser.sure, theme)
                 .disabled(browser.busy)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.reset_browser(cx))),
             || "settings-browser-reset".to_string(),
         );
 
         let mut items = vec![
-            Item::Heading("Browser"),
-            Item::About("Agents use a profile of their own: your sign-ins are not shared"),
+            Item::Heading(tr!("Browser")),
+            Item::About(tr!("Agents use a profile of their own: your sign-ins are not shared")),
             self.browser_status_item(cx),
             self.row(
-                "Open browser panel",
-                "Auto makes a Browser tab when an agent opens a page",
+                tr!("Open browser panel"),
+                tr!("Auto makes a Browser tab when an agent opens a page"),
                 "browser panel auto manual open show agent page web chromium",
                 panel,
             ),
@@ -480,14 +480,14 @@ impl SettingsView {
         ];
         if !chips.is_empty() {
             items.push(self.row_told(
-                "Browsers found",
-                Some((SharedString::from(FOUND_ABOUT), theme.text_dim)),
+                tr!("Browsers found"),
+                Some((SharedString::from(tr!(FOUND_ABOUT)), theme.text_dim)),
                 "browser browsers found chrome chromium brave edge arc vivaldi detected installed",
                 found,
             ));
         }
         items.push(self.row_told(
-            "Browser profile",
+            tr!("Browser profile"),
             Some((SharedString::from(reset_text), self.browser_colour(reset_tone))),
             "browser reset profile cookies logins sign out clear forget cache stop",
             reset,

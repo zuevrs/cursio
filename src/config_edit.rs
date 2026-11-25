@@ -19,6 +19,8 @@ mod rename;
 mod rename_tests;
 #[cfg(test)]
 mod restore_newer_tests;
+#[cfg(test)]
+mod language_tests;
 
 /// What a key is set to.
 #[derive(Clone, Debug, PartialEq)]
@@ -1479,12 +1481,12 @@ fn add_acp_agent(doc: &mut DocumentMut, name: &str, command: &str, args: &[Strin
         }
         Some(Item::ArrayOfTables(tables)) => {
             if tables.iter().any(|one| one.get("name").and_then(Item::as_str).is_some_and(|there| there.trim().eq_ignore_ascii_case(name))) {
-                return Err(format!("an [[acp_agent]] called {name} is in the config already"));
+                return Err(tr_f!("an [[acp_agent]] called {name} is in the config already", name = name));
             }
             table.decor_mut().set_prefix("\n");
             tables.push(table);
         }
-        Some(_) => return Err("`acp_agent` is not a list of tables, so an agent cannot be added to it".to_string()),
+        Some(_) => return Err(tr!("`acp_agent` is not a list of tables, so an agent cannot be added to it").to_string()),
     }
     Ok(())
 }
@@ -1502,7 +1504,7 @@ fn set(doc: &mut DocumentMut, table: &str, key: &str, value: Value) -> Result<()
             fresh.decor_mut().set_prefix(if had_content { "\n" } else { "" });
             Item::Table(fresh)
         });
-        item.as_table_like_mut().ok_or_else(|| format!("`{table}` is not a table, so `{key}` cannot be set in it"))?
+        item.as_table_like_mut().ok_or_else(|| tr_f!("`{table}` is not a table, so `{key}` cannot be set in it", table = table, key = key))?
     };
     match target.get_mut(key) {
         // What is said after the old value on its line (a comment) stays.
@@ -1554,7 +1556,7 @@ fn add_entry(doc: &mut DocumentMut, array: &str, fields: &[(&str, String)]) -> R
             }
             values.push(inline);
         }
-        Some(_) => return Err(format!("`{array}` is not a list of tables, so an entry cannot be added to it")),
+        Some(_) => return Err(tr_f!("`{array}` is not a list of tables, so an entry cannot be added to it", array = array)),
     }
     Ok(())
 }
@@ -1589,7 +1591,7 @@ fn add_forward(doc: &mut DocumentMut, machine: &str, local: u16, remote: u16, la
             table.decor_mut().set_prefix("\n");
             tables.push(table);
         }
-        Some(_) => return Err("`forward` is not a list of tables, so a forward cannot be added to it".to_string()),
+        Some(_) => return Err(tr!("`forward` is not a list of tables, so a forward cannot be added to it").to_string()),
     }
     Ok(())
 }
@@ -1606,7 +1608,7 @@ fn set_in_entry(doc: &mut DocumentMut, array: &str, name: &str, key: &str, value
         _ => None,
     };
     let Some(table) = table else {
-        return Err(format!("no [[{array}]] in the config is called {name}"));
+        return Err(tr_f!("no [[{array}]] in the config is called {name}", array = array, name = name));
     };
     put_value(table, key, value);
     Ok(())
@@ -1644,7 +1646,7 @@ fn set_for_project(doc: &mut DocumentMut, folder: &str, table: &str, key: &str, 
         all.set_implicit(true);
         Item::Table(all)
     });
-    let projects = projects.as_table_like_mut().ok_or_else(|| "`projects` is not a table, so a project's settings cannot be set in it".to_string())?;
+    let projects = projects.as_table_like_mut().ok_or_else(|| tr!("`projects` is not a table, so a project's settings cannot be set in it").to_string())?;
     let project = projects.entry(folder).or_insert_with(|| {
         let mut one = Table::new();
         // The table of a project stands apart from what is before it; one that holds only a sub-table has no header of its own.
@@ -1654,14 +1656,14 @@ fn set_for_project(doc: &mut DocumentMut, folder: &str, table: &str, key: &str, 
     });
     let mut target = project
         .as_table_like_mut()
-        .ok_or_else(|| format!("`projects.\"{folder}\"` is not a table, so `{key}` cannot be set in it"))?;
+        .ok_or_else(|| tr_f!("`projects.\"{folder}\"` is not a table, so `{key}` cannot be set in it", folder = folder, key = key))?;
     if !table.is_empty() {
         let sub = target.entry(table).or_insert_with(|| {
             let mut sub = Table::new();
             sub.decor_mut().set_prefix("\n");
             Item::Table(sub)
         });
-        target = sub.as_table_like_mut().ok_or_else(|| format!("`projects.\"{folder}\".{table}` is not a table, so `{key}` cannot be set in it"))?;
+        target = sub.as_table_like_mut().ok_or_else(|| tr_f!("`projects.\"{folder}\".{table}` is not a table, so `{key}` cannot be set in it", folder = folder, table = table, key = key))?;
     }
     match target.get_mut(key) {
         Some(old) => {
@@ -1687,15 +1689,15 @@ fn reset_for_project(doc: &mut DocumentMut, folder: &str, table: &str, key: &str
     let Some(projects) = root.get_mut("projects") else {
         return Ok(());
     };
-    let projects = projects.as_table_like_mut().ok_or_else(|| "`projects` is not a table, so a project's settings cannot be taken out of it".to_string())?;
+    let projects = projects.as_table_like_mut().ok_or_else(|| tr!("`projects` is not a table, so a project's settings cannot be taken out of it").to_string())?;
     let Some(project) = projects.get_mut(folder) else {
         return Ok(());
     };
-    let project = project.as_table_like_mut().ok_or_else(|| format!("`projects.\"{folder}\"` is not a table, so `{key}` cannot be taken out of it"))?;
+    let project = project.as_table_like_mut().ok_or_else(|| tr_f!("`projects.\"{folder}\"` is not a table, so `{key}` cannot be taken out of it", folder = folder, key = key))?;
     if table.is_empty() {
         project.remove(key);
     } else if let Some(sub) = project.get_mut(table) {
-        let sub = sub.as_table_like_mut().ok_or_else(|| format!("`projects.\"{folder}\".{table}` is not a table, so `{key}` cannot be taken out of it"))?;
+        let sub = sub.as_table_like_mut().ok_or_else(|| tr_f!("`projects.\"{folder}\".{table}` is not a table, so `{key}` cannot be taken out of it", folder = folder, table = table, key = key))?;
         sub.remove(key);
         if sub.is_empty() {
             project.remove(table);
@@ -1769,7 +1771,7 @@ fn reset_for_agent(doc: &mut DocumentMut, agent: &str, key: &str) -> Result<(), 
 /// Adds or removes `id` in `[plugins] enabled`, preserving comments and order.
 fn set_plugin_enabled_in_doc(doc: &mut DocumentMut, id: &str, enabled: bool) -> Result<(), String> {
     if !crate::plugin_host::is_valid_plugin_id(id) {
-        return Err(format!("`{id}` is not a valid plugin id"));
+        return Err(tr_f!("`{id}` is not a valid plugin id", id = id));
     }
     let had_content = doc.iter().next().is_some();
     let root = doc.as_table_mut();
@@ -1783,7 +1785,7 @@ fn set_plugin_enabled_in_doc(doc: &mut DocumentMut, id: &str, enabled: bool) -> 
     });
     let plugins_table = plugins_item
         .as_table_like_mut()
-        .ok_or_else(|| "`plugins` is not a table, so `enabled` cannot be set in it".to_string())?;
+        .ok_or_else(|| tr!("`plugins` is not a table, so `enabled` cannot be set in it").to_string())?;
     if plugins_table.get("enabled").is_none() {
         if !enabled {
             return Ok(());
@@ -1795,7 +1797,7 @@ fn set_plugin_enabled_in_doc(doc: &mut DocumentMut, id: &str, enabled: bool) -> 
     let list = plugins_table
         .get_mut("enabled")
         .and_then(Item::as_array_mut)
-        .ok_or_else(|| "`plugins.enabled` is not a list, so a plugin cannot be added to it".to_string())?;
+        .ok_or_else(|| tr!("`plugins.enabled` is not a list, so a plugin cannot be added to it").to_string())?;
     if enabled {
         if !list.iter().any(|one| one.as_str() == Some(id)) {
             list.push(id);
@@ -1820,7 +1822,7 @@ fn set_plugin_enabled_in_doc(doc: &mut DocumentMut, id: &str, enabled: bool) -> 
 /// Sets `key = value` inside `[plugin.<id>]`, creating `[plugin.<id>]` if it does not exist yet.
 fn set_plugin_setting_in_doc(doc: &mut DocumentMut, id: &str, key: &str, value: Value) -> Result<(), String> {
     if !crate::plugin_host::is_valid_plugin_id(id) {
-        return Err(format!("`{id}` is not a valid plugin id"));
+        return Err(tr_f!("`{id}` is not a valid plugin id", id = id));
     }
     if key.trim().is_empty() {
         return Err("a plugin setting key cannot be empty".to_string());
@@ -1842,7 +1844,7 @@ fn set_plugin_setting_in_doc(doc: &mut DocumentMut, id: &str, key: &str, value: 
     });
     let sub_table = sub_item
         .as_table_like_mut()
-        .ok_or_else(|| format!("`plugin.{id}` is not a table, so `{key}` cannot be set in it"))?;
+        .ok_or_else(|| tr_f!("`plugin.{id}` is not a table, so `{key}` cannot be set in it", id = id, key = key))?;
     match sub_table.get_mut(key) {
         Some(old) => {
             let mut value = value;
@@ -1889,7 +1891,7 @@ fn put_text(table: &mut Table, key: &str, text: Option<&str>) {
 
 // ---- schedules -------------------------------------------------------------------------
 
-const SCHEDULES_NOT_TABLES: &str = "`schedule` is not written as [[schedule]] tables, so an automation cannot be changed from here: change it in the file";
+const SCHEDULES_NOT_TABLES: &str = tr_const!("`schedule` is not written as [[schedule]] tables, so an automation cannot be changed from here: change it in the file");
 
 /// A schedule's name as the reader of the config compares them: one word, in lower case.
 fn schedule_word(name: &str) -> String {
@@ -1918,7 +1920,7 @@ fn schedule_tables(doc: &mut DocumentMut) -> Result<Option<&mut ArrayOfTables>, 
     match doc.as_table_mut().get_mut("schedule") {
         None => Ok(None),
         Some(Item::ArrayOfTables(tables)) => Ok(Some(tables)),
-        Some(_) => Err(SCHEDULES_NOT_TABLES.to_string()),
+        Some(_) => Err(tr!(SCHEDULES_NOT_TABLES).to_string()),
     }
 }
 
@@ -1952,12 +1954,12 @@ fn add_schedule(doc: &mut DocumentMut, fields: &ScheduleFields) -> Result<(), St
         }
         Some(Item::ArrayOfTables(tables)) => {
             if schedule_at(tables, &fields.name).is_some() {
-                return Err(format!("a [[schedule]] called {} is in the config already", config::rig_word(&fields.name)));
+                return Err(tr_f!("a [[schedule]] called {} is in the config already", config::rig_word(&fields.name)));
             }
             table.decor_mut().set_prefix("\n");
             tables.push(table);
         }
-        Some(_) => return Err(SCHEDULES_NOT_TABLES.to_string()),
+        Some(_) => return Err(tr!(SCHEDULES_NOT_TABLES).to_string()),
     }
     Ok(())
 }
@@ -1965,12 +1967,12 @@ fn add_schedule(doc: &mut DocumentMut, fields: &ScheduleFields) -> Result<(), St
 /// Changes the `[[schedule]]` called `name` to say the keys of `fields`.
 fn update_schedule(doc: &mut DocumentMut, name: &str, fields: &ScheduleFields) -> Result<(), String> {
     named_schedule(fields)?;
-    let missing = || format!("no [[schedule]] in the config is called {name}");
+    let missing = || tr_f!("no [[schedule]] in the config is called {name}", name = name);
     let tables = schedule_tables(doc)?.ok_or_else(missing)?;
     let at = schedule_at(tables, name).ok_or_else(missing)?;
     // A new name is not the name of another schedule.
     if schedule_word(&fields.name) != schedule_word(name) && schedule_at(tables, &fields.name).is_some() {
-        return Err(format!("a [[schedule]] called {} is in the config already", config::rig_word(&fields.name)));
+        return Err(tr_f!("a [[schedule]] called {} is in the config already", config::rig_word(&fields.name)));
     }
     if let Some(table) = tables.get_mut(at) {
         put_schedule(table, fields);
@@ -1996,7 +1998,7 @@ fn detached_head(prefix: &str) -> &str {
 /// about it, and stays: with the next schedule, or at the end of the file where there is none. The last schedule takes the
 /// list with it, as if none had ever been.
 fn remove_schedule(doc: &mut DocumentMut, name: &str) -> Result<(), String> {
-    let missing = || format!("no [[schedule]] in the config is called {name}");
+    let missing = || tr_f!("no [[schedule]] in the config is called {name}", name = name);
     let tables = schedule_tables(doc)?.ok_or_else(missing)?;
     let at = schedule_at(tables, name).ok_or_else(missing)?;
     let prefix = tables.get(at).and_then(|table| table.decor().prefix()).and_then(|prefix| prefix.as_str()).unwrap_or("");
@@ -2048,10 +2050,18 @@ fn remove_entries(doc: &mut DocumentMut, array: &str, key: &str, value: &str) {
     }
 }
 
+/// What a list of words at the top of the file holds, for the sentence that is said when it is not a list.
+#[derive(Clone, Copy)]
+enum Listed {
+    Program,
+    Folder,
+    Agent,
+}
+
 /// The list of words that is at the top of the file under `key`; made, when
 /// there is none and `create` says so. `what` is what it holds, for what is
 /// said when it is not a list.
-fn list<'a>(doc: &'a mut DocumentMut, key: &str, what: &str, create: bool) -> Result<Option<&'a mut Array>, String> {
+fn list<'a>(doc: &'a mut DocumentMut, key: &str, what: Listed, create: bool) -> Result<Option<&'a mut Array>, String> {
     if doc.as_table().get(key).is_none() {
         if !create {
             return Ok(None);
@@ -2060,12 +2070,16 @@ fn list<'a>(doc: &'a mut DocumentMut, key: &str, what: &str, create: bool) -> Re
     }
     match doc.as_table_mut().get_mut(key).and_then(Item::as_array_mut) {
         Some(array) => Ok(Some(array)),
-        None => Err(format!("`{key}` is not a list, so {what} cannot be added to it")),
+        None => Err(match what {
+            Listed::Program => tr_f!("`{key}` is not a list, so a program cannot be added to it", key = key),
+            Listed::Folder => tr_f!("`{key}` is not a list, so a folder cannot be added to it", key = key),
+            Listed::Agent => tr_f!("`{key}` is not a list, so an agent cannot be added to it", key = key),
+        }),
     }
 }
 
 /// Puts a word in the list under `key`, unless it is there.
-fn add_word(doc: &mut DocumentMut, key: &str, what: &str, word: &str) -> Result<(), String> {
+fn add_word(doc: &mut DocumentMut, key: &str, what: Listed, word: &str) -> Result<(), String> {
     if let Some(list) = list(doc, key, what, true)?
         && !list.iter().any(|one| one.as_str() == Some(word))
     {
@@ -2077,7 +2091,7 @@ fn add_word(doc: &mut DocumentMut, key: &str, what: &str, word: &str) -> Result<
 /// How a name is written in the list under `key`, each time: the words of the
 /// list that are the name, whatever their letters are cased.
 fn names_in(doc: &mut DocumentMut, key: &str, name: &str) -> Result<Vec<String>, String> {
-    Ok(match list(doc, key, "an agent", false)? {
+    Ok(match list(doc, key, Listed::Agent, false)? {
         Some(list) => list
             .iter()
             .filter_map(|one| one.as_str())
@@ -2110,7 +2124,7 @@ fn unset(doc: &mut DocumentMut, table: &str, key: &str) {
 
 /// Takes a word out of the list under `key`. A list with none left is taken
 /// out too, as if none had ever been.
-fn remove_word(doc: &mut DocumentMut, key: &str, what: &str, word: &str) -> Result<(), String> {
+fn remove_word(doc: &mut DocumentMut, key: &str, what: Listed, word: &str) -> Result<(), String> {
     let emptied = match list(doc, key, what, false)? {
         Some(list) => {
             let first = list.iter().next().and_then(|one| one.as_str()).map(str::to_string);
@@ -2138,9 +2152,9 @@ fn remove_word(doc: &mut DocumentMut, key: &str, what: &str, word: &str) -> Resu
 fn mistake(text: &str, error: &toml_edit::TomlError) -> String {
     // The column is counted in letters, as the editor of the person shows it (`config::place_in`, which every file written by hand says its mistakes by).
     let (line, column) = config::place_in(text, error.span().map_or(0, |span| span.start));
-    format!(
+    tr_f!(
         "has a mistake at line {line}, column {column} ({}), which has to be put right first: it is left as it is",
-        error.message()
+        error.message(), line = line, column = column
     )
 }
 
@@ -2168,35 +2182,35 @@ fn apply_lf(text: &str, changes: &[Change]) -> Result<String, String> {
     for change in changes {
         match change {
             Change::Set { table, key, value } => set(&mut doc, table, key, value.value())?,
-            Change::AddProgram(program) => add_word(&mut doc, "agent_programs", "a program", program)?,
-            Change::AddRoot(folder) => add_word(&mut doc, "project_roots", "a folder", folder)?,
-            Change::RemoveRoot(folder) => remove_word(&mut doc, "project_roots", "a folder", folder)?,
+            Change::AddProgram(program) => add_word(&mut doc, "agent_programs", Listed::Program, program)?,
+            Change::AddRoot(folder) => add_word(&mut doc, "project_roots", Listed::Folder, folder)?,
+            Change::RemoveRoot(folder) => remove_word(&mut doc, "project_roots", Listed::Folder, folder)?,
             Change::AddAcp(name) => {
                 // An agent is named as it is shown, however its letters are cased there.
                 let said = names_in(&mut doc, "acp_agents", name)?;
                 if said.is_empty() {
-                    add_word(&mut doc, "acp_agents", "an agent", name)?;
+                    add_word(&mut doc, "acp_agents", Listed::Agent, name)?;
                 }
             }
             Change::RemoveAcp(name) => {
                 for spelling in names_in(&mut doc, "acp_agents", name)? {
-                    remove_word(&mut doc, "acp_agents", "an agent", &spelling)?;
+                    remove_word(&mut doc, "acp_agents", Listed::Agent, &spelling)?;
                 }
             }
             Change::AddOwnScreen(name) => {
                 let said = names_in(&mut doc, "own_screen_agents", name)?;
                 if said.is_empty() {
-                    add_word(&mut doc, "own_screen_agents", "an agent", name)?;
+                    add_word(&mut doc, "own_screen_agents", Listed::Agent, name)?;
                 }
             }
             Change::RemoveOwnScreen(name) => {
                 for spelling in names_in(&mut doc, "own_screen_agents", name)? {
-                    remove_word(&mut doc, "own_screen_agents", "an agent", &spelling)?;
+                    remove_word(&mut doc, "own_screen_agents", Listed::Agent, &spelling)?;
                 }
             }
             Change::AddEntry { array, fields } => add_entry(&mut doc, array, fields)?,
             Change::RemoveEntry { array, key, value } => remove_entries(&mut doc, array, key, value),
-            Change::RemoveProgram(program) => remove_word(&mut doc, "agent_programs", "a program", program)?,
+            Change::RemoveProgram(program) => remove_word(&mut doc, "agent_programs", Listed::Program, program)?,
             Change::FollowTools(level) => {
                 let on = doc.as_table().get("chat_tools").and_then(Item::as_str).is_some_and(|now| now != "none");
                 if on {
@@ -2274,7 +2288,7 @@ fn apply_lf(text: &str, changes: &[Change]) -> Result<String, String> {
     let read = match Config::parse(&after) {
         Ok(read) => read,
         Err(error) => {
-            let refused = format!("would not be a config that Cursio can read after the change ({error})");
+            let refused = tr_f!("would not be a config that Cursio can read after the change ({error})", error = error);
             let Ok((read, left_out)) = Config::parse_keeping_the_good_keys(&after) else { return Err(refused) };
             let had: Vec<(String, String)> = Config::parse_keeping_the_good_keys(text).map(|(_, left)| left.into_iter().map(|one| (one.key, one.said)).collect()).unwrap_or_default();
             if left_out.is_empty() || left_out.iter().any(|one| !had.iter().any(|(key, said)| *key == one.key && *said == one.said)) {
@@ -2287,7 +2301,7 @@ fn apply_lf(text: &str, changes: &[Change]) -> Result<String, String> {
     for name in &written {
         if !read.schedules.list.iter().any(|one| schedule_word(&one.name) == schedule_word(name)) {
             let said = read.schedules.problems.iter().find(|problem| problem.starts_with(&format!("schedule \"{name}\": ")));
-            return Err(said.cloned().unwrap_or_else(|| format!("automation \"{name}\" would not be kept by the reader of the config")));
+            return Err(said.cloned().unwrap_or_else(|| tr_f!("automation \"{name}\" would not be kept by the reader of the config", name = name)));
         }
     }
     Ok(after)
@@ -2301,7 +2315,7 @@ pub fn save_in(path: &Path, changes: &[Change]) -> Result<Wrote, String> {
     if let Ok(metadata) = std::fs::metadata(path)
         && !metadata.is_file()
     {
-        return Err(format!("{} is not a file, so nothing is written to it", path.display()));
+        return Err(tr_f!("{} is not a file, so nothing is written to it", path.display()));
     }
     install::rewrite_keeping_first(path, |before| {
         let template = config::template();
@@ -2337,7 +2351,7 @@ pub fn set_plugin_enabled(id: &str, enabled: bool) -> Result<Wrote, String> {
 
 /// Sets `key = value` inside `[plugin.<id>]` in `path`.
 pub fn set_plugin_setting_in(path: &Path, id: &str, key: &str, value: &serde_json::Value) -> Result<Wrote, String> {
-    let setting = Setting::from_json(value).ok_or_else(|| format!("unsupported setting value for `{key}`"))?;
+    let setting = Setting::from_json(value).ok_or_else(|| tr_f!("unsupported setting value for `{key}`", key = key))?;
     save_in(
         path,
         &[Change::SetPluginSetting {

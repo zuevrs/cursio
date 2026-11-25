@@ -92,20 +92,20 @@ impl Refusal {
     /// What the page says, for the agent called `title`: a sentence, with no text of the file and none of the system's own words in it.
     pub fn words(&self, title: &str) -> String {
         match self {
-            Refusal::NotAKey => "Cursio changes only the settings listed on this page.".to_string(),
-            Refusal::NotAChoice => "That is not one of the choices for this setting.".to_string(),
-            Refusal::NotValid { line: Some(line) } => format!("The file is not valid TOML at line {line}, so Cursio left it as it is. Mend it in the file."),
-            Refusal::NotValid { line: None } => "The file is not valid TOML, so Cursio left it as it is. Mend it in the file.".to_string(),
-            Refusal::NotOneValue => "The file holds more than one value there, so Cursio left it as it is. Edit it in the file.".to_string(),
-            Refusal::NotAFile => "The settings file is not a plain file, so Cursio left it as it is.".to_string(),
-            Refusal::TooBig => "The settings file is very large, so Cursio left it as it is.".to_string(),
-            Refusal::NotText => "The settings file is not text, so Cursio left it as it is.".to_string(),
-            Refusal::MixedBreaks => "The file ends its lines in two ways, so Cursio left it as it is.".to_string(),
-            Refusal::Reformats => "Cursio could not change the file without rewriting how it is laid out, so it left it as it is.".to_string(),
-            Refusal::NoFolder => format!("{title} has no folder here yet, so there is nowhere to save this."),
-            Refusal::Changed => "The file changed while Cursio was saving, so Cursio left it as it is. Try again.".to_string(),
-            Refusal::NoBackup(why) => format!("Cursio could not keep a backup of the file first ({why}), so it changed nothing."),
-            Refusal::Failed(why) => format!("The file was not saved: {why}."),
+            Refusal::NotAKey => tr!("Cursio changes only the settings listed on this page.").to_string(),
+            Refusal::NotAChoice => tr!("That is not one of the choices for this setting.").to_string(),
+            Refusal::NotValid { line: Some(line) } => tr_f!("The file is not valid TOML at line {line}, so Cursio left it as it is. Mend it in the file.", line = line),
+            Refusal::NotValid { line: None } => tr!("The file is not valid TOML, so Cursio left it as it is. Mend it in the file.").to_string(),
+            Refusal::NotOneValue => tr!("The file holds more than one value there, so Cursio left it as it is. Edit it in the file.").to_string(),
+            Refusal::NotAFile => tr!("The settings file is not a plain file, so Cursio left it as it is.").to_string(),
+            Refusal::TooBig => tr!("The settings file is very large, so Cursio left it as it is.").to_string(),
+            Refusal::NotText => tr!("The settings file is not text, so Cursio left it as it is.").to_string(),
+            Refusal::MixedBreaks => tr!("The file ends its lines in two ways, so Cursio left it as it is.").to_string(),
+            Refusal::Reformats => tr!("Cursio could not change the file without rewriting how it is laid out, so it left it as it is.").to_string(),
+            Refusal::NoFolder => tr_f!("{title} has no folder here yet, so there is nowhere to save this.", title = title),
+            Refusal::Changed => tr!("The file changed while Cursio was saving, so Cursio left it as it is. Try again.").to_string(),
+            Refusal::NoBackup(why) => tr_f!("Cursio could not keep a backup of the file first ({why}), so it changed nothing.", why = why),
+            Refusal::Failed(why) => tr_f!("The file was not saved: {why}.", why = why),
         }
     }
 }
