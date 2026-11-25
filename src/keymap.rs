@@ -91,6 +91,9 @@ mod run_commands_tests;
 // The chords that the system keeps for itself, said to a person who records one for a command (b3550).
 #[cfg(test)]
 mod reserved_tests;
+// What the system says of those shortcuts now: the ones the person switched off or moved (b3789).
+#[cfg(test)]
+mod reserved_switches_tests;
 // The second chords of five commands of the table (b3527 to b3531).
 #[cfg(test)]
 mod second_chords_tests;
