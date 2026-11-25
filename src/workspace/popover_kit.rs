@@ -1,5 +1,5 @@
-//! The one way a popover or a menu of the window is made. It floats: an opaque tone of its own, the corners of a control, six points
-//! of room inside and the edge of the design round it (`design::edge`), and it mounts (100 ms, fades in and slides two points into its
+//! The one way a popover or a menu of the window is made. It floats: an opaque tone of its own, the corners of a popup, six points
+//! of room inside (and the rows in that room take the corner that is concentric with the surface's: `design::inner_radius`) and the edge of the design round it (`design::edge`), and it mounts (100 ms, fades in and slides two points into its
 //! place, unless motion is not wanted).
 //! A menu of rows of our own, a menu of the component library (`PopupMenu`) and a popover that a view draws in its own place all
 //! take their surface from here, so that what floats looks like one thing and is changed in one place. Under `test` it also holds
@@ -31,7 +31,8 @@ pub(in crate::workspace) use crate::controls::popup_layer as layer;
 pub(in crate::workspace) use crate::widgets::menu_overlay as overlay;
 
 /// A row of a popover that can be chosen: the pitch of a menu tall (rows of our own have no gap between them), lit when pointed at, and
-/// one step more when it is the one the keys are on.
+/// one step more when it is the one the keys are on. Its corner runs round in the surface's (`design::inner_radius`: the popup's 16 less the `PAD` between them is the 10 of a control, which
+/// is also what a row of this height takes by `one rounding`).
 pub(in crate::workspace) fn choice(id: impl Into<ElementId>, on: bool, theme: Theme) -> Stateful<Div> {
     div()
         .id(id)
@@ -42,16 +43,16 @@ pub(in crate::workspace) fn choice(id: impl Into<ElementId>, on: bool, theme: Th
         .flex()
         .items_center()
         .gap(px(design::SM))
-        .rounded(px(design::R_SMALL))
+        .rounded(px(design::inner_radius(design::R_POPUP, PAD)))
         .cursor_pointer()
         .eased_hover_press_tone(&theme, Tone::Floating)
         .when(on, |row| row.selected_tone(&theme, Tone::Floating))
 }
 
 /// The well a popover is asked a line in: sunken in the surface, with the edge of the design round it as every field has. The field goes
-/// in it bare.
+/// in it bare. Its corner is a row's (`choice`): concentric with the surface's.
 pub(in crate::workspace) fn well(theme: Theme) -> Div {
-    div().flex_none().px(px(design::SM)).py(px(design::XS)).rounded(px(design::R_SMALL)).tone(&theme, Tone::Sunken).edge(&theme, Tone::Sunken)
+    div().flex_none().px(px(design::SM)).py(px(design::XS)).rounded(px(design::inner_radius(design::R_POPUP, PAD))).tone(&theme, Tone::Sunken).edge(&theme, Tone::Sunken)
 }
 
 /// A quiet heading inside a popover: a few words in the faintest ink.
