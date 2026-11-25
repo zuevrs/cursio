@@ -98,14 +98,14 @@ fn cursio(id: &'static str, name: &'static str, family: Appearance) -> Scheme {
 fn build() -> Vec<Scheme> {
     use Appearance::{Dark, Light};
     vec![
-        cursio(CURSIO_DARK, "Cursio Dark", Dark),
-        cursio(CURSIO_LIGHT, "Cursio Light", Light),
+        cursio(CURSIO_DARK, tr!("Cursio Dark"), Dark),
+        cursio(CURSIO_LIGHT, tr!("Cursio Light"), Light),
         // Ethan Schoonover's palette, with the ANSI colours placed as terminals place them, but for bright black, which
         // is base03 there: the colour of the background itself, so that what a program writes in it (a comment, a hint)
         // cannot be seen. Here it is a step towards base01.
         // The accent is Solarized's blue lifted to 0x5face2, in lightness only (0x268bd2 read 4.1 to 1 as a link on the pane, 3.8 on the sheet and 3.3 as the word of the
         // Board's chip, which is that blue over its own tint); the ANSI blue stays the published one (`fix14_themes_contrast`, `scheme_contrast`).
-        scheme("solarized-dark", "Solarized Dark", Dark, Numbers {
+        scheme("solarized-dark", tr!("Solarized Dark"), Dark, Numbers {
             bg: 0x002b36, fg: 0x839496, cursor: 0x93a1a1, selection: 0x0b4552, accent: 0x5face2,
             ansi: [
                 0x073642, 0xdc322f, 0x859900, 0xb58900, 0x268bd2, 0xd33682, 0x2aa198, 0xeee8d5,
@@ -116,7 +116,7 @@ fn build() -> Vec<Scheme> {
         // deeper, so that white can be written on it. White and bright white are base2 and base3 in the original: the
         // paper itself, and so not to be seen; here they are two greys that can be.
         // And a hair deeper again, 0x1c669a, for the word of the Board's chip, which is the accent over its own tint (0x1e6fa8 read 4.0 to 1 there).
-        scheme("solarized-light", "Solarized Light", Light, Numbers {
+        scheme("solarized-light", tr!("Solarized Light"), Light, Numbers {
             bg: 0xfdf6e3, fg: 0x586e75, cursor: 0x586e75, selection: 0xe6dfc8, accent: 0x1c669a,
             ansi: [
                 0x073642, 0xdc322f, 0x859900, 0xb58900, 0x268bd2, 0xd33682, 0x2aa198, 0xa6b1ae,
@@ -124,7 +124,7 @@ fn build() -> Vec<Scheme> {
             ],
         }),
         // The accent is the bright blue a step lighter, 0x8eada1: the word of the Board's chip read 4.2 to 1 on 0x83a598.
-        scheme("gruvbox-dark", "Gruvbox Dark", Dark, Numbers {
+        scheme("gruvbox-dark", tr!("Gruvbox Dark"), Dark, Numbers {
             bg: 0x282828, fg: 0xebdbb2, cursor: 0xebdbb2, selection: 0x504945, accent: 0x8eada1,
             ansi: [
                 0x282828, 0xcc241d, 0x98971a, 0xd79921, 0x458588, 0xb16286, 0x689d6a, 0xa89984,
@@ -132,14 +132,14 @@ fn build() -> Vec<Scheme> {
             ],
         }),
         // Black is Gruvbox's dark0 here, and not its paper, which a light window cannot print on.
-        scheme("gruvbox-light", "Gruvbox Light", Light, Numbers {
+        scheme("gruvbox-light", tr!("Gruvbox Light"), Light, Numbers {
             bg: 0xfbf1c7, fg: 0x3c3836, cursor: 0x3c3836, selection: 0xd5c4a1, accent: 0x076678,
             ansi: [
                 0x282828, 0xcc241d, 0x98971a, 0xd79921, 0x458588, 0xb16286, 0x689d6a, 0x7c6f64,
                 0x928374, 0x9d0006, 0x79740e, 0xb57614, 0x076678, 0x8f3f71, 0x427b58, 0x3c3836,
             ],
         }),
-        scheme("nord", "Nord", Dark, Numbers {
+        scheme("nord", tr!("Nord"), Dark, Numbers {
             bg: 0x2e3440, fg: 0xd8dee9, cursor: 0xd8dee9, selection: 0x434c5e, accent: 0x88c0d0,
             ansi: [
                 0x3b4252, 0xbf616a, 0xa3be8c, 0xebcb8b, 0x81a1c1, 0xb48ead, 0x88c0d0, 0xe5e9f0,
@@ -147,21 +147,21 @@ fn build() -> Vec<Scheme> {
             ],
         }),
         // The accent is the purple two points lighter, 0xbf97f9: the word of the Board's chip read 4.4 to 1 on 0xbd93f9.
-        scheme("dracula", "Dracula", Dark, Numbers {
+        scheme("dracula", tr!("Dracula"), Dark, Numbers {
             bg: 0x282a36, fg: 0xf8f8f2, cursor: 0xf8f8f2, selection: 0x44475a, accent: 0xbf97f9,
             ansi: [
                 0x21222c, 0xff5555, 0x50fa7b, 0xf1fa8c, 0xbd93f9, 0xff79c6, 0x8be9fd, 0xf8f8f2,
                 0x6272a4, 0xff6e6e, 0x69ff94, 0xffffa5, 0xd6acff, 0xff92df, 0xa4ffff, 0xffffff,
             ],
         }),
-        scheme("tokyo-night", "Tokyo Night", Dark, Numbers {
+        scheme("tokyo-night", tr!("Tokyo Night"), Dark, Numbers {
             bg: 0x1a1b26, fg: 0xc0caf5, cursor: 0xc0caf5, selection: 0x283457, accent: 0x7aa2f7,
             ansi: [
                 0x15161e, 0xf7768e, 0x9ece6a, 0xe0af68, 0x7aa2f7, 0xbb9af7, 0x7dcfff, 0xa9b1d6,
                 0x565f89, 0xff899d, 0x9fe044, 0xfaba4a, 0x8db0ff, 0xc7a9ff, 0xa4daff, 0xc0caf5,
             ],
         }),
-        scheme("catppuccin-mocha", "Catppuccin Mocha", Dark, Numbers {
+        scheme("catppuccin-mocha", tr!("Catppuccin Mocha"), Dark, Numbers {
             bg: 0x1e1e2e, fg: 0xcdd6f4, cursor: 0xf5e0dc, selection: 0x45475a, accent: 0xcba6f7,
             ansi: [
                 0x45475a, 0xf38ba8, 0xa6e3a1, 0xf9e2af, 0x89b4fa, 0xf5c2e7, 0x94e2d5, 0xbac2de,
@@ -170,7 +170,7 @@ fn build() -> Vec<Scheme> {
         }),
         // The accent is the mauve a little deeper, 0x7519ec, so that it reads as a word on the sidebar and on the Board's chip (0x8839ef read 4.4 and 3.8 to 1).
         // The cursor is the rosewater 0xdc8a78 a step deeper, 0xd36c56: the block was 2.3 to 1 on this paper, and the letter that stands in it is the paper's own colour.
-        scheme("catppuccin-latte", "Catppuccin Latte", Light, Numbers {
+        scheme("catppuccin-latte", tr!("Catppuccin Latte"), Light, Numbers {
             bg: 0xeff1f5, fg: 0x4c4f69, cursor: 0xd36c56, selection: 0xccd0da, accent: 0x7519ec,
             ansi: [
                 0x5c5f77, 0xd20f39, 0x40a02b, 0xdf8e1d, 0x1e66f5, 0xea76cb, 0x179299, 0xacb0be,
@@ -178,14 +178,14 @@ fn build() -> Vec<Scheme> {
             ],
         }),
         // The accent is the blue a hair lighter, 0x67b2f0: the word of the Board's chip read 4.4 to 1 on 0x61afef.
-        scheme("one-dark", "One Dark", Dark, Numbers {
+        scheme("one-dark", tr!("One Dark"), Dark, Numbers {
             bg: 0x282c34, fg: 0xabb2bf, cursor: 0x528bff, selection: 0x3e4451, accent: 0x67b2f0,
             ansi: [
                 0x1e2127, 0xe06c75, 0x98c379, 0xd19a66, 0x61afef, 0xc678dd, 0x56b6c2, 0xabb2bf,
                 0x5c6370, 0xe78c93, 0xafd096, 0xdbb088, 0x84c1f3, 0xd396e4, 0x7bc6cf, 0xffffff,
             ],
         }),
-        scheme("rose-pine", "Rose Pine", Dark, Numbers {
+        scheme("rose-pine", tr!("Rose Pine"), Dark, Numbers {
             bg: 0x191724, fg: 0xe0def4, cursor: 0xe0def4, selection: 0x403d52, accent: 0xc4a7e7,
             ansi: [
                 0x26233a, 0xeb6f92, 0x31748f, 0xf6c177, 0x9ccfd8, 0xc4a7e7, 0xebbcba, 0xe0def4,
@@ -193,21 +193,21 @@ fn build() -> Vec<Scheme> {
             ],
         }),
         // The accent is the aqua a step lighter, 0x8cc2bb: the word of the Board's chip read 4.2 to 1 on 0x7fbbb3.
-        scheme("everforest-dark", "Everforest Dark", Dark, Numbers {
+        scheme("everforest-dark", tr!("Everforest Dark"), Dark, Numbers {
             bg: 0x2d353b, fg: 0xd3c6aa, cursor: 0xd3c6aa, selection: 0x475258, accent: 0x8cc2bb,
             ansi: [
                 0x343f44, 0xe67e80, 0xa7c080, 0xdbbc7f, 0x7fbbb3, 0xd699b6, 0x83c092, 0xd3c6aa,
                 0x859289, 0xec9a9c, 0xbace9c, 0xe3cb9b, 0x9bcac4, 0xdfafc6, 0x9eceaa, 0xddd3bd,
             ],
         }),
-        scheme("kanagawa", "Kanagawa", Dark, Numbers {
+        scheme("kanagawa", tr!("Kanagawa"), Dark, Numbers {
             bg: 0x1f1f28, fg: 0xdcd7ba, cursor: 0xc8c093, selection: 0x2d4f67, accent: 0x7e9cd8,
             ansi: [
                 0x090618, 0xc34043, 0x76946a, 0xc0a36e, 0x7e9cd8, 0x957fb8, 0x6a9589, 0xc8c093,
                 0x727169, 0xe82424, 0x98bb6c, 0xe6c384, 0x7fb4ca, 0x938aa9, 0x7aa89f, 0xdcd7ba,
             ],
         }),
-        scheme("ayu-mirage", "Ayu Mirage", Dark, Numbers {
+        scheme("ayu-mirage", tr!("Ayu Mirage"), Dark, Numbers {
             bg: 0x1f2430, fg: 0xcccac2, cursor: 0xffcc66, selection: 0x34455a, accent: 0x73d0ff,
             ansi: [
                 0x171b24, 0xed8274, 0x87d96c, 0xfacc6e, 0x6dcbfa, 0xdabafa, 0x90e1c6, 0xc7c7c7,
@@ -221,7 +221,7 @@ fn build() -> Vec<Scheme> {
         // this paper. Moved in lightness: the accent 0x4078f2 read 3.55 to 1 as a link on the sidebar (3.88 on the pane), 4.05
         // under the white of a button and 3.2 as words on the Board's chip, and 0x1055e9 reads 5.3, 6.0 and 4.5; the text
         // 0x383a42 is 0x363840, since the faint words in the middle of the picked tab's pill read 4.43 (least 4.5).
-        scheme("one-light", "One Light", Light, Numbers {
+        scheme("one-light", tr!("One Light"), Light, Numbers {
             bg: 0xfafafa, fg: 0x363840, cursor: 0x526fff, selection: 0xe5e5e6, accent: 0x1055e9,
             ansi: [
                 0x383a42, 0xe45649, 0x50a14f, 0xc18401, 0x4078f2, 0xa626a4, 0x0184bc, 0xa0a1a7,
@@ -232,7 +232,7 @@ fn build() -> Vec<Scheme> {
         // row is the normal one a step deeper. Moved in lightness: the accent 0x907aa9 read 3.18 to 1 as a link on the
         // sidebar, 4.06 under a button's white (so the dark ink was taken, which reads 1.8 on the danger red) and 2.9 on the
         // Board's chip; 0x6f5888 reads 5.1, 6.1 under white and 4.5.
-        scheme("rose-pine-dawn", "Rose Pine Dawn", Light, Numbers {
+        scheme("rose-pine-dawn", tr!("Rose Pine Dawn"), Light, Numbers {
             bg: 0xfaf4ed, fg: 0x575279, cursor: 0x575279, selection: 0xdfdad9, accent: 0x6f5888,
             ansi: [
                 0xf2e9e1, 0xb4637a, 0x286983, 0xea9d34, 0x56949f, 0x907aa9, 0xd7827e, 0x575279,
@@ -247,7 +247,7 @@ fn build() -> Vec<Scheme> {
         // step; 0xededf1 still failed the picked tab's pill lit from above over a white desktop, and 0xeeeef2 passes both.
         // The accent 0x2e7de9 read 2.85 as a link on the sidebar, 4.02 under white and 2.6 on the Board's chip; 0x1459b9
         // reads 5.3, 6.7 and 4.5.
-        scheme("tokyo-night-day", "Tokyo Night Day", Light, Numbers {
+        scheme("tokyo-night-day", tr!("Tokyo Night Day"), Light, Numbers {
             bg: 0xeeeef2, fg: 0x3760bf, cursor: 0x3760bf, selection: 0xb7c1e3, accent: 0x1459b9,
             ansi: [
                 0xb4b5b9, 0xf52a65, 0x587539, 0x8c6c3e, 0x2e7de9, 0x9854f1, 0x007197, 0x6172b0,
@@ -258,7 +258,7 @@ fn build() -> Vec<Scheme> {
         // accent 0x8da101 read 2.47 to 1 as a link on the sidebar (the dark ink was taken under it, which reads 1.8 on the
         // danger red); 0x5b6801 reads 5.2, 6.1 under white and 4.6 on the Board's chip. The text 0x5c6a72 is 0x5a6870: the
         // faint words in the middle of the picked tab's pill read 4.43 (least 4.5).
-        scheme("everforest-light", "Everforest Light", Light, Numbers {
+        scheme("everforest-light", tr!("Everforest Light"), Light, Numbers {
             bg: 0xfdf6e3, fg: 0x5a6870, cursor: 0x5c6a72, selection: 0xeaedc8, accent: 0x5b6801,
             ansi: [
                 0x5c6a72, 0xf85552, 0x8da101, 0xdfa000, 0x3a94c5, 0xdf69ba, 0x35a77c, 0xa6b0a0,
@@ -270,7 +270,7 @@ fn build() -> Vec<Scheme> {
         // 0.4 where the words turn white on the glass, and 0xf3efc3 failed the picked tab's pill lit from above); the text
         // 0x545464 is 0x505060 (the faint words in that pill read 4.44, least 4.5); the accent 0x4d699b read 4.21 as a link on
         // the sidebar and 3.8 on the Board's chip, and 0x455d8a reads 5.2 and 4.5.
-        scheme("kanagawa-lotus", "Kanagawa Lotus", Light, Numbers {
+        scheme("kanagawa-lotus", tr!("Kanagawa Lotus"), Light, Numbers {
             bg: 0xf4efc4, fg: 0x505060, cursor: 0x43436c, selection: 0xc9cbd1, accent: 0x455d8a,
             ansi: [
                 0x43436c, 0xc84053, 0x6f894e, 0x77713f, 0x4d699b, 0xb35b79, 0x597b75, 0x8a8980,
@@ -282,7 +282,7 @@ fn build() -> Vec<Scheme> {
         // lightness: the accent 0xe6791b read 2.59 to 1 as a link on the sidebar (the dark ink was taken under it, which reads
         // 1.8 on the danger red), 0x995011 reads 5.3 and 6.0 under white; the cursor 0xff6a00 read 2.75 on the paper (least 3),
         // 0xf26500 reads 3.03.
-        scheme("ayu-light", "Ayu Light", Light, Numbers {
+        scheme("ayu-light", tr!("Ayu Light"), Light, Numbers {
             bg: 0xfafafa, fg: 0x5c6166, cursor: 0xf26500, selection: 0xd1e4f4, accent: 0x995011,
             ansi: [
                 0x000000, 0xea6c6d, 0x6cbf43, 0xe6a542, 0x3199e1, 0x9e75c7, 0x46ba94, 0xbababa,
@@ -291,7 +291,7 @@ fn build() -> Vec<Scheme> {
         }),
         // Monokai, Wimer Hazenberg's colours as Base16 has them (MIT). Its black is a shade darker than the ground, so
         // that it is told from it; the bright row is the normal one a step lighter (the published row repeats it).
-        scheme("monokai", "Monokai", Dark, Numbers {
+        scheme("monokai", tr!("Monokai"), Dark, Numbers {
             bg: 0x272822, fg: 0xf8f8f2, cursor: 0xf8f8f0, selection: 0x49483e, accent: 0xa6e22e,
             ansi: [
                 0x1e1f1c, 0xf92672, 0xa6e22e, 0xf4bf75, 0x66d9ef, 0xae81ff, 0xa1efe4, 0xf8f8f2,
@@ -300,7 +300,7 @@ fn build() -> Vec<Scheme> {
         }),
         // GitHub Dark, the default dark of the Primer palette as primer/github-vscode-theme has it (MIT). The ground is 0x0e1319
         // for the published 0x0d1117: Ground and Sunken were 1.0275 apart (least 1.03) and are 1.031.
-        scheme("github-dark", "GitHub Dark", Dark, Numbers {
+        scheme("github-dark", tr!("GitHub Dark"), Dark, Numbers {
             bg: 0x0e1319, fg: 0xe6edf3, cursor: 0x2f81f7, selection: 0x1f3d66, accent: 0x58a6ff,
             ansi: [
                 0x484f58, 0xff7b72, 0x3fb950, 0xd29922, 0x58a6ff, 0xbc8cff, 0x39c5cf, 0xb1bac4,
@@ -310,7 +310,7 @@ fn build() -> Vec<Scheme> {
         // Slate: the dark palette of Material Theme (Apache License 2.0, by Mattia Astorino), as kept in `antfu/vsc-material-theme`
         // (`NOTICES.md` says why that copy). The look is not named for it on purpose; its id stays `material`, so that a file that says
         // `theme = "material"` still names it (`config::SCHEME_IDS`). The Palenight, Darker and Ocean variants of that theme are not here.
-        scheme("material", "Slate", Dark, Numbers {
+        scheme("material", tr!("Slate"), Dark, Numbers {
             bg: 0x263238, fg: 0xeeffff, cursor: 0xffcc00, selection: 0x3a4d56, accent: 0x80cbc4,
             ansi: [
                 0x000000, 0xff5370, 0xc3e88d, 0xffcb6b, 0x82aaff, 0xc792ea, 0x89ddff, 0xeeffff,
@@ -321,7 +321,7 @@ fn build() -> Vec<Scheme> {
         // and the names are Cursio's, one for each of the families that the picker had fewest looks of (a warm, a green, a neutral, a violet and a rose dark look, and a teal, a
         // violet and a neutral light one). Each text reads 12 to 1 or better on its ground, each accent 6 to 1 or better, and the twelve hues of the sixteen 4.9 to 1 or better.
         // Ember: a dark look with a warm ground, brown with a red in it, and an amber accent. Cursio's own colours (no published palette).
-        scheme("ember", "Ember", Dark, Numbers {
+        scheme("ember", tr!("Ember"), Dark, Numbers {
             bg: 0x1d1510, fg: 0xebdeca, cursor: 0xfe9d4a, selection: 0x533929, accent: 0xfe9d4a,
             ansi: [
                 0x2c231b, 0xe67b70, 0x86ae4c, 0xc1981f, 0x3ea8e9, 0xd57bb9, 0x10b6af, 0xd0c9c3,
@@ -330,7 +330,7 @@ fn build() -> Vec<Scheme> {
         }),
         // Moss: a dark look with a green ground and a lime accent. The accent is not the green of the window's own `ok`: in that green the keywords and the strings of a block of code
         // would be one colour (`highlight::colors`). Cursio's own colours.
-        scheme("moss", "Moss", Dark, Numbers {
+        scheme("moss", tr!("Moss"), Dark, Numbers {
             bg: 0x0f1d15, fg: 0xd7e4d1, cursor: 0xa6cf5c, selection: 0x1f4932, accent: 0xa6cf5c,
             ansi: [
                 0x1c2c20, 0xe67b6e, 0x58b670, 0xb29f25, 0x4ba6ec, 0xd17cc0, 0x00b4bb, 0xc5cdc6,
@@ -338,7 +338,7 @@ fn build() -> Vec<Scheme> {
             ],
         }),
         // Graphite: a dark look with a neutral ground, a grey with no hue to speak of, and a quiet steel accent. Cursio's own colours.
-        scheme("graphite", "Graphite", Dark, Numbers {
+        scheme("graphite", tr!("Graphite"), Dark, Numbers {
             bg: 0x18191c, fg: 0xe1e3e7, cursor: 0x58c7ef, selection: 0x3b4151, accent: 0x58c7ef,
             ansi: [
                 0x26282b, 0xe67a73, 0x64b468, 0xbd9b20, 0x61a1f0, 0xcd7ec6, 0x00b4bb, 0xc7cad3,
@@ -346,7 +346,7 @@ fn build() -> Vec<Scheme> {
             ],
         }),
         // Amethyst: a dark look with a violet ground and a lilac accent. Cursio's own colours.
-        scheme("amethyst", "Amethyst", Dark, Numbers {
+        scheme("amethyst", tr!("Amethyst"), Dark, Numbers {
             bg: 0x1e142a, fg: 0xe7dff1, cursor: 0xd59cf8, selection: 0x4f356a, accent: 0xd59cf8,
             ansi: [
                 0x2e203d, 0xe67978, 0x58b670, 0xb99d21, 0x57a3ef, 0xd57bb9, 0x05b3c1, 0xccc9d1,
@@ -354,7 +354,7 @@ fn build() -> Vec<Scheme> {
             ],
         }),
         // Rosewood: a dark look with a rose ground and a pink accent. Cursio's own colours.
-        scheme("rosewood", "Rosewood", Dark, Numbers {
+        scheme("rosewood", tr!("Rosewood"), Dark, Numbers {
             bg: 0x251317, fg: 0xf2dddf, cursor: 0xfa94ae, selection: 0x60323b, accent: 0xfa94ae,
             ansi: [
                 0x372024, 0xe67978, 0x58b670, 0xb99d21, 0x57a3ef, 0xcd7ec6, 0x05b3c1, 0xd2c7c9,
@@ -362,7 +362,7 @@ fn build() -> Vec<Scheme> {
             ],
         }),
         // Lagoon: a light look with a teal paper and a deep teal accent. Cursio's own colours.
-        scheme("lagoon", "Lagoon", Light, Numbers {
+        scheme("lagoon", tr!("Lagoon"), Light, Numbers {
             bg: 0xe7f6f6, fg: 0x0a3341, cursor: 0x0a3341, selection: 0x99c4c4, accent: 0x076464,
             ansi: [
                 0x1b3237, 0xa63931, 0x027835, 0x7d5e04, 0x0165af, 0x933d83, 0x007176, 0xb1b9bb,
@@ -370,7 +370,7 @@ fn build() -> Vec<Scheme> {
             ],
         }),
         // Wisteria: a light look with a violet paper and a deep violet accent. Cursio's own colours.
-        scheme("wisteria", "Wisteria", Light, Numbers {
+        scheme("wisteria", tr!("Wisteria"), Light, Numbers {
             bg: 0xf4f0fc, fg: 0x2d2544, cursor: 0x2d2544, selection: 0xc0b6d5, accent: 0x6741b1,
             ansi: [
                 0x2f2b3b, 0xa63836, 0x05782e, 0x825b02, 0x1c62b3, 0x933d83, 0x06707e, 0xb8b6bd,
@@ -378,7 +378,7 @@ fn build() -> Vec<Scheme> {
             ],
         }),
         // Pebble: a light look with a neutral paper and a slate accent. Cursio's own colours.
-        scheme("pebble", "Pebble", Light, Numbers {
+        scheme("pebble", tr!("Pebble"), Light, Numbers {
             bg: 0xf1f0ed, fg: 0x2c2a26, cursor: 0x2c2a26, selection: 0xc0b9a7, accent: 0x015d8a,
             ansi: [
                 0x342d1c, 0xa63931, 0x05782e, 0x7d5e04, 0x1c62b3, 0x933d83, 0x02717a, 0xbab7b0,

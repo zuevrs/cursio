@@ -961,7 +961,7 @@ impl Ctx<'_> {
                     .text_color(theme.text)
                     .on_link_click(|url, _, _, cx| crate::links::clicked(url, cx))
             }))
-            .when(left > 0, |page| page.child(div().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(format!("{} more bytes", crate::diff::thousands(left))))))
+            .when(left > 0, |page| page.child(div().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(tr_f!("{count} more bytes", count = crate::diff::thousands(left))))))
             .into_any_element()
     }
 
@@ -1237,14 +1237,14 @@ impl Ctx<'_> {
         let (above, below) = (start, all.len() - end);
         let mut shown: Vec<AnyElement> = Vec::new();
         if above > 0 {
-            shown.push(more_rows(above, "above", &theme));
+            shown.push(more_rows(above, true, &theme));
         }
         shown.extend(rows.iter().enumerate().filter_map(|(at, row)| {
             let node = self.surface.nodes.get(*row)?;
             Some(if node.kind == "item" { self.item(row, id, node, here == Some(at), on) } else { self.node(row, on)? })
         }));
         if below > 0 {
-            shown.push(more_rows(below, "below", &theme));
+            shown.push(more_rows(below, false, &theme));
         }
         let body = div().w_full().flex().flex_col().children(shown);
         if rows.len() <= LIST_ROWS {
@@ -1653,7 +1653,7 @@ impl Ctx<'_> {
                 .when(at > 0, |row| row.child(design::divider(&theme, on)))
                 .child(line(cells))
         });
-        let rest = (table.cut > 0).then(|| more_rows(table.cut, "below", &theme));
+        let rest = (table.cut > 0).then(|| more_rows(table.cut, false, &theme));
         let body = div().w_full().flex().flex_col().children(head).children(rows).children(rest);
         probe::named(body, move || format!("tsp-table-{id}")).into_any_element()
     }
@@ -1715,8 +1715,10 @@ fn cut(text: &str, most: usize) -> (String, usize) {
     (out, lines.count())
 }
 
-/// The line at an end of a list that is not shown whole.
-fn more_rows(left: usize, side: &str, theme: &Theme) -> AnyElement {
+/// The line at an end of a list that is not shown whole: at its top (`above`) or at its bottom. Each is a whole sentence, so that a language words the side where it wants it.
+fn more_rows(left: usize, above: bool, theme: &Theme) -> AnyElement {
+    let count = crate::diff::thousands(left);
+    let words = if above { tr_f!("{count} more above", count = count) } else { tr_f!("{count} more below", count = count) };
     div()
         .h(px(ROW * 0.75))
         .px(px(MD))
@@ -1724,12 +1726,12 @@ fn more_rows(left: usize, side: &str, theme: &Theme) -> AnyElement {
         .items_center()
         .text_size(px(11.0))
         .text_color(theme.text_faint)
-        .child(SharedString::from(format!("{} more {side}", crate::diff::thousands(left))))
+        .child(SharedString::from(words))
         .into_any_element()
 }
 
 fn more(left: usize, theme: &Theme) -> AnyElement {
-    div().pt(px(XS)).text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(format!("{} more lines", crate::diff::thousands(left)))).into_any_element()
+    div().pt(px(XS)).text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(tr_f!("{count} more lines", count = crate::diff::thousands(left)))).into_any_element()
 }
 
 // ---- the view ---------------------------------------------------------------------------------
@@ -2493,7 +2495,7 @@ impl Render for TspView {
         .with_list_style(StyleRefinement::default().pt(px(LG)).pb(px(SM)))
         // A transcript has a way back to its end; a panel has no end that it goes to.
         .jump_button(!is_plugin)
-        .with_jump_button_label("Back to the latest");
+        .with_jump_button_label(tr!("Back to the latest"));
 
         let pane_focus = match &self.source {
             Source::Terminal { pane, .. } => Some(pane.read(cx).focus.clone()),

@@ -40,9 +40,9 @@ pub fn shows(width: f32) -> bool {
 pub fn words(held: (u16, u16), width: f32) -> String {
     let (columns, rows) = held;
     if width >= WIDE {
-        format!("Another window resized this pane to {columns} \u{d7} {rows}. Use this window's size")
+        tr_f!("Another window resized this pane to {columns} \u{d7} {rows}. Use this window's size", columns = columns, rows = rows)
     } else {
-        format!("Another window set {columns} \u{d7} {rows}. Use mine")
+        tr_f!("Another window set {columns} \u{d7} {rows}. Use mine", columns = columns, rows = rows)
     }
 }
 

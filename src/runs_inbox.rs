@@ -41,10 +41,10 @@ fn reason_of(status: Status, note: Option<&str>) -> String {
         return line.to_string();
     }
     match status {
-        Status::Done => "It finished",
-        Status::Failed => "It did not finish",
-        Status::TimedOut => "It was still going at its time limit",
-        Status::NeedsYou => "It waits for your answer",
+        Status::Done => tr!("It finished"),
+        Status::Failed => tr!("It did not finish"),
+        Status::TimedOut => tr!("It was still going at its time limit"),
+        Status::NeedsYou => tr!("It waits for your answer"),
         Status::Running | Status::Skipped => "",
     }
     .to_string()
@@ -53,8 +53,8 @@ fn reason_of(status: Status, note: Option<&str>) -> String {
 impl Row {
     pub fn of(machine: Option<&str>, item: &Item, now: i64) -> Row {
         let when = match item.finished {
-            Some(end) => format!("{}, took {}", ago(now - end), took_secs(end - item.started)),
-            None => format!("asked {}", ago(now - item.started)),
+            Some(end) => tr_f!("{ago}, took {took}", ago = ago(now - end), took = took_secs(end - item.started)),
+            None => tr_f!("asked {ago}", ago = ago(now - item.started)),
         };
         Row {
             machine: machine.map(str::to_string),
@@ -70,12 +70,12 @@ impl Row {
     /// What the chip of the row says.
     pub fn chip(&self) -> &'static str {
         match self.status {
-            Status::NeedsYou => "Needs you",
-            Status::Done => "Done",
-            Status::Failed => "Failed",
-            Status::TimedOut => "Timed out",
-            Status::Running => "Running",
-            Status::Skipped => "Skipped",
+            Status::NeedsYou => tr!("Needs you"),
+            Status::Done => tr!("Done"),
+            Status::Failed => tr!("Failed"),
+            Status::TimedOut => tr!("Timed out"),
+            Status::Running => tr!("Running"),
+            Status::Skipped => tr!("Skipped"),
         }
     }
 
@@ -104,10 +104,15 @@ pub fn rows(machine: Option<&str>, news: &[Run], now: i64) -> Vec<Row> {
 pub fn summary(rows: &[Row]) -> String {
     let count = |look: Look| rows.iter().filter(|row| row.look() == look).count();
     let mut parts = Vec::new();
-    for (look, word) in [(Look::Waiting, "needs you"), (Look::Error, "failed"), (Look::Done, "done")] {
+    // Each is a whole phrase with the count in it, so that a language can word the number and what it says together.
+    for look in [Look::Waiting, Look::Error, Look::Done] {
         match count(look) {
             0 => {}
-            n => parts.push(format!("{n} {word}")),
+            n => parts.push(match look {
+                Look::Waiting => tr_f!("{n} needs you", n = n),
+                Look::Error => tr_f!("{n} failed", n = n),
+                _ => tr_f!("{n} done", n = n),
+            }),
         }
     }
     parts.join(", ")
@@ -119,7 +124,7 @@ pub fn entry(machine: Option<&str>, rows: &[Row], now: i64, newest: i64) -> Opti
     let look = rows.iter().map(Row::look).min_by_key(|look| look.urgency())?;
     Some(Agent {
         key: (machine.map(str::to_string), ENTRY),
-        name: "Automations".to_string(),
+        name: tr!("Automations").to_string(),
         seat: None,
         place: machine.map(str::to_string),
         look,
@@ -150,7 +155,7 @@ pub fn card_height(rows: &[Row]) -> f64 {
 
 /// The words for a run whose panes are not there any more.
 pub fn gone_words(title: &str) -> String {
-    format!("The panes of {title} are gone")
+    tr_f!("The panes of {title} are gone", title = title)
 }
 
 #[cfg(test)]

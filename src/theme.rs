@@ -59,8 +59,8 @@ impl Appearance {
     /// As the picker says it.
     pub fn name(self) -> &'static str {
         match self {
-            Appearance::Light => "Light",
-            Appearance::Dark => "Dark",
+            Appearance::Light => tr!("Light"),
+            Appearance::Dark => tr!("Dark"),
         }
     }
 }

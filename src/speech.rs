@@ -110,7 +110,7 @@ pub fn listen(settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
     }
     // A window that is drawn for a test has no microphone to open.
     if cfg!(feature = "offscreen") {
-        return Err("There is no microphone in a test window".to_string());
+        return Err(tr!("There is no microphone in a test window").to_string());
     }
     system::listen(settings, sink).map(|ear| Box::new(ear) as Box<dyn Ear>)
 }
@@ -195,15 +195,15 @@ mod system {
     }
 
     pub fn access() -> Access {
-        Access::Refused("Dictation works on macOS only".to_string())
+        Access::Refused(tr!("Dictation works on macOS only").to_string())
     }
 
     pub fn ask(sink: Sink) {
-        let _ = sink.unbounded_send(Heard::Access(Err("Dictation works on macOS only".to_string())));
+        let _ = sink.unbounded_send(Heard::Access(Err(tr!("Dictation works on macOS only").to_string())));
     }
 
     pub fn listen(_: &Settings, _: Sink) -> Result<Listening, String> {
-        Err("Dictation works on macOS only".to_string())
+        Err(tr!("Dictation works on macOS only").to_string())
     }
 
     pub fn report(_: &str) -> String {
@@ -245,7 +245,7 @@ mod system {
     }
 
     const NOT_BUNDLED: &str =
-        "Dictation needs Cursio.app: macOS lets only an app with a bundle use the microphone";
+        tr_const!("Dictation needs Cursio.app: macOS lets only an app with a bundle use the microphone");
 
     fn speech_status() -> SFSpeechRecognizerAuthorizationStatus {
         // SAFETY: a class method that reads a setting.
@@ -263,23 +263,23 @@ mod system {
     }
 
     const SPEECH_OFF: &str =
-        "Speech Recognition is off for Cursio: turn it on in System Settings, Privacy & Security";
+        tr_const!("Speech Recognition is off for Cursio: turn it on in System Settings, Privacy & Security");
     const MICROPHONE_OFF: &str =
-        "The microphone is off for Cursio: turn it on in System Settings, Privacy & Security";
+        tr_const!("The microphone is off for Cursio: turn it on in System Settings, Privacy & Security");
 
     pub fn access() -> Access {
         if !may_ask() {
-            return Access::Refused(NOT_BUNDLED.to_string());
+            return Access::Refused(tr!(NOT_BUNDLED).to_string());
         }
         let speech = speech_status();
         let microphone = microphone_status();
         if speech == SFSpeechRecognizerAuthorizationStatus::Denied
             || speech == SFSpeechRecognizerAuthorizationStatus::Restricted
         {
-            return Access::Refused(SPEECH_OFF.to_string());
+            return Access::Refused(tr!(SPEECH_OFF).to_string());
         }
         if microphone == AVAuthorizationStatus::Denied || microphone == AVAuthorizationStatus::Restricted {
-            return Access::Refused(MICROPHONE_OFF.to_string());
+            return Access::Refused(tr!(MICROPHONE_OFF).to_string());
         }
         if speech == SFSpeechRecognizerAuthorizationStatus::Authorized
             && microphone == AVAuthorizationStatus::Authorized
@@ -292,7 +292,7 @@ mod system {
 
     pub fn ask(sink: Sink) {
         if !may_ask() {
-            let _ = sink.unbounded_send(Heard::Access(Err(NOT_BUNDLED.to_string())));
+            let _ = sink.unbounded_send(Heard::Access(Err(tr!(NOT_BUNDLED).to_string())));
             return;
         }
         if speech_status() == SFSpeechRecognizerAuthorizationStatus::NotDetermined {
@@ -301,7 +301,7 @@ mod system {
                 if status == SFSpeechRecognizerAuthorizationStatus::Authorized {
                     ask_microphone(next.clone());
                 } else {
-                    let _ = next.unbounded_send(Heard::Access(Err(SPEECH_OFF.to_string())));
+                    let _ = next.unbounded_send(Heard::Access(Err(tr!(SPEECH_OFF).to_string())));
                 }
             });
             // SAFETY: the usage description was found above; the system keeps
@@ -322,7 +322,7 @@ mod system {
                     let _ = sink.unbounded_send(Heard::Access(if granted.as_bool() {
                         Ok(())
                     } else {
-                        Err(MICROPHONE_OFF.to_string())
+                        Err(tr!(MICROPHONE_OFF).to_string())
                     }));
                 });
                 // SAFETY: as above.
@@ -333,7 +333,7 @@ mod system {
                 }
             }
             _ => {
-                let _ = sink.unbounded_send(Heard::Access(Err(MICROPHONE_OFF.to_string())));
+                let _ = sink.unbounded_send(Heard::Access(Err(tr!(MICROPHONE_OFF).to_string())));
             }
         }
     }
@@ -343,10 +343,10 @@ mod system {
         let domain = error.domain().to_string();
         match (domain.as_str(), error.code()) {
             // No speech detected.
-            ("kAFAssistantErrorDomain", 1110) => "Heard nothing".to_string(),
+            ("kAFAssistantErrorDomain", 1110) => tr!("Heard nothing").to_string(),
             // Siri and Dictation are disabled.
             ("kAFAssistantErrorDomain", 1107) => {
-                "Dictation is off: turn it on in System Settings, Keyboard".to_string()
+                tr!("Dictation is off: turn it on in System Settings, Keyboard").to_string()
             }
             _ => error.localizedDescription().to_string(),
         }
@@ -382,7 +382,7 @@ mod system {
             }
         }
         .ok_or_else(|| {
-            format!("Speech recognition does not know `{language}` (`cursio --voice` lists the languages it does)")
+            tr_f!("Speech recognition does not know `{language}` (`cursio --voice` lists the languages it does)", language = language)
         })
     }
 
@@ -506,12 +506,12 @@ mod system {
 
     pub fn listen(settings: &Settings, sink: Sink) -> Result<Listening, String> {
         if !may_ask() {
-            return Err(NOT_BUNDLED.to_string());
+            return Err(tr!(NOT_BUNDLED).to_string());
         }
         let recognizer = recognizer(&settings.language)?;
         // SAFETY: reads a flag.
         if !unsafe { recognizer.isAvailable() } {
-            return Err("Speech recognition is not available just now".to_string());
+            return Err(tr!("Speech recognition is not available just now").to_string());
         }
 
         // SAFETY: the request is configured before it is used, with
@@ -576,7 +576,7 @@ mod system {
             let format = input.outputFormatForBus(0);
             if format.sampleRate() <= 0.0 || format.channelCount() == 0 {
                 task.cancel();
-                return Err("There is no microphone to listen to".to_string());
+                return Err(tr!("There is no microphone to listen to").to_string());
             }
             let block: *const DynBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)> = &*tap;
             input.installTapOnBus_bufferSize_format_block(0, 1024, Some(&format), block.cast_mut());
@@ -589,7 +589,7 @@ mod system {
                 engine.inputNode().removeTapOnBus(0);
                 task.cancel();
             }
-            return Err(format!("The microphone would not open: {}", error.localizedDescription()));
+            return Err(tr_f!("The microphone would not open: {why}", why = error.localizedDescription()));
         }
         Ok(Listening {
             engine,
