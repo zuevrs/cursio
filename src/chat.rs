@@ -2946,6 +2946,8 @@ impl ChatLog {
                 self.login = false;
                 self.agent_signing = None;
                 self.waking = false;
+                // No turn will begin in a Thread that has ended, so what waited for room waits for nothing: the note of the wait is not drawn over it.
+                self.work_wait = None;
                 // A question that waits when the program ends has nobody left to hear the answer: it stays as a stopped turn leaves it, and no
                 // card, banner or Stop is made for it.
                 self.give_up_asks();
@@ -4272,6 +4274,9 @@ mod programs_tests;
 
 #[cfg(test)]
 mod work_wait_tests;
+
+#[cfg(test)]
+mod work_wait_over_tests;
 
 /// A Thread as a file that a person keeps and opens again, for the lines `Import Thread` and `Export Thread` of the palette.
 #[cfg(feature = "gui")]
