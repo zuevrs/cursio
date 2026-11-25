@@ -617,3 +617,182 @@ Play this sound	Проиграть этот звук
 {n} problem with the keys in the config file	{n} проблема с клавишами в файле настроек	{n} проблемы с клавишами в файле настроек	{n} проблем с клавишами в файле настроек
 and {} more	и ещё {}
 Click on the menu bar icon	Щелчок по значку в строке меню
+
+# Settings: the Keyboard page and the keys from any app (src/settings_ui.rs, keyboard_page.rs, keys.rs)
+Filter	Фильтр
+Narrows the commands below to those with these words in their name or keys	Оставляет ниже команды, в названии или клавишах которых есть эти слова
+No command has these words	Нет команды с такими словами
+Every command has the keys Cursio gives it	У каждой команды есть клавиши, которые дал ей Cursio
+Prefix	Префикс
+Off. Press a prefix and then a second key within a second and a half to run a command, as tmux does	Выключено. Нажмите префикс, а затем вторую клавишу не позже чем через полторы секунды, чтобы выполнить команду, как в tmux
+Key sequence hints	Подсказки к последовательностям клавиш
+A card at the foot of the panes lists what the next key does while a prefix or the first key of a sequence is waited for. Off: no card, and the keys still run their commands	Карточка внизу панелей показывает, что сделает следующая клавиша, пока ждут префикс или первую клавишу последовательности. Если выключено, карточки нет, а клавиши всё равно выполняют команды
+Keep the last text in the palette	Помнить последний текст в палитре
+The palette opens with the words that were in it the last time, selected, so that the first letter you type replaces them. Off: it opens empty	Палитра открывается со словами, которые были в ней в прошлый раз, и они выделены: первая набранная буква заменит их. Если выключено, палитра открывается пустой
+{} or {last}	{} или {last}
+Press the keys you want, or tap {taps} twice. Esc leaves it as it is, Backspace takes this key away	Нажмите нужные клавиши или дважды нажмите {taps}. Esc оставит всё как есть, Backspace уберёт эту клавишу
+Press the keys you want, or tap {taps} twice. Esc leaves it as it is	Нажмите нужные клавиши или дважды нажмите {taps}. Esc оставит всё как есть
+Fixed: this key is not changed here	Закреплено: эту клавишу здесь не меняют
+Restore all defaults	Вернуть все значения по умолчанию
+another command	другая команда
+{keys} is used by {other}	{keys} уже занято: {other}
+Now the key that comes after the prefix. Esc leaves it as it is	Теперь клавиша, которая идёт после префикса. Esc оставит всё как есть
+No key	Нет клавиши
+Remove	Убрать
+Replace	Заменить
+Cancel	Отмена
+Press the keys…	Нажмите клавиши…
+Restore	Вернуть
+That key cannot be used for a shortcut	Эту клавишу нельзя использовать в сочетании
+Preset	Набор
+Start from the keys of another terminal. What changes is shown before anything is written. The keys in an old terminal's own file come with Settings, Appearance, Import	Начните с клавиш другого терминала. Что изменится, показывается до записи. Клавиши из собственного файла старого терминала приходят через Настройки, Оформление, Импорт
+These are the keys of the preset that is lit. Another preset adds its keys to them	Это клавиши выбранного набора. Другой набор добавляет к ним свои
+These are your own keys. A preset adds its keys to them, and takes none away	Это ваши собственные клавиши. Набор добавляет к ним свои и ничего не убирает
+and {more} more	и ещё {more}
+Keys from {}	Клавиши из {}
+Back to Cursio	Назад в Cursio
+Apply	Применить
+Close	Закрыть
+back one character	назад на один символ
+the start of the line	начало строки
+the end of the line	конец строки
+forward one character	вперёд на один символ
+Press the key that starts a chain. Esc leaves it as it is, Backspace turns the prefix off	Нажмите клавишу, которая начинает цепочку. Esc оставит всё как есть, Backspace отключит префикс
+a shell in a pane no longer gets it ({keys} means {meaning} there)	оболочка в панели её больше не получит ({keys} там означает {meaning})
+a program in a pane no longer gets it	программа в панели её больше не получит
+Press {keys}, then the key of a command within a second and a half. While it is the prefix, {lost}: press it twice to send it	Нажмите {keys}, а затем клавишу команды не позже чем через полторы секунды. Пока это префикс, {lost}: нажмите её дважды, чтобы отправить
+None	Нет
+From any app	Из любого приложения
+Key modes	Режимы клавиш
+Sets of keys that are on for a while. They are written in the config file as [[key_mode]], and turned on by a key or by the palette's Key mode line	Наборы клавиш, которые включаются на время. В файле настроек они записываются как [[key_mode]], а включаются клавишей или командой палитры, которая выбирает режим клавиш
+Keys that run a program	Клавиши, которые запускают программу
+Programs of your own that a key runs. They are written in the config file as [[key_run]], and the first run of each asks once	Ваши собственные программы, которые запускает клавиша. В файле настроек они записываются как [[key_run]], а первый запуск каждой спрашивает один раз
+Keys that run several commands	Клавиши, которые выполняют несколько команд
+Commands that one key runs one after another, in the order they are listed. They are written in the config file as [[key_commands]]	Команды, которые одна клавиша выполняет одну за другой, в том порядке, в каком они перечислены. В файле настроек они записываются как [[key_commands]]
+It has no key that works	У неё нет действующей клавиши
+It takes keys where an agent is typed to too	Она работает и там, где агенту набирают текст
+{} (in the folder {folder})	{} (в папке {folder})
+From the palette	Из палитры
+Opens the guide outside the window	Открывает руководство вне окна
+Docs	Документация
+Keys that work from any app	Клавиши, которые работают из любого приложения
+Works from any app. Press it again to hide Cursio	Работает из любого приложения. Нажмите ещё раз, чтобы скрыть Cursio
+A field over every window: words, a file or a picture to an agent	Поле поверх всех окон: слова, файл или картинка для агента
+Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window	Открывает панель «Быстрый ввод» или меню. Правый щелчок всегда открывает меню, а Option показывает или скрывает окно
+Quick Entry	Быстрый ввод
+Menu	Меню
+Opens the agent that waits most	Открывает агента, который ждёт дольше всех
+Press again for the next	Нажмите ещё раз — будет следующий
+In the window	В окне
+Ctrl+Alt+C shows Cursio, Ctrl+Alt+I answers agents and Ctrl+Alt+Q opens Quick Entry. They start off: on some keyboards AltGr types a letter, and Windows reads it as Ctrl+Alt	Ctrl+Alt+C показывает Cursio, Ctrl+Alt+I отвечает агентам, а Ctrl+Alt+Q открывает «Быстрый ввод». Сначала они выключены: на некоторых клавиатурах AltGr печатает букву, а Windows читает это как Ctrl+Alt
+Show Cursio	Показать Cursio
+Dictation key	Клавиша диктовки
+Answer agents	Ответить агентам
+Point at the screen	Указать на экран
+Next agent that waits	Следующий ждущий агент
+Capture the window in front	Снимок окна впереди
+Off	Выкл.
+# Settings: the Dictation page and the Projects page (src/settings_ui.rs, your_projects.rs, your_projects_remove.rs, places_page.rs)
+System	Система
+Automatic goes by the keyboard; another language is set in config.toml	«Автоматически» выбирает язык по клавиатуре; другой язык задаётся в config.toml
+Dictation listens to the input that the Mac has chosen in Sound settings	Диктовка слушает вход, который Mac выбрал в настройках звука
+Microphone and speech	Микрофон и речь
+macOS has not been asked yet: it asks the first time you dictate, or now	macOS ещё не спрашивали: он спросит при первой диктовке или прямо сейчас
+Allow…	Разрешить…
+Press the keys you want. Esc leaves it as it is, Backspace turns it off	Нажмите нужные клавиши. Esc оставит всё как есть, Backspace отключит
+Set on the Dictation page	Задаётся на странице «Диктовка»
+Open Dictation	Открыть диктовку
+Hold the key, speak, let go: the words are typed in the pane	Удерживайте клавишу, говорите, отпустите: слова набираются в панели
+Hold	Удерживать
+Toggle	Переключать
+Open sound settings	Открыть настройки звука
+The key works as	Клавиша работает как
+Press Return after the words	Нажимать Return после слов
+Recognize on this Mac	Распознавать на этом Mac
+Your voice stays here if the language is installed	Ваш голос остаётся здесь, если язык установлен
+Language	Язык
+Input device	Устройство ввода
+Words that send	Слова, которые отправляют
+Said last, one of these presses Return and is not typed. Spaces and punctuation are ignored	Если сказано последним, одно из них нажимает Return и не набирается. Пробелы и знаки препинания не учитываются
+None: only the switch above presses Return	Нет: Return нажимает только переключатель выше
+Sends when you end with {words}; the word is not typed	Отправляет, когда вы заканчиваете словами {words}; само слово не набирается
+Draw a frame; the picture goes to the agent	Нарисуйте рамку: картинка уйдёт агенту
+Talk after the picture	Говорить после картинки
+That is the whole home folder: name a folder in it, like ~/code	Это вся домашняя папка: укажите папку в ней, например ~/code
+{root} is not a folder here	{root} — здесь не папка
+{root} is looked in already	В {root} уже ищут
+Say it from the home folder (~/code) or from the root of the disk ({at_the_root})	Укажите путь от домашней папки (~/code) или от корня диска ({at_the_root})
+Looking for git repositories…	Ищем git-репозитории…
+No git repository found in these folders	В этих папках git-репозиториев не найдено
+Found {}: {} and {more} more	Найдено {}: {} и ещё {more}
+Found {}: {}	Найдено {}: {}
+# Settings: the Projects page: the list of projects, the Worktrees, the branch and the caps (src/settings_ui/your_projects.rs, your_projects_remove.rs, worktree_*.rs, cap_rows.rs, branch_prefix_row.rs, row_fields.rs)
+Your projects	Ваши проекты
+Give a project a name and a logo	Дайте проекту название и логотип
+No project is listed yet. Open a folder and it is here.	В списке пока нет ни одного проекта. Откройте папку, и он появится здесь.
+A name has {} letters at most	В названии не больше {} букв
+A logo has {} characters at most	В логотипе не больше {} символов
+A name and a logo are one line of text	Название и логотип — это одна строка текста
+Use the folder's name	Использовать название папки
+Drawn as {drawn}	Рисуется как {drawn}
+Taken out of the list	Убрано из списка
+Folder: {}	Папка: {}
+Config file: {}	Файл настроек: {}
+Worktrees: {}	Рабочие деревья: {}
+Take {label} out of the list? Nothing on the disk is deleted: the folder {folder} and the Worktrees in {holder} stay where they are.	Убрать {label} из списка? С диска ничего не удаляется: папка {folder} и рабочие деревья в {holder} остаются на месте.
+Take {label} out of the list? Nothing on the disk is deleted: the folder {folder} stays where it is.	Убрать {label} из списка? С диска ничего не удаляется: папка {folder} остаётся на месте.
+Take it out	Убрать из списка
+Keep it	Оставить
+Put back	Вернуть
+The name of its folder	Название её папки
+Logo	Логотип
+Worktree folder	Папка рабочих деревьев
+Next to each project, in <project>-worktrees	Рядом с каждым проектом, в <project>-worktrees
+In {folder}, one folder for each project	В {folder}, по одной папке на каждый проект
+{folder} is not a whole path: choose a folder	{folder} — не полный путь: выберите папку
+Choose folder…	Выбрать папку…
+Choose	Выбрать
+Commands of a Worktree	Команды рабочего дерева
+A command, like npm install	Команда, например npm install
+A command, like docker compose down	Команда, например docker compose down
+Command for a new Worktree	Команда для нового рабочего дерева
+Command before a Worktree is removed	Команда перед удалением рабочего дерева
+Nothing of yours runs when a Worktree is made.	При создании рабочего дерева ваши команды не выполняются.
+Runs in each new Worktree, after the project's own setup. The Worktree is kept if it does not end well.	Выполняется в каждом новом рабочем дереве после собственной настройки проекта. Если команда завершилась неудачно, рабочее дерево остаётся.
+Nothing of yours runs before a Worktree is removed.	Перед удалением рабочего дерева ваши команды не выполняются.
+Runs in the Worktree just before it is taken away, by you or by the clean-up. It is taken away if the command does not end well.	Выполняется в рабочем дереве прямо перед тем, как его уберёте вы или очистка. Дерево убирается, даже если команда завершилась неудачно.
+Most Worktrees for each Project	Больше всего рабочих деревьев на один проект
+Most room for all Worktrees, in GB	Больше всего места для всех рабочих деревьев, в ГБ
+Off: nothing is taken away by itself	Выключено: ничего не убирается само
+On: a Project with more than {count} Worktrees of Tasks loses the one used longest ago, if Archive Task would take it without asking. A Worktree with changes, a tab open in it, or used in the last day stays. The branch stays	Включено: если у проекта больше {count} рабочих деревьев задач, уходит то, которым давнее всего пользовались, — если «Архивировать задачу» убрало бы его без вопросов. Рабочее дерево с изменениями, с открытой в нём вкладкой или использованное за последние сутки остаётся. Ветка остаётся
+On: over {gb} GB together, the Worktree of a Task used longest ago goes first, with the same care as for the number of Worktrees. The branch stays	Включено: если всего больше {gb} ГБ, первым уходит рабочее дерево задачи, которой давнее всего пользовались, с той же осторожностью, что и при числе рабочих деревьев. Ветка остаётся
+Branch prefix	Префикс ветки
+A branch cannot begin with a dash	Ветка не может начинаться с дефиса
+A prefix cannot begin with a slash, nor a part with a dot	Префикс не может начинаться со слэша, а его часть — с точки
+Not allowed in a branch name: spaces, ~ ^ : ? * [ \\ .. // .lock	В названии ветки нельзя: пробелы, ~ ^ : ? * [ \\ .. // .lock
+What the branch of a new Task begins with	С чего начинается ветка новой задачи
+A new Task's branch is called, for example, {example}	Ветка новой задачи будет называться, например, {example}
+A prefix, like feature/	Префикс, например feature/
+Editor for a kind of file	Редактор для типа файла
+A kind of file may open in an editor of its own	Каждый тип файла может открываться в своём редакторе
+Same as Editor	Как основной редактор
+{} is not installed here; the Editor above opens these files	{} здесь не установлен; эти файлы открывает редактор выше
+“{}” is not one of these editors; the Editor above opens these files	«{}» — не один из этих редакторов; эти файлы открывает редактор выше
+Custom instructions	Свои инструкции
+Added to what every agent is told, up to 4,000 characters. Claude Code and Codex take it with their instructions; the others get it as a note with your first message. Empty: nothing is added.	Добавляется к тому, что говорят каждому агенту, до 4000 символов. Claude Code и Codex принимают это вместе со своими инструкциями, остальные получают как заметку с вашим первым сообщением. Если пусто, ничего не добавляется.
+For example: Answer in French. Keep replies short. (up to 4,000 characters)	Например: Отвечай по-французски. Отвечай коротко. (до 4000 символов)
+{used} of {most}	{used} из {most}
+Remove agent Co-Authored-By line	Убирать строку Co-Authored-By агента
+A merge leaves it out of the message of the commit it makes	При слиянии её не будет в сообщении коммита, который оно создаёт
+Show ignored files	Показывать игнорируемые файлы
+The Files panel also lists what git ignores: node_modules, target	Панель файлов показывает и то, что игнорирует git: node_modules, target
+Search engine	Поисковая система
+Where the address field looks up what is not an address	Где адресная строка ищет то, что не является адресом
+Default zoom	Масштаб по умолчанию
+How far a page is zoomed when it opens; Actual size comes back to it	Насколько увеличена страница при открытии; к этому значению возвращает сброс масштаба
+Commit and pull request asks	Запросы «Коммит» и «Пулл-реквест»
+What Commit and the pull request ask put on the agent's line for you to read and send, up to 1,000 characters each. {branch} is the branch you work on and {base} the one it goes into. Empty: Cursio's own words.	Что запросы «Коммит» и «Пулл-реквест» помещают в строку агента, чтобы вы прочитали и отправили, до 1000 символов каждый. {branch} — ветка, в которой вы работаете, {base} — ветка, в которую она вливается. Если пусто, берутся слова самого Cursio.
+Commit	Коммит
+Pull request	Пулл-реквест
+For example: Commit {branch} in small steps, with the ticket number first.	Например: Сделай коммит {branch} небольшими шагами, номер тикета — в начале.
+For example: Open a pull request for {branch} into {base}. Keep the description short.	Например: Открой пулл-реквест из {branch} в {base}. Описание пусть будет коротким.
