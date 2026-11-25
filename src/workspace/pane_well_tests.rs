@@ -80,6 +80,8 @@ fn a_press_on_the_chevron_lists_every_pane_under_the_row_and_a_second_press_puts
     assert!(names(cx, handle, "side-each").is_empty(), "no line stands under a row of the full list to begin with");
     on_row(cx, handle, 0);
     click(cx, handle, "side-unfurl-", "side-unfurl-0");
+    // Mended to the new fact (b3336): a group of lines opens over a short time, so the list is read after it has.
+    settle(cx, handle);
     let boxes = spots(cx, handle, "side-");
     let (row, next) = (boxes["side-tab-0"], boxes["side-tab-1"]);
     let lines: Vec<[f32; 4]> = (0..3).map(|n| boxes[&format!("side-each-0-{n}")]).collect();
@@ -90,6 +92,8 @@ fn a_press_on_the_chevron_lists_every_pane_under_the_row_and_a_second_press_puts
     assert!(next[1] >= before["side-tab-1"][1] + 3.0 * line - 0.6, "the row after goes down by the three lines: {:?} then {next:?}", before["side-tab-1"]);
     assert_eq!(names(cx, handle, "side-unfurl-"), ["side-unfurl-0"], "the chevron stays, for it is how the lines are put away");
     click(cx, handle, "side-unfurl-", "side-unfurl-0");
+    // Mended to the new fact (b3336): the lines glide shut as they glide open, so the list is read after they have.
+    settle(cx, handle);
     assert!(names(cx, handle, "side-each").is_empty(), "a second press puts the lines away");
     assert_eq!(spots(cx, handle, "side-tab-")["side-tab-1"], before["side-tab-1"], "and the rows are where they were");
 }
@@ -115,6 +119,8 @@ fn a_press_on_a_line_picks_its_pane_and_the_x_of_a_line_closes_that_pane(cx: &mu
     let (_guard, handle, view, _clock) = opened(cx, false);
     on_row(cx, handle, 0);
     click(cx, handle, "side-unfurl-", "side-unfurl-0");
+    // Mended to the new fact (b3336): a group of lines opens over a short time, so a line is pressed after it has.
+    settle(cx, handle);
     click(cx, handle, "side-each-", "side-each-0-1");
     settle(cx, handle);
     assert_eq!(cx.update(|cx| view.read(cx).tabs[0].focused), TWO, "the press picked the pane of its line, not the first pane");
