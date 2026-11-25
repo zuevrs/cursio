@@ -975,12 +975,18 @@ pub fn refresh(path: &Path, sources: &[Source], limit: u64, previous: Option<&In
     let mut ordered: Vec<&Source> = sources.iter().collect();
     ordered.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
     let mut kept: Vec<Arc<Record>> = Vec::new();
+    // The sessions that have a Thread in `kept` already, by agent and id: a session that two files tell of (a copy of a file beside it) is one Thread, the one that is newest.
+    let mut taken: HashSet<(&str, &str)> = HashSet::new();
     let mut spent = 0u64;
     // The Threads that were read and did not fit in what was left of the size: counted, and said once when the loop is done.
     let mut skipped = 0usize;
     for source in ordered {
         if spent >= limit {
             break;
+        }
+        let session = (source.product.key(), source.id.as_str());
+        if taken.contains(&session) {
+            continue;
         }
         // A file that is gone is dropped, quietly.
         let Ok(meta) = std::fs::metadata(&source.file) else { continue };
@@ -1015,6 +1021,7 @@ pub fn refresh(path: &Path, sources: &[Source], limit: u64, previous: Option<&In
             continue;
         }
         spent += cost;
+        taken.insert(session);
         kept.push(record);
     }
     left_out(skipped);
@@ -1080,3 +1087,6 @@ mod cut_tests;
 
 #[cfg(test)]
 mod limit_tests;
+
+#[cfg(test)]
+mod same_session_twice_tests;
