@@ -1594,3 +1594,144 @@ Window {number}	Окно {number}
 Open the picture	Открыть картинку
 Show the windows the agent looks at	Показывать окна, на которые смотрит агент
 While the agent uses the computer, a card at the top right of the Thread shows each window it looks at. Off: no card.	Пока агент работает с компьютером, карточка справа вверху в Треде показывает каждое окно, на которое он смотрит. Выкл.: карточки нет.
+# src/workspace/actions.rs
+No long output here	Здесь нет длинного вывода
+No tree here	Здесь нет дерева
+No listing here	Здесь нет списка
+Session ID copied	ID сессии скопирован
+The settings file could not be opened: {}	Не удалось открыть файл настроек: {}
+The ssh configuration could not be opened: {}	Не удалось открыть конфигурацию ssh: {}
+# src/workspace/agent_switch.rs
+{name} is not installed	{name} не установлен
+The line that installs it is copied; paste it in a Terminal, then choose {name} again: {line}	Команда установки скопирована: вставьте её в Терминал, затем снова выберите {name}: {line}
+{name} is not installed, and Cursio does not know a line that installs it	{name} не установлен, а Cursio не знает команды для его установки
+Install it the way its own page says, then choose it again; Settings, Agents lists the agents that Cursio can find	Установите его так, как сказано на его странице, и выберите снова; найденные Cursio агенты перечислены в Настройках, раздел «Агенты»
+This Thread is a Manager and stays with its agent: its helpers report to it. Open a new Thread to work with another agent	Этот Тред — Менеджер, он остаётся со своим агентом: его помощники отчитываются перед ним. Чтобы работать с другим агентом, откройте новый Тред
+Stop the agent first, then choose another	Сначала остановите агента, затем выберите другого
+The default	По умолчанию
+This agent	Этот агент
+{at_work} is at work. {STOP_FIRST}	{at_work} работает. {STOP_FIRST}
+{from_name} is at work. {STOP_FIRST}	{from_name} работает. {STOP_FIRST}
+# src/workspace/ask_first.rs
+Unpin this tab? Unpin it again to confirm	Открепить эту вкладку? Открепите её ещё раз, чтобы подтвердить
+Archive this session? Archive it again to confirm	Архивировать эту Сессию? Архивируйте её ещё раз, чтобы подтвердить
+A program is running in it. Close it again to confirm	Здесь есть запущенные программы. Закройте ещё раз, чтобы подтвердить	Здесь есть запущенные программы. Закройте ещё раз, чтобы подтвердить	Здесь есть запущенные программы. Закройте ещё раз, чтобы подтвердить
+# src/workspace/attention.rs
+Tracking {name}	Отслеживается {name}
+The config was not saved	Конфигурация не сохранена
+Needs your attention	Нужно ваше внимание
+Finished after {}	Завершено за {}
+Copied {n} character	Скопирован {n} символ	Скопировано {n} символа	Скопировано {n} символов
+Copied	Скопировано
+an agent	агента
+{said} · {keys} asks {asked}	{said} · {keys}: спросить {asked}
+# src/workspace/awake.rs
+An agent is working in Cursio	В Cursio работает агент
+# src/workspace/bar.rs
+Files and changes	Файлы и изменения
+Hide Files and Changes	Скрыть файлы и изменения
+Show Files and Changes	Показать файлы и изменения
+Unfold {named}	Развернуть {named}
+New tab	Новая вкладка
+Right click: closed tabs	Правый клик: закрытые вкладки
+Pinned tab, muted	Закреплённая вкладка, без уведомлений
+Pinned tab	Закреплённая вкладка
+Search	Поиск
+Nothing to fold it into: all the tabs are of this project	Некуда сворачивать: все вкладки относятся к этому Проекту
+This tab is not in a project: there is nothing to fold it with	Эта вкладка не входит в Проект: её не с чем сворачивать
+There is no other project to fold	Других Проектов для сворачивания нет
+Projects	Проекты
+Go to another project	Перейти в другой Проект
+Agents by state	Агенты по состоянию
+# src/workspace/bar_menu.rs
+Computers…	Компьютеры…
+Settings	Настройки
+# src/workspace/block_nothing.rs
+A Thread has no shell prompts; Go to your previous message steps through your messages	В Треде нет приглашений оболочки; по своим сообщениям можно переходить командой «Перейти к предыдущему сообщению»
+A Thread has no command output; select its text and copy it	В Треде нет вывода команд; выделите его текст и скопируйте
+No commands are marked in this pane; Settings, Terminal, Let shells say where commands are, turns the marks on for new panes	В этой Панели нет отмеченных команд; метки для новых Панелей включаются в Настройках, Терминал, «Пусть оболочки сообщают, где команды»
+No earlier prompt in this pane; Go to the next prompt goes the other way	В этой Панели нет более раннего приглашения; в обратную сторону ведёт «Перейти к следующему приглашению»
+No later prompt in this pane; this is the end of it	В этой Панели нет более позднего приглашения; это её конец
+No command has printed anything yet; run one, then try again	Ни одна команда пока ничего не вывела; выполните её и повторите
+# src/workspace/browser_view/annotating.rs
+Added the page's error to the prompt	Ошибка страницы добавлена в промпт
+# src/workspace/browser_view/native_pane.rs
+this page	эту страницу
+I can't open {place}. What is wrong, and how do I fix it?	Не получается открыть {place}. В чём проблема и как это исправить?
+I can't open {place}: {why}. What is wrong, and how do I fix it?	Не получается открыть {place}: {why}. В чём проблема и как это исправить?
+{name} was not downloaded: downloads are not kept here	{name} не скачан: загрузки здесь не сохраняются
+A download was refused: downloads are not kept here	Загрузка отклонена: загрузки здесь не сохраняются
+That link leaves the web and was not followed	Эта ссылка выходит за пределы веба, поэтому переход не выполнен
+That file cannot be shown here and was not downloaded	Этот файл нельзя показать здесь, и он не был скачан
+The agent has no browser open	У агента не открыт браузер
+The page could not be opened	Не удалось открыть страницу
+The page stopped and was loaded again	Страница остановилась и была загружена заново
+Browsing data cleared	Данные просмотра очищены
+Browsing data could not be cleared	Не удалось очистить данные просмотра
+Find in page	Найти на странице
+Open a page first	Сначала откройте страницу
+Inspect element for agent	Исследовать элемент для агента
+Add part of the page to the prompt	Добавить часть страницы в промпт
+Open this page in your browser	Открыть эту страницу в вашем браузере
+Zoom in	Увеличить
+Zoom out	Уменьшить
+Actual size	Фактический размер
+Copy link	Копировать ссылку
+Open in your browser	Открыть в вашем браузере
+Inspect page	Исследовать страницу
+History	История
+Browser settings	Настройки браузера
+Link copied	Ссылка скопирована
+This page cannot be inspected here	Эту страницу здесь нельзя исследовать
+The browser an agent drives	Браузер, которым управляет агент
+Agent's browser	Браузер агента
+The agent's browser is waiting for you	Браузер агента ждёт вас
+Hand back	Вернуть агенту
+Your browser	Ваш браузер
+Not found	Не найдено
+Previous	Предыдущее
+Next	Следующее
+Open a page	Откройте страницу
+Type an address above, or let an agent open one	Введите адрес выше или позвольте агенту открыть страницу
+Ask agent	Спросить агента
+Nothing yet	Пока ничего
+The pages you open here keep their logins between runs, in a store that only this app reads. The browser an agent drives never sees it.	Открытые здесь страницы сохраняют входы между запусками в хранилище, которое читает только это приложение. Браузер, которым управляет агент, его не видит.
+Clear browsing data	Очистить данные просмотра
+# src/workspace/browser_view.rs
+Install Google Chrome, Chromium, Brave or Edge, or choose one that is installed	Установите Google Chrome, Chromium, Brave или Edge либо выберите один из установленных
+Or name one with CURSIO_BROWSER=/path/to/it	Или укажите браузер через CURSIO_BROWSER=/path/to/it
+CURSIO_BROWSER names it: change that, or choose another browser here	Браузер задан переменной CURSIO_BROWSER: измените её или выберите другой браузер здесь
+The browser process ended or closed its connection	Процесс браузера завершился или закрыл соединение
+Then Inspect picks an element for the agent	Затем «Исследовать» выберет элемент для агента
+No room for the element in the prompt	В промпте нет места для элемента
+Click an element to add it to the prompt	Нажмите на элемент, чтобы добавить его в промпт
+Drag over the page to add that part to the prompt	Проведите мышью по странице, чтобы добавить эту часть в промпт
+That part is too small: drag over a larger part of the page	Эта область слишком мала: выделите область побольше
+The picture was not kept: {error}	Картинка не сохранена: {error}
+{delivered} (copied to clipboard)	{delivered} (скопировано в буфер обмена)
+A file with that name cannot be given to a page	Файл с таким именем нельзя передать странице
+Type an address	Введите адрес
+{name} is not in the config any more.	{name} больше нет в конфигурации.
+The browser did not open	Браузер не открылся
+The browser stopped	Браузер остановился
+Looking for the browser…	Ищем браузер…
+Type an address above, or localhost:PORT to forward it	Введите адрес выше или localhost:PORT, чтобы пробросить порт
+Type an address or click a port above	Введите адрес или нажмите на порт выше
+Open in the Browser (:{first_remote})	Открыть в Браузере (:{first_remote})
+Open in the Browser	Открыть в Браузере
+Opens the remote port here	Открывает удалённый порт здесь
+Forwards 127.0.0.1:{remote} over SSH and opens it here	Пробрасывает 127.0.0.1:{remote} по SSH и открывает здесь
+Open localhost:{first_port}	Открыть localhost:{first_port}
+Open local dev server	Открыть локальный dev-сервер
+Open in Browser	Открыть в Браузере
+Stop loading	Остановить загрузку
+Reload	Обновить
+Where your passkeys, security keys and saved passwords work	Где работают ваши ключи доступа, ключи безопасности и сохранённые пароли
+Passkeys and security keys do not work in this block	Ключи доступа и ключи безопасности в этом блоке не работают
+Loading the page…	Загружаем страницу…
+Click an element to add it to the prompt (Esc cancels)	Нажмите на элемент, чтобы добавить его в промпт (Esc — отмена)
+Drag over the page to add that part to the prompt (Esc cancels)	Проведите мышью по странице, чтобы добавить эту часть в промпт (Esc — отмена)
+Take over browser control	Перехватить управление браузером
+Pauses the agent's browser actions while you use the page	Приостанавливает действия агента в браузере, пока вы работаете со страницей
+Take over	Перехватить
+Hand control back to the agent	Вернуть управление агенту
