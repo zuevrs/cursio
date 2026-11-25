@@ -1062,3 +1062,5 @@ mod send_now_stopping;
 mod account_project;
 // A choice of several that is sent with nothing ticked is answered with the empty list and not skipped: a question in Cursor's words and a form.
 mod empty_ticks;
+// What a Thread that a Sessions row's Fork starts makes of the two answers that Hermes Agent's `session/fork` can give: a session that it made, and an empty id (with and without words to begin a new session with).
+mod hermes_fork;
