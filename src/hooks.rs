@@ -1488,6 +1488,8 @@ mod hostile_more_tests;
 mod hostile_leftovers_tests;
 #[cfg(test)]
 mod hostile_third_tests;
+#[cfg(test)]
+mod hostile_fourth_tests;
 /// Reading a report from a pipe that cannot be polled, the way a Windows does (plain threads, so it is tried everywhere).
 #[cfg(test)]
 mod stdin_tests;

@@ -338,6 +338,8 @@ mod yaml_mcp_tests;
 pub(crate) mod hermes_sessions;
 #[cfg(test)]
 mod hermes_sessions_tests;
+#[cfg(test)]
+mod hostile_fourth_tests;
 // What the power reader reads of a line that hides its start in the ways of a Windows shell: an encoded script, `iex`, a name in a variable, the one word of `Start-Process -ArgumentList` (b2682).
 #[cfg(test)]
 mod power_hidden_tests;
