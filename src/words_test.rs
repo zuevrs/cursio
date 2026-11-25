@@ -1537,7 +1537,11 @@ mod translations {
         // Lowered by 2 where the row of the agents that run outside Cursio (`settings_ui/rail_page.rs`, his A1107a) says its title and the line under it through `tr!`: the two bare texts of the old row
         // (`Show agents started outside Cursio`, and the line `In iTerm or an editor's terminal, once set up`, which the page said through `system_words` with no `tr!` around it) are gone and no bare one takes
         // their place: 1184 to 1182 (counted by the rules of this file's scanner, which says the true number when the table is run).
-        ("Settings", 1182),
+        // Lowered by 592 where the second slice of the Settings files (`i18n_settings_b`, his A1033: 34 files, the sheet of an agent and the editor of the config, the pages of the agents,
+        // the catalogue, the library, the notifications, the panes, the plugins and the rail, and the About page) was put behind the language layer: 657 texts were listed, 592 are asked for
+        // through `tr!`, `tr_f!`, `tr_n!` and `tr_const!` now, and 65 stay bare on purpose (the names of environment variables, a key of a file or of the registry, the words of a dump that
+        // a script reads, and the pieces of a line that such a dump is made of): 1184 to 592 (the scanner of this file said so).
+        ("Settings", 592),
         // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287; by 1 more where the cards met the batches: 1280; and by 3 more with the tip of the send button (b2783): 1277.
         // Lowered by 44 where the body of the sheet of an agent's settings (`chat_ui/agent_sheet.rs`, which drew it in a window over the Thread) left (`agent_page_retire`): what it said in bare
         // English is gone, and what the page of an agent says in its place is asked for through `tr!`; the row is 1277 to 1233 (the scanner of this file said so).

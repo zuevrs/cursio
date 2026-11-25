@@ -3174,3 +3174,1699 @@ Pick the agent for the window of {app}	Выберите агента для ок
 No pane to put the window of {app} in: the picture is at {path}	Нет панели для окна {app}: картинка лежит в {path}
 without its text: macOS has not let Cursio read other apps	без текста окна: Cursio не получил от macOS права читать другие приложения
 the window showed no text	в окне не было текста
+# The card that a page is drawn in, named for a screen reader in the window's tree (src/workspace/browser_view/native_pane.rs)
+Web page: {name}	Веб-страница: {name}
+# src/workspace/actions.rs
+No long output here	Здесь нет длинного вывода
+No tree here	Здесь нет дерева
+No listing here	Здесь нет списка
+Session ID copied	ID сессии скопирован
+The settings file could not be opened: {}	Не удалось открыть файл настроек: {}
+The ssh configuration could not be opened: {}	Не удалось открыть конфигурацию ssh: {}
+# src/workspace/agent_switch.rs
+{name} is not installed	{name} не установлен
+The line that installs it is copied; paste it in a Terminal, then choose {name} again: {line}	Команда установки скопирована: вставьте её в терминал, затем снова выберите {name}: {line}
+{name} is not installed, and Cursio does not know a line that installs it	{name} не установлен, а Cursio не знает команды для его установки
+Install it the way its own page says, then choose it again; Settings, Agents lists the agents that Cursio can find	Установите его так, как сказано на его странице, и выберите снова; найденные Cursio агенты перечислены в Настройках, раздел «Агенты»
+This Thread is a Manager and stays with its agent: its helpers report to it. Open a new Thread to work with another agent	Этот Тред — Менеджер, он остаётся со своим агентом: его помощники отчитываются перед ним. Чтобы работать с другим агентом, откройте новый Тред
+Stop the agent first, then choose another	Сначала остановите агента, затем выберите другого
+The default	По умолчанию
+This agent	Этот агент
+{at_work} is at work. {STOP_FIRST}	{at_work} работает. {STOP_FIRST}
+{from_name} is at work. {STOP_FIRST}	{from_name} работает. {STOP_FIRST}
+# src/workspace/ask_first.rs
+Unpin this tab? Unpin it again to confirm	Открепить эту вкладку? Открепите её ещё раз, чтобы подтвердить
+Archive this session? Archive it again to confirm	Архивировать эту сессию? Архивируйте её ещё раз, чтобы подтвердить
+A program is running in it. Close it again to confirm	Здесь запущена программа. Закройте ещё раз, чтобы подтвердить	Здесь запущены программы. Закройте ещё раз, чтобы подтвердить	Здесь запущены программы. Закройте ещё раз, чтобы подтвердить
+# src/workspace/attention.rs
+Tracking {name}	Отслеживается {name}
+The config was not saved	Конфигурация не сохранена
+Needs your attention	Нужно ваше внимание
+Finished after {}	Завершено за {}
+Copied {n} character	Скопирован {n} символ	Скопировано {n} символа	Скопировано {n} символов
+Copied	Скопировано
+an agent	агента
+{said} · {keys} asks {asked}	{said} · {keys}: спросить {asked}
+# src/workspace/awake.rs
+An agent is working in Cursio	В Cursio работает агент
+# src/workspace/bar.rs
+Files and changes	Файлы и изменения
+Hide Files and Changes	Скрыть файлы и изменения
+Show Files and Changes	Показать файлы и изменения
+Unfold {named}	Развернуть {named}
+New tab	Новая вкладка
+Right click: closed tabs	Правый клик: закрытые вкладки
+Pinned tab, muted	Закреплённая вкладка, без уведомлений
+Pinned tab	Закреплённая вкладка
+Search	Поиск
+Nothing to fold it into: all the tabs are of this project	Некуда сворачивать: все вкладки относятся к этому проекту
+This tab is not in a project: there is nothing to fold it with	Эта вкладка не входит ни в один проект: её не с чем сворачивать
+There is no other project to fold	Других проектов для сворачивания нет
+Projects	Проекты
+Go to another project	Перейти в другой проект
+Agents by state	Агенты по состоянию
+# src/workspace/bar_menu.rs
+Computers…	Компьютеры…
+Settings	Настройки
+# src/workspace/block_nothing.rs
+A Thread has no shell prompts; Go to your previous message steps through your messages	В Треде нет приглашений оболочки; по своим сообщениям можно переходить командой «Перейти к предыдущему сообщению»
+A Thread has no command output; select its text and copy it	В Треде нет вывода команд; выделите его текст и скопируйте
+No commands are marked in this pane; Settings, Terminal, Let shells say where commands are, turns the marks on for new panes	В этой панели нет отмеченных команд; метки для новых панелей включаются в Настройках, Терминал, «Пусть оболочки сообщают, где команды»
+No earlier prompt in this pane; Go to the next prompt goes the other way	В этой панели нет более раннего приглашения; в обратную сторону ведёт «Перейти к следующему приглашению»
+No later prompt in this pane; this is the end of it	В этой панели нет более позднего приглашения; это её конец
+No command has printed anything yet; run one, then try again	Ни одна команда пока ничего не вывела; выполните её и повторите
+# src/workspace/browser_view/annotating.rs
+Added the page's error to the prompt	Ошибка страницы добавлена в промпт
+# src/workspace/browser_view/native_pane.rs
+this page	эту страницу
+I can't open {place}. What is wrong, and how do I fix it?	Не получается открыть {place}. В чём проблема и как это исправить?
+I can't open {place}: {why}. What is wrong, and how do I fix it?	Не получается открыть {place}: {why}. В чём проблема и как это исправить?
+{name} was not downloaded: downloads are not kept here	{name} не скачан: загрузки здесь не сохраняются
+A download was refused: downloads are not kept here	Загрузка отклонена: загрузки здесь не сохраняются
+That link leaves the web and was not followed	Эта ссылка выходит за пределы веба, поэтому переход не выполнен
+That file cannot be shown here and was not downloaded	Этот файл нельзя показать здесь, и он не был скачан
+The agent has no browser open	У агента не открыт браузер
+The page could not be opened	Не удалось открыть страницу
+The page stopped and was loaded again	Страница остановилась и была загружена заново
+Browsing data cleared	Данные просмотра очищены
+Browsing data could not be cleared	Не удалось очистить данные просмотра
+Find in page	Найти на странице
+Open a page first	Сначала откройте страницу
+Inspect element for agent	Исследовать элемент для агента
+Add part of the page to the prompt	Добавить часть страницы в промпт
+Open this page in your browser	Открыть эту страницу в вашем браузере
+Zoom in	Увеличить
+Zoom out	Уменьшить
+Actual size	Реальный размер
+Copy link	Копировать ссылку
+Open in your browser	Открыть в вашем браузере
+Inspect page	Исследовать страницу
+History	История
+Browser settings	Настройки браузера
+Link copied	Ссылка скопирована
+This page cannot be inspected here	Эту страницу здесь нельзя исследовать
+The browser an agent drives	Браузер, которым управляет агент
+Agent's browser	Браузер агента
+The agent's browser is waiting for you	Браузер агента ждёт вас
+Hand back	Вернуть агенту
+Your browser	Ваш браузер
+Not found	Не найдено
+Previous	Предыдущее
+Next	Следующее
+Open a page	Откройте страницу
+Type an address above, or let an agent open one	Введите адрес выше или позвольте агенту открыть страницу
+Ask agent	Спросить агента
+Nothing yet	Пока ничего
+The pages you open here keep their logins between runs, in a store that only this app reads. The browser an agent drives never sees it.	Открытые здесь страницы сохраняют входы между запусками в хранилище, которое читает только это приложение. Браузер, которым управляет агент, его не видит.
+Clear browsing data	Очистить данные просмотра
+# src/workspace/browser_view.rs
+Install Google Chrome, Chromium, Brave or Edge, or choose one that is installed	Установите Google Chrome, Chromium, Brave или Edge либо выберите один из установленных
+Or name one with CURSIO_BROWSER=/path/to/it	Или укажите браузер через CURSIO_BROWSER=/path/to/it
+CURSIO_BROWSER names it: change that, or choose another browser here	Браузер задан переменной CURSIO_BROWSER: измените её или выберите другой браузер здесь
+The browser process ended or closed its connection	Процесс браузера завершился или закрыл соединение
+Then Inspect picks an element for the agent	Затем «Исследовать» выберет элемент для агента
+No room for the element in the prompt	В промпте нет места для элемента
+Click an element to add it to the prompt	Нажмите на элемент, чтобы добавить его в промпт
+Drag over the page to add that part to the prompt	Проведите мышью по странице, чтобы добавить эту часть в промпт
+That part is too small: drag over a larger part of the page	Эта область слишком мала: выделите область побольше
+The picture was not kept: {error}	Картинка не сохранена: {error}
+{delivered} (copied to clipboard)	{delivered} (скопировано в буфер обмена)
+A file with that name cannot be given to a page	Файл с таким именем нельзя передать странице
+Type an address	Введите адрес
+{name} is not in the config any more.	{name} больше нет в конфигурации.
+The browser did not open	Браузер не открылся
+The browser stopped	Браузер остановился
+Looking for the browser…	Ищем браузер…
+Type an address above, or localhost:PORT to forward it	Введите адрес выше или localhost:PORT, чтобы пробросить порт
+Type an address or click a port above	Введите адрес или нажмите на порт выше
+Open in the Browser (:{first_remote})	Открыть в Браузере (:{first_remote})
+Open in the Browser	Открыть в Браузере
+Opens the remote port here	Открывает удалённый порт здесь
+Forwards 127.0.0.1:{remote} over SSH and opens it here	Пробрасывает 127.0.0.1:{remote} по SSH и открывает здесь
+Open localhost:{first_port}	Открыть localhost:{first_port}
+Open local dev server	Открыть локальный dev-сервер
+Open in Browser	Открыть в Браузере
+Stop loading	Остановить загрузку
+Reload	Перезагрузить
+Where your passkeys, security keys and saved passwords work	Где работают ваши ключи доступа, ключи безопасности и сохранённые пароли
+Passkeys and security keys do not work in this block	Ключи доступа и ключи безопасности в этом блоке не работают
+Loading the page…	Загружаем страницу…
+Click an element to add it to the prompt (Esc cancels)	Нажмите на элемент, чтобы добавить его в промпт (Esc — отмена)
+Drag over the page to add that part to the prompt (Esc cancels)	Проведите мышью по странице, чтобы добавить эту часть в промпт (Esc — отмена)
+Take over browser control	Перехватить управление браузером
+Pauses the agent's browser actions while you use the page	Приостанавливает действия агента в браузере, пока вы работаете со страницей
+Take over	Перехватить
+Hand control back to the agent	Вернуть управление агенту
+# src/workspace/browser_view.rs
+Lets the agent drive the browser again	Агент снова сможет управлять браузером
+You have control	Управление у вас
+The agent is driving	Управляет агент
+Loading…	Загрузка…
+Loading… {title}	Загрузка… {title}
+{n} error	{n} ошибка	{n} ошибки	{n} ошибок
+Add console errors to the prompt	Добавить ошибки консоли в промпт
+The Browser is not on Windows yet	Браузера пока нет в Windows
+It comes in a later build	Он появится в одной из следующих сборок
+The browser you chose is not there	Выбранного вами браузера нет
+Choose a browser…	Выбрать браузер…
+Use the one Cursio finds	Использовать тот, что найдёт Cursio
+No browser to show	Нет браузера для показа
+Install Chrome	Установить Chrome
+Choose	Выбрать
+# src/workspace/card/branch_block.rs
+More on GitHub	Подробнее на GitHub
+Compare with another branch	Сравнить с другой веткой
+Working…	Работаем…
+# src/workspace/card/branch_view.rs
+Mark ready	Отметить готовым
+Back to draft	Вернуть в черновик
+Draft	Черновик
+Ready for review	Готов к проверке
+# src/workspace/card/commit_block.rs
+Back to the branch	Назад к ветке
+Reading the commit…	Читаем коммит…
+{n} file changed	{n} файл изменён	{n} файла изменено	{n} файлов изменено
+{counted}, what the merge brought in	{counted} — то, что внесло слияние
+# src/workspace/card/commit_page.rs
+{folders} (was {from})	{folders} (было {from})
+(was {from})	(было {from})
+The usual base	Обычная база
+No other branch to compare with	Нет другой ветки для сравнения
+It changed no file.	Он не изменил ни одного файла.
+# src/workspace/card/git_init.rs
+Start a git repository	Создать git-репозиторий
+Sure? Start it here	Уверены? Создать здесь
+Undo works without it. Start one to review and commit what changes here	Отмена работает и без него. Создайте репозиторий, чтобы проверять и коммитить то, что здесь меняется
+Starting a git repository…	Создаём git-репозиторий…
+The git repository did not start	Не удалось создать git-репозиторий
+The folder is not there any more	Папки больше нет
+A git repository will start in {folder}	Репозиторий git будет создан в {folder}
+# src/workspace/card/preview/blame.rs
+Not committed yet	Ещё не закоммичено
+This line is in the folder only; no commit has it	Эта строка есть только в папке; ни в одном коммите её нет
+No blame for this file:	Для этого файла нет blame:
+# src/workspace/card/preview/find.rs
+No matches	Нет совпадений
+{} of {}	{} из {}
+Find in file	Найти в файле
+Previous match	Предыдущее совпадение
+Shift Enter	Shift Enter
+Next match	Следующее совпадение
+Enter	Enter
+Esc	Esc
+# src/workspace/card/preview/go_to.rs
+Go to line (1 to {count})	Перейти к строке (от 1 до {count})
+A line from 1 to {count}	Строка от 1 до {count}
+# src/workspace/card/preview/page_find.rs
+Find in this page	Найти на этой странице
+# src/workspace/card/preview/remote_link.rs
+Copied the remote URL	URL удалённого репозитория скопирован
+# src/workspace/card/session_bulk.rs
+Archived {n} session, not deleted: Show archived in the funnel lists it again.	Заархивирована {n} сессия, не удалена: «Показать архивные» в фильтре покажет её снова.	Заархивировано {n} сессии, не удалены: «Показать архивные» в фильтре покажет их снова.	Заархивировано {n} сессий, не удалены: «Показать архивные» в фильтре покажет их снова.
+Archived {n} session, not deleted: it is under Archived at the foot of the list.	Заархивирована {n} сессия, не удалена: она в разделе «Архивные» внизу списка.	Заархивировано {n} сессии, не удалены: они в разделе «Архивные» внизу списка.	Заархивировано {n} сессий, не удалены: они в разделе «Архивные» внизу списка.
+Marked {n} session as read	Отмечено как прочитанное: {n} сессия	Отмечено как прочитанное: {n} сессии	Отмечено как прочитанное: {n} сессий
+# src/workspace/card/session_facts.rs
+In {folder}	В {folder}
+On {name}	На {name}
+In the worktree {name}	В рабочем дереве {name}
+Kept by the agent in its own files	Хранится агентом в его собственных файлах
+Told by the agent when asked	Агент сообщает по запросу
+# src/workspace/card/session_group_rows.rs
+New group	Новая группа
+Move up	Переместить выше
+Move down	Переместить ниже
+Rename…	Переименовать…
+Ungroup all	Разгруппировать все
+Move to {name}	Переместить в {name}
+Move to new group…	Переместить в новую группу…
+Remove from group	Убрать из группы
+Group by	Группировать по
+Order groups by	Порядок групп
+Updated	По обновлению
+By hand	Вручную
+# src/workspace/card/session_groups.rs
+None	Нет
+Project	Проект
+Folder	Папка
+Status	Состояние
+Environment	Среда
+Plain folder	Обычная папка
+Main folder	Основная папка
+Worktree	Рабочее дерево
+Older	Старые
+Today	Сегодня
+Yesterday	Вчера
+This month	В этом месяце
+Active again	Снова активные
+Archived	Архивные
+Earlier	Раньше
+Ungrouped	Без группы
+# src/workspace/card/session_hidden.rs
+{count} hidden	Скрыто: {count}
+# src/workspace/card/session_markdown.rs
+That session could not be read	Не удалось прочитать эту сессию
+Nothing was said in that session	В этой сессии ничего не говорилось
+Session copied as markdown	Сессия скопирована как markdown
+# src/workspace/card/session_presence.rs
+{n} other window attached	{n} другое окно подключено	{n} других окна подключено	{n} других окон подключено
+away for {length}	неактивно уже {length}
+{away} away for {length}	неактивно: {away}, уже {length}
+away	неактивно
+{away} away	неактивно: {away}
+{windows}, {gone}	{windows}, {gone}
+# src/workspace/card/session_prs.rs
+Merged	Слит
+Closed	Закрыт
+No pull request	Нет пулл-реквеста
+Pull request	Пулл-реквест
+Copy branch	Копировать ветку
+Copy pull request link	Копировать ссылку на пулл-реквест
+# src/workspace/card/session_rows.rs
+Archived, not deleted: it is under Archived at the foot of the list.	Заархивировано, не удалено: она в разделе «Архивные» внизу списка.
+Archived, not deleted: Show archived in the funnel lists it again.	Заархивировано, не удалено: «Показать архивные» в фильтре покажет её снова.
+Show {count} more	Показать ещё {count}
+This pane has no session yet to put away	В этой панели ещё нет сессии, которую можно архивировать
+This pane has no session yet to take out of the fold	В этой панели ещё нет сессии, которую можно вернуть из архива
+# src/workspace/card/session_rows.rs
+Filter or group sessions	Фильтр и группировка сессий
+State	Состояние
+Show archived	Показать архивные
+Archive all	Архивировать все
+Mark all as read	Отметить все как прочитанные
+Archive older sessions	Архивировать старые сессии
+Copy session as markdown	Копировать сессию как markdown
+Branch copied	Ветка скопирована
+Pull request link copied	Ссылка на пулл-реквест скопирована
+# src/workspace/card/session_select.rs
+{count} chosen	Выбрано: {count}
+{n} session archived, not deleted: Show archived in the funnel lists it again.	Заархивирована {n} сессия, не удалена: «Показать архивные» в фильтре покажет её снова.	Заархивировано {n} сессии, не удалены: «Показать архивные» в фильтре покажет их снова.	Заархивировано {n} сессий, не удалены: «Показать архивные» в фильтре покажет их снова.
+{n} session archived, not deleted: it is under Archived at the foot of the list.	Заархивирована {n} сессия, не удалена: она в разделе «Архивные» внизу списка.	Заархивировано {n} сессии, не удалены: они в разделе «Архивные» внизу списка.	Заархивировано {n} сессий, не удалены: они в разделе «Архивные» внизу списка.
+Unarchive	Вернуть из архива
+Let go of them	Снять выбор
+# src/workspace/card/session_show.rs
+Branch	Ветка
+Show	Показывать
+# src/workspace/card/session_stands.rs
+Done, not seen	Готово, не просмотрено
+The rest	Остальные
+# src/workspace/card/ship_depth.rs
+Copy name	Копировать имя
+Copied branch name to clipboard	Имя ветки скопировано в буфер обмена
+# src/workspace/card/ship_view.rs
+merged	слит
+closed	закрыт
+# src/workspace/card.rs
+On branch {name}	В ветке {name}
+Name the group	Назовите группу
+# src/workspace/close_ask.rs
+is waiting for your answer	ждёт вашего ответа
+is still working	ещё работает
+has finished, and you have not looked yet	закончил, а вы ещё не смотрели
+Go to pane	Перейти к панели
+and {n} more	и ещё {n}	и ещё {n}	и ещё {n}
+Close this tab?	Закрыть эту вкладку?
+Close this pane?	Закрыть эту панель?
+Closing it ends what is running in it.	Закрытие остановит всё, что в ней запущено.
+# src/workspace/computer_menu.rs
+Reconnect now	Переподключить сейчас
+Retry now	Повторить сейчас
+Set up in a Terminal tab	Настроить во вкладке терминала
+Edit in Settings	Изменить в Настройках
+Remove	Убрать
+Removed {name}: what runs there carries on	Удалён {name}: то, что там запущено, продолжает работать
+# src/workspace/continue_all.rs
+No Thread is waiting to go on after the restart	Нет Тредов, ожидающих продолжения после перезапуска
+# src/workspace/customize_view.rs
+{place}, hides when not in use	{place}, скрывается, когда не используется
+Change Theme…	Сменить тему…
+Hides when not in use	Скрывается, когда не используется
+# src/workspace/each_rows.rs
+Put the panes away	Убрать панели
+Show the panes	Показать панели
+Close pane	Закрыть панель
+# src/workspace/files_fill.rs
+The files fill the window only while the tab list is on show: the window's own buttons stand on the first card	Файлы занимают всё окно, только пока виден список вкладок: собственные кнопки окна стоят на первой карточке
+# src/workspace/files_ops.rs
+What was copied is not there any more.	Того, что было скопировано, больше нет.
+The folder to paste into is not there any more.	Папки для вставки больше нет.
+A folder is not copied into itself.	Папку нельзя скопировать в саму себя.
+{name} was not pasted: {why}.	{name} не вставлен: {why}.
+Copy remote URL	Копировать URL удалённого репозитория
+Move to Trash	Переместить в Корзину
+it has too many copies here already	здесь уже слишком много его копий
+it is not a file or a folder	это не файл и не папка
+{name} is not there any more.	{name} больше нет.
+{name} was not moved to the Trash: {why}.	{name} не перемещён в Корзину: {why}.
+Copied {name}. Paste it into a folder.	{name} скопирован. Вставьте его в папку.
+Nothing was copied yet: copy a file or a folder first.	Пока ничего не скопировано: сначала скопируйте файл или папку.
+Pasted {name}.	{name} вставлен.
+The project folder is not moved to the Trash from its own list.	Папку проекта нельзя переместить в Корзину из её собственного списка.
+Moved {name} to the Trash.	{name} перемещён в Корзину.
+# src/workspace/files_remote_url.rs
+Copied the remote URL of {name}.	URL удалённого репозитория для {name} скопирован.
+{name} is not in git yet, so it has no page on the remote.	{name} ещё не в git, поэтому у него нет страницы на удалённом сервере.
+The remote of this project is not on GitHub, GitLab or Bitbucket: Cursio does not know its web addresses.	Удалённый репозиторий этого проекта не на GitHub, GitLab или Bitbucket: Cursio не знает его веб-адресов.
+This file is not in a project that git keeps.	Этого файла нет в проекте, который ведёт git.
+This project has no remote yet.	У этого проекта ещё нет удалённого репозитория.
+The remote URL was not copied: {why}.	URL удалённого репозитория не скопирован: {why}.
+# src/workspace/files_view.rs
+Find a file	Найти файл
+Nothing here yet	Здесь пока ничего нет
+New file	Новый файл
+# src/workspace/float/fresh.rs
+New floating pane	Новая плавающая панель
+# src/workspace/foot_filter.rs
+Filter	Фильтр
+Clear the filter	Сбросить фильтр
+# src/workspace/git_bar/checkout.rs
+Save changes before switching to {}	Сохранить изменения перед переключением на {}
+Put the changes aside and switched to {}	Изменения отложены, переключено на {}
+Committed the changes and switched to {}	Изменения закоммичены, переключено на {}
+Threw the changes away and switched to {}	Изменения отброшены, переключено на {}
+Something is being done: wait for it	Идёт другая операция: дождитесь её
+# src/workspace/git_bar/turn_card.rs
+The pull request could not be read: {error}	Не удалось прочитать пулл-реквест: {error}
+# src/workspace/go_to_directory.rs
+No other folder yet. The folders of your other panes, and of the commands you ran, are listed here.	Других папок пока нет. Здесь перечислены папки ваших других панелей и выполненных вами команд.
+The folders to go to are this Mac's: a window of another computer lists none.	Папки для перехода берутся с этого Mac: окно другого компьютера их не перечисляет.
+Go to folder types a cd, so it needs a shell at its prompt: this pane has a program in it	«Перейти в папку» вводит cd, поэтому нужна оболочка с приглашением: в этой панели запущена программа
+# src/workspace/handoff.rs
+{agent} was started without the hand-off brief: this shell cannot take a message of several lines as its first one	{agent} запущен без сводки передачи: эта оболочка не принимает многострочное сообщение первым
+# src/workspace/isolation.rs
+, on {branch}	, в ветке {branch}
+Your command for a new Worktree did not end well ({command}: {why}). What it said is in {log}.	Ваша команда для нового рабочего дерева завершилась неудачно ({command}: {why}). Что она сообщила — в {log}.
+# src/workspace/limit_near.rs
+5-hour limit	Лимит на 5 часов
+Weekly limit	Недельный лимит
+Monthly limit	Месячный лимит
+{window} has {left}% left. It resets in {resets_in} ({at}).	{window}: осталось {left}%. Сброс через {resets_in} ({at}).
+{window} is {percent}% used. It resets in {resets_in} ({at}).	{window}: использовано {percent}%. Сброс через {resets_in} ({at}).
+# src/workspace/list_sections.rs
+Section	Раздел
+A section named {name} is there already	Раздел «{name}» уже есть
+Section name	Название раздела
+Rename section	Переименовать раздел
+Move section up	Переместить раздел вверх
+Move section down	Переместить раздел вниз
+Delete section	Удалить раздел
+New section…	Новый раздел…
+# src/workspace/look.rs
+{look} is kept for when the system is light.	{look} используется, когда система в светлой теме.
+{look} is kept for when the system is dark.	{look} используется, когда система в тёмной теме.
+{look} is kept for when the system is light. This window does not follow the system, so it stays as it is.	{look} используется, когда система в светлой теме. Это окно не следует за системой, поэтому остаётся как есть.
+{look} is kept for when the system is dark. This window does not follow the system, so it stays as it is.	{look} используется, когда система в тёмной теме. Это окно не следует за системой, поэтому остаётся как есть.
+# src/workspace/luau_half.rs
+its code runs in the window of the computer it is on, and this window shows another Computer	его код выполняется в окне компьютера, на котором он находится, а это окно показывает другой компьютер
+# src/workspace/menus.rs
+Reset terminal	Сбросить терминал
+Rename pane…	Переименовать панель…
+Close other panes	Закрыть другие панели
+Show in Finder	Показать в Finder
+Show all	Показать все
+# src/workspace/open_from_outside.rs
+That link is not whole, so nothing was opened.	Ссылка неполная, поэтому ничего не открыто.
+That link is too long, so nothing was opened.	Ссылка слишком длинная, поэтому ничего не открыто.
+That link asks for something that Cursio does not do, so nothing was opened.	Ссылка просит о том, чего Cursio не делает, поэтому ничего не открыто.
+That link has no words to put on a Thread.	В этой ссылке нет текста для Треда.
+That link has more words than Cursio takes from a link, so nothing was opened.	В ссылке больше текста, чем Cursio берёт из ссылки, поэтому ничего не открыто.
+That link hides something in its words, so nothing was opened.	Ссылка что-то скрывает в своём тексте, поэтому ничего не открыто.
+That link does not point at a pull request on GitHub.	Ссылка не указывает на пулл-реквест на GitHub.
+That link does not say what the server is: one program to start, or one web address to reach.	В ссылке не сказано, что это за сервер: нужна одна программа для запуска или один веб-адрес.
+That link gives the server no name that the library can keep: lowercase letters, digits and hyphens.	Ссылка не даёт серверу имени, которое сможет сохранить библиотека: строчные буквы, цифры и дефисы.
+That link does not name an agent and a session that Cursio can go back to, so nothing was opened.	Ссылка не называет агента и сессию, к которым Cursio может вернуться, поэтому ничего не открыто.
+# src/workspace/page_pickers.rs
+Choose folder…	Выбрать папку…
+Add another computer	Добавить ещё один компьютер
+There is no agent to start in that folder	Для этой папки нет агента, которого можно запустить
+# src/workspace/palette.rs
+No computer is known	Нет известных компьютеров
+# src/workspace/pane_minimap.rs
+Pane {number} of {total}	Панель {number} из {total}
+# src/workspace/pane_names.rs
+Name this pane	Назовите эту панель
+# src/workspace/pane_reset.rs
+Terminal reset	Терминал сброшен
+# src/workspace/pane_trail.rs
+There is no other pane to go to	Нет другой панели, куда можно перейти
+There is no earlier pane to go back to	Нет предыдущей панели, к которой можно вернуться
+# src/workspace/pane_view.rs
+Export Thread…	Экспортировать Тред…
+Export Thread as markdown…	Экспортировать Тред как markdown…
+Window menu	Меню окна
+Rename pane	Переименовать панель
+# src/workspace/peek/find.rs
+Find in this change	Найти в этом изменении
+# src/workspace/peek/kit.rs
+line {number}	строка {number}
+old line {number}	старая строка {number}
+sent to {who} · {time}	отправлено {who} · {time}
+edited, not sent	изменено, не отправлено
+Your note	Ваша заметка
+Write the words over	Переписать
+Add to prompt	Добавить в промпт
+Hand the new words to the agent	Передать новый текст агенту
+# src/workspace/peek.rs
+{n} note	{n} заметка	{n} заметки	{n} заметок
+{notes} in {files}	{notes}, {files}
+{n} file	{n} файл	{n} файла	{n} файлов
+sent	отправлено
+edited	изменено
+{n} sent	отправлено: {n}
+{n} edited	изменено: {n}
+That commit changed this file in no line that can be shown.	Этот коммит не изменил в этом файле ни одной строки, которую можно показать.
+the pane in front	панели на переднем плане
+{n} line that differs in whitespace only is hidden: W shows it	{n} строка, отличающаяся только пробелами, скрыта: W покажет её	{n} строки, отличающиеся только пробелами, скрыты: W покажет их	{n} строк, отличающихся только пробелами, скрыто: W покажет их
+# src/workspace/picture_sheet.rs
+This pane is not a Thread, so it has no pictures to show	Эта панель — не Тред, поэтому картинок для показа в ней нет
+# src/workspace/plugin_places.rs
+Plugin · {name}	Плагин · {name}
+# src/workspace/plugin_prompt.rs
+{plugin} asks “{title}”. Type it and press Enter; Esc leaves it.	{plugin} спрашивает «{title}». Введите ответ и нажмите Enter; Esc — выйти.
+{plugin} asks “{title}”. Press Enter to {confirm}; Esc leaves it.	{plugin} спрашивает «{title}». Нажмите Enter: {confirm}; Esc — выйти.
+{plugin}: {title}	{plugin}: {title}
+Nothing to choose from. Type your own answer and press Enter.	Выбирать не из чего. Введите свой ответ и нажмите Enter.
+# src/workspace/proc_card.rs
+Left running by the agent. Stop asks one to end.	Оставлено запущенным агентом. «Остановить» просит процесс завершиться.
+Started in this pane. Stop asks one to end.	Запущено в этой панели. «Остановить» просит процесс завершиться.
+# src/workspace/quick_look.rs
+Quick Look looks at the screen of a Terminal	Quick Look смотрит на экран терминала
+Quick Look did not open	Quick Look не открылся
+No file on this screen to look at	На этом экране нет файла для просмотра
+No file on this screen to look at: a web address opens with a click	На этом экране нет файла для просмотра: веб-адрес открывается щелчком
+The files on this screen are on another computer	Файлы на этом экране находятся на другом компьютере
+# src/workspace/recent_agents.rs
+No recent agents	Нет недавних агентов
+# src/workspace/recent_path_list.rs
+No recent folders yet. The folders your panes are in, and the ones your commands were run in or named, are listed here.	Недавних папок пока нет. Здесь перечислены папки, в которых находятся ваши панели, и те, где запускались ваши команды или которые в них назывались.
+The recent folders are this Mac's: a window of another computer lists none.	Недавние папки берутся с этого Mac: окно другого компьютера их не перечисляет.
+A program is in front here: nothing was typed	Здесь на переднем плане программа: ничего не введено
+# src/workspace/screen_link_list.rs
+Links are read from the screen of a Terminal	Ссылки считываются с экрана терминала
+No links on this screen. A web address, a link a program marked and the path of a file that is there are listed here.	На этом экране нет ссылок. Здесь перечислены веб-адреса, ссылки, отмеченные программой, и пути существующих файлов.
+# src/workspace/setting_asks.rs
+Type a number of percent	Введите число процентов
+{typed} is not a number of percent	{typed} — не число процентов
+A line height moves from {least} to {most} percent	Высота строки меняется от {least} до {most} процентов
+Type a line height adjustment in percent, from {least} to {most} (0 is the spacing the font gives). Enter sets it, Esc leaves.	Введите поправку к высоте строки в процентах, от {least} до {most} (0 — интервал, который задаёт шрифт). Enter применяет, Esc отменяет.
+Line height is now {percent}	Высота строки теперь {percent}
+{why}. Type it again, or press Esc to leave.	{why}. Введите ещё раз или нажмите Esc, чтобы выйти.
+# src/workspace/setting_lists.rs
+light thin	светлый тонкий лёгкий
+Regular	Обычная
+regular normal	обычный нормальный стандартный
+Medium	Средняя
+medium	средний
+Custom {number}	Своя {number}
+custom number	другое число свой вес
+quiet softer low	тихо тише низкая
+Normal	Нормально
+normal default	обычно стандартно по умолчанию
+Loud	Громко
+loud louder high	громко громче высокая
+Top left	Вверху слева
+top left corner	верх лево левый верхний угол
+Top center	Вверху по центру
+top center middle	верх центр середина
+Top right	Вверху справа
+top right corner	верх право правый верхний угол
+Bottom left	Внизу слева
+bottom left corner foot	низ лево левый нижний угол
+Bottom center	Внизу по центру
+bottom center middle foot default	низ центр середина по умолчанию
+Bottom right	Внизу справа
+bottom right corner foot	низ право правый нижний угол
+Both	Оба
+both bold italic all	оба жирный курсив все
+Bold only	Только жирный
+bold heavy no italic	жирный полужирный без курсива
+Italic only	Только курсив
+italic oblique slanted no bold	курсив наклонный без жирного
+Neither	Никакого
+neither none plain regular	ни один нет обычный без
+{setting}: {value}	{setting}: {value}
+# src/workspace/shell_tab.rs
+{name} was not found at {place}, so no tab was opened	{name} не найден в {place}, поэтому вкладка не открыта
+# src/workspace/ship.rs
+Cursio could not open {address}	Cursio не удалось открыть {address}
+# src/workspace/sidebar.rs
+Turn into project	Сделать проектом
+Move into current tab	Переместить в текущую вкладку
+Manual	Вручную
+Created	Новые
+Title	По названию
+No tab matches	Нет подходящих вкладок
+Try fewer words	Попробуйте меньше слов
+Sort by	Сортировка
+Computers	Компьютеры
+# src/workspace/sidebar_activity.rs
+Activity	Активность
+Drag to keep it open	Перетащите, чтобы оставить открытым
+# src/workspace/sidebar_computers.rs
+All computers	Все компьютеры
+# src/workspace/strip_scope.rs
+All projects	Все проекты
+Open Folder…	Открыть папку…
+Add Computer…	Добавить компьютер…
+Earlier sessions…	Прежние сессии…
+Open {folder}	Открыть {folder}
+No project matches	Нет подходящих проектов
+Show the tabs of one project	Показать вкладки одного проекта
+Filter or create…	Фильтр или создание…
+# src/workspace/tab_ops.rs
+There is no other pane to close	Нет другой панели, которую можно закрыть
+Reopened {title} (as a new Thread: nothing was said in it)	{title} открыт снова (как новый Тред: в нём ничего не говорилось)
+# src/workspace/tab_words.rs
+Limit	Лимит
+# src/workspace/tasks/sheet.rs
+All of it is in {base}. {branch} is kept: it was there before the task.	Всё это уже в {base}. Ветка {branch} сохраняется: она была до задачи.
+Its changes could not be checked, so uncommitted files in it may be lost.	Не удалось проверить изменения в нём, поэтому незакоммиченные файлы могут быть потеряны.
+# src/workspace/tasks.rs
+{why}: look at it again	{why}: посмотрите ещё раз
+Your command before it went did not end well ({command}: {why}). What it said is in {log}.	Ваша команда, запускаемая перед удалением, завершилась неудачно ({command}: {why}). Что она сообщила — в {log}.
+# src/workspace/text_hits.rs
+No search results to go through yet: search the text of the files first	Пока нет результатов поиска, по которым можно переходить: сначала найдите текст в файлах
+# src/workspace/thread_export.rs
+Thread exported to {file}	Тред экспортирован в {file}
+Thread was not exported: {why}	Тред не экспортирован: {why}
+# src/workspace/thread_import.rs
+{file} was not imported: {why}	{file} не импортирован: {why}
+Imported from {file} · choose an agent to go on	Импортировано из {file} · выберите агента, чтобы продолжить
+# src/workspace/thread_link.rs
+No link yet: this pane has not told which session it is in	Ссылки пока нет: эта панель ещё не сообщила, в какой она сессии
+This Mac has no session with that number, so nothing was opened.	На этом Mac нет сессии с таким номером, поэтому ничего не открыто.
+# src/workspace/thread_offer.rs
+{agent} can show this as a Thread	{agent} может показать это как Тред
+Show Thread	Показать Тред
+# src/workspace/thread_scratch.rs
+{shown} is a project now	{shown} теперь проект
+# src/workspace/update_notice.rs
+No command known	Команда неизвестна
+Looked {ago}	Проверено {ago}
+# src/workspace/update_window.rs
+Updates are off	Обновления выключены
+This window cannot install an update by itself	Это окно не может само установить обновление
+This build cannot install an update by itself	Эта сборка не может сама установить обновление
+No update of Cursio is waiting	Обновлений Cursio нет
+This update ends the panes, so the card asks first	Это обновление завершит панели, поэтому карточка сначала спросит
+The new build is starting	Новая сборка запускается
+No agent is at work, so the new build is starting	Ни один агент не работает, поэтому новая сборка запускается
+The update stopped; the card says why	Обновление остановилось; причина — на карточке
+The update installs once no agent is at work	Обновление установится, когда ни один агент не будет работать
+# src/workspace/whats_new.rs
+What changed	Что изменилось
+# src/workspace/zen.rs
+Leave Zen mode	Выйти из режима Zen
+Zen mode: press Escape twice to leave	Режим Zen: чтобы выйти, дважды нажмите Escape
+# src/app.rs
+Exit Full Screen	Выйти из полноэкранного режима
+Enter Full Screen	Перейти в полноэкранный режим
+Top	Сверху
+Bottom	Снизу
+Left	Слева
+Right	Справа
+Comfortable	Свободно
+Compact	Компактно
+Glass	Стеклянный
+Classic	Классический
+Color Scheme	Цветовая схема
+Tabs	Вкладки
+Pane Style	Стиль панелей
+Interface Style	Стиль интерфейса
+About Cursio	О программе Cursio
+Check for Updates…	Проверить обновления…
+Customize Agents…	Настроить агентов…
+Settings…	Настройки…
+Secure Keyboard Entry	Защищённый ввод с клавиатуры
+Services	Службы
+Hide Cursio	Скрыть Cursio
+Hide Others	Скрыть остальные
+Show All	Показать все
+Quit Cursio	Завершить Cursio
+Quit and End All Panes	Завершить, остановив все панели
+Shell	Оболочка
+New Tab	Новая вкладка
+New Terminal	Новый терминал
+New Thread on Computer…	Новый Тред на компьютере…
+Split Right	Разделить вправо
+Split Down	Разделить вниз
+Split Best Fit	Разделить оптимально
+Split Left	Разделить влево
+Split Up	Разделить вверх
+Zoom Pane	Развернуть панель
+Close Pane	Закрыть панель
+Close Tab	Закрыть вкладку
+Close Window	Закрыть окно
+Reopen Closed Tab	Открыть закрытую вкладку снова
+Rename Tab…	Переименовать вкладку…
+Pin Tab	Закрепить вкладку
+Move Tab Left	Переместить вкладку влево
+Move Tab Right	Переместить вкладку вправо
+Move Tab Up	Переместить вкладку вверх
+Move Tab Down	Переместить вкладку вниз
+Edit	Правка
+Undo	Отменить
+Redo	Повторить
+Cut	Вырезать
+Copy	Копировать
+Paste	Вставить
+Select All	Выбрать все
+Ask Agent	Спросить агента
+Find…	Найти…
+Find Next	Найти далее
+Find Previous	Найти ранее
+Search in Files…	Поиск по файлам…
+Command History…	История команд…
+Clear Screen	Очистить экран
+View	Вид
+Command Palette	Палитра команд
+Show the Board	Показать Доску
+Show or Hide Sessions	Показать или скрыть сессии
+Show or Hide Files	Показать или скрыть файлы
+Show or Hide Tab List	Показать или скрыть список вкладок
+Vertical or Horizontal Tabs	Вертикальные или горизонтальные вкладки
+Customize View…	Настроить вид…
+Find a File…	Найти файл…
+Go to a Project…	Перейти к проекту…
+Go to a Tab…	Перейти к вкладке…
+Go to a Session…	Перейти к сессии…
+Notices	Уведомления
+Show Thread Pictures	Показать картинки Треда
+Bigger	Крупнее
+Smaller	Мельче
+Actual Size	Реальный размер
+Interface Bigger	Интерфейс крупнее
+Interface Smaller	Интерфейс мельче
+Interface Actual Size	Интерфейс: реальный размер
+Equalize Panes	Выровнять панели
+Light or Dark	Светлая или тёмная
+Window	Окно
+Minimize	Свернуть
+Zoom	Масштаб
+Back	Назад
+Forward	Вперёд
+Next Area	Следующая область
+Previous Area	Предыдущая область
+Next Tab	Следующая вкладка
+Previous Tab	Предыдущая вкладка
+Next Pane	Следующая панель
+Previous Pane	Предыдущая панель
+Go to Recent Pane	Перейти к недавней панели
+Go to Recent Pane in Tab	Перейти к недавней панели во вкладке
+Focus Back in Window	Вернуть фокус в окне
+Focus Back in Tab	Вернуть фокус во вкладке
+Next Pane That Needs You	Следующая панель, которая ждёт вас
+Next Computer	Следующий компьютер
+Previous Computer	Предыдущий компьютер
+Help	Справка
+Welcome and Setup…	Приветствие и настройка…
+Cursio Guide	Руководство по Cursio
+Open Config File	Открыть файл конфигурации
+Release Notes	Примечания к выпуску
+Copy Version Info	Скопировать сведения о версии
+# src/catalogue.rs
+The Thread runs through an adapter that npx fetches, and uses the sign-in Claude Code already has.	Тред работает через адаптер, который загружает npx, и использует вход, который уже есть у Claude Code.
+The Thread runs through an adapter that npx fetches, and uses the sign-in Codex already has.	Тред работает через адаптер, который загружает npx, и использует вход, который уже есть у Codex.
+Runs a Thread by itself, with no adapter.	Запускает Тред сам, без адаптера.
+The Thread runs through an adapter that npx fetches, around the pi that is installed.	Тред работает через адаптер, который загружает npx, поверх установленного pi.
+Runs a Thread by itself, with no adapter. On a Computer reached over ssh, where no browser can open, sign in with devin auth login --force-manual-token-flow.	Запускает Тред сам, без адаптера. На компьютере, к которому подключаются по ssh и где браузер не открыть, войдите командой devin auth login --force-manual-token-flow.
+The Thread is run by vibe-acp, which comes with it.	Тред запускает vibe-acp, который идёт в комплекте.
+The Thread needs Node.js: it is what starts the adapter.	Для Треда нужен Node.js: он запускает адаптер.
+A name has letters, digits, spaces and - _ . ( ) + only	В имени могут быть только буквы, цифры, пробелы и - _ . ( ) +
+It needs a name	Нужно имя
+A name is at most {MOST_NAME} characters	Имя — не больше {MOST_NAME} символов
+It needs a program to run	Нужна программа для запуска
+The program is too long	Слишком длинное название программы
+The program comes first: a name or a path, before its words	Сначала идёт программа: имя или путь, а потом её слова
+The program is a name or a path: letters, digits and - _ . / + @ only	Программа — это имя или путь: только буквы, цифры и - _ . / + @
+A word of the command is too long or has a control character in it	Слово команды слишком длинное или содержит управляющий символ
+Give only the name of the variable ({before}), never its value: a key is kept where you set it, in your shell	Укажите только имя переменной ({before}), но не её значение: ключ хранится там, где вы его задаёте, — в вашей оболочке
+At most {MOST_ENV} variables	Не больше {MOST_ENV} переменных
+That is a line for a shell ({ch} in it), and not a program and its words: put what has a {ch} in quotes	Это строка для оболочки (в ней есть {ch}), а не программа с её словами: возьмите в кавычки то, где есть {ch}
+A quote was opened and not closed	Кавычка открыта, но не закрыта
+An agent called {name} is there already	Агент с именем {name} уже есть
+It needs the program that runs the agent, like my-agent --acp	Нужна программа, запускающая агента, например my-agent --acp
+At most {MOST_ARGS} words after the program	Не больше {MOST_ARGS} слов после программы
+it has more than {MOST_ARGS} args	в нём больше {MOST_ARGS} args
+it has more than {MOST_ENV} variables in env	в нём больше {MOST_ENV} переменных в env
+acp_agent number {number}	acp_agent номер {number}
+{label}: is a second agent of that name	{label}: это второй агент с таким именем
+not found	не найден
+found	найден
+needs sign-in	нужен вход
+ready	готов
+check failed	проверка не удалась
+Ready	Готов
+Sign in	Войти
+Found	Найден
+Failed	Сбой
+Not installed	Не установлен
+it did not answer in {}	он не ответил за {}
+it ended with exit code {}	он завершился с кодом выхода {}
+it ended	он завершился
+{how}; it printed: {printed}	{how}; он вывел: {printed}
+# src/catalogue.rs
+it does not seem to speak the Agent Client Protocol; the first it printed was: {first}	похоже, он не говорит на Agent Client Protocol; первым он вывел: {first}
+{first} was not found where programs are looked for	{first} не найден там, где ищутся программы
+it refused	он отказался
+it could not be run: {}	его не удалось запустить: {}
+# src/files/names.rs
+{device} is a name that Windows keeps for a device	{device} — имя, которое Windows оставляет за устройством
+a name cannot end with a dot or a blank here	имя здесь не может заканчиваться точкой или пробелом
+a name cannot hold a colon here	в имени здесь не может быть двоеточия
+a name cannot hold a less-than sign here	в имени здесь не может быть знака «меньше»
+a name cannot hold a greater-than sign here	в имени здесь не может быть знака «больше»
+a name cannot hold a double quote here	в имени здесь не может быть двойной кавычки
+a name cannot hold a bar here	в имени здесь не может быть вертикальной черты
+a name cannot hold a question mark here	в имени здесь не может быть вопросительного знака
+a name cannot hold a star here	в имени здесь не может быть звёздочки
+# src/files.rs
+VSCodium	VSCodium
+Trae	Trae
+Positron	Positron
+Void	Void
+Lapce	Lapce
+BBEdit	BBEdit
+TextMate	TextMate
+Explorer was not found	Проводник не найден
+Notepad was not found	Блокнот не найден
+{app} was not found	{app} не найден
+# src/files_list.rs
+Empty	Пусто
+and {count} more	и ещё {count}
+Reading…	Чтение…
+# src/findbar.rs
+Find in Scrollback	Найти в истории прокрутки
+Invalid pattern	Неверный шаблон
+# src/hud.rs
+Listening…	Слушаю…
+# src/import_ui/keys_part.rs
+These keys are added	Эти клавиши добавляются
+There is no key to add: the ones that have a command of Cursio's are there already or are yours	Добавлять нечего: клавиши, у которых есть команда Cursio, уже есть или принадлежат вам
+{n} key can be added	{n} клавишу можно добавить	{n} клавиши можно добавить	{n} клавиш можно добавить
+{n} has no counterpart in Cursio	Для {n} нет соответствия в Cursio	Для {n} нет соответствия в Cursio	Для {n} нет соответствия в Cursio
+Add these keys	Добавить эти клавиши
+No agent is installed	Ни один агент не установлен
+Let my agent finish this	Пусть мой агент доделает это
+No agent that Cursio can start is installed, so there is no one to hand the rest to. Set up agents shows how to install one.	Не установлен ни один агент, который может запустить Cursio, так что передать остальное некому. «Настроить агентов» покажет, как установить агента.
+Set up agents	Настроить агентов
+Which agent should finish this?	Какой агент должен это доделать?
+It starts in a new pane at the right, as if you had opened it yourself, with the text below as its first message. It shows you the file before it saves, and you answer it there.	Агент запускается в новой панели справа, как будто вы открыли его сами, и получает текст ниже первым сообщением. Прежде чем сохранить, он покажет вам файл, и вы ответите ему там.
+Keys added	Клавиши добавлены
+{n} key is added.	{n} клавиша добавлена.	{n} клавиши добавлены.	{n} клавиш добавлено.
+{n} command got a row in [keys] of {config}.	{n} команда получила строку в [keys] файла {config}.	{n} команды получили строку в [keys] файла {config}.	{n} команд получили строку в [keys] файла {config}.
+The prefix is {glyphs}: a terminal pane gets that key only when it is pressed twice.	Префикс — {glyphs}: панель терминала получает эту клавишу, только если её нажать дважды.
+The config as it was is kept in {}.	Прежний конфиг сохранён в {}.
+Settings, Keyboard shows them, and takes any of them away.	Их показывает раздел «Настройки, Клавиатура», и любую из них там можно убрать.
+There was nothing to write.	Записывать было нечего.
+The keys were not added	Клавиши не добавлены
+Keys	Клавиши
+No keys of another terminal were found on this Mac (tmux, zellij, kitty, Herdr, WezTerm, Alacritty, Ghostty, iTerm2).	На этом Mac не найдено клавиш другого терминала (tmux, zellij, kitty, Herdr, WezTerm, Alacritty, Ghostty, iTerm2).
+Reading the keys…	Чтение клавиш…
+Keys found in your {} configuration	Клавиши, найденные в вашей конфигурации {}
+The file has no keys that Cursio can read.	В файле нет клавиш, которые может прочитать Cursio.
+And {n} key more.	И ещё {n} клавиша.	И ещё {n} клавиши.	И ещё {n} клавиш.
+No counterpart in Cursio	Нет соответствия в Cursio
+Note: {note}	Примечание: {note}
+A terminal pane gets this key only when it is pressed twice	Панель терминала получает эту клавишу, только если её нажать дважды
+Cursio has a prefix already, and the keys after it follow that one	В Cursio префикс уже есть, и клавиши после него следуют ему
+Prefix {glyphs}	Префикс {glyphs}
+Prefix	Префикс
+# src/import_ui.rs
+Cursio reads the UTF-8 config files of Ghostty, WezTerm (Lua) and Alacritty (TOML or YAML), the JSON settings of Windows Terminal, and the XML or binary property lists of iTerm2 and Terminal.app.	Cursio читает конфигурационные файлы Ghostty, WezTerm (Lua) и Alacritty (TOML или YAML) в UTF-8, настройки Терминала Windows в JSON, а также XML- и двоичные списки свойств iTerm2 и программы «Терминал» из macOS.
+Written to {}.	Записано в {}.
+There was no config before this one, so there is no copy to keep.	До этого конфига другого не было, поэтому копии для хранения нет.
+The colours are a look of their own, “{}”, and it is chosen.	Цвета вынесены в отдельную схему «{}», и она выбрана.
+Read again	Прочитать снова
+Read	Прочитать
+From {}	Из {}
+Nothing in it comes along: the file has none of what Cursio can take.	Ничего из него не переносится: в файле нет того, что может взять Cursio.
+Look first: {warning}	Сначала посмотрите: {warning}
+Left behind	Не перенесено
+Done	Готово
+Undo import puts the config back as it was.	«Отменить импорт» вернёт конфиг, каким он был.
+Undone	Отменено
+It did not work	Не получилось
+No settings of another terminal were found on this Mac (Ghostty, WezTerm, iTerm2, Alacritty, Terminal.app).	На этом Mac не найдено настроек другого терминала (Ghostty, WezTerm, iTerm2, Alacritty, «Терминал»).
+These terminals left settings on this Mac. Read shows what would come along; nothing changes until you press Import.	Эти терминалы оставили настройки на этом Mac. «Прочитать» покажет, что будет перенесено; пока вы не нажмёте «Импортировать», ничего не меняется.
+SETTINGS · APPEARANCE	НАСТРОЙКИ · ВНЕШНИЙ ВИД
+Import from another terminal	Импорт из другого терминала
+The config is copied first	Сначала конфиг копируется
+Undo import	Отменить импорт
+Close	Закрыть
+Import	Импорт
+# src/plugin_host/needs.rs
+declared, enforced	объявлено и применяется
+# src/plugin_host/places.rs
+the ground behind an empty Thread	фон за пустым Тредом
+A scene is whole or it is left out, and its pictures are files of the plugin's own folder.	Сцена берётся целиком или отбрасывается, а её картинки — файлы из собственной папки плагина.
+a chip by the title of each pane's head	метка у названия в шапке каждой панели
+It has at least one of text, icon and picture, and a picture is a file of the plugin's own folder or its bytes, never an address.	В ней есть хотя бы одно из: текст, значок, картинка; картинка — это файл из собственной папки плагина или его байты, но не адрес.
+Scenes of a plugin	Сцены плагина
+Name of a scene	Имя сцены
+Layers of a scene	Слои сцены
+Path of a picture	Путь к картинке
+Size of a picture	Размер картинки
+Size of all the pictures of a scene	Размер всех картинок сцены
+Depth of a layer	Глубина слоя
+Parallax of a scene, on each axis	Параллакс сцены по каждой оси
+Chips of a plugin	Метки плагина
+Changes of the chip	Изменения метки
+Words of the chip	Текст метки
+Tip of the chip	Подсказка метки
+Name of an icon or a command	Имя значка или команды
+Size of the chip's picture	Размер картинки метки
+Pixels of the chip's picture	Пиксели картинки метки
+# src/proc_list.rs
+Includes Cursio's helper	Включает помощника Cursio
+# src/project.rs
+{gb} GB	{gb} ГБ
+{} MB	{} МБ
+{} KB	{} КБ
+{bytes} B	{bytes} Б
+invalid process id	неверный идентификатор процесса
+refusing to stop the pane's own shell	отказ остановить собственную оболочку панели
+process {target_pid} is not an active child of shell {shell_pid}	процесс {target_pid} не является активным дочерним процессом оболочки {shell_pid}
+Process {pid} did not stop: {}	Процесс {pid} не остановился: {}
+{name} is the number of a process, and {found} is too large to be one	{name} — это номер процесса, а {found} слишком велико для него
+# src/projects.rs
+Open folder…	Открыть папку…
+A folder you opened, or a folder with a git repository.	Папка, которую вы открыли, или папка с git-репозиторием.
+No project	Без проекта
+# src/quick_entry.rs
+New Thread in {project}	Новый Тред в {project}
+New Task…	Новая задача…
+Reply to {name}…	Ответить {name}…
+Ask an agent, reply to an ask, or start a new Thread…	Спросите агента, ответьте на вопрос или начните новый Тред…
+{name} is not there	{name}: не найдено
+{name} is not a file: only files go with a message	{name} — не файл: с сообщением отправляются только файлы
+{who} is on another computer, which cannot read a file from this one: take the files off to send	{who} находится на другом компьютере, который не может прочитать файл с этого: уберите файлы, чтобы отправить
+{} is larger than {} MB: take it off to send	{} больше {} МБ: уберите его, чтобы отправить
+{} send, {} send and open	{} — отправить, {} — отправить и открыть
+A reply to {name} takes words only: take the files off to answer, or send them when it has answered	Ответ для {name} принимает только текст: уберите файлы, чтобы ответить, или отправьте их, когда он ответит
+{name} asks in its Thread: open it with {} to answer	{name} спрашивает в своём Треде: откройте его через {}, чтобы ответить
+{name} asks to choose: press {from_to}, or answer in Cursio	{name} просит выбрать: нажмите {from_to} или ответьте в Cursio
+Quick Entry: {} is not available: {error}	Быстрый ввод: {} недоступно: {error}
+Quick Entry: the shortcut in the settings is not valid: {why}	Быстрый ввод: сочетание клавиш в настройках недопустимо: {why}
+# src/quick_entry_ui.rs
+{n} file is the most that goes with a message	К сообщению можно приложить не больше {n} файла	К сообщению можно приложить не больше {n} файлов	К сообщению можно приложить не больше {n} файлов
+Add	Добавить
+That pane has gone: sending to {}	Этой панели уже нет: отправка в {}
+Waiting {}	Ждёт {}
+Idle	Простаивает
+{name} asks: {ask}	{name} спрашивает: {ask}
+Add files	Добавить файлы
+Stop dictating	Остановить диктовку
+Dictate	Диктовать
+Running or idle	Работают или простаивают
+Start new	Запустить нового
+Point at the screen	Указать на экран
+# src/region_ui.rs
+Not now	Не сейчас
+Open Settings	Открыть Настройки
+Drag round what you want to show	Обведите то, что хотите показать
+then say what is wrong · Esc cancels	затем скажите, что не так · Esc — отмена
+Esc cancels	Esc — отмена
+# src/shell/place.rs
+Show Cursio	Показать Cursio
+Answer agents	Ответить агентам
+Next agent that waits	Следующий ждущий агент
+Quick Entry	Быстрый ввод
+# src/shell/place.rs
+{name}: {} is not available: {error}	{name}: {} недоступно: {error}
+{said}; {old} still works	{said}; {old} по-прежнему работает
+{name}: the shortcut in the settings is not valid: {error}	{name}: сочетание клавиш в настройках недопустимо: {error}
+# src/shell/point_words.rs
+Picture put on the line · {size}	Картинка помещена в строку ввода · {size}
+Picture added to {name}’s prompt · {size}	Картинка добавлена в промпт агента {name} · {size}
+# src/shell/quick.rs
+That computer is not open	Этот компьютер не открыт
+That is not asked any more	Этот вопрос больше не задаётся
+That question is not on its screen any more	Этого вопроса больше нет на его экране
+# src/shell/schedules.rs
+No automation has anything for you	У автоматизаций для вас ничего нет
+# src/shell/schemes_heard.rs
+{stem}.toml has a mistake at {text}; the look stays as it was	В {stem}.toml ошибка в {text}; схема остаётся прежней
+{stem}.toml has a mistake at {text}	В {stem}.toml ошибка в {text}
+{stem}.toml has a mistake: {text}; the look stays as it was	В {stem}.toml ошибка: {text}; схема остаётся прежней
+{stem}.toml has a mistake: {text}	В {stem}.toml ошибка: {text}
+{first}; and {n} more looks have a mistake	{first}; и ещё в {n} схеме ошибка	{first}; и ещё в {n} схемах ошибка	{first}; и ещё в {n} схемах ошибка
+# src/shell/watching.rs
+no answer in {time}	нет ответа за {time}
+ (exit {code})	 (код выхода {code})
+nothing is being asked there any more	там больше ничего не спрашивают
+it asks something else now	теперь он спрашивает о другом
+update Cursio there	обновите там Cursio
+this computer	этот компьютер
+Not sent to {machine}: {why}	Не отправлено на {machine}: {why}
+# src/shell/window_capture_key.rs
+Window capture is for the Mac	Снимок окна доступен только на Mac
+That pane is on another computer: it cannot read a picture from this Mac	Эта панель на другом компьютере: она не может прочитать картинку с этого Mac
+There is no pane to put the picture in	Нет панели, в которую можно поместить картинку
+{said}; {note}	{said}; {note}
+# src/shell.rs
+the swap of Control and Command	обмен Control и Command
+the font	шрифт
+the scrollback	история прокрутки
+the window size	размер окна
+showing over full-screen apps	показ поверх полноэкранных приложений
+Sending to {machine}...	Отправка на {machine}...
+cannot read config.toml: {}; the settings in use stay	не удаётся прочитать config.toml: {}; действующие настройки остаются
+config.toml has a mistake at {at}; the settings in use stay	в config.toml ошибка: {at}; действующие настройки остаются
+config.toml taken up	config.toml применён
+{first}; {list} is for the next time	{first}; {list} применится при следующем запуске	{first}; {list} применятся при следующем запуске	{first}; {list} применятся при следующем запуске
+ and 	 и 
+{} is not available: {error}	{} недоступно: {error}
+The shortcut in the settings is not valid: {error}	Сочетание клавиш в настройках недопустимо: {error}
+Dictation: {} is not available: {error}	Диктовка: {} недоступно: {error}
+Dictation: the shortcut in the settings is not valid: {error}	Диктовка: сочетание клавиш в настройках недопустимо: {error}
+Answering agents: {} is not available: {error}	Ответ агентам: {} недоступно: {error}
+Answering agents: the shortcut in the settings is not valid: {error}	Ответ агентам: сочетание клавиш в настройках недопустимо: {error}
+Pointing at the screen: {} is not available: {error}	Указание на экран: {} недоступно: {error}
+Pointing at the screen: the shortcut in the settings is not valid: {error}	Указание на экран: сочетание клавиш в настройках недопустимо: {error}
+Capture the window in front: {key} is not available: {error}	Снимок окна на переднем плане: {key} недоступно: {error}
+Capture the window in front: the shortcut in the settings is not valid: {error}	Снимок окна на переднем плане: сочетание клавиш в настройках недопустимо: {error}
+Next agent that waits: {} is not available: {error}	Следующий ждущий агент: {} недоступно: {error}
+Next agent that waits: the shortcut in the settings is not valid: {error}	Следующий ждущий агент: сочетание клавиш в настройках недопустимо: {error}
+Over full-screen apps: on. The Dock icon is gone; Cursio is in the menu bar	Поверх полноэкранных приложений: включено. Значка в Dock больше нет; Cursio — в строке меню
+Over full-screen apps: off. Cursio stays in the menu bar	Поверх полноэкранных приложений: выключено. Cursio остаётся в строке меню
+Over full-screen apps: off. The Dock icon is back	Поверх полноэкранных приложений: выключено. Значок в Dock снова на месте
+The last picture is still being taken: try again in a moment	Прошлая картинка ещё снимается: повторите через мгновение
+Pointing at the screen is for the Mac	Указание на экран доступно только на Mac
+There is no pane to show the picture to	Нет панели, которой можно показать картинку
+The frame could not be drawn over the screen	Не удалось нарисовать рамку поверх экрана
+The picture could not be taken: {why}	Не удалось сделать снимок: {why}
+There was no pane to show the picture to	Не было панели, которой можно показать картинку
+Pick the agent for the picture · {size}	Выберите агента для картинки · {size}
+Couldn’t reach {}	Не удалось связаться с {}
+Connecting to {}	Подключение к {}
+# src/sidebar.rs
+Pinned	Закреплённые
+Running {name}	Выполняется: {name}
+Ended {name}	Завершено: {name}
+Running	Работает
+Not connected	Нет подключения
+No agent is running here	Здесь не работает ни один агент
+No tabs open	Нет открытых вкладок
+# src/statusbar.rs
+Agent Rail	Боковая полоса агентов
+Drop Down From the Top	Выпадать сверху
+Over Full-Screen Apps	Поверх полноэкранных приложений
+Quick Entry…	Быстрый ввод…
+Answer Agents	Ответить агентам
+Go to the Next Agent That Waits for You	Перейти к следующему агенту, который ждёт вас
+More	Ещё
+Stop Dictating	Остановить диктовку
+# src/tabs.rs
+Empty: its own title	Пусто: своё название
+Name this tab	Назовите эту вкладку
+{n} ask something of you	{n} спрашивает вас	{n} спрашивают вас	{n} спрашивают вас
+{n} stopped with an error	{n} остановился с ошибкой	{n} остановились с ошибкой	{n} остановились с ошибкой
+a new Thread	новый Тред
+goes back to its session	возвращается в свою сессию
+a new shell	новая оболочка
+# src/view/app_link.rs
+Open this link in another program?	Открыть эту ссылку в другой программе?
+Always open this kind	Всегда открывать такие
+{}: links open another program on this Mac.	{}: ссылки открывают другую программу на этом Mac.
+Enter to open · Esc to cancel	Enter — открыть · Esc — отмена
+# src/view.rs
+Loading from {machine}	Загрузка с {machine}
+Paste {n} line into the terminal?	Вставить {n} строку в терминал?	Вставить {n} строки в терминал?	Вставить {n} строк в терминал?
+Enter to paste · Esc to cancel	Enter — вставить · Esc — отмена
+That name holds a control character: it is not typed	В этом имени есть управляющий символ: оно не вводится
+Bracketed paste is off in this pane, so each line will run as it arrives.	Режим bracketed paste выключен в этой панели, поэтому каждая строка выполнится, как только придёт.
+Paste anyway	Всё равно вставить
+# src/workspace.rs
+Cursio · {p}	Cursio · {p}
+Cursio · {p} · {t}	Cursio · {p} · {t}
+Cursio · {t}	Cursio · {t}
+Add to which agent’s prompt?	В промпт какого агента добавить?
+Show the picture to which agent?	Какому агенту показать картинку?
+Add to which manager?	К какому менеджеру добавить?
+Added to the prompt: add your question, then send it	Добавлено в промпт: допишите свой вопрос и отправьте
+Name added to the prompt	Имя добавлено в промпт
+Added to the prompt: add to it, then send it	Добавлено в промпт: дополните его и отправьте
+Comments added to the prompt: add to them, then send	Комментарии добавлены в промпт: дополните их и отправьте
+Picture put on the line: say what about it	Картинка помещена в строку: напишите, что с ней сделать
+Added to the manager	Добавлено менеджеру
+# src/worktree/cap.rs
+{project} keeps at most {count} Worktrees of Tasks	{project} хранит рабочие деревья задач, но не больше {count}
+the Worktrees of Tasks may take {gb} GB together, and it took {size}	рабочие деревья задач могут занимать вместе {gb} ГБ, а заняли {size}
+the Worktrees of Tasks may take {gb} GB together	рабочие деревья задач могут занимать вместе {gb} ГБ
+The branch is kept.	Ветка сохранена.
+The branch {branch} went with it, as git found it merged.	Ветка {branch} удалена вместе с ним, поскольку git определил, что она слита.
+The branches are kept.	Ветки сохранены.
+A branch that git found merged went with its Worktree, and the others are kept.	Ветка, которую git признал слитой, удалена вместе со своим рабочим деревом, а остальные сохранены.
+Cleaned the Worktree of {name}: {why}. {branches}	Очищено рабочее дерево {name}: {why}. {branches}
+Cleaned {count} Worktrees of Tasks over the limit that you set: {names}. {branches}	Сверх заданного вами лимита очищено рабочих деревьев задач: {count} ({names}). {branches}
+# src/worktree.rs
+a program holds a file in it: close that program and archive the task again	какая-то программа держит в нём файл: закройте её и архивируйте задачу снова
+git does not take {name} as the name of a branch	git не принимает {name} как имя ветки
+there is no branch called {on}, here or at origin	нет ветки с именем {on} ни здесь, ни в origin
+{on} is checked out in {folder} already: git keeps a branch in one folder at a time	{on} уже извлечена в {folder}: git позволяет держать ветку только в одной папке
+its changes could not be checked	не удалось проверить его изменения
+--on takes a branch that is there already: --base and --branch name a new one	--on принимает уже существующую ветку: --base и --branch задают новую
+branch  {branch} (the branch that was there, as it is; archiving keeps it)	ветка   {branch} (уже существующая ветка как есть; при архивации она сохраняется)
+branch  {branch} (made here where origin/{branch} is, and following it)	ветка   {branch} (создана здесь в точке origin/{branch} и следует за ней)
+# src/chat_ui/family_bar.rs
+Answer…	Ответить…
+Close {n} done. It stays on the Board, with Bring back.	Закрыть {n} завершённого агента. Он останется на Доске: там есть «Вернуть».	Закрыть {n} завершённых агента. Они останутся на Доске: там есть «Вернуть».	Закрыть {n} завершённых агентов. Они останутся на Доске: там есть «Вернуть».
+Close done	Закрыть завершённых
+Review	Проверить
+Review the work. Opens the Board with these agents in front.	Проверить работу. Открывает Доску, где эти агенты стоят первыми.
+Confirm	Подтвердить
+Stop all	Остановить всех
+Open	Открыть
+Stop	Остановить
+Send	Отправить
+# src/chat_ui/helper_intro.rs
+Helper of	Помощник агента
+Brief from {name}	Задание от {name}
+Delivered to {name}	Передано {name}
+Show the whole brief	Показать задание целиком
+Open {name}	Открыть {name}
+# src/family.rs
+{count} · {failed} failed	{count} · с ошибкой: {failed}
+{count} · {}, {failed} failed	{count} · {}, с ошибкой: {failed}
+{} started	запущено: {}
+Show the agents it started.	Показать агентов, которых он запустил.
+Hide the agents it started.	Скрыть агентов, которых он запустил.
+{} not told	{}: не сообщено
+All {ended} done	Все {ended} готовы
+All {ended} failed	Все {ended} с ошибкой
+{done} done, {failed} failed	{done} готово, {failed} с ошибкой
+{} · {} asks: {question}{more}	{} · {} спрашивает: {question}{more}
+Closed {n} agent. Bring them back on the Board.	Закрыт {n} агент. Вернуть его можно на Доске.	Закрыто {n} агента. Вернуть их можно на Доске.	Закрыто {n} агентов. Вернуть их можно на Доске.
+Started	Запущено
+Ended	Завершено
+Starting	Запуск
+# src/family.rs
+Starting: {stage}	Запуск: {stage}
+End this	Завершить этого агента
+End this and the agent it started	Завершить этого агента и запущенного им агента	Завершить этого агента и запущенных им агентов	Завершить этого агента и запущенных им агентов
+Starting agents from an agent is turned off.	Запуск агентов из агента выключен.
+An agent that another agent started may not start agents of its own.	Агент, запущенный другим агентом, не может запускать собственных агентов.
+This agent is too far down a chain of agents to start another.	Этот агент слишком глубоко в цепочке агентов, чтобы запускать ещё одного.
+This agent has as many helpers at work or still open as it may.	У этого агента столько помощников в работе или ещё открытых, сколько ему можно.
+This agent has 1 helper at work or still open, as many as it may.	У этого агента 1 помощник в работе или ещё открыт — это максимум.
+Agents may start agents {levels} levels down, no further.	Глубина цепочки агентов — не больше {levels}: дальше агенты запускать нельзя.
+This agent has {count} helpers at work or still open, as many as it may.	У этого агента помощников в работе или ещё открытых: {count} — это максимум.
+# src/manager.rs
+{state} in {span}	{state} за {span}
+{n} needs you	{n} ждёт вас	{n} ждут вас	{n} ждут вас
+{count} working	работает: {count}
+{count} failed	с ошибкой: {count}
+{count} done	готово: {count}
+nothing running	ничего не запущено
+{n} time	{n} раз	{n} раза	{n} раз
+agent {pane}	агент {pane}
+# src/rail/peek.rs
+{} finished	завершено: {}
+{name} and {} more	{name} и ещё {}
+# src/rail.rs
+last seen {}	последний раз на связи: {}
+not reached yet	ещё не удалось связаться
+It had no agents then	Тогда у него не было агентов
+It had {n} agent then	Тогда у него был {n} агент	Тогда у него было {n} агента	Тогда у него было {n} агентов
+It had 1 agent then, and it waited for you	Тогда у него был 1 агент, и он ждал вас
+It had {n} agent then, {waiting} of them waiting for you	Тогда у него был {n} агент, из них ждали вас: {waiting}	Тогда у него было {n} агента, из них ждали вас: {waiting}	Тогда у него было {n} агентов, из них ждали вас: {waiting}
+Nothing is known of it yet	О нём пока ничего не известно
+Cursio waits for you to put that right	Cursio ждёт, пока вы это исправите
+Cursio asks again by itself	Cursio сам спросит снова
+Unreachable	Недоступен
+Week	Неделя
+Month	Месяц
+{name} is unreachable	{name} недоступен
+{name} needs you	{name} ждёт вас
+{name} is working	{name} работает
+{name} is done	{name}: готово
+{name} is idle	{name} простаивает
+{name} failed	{name}: ошибка
+Home	Домашняя папка
+{which} limit {percent}% left	{which}: лимит, осталось {percent}%
+{which} limit {}%	{which}: лимит {}%
+Priority	Приоритет
+Order	Порядок
+Keep the order of the panes	Сохранять порядок панелей
+Put what needs you first	Сначала то, что ждёт вас
+{n} helper	{n} помощник	{n} помощника	{n} помощников
+on {machine}	на {machine}
+Not sent to {}{on}: {why}	Не отправлено в {}{on}: {why}
+Not sent to {}{on}: {why}. Will try again.	Не отправлено в {}{on}: {why}. Будет ещё одна попытка.
+Unmarking “{rest}”	Снимаю отметку «{rest}»
+Unmarking “{rest}” for {title}	Снимаю отметку «{rest}» для {title}
+Marking “{rest}”	Отмечаю «{rest}»
+Marking “{rest}” for {title}	Отмечаю «{rest}» для {title}
+Sending the answers	Отправка ответов
+Sending the answers to {title}	Отправка ответов для {title}
+Going on to the next question	Переход к следующему вопросу
+Going on to the next question in {title}	Переход к следующему вопросу в {title}
+Sending “{label}”	Отправка «{label}»
+Sending “{label}” to {title}	Отправка «{label}» в {title}
+What waits for you is in this tab	Всё, что ждёт вас, — в этой вкладке
+No agent waits for you	Ни один агент вас не ждёт
+in {place}	в {place}
+(finished)	(завершено)
+(failed)	(с ошибкой)
+{} of {} waiting: {}{place}{machine}{kind}	{} из {} ждут: {}{place}{machine}{kind}
+Open in Thread	Открыть в Треде
+Open in Cursio	Открыть в Cursio
+Drop it in its reply	Перетащите в его ответ
+# src/rail_ui/chips.rs
+Session cost	Стоимость сессии
+# src/rail_ui/runs.rs
+Mark read	Отметить прочитанным
+Automations	Автоматизации
+Mark all read	Отметить все прочитанными
+and {hidden} more	и ещё {hidden}
+enter open the newest · e mark all read · esc	enter — открыть последний · e — отметить все прочитанными · esc
+enter open the newest · esc	enter — открыть последний · esc
+# src/rail_ui.rs
+Reply	Ответить
+Your own answer	Свой ответ
+Reply to {}	Ответить {}
+Cursio can’t see how {which} is	Cursio не видит, как дела у {which}
+Set it up, and it says when it works, asks or is done	Настройте его, и он сообщит, когда работает, спрашивает или закончил
+Set it up, and it says when it works or is done; a question is read off its screen	Настройте его, и он сообщит, когда работает или закончил; вопрос считывается с его экрана
+{which} is set up, but this one began before	{which} настроен, но этот запущен раньше
+Start it again, and it says how it is, and shows its subagents	Запустите его снова, и он сообщит, как дела, и покажет своих субагентов
+Set up	Настроить
+{percent}% left	осталось {percent}%
+You	Вы
+Waiting for you · {nth} of {of}	Ждёт вас · {nth} из {of}
+Waiting for you · {others}	Ждёт вас · {others}
++{left} more	+ещё {left}
+Unpin	Открепить
+Pin	Закрепить
+Unmute	Снять заглушение
+Mute	Заглушить
+It does not pull the rail open	Не раскрывает боковую полосу
+Muted	Заглушён
+Order of the rail	Порядок боковой полосы
+Put rail away	Убрать боковую полосу
+Stays away until more agents need you	Остаётся скрытой, пока вы не понадобитесь другим агентам
+Dismiss	Скрыть
+Continue here	Продолжить здесь
+Open computer	Открыть компьютер
+Take it back	Забрать обратно
+Seen	Просмотрено
+# src/shell/board_answer.rs
+Not sent: that computer is not open	Не отправлено: этот компьютер не открыт
+Not sent	Не отправлено
+# src/waiting.rs
+Permission	Разрешение
+Question	Вопрос
+Plan	План
+Sign-in	Вход
+the rail	боковой полосы
+Already answered from the rail: {label}	Уже отвечено с боковой полосы: {label}
+That is not one of the choices	Такого варианта нет среди предложенных
+Nothing to say	Сказать нечего
+option {}	вариант {}
+# src/workspace/card/family_rows.rs
+Manager: if stuck	Менеджер: если застрял
+Manager: never	Менеджер: никогда
+Tell the Manager: every end	Сообщать Менеджеру: о каждом завершении
+Tell the Manager: only when stuck	Сообщать Менеджеру: только если застрял
+Tell the Manager: never	Сообщать Менеджеру: никогда
+{means} Open Settings, Agents.	{means} Откройте Настройки, Агенты.
+Open Settings, Agents.	Откройте Настройки, Агенты.
+Open parent	Открыть родительского агента
+Mark as read	Отметить как прочитанное
+Mark as unread	Отметить как непрочитанное
+# src/workspace/helper_doors.rs
+To tab	Во вкладку
+Began by {name}	Запущен агентом {name}
+A press goes to it	Нажатие ведёт к нему
+Break pane out to a tab	Вынести панель во вкладку
+It is listed under its Manager's row	Он указан под строкой своего Менеджера
+# src/workspace/managers.rs
+This Cursio server was started by an older app. Quit Cursio with “Quit and End All Panes” and open it again to use managers.	Этот сервер Cursio запущен более старым приложением. Завершите Cursio командой «Завершить, остановив все панели» и откройте снова, чтобы пользоваться менеджерами.
+Needs a newer server: Quit and End All Panes, then open Cursio again	Нужен более новый сервер: «Завершить, остановив все панели», затем снова откройте Cursio
+Add to Manager…	Добавить к Менеджеру…
+Brief this Manager	Дать задание этому Менеджеру
+Unmark this Manager	Снять отметку с этого Менеджера
+Marked as a Manager	Отмечен как Менеджер
+Manager mark taken away	Отметка Менеджера снята
+The brief is on its line: read it, then send	Задание в его строке: прочитайте и отправьте
+It could not be marked as a Manager	Не удалось отметить его как Менеджера
+There is no Manager to add it to	Нет Менеджера, к которому это можно добавить
+Not added: that agent is gone	Не добавлено: этого агента уже нет
+Not added: that Manager is gone	Не добавлено: этого Менеджера уже нет
+Not added: {} is not a Manager any more	Не добавлено: {} больше не Менеджер
+{child} is under {lead} already	{child} уже подчинён {lead}
+Not added: {lead} is under {child}	Не добавлено: {lead} подчинён {child}
+{} is under {} now	{} теперь подчинён {}
+Not added to {lead}: {}	Не добавлено к {lead}: {}
+Not added to {lead}, so it is no Manager again	Не добавлено к {lead}, поэтому он снова не Менеджер
+Manager	Менеджер
+The agents it starts report to it	Запускаемые им агенты подчиняются ему
+# src/workspace/overview/board.rs
+Answer	Ответить
+# src/workspace/overview/board.rs
+Ship	Выпустить
+Fix CI	Починить CI
+Fix review	Исправить замечания
+Merge	Слить
+Bring back	Вернуть
+Bringing back…	Возвращаю…
+Failing	Не проходят
+Pending	Ожидают
+Passing	Проходят
+{n} check failing	{n} проверка не проходит	{n} проверки не проходят	{n} проверок не проходят
+Failing: {only}	Не проходит: {only}
+Failing: {first} and {} more	Не проходят: {first} и ещё {}
+Changes requested on #{}	Запрошены изменения в #{}
+Ready to look over	Готово к просмотру
+This tab is not in a project folder	Эта вкладка не в папке проекта
+No agent is here: what pull request #{number} says is copied	Здесь нет агента: текст пулл-реквеста #{number} скопирован
+# src/acp/engine/asks.rs
+The agent asked {all} questions at once. The first {kept} are asked and {left} are left out.	Агент задал сразу много вопросов: {all}. Заданы первые {kept}, пропущено: {left}.
+# src/acp/engine/asleep.rs
+the agent was let go to save memory: a message brings it back	агента отпустили, чтобы сэкономить память: сообщение вернёт его
+waking {who}…	пробуждаю {who}…
+{who} is back	{who} снова на месте
+# src/acp/engine/door.rs
+{name} cannot use Cursio's question card, so where it needs an answer it asks in words.	{name} не может пользоваться карточкой вопросов Cursio, поэтому там, где нужен ответ, спрашивает словами.
+{name} does not take tools at an address, so Cursio cannot give it its tool that asks you with a card.	{name} не принимает инструменты по адресу, поэтому Cursio не может дать ему инструмент, который спрашивает вас карточкой.
+{who} could not reach Cursio's tools, so this Thread has none	{who} не смог добраться до инструментов Cursio, поэтому в этом Треде их нет
+{who} takes tools only at an address, so {names} is left out: only Cursio's own tools are given to it.	{who} принимает инструменты только по адресу, поэтому {names} пропущен: ему даны только собственные инструменты Cursio.	{who} принимает инструменты только по адресу, поэтому {names} пропущены: ему даны только собственные инструменты Cursio.	{who} принимает инструменты только по адресу, поэтому {names} пропущены: ему даны только собственные инструменты Cursio.
+No tools	Нет инструментов
+Cursio could not open an address to give its tools to {who}: {why}.	Cursio не смог открыть адрес, чтобы дать {who} свои инструменты: {why}.
+Start a new Thread to try again.	Начните новый Тред, чтобы попробовать снова.
+{who} could not reach the address that Cursio opened for its tools, so this Thread has none.	{who} не смог добраться до адреса, который Cursio открыл для своих инструментов, поэтому в этом Треде их нет.
+{who} takes tools at an address: Cursio's tools ({level}) reach it at a private address of this Thread, on this computer only	{who} принимает инструменты по адресу: инструменты Cursio ({level}) доходят до него по закрытому адресу этого Треда, только на этом компьютере
+{names} and {last}	{names} и {last}
+# src/acp/engine/folder.rs
+Your message was not sent: it is back in the field.	Ваше сообщение не отправлено: оно вернулось в поле.	Ваши сообщения не отправлены: они вернулись в поле.	Ваши сообщения не отправлены: они вернулись в поле.
+The folder of this Thread is gone. Start a new Thread in the project to go on.	Папки этого Треда больше нет. Начните новый Тред в проекте, чтобы продолжить.
+{shown} is not there any more.	{shown} больше нет.
+the folder of this Thread is gone ({shown}): start a new Thread in the project to go on	папки этого Треда больше нет ({shown}): начните новый Тред в проекте, чтобы продолжить
+# src/acp/engine/keep.rs
+This turn cannot be undone	Этот ход нельзя отменить
+Undo off	Отмена выключена
+Undo is off for this turn: the folder was slow to read.	Отмена выключена для этого хода: папка читалась слишком медленно.
+Nothing is needed: the next turn tries again.	Ничего делать не нужно: следующий ход попробует снова.
+Cursio keeps the files as they were before each turn with git, and git is not installed on this computer.	Cursio сохраняет файлы такими, какими они были до каждого хода, с помощью git, а git не установлен на этом компьютере.
+Install git, then open a new Thread.	Установите git, затем откройте новый Тред.
+This folder is a bare git repository, which has no files to keep.	Эта папка — «голый» git-репозиторий (bare), в нём нет файлов для сохранения.
+Open the Thread in a folder that has the files.	Откройте Тред в папке, где есть файлы.
+The folder of this Thread is not there any more.	Папки этого Треда больше нет.
+Open the Thread in a folder that exists.	Откройте Тред в существующей папке.
+Cursio could not open this folder to keep its files for undo.	Cursio не смог открыть эту папку, чтобы сохранять её файлы для отмены.
+Open the Thread in a folder with a git repository, or none.	Откройте Тред в папке с git-репозиторием или без него.
+Open the Thread in a smaller folder.	Откройте Тред в папке поменьше.
+The name of this Thread cannot be used to keep its files.	Имя этого Треда нельзя использовать для хранения его файлов.
+Open a new Thread.	Откройте новый Тред.
+The name is {name}	Имя: {name}
+Cursio lost the place where it keeps the files for undo.	Cursio потерял место, где хранит файлы для отмены.
+it said nothing	он ничего не сказал
+Git could not save the files for undo.	Git не смог сохранить файлы для отмены.
+Try again in the next turn. If it stays, check that git works in this folder.	Попробуйте снова в следующем ходе. Если не пройдёт, проверьте, что git работает в этой папке.
+git said: {}	git сообщил: {}
+# src/acp/engine/login.rs
+Signing in to {name}: omp asked for a page that is not a plain https address, so it was not opened: {shown}	Вход в {name}: omp запросил страницу, которая не является обычным https-адресом, поэтому она не открыта: {shown}
+Signing in to {name}: the page is {address}	Вход в {name}: страница — {address}
+Signed in to {name}.	Вход в {name} выполнен.
+omp gave no reason	omp не назвал причину
+Signing in to {name} failed: {why}	Не удалось войти в {name}: {why}
+# src/acp/engine/session.rs
+{name} needs Bun {minimum} or newer, and this computer has {found}: run `{command}`, then start the Thread again	Для {name} нужен Bun {minimum} или новее, а на этом компьютере {found}: выполните `{command}` и снова начните Тред
+omp ended before it answered. This Thread starts it again with omp acp.	omp завершился, не ответив. Этот Тред запускает его снова командой omp acp.
+omp ended before it answered. This Thread starts it again in its plain mode, where omp cannot ask you questions.	omp завершился, не ответив. Этот Тред запускает его снова в простом режиме, где omp не может задавать вам вопросы.
+Signing in…	Вход…
+Signing in at the terminal of this pane (Ctrl-C there gives it up)	Вход в терминале этой панели (Ctrl-C там отменяет его)
+signed in: {}	вход выполнен: {}
+signing in: {}	выполняется вход: {}
+{} does not take tools, so this Thread has none of Cursio's tools	{} не принимает инструменты, поэтому в этом Треде нет инструментов Cursio
+{} cannot fork a session. Cursio starts a new session with what was said before…	{} не умеет ответвлять сессию. Cursio начинает новую сессию с тем, что было сказано раньше…
+{} cannot fork a session	{} не умеет ответвлять сессию
+The agent made no fork. Cursio starts a new session with what was said before…	Агент не сделал ответвление. Cursio начинает новую сессию с тем, что было сказано раньше…
+Forked, but the agent would not show what was said in the new session: {}	Ответвлено, но агент не показал, что было сказано в новой сессии: {}
+The fork failed ({}). Cursio starts a new session with what was said before…	Ответвление не удалось ({}). Cursio начинает новую сессию с тем, что было сказано раньше…
+{who} does not take tools from other programs, so this Thread has none of Cursio's.	{who} не принимает инструменты от других программ, поэтому в этом Треде нет инструментов Cursio.
+Nothing to do: this is how this agent works.	Делать ничего не нужно: так работает этот агент.
+effort `{requested}` is not offered by {} (it offers no effort)	усилие `{requested}` не предлагается {} (усилий он не предлагает)
+mode `{requested}` is not offered by {} (it offers no mode)	режим `{requested}` не предлагается {} (режимов он не предлагает)
+effort `{requested}` is not offered by {} (offered: {})	усилие `{requested}` не предлагается {} (предлагается: {})
+mode `{requested}` is not offered by {} (offered: {})	режим `{requested}` не предлагается {} (предлагается: {})
+no answer	нет ответа
+# src/acp/engine/text_only.rs
+{name} was not sent: this model takes no pictures	{name}: не отправлено — эта модель не принимает картинки
+# src/acp/omp_form/answer.rs
+Select at least one	Выберите хотя бы один
+Required	Обязательно
+Enter a number	Введите число
+Must be at least {least}	Не меньше {least}
+Must be at most {most}	Не больше {most}
+Needs at least {least} characters	Минимум символов: {least}
+At most {most} characters	Максимум символов: {most}
+Enter an email address	Введите адрес электронной почты
+Enter a full URL	Введите полный URL
+Must match {pattern}	Должно соответствовать {pattern}
+# src/acp/omp_form.rs
+Choice {number}	Вариант {number}
+The form could not be answered ({field}: {why}), so it was cancelled and the turn is over.	На форму не удалось ответить ({field}: {why}), поэтому она отменена, и ход завершён.
+The form could not be answered ({why}), so it was cancelled and the turn is over.	На форму не удалось ответить ({why}), поэтому она отменена, и ход завершён.
+# src/acp/omp_helper.rs
+More calls of this helper are left out.	Остальные вызовы этого помощника пропущены.
+# src/acp/omp_rpc.rs
+The question was cancelled, so the turn is over.	Вопрос отменён, поэтому ход завершён.
+A long message from omp came in pieces that did not fit together, so it was left out.	Длинное сообщение от omp пришло частями, которые не сошлись, поэтому оно пропущено.
+The MCP server {name} did not start: {why}	MCP-сервер {name} не запустился: {why}
+omp asked for something this build cannot show yet, so it was cancelled.	omp запросил то, что эта сборка пока не умеет показывать, поэтому запрос отменён.
+omp asked a form with nothing in it that can be answered, so it was cancelled and the turn is over.	omp прислал форму, в которой не на что отвечать, поэтому она отменена, и ход завершён.
+# src/acp/omp_tree.rs
+omp could not read the tree	omp не смог прочитать дерево
+# src/acp_registry/parse.rs
+Registry agent	Агент из реестра
+# src/agent_page/cursio.rs
+Look only	Только смотреть
+Panes and browser	Панели и браузер
+Also the screen	И экран
+Same as all agents	Как у всех агентов
+Set for {agent} only	Задано только для {agent}
+{level}, by this project’s rule	{level} по правилу этого проекта
+{level}, as the Tools page has it	{level}, как на странице «Инструменты»
+This project’s rule lowers it to {level}	Правило этого проекта снижает его до {level}
+Off while remote control is off	Выключено, пока выключено удалённое управление
+ask first	спрашивать сначала
+ask before it acts	спрашивать перед действием
+edit files	править файлы
+change files without asking	менять файлы без вопросов
+do anything	делать что угодно
+do anything without asking	делать что угодно без вопросов
+# src/agent_page/starts.rs
+Model	Модель
+Effort	Усилие
+Mode	Режим
+Approval	Одобрение
+Sandbox	Песочница
+from {file}	из {file}
+saved in {file}	сохранено в {file}
+saved in Cursio’s settings	сохранено в настройках Cursio
+{agent}’s own default	собственное значение {agent} по умолчанию
+{file} cannot be read	{file} не удаётся прочитать
+Default	По умолчанию
+Unknown	Неизвестно
+Start a Thread of it to list its models	Начните его Тред, чтобы увидеть список его моделей
+A model you pick is given to {agent} when a Thread starts, not saved in its file. A Thread that runs keeps what it began with.	Выбранная вами модель передаётся {agent} при запуске Треда и не сохраняется в его файле. Работающий Тред сохраняет то, с чем начал.
+A value you pick is given to {agent} when a Thread starts; its files are not touched.	Выбранное вами значение передаётся {agent} при запуске Треда; его файлы не затрагиваются.
+# src/agents_health.rs
+It keeps no list of its sessions that Cursio can read: Cursio shows the Threads it began	Он не ведёт список своих сессий, который может прочитать Cursio: Cursio показывает Треды, которые сам начал
+# src/assets/sheet.rs
+{} pictures, stroke {} on the grid of 24, drawn at {} points	Картинок: {}, штрих {} на сетке 24, размер {} пт
+Icons	Значки
+# src/browser/native/dialogs.rs
+This page says	Эта страница сообщает
+{host} says	{host} сообщает
+OK	OK
+Cancel	Отмена
+# src/browser/native/model.rs
+Zoom {percent}%	Масштаб {percent}%
+# src/browser/native/suggest.rs
+Open address	Открыть адрес
+Search the web	Искать в интернете
+# src/browser/native/windows/nav.rs
+The site's certificate is for another name	Сертификат сайта выдан на другое имя
+The site's certificate has expired	Срок действия сертификата сайта истёк
+The certificate that was sent to the site has errors	В сертификате, отправленном сайту, есть ошибки
+The site's certificate was revoked	Сертификат сайта отозван
+The site's certificate is not valid	Сертификат сайта недействителен
+The server could not be reached	Не удалось связаться с сервером
+The server took too long to answer	Сервер слишком долго не отвечал
+The server's answer could not be understood	Не удалось понять ответ сервера
+# src/browser/native/windows/nav.rs
+The connection was reset	Соединение было сброшено
+The computer is not connected to a network	Компьютер не подключён к сети
+The connection to the server could not be made	Не удалось установить соединение с сервером
+The server's name could not be found	Не удалось найти имя сервера
+The page sent the browser to an address that could not be followed	Страница отправила браузер по адресу, по которому нельзя перейти
+The page stopped on an error that the system does not name	Страница остановилась на ошибке, которую система не называет
+The server asks for a sign-in that was not given	Сервер требует вход, который не был выполнен
+The proxy asks for a sign-in that was not given	Прокси требует вход, который не был выполнен
+The page could not be loaded	Не удалось загрузить страницу
+# src/browser/standing.rs
+The Browser is not on Windows yet: it comes in a later build	Браузера в Windows пока нет: он появится в одной из следующих сборок
+{name} is used: {}	Используется {name}: {}
+The browser you chose is not there: {}	Выбранного вами браузера нет: {}
+{NOT_FOUND}. Install Google Chrome ({CHROME_PAGE}), Chromium, Brave or Edge, or choose one in Settings, Tools, Browser; CURSIO_BROWSER=/path/to/it also says which to run	{NOT_FOUND}. Установите Google Chrome ({CHROME_PAGE}), Chromium, Brave или Edge либо выберите браузер в разделе «Настройки, Инструменты, Браузер»; CURSIO_BROWSER=/path/to/it тоже указывает, какой запускать
+{}. Choose another in Settings, Tools, Browser, or take the choice out there so that Cursio finds one by itself	{}. Выберите другой в разделе «Настройки, Инструменты, Браузер» или снимите там выбор, чтобы Cursio нашёл браузер сам
+# src/chat/thread_file.rs
+it is too large to be a Thread	он слишком велик для Треда
+it is not JSON ({place})	это не JSON ({place})
+it is not a Cursio Thread	это не Тред Cursio
+it was saved in a newer layout ({version}) than this Cursio reads	он сохранён в более новом формате ({version}), чем читает этот Cursio
+an entry of it cannot be read ({place})	одну из его записей не удаётся прочитать ({place})
+there is nothing in it	в нём ничего нет
+# src/command_link.rs
+{at} is on your PATH: type cursio in any terminal	{at} есть в вашем PATH: введите cursio в любом терминале
+No cursio is on your PATH, so a terminal outside Cursio finds nothing to type (a pane of Cursio has its folder first on its PATH, and finds it). Cursio makes no link on Windows yet: run {exe}, or add its folder to your PATH	В вашем PATH нет cursio, поэтому терминал вне Cursio ничего не находит для ввода (у панели Cursio её папка стоит первой в PATH, и она находит его). В Windows Cursio пока не создаёт ссылку: запустите {exe} или добавьте его папку в ваш PATH
+# src/computer_looks.rs
+Laptop	Ноутбук
+Terminal	Терминал
+Globe	Глобус
+Bot	Бот
+Bolt	Молния
+Server	Сервер
+# src/config.rs
+the layout is {size} MB, more than the {most} MB that is read back, so it is not written and the one that is in the file stays	раскладка занимает {size} МБ, больше, чем читается обратно ({most} МБ), поэтому она не записывается, а прежняя в файле остаётся
+# src/design/gallery.rs
+Calm	Спокойные
+Tone, not lines. Two layers. One accent, for what you can act on now.	Тон, а не линии. Два слоя. Один акцент — для того, с чем можно действовать сейчас.
+Refactor the parser	Переработать парсер
+Fix the build on CI	Починить сборку на CI
+Add tests for empty input	Добавить тесты для пустого ввода
+Migrate users table	Перенести таблицу пользователей
+Weekly metrics digest	Еженедельная сводка метрик
+Tab bar	Панель вкладок
+Vertical tabs	Вертикальные вкладки
+Rail	Боковая полоса
+List rows	Строки списка
+Refactor the parser so it keeps going	Переработать парсер, чтобы он не останавливался
+Add tests for the empty input	Добавить тесты для пустого ввода данных
+Rename parse to read_rows	Переименовать parse в read_rows
+Why is the build slow on CI	Почему сборка на CI медленная
+Waiting for you	Ждут вас
+3m 41s	3 мин 41 с
+Read the schema	Прочитать схему
+6m ago	6 мин назад
+Wrote migration 0042	Написана миграция 0042
+4m ago	4 мин назад
+Dry run on staging	Пробный прогон на стенде
+2m ago	2 мин назад
+Wants to run it	Хочет это запустить
+1m ago	1 мин назад
+Opus 5.5	Opus 5.5
+Reject	Отклонить
+Approve	Одобрить
+Split users into accounts and profiles on Postgres 17. The dry run passed; a yes starts it.	Разделить users на accounts и profiles в Postgres 17. Пробный прогон прошёл; ответ «да» запустит его.
+Board	Доска
+Needs you	Ждёт вас
+Clean up CRM contacts	Очистить контакты CRM
+Matched 1,312 likely duplicates, then the merge hit the API rate limit.	Найдено 1 312 вероятных дубликатов, затем слияние упёрлось в лимит запросов API.
+Grouping 23 merged pull requests into features and fixes for the release notes.	Группирую 23 слитых пулл-реквеста в новые возможности и исправления для заметок о выпуске.
+Working	Работает
+Release notes v2.4	Заметки о выпуске v2.4
+Primary	Основная
+Quiet	Тихо
+Ghost	Призрачная
+Details	Подробности
+Danger	Опасная
+Delete	Удалить
+Small	Мелко
+In the app	В приложении
+Icon buttons	Кнопки-значки
+Buttons	Кнопки
+Thread	Тред
+Split	Рядом
+Search sessions	Искать сессии
+That folder does not exist.	Такой папки нет.
+All	Все
+This project	Этот проект
+This week	Эта неделя
+Choices, switches, fields	Выбор, переключатели, поля
+Split right	Разделить вправо
+Rename	Переименовать
+Close tab	Закрыть вкладку
+Archive this task?	Архивировать эту задачу?
+Its worktree goes; the branch stays.	Его рабочее дерево удаляется; ветка остаётся.
+Archive	Архивировать
+Menu and popover	Меню и всплывающее окно
+Tooltip	Подсказка
+For an icon with no words, or a cut title. 600 ms; beside it, 12 points away.	Для значка без текста или обрезанного названия. 600 мс; рядом с ним, на расстоянии 12 пунктов.
+Empty and failed	Пусто и сбой
+No sessions yet	Сессий пока нет
+Start one with a new Thread	Начните её с нового Треда
+The session did not load	Сессия не загрузилась
+Agent tiles	Плитки агентов
+Marks of the agents at 12, 14, 16, 20 and 24, in the two looks: Plain, then Colour	Значки агентов в размерах 12, 14, 16, 20 и 24 в двух видах: простом, затем цветном
+# src/dictation.rs
+Heard nothing	Ничего не услышано
+# src/doctor/standing.rs
+Hooks installed	Хуки установлены
+Extension installed	Расширение установлено
+Hooks not trusted yet	Хукам ещё не доверяют
+Extension not trusted yet	Расширению ещё не доверяют
+Hooks out of date	Хуки устарели
+Extension out of date	Расширение устарело
+Hooks not installed	Хуки не установлены
+Extension not installed	Расширение не установлено
+Tells Cursio by itself	Сообщает Cursio само
+No folder yet	Папки пока нет
+Settings file cannot be read	Файл настроек не удаётся прочитать
+# src/editor/kinds.rs
+Rust	Rust
+Python	Python
+JavaScript and TypeScript	JavaScript и TypeScript
+Go	Go
+Java and Kotlin	Java и Kotlin
+Swift	Swift
+C and C++	C и C++
+Markdown	Markdown
+# src/editor.rs
+Auto: {}, the one you opened last	Авто: {}, тот, что вы открывали последним
+Auto: {}, the one ${name} names	Авто: {}, тот, что назван в ${name}
+Auto: {}, the first found	Авто: {}, первый найденный
+That file is not there any more	Этого файла больше нет
+That folder is not there any more	Этой папки больше нет
+{} was not found	{} не найден
+Install it, or choose another editor in Settings, Projects	Установите его или выберите другой редактор в разделе «Настройки, Проекты»
+{} cannot open a folder of another computer: Cursor, VS Code and Zed can	{} не может открыть папку другого компьютера: Cursor, VS Code и Zed могут
+No editor was found: Cursor, Zed or VS Code	Редактор не найден: Cursor, Zed или VS Code
+Install one of them, then try again	Установите один из них и повторите попытку
+{} did not start: {}	{} не запустился: {}
+Try opening it yourself, or choose another editor in Settings, Projects	Попробуйте открыть его сами или выберите другой редактор в разделе «Настройки, Проекты»
+{machine} is not connected	{machine} не подключён
+Try again when it is back; Settings, Computers says how it stands	Повторите, когда он вернётся; раздел «Настройки, Компьютеры» покажет его состояние
+Open in {}	Открыть в {}
+{} reaches {machine} over ssh and opens it there	{} подключается к {machine} по ssh и открывает его там
+Opens it in {} on this Mac	Открывает его в {} на этом Mac
+# src/farwatch.rs
+it did not say what panes it has	он не сказал, какие у него панели
+what it said of its panes cannot be read ({error})	то, что он сообщил о своих панелях, не удаётся прочитать ({error})
+what it said of its panes is not a list	то, что он сообщил о своих панелях, не список
+a pane it listed has no number	у панели в его списке нет номера
+# src/find_kit.rs
+Aa	Aa
+ab	ab
+Match case	С учётом регистра
+Match whole word	Слово целиком
+Regular expression	Регулярное выражение
+Empty the field	Очистить поле
+# src/gitops/clone.rs
+downloading the large files	загрузка больших файлов
+# src/gitops/remote_link.rs
+This project has no remote, so there is no page to link to	У этого проекта нет удалённого репозитория, поэтому нет страницы, на которую можно сослаться
+The remote {remote} is not on a host that links can be made for (GitHub, GitLab, Bitbucket or Gitea)	Удалённый репозиторий {remote} не на хосте, для которого можно делать ссылки (GitHub, GitLab, Bitbucket или Gitea)
+There is no commit yet to link to	Пока нет коммита, на который можно сослаться
+None of the branches of the remote {remote} is known here: fetch it, and ask again	Ни одна из веток удалённого репозитория {remote} здесь не известна: выполните fetch и спросите снова
+# src/gitops/remote_link.rs
+That file is not on the remote yet	Этого файла в удалённом репозитории пока нет
+# src/hotkey/pc.rs
+another program already uses that shortcut	это сочетание клавиш уже использует другая программа
+Windows refused the shortcut ({})	сочетание клавиш отклонено Windows ({})
+Windows has no such key	В Windows нет такой клавиши
+# src/hotkey/win32.rs
+the system would not listen for keys ({})	система не стала отслеживать клавиши ({})
+the system would not listen for keys	система не стала отслеживать клавиши
+Windows did not answer	Нет ответа от Windows
+# src/hotkey.rs
+no key is given	клавиша не указана
+`{spec}` ends without a key (a minus sign is written `minus`)	`{spec}` заканчивается без клавиши (знак минус пишется `minus`)
+`{word}` is not a modifier (ctrl, alt, shift or cmd)	`{word}` не модификатор (ctrl, alt, shift или cmd)
+`{spec}` would take ordinary typing from every program; add ctrl or cmd	`{spec}` отнимало бы обычный ввод у каждой программы; добавьте ctrl или cmd
+That key cannot be a shortcut	Эта клавиша не может быть сочетанием
+Hold Ctrl with the key, so that typing is left alone	Удерживайте Ctrl вместе с клавишей, чтобы не мешать вводу
+Hold ⌃ or ⌘ with the key, so that typing is left alone	Удерживайте ⌃ или ⌘ вместе с клавишей, чтобы не мешать вводу
+the system would not listen for keys (error {failure})	система не стала отслеживать клавиши (ошибка {failure})
+the system refused the shortcut (error {other})	система отклонила сочетание клавиш (ошибка {other})
+# src/install.rs
+{path} is not a file, so nothing is written to it	{path} — не файл, поэтому в него ничего не записывается
+{path} has a number that cannot be written back as it is ({number}), so nothing was changed; make it a string, or give it fewer digits, then try again	В {path} есть число, которое нельзя записать обратно как есть ({number}), поэтому ничего не изменено; сделайте его строкой или оставьте меньше цифр и повторите
+# src/jump_button.rs
+Jump to Bottom	Перейти вниз
+# src/limits/antigravity_ask.rs
+Antigravity is not installed	Antigravity не установлен
+Sign in to Antigravity to refresh	Войдите в Antigravity, чтобы обновить
+Antigravity did not answer	Antigravity не ответил
+Antigravity told no quotas	Antigravity не назвал квоты
+Antigravity would not say	Antigravity не стал говорить
+Antigravity said: {said}	Antigravity сообщил: {said}
+# src/macos.rs
+the Trash is not used in a test	Корзина в тесте не используется
+its name is not text	его имя не текст
+the system would not make an address of it	система не смогла построить из него адрес
+the system did not say why	система не назвала причину
+# src/privacy.rs
+Custom model	Своя модель
+# src/storage.rs
+{size} GB	{size} ГБ
+# src/transfer.rs
+{path} is there already. Replace it?	{path} уже есть. Заменить?
+This file is {size}. Move it?	Этот файл весит {size}. Переместить?
+{host} did not answer as it should.	{host} ответил не так, как нужно.
+{host} could not do it (it said {code})	{host} не смог это сделать (ответил: {code})
+{host} could not do it: {said}	{host} не смог это сделать: {said}
+That is not a file that can be sent.	Это не тот файл, который можно отправить.
+{path} is not a file: only files are sent.	{path} — не файл: отправляются только файлы.
+Say where on that computer it goes: a folder, or a name.	Укажите, куда на том компьютере его положить: папку или имя.
+{inside} is a folder there: choose another name.	{inside} там — папка: выберите другое имя.
+{inside} is not a file there, and is not written over.	{inside} там не файл, и поверх него не записывается.
+The folder {folder} is not there on {host}. Cursio does not make folders: make it there first.	Папки {folder} на {host} нет. Cursio не создаёт папки: сначала создайте её там.
+{path} is not a file or a folder there, and is not written over.	{path} там не файл и не папка, и поверх него не записывается.
+Say which file on that computer.	Укажите, какой файл на том компьютере.
+{path} is a folder: only files are fetched.	{path} — папка: загружаются только файлы.
+There is no file {path} on {host}.	На {host} нет файла {path}.
+{path} is not a file there.	{path} там не файл.
+{path} has a name that cannot be a file here.	У {path} имя, которое здесь не может быть файлом.
+The folder {folder} is not there. Cursio does not make folders: make it first.	Папки {folder} нет. Cursio не создаёт папки: сначала создайте её.
+{path} is a folder here: choose another folder.	{path} здесь — папка: выберите другую папку.
+Cancelled. Nothing was left behind.	Отменено. Ничего не осталось.
+The file came short to {host} ({said}): it was not put in place, and nothing was left there. The file may have changed while it was sent.	Файл дошёл до {host} не целиком ({said}): он не поставлен на место, и там ничего не осталось. Возможно, файл изменился, пока отправлялся.
+{name} was not sent. {question} Send it from the computer's row in the settings, which asks first.	{name} не отправлен. {question} Отправьте его из строки компьютера в настройках: она сначала спросит.
+Sent {names} to {host}:{inside}	Отправлено {names} на {host}:{inside}
+{path} is not a place a file can go to.	{path} — не то место, куда можно положить файл.
+cannot write in {folder}: {why}	не удаётся записать в {folder}: {why}
+{written} bytes came and {size} were expected: the file changed on {host} while it was fetched, or the connection broke. It was not put in place.	Пришло байт: {written} (ожидалось: {size}). Файл изменился на {host}, пока загружался, или соединение оборвалось. Он не поставлен на место.
+{path} changed while you looked: what came was not put in place. Fetch it again to see what is there now.	{path} изменился, пока вы смотрели: то, что пришло, не поставлено на место. Загрузите его снова, чтобы увидеть, что там сейчас.
+cannot put {path} in place: {why}	не удаётся поставить {path} на место: {why}
+# src/vendors/cursor.rs
+None of these	Ни один из них
+# src/vendors/dsh.rs
+dsh needs Node 24.22.3 or later in 24.x, or 26.13.1 or later.	Для dsh нужен Node 24.22.3 или новее в ветке 24.x либо 26.13.1 или новее.
+# src/win_exit_words.rs
+access violation	нарушение доступа
+stopped with Ctrl-C	остановлено по Ctrl-C
+a library it needs was not found	не найдена нужная ему библиотека
+a library it needs did not start	нужная ему библиотека не запустилась
+it stopped itself after a fatal error	он сам остановился после фатальной ошибки
+stack overflow	переполнение стека
+# src/window_capture.rs
+macOS has not let Cursio record the screen: allow it in Settings, macOS permissions	Cursio не получил от macOS разрешения записывать экран: разрешите это в разделе «Настройки, Разрешения macOS»
+Cursio is in front: bring the window you want to the front and press the key again	Cursio на переднем плане: выведите нужное окно вперёд и нажмите клавишу снова
+The app in front has no window to take a picture of	У приложения на переднем плане нет окна, которое можно снять
+The window could not be captured: {why}	Не удалось снять окно: {why}
+the folder of the pictures is not known	папка для картинок неизвестна
+{folder} cannot be made: {why}	не удаётся создать {folder}: {why}
+the picture cannot be read: {why}	картинку не удаётся прочитать: {why}
+the window made an empty picture	окно дало пустую картинку
+{path} cannot be written: {why}	не удаётся записать {path}: {why}
+Window of {app} put on the line	Окно {app} помещено в строку ввода
+Window of {app} added to {name}’s prompt	Окно {app} добавлено в промпт агента {name}
+Pick the agent for the window of {app}	Выберите агента для окна {app}
+No pane to put the window of {app} in: the picture is at {path}	Нет панели для окна {app}: картинка лежит в {path}
+without its text: macOS has not let Cursio read other apps	без текста окна: Cursio не получил от macOS права читать другие приложения
+the window showed no text	в окне не было текста
+# The rows that the tests of the second group of the Settings files read (`page_words`, `find`, `agent_sheet`, `config_edit`).
+This project: {shown}{ellipsis}	Этот проект: {shown}{ellipsis}
+Sends them at once	Отправляет сразу
+Fill the strip	Заполнить полосу
+Tabs along the top share its room; the list at the side is not changed	Вкладки вдоль верхнего края делят его место; список сбоку не меняется
+Empty: it is called This Mac.	Пусто: он называется This Mac.
+{n} allowed	{n} разрешено
+{n} ask first	{n} спрашивать
+{n} denied	{n} запрещено
+`{key}` is not a list, so a program cannot be added to it	`{key}` — не список, поэтому в него нельзя добавить программу
+`{key}` is not a list, so a folder cannot be added to it	`{key}` — не список, поэтому в него нельзя добавить папку
+`{key}` is not a list, so an agent cannot be added to it	`{key}` — не список, поэтому в него нельзя добавить агента
