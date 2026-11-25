@@ -20,6 +20,9 @@ use crate::testkit::scratch::Scratch;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+/// The states and the events that the commits since 2026-11-19 added (the third pass of the audit), against the whole matrix.
+mod more;
+
 const NOW: i64 = 1_760_000_000;
 /// A program that `accounts::product_for_command` takes for Claude and that no vendor card knows (as `account_restart.rs` has it).
 const PROGRAM: &str = "/opt/fake/fake_claude_acp";
@@ -61,6 +64,11 @@ struct Rig {
     withdraws: Option<u64>,
     /// The folder of a Thread whose snapshots wait at the gate (`engine::gate`) until a cell is done, and the gate; they must stay as long as the Thread.
     gate: Option<(gate::Hold, Repo)>,
+    /// The folder of the places that the Threads of a computer take (`acp/places.rs`) and the places that the OTHER Threads hold in it: a turn that waits for room waits for these, and
+    /// they are let go of when the person goes on (`goes_on`), as the Threads that hold them finish what they were at.
+    room: Option<(Scratch, Vec<crate::acp::places::Place>)>,
+    /// How many of the sign-ins that the engine asked to have run at the terminal the person has gone through to the end (`serve`).
+    signed: usize,
 }
 
 impl Rig {
@@ -69,9 +77,16 @@ impl Rig {
     }
 
     fn with(talk: Talk, profiles: Option<Profiles>) -> Rig {
-        let mut rig = Rig { talk, log: ChatLog::default(), profiles, answered: HashSet::new(), withdraws: None, gate: None };
+        let mut rig = Rig { talk, log: ChatLog::default(), profiles, answered: HashSet::new(), withdraws: None, gate: None, room: None, signed: 0 };
         rig.listen();
         rig
+    }
+
+    /// The other Threads of the computer finish what they were at: the places that they held are free.
+    fn others_finish(&mut self) {
+        if let Some((_, others)) = self.room.as_mut() {
+            others.clear();
+        }
     }
 
     /// What the window was told since it last looked, put in its log in the order it came: the names of the events.
@@ -566,7 +581,7 @@ fn queued_rows(log: &ChatLog) -> usize {
 }
 
 /// What the engine said and did because of the event, in a line.
-fn outcome(rig: &mut Rig, sent: usize, (sleeps, wakes, restarts): (usize, usize, usize)) -> String {
+fn outcome(rig: &mut Rig, sent: usize, (sleeps, wakes, restarts, logins): (usize, usize, usize, usize)) -> String {
     let mut told = rig.listen();
     told.retain(|word| word != "Beat");
     told.dedup();
@@ -579,7 +594,7 @@ fn outcome(rig: &mut Rig, sent: usize, (sleeps, wakes, restarts): (usize, usize,
     if !told.is_empty() {
         parts.push(format!("window<-[{}]", told.join(",")));
     }
-    for (what, now, before) in [("sleeps", talk.sleeps, sleeps), ("wakes", talk.wakes.len(), wakes), ("restarts", talk.restarts, restarts)] {
+    for (what, now, before) in [("sleeps", talk.sleeps, sleeps), ("wakes", talk.wakes.len(), wakes), ("restarts", talk.restarts, restarts), ("signs in at the terminal", talk.logins.len(), logins)] {
         if now > before {
             parts.push(what.to_string());
         }
@@ -620,6 +635,17 @@ fn stale(rig: &Rig) -> Vec<String> {
     if !log.over && talk.exit.is_none() && log.later.is_empty() && !talk.engine.later.is_empty() && log.working.is_some() {
         found.push("a question is held that the window was not told of");
     }
+    // The note over the Queue that says what a message waits for room for is drawn while the engine holds one back, and in no Thread whose program is gone.
+    if log.work_wait.is_some() && log.over {
+        found.push("a wait for room is drawn in a Thread whose program is gone");
+    }
+    if log.work_wait.is_some() && !log.over && !talk.engine.waits_for_room() {
+        found.push("a wait for room is drawn that the engine does not hold");
+    }
+    // The sign-in by the agent is told while the engine is starting, and no longer when it is up or the program is gone.
+    if log.agent_signing.is_some() && (log.over || !talk.engine.before_session()) {
+        found.push("a sign-in by the agent is shown in a Thread that is not signing in");
+    }
     found.into_iter().map(String::from).collect()
 }
 
@@ -652,6 +678,12 @@ fn serve(rig: &mut Rig, answered: &mut HashSet<u64>, restarted: &mut usize) {
             *restarted += 1;
             let dir = rig.profiles.as_ref().map(|profiles| profiles.dir("work"));
             rig.talk.ev(Ev::Restarted(Ok(dir)));
+            continue;
+        }
+        // The sign-in that the engine asked to have run at the terminal is gone through by the person to its end, and the program ends well.
+        if rig.talk.logins.len() > rig.signed {
+            rig.signed += 1;
+            rig.talk.ev(Ev::LoginDone(Ok(())));
             continue;
         }
         let pending: Vec<(u64, String)> = rig
@@ -694,6 +726,7 @@ fn goes_on(rig: &mut Rig, said: &str) -> Vec<String> {
     if !stop_is_on_its_way(&rig.talk) {
         stop(&mut rig.talk);
     }
+    rig.others_finish();
     for step in [time_passes, probe, time_passes] {
         serve(rig, &mut answered, &mut restarted);
         if ended(rig) {
@@ -745,14 +778,14 @@ fn lets_the_snapshots_come(rig: &mut Rig) -> Vec<String> {
     stale(rig).into_iter().map(|what| format!("after the snapshots came: {what}")).collect()
 }
 
-#[test]
-fn every_state_against_every_event_leaves_a_thread_that_can_go_on_and_says_nothing_twice() {
+/// Every one of `states` against every one of `events`: what went wrong in a cell, if anything, and a `CELL` line for each (the matrix of the audit).
+fn sweep(states: &[(&str, Built)], events: &[(&str, Happens)]) -> Vec<String> {
     let mut problems = Vec::new();
-    for (state, build) in STATES {
-        for (event, happen) in EVENTS {
+    for (state, build) in states {
+        for (event, happen) in events {
             let cell = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let mut rig = build();
-                let (sent, counts) = (rig.talk.sent.len(), (rig.talk.sleeps, rig.talk.wakes.len(), rig.talk.restarts));
+                let (sent, counts) = (rig.talk.sent.len(), (rig.talk.sleeps, rig.talk.wakes.len(), rig.talk.restarts, rig.talk.logins.len()));
                 happen(&mut rig.talk);
                 let line = outcome(&mut rig, sent, counts);
                 let mut found = stale(&rig).into_iter().map(|what| format!("right after: {what}")).collect::<Vec<_>>();
@@ -770,6 +803,12 @@ fn every_state_against_every_event_leaves_a_thread_that_can_go_on_and_says_nothi
             }
         }
     }
+    problems
+}
+
+#[test]
+fn every_state_against_every_event_leaves_a_thread_that_can_go_on_and_says_nothing_twice() {
+    let problems = sweep(STATES, EVENTS);
     assert!(problems.is_empty(), "{} findings:\n{}", problems.len(), problems.join("\n"));
 }
 
@@ -784,8 +823,14 @@ fn report_told(talk: &Talk) -> bool {
 /// only the first way is asserted, for what a Stop gives up is the person's word (`Stop`: what waited for its turn is not wanted after it).
 #[test]
 fn the_report_of_a_helper_reaches_the_agent_from_every_state_when_the_thread_goes_on() {
+    let lost = reports_lost(STATES);
+    assert!(lost.is_empty(), "a report of a helper that nothing delivers, from: {lost:?}");
+}
+
+/// The states of `states` from which the report of a helper never reaches the agent when the person goes on (`REPORT` lines are printed for each).
+fn reports_lost<'a>(states: &[(&'a str, Built)]) -> Vec<&'a str> {
     let mut lost = Vec::new();
-    for (state, build) in STATES {
+    for (state, build) in states {
         let mut results = Vec::new();
         for stops in [false, true] {
             let mut rig = build();
@@ -793,6 +838,9 @@ fn the_report_of_a_helper_reaches_the_agent_from_every_state_when_the_thread_goe
             let (mut answered, mut restarted) = (std::mem::take(&mut rig.answered), 0);
             if stops && !ended(&mut rig) && !stop_is_on_its_way(&rig.talk) {
                 stop(&mut rig.talk);
+            }
+            if !stops {
+                rig.others_finish();
             }
             let goes: &[fn(&mut Talk)] = if stops { &[time_passes, time_passes] } else { &[answer, answer, time_passes, time_passes] };
             for step in goes {
@@ -819,5 +867,5 @@ fn the_report_of_a_helper_reaches_the_agent_from_every_state_when_the_thread_goe
             lost.push(*state);
         }
     }
-    assert!(lost.is_empty(), "a report of a helper that nothing delivers, from: {lost:?}");
+    lost
 }
