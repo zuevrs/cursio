@@ -449,7 +449,7 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
 /// and the one that renames it. A PC says the keys that the window binds there (`keymap::live::keys_or`), which are not the Mac's.
 fn tab_menu_keys(what: TabDo) -> Option<&'static str> {
     match what {
-        TabDo::Close => keys_or("close-tab", "\u{21e7}\u{2318}W"),
+        TabDo::Close => keys_or("close-tab", "\u{2325}\u{2318}W"),
         TabDo::Rename => keys_or("rename-tab", "\u{21e7}\u{2318}R"),
         _ => None,
     }
@@ -3570,8 +3570,9 @@ mod tests {
                 assert!(!look.destructive, "{label} is in red");
                 assert_eq!(look.icon, Some(tab_menu_icon(what)), "{label}");
                 // Only the line that closes this tab and the one that renames it say the keys that do the same (t4: Rename tab has Shift-Cmd-R since).
+                // Mended to the new fact (b3822): Close tab's key is Option-Command-W, and Shift-Command-W is Close window's.
                 let keys = match what {
-                    TabDo::Close => Some("\u{21e7}\u{2318}W"),
+                    TabDo::Close => Some("\u{2325}\u{2318}W"),
                     TabDo::Rename => Some("\u{21e7}\u{2318}R"),
                     _ => None,
                 };

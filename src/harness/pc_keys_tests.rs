@@ -35,13 +35,13 @@ fn a_script_that_says_cmd_presses_command_on_a_mac_and_in_the_windows_own_tests(
 /// Every chord with `cmd` in it that a script of the end-to-end suite presses with `key`, one of each, as the suite stood on 2026-11-16 (the words are cleaned of the shell's quotes and
 /// of the `\n` that a printf left after them). A script is written once for every host, so these are the Mac's words and a PC has to answer each with a chord that it binds.
 const PRESSED_BY_SCRIPTS: &[&str] = &[
-    "alt-cmd-c", "alt-cmd-left", "alt-cmd-n", "alt-cmd-right", "alt-cmd-s", "alt-cmd-t", "alt-shift-cmd-left",
+    "alt-cmd-c", "alt-cmd-left", "alt-cmd-n", "alt-cmd-right", "alt-cmd-s", "alt-cmd-t", "alt-cmd-w", "alt-shift-cmd-left",
     "cmd-,", "cmd--", "cmd-.", "cmd-0", "cmd-1", "cmd-2", "cmd-3", "cmd-4", "cmd-5", "cmd-6", "cmd-7", "cmd-9", "cmd-;", "cmd-=", "cmd-[", "cmd-]",
     "cmd-a", "cmd-alt--", "cmd-alt-0", "cmd-alt-=", "cmd-alt-[", "cmd-alt-]", "cmd-alt-c", "cmd-alt-f", "cmd-alt-j", "cmd-alt-l", "cmd-alt-left", "cmd-alt-n",
     "cmd-alt-p", "cmd-alt-right", "cmd-alt-s", "cmd-alt-t", "cmd-alt-v",
     "cmd-b", "cmd-backspace", "cmd-c", "cmd-ctrl-left", "cmd-d", "cmd-down", "cmd-enter", "cmd-f", "cmd-g", "cmd-j", "cmd-l", "cmd-left", "cmd-o", "cmd-p", "cmd-r",
     "cmd-shift-[", "cmd-shift-\\", "cmd-shift-]", "cmd-shift-a", "cmd-shift-b", "cmd-shift-c", "cmd-shift-d", "cmd-shift-down", "cmd-shift-enter", "cmd-shift-l",
-    "cmd-shift-p", "cmd-shift-r", "cmd-shift-s", "cmd-shift-t", "cmd-shift-up", "cmd-shift-v", "cmd-shift-w", "cmd-shift-z",
+    "cmd-shift-p", "cmd-shift-r", "cmd-shift-s", "cmd-shift-t", "cmd-shift-up", "cmd-shift-v", "cmd-shift-z",
     "cmd-t", "cmd-up", "cmd-v", "cmd-w", "cmd-z", "ctrl-cmd-p", "ctrl-cmd-t", "shift-cmd-space",
 ];
 
@@ -82,7 +82,8 @@ fn a_script_presses_the_chord_that_its_command_has_on_a_pc() {
             ("cmd-alt-left", "alt-left", "Focus the pane on the left: no Control and Alt together with an arrow, that is Back"),
             ("cmd-shift-up", "ctrl-alt-up", "Select the output of the last command, and not the parked panes that Control-Shift-Up is, and not the start of a Thread, which has the key beside Home on a Mac"),
             ("cmd-shift-down", "ctrl-alt-down", "Select the output of the command under the pointer, and not the end of a Thread, which has the key beside End on a Mac"),
-            ("cmd-shift-w", "alt-shift-w", "Close tab: the first of the two chords that it has on a PC"),
+            ("cmd-alt-w", "alt-shift-w", "Close tab: the order of a script's words is its own, the table writes alt-cmd-w, and of the two chords that it has on a PC it is the first"),
+            ("cmd-shift-w", "cmd-shift-w", "Close window has no key on a PC (Alt-F4 is the system's): the words stay, so the press does nothing"),
             ("cmd-h", "cmd-h", "Hide has no key on a PC: the words stay, so the press does nothing and is never a Control chord that a program in a pane reads"),
         ] {
             assert_eq!(host_keys_of(script), pc, "{script}: {why}");

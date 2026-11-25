@@ -225,7 +225,7 @@ fn new_thread_opens_a_tab_with_the_default_agent_in_the_window_with_no_tab(cx: &
 /// The keys of the actions that the window with no tab leaves out, as the app binds them; the ones the app has no key for are asked
 /// by `is_action_available` alone.
 const LEFT_OUT_KEYS: &[(&str, &str)] = &[
-    ("CloseTab", "cmd-shift-w"),
+    ("CloseTab", "cmd-alt-w"),
     ("RenameTab", "cmd-shift-r"),
     ("PinTab", "cmd-alt-p"),
     ("SplitRight", "cmd-d"),

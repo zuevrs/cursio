@@ -53,8 +53,8 @@ fn every_row_of_every_preset_is_a_command_that_can_be_changed_with_keys_written_
     assert!(presets::by_id("emacs").is_none());
 }
 
-/// Mended to the new fact (b3527): Close tab has Option-Command-W as its second chord, which was the one change Ghostty's list had, so Cursio has every key that Ghostty has
-/// (the test was `ghostty_changes_one_command_because_cursio_already_has_its_keys`). A person's own list for Close tab that lacks the second key still gets it.
+/// Mended to the new fact (b3527): Close tab has Option-Command-W, which was the one change Ghostty's list had, so Cursio has every key that Ghostty has
+/// (the test was `ghostty_changes_one_command_because_cursio_already_has_its_keys`). A person's own list for Close tab that lacks that key still gets it.
 #[test]
 fn ghostty_changes_nothing_because_cursio_has_all_its_keys() {
     let plan = presets::plan(&GHOSTTY, &KeysConfig::default());
@@ -64,7 +64,7 @@ fn ghostty_changes_nothing_because_cursio_has_all_its_keys() {
     let rebindable = ROWS.iter().filter(|row| row.rebindable).count();
     assert_eq!(plan.kept, rebindable - GHOSTTY.rows.len());
     assert!(plan.rows.is_empty(), "nothing is written: {:?}", plan.rows);
-    let own = keys(&[("close-tab", &["cmd-shift-w"])]);
+    let own = keys(&[("close-tab", &["cmd-shift-x"])]);
     let plan = presets::plan(&GHOSTTY, &own);
     assert_eq!(plan.moves.iter().map(|one| one.row.id).collect::<Vec<_>>(), ["close-tab"]);
     assert_eq!(gained(&plan, "close-tab"), ["alt-cmd-w"]);

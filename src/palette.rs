@@ -636,7 +636,7 @@ pub enum Command {
     /// The session of the pane that has the keyboard, taken out of the fold (Cursor's `unarchiveActiveAgent`). Offered where the pane's session is in it; it has no key.
     UnarchiveSession,
     /// The whole window goes, with its tabs, as its red button does (b3536, Rex Beta's `client.window.close`): what is kept is written down first, and a window that is always at hand is
-    /// only sent away. Control-Command-W: Shift-Command-W stays Close tab, and Command-W is Close pane.
+    /// only sent away. Shift-Command-W: Option-Command-W is Close tab, and Command-W is Close pane.
     CloseWindow,
     /// The folders that a shell may be taken to are listed, and the one that is picked is gone to by a `cd` that the shell is given and runs (b3545, Rex Beta's `pane.go_to_directory`): listed only
     /// while a shell stands at its prompt in the pane that has the keyboard (`go_to_directory.rs`). Shift-Command-G opens the same list where no find is open, as it is Find previous's otherwise;

@@ -495,7 +495,7 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | New Thread | ⌥⌘N or ⌘N |
 | New Terminal | ⌥⌘T |
 | Close pane | ⌘W |
-| Close tab | ⇧⌘W or ⌥⌘W |
+| Close tab | ⌥⌘W |
 | Reopen closed tab | ⇧⌘T |
 | Pin tab | ⌥⌘P |
 | Next tab | ⇧⌘] |
@@ -507,7 +507,7 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Show the board | ⇧⌘\\ |
 | Minimize | ⌘M |
 | Full screen | ⌃⌘F |
-| Close window, with all its tabs | ⌃⌘W |
+| Close window, with all its tabs | ⇧⌘W |
 | Quit | ⌘Q |
 | Quit and end the sessions | ⌥⌘Q |
 

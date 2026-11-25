@@ -55,8 +55,8 @@ fn a_command_the_person_gave_keys_to_keeps_them_and_says_so() {
     let mine = keys(&[("new-tab", &["cmd-shift-x"])], None);
     let brought = bring(&mine, &[ask("new-tab", "ctrl-alt-t"), ask("close-tab", "ctrl-alt-w")]);
     assert_eq!(brought.fates, [Fate::Theirs, Fate::Added]);
-    // Mended to the new fact (b3527): the list that the command starts from is the table's two chords, Shift-Command-W and Option-Command-W.
-    assert_eq!(brought.rows, [("close-tab", words(&["cmd-shift-w", "alt-cmd-w", "ctrl-alt-w"]))], "the row of the person's own command is not touched");
+    // Mended to the new fact (b3822): the list that the command starts from is the table's one chord, Option-Command-W.
+    assert_eq!(brought.rows, [("close-tab", words(&["alt-cmd-w", "ctrl-alt-w"]))], "the row of the person's own command is not touched");
     assert_eq!(Fate::Theirs.remark().as_deref(), Some("You chose keys for this command, and they stay"));
     // Even when the person's own list is empty (no key at all): it is theirs.
     let none = keys(&[("new-tab", &[])], None);

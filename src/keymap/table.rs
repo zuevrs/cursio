@@ -180,7 +180,7 @@ pub static ROWS: &[Row] = &[
         || Box::new(ClosePane),
         &[at(WORKSPACE, &["cmd-w"]), at("Settings", &["cmd-w"]), at("Welcome", &["cmd-w"]), at("Import", &["cmd-w"]), at("QuickEntry", &["cmd-w"])],
     ),
-    row("close-tab", tr_const!("Close tab"), Group::Tabs, || Box::new(CloseTab), &[at(WORKSPACE, &["cmd-shift-w", "alt-cmd-w"])]),
+    row("close-tab", tr_const!("Close tab"), Group::Tabs, || Box::new(CloseTab), &[at(WORKSPACE, &["alt-cmd-w"])]),
     // What a browser has: the tab that was closed last comes back; and a tab is pinned to the start of the row.
     row("reopen-closed-tab", tr_const!("Reopen closed tab"), Group::Tabs, || Box::new(ReopenClosedTab), &[at(WORKSPACE, &["cmd-shift-t"])]),
     row("pin-tab", tr_const!("Pin tab"), Group::Tabs, || Box::new(PinTab), &[at(WORKSPACE, &["alt-cmd-p"])]),
@@ -266,8 +266,8 @@ pub static ROWS: &[Row] = &[
     row("minimize", tr_const!("Minimize"), Group::App, || Box::new(Minimize), &[at(ANY, &["cmd-m"])]),
     // Control-Command-F takes the window to full screen and back, the chord that macOS gives its own Enter Full Screen; the palette row and the View menu line say which of the two a press does now.
     row("toggle-full-screen", tr_const!("Enter full screen"), Group::App, || Box::new(ToggleFullScreen), &[at(ANY, &["ctrl-cmd-f"])]),
-    // Close window (b3536): Rex Beta's `cmd+shift+w` is `client.window.close`, and here Shift-Command-W is Close tab, so the window's key is Control-Command-W, in no context as Minimize's is.
-    row("close-window", tr_const!("Close window"), Group::App, || Box::new(CloseWindow), &[at(ANY, &["ctrl-cmd-w"])]),
+    // Close window (b3536, b3822): Rex Beta's `cmd+shift+w` is `client.window.close` and Cursor's `closeWindow` is Shift-Command-W too; it is heard in no context, as Minimize's is. Close tab has Option-Command-W.
+    row("close-window", tr_const!("Close window"), Group::App, || Box::new(CloseWindow), &[at(ANY, &["cmd-shift-w"])]),
     // Option-Command-B shows what the window hides at the top (the list's drawer, the strip of tabs, the top buttons) for a few seconds (`workspace/glance.rs`). Option-Command-T, the
     // first thought, is New Terminal.
     row("glance-at-bar", tr_const!("Show the bar for a few seconds"), Group::Look, || Box::new(GlanceAtBar), &[at(WORKSPACE, &["alt-cmd-b"])]),

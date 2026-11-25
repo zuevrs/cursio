@@ -94,10 +94,10 @@ mod reserved_tests;
 // What the system says of those shortcuts now: the ones the person switched off or moved (b3789).
 #[cfg(test)]
 mod reserved_switches_tests;
-// The second chords of five commands of the table (b3527 to b3531).
+// The second chords of four commands of the table (b3527 to b3531).
 #[cfg(test)]
 mod second_chords_tests;
-// The key of Close window (b3536): Control-Command-W, in no context.
+// The keys of Close window (b3536) and Close tab (b3822): Shift-Command-W for the window, in no context, and Option-Command-W for the tab.
 #[cfg(test)]
 mod close_window_key_tests;
 // The row that each command of the palette has (b3549): the ids, and that a key given to one runs it.
