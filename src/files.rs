@@ -350,6 +350,8 @@ impl Tree {
                     path: crate::far_path::join_git(&self.root, change.path.trim_end_matches('/')),
                     name: change.path.clone(),
                     dir: false,
+                    // Git's list says nothing of what a path is on the disk: only the tree of the files marks a link.
+                    link: false,
                 },
                 depth: 0,
                 open: false,
@@ -1004,8 +1006,8 @@ mod tests {
             entries: names
                 .iter()
                 .map(|name| match name.strip_suffix('/') {
-                    Some(folder) => Entry { path: at.join(folder), name: folder.to_string(), dir: true },
-                    None => Entry { path: at.join(name), name: name.to_string(), dir: false },
+                    Some(folder) => Entry { path: at.join(folder), name: folder.to_string(), dir: true, link: false },
+                    None => Entry { path: at.join(name), name: name.to_string(), dir: false, link: false },
                 })
                 .collect(),
             more: 0,
@@ -1069,8 +1071,8 @@ mod tests {
         let items = names
             .iter()
             .map(|name| match name.strip_suffix('/') {
-                Some(folder) => crate::far::Item { name: folder.into(), dir: true },
-                None => crate::far::Item { name: name.to_string(), dir: false },
+                Some(folder) => crate::far::Item { name: folder.into(), dir: true, link: false },
+                None => crate::far::Item { name: name.to_string(), dir: false, link: false },
             })
             .collect();
         crate::far::Told { items, ..crate::far::Told::default() }.listing(at)

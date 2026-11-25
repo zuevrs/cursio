@@ -179,10 +179,17 @@ pub struct Item {
     pub name: String,
     #[serde(default)]
     pub dir: bool,
+    /// A link (`disk::Entry::link`). Said only when it is one, so that a far end that is older says nothing of it and is read as before, and an older window is told nothing it does not know.
+    #[serde(default, skip_serializing_if = "is_unset")]
+    pub link: bool,
 }
 
 fn nothing(count: &usize) -> bool {
     *count == 0
+}
+
+fn is_unset(flag: &bool) -> bool {
+    !*flag
 }
 
 /// What the far end says to a question: only what the question was for.
@@ -261,7 +268,7 @@ impl Told {
                 .items
                 .iter()
                 .filter(|item| is_plain_name(&item.name) && style.keeps(&item.name))
-                .map(|item| disk::Entry { path: crate::far_path::join(dir, &item.name), name: item.name.clone(), dir: item.dir })
+                .map(|item| disk::Entry { path: crate::far_path::join(dir, &item.name), name: item.name.clone(), dir: item.dir, link: item.link })
                 .collect(),
             more: self.more,
         }
@@ -324,7 +331,7 @@ pub fn answer_in(question: &Question, place: &dyn Fn() -> asked::Place) -> Told 
         }
         Question::List { dir } => {
             let listing = disk::list(Path::new(dir));
-            told.items = listing.entries.into_iter().map(|entry| Item { name: entry.name, dir: entry.dir }).collect();
+            told.items = listing.entries.into_iter().map(|entry| Item { name: entry.name, dir: entry.dir, link: entry.link }).collect();
             told.more = listing.more;
         }
         Question::Index { root } => told.files = disk::index(Path::new(root)),
@@ -1183,7 +1190,7 @@ mod tests {
 
     #[test]
     fn what_a_far_end_lists_with_a_name_that_is_a_path_is_not_a_thing_of_the_folder() {
-        let item = |name: &str| Item { name: name.into(), dir: false };
+        let item = |name: &str| Item { name: name.into(), dir: false, link: false };
         let told = Told {
             items: ["ok.txt", "../..", "/etc/passwd", "a/b", "new\nline", "..", ".", "", "fine dir", "tab\there"].map(item).to_vec(),
             ..Told::default()
@@ -1196,7 +1203,7 @@ mod tests {
 
     #[test]
     fn what_a_far_end_lists_is_put_in_its_folder_in_the_words_of_the_computer_the_folder_is_on() {
-        let item = |name: &str, dir: bool| Item { name: name.into(), dir };
+        let item = |name: &str, dir: bool| Item { name: name.into(), dir, link: false };
         let told = Told { items: vec![item("src", true), item("main.rs", false)], ..Told::default() };
         let paths = |dir: &str| -> Vec<String> { told.listing(Path::new(dir)).entries.iter().map(|entry| text_of(&entry.path)).collect() };
         // A Mac or a Linux reads a `/`, and takes a `\` for a letter: its names are put in its folders with a `/`, in a window of any system.
@@ -1211,7 +1218,7 @@ mod tests {
 
     #[test]
     fn a_name_that_cuts_a_way_out_of_a_folder_is_not_a_thing_of_it_by_the_rules_of_the_computer_it_is_on() {
-        let item = |name: &str| Item { name: name.into(), dir: false };
+        let item = |name: &str| Item { name: name.into(), dir: false, link: false };
         let told = Told { items: ["ok.txt", r"..\..\x", r"a\b", "C:x", "a:b", "fine dir"].map(item).to_vec(), ..Told::default() };
         let names = |dir: &str| -> Vec<String> { told.listing(Path::new(dir)).entries.into_iter().map(|entry| entry.name).collect() };
         // A Windows disk has no name with a `\` or a `:` in it: there `..\..\x` is the way up and out.
@@ -1266,7 +1273,7 @@ mod tests {
             named: false,
         };
         let mut told = Told {
-            items: vec![Item { name: "../x".into(), dir: true }, Item { name: "x".into(), dir: true }],
+            items: vec![Item { name: "../x".into(), dir: true, link: false }, Item { name: "x".into(), dir: true, link: false }],
             files: ["src/main.rs", "../x", "/etc/passwd", "a//b", "a\nb", "", "a/./b", "Cargo.toml"].map(String::from).to_vec(),
             earlier: vec![
                 session("good-1", "/work/app"),
@@ -1502,8 +1509,8 @@ mod tests {
         assert_eq!(
             told.items,
             [
-                Item { name: "src".into(), dir: true },
-                Item { name: "Cargo.toml".into(), dir: false },
+                Item { name: "src".into(), dir: true, link: false },
+                Item { name: "Cargo.toml".into(), dir: false, link: false },
             ]
         );
         let listing = told.listing(&dir.join("app"));
@@ -2107,3 +2114,8 @@ mod tests {
         assert_eq!(found.files[1].more_at[..3], [2, 3, 4]);
     }
 }
+
+// What the far end says of a link (`Item::link`).
+#[cfg(test)]
+#[path = "far_link_tests.rs"]
+mod far_link_tests;

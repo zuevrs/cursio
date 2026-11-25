@@ -26,6 +26,8 @@ pub struct Entry {
     pub path: PathBuf,
     pub name: String,
     pub dir: bool,
+    /// A link: a symbolic link, or on Windows a junction. It is not followed, so a link to a folder is no `dir` here and the row has to say that it is a link.
+    pub link: bool,
 }
 
 /// What was found in a folder.
@@ -63,12 +65,13 @@ pub fn list_with(dir: &Path, show_ignored: bool) -> Listing {
             if NEVER.contains(&name.as_str()) {
                 return None;
             }
-            // A link is not followed: one to a folder is listed as a file.
-            let is_dir = found.file_type().is_ok_and(|kind| kind.is_dir());
+            // A link is not followed: one to a folder is listed as a file, and as a link (a junction is one too: the system tells it by what it is, and not by what it leads to).
+            let kind = found.file_type().ok();
+            let is_dir = kind.is_some_and(|kind| kind.is_dir());
             if rules.as_ref().is_some_and(|rules| rules.leaves_out(&name, is_dir)) {
                 return None;
             }
-            Some(Entry { path: found.path(), name, dir: is_dir })
+            Some(Entry { path: found.path(), name, dir: is_dir, link: kind.is_some_and(|kind| kind.is_symlink()) })
         })
         .collect();
     entries.sort_by_cached_key(|a| (!a.dir, a.name.to_lowercase()));
@@ -1609,4 +1612,9 @@ mod disk_slow_git_tests;
 #[cfg(test)]
 #[path = "disk_ignored_tests.rs"]
 mod disk_ignored_tests;
+
+// A link is listed as a link, and not as a folder (`Entry::link`).
+#[cfg(test)]
+#[path = "disk_link_tests.rs"]
+mod disk_link_tests;
 
