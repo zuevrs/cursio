@@ -365,3 +365,255 @@ custom number	своя число номер
 quiet softer low	тихо тише ниже
 normal default	нормально обычная стандартная умолчанию
 loud louder high	громко громче выше
+
+# Settings: the groups and the pages of the list at the left, and the General page (src/settings_ui.rs, src/settings_ui/general_page.rs, page_words.rs, ask_first.rs)
+Settings	Настройки
+Personal	Личное
+Work	Работа
+Automation	Автоматизация
+About	О программе
+General	Основные
+Appearance	Оформление
+Terminal	Терминал
+Projects	Проекты
+Keyboard	Клавиатура
+Dictation	Диктовка
+Notifications	Уведомления
+Tools	Инструменты
+Computers	Компьютеры
+Customize	Персонализация
+Automations	Автоматизации
+Cursio plugins	Плагины Cursio
+Rail	Боковая полоса
+Diagnostics	Диагностика
+macOS permissions	Разрешения macOS
+Places	Места
+Accounts	Аккаунты
+New tab opens	Новая вкладка открывает
+Show app icon	Показывать значок приложения
+Dock and menu bar	Dock и строка меню
+Dock only	Только Dock
+Menu bar only	Только строка меню
+Menu bar only takes the Dock icon away while the window is closed; Cursio is then found in the menu bar	«Только строка меню» убирает значок из Dock, пока окно закрыто; тогда Cursio остаётся в строке меню
+App icon artwork	Рисунок значка приложения
+Open Cursio at login	Открывать Cursio при входе
+Show window on launch	Показывать окно при запуске
+Off starts Cursio in the background; its icon or its shortcut brings the window	Если выключено, Cursio запускается в фоне; окно появляется по его значку или по сочетанию клавиш
+Use trackpad gestures	Использовать жесты трекпада
+Pinch to zoom a pane, swipe to put the tab list away	Щипок масштабирует панель, а свайп убирает список вкладок
+Display language	Язык интерфейса
+Applies the next time Cursio opens.	Применяется при следующем запуске Cursio.
+Follows the system’s list of languages	Берётся из списка языков системы
+English	English
+Русский	Русский
+Automatic	Автоматически
+Automatic follows the light and dark look of the Mac	«Автоматически» следует светлому и тёмному оформлению Mac
+Hide emails and custom model names	Скрывать адреса почты и названия своих моделей
+A mask stands in their place while you share your screen	Пока вы показываете экран, на их месте стоит маска
+Ask first	Сначала спросить
+Ask before closing a running terminal	Спрашивать перед закрытием работающего терминала
+A tab or pane with a program running in it asks once; close it again to confirm	Вкладка или панель с работающей программой спросит один раз; закройте её ещё раз, чтобы подтвердить
+Ask before unpinning a tab	Спрашивать перед откреплением вкладки
+Unpin asks once; unpin it again to confirm	Открепление спросит один раз; открепите ещё раз, чтобы подтвердить
+Ask before archiving a session	Спрашивать перед архивированием сессии
+Archive on a row of the Sessions panel asks once; press it again to confirm	Архивирование в строке панели сессий спросит один раз; нажмите ещё раз, чтобы подтвердить
+Warn when a limit is near	Предупреждать о близком лимите
+Says so once in the Thread, for each window of the plan, when 80% of it is used	Скажет об этом один раз в Треде для каждого окна тарифа, когда использовано 80% лимита
+The tone of Sound stays silent while a Focus of the Mac is on	Сигнал в колонке Sound молчит, пока на Mac включён режим «Фокусирование»
+Stay quiet in a Focus	Молчать в режиме «Фокусирование»
+# Settings: the Appearance page (src/settings_ui.rs, src/settings_ui/terminal_page.rs, sheet_rows.rs, pane_rows.rs, scene_rows.rs, theme_*.rs, own_themes.rs)
+Theme	Тема
+Theme and tabs	Тема и вкладки
+Color scheme	Цветовая схема
+The look of the window and the Terminal	Внешний вид окна и терминала
+Tabs	Вкладки
+Along the top, or in a list at the side	Сверху или списком сбоку
+Size and text	Размер и текст
+Interface size	Размер интерфейса
+Scales the whole window; panes keep their own text size	Масштабирует всё окно; панели сохраняют свой размер текста
+Density	Плотность
+Comfortable	Свободно
+Compact	Компактно
+Compact makes list and palette rows lower	«Компактно» делает строки списков и палитры ниже
+Pane style	Стиль панелей
+Compact: a lower pane head and less room	«Компактно»: заголовок панели ниже, а места меньше
+Interface font	Шрифт интерфейса
+The words of the window, not the panes	Слова окна, а не панелей
+Icons	Значки
+Agent icons	Значки агентов
+Plain: one quiet style. Colour: each agent in its own colours	«Простые»: один спокойный стиль. «Цветные»: каждый агент в своих цветах
+Plain	Простые
+Colour	Цветные
+File icons	Значки файлов
+Calm	Спокойные
+Colour tints the icon of a file by its type and puts one before each name in Changes	«Цветные» красят значок файла по его типу и ставят значок перед каждым именем в «Изменениях»
+Active panes	Активные панели
+Active tabs	Активные вкладки
+Never	Никогда
+Drawn	Нарисованные
+Themed	В цвет темы
+Ink	Цвет текста
+Show activity in tabs	Показывать активность во вкладках
+The dot and the turning dots on a tab that say how its agent is	Точка и вращающиеся точки на вкладке показывают, как дела у её агента
+Tab icon tint	Оттенок значков вкладок
+Which colour the pictures on the tab icons are drawn in	Каким цветом рисуются картинки на значках вкладок
+Accent	Акцент
+Tab icon count	Число значков вкладки
+How many pane icons a tab shows at the most	Сколько значков панелей вкладка показывает самое большее
+Tab list	Список вкладок
+Tab details	Подробности вкладок
+Branch	Ветка
+Ports	Порты
+Last message	Последнее сообщение
+Tab position	Положение вкладок
+Top	Сверху
+Bottom	Снизу
+Left	Слева
+Right	Справа
+Switch tabs with the wheel	Переключать вкладки колесом
+A turn of the wheel over the list goes to the next tab	Поворот колеса над списком переключает на следующую вкладку
+Bar when the list is away	Верхняя панель, когда списка нет
+Whether the top buttons stay drawn, or come with the pointer	Остаются ли верхние кнопки на месте или появляются вместе с указателем
+Does nothing while Tabs is Horizontal: there is no list	Ничего не меняет, пока вкладки расположены горизонтально: списка нет
+The edge the list stands at; Files and Changes go to the other	Край, у которого стоит список; «Файлы» и «Изменения» уходят к другому
+Model under Threads	Модель под Тредами
+The agent and its model under the name, in the tab list and in Sessions	Агент и его модель под названием — в списке вкладок и в панели сессий
+Project order	Порядок проектов
+By hand	Вручную
+Recent	Недавние
+Created	Новые
+Which project the tab list shows first: by hand, last used or newest	Какой проект список вкладок показывает первым: по вашему порядку, по последнему использованию или самый новый
+Button order	Порядок кнопок
+Standard	По умолчанию
+Reversed	Обратный
+Turns round the buttons at the head and foot of the list	Меняет порядок кнопок в начале и в конце списка
+Sidebar text size	Размер текста боковой панели
+Tab and session titles; System follows the system’s sidebar size	Заголовки вкладок и сессий; «Система» берёт размер боковой панели из системы
+Window style	Стиль окна
+Interface style	Стиль интерфейса
+Glass amount	Степень прозрачности
+Buttons	Кнопки
+Which buttons the top bar and a pane’s head show	Какие кнопки показывают верхняя панель и заголовок панели
+Top bar…	Верхняя панель…
+Pane head…	Заголовок панели…
+Empty Thread background	Фон пустого Треда
+What stands behind an empty Thread before its first message	Что стоит за пустым Тредом до первого сообщения
+Pane glass	Стекло панелей
+Each pane stands on a layer of glass of its own, in the Glass look	В оформлении Glass каждая панель стоит на собственном слое стекла
+Needs macOS 26: this computer has no liquid glass	Нужна macOS 26: на этом компьютере нет жидкого стекла
+Text contrast	Контрастность текста
+Higher	Выше
+Higher makes the window’s words stand out	«Выше» делает слова окна заметнее
+Tint with theme	Оттенок от темы
+Off keeps the list and bars neutral under a coloured pane	Если выключено, список и панели остаются нейтральными под цветной панелью
+Reduce motion	Меньше движения
+On changes tabs and panels at once	Если включено, вкладки и панели меняются сразу
+Animation style	Стиль анимации
+Snappy	Быстрая
+Natural	Естественная
+Natural swings a little; Off moves panes and the list at once	«Естественная» слегка покачивается; «Выкл.» двигает панели и список сразу
+Diff colours	Цвета изменений
+Colour-blind	Для дальтоников
+High contrast	Высокий контраст
+Colours of added and removed lines	Цвета добавленных и удалённых строк
+Plus lets more of the desktop through	Плюс пропускает больше рабочего стола
+Pane head	Заголовок панели
+Hidden: only a pane that needs you keeps its head	«Скрыто»: заголовок остаётся только у панели, которой нужны вы
+Your schemes	Ваши схемы
+Import	Импорт
+Import theme	Импортировать тему
+Import from another terminal	Импорт из другого терминала
+Import…	Импорт…
+Text smoothing	Сглаживание текста
+Thinner	Тоньше
+Thinner draws pale text lighter on a dark look, from the next start	«Тоньше» рисует бледный текст легче на тёмном оформлении, со следующего запуска
+Light and dark looks	Светлое и тёмное оформление
+Color schemes	Цветовые схемы
+Scheme editor	Редактор схем
+Cards	Карточки
+Sheet	Лист
+Cards keep a gap between panes; a sheet is one surface cut by thin lines, and the panes touch	У «Карточек» между панелями есть зазор; «Лист» — одна поверхность, разрезанная тонкими линиями, и панели касаются друг друга
+Between panes	Между панелями
+Top to bottom	Сверху донизу
+Between panes only, or on to the top and bottom of the window; it does nothing while the panes are cards	Только между панелями или дальше, до верха и низа окна; не действует, пока панели — карточки
+Pane surface	Поверхность панелей
+Panes stand on	Панели стоят на
+Lines of a sheet	Линии листа
+Tone of the lines	Тон линий
+Darker	Темнее
+Lighter	Светлее
+Automatic is the theme’s own line; Darker or Lighter pushes it further from the surface it is on	«Автоматически» — собственная линия темы; «Темнее» или «Светлее» уводит её дальше от поверхности, на которой она лежит
+Subtle	Слабо
+Deep	Глубоко
+Scene parallax	Параллакс сцены
+How far the layers of the scene follow the pointer	Насколько слои сцены следуют за указателем
+Highlight the pane in front	Выделять панель впереди
+Draws a line round the pane that has the keyboard; off, every pane looks alike	Рисует линию вокруг панели, у которой клавиатура; если выключено, все панели выглядят одинаково
+Line round the pane in front	Линия вокруг панели впереди
+Palette colour for the line	Цвет линии из палитры
+Strength of the line	Сила линии
+How much of its colour the line is drawn with, from 10% to 100%	Какая доля цвета идёт в линию, от 10% до 100%
+Opacity of the line	Непрозрачность линии
+Movement of the line	Движение линии
+Rim light on the line	Подсветка края линии
+The line is lighter at the bottom right, as light lies on a rim	Линия светлее внизу справа, как свет ложится на край
+Fade panes that are not in front	Приглушать панели, которые не впереди
+Amount of the fade	Степень приглушения
+Fade panes when the window is in the back	Приглушать панели, когда окно сзади
+Focus follows mouse	Фокус следует за мышью
+Pane buttons at rest	Кнопки панели в покое
+On keeps them in sight, faint, until the pointer comes	Если включено, они остаются на виду бледными, пока не придёт указатель
+Smooth resizing	Плавное изменение размера
+The text follows a drag at once; the program is told when it stops	Текст следует за перетаскиванием сразу; программе сообщают, когда оно закончится
+Terminal anchoring	Привязка терминала
+Experimental: where the spare height of a pane goes, under the last row or above the first	Экспериментально: куда уходит лишняя высота панели — под последнюю строку или над первую
+Keep panes even	Выравнивать размеры панелей
+# Settings: the Notifications page (src/settings_ui.rs, notify_grid.rs, tone_rows.rs, banner.rs)
+Banners	Баннеры
+All banners at once, while you are elsewhere	Все баннеры сразу, пока вы в другом приложении
+Dock badge	Значок в Dock
+The number on the Dock icon, for the states ticked under Badge	Число на значке Dock для состояний, отмеченных в колонке Badge
+Dock badge counts	Что считает значок в Dock
+Notice position	Положение уведомлений
+Top left	Вверху слева
+Top center	Вверху по центру
+Top right	Вверху справа
+Bottom left	Внизу слева
+Bottom center	Внизу по центру
+Bottom right	Внизу справа
+Bell	Звонок
+A program’s bell, while you are elsewhere	Звонок программы, пока вы в другом приложении
+Messages from programs	Сообщения от программ
+A program’s own notices, while you are elsewhere	Собственные уведомления программ, пока вы в другом приложении
+When a command ends	Когда команда завершилась
+Tells you if it ran this long	Сообщит, если она шла так долго
+Say how it ended	Сказать, чем всё закончилось
+Adds the exit code, in shells that say where commands are	Добавляет код завершения в оболочках, которые сообщают, где находятся команды
+An agent that goes quiet	Агент замолчал
+Done or waiting, after this long	Готов или ждёт — спустя столько времени
+Buttons on banners	Кнопки на баннерах
+Tell me when a limit resets	Сообщить, когда лимит сбросится
+Go on when a limit resets	Продолжить, когда лимит сбросится
+Test notification	Проверочное уведомление
+Send a test	Отправить проверку
+Shows one banner and plays one tone, as set above	Покажет один баннер и сыграет один сигнал, как настроено выше
+Banners are off, so only the tone plays	Баннеры выключены, поэтому играет только сигнал
+How loud the tones are; the system’s volume still applies	Насколько громкие сигналы; громкость системы тоже действует
+Where the line that says what the window did stands over the panes	Где над панелями стоит строка о том, что сделало окно
+What each state sounds like	Как звучит каждое состояние
+Heard when the Sound switch of a state is on above. Play lets you hear one now	Звучит, когда выше включён переключатель Sound у состояния. Кнопка воспроизведения даёт послушать сразу
+Tick	Тик
+Rise	Подъём
+Fall	Спад
+Chime	Перезвон
+Drop	Капля
+Knock	Стук
+Trill	Трель
+Sound when working	Звук, когда идёт работа
+Sound when it needs you	Звук, когда вы нужны
+Sound on an error	Звук при ошибке
+Sound when done	Звук по завершении
+Play this sound	Проиграть этот звук
+{n} problem with the keys in the config file	{n} проблема с клавишами в файле настроек	{n} проблемы с клавишами в файле настроек	{n} проблем с клавишами в файле настроек
+and {} more	и ещё {}
+Click on the menu bar icon	Щелчок по значку в строке меню
