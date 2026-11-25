@@ -2,8 +2,6 @@
 //! No real agent runs: a command is `sh -c` with a script, or a script that stands in under the agent's own name in a folder of the test's.
 
 use super::*;
-// Only the tests that run a stand-in script (a Unix's `sh`) make a scratch folder: Windows would count the import unused.
-#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
 fn words(line: &[&str]) -> Vec<String> {
@@ -186,6 +184,24 @@ fn sh(name: &str, script: &str, within: Duration) -> Result<String, String> {
     run_command(Path::new("/bin/sh"), &["-c", script], scratch.create(), within)
 }
 
+/// `sh`, for the system that runs the test: the script `script` for a Unix, and for a Windows the lines `windows` of a batch file that is run as the program of the command. What it
+/// says has the line ends of a Unix: a batch file says `\r\n`, and the test reads what the command printed and not how a system ends its lines.
+fn ran(name: &str, script: &str, windows: &str, within: Duration) -> Result<String, String> {
+    #[cfg(unix)]
+    {
+        let _ = windows;
+        sh(name, script, within)
+    }
+    #[cfg(windows)]
+    {
+        let _ = script;
+        let scratch = Scratch::new(name);
+        let dir = scratch.create();
+        let program = crate::testkit::stage_windows::batch(dir, "stand-in", windows);
+        run_command(&program, &[], dir, within).map(|said| said.replace("\r\n", "\n"))
+    }
+}
+
 /// Whether the process with this number is gone, asked for a moment (a process that was killed is a zombie until the one that holds it lets it go).
 #[cfg(unix)]
 fn gone(pid: i32) -> bool {
@@ -200,7 +216,6 @@ fn gone(pid: i32) -> bool {
     false
 }
 
-#[cfg(unix)]
 fn pid_in(file: &Path) -> i32 {
     let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(2));
     while Instant::now() < until {
@@ -212,15 +227,20 @@ fn pid_in(file: &Path) -> i32 {
     panic!("no number in {}", file.display());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_command_that_prints_is_read_to_its_end_and_an_error_says_what_the_program_said() {
-    assert_eq!(sh("probe-run-prints", "echo a/b; echo c/d", Duration::from_secs(20)), Ok("a/b\nc/d\n".to_string()));
-    let failed = sh("probe-run-fails", "echo 'not signed in' >&2; echo 'second line' >&2; exit 3", Duration::from_secs(20)).expect_err("an exit with a code is an error");
+    assert_eq!(ran("probe-run-prints", "echo a/b; echo c/d", "echo a/b\necho c/d", Duration::from_secs(20)), Ok("a/b\nc/d\n".to_string()));
+    let failed = ran(
+        "probe-run-fails",
+        "echo 'not signed in' >&2; echo 'second line' >&2; exit 3",
+        ">&2 echo not signed in\n>&2 echo second line\nexit /b 3",
+        Duration::from_secs(20),
+    )
+    .expect_err("an exit with a code is an error");
     assert!(failed.contains("code 3") && failed.contains("second line"), "{failed}");
-    let silent = sh("probe-run-silent", "exit 7", Duration::from_secs(20)).expect_err("an error with nothing said");
+    let silent = ran("probe-run-silent", "exit 7", "exit /b 7", Duration::from_secs(20)).expect_err("an error with nothing said");
     assert!(silent.contains("code 7"), "{silent}");
-    assert_eq!(sh("probe-run-nothing", "exit 0", Duration::from_secs(20)), Ok(String::new()), "a program that prints nothing is ended well, and is no list (`read_in`)");
+    assert_eq!(ran("probe-run-nothing", "exit 0", "exit /b 0", Duration::from_secs(20)), Ok(String::new()), "a program that prints nothing is ended well, and is no list (`read_in`)");
 }
 
 #[cfg(unix)]
@@ -259,7 +279,6 @@ fn a_command_that_ends_and_leaves_a_child_with_its_output_is_not_waited_for() {
     assert!(gone(pid_in(&started)));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_program_that_is_not_there_says_so() {
     let scratch = Scratch::new("probe-run-missing");
@@ -279,18 +298,33 @@ fn stand_in(dir: &Path, name: &str, script: &str) -> PathBuf {
     path
 }
 
-#[cfg(unix)]
+/// `stand_in`, for the system that runs the test: the script `script` for a Unix, and for a Windows the batch file `NAME.cmd` that a package manager puts where it puts the program of an
+/// agent, with the lines `windows`.
+fn standing_in(dir: &Path, name: &str, script: &str, windows: &str) -> PathBuf {
+    #[cfg(unix)]
+    {
+        let _ = windows;
+        stand_in(dir, name, script)
+    }
+    #[cfg(windows)]
+    {
+        let _ = script;
+        crate::testkit::stage_windows::batch(dir, name, windows)
+    }
+}
+
 fn command_plan(program: &'static str, argv: &'static [&'static str], parse: Parse) -> Plan {
     Plan::Command { program, argv, parse, within: Duration::from_secs(20) }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_command_read_runs_in_a_folder_of_its_own_that_is_taken_away_and_gives_the_models() {
     let scratch = Scratch::new("probe-read-command");
     let dir = scratch.create();
     let log = dir.join("where.log");
-    stand_in(dir, "opencode", &format!("pwd >> '{}'\nprintf '%s\\n' \"$@\" >> '{}'\necho anthropic/claude\necho openai/gpt-5", log.display(), log.display()));
+    // On Windows the program says where it is with `cd` and each word it was given with a loop that `shift`s.
+    let windows = format!("cd >> \"{log}\"\n:next\nif \"%~1\"==\"\" goto done\n>> \"{log}\" echo %~1\nshift\ngoto next\n:done\necho anthropic/claude\necho openai/gpt-5", log = log.display());
+    standing_in(dir, "opencode", &format!("pwd >> '{}'\nprintf '%s\\n' \"$@\" >> '{}'\necho anthropic/claude\necho openai/gpt-5", log.display(), log.display()), &windows);
     let plan = command_plan("opencode", &["models"], Parse::Slugs);
     let read = read_in(&plan, "OpenCode", &[dir.to_path_buf()], None).expect("the models");
     assert_eq!(read, rows(&[("anthropic/claude", "anthropic/claude"), ("openai/gpt-5", "openai/gpt-5")]));
@@ -302,15 +336,14 @@ fn a_command_read_runs_in_a_folder_of_its_own_that_is_taken_away_and_gives_the_m
     assert_eq!(lines.next(), Some("models"), "the words of the card and no other");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_command_that_prints_nothing_that_is_a_model_is_no_list_and_a_program_that_is_not_found_says_where_it_looked() {
     let scratch = Scratch::new("probe-read-nothing");
     let dir = scratch.create();
-    stand_in(dir, "pi", "echo 'No models available. Set an API key.'");
+    standing_in(dir, "pi", "echo 'No models available. Set an API key.'", "echo No models available. Set an API key.");
     let plan = command_plan("pi", &["--list-models"], Parse::PiTable);
     assert_eq!(read_in(&plan, "pi", &[dir.to_path_buf()], None), Err("it listed no model that could be read".to_string()));
-    stand_in(dir, "pi", "exit 0");
+    standing_in(dir, "pi", "exit 0", "exit /b 0");
     assert_eq!(read_in(&plan, "pi", &[dir.to_path_buf()], None), Err("it listed no model that could be read".to_string()), "a program that prints nothing is no list either");
     let missing = read_in(&command_plan("not-installed-anywhere", &["models"], Parse::Slugs), "x", &[dir.to_path_buf()], None).expect_err("not found");
     assert!(missing.contains("not-installed-anywhere") && missing.contains("not found"), "{missing}");
@@ -327,6 +360,7 @@ fn login_shell_with(dir: &Path, hidden: &Path) -> PathBuf {
     stand_in(&shells, "sh", &format!("PATH='{}':\"$PATH\"\nexport PATH\nwhile [ \"$1\" = -l ] || [ \"$1\" = -i ]; do shift; done\nexec /bin/sh \"$@\"", hidden.display()))
 }
 
+// Stays on Unix: a Windows has no login shell to hand a program to (`os_shell::command_line` gives the words alone there), and the shell here is the `sh` that a profile script changes the PATH of.
 #[cfg(unix)]
 #[test]
 fn a_program_that_only_the_login_shell_finds_is_read_through_that_shell() {
@@ -350,6 +384,7 @@ fn a_program_that_only_the_login_shell_finds_is_read_through_that_shell() {
     assert!(lacking.contains("not-installed-anywhere") && lacking.contains("not found"), "{lacking}");
 }
 
+// Stays on Unix: the login shell is a shell of the POSIX words (`exec "$0" "$@"`), and a Windows has none to ask.
 #[cfg(unix)]
 #[test]
 fn the_login_shell_is_asked_only_where_the_places_do_not_have_the_program_and_only_if_its_words_are_the_posix_ones() {
@@ -374,6 +409,9 @@ fn the_login_shell_is_asked_only_where_the_places_do_not_have_the_program_and_on
     let fish = stand_in(&dir.join("shells"), "fish", "exit 1");
     assert_eq!(by_login_shell("opencode", &args, &[dir.to_path_buf()], Some(&fish)), None);
 }
+
+#[cfg(windows)]
+mod on_windows;
 
 // ---- what a run knows ------------------------------------------------------------------------
 
@@ -425,12 +463,11 @@ fn a_read_is_not_asked_where_it_is_not_allowed() {
     assert!(begin("no-such-card", "x", "x", SystemTime::now()).is_none());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_job_that_read_tells_the_store_and_one_that_failed_says_why_and_is_not_asked_again() {
     let scratch = Scratch::new("probe-job");
     let dir = scratch.create();
-    stand_in(dir, "opencode", "echo anthropic/claude\necho openai/gpt-5");
+    standing_in(dir, "opencode", "echo anthropic/claude\necho openai/gpt-5", "echo anthropic/claude\necho openai/gpt-5");
     let spec = card_of("probe-test-job-ok", ModelList::Command { argv: &["models"], parse: Parse::Slugs });
     // The card's own program is looked for in the folders the job was given.
     let job = ask(spec, "Job", "", None, vec![dir.to_path_buf()]).expect("a job");
