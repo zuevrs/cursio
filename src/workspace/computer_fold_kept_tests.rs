@@ -94,3 +94,23 @@ fn a_computer_that_is_gone_leaves_no_row_in_what_is_read_and_none_in_what_is_wri
     machines.update(cx, |machines, cx| machines.remove(2, cx));
     assert_eq!(written(cx, &view), json!(["studio"]), "a computer that was closed leaves no row");
 }
+
+#[gpui_kit::test]
+fn a_heading_that_is_opened_again_is_named_by_no_row_and_the_press_asks_for_the_layout_to_be_written(cx: &mut TestAppContext) {
+    // The pane has a number of its own, as what the window knows of a pane is kept for the whole run.
+    let (_guard, handle, view, _clock) = open(cx, &[(PANE + 1, "mine")], false);
+    add(cx, &view, "studio", Status::Ready, vec![told("studio", 0, "api", Look::Idle, None)]);
+    view.update(cx, |ws, _| ws.persist = true);
+    click(cx, handle, "side-machine-", "side-machine-0");
+    assert_eq!(written(cx, &view), json!(["here"]), "a heading that is folded is named");
+    view.update(cx, |ws, _| ws.save_task = None);
+    // The press that opens it again is as much news for the layout as the press that folded it: the file that named the computer must not be the one that the next run folds it by.
+    click(cx, handle, "side-machine-", "side-machine-0");
+    assert!(machines_of(cx, &view).read_with(cx, |machines, _| !machines.is_folded("here")), "the second press opened the heading");
+    assert_eq!(written(cx, &view), Value::Null, "an open heading is named by no row, and the layout says nothing of folds");
+    assert!(view.read_with(cx, |ws, _| ws.save_task.is_some()), "and the press asks for the layout to be written");
+    view.update(cx, |ws, _| {
+        ws.save_task = None;
+        ws.persist = false;
+    });
+}
