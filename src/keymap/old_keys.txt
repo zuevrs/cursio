@@ -307,6 +307,8 @@ ctrl-n	cursio::OfferDown	Offering > Input
 enter	cursio::OfferAccept	Offering > Input
 tab	cursio::OfferAccept	Offering > Input
 escape	cursio::OfferClose	Offering > Input
+ctrl-j	zed::NoAction	Palette > Input
+ctrl-k	zed::NoAction	Palette > Input
 up	cursio::QueueRowUp	QueueRows
 down	cursio::QueueRowDown	QueueRows
 escape	cursio::QueueRowExit	QueueRows

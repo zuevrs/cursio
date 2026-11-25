@@ -1516,6 +1516,9 @@ mod recent_tabs_tests;
 // Control-R and Control-Shift-R in the list of recent paths, and Control-R left to the pane everywhere else (b3651).
 #[cfg(all(test, feature = "offscreen"))]
 mod recent_path_keys_tests;
+// Control-J and Control-K in the lists of the palette, as Control-N and Control-P are, also where the key has another job (b4151).
+#[cfg(all(test, feature = "offscreen"))]
+mod palette_ctrl_jk_tests;
 // What a pane is given for its size being dragged: the look the file names, and the look it takes when the setting moves with the window open.
 #[cfg(all(test, feature = "offscreen"))]
 mod resize_look_window_tests;
