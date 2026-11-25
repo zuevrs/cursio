@@ -94,6 +94,11 @@ pub(in crate::settings_ui) const STICKY_PROMPT_WORDS: &str = "pin pinned sticky 
 pub(in crate::settings_ui) const STICKY_TODOS: &str = tr_const!("Pin the to-dos at the top");
 pub(in crate::settings_ui) const STICKY_TODOS_ABOUT: &str = tr_const!("The agent's list of to-dos stays at the top of the Thread, under the message, while you read. Off: the list is left out.");
 pub(in crate::settings_ui) const STICKY_TODOS_WORDS: &str = "pin pinned sticky todos to-dos tasks plan list drawer card top header thread chat progress checklist stays";
+/// The card of the windows that the agent looks at while it works with a computer (`computer_card`): one switch after the two cards that stick to the top. The row says where the card stands and that off
+/// leaves it out; that the pictures are the agent's own is told in the file's template and in the reference, where a line has room for it.
+pub(in crate::settings_ui) const COMPUTER_CARD: &str = tr_const!("Show the windows the agent looks at");
+pub(in crate::settings_ui) const COMPUTER_CARD_ABOUT: &str = tr_const!("While the agent uses the computer, a card at the top right of the Thread shows each window it looks at. Off: no card.");
+pub(in crate::settings_ui) const COMPUTER_CARD_WORDS: &str = "computer use screen screenshot picture pictures window windows card agent looks sees preview thread chat top right";
 /// The row of the search of what was said in the Threads (find anything): the one search finds a message by its words, out of an index that is
 /// one file in Cursio's data folder. The row says who can read it, that it stays here and what off does (his A1013d: not what the search finds, which the title says, and not where the file lies).
 pub(in crate::settings_ui) const SEARCH_THREADS: &str = "Search the words of Threads";
@@ -192,6 +197,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.suggest_next() != start.suggest_next()
         || config.sticky_prompt() != start.sticky_prompt()
         || config.sticky_todos() != start.sticky_todos()
+        || config.computer_card() != start.computer_card()
         || config.retry_failed_turns() != start.retry_failed_turns()
         || config.thread_sleep() != start.thread_sleep()
         || config.resume_agents() != start.resume_agents()
@@ -348,6 +354,9 @@ impl SettingsView {
         inside.push(self.row(tr!(STICKY_PROMPT), tr!(STICKY_PROMPT_ABOUT), STICKY_PROMPT_WORDS, sticky_prompt));
         let sticky_todos = self.switch("settings-sticky-todos", config.sticky_todos(), Pick::StickyTodos, cx);
         inside.push(self.row(tr!(STICKY_TODOS), tr!(STICKY_TODOS_ABOUT), STICKY_TODOS_WORDS, sticky_todos));
+        // The card at the top right of a Thread that shows the windows the agent looks at while it works with a computer.
+        let computer_card = self.switch("settings-computer-card", config.computer_card(), Pick::ComputerCard, cx);
+        inside.push(self.row(tr!(COMPUTER_CARD), tr!(COMPUTER_CARD_ABOUT), COMPUTER_CARD_WORDS, computer_card));
         let resume_agents = self.switch("resume-agents", config.resume_agents(), Pick::ResumeAgents, cx);
         inside.push(self.row(RESUME_AGENTS, RESUME_AGENTS_ABOUT, RESUME_AGENTS_WORDS, resume_agents));
         let ask_cold = self.switch("ask-cold-resume", config.ask_before_cold_resume, Pick::AskBeforeColdResume, cx);

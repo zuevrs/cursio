@@ -5065,6 +5065,9 @@ pub struct Config {
     /// Whether the drawer with the agent's to-dos sticks to the top of a Thread: it does, unless this says `false`, and then the list is drawn nowhere. Read it through `sticky_todos()`; the
     /// file's own word is kept so that a default is not written out.
     pub sticky_todos: Option<bool>,
+    /// Whether a Thread shows the card of the windows that the agent looks at while it works with a computer (the pictures its own calls bring): it does, unless this says `false`, and then no
+    /// card is drawn and the rows of the calls show their pictures as before. Read it through `computer_card()`; the file's own word is kept so that a default is not written out.
+    pub computer_card: Option<bool>,
     /// The models that were starred in a Thread's list of models, for each agent (`[model_stars]`, by the agent's key: `claude`, `codex` ...), as the
     /// values that the agent gave the models, in the order they were starred. A starred model stands first in its group of the list. An agent that
     /// has none has no key (the last star taken off takes it out), and a value that the agent no longer lists marks nothing (`stars_of`).
@@ -5673,6 +5676,7 @@ impl Default for Config {
             suggest_next: None,
             sticky_prompt: None,
             sticky_todos: None,
+            computer_card: None,
             model_stars: std::collections::BTreeMap::new(),
             model_hidden: std::collections::BTreeMap::new(),
             agent_program: std::collections::BTreeMap::new(),
@@ -6045,6 +6049,11 @@ impl Config {
     /// Whether the drawer with the agent's to-dos sticks to the top of a Thread: it does, unless the file says it does not.
     pub fn sticky_todos(&self) -> bool {
         self.sticky_todos.unwrap_or(true)
+    }
+
+    /// Whether a Thread shows the card of the windows that the agent looks at while it works with a computer: it does, unless the file says it does not.
+    pub fn computer_card(&self) -> bool {
+        self.computer_card.unwrap_or(true)
     }
 
     /// The models starred for the agent whose key is `agent` (`claude`), in the order they were starred: none where the file has none.
@@ -7503,6 +7512,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether the agent's list of to-dos sticks to the top of a thread, under that message. false leaves the
 # list out of the thread. (The settings, Agents, More, switch it on or off.)
 # sticky_todos = true
+# Whether a thread shows a small card of the windows the agent looks at while it works with a computer, from
+# the pictures its own calls bring (Cursio takes none itself). false shows no card, and the rows of the calls
+# show their pictures as before. (The settings, Agents, More, switch it on or off.)
+# computer_card = true
 # Whether a thread sends a turn again by itself when the service failed it before the agent said or did
 # anything (it was overloaded, or the connection dropped): after 8, 16 and 32 seconds, with a line at the
 # end of the thread that says so and a Stop, and the card that it has now once the third try fails. A login,
@@ -12002,6 +12015,10 @@ mod suggest_next_tests;
 // `sticky_prompt`, `sticky_todos`: which of the two cards at the top of a Thread stick while an answer is read.
 #[cfg(test)]
 mod sticky_cards_tests;
+
+// `computer_card`: whether a Thread shows the card of the windows that the agent looks at while it works with a computer.
+#[cfg(test)]
+mod computer_card_tests;
 
 // `thread_text`: how big the agent's words are in a Thread, apart from the window.
 #[cfg(test)]

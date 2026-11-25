@@ -693,6 +693,8 @@ mod thread_text_row;
 mod suggest_next_row;
 // The two rows after `Suggest next message` in More: `Pin the message at the top` and `Pin the to-dos at the top`, the cards that stick to the top of a Thread: what a press picks and writes, and the fold that opens for `false`.
 mod sticky_cards_row;
+// The row `Show the windows the agent looks at` of More, after `Pin the to-dos at the top`: the switch of the card of the windows an agent looks at while it works with a computer, what a press picks and writes, and the fold that opens for `false`.
+mod computer_card_row;
 // The block `Commit and pull request asks` of More, after `Custom instructions`: the words of the two asks of the Changes view, and the fold that opens for a file that has words for one.
 mod ask_words_row;
 // The row `Project order` of Appearance, after `Model under Threads`: how the projects stand in the tab list, what a press picks and writes, the place of the row and the words that find it.

@@ -782,6 +782,13 @@ impl Workspace {
                 chat.update(cx, |chat, cx| chat.set_sticky_cards(prompt, todos, cx));
             }
         }
+        if new.computer_card() != old.computer_card() {
+            // The card of the windows that the agent looks at comes or goes in every open Thread with the switch, with no restart.
+            let on = new.computer_card();
+            for chat in self.thread_views(cx) {
+                chat.update(cx, |chat, cx| chat.set_computer_card(on, cx));
+            }
+        }
         if new.show_tips != old.show_tips {
             // The line of tips under the field of an empty Thread comes or goes in every open Thread with the switch, with no restart.
             self.tips_told(new.show_tips, cx);
@@ -1127,6 +1134,45 @@ mod tests {
         let unsaid = Config { sticky_prompt: None, sticky_todos: None, ..no_todos.clone() };
         cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&unsaid, cx)));
         assert_eq!(sticks(cx, &workspace), (true, true), "a file that says nothing is the same as on");
+    }
+
+    /// Whether the Thread of the pane draws the card of the windows that the agent looks at (`ChatView::set_computer_card`).
+    fn shows_computer_card(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
+        cx.update(|cx| workspace.read(cx).panes[&THREAD].chat.as_ref().expect("the pane has a Thread").read(cx).shows_computer_card())
+    }
+
+    #[gpui_kit::test]
+    fn the_switch_for_the_card_of_the_windows_reaches_a_thread_that_is_open_and_no_other_setting_touches_it(cx: &mut TestAppContext) {
+        let (_guard, _handle, workspace) = window(cx, |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            tab_of(&mut ws, &[THREAD], "thread", window, cx);
+            ws
+        });
+        // What a program that began a conversation would have told: the pane shows a Thread (its own session, so that no other test reads it).
+        cx.update(|cx| {
+            let terminal = workspace.read(cx).panes[&THREAD].terminal.clone();
+            let hello = crate::chat::Event::Hello { who: "omp".into(), cwd: format!("/w/{THREAD}"), ready: true, session: Some(format!("computer-card-switch-test-{THREAD}")) };
+            terminal.update(cx, |terminal, cx| terminal.hears(&[crate::chat::Event::Reset, hello], cx));
+        });
+        cx.run_until_parked();
+        assert!(cx.update(|cx| workspace.read(cx).panes[&THREAD].shows_chat()), "the pane shows a Thread");
+        assert!(shows_computer_card(cx, &workspace), "a Thread has the card unless the file says it does not");
+        let start = cx.update(|cx| workspace.read(cx).config.clone());
+        // The switch is turned off in the settings: the Thread that is open takes it up, with no restart.
+        let off = Config { computer_card: Some(false), ..start.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&off, cx)));
+        assert!(!shows_computer_card(cx, &workspace), "the open Thread took the switch");
+        // Another setting that is saved says nothing of the card: the Thread stays as the switch left it.
+        let other = Config { show_thoughts: Some(false), ..off.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&other, cx)));
+        assert!(!shows_computer_card(cx, &workspace), "a save of another switch did not put the card back");
+        // The file says it is on, in as many words, or says nothing: the same.
+        let on = Config { computer_card: Some(true), ..other.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&on, cx)));
+        assert!(shows_computer_card(cx, &workspace), "the open Thread took the switch back");
+        let unsaid = Config { computer_card: None, ..off.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&unsaid, cx)));
+        assert!(shows_computer_card(cx, &workspace), "a file that says nothing is the same as on");
     }
 
     /// The step of the size of the agent's words in the Thread of the pane (`ChatView::set_thread_text`).

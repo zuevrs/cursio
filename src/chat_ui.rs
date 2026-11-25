@@ -1593,6 +1593,9 @@ pub struct ChatView {
     computer_card_hot: bool,
     /// The time that the window was last asked to be drawn again for, and the wait for it: the card draws a frame only for half a minute, and nothing else need move at the end of it.
     computer_card_wake: Option<(Instant, gpui_kit::Task<()>)>,
+    /// Whether the card is drawn at all (the switch `Show the windows the agent looks at` of the settings: what the file says when the Thread is made, and what the settings say after that,
+    /// `set_computer_card`). The pictures are taken in either way, so that a card that is switched on in the middle of a turn shows what the agent has looked at in the last half minute.
+    computer_card_on: bool,
     /// The quiet line of tips under the field of the empty Thread (the switch `Show tips in a new Thread` of the settings: what the file says when the Thread is made, and what the settings
     /// say after that, `set_show_tips`), and what it keeps of its change from one tip to the next (`tips`).
     tips: tips::Tips,
@@ -2250,6 +2253,7 @@ impl ChatView {
             computer_card: Default::default(),
             computer_card_hot: false,
             computer_card_wake: None,
+            computer_card_on: config_of_the_thread().computer_card(),
             tips: tips::Tips::of(config_of_the_thread().show_tips),
             show_status_bar: config_of_the_thread().show_status_bar,
             stars: model_stars::Book::of(&config_of_the_thread().model_stars),
