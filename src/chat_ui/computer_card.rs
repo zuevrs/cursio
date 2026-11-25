@@ -313,7 +313,7 @@ impl ChatView {
     pub(super) fn computer_card_layer(&mut self, margin: f32, gutter: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
         let now = widgets::now();
-        let room = self.narrow_class() >= narrow::Class::Wide;
+        let room = self.computer_card_on && self.narrow_class() >= narrow::Class::Wide;
         let shown: Vec<Shown> = if room {
             self.computer_card
                 .shown(now)
@@ -367,6 +367,24 @@ impl ChatView {
             .child(pointer_on_card(&view));
         let card = div().flex().justify_end().px(px(CARD_SIDE)).child(named(card, || "computer-card".to_string()));
         Some(in_column(card).absolute().top_0().left_0().right_0().pl(px(margin + gutter)).pr(px(margin)).into_any_element())
+    }
+
+    /// The switch of the settings for the card, as it tells a Thread that is open: the card is drawn or left out at once, with no restart. A card that stands when the switch goes off takes its
+    /// keyboard back to the field, as one that a turn's end took (`computer_card_layer`).
+    pub fn set_computer_card(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.computer_card_on == on {
+            return;
+        }
+        self.computer_card_on = on;
+        self.computer_card_hot = false;
+        cx.notify();
+    }
+
+    /// Whether the card is switched on for this Thread, as the settings last told it: what the tests of the window around it read. Only those tests ask: a method that nobody calls in a build
+    /// without them is a fault of `clippy -D warnings`.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn shows_computer_card(&self) -> bool {
+        self.computer_card_on
     }
 
     /// Whether the keyboard is on one of the card's stops, a frame or the close button.

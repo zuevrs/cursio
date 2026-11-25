@@ -10,7 +10,7 @@ fn opens(file: &str) -> bool {
 }
 
 /// Every row that `More` has a state of, as a file would move it, with the row it is.
-const MOVED: [(&str, &str); 23] = [
+const MOVED: [(&str, &str); 24] = [
     ("Programs to follow", "agent_programs = [\"my-agent\"]"),
     ("Agents in the palette", "[[agents]]\nname = \"mine\"\ncommand = \"mine --go\""),
     ("Let agents bring a tab to the front", "agents_may_focus = true"),
@@ -27,6 +27,7 @@ const MOVED: [(&str, &str); 23] = [
     ("Suggest next message", "suggest_next = false"),
     ("Pin the message at the top", "sticky_prompt = false"),
     ("Pin the to-dos at the top", "sticky_todos = false"),
+    ("Show the windows the agent looks at", "computer_card = false"),
     ("Show tips in a new Thread", "show_tips = false"),
     // A unit test is no person's own window, where the key is off until it is said: `true` is the word that moves it here (`window_tests/scratch_threads_switch.rs` says both ends in the window of a person).
     ("Folder for a Thread with no project", "scratch_threads = true"),
@@ -38,13 +39,14 @@ const MOVED: [(&str, &str); 23] = [
 ];
 
 /// What a file says when it says what is already so, in as many words: not a change.
-const SAID: [&str; 15] = [
+const SAID: [&str; 16] = [
     "",
     "diff_view = \"unified\"",
     "thread_text = \"normal\"",
     "suggest_next = true",
     "sticky_prompt = true",
     "sticky_todos = true",
+    "computer_card = true",
     "show_thoughts = true",
     "new_page = true",
     "thread_sleep = \"30m\"",

@@ -1566,5 +1566,9 @@ Reads {read} to 1 on the pane; needs {least}. The look's own fill is used	Кон
 This Mac	Этот Mac
 this Mac	этот Mac
 # The card of the windows that the agent looks at while it works with a computer (src/chat_ui/computer_card.rs)
+# The card of the windows that the agent looks at while it works with a computer (src/chat_ui/computer_card.rs) and the switch for it in the settings (src/settings_ui/catalogue_page/more.rs)
 Window {number}	Окно {number}
 Close	Закрыть
+Open the picture	Открыть картинку
+Show the windows the agent looks at	Показывать окна, на которые смотрит агент
+While the agent uses the computer, a card at the top right of the Thread shows each window it looks at. Off: no card.	Пока агент работает с компьютером, карточка справа вверху в Thread показывает каждое окно, на которое он смотрит. Выкл.: карточки нет.

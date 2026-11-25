@@ -579,6 +579,9 @@ pub enum Pick {
     StickyPrompt(bool),
     /// Whether the drawer with the agent's to-dos sticks to the top of a Thread (`sticky_todos`: on unless the file says `false`; the row `Pin the to-dos at the top` of the Agents page).
     StickyTodos(bool),
+    /// Whether a Thread shows the card of the windows that the agent looks at while it works with a computer (`computer_card`: on unless the file says `false`; the row `Show the windows the agent
+    /// looks at` of the Agents page).
+    ComputerCard(bool),
     /// What goes along when a Thread is switched to another agent (`switch_carries`: `everything` unless the file says otherwise; the row `When I switch agent, carry`
     /// of the Agents page).
     SwitchCarries(config::SwitchCarries),
@@ -1267,6 +1270,7 @@ impl Pick {
             Pick::SuggestNext(on) => one("", "suggest_next", Setting::Bool(*on)),
             Pick::StickyPrompt(on) => one("", "sticky_prompt", Setting::Bool(*on)),
             Pick::StickyTodos(on) => one("", "sticky_todos", Setting::Bool(*on)),
+            Pick::ComputerCard(on) => one("", "computer_card", Setting::Bool(*on)),
             Pick::SwitchCarries(carries) => one("", "switch_carries", Setting::Text(carries.word().to_string())),
             Pick::ExtendedPalette(on) => one("terminal", "extended_palette", Setting::Bool(*on)),
             Pick::ExtendedPaletteDark(on) => one("terminal", "extended_palette_dark", Setting::Bool(*on)),

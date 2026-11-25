@@ -350,3 +350,37 @@ fn a_frame_goes_when_half_a_minute_passes_without_a_new_picture_of_its_window_an
     let boxes = wide(cx, handle, &view);
     assert!(boxes.contains_key("chat-transcript") && cards(&boxes).is_empty(), "and the card goes with its last frame: {:?}", cards(&boxes));
 }
+
+#[gpui_kit::test]
+fn the_switch_of_the_settings_leaves_the_card_out_and_brings_it_back_with_what_was_looked_at_meanwhile(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, at_work());
+    hear(cx, handle, &terminal, &view, call("a", SHOT, "window: 12", &[picture("switch-a", 640, 400)]));
+    assert_eq!(cards(&wide(cx, handle, &view)).len(), 3, "the card is there while the switch is on, as it is until the file says it is not");
+    keyboard_on(cx, handle, &view, "computer-card-frame-0");
+    cx.update(|cx| view.update(cx, |view, cx| view.set_computer_card(false, cx)));
+    let boxes = wide(cx, handle, &view);
+    assert!(boxes.contains_key("chat-transcript") && cards(&boxes).is_empty(), "off leaves the card out: {:?}", cards(&boxes));
+    cx.run_until_parked();
+    let (card_stop, field) = cx.update_window(handle, |_, window, cx| (view.read(cx).computer_card_has_the_keyboard(window, cx), view.read(cx).focus.is_focused(window))).expect("the window is open");
+    assert!(!card_stop && field, "the keyboard that was on the card is in the field again: on the card {card_stop}, in the field {field}");
+    // The pictures that the agent's calls bring are still taken in, so that the card that is switched on again shows the windows of the last half minute.
+    hear(cx, handle, &terminal, &view, call("b", SHOT, "window: 13", &[picture("switch-b", 640, 400)]));
+    assert!(cards(&wide(cx, handle, &view)).is_empty(), "a picture that comes while the switch is off brings no card");
+    cx.update(|cx| view.update(cx, |view, cx| view.set_computer_card(true, cx)));
+    assert_eq!(cards(&wide(cx, handle, &view)).len(), 4, "on again, the card stands with both windows");
+    assert_eq!(frames(cx, &view), ["w:13", "w:12"]);
+}
+
+#[gpui_kit::test]
+fn a_thread_made_under_a_file_that_leaves_the_card_out_draws_none_and_one_made_under_a_file_that_says_nothing_draws_it(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    for (file, wanted) in [("", 3), ("computer_card = true", 3), ("computer_card = false", 0)] {
+        let config = crate::config::Config::parse(file).unwrap_or_else(|error| panic!("{file:?} is a file: {error}"));
+        let (_guard, handle, terminal, view) = with_test_config(config, || chat_window(cx, true, at_work()));
+        hear(cx, handle, &terminal, &view, call("a", SHOT, "window: 12", &[picture("made-a", 640, 400)]));
+        let boxes = wide(cx, handle, &view);
+        assert!(boxes.contains_key("chat-transcript"), "{file:?}: the Thread is drawn");
+        assert_eq!(cards(&boxes).len(), wanted, "{file:?}: {:?}", cards(&boxes));
+    }
+}
