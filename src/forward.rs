@@ -756,7 +756,6 @@ pub fn retry(machine: &str, local: u16) {
 
 /// One line for each forward that is being made, for a test that reads what runs.
 #[cfg(test)]
-#[cfg(unix)]
 pub fn describe(machine: &str) -> String {
     let mut lines: Vec<(u16, String)> = runs()
         .lock()
@@ -787,11 +786,13 @@ mod job_tests;
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    mod on_windows;
+
     fn machine(name: &str) -> MachineConfig {
         MachineConfig { name: name.into(), host: "me@devbox.example.com".into(), command: None, ssh_args: Vec::new(), watch: false }
     }
 
-    #[cfg(unix)]
     fn forward(machine: &str, local: u16, remote: u16, on: bool) -> ForwardConfig {
         ForwardConfig { name: format!("{machine}:{local}"), machine: machine.into(), local, remote, label: Some("a label; rm -rf /".into()), on }
     }
@@ -814,13 +815,11 @@ mod tests {
 
     /// A stand-in for ssh, in a folder of its own. It writes how many times it was started to `count`.
     /// Staged by `testkit::stage`, so a concurrent `fork` never sees a half-written script.
-    #[cfg(unix)]
     struct Standin {
         dir: std::path::PathBuf,
         program: String,
     }
 
-    #[cfg(unix)]
     impl Standin {
         #[cfg(unix)]
         fn new(name: &str, body: &str) -> Standin {
@@ -841,15 +840,29 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     impl Drop for Standin {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.dir);
         }
     }
 
+    impl Standin {
+        /// `Standin::new` for a test of both systems: on a Unix the script `body`, and on Windows the program of `on_windows` that does what the word `windows` says (`hold`, `fail:WORDS`, `blip:WORDS`).
+        fn for_both(name: &str, body: &str, windows: &str) -> Standin {
+            #[cfg(unix)]
+            {
+                let _ = windows;
+                Standin::new(name, body)
+            }
+            #[cfg(windows)]
+            {
+                let _ = body;
+                on_windows::standin(name, windows)
+            }
+        }
+    }
+
     /// Waits for something to be so; the 30 s ceiling leaves headroom for a busy test machine while a quiet one finishes in milliseconds.
-    #[cfg(unix)]
     fn until(what: &str, mut so: impl FnMut() -> bool) {
         let began = Instant::now();
         while !so() {
@@ -862,6 +875,11 @@ mod tests {
     fn alive(pid: i32) -> bool {
         // SAFETY: signal 0 only asks whether the process is there.
         pid > 0 && unsafe { libc::kill(pid, 0) } == 0
+    }
+
+    #[cfg(windows)]
+    fn alive(pid: i32) -> bool {
+        pid > 0 && crate::os_process::is_alive(pid)
     }
 
     #[test]
@@ -918,10 +936,9 @@ mod tests {
         assert_eq!(link(3000), "http://localhost:3000");
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_forward_is_listening_when_its_port_is_held_and_ends_with_the_computer() {
-        let standin = Standin::new("listen", "exec sleep 600");
+        let standin = Standin::for_both("listen", "exec sleep 600", "hold");
         let (local, name) = (free_port(), "fwd-listen");
         sync_with(&standin.program, UNIT, &machine(name), &[forward(name, local, 8080, true)]);
         until("it to start", || standin.started() == 1);
@@ -951,10 +968,9 @@ mod tests {
         drop(held);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_port_that_is_taken_fails_once_and_is_made_when_it_is_asked_for_again() {
-        let standin = Standin::new("taken", "echo 'bind [127.0.0.1]:1: Address already in use' >&2; exit 255");
+        let standin = Standin::for_both("taken", "echo 'bind [127.0.0.1]:1: Address already in use' >&2; exit 255", "fail:bind [127.0.0.1]:1: Address already in use");
         let (local, name) = (free_port(), "fwd-taken");
         // Something holds the port: ssh is not even started.
         let held = TcpListener::bind((Ipv4Addr::LOCALHOST, local)).unwrap();
@@ -976,17 +992,17 @@ mod tests {
         stop_machine(name);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_forward_that_meets_a_blip_of_a_port_in_use_is_started_once_more_and_listens() {
         // ssh is told the port is in use although nothing has it: its bind came just as this program looked at the port by
         // binding it for an instant (`taken`, every `LOOK`). The stand-in says so the first time it is started (it counts its starts
         // in `count`, with builtins only) and holds on the second; the test is the one that holds the port, as in the test above.
-        let standin = Standin::new(
+        let standin = Standin::for_both(
             "blip",
             "n=0; while read -r line; do n=$((n+1)); done < \"${0%/*}/count\"\n\
              [ \"$n\" -ge 2 ] || { echo 'bind [127.0.0.1]:1: Address already in use' >&2; exit 255; }\n\
              exec sleep 600",
+            "blip:bind [127.0.0.1]:1: Address already in use",
         );
         let (local, name) = (free_port(), "fwd-blip");
         sync_with(&standin.program, Duration::from_millis(10), &machine(name), &[forward(name, local, local, true)]);
@@ -1011,10 +1027,9 @@ mod tests {
         drop(held);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_login_that_is_refused_is_failed_with_what_to_do_and_not_asked_again_and_again() {
-        let standin = Standin::new("login", "echo 'me@devbox: Permission denied (publickey).' >&2; exit 255");
+        let standin = Standin::for_both("login", "echo 'me@devbox: Permission denied (publickey).' >&2; exit 255", "fail:me@devbox: Permission denied (publickey).");
         let (local, name) = (free_port(), "fwd-login");
         sync_with(&standin.program, Duration::from_millis(10), &machine(name), &[forward(name, local, local, true)]);
         until("it to fail", || matches!(state(name, local), Some(State::Failed(_))));
@@ -1024,10 +1039,9 @@ mod tests {
         stop_machine(name);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_forward_whose_ssh_ends_by_itself_is_made_again_after_a_pause_that_grows() {
-        let standin = Standin::new("lost", "echo 'Connection reset by peer' >&2; exit 255");
+        let standin = Standin::for_both("lost", "echo 'Connection reset by peer' >&2; exit 255", "fail:Connection reset by peer");
         let (local, name) = (free_port(), "fwd-lost");
         sync_with(&standin.program, Duration::from_millis(15), &machine(name), &[forward(name, local, local, true)]);
         until("three tries", || standin.started() >= 3);
@@ -1041,10 +1055,9 @@ mod tests {
         assert_eq!((pause(1, UNIT), pause(2, UNIT), pause(3, UNIT), pause(6, UNIT), pause(40, UNIT)), (UNIT, UNIT * 2, UNIT * 4, UNIT * 30, UNIT * 30));
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_forwards_that_are_on_are_the_ones_that_run_and_a_change_is_taken_up() {
-        let standin = Standin::new("sync", "exec sleep 600");
+        let standin = Standin::for_both("sync", "exec sleep 600", "hold");
         let name = "fwd-sync";
         let fast = Duration::from_millis(20);
         let (a, b, c) = (free_port(), free_port(), free_port());
@@ -1072,10 +1085,9 @@ mod tests {
         until("none to run", || describe(name).is_empty());
     }
 
-    #[cfg(unix)]
     #[test]
     fn remote_port_maps_to_a_local_browser_url_and_starts_an_ssh_forward_on_demand() {
-        let standin = Standin::new("auto-browser", "exec sleep 600");
+        let standin = Standin::for_both("auto-browser", "exec sleep 600", "hold");
         let name = "fwd-auto-browser";
         let fast = Duration::from_millis(20);
         let devbox = machine(name);
@@ -1120,6 +1132,7 @@ mod tests {
         until("none to run", || describe(name).is_empty());
     }
 
+    // Stays on Unix: what is tested is the `ETXTBSY` that a program gets while a write descriptor is open on it, which only a Unix says; a Windows refuses with a sharing violation, and that is a failure of another kind.
     #[cfg(unix)]
     #[test]
     fn a_forward_whose_ssh_is_briefly_busy_at_the_start_waits_it_out_and_runs() {
