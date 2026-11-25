@@ -116,7 +116,7 @@ fn shown_number(value: &Value) -> String {
 /// What the page says of itself, in its lead line: these are Cursio's own plugins, which are not the ones that an agent installs for itself (those
 /// are listed in Customize, under Plugins).
 pub(super) const LEAD: &str =
-    "Cursio's own plugins: small programs that add commands, chips and tabs to Cursio. An agent can write one for you. The plugins that agents install for themselves are in Customize.";
+    tr_const!("Cursio's own plugins: small programs that add commands, chips and tabs to Cursio. An agent can write one for you. The plugins that agents install for themselves are in Customize.");
 
 impl SettingsView {
     /// The window says what the plugins are (and whether the server hosts them at all).
@@ -241,7 +241,7 @@ impl SettingsView {
             if self.plugins.fields.contains_key(&(id.clone(), key.clone())) {
                 continue;
             }
-            let field = cx.new(|cx| Field::new("Type, then press Enter", theme, 13.0, window, cx));
+            let field = cx.new(|cx| Field::new(tr!("Type, then press Enter"), theme, 13.0, window, cx));
             field.update(cx, |field, cx| field.preset(&shown, window, cx));
             self.plugins.fields.insert((id, key), field);
         }
@@ -322,15 +322,15 @@ impl SettingsView {
         let mut items: Vec<Item> = Vec::new();
         if !self.plugins.known {
             items.push(Item::Block {
-                label: "Plugins",
+                label: tr!("Plugins"),
                 words: "plugins plugin small programs commands chips tabs extensions older server app quit end sessions",
-                body: self.lead(LEAD).into_any_element(),
+                body: self.lead(tr!(LEAD)).into_any_element(),
             });
             items.push(Item::Trouble(SharedString::from(plugin_words::OLDER_SERVER)));
             return items;
         }
         items.push(Item::Block {
-            label: "Plugins",
+            label: tr!("Plugins"),
             words: "plugins plugin small programs commands chips tabs extensions new write agent reload all folder",
             // The buttons end where the rows' controls do: the head has the right-hand room of a row, as its words have the left.
             body: div().w_full().flex_none().pr(px(controls::MD)).child(self.plugins_head(window, cx)).into_any_element(),
@@ -339,7 +339,7 @@ impl SettingsView {
             && let Some(plugin) = self.plugins.list.iter().find(|plugin| plugin.id == asking).cloned()
         {
             items.push(Item::Block {
-                label: "Turn on a plugin",
+                label: tr!("Turn on a plugin"),
                 words: "plugins turn on enable trust approve code runs account",
                 body: self.plugin_confirmation(&plugin, cx).into_any_element(),
             });
@@ -348,14 +348,14 @@ impl SettingsView {
             && let Some(plugin) = self.plugins.list.iter().find(|plugin| plugin.id == removing).cloned()
         {
             items.push(Item::Block {
-                label: "Remove a plugin",
+                label: tr!("Remove a plugin"),
                 words: "plugins remove delete uninstall take away folder approval settings data",
                 body: self.plugin_removal(&plugin, cx).into_any_element(),
             });
         }
         if self.plugins.list.is_empty() {
             items.push(Item::Block {
-                label: "No plugins yet",
+                label: tr!("No plugins yet"),
                 words: "plugins none empty folder config cursio plugins new",
                 body: self.plugins_empty().into_any_element(),
             });
@@ -363,13 +363,13 @@ impl SettingsView {
             let list = self.plugins.list.clone();
             let cards: Vec<Div> = list.iter().map(|plugin| self.plugin_card(plugin, window, cx)).collect();
             items.push(Item::Block {
-                label: "Installed plugins",
+                label: tr!("Installed plugins"),
                 words: "plugins installed running off failed needs approval invalid safe mode reload logs switch settings update rollback",
                 body: div().w_full().flex_none().flex().flex_col().gap(px(controls::MD)).children(cards).into_any_element(),
             });
         }
         items.push(Item::Block {
-            label: "Get plugins",
+            label: tr!("Get plugins"),
             words: "plugins get install url github repository folder catalog check updates outdated",
             body: self.plugins_get_section(window, cx).into_any_element(),
         });
@@ -380,16 +380,16 @@ impl SettingsView {
     fn plugins_head(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         // Quiet, as `Reload all` beside it is: the one primary of the page is `Install` (one accent, one thing to do first).
         let new = named(
-            widgets::button("plugins-new", "New plugin\u{2026}", Kind::Secondary, self.theme)
+            widgets::button("plugins-new", tr!("New plugin\u{2026}"), Kind::Secondary, self.theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_do(PluginDo::New, cx))),
             || "plugins-new".to_string(),
         );
         let reload = named(
-            widgets::button("plugins-reload-all", "Reload all", Kind::Secondary, self.theme)
+            widgets::button("plugins-reload-all", tr!("Reload all"), Kind::Secondary, self.theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_do(PluginDo::ReloadAll, cx))),
             || "plugins-reload-all".to_string(),
         );
-        let lead = self.lead(LEAD);
+        let lead = self.lead(tr!(LEAD));
         let buttons = div().flex_none().flex().items_center().gap(px(controls::SM)).child(reload).child(new);
         if Self::plugins_stacked(window) {
             // The lead has the whole width, and its buttons are on the line under it.
@@ -402,8 +402,8 @@ impl SettingsView {
     /// What the page says when there is no plugin: where they live, and that one can be written. It is the empty state of every other
     /// list (`controls::state_block`), and the button that makes one is the head's, a line above it, so the state has none of its own.
     fn plugins_empty(&self) -> controls::StateBlock {
-        controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No plugins yet", &self.theme)
-            .hint("Plugins live in ~/.config/cursio/plugins, a folder for each. New plugin\u{2026} has an agent write one for you")
+        controls::state_block(controls::Phase::Empty, controls::Room::Panel, tr!("No plugins yet"), &self.theme)
+            .hint(tr!("Plugins live in ~/.config/cursio/plugins, a folder for each. New plugin\u{2026} has an agent write one for you"))
             .named("state-plugins-empty")
     }
 
@@ -430,16 +430,16 @@ impl SettingsView {
         let theme = self.theme;
         let name = plugin_words::shown_name(plugin).to_string();
         let cancel = named(
-            widgets::button("plugin-remove-cancel", "Cancel", Kind::Secondary, theme)
+            widgets::button("plugin-remove-cancel", tr!("Cancel"), Kind::Secondary, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_remove_cancel(cx))),
             || "plugin-remove-cancel".to_string(),
         );
         let remove = named(
-            widgets::button("plugin-remove-confirm", "Remove", Kind::Primary, theme)
+            widgets::button("plugin-remove-confirm", tr!("Remove"), Kind::Primary, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_remove_confirm(cx))),
             || "plugin-remove-confirm".to_string(),
         );
-        self.ask_card(format!("Remove \u{201c}{name}\u{201d}?"))
+        self.ask_card(tr_f!("Remove \u{201c}{name}\u{201d}?", name = name))
             .child(div().text_size(px(12.5)).line_height(px(18.0)).text_color(theme.text).child(SharedString::from(plugin_words::removal_says(plugin))))
             .child(div().flex().items_center().justify_end().gap(px(controls::SM)).child(cancel).child(remove))
     }
@@ -449,18 +449,18 @@ impl SettingsView {
         let theme = self.theme;
         let name = plugin_words::shown_name(plugin).to_string();
         let cancel = named(
-            widgets::button("plugin-cancel", "Cancel", Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_cancel(cx))),
+            widgets::button("plugin-cancel", tr!("Cancel"), Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_cancel(cx))),
             || "plugin-cancel".to_string(),
         );
         let turn_on = named(
-            widgets::button("plugin-confirm", "Turn on", Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_confirm(cx))),
+            widgets::button("plugin-confirm", tr!("Turn on"), Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_confirm(cx))),
             || "plugin-confirm".to_string(),
         );
         let changed = matches!(plugin.status, PluginStatus::NeedsApproval);
         let luau = plugin.kind == crate::plugin_proto::PluginKind::Luau;
-        self.ask_card(format!("Turn on \u{201c}{name}\u{201d}?"))
+        self.ask_card(tr_f!("Turn on \u{201c}{name}\u{201d}?", name = name))
             .when(changed, |card| {
-                let words = if luau { tr!("Its manifest or its code changed since you turned it on.") } else { "Its manifest or its program changed since you turned it on." };
+                let words = if luau { tr!("Its manifest or its code changed since you turned it on.") } else { tr!("Its manifest or its program changed since you turned it on.") };
                 card.child(div().text_size(px(12.5)).text_color(theme.warn).child(words))
             })
             .when(!luau, |card| {
@@ -469,7 +469,7 @@ impl SettingsView {
                         .text_size(px(12.5))
                         .line_height(px(18.0))
                         .text_color(theme.text)
-                        .child(SharedString::from(format!(
+                        .child(SharedString::from(tr_f!(
                             "This plugin runs its own code on {}, with your user account\u{2019}s access, whenever Cursio is open. Turn on only plugins that you wrote or that you trust.",
                             crate::this_computer::in_a_sentence()
                         ))),
@@ -498,8 +498,8 @@ impl SettingsView {
                         .text_size(px(12.0))
                         .line_height(px(17.0))
                         .text_color(theme.text_dim)
-                        .when_some(plugin.build_words.as_deref(), |lines, words| lines.child(line("plugin-confirm-build", "Build", words)))
-                        .when_some(plugin.came_from.as_deref(), |lines, words| lines.child(line("plugin-confirm-from", "From", words)))
+                        .when_some(plugin.build_words.as_deref(), |lines, words| lines.child(line("plugin-confirm-build", tr!("Build"), words)))
+                        .when_some(plugin.came_from.as_deref(), |lines, words| lines.child(line("plugin-confirm-from", tr!("From"), words)))
                         .when(!crate::plugin_host::needs::not_enforced(&plugin.capabilities).is_empty(), |lines| {
                             // What it says it uses, and in quieter words that nothing of it is checked.
                             lines.child(named(
@@ -507,7 +507,7 @@ impl SettingsView {
                                     .flex()
                                     .flex_wrap()
                                     .gap(px(6.0))
-                                    .child(SharedString::from(format!("Declares: {}", crate::plugin_host::needs::not_enforced(&plugin.capabilities).join(", "))))
+                                    .child(SharedString::from(tr_f!("Declares: {}", crate::plugin_host::needs::not_enforced(&plugin.capabilities).join(", "))))
                                     .child(div().text_color(theme.text_faint).child(SharedString::from(crate::plugin_host::needs::NOT_ENFORCED))),
                                 || "plugin-confirm-declares".to_string(),
                             ))
@@ -534,7 +534,7 @@ impl SettingsView {
                     .text_size(px(12.0))
                     .line_height(px(17.0))
                     .text_color(theme.text_dim)
-                    .child("An agent can write a plugin, but Cursio\u{2019}s own commands keep it from turning one on."),
+                    .child(tr!("An agent can write a plugin, but Cursio\u{2019}s own commands keep it from turning one on.")),
             )
             .child(div().flex().items_center().justify_end().gap(px(controls::SM)).child(cancel).child(turn_on))
     }
@@ -626,7 +626,7 @@ impl SettingsView {
         );
         let reload_id = id.clone();
         let reload = named(
-            widgets::button(SharedString::from(format!("plugin-reload-btn-{id}")), "Reload", Kind::Quiet, theme)
+            widgets::button(SharedString::from(format!("plugin-reload-btn-{id}")), tr!("Reload"), Kind::Quiet, theme)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.plugin_do(PluginDo::Reload(reload_id.clone()), cx))),
             {
                 let name = format!("plugin-reload-{id}");
@@ -635,7 +635,7 @@ impl SettingsView {
         );
         let logs_id = id.clone();
         let logs = named(
-            widgets::button(SharedString::from(format!("plugin-logs-btn-{id}")), "Logs", Kind::Quiet, theme)
+            widgets::button(SharedString::from(format!("plugin-logs-btn-{id}")), tr!("Logs"), Kind::Quiet, theme)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.plugin_do(PluginDo::Logs(logs_id.clone()), cx))),
             {
                 let name = format!("plugin-logs-{id}");
@@ -659,7 +659,7 @@ impl SettingsView {
         // so that the description keeps its width.
         let remove_id = id.clone();
         let remove = named(
-            widgets::button(SharedString::from(format!("plugin-remove-btn-{id}")), "Remove", Kind::Quiet, theme)
+            widgets::button(SharedString::from(format!("plugin-remove-btn-{id}")), tr!("Remove"), Kind::Quiet, theme)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.plugin_ask_remove(&remove_id, cx))),
             {
                 let name = format!("plugin-remove-{id}");
@@ -692,7 +692,7 @@ impl SettingsView {
             let words = if plugin.kind == crate::plugin_proto::PluginKind::Luau {
                 tr!("Its manifest or its code changed since you turned it on. Turn it on again to approve the change.")
             } else {
-                "Its manifest or its program changed since you turned it on (a new build changes the program). Turn it on again to approve the change."
+                tr!("Its manifest or its program changed since you turned it on (a new build changes the program). Turn it on again to approve the change.")
             };
             card = card.child(div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.warn).child(words));
         }

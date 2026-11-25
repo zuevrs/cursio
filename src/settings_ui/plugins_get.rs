@@ -31,7 +31,7 @@ impl SettingsView {
         if self.plugins.install_field.is_none() {
             let field = cx.new(|cx| {
                 Field::new(
-                    "Git URL, owner/repo, folder, or catalog name",
+                    tr!("Git URL, owner/repo, folder, or catalog name"),
                     theme,
                     13.0,
                     window,
@@ -66,7 +66,7 @@ impl SettingsView {
         }
         self.plugins.progress = Some(PluginProgressState {
             what: format!("install:{raw}"),
-            text: format!("Installing {raw}\u{2026}"),
+            text: tr_f!("Installing {raw}\u{2026}", raw = raw),
             done: false,
             error: false,
         });
@@ -164,7 +164,7 @@ impl SettingsView {
                     .progress
                     .as_ref()
                     .is_some_and(|p| !p.done && p.what == format!("update:{id}"));
-                let label = if busy { "Updating\u{2026}" } else { "Update" };
+                let label = if busy { tr!("Updating\u{2026}") } else { tr!("Update") };
                 let update_btn = named(
                     widgets::button(
                         SharedString::from(format!("plugin-update-btn-{id}")),
@@ -176,7 +176,7 @@ impl SettingsView {
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.plugins.progress = Some(PluginProgressState {
                             what: format!("update:{update_id}"),
-                            text: format!("Updating {update_id}\u{2026}"),
+                            text: tr_f!("Updating {update_id}\u{2026}", update_id = update_id),
                             done: false,
                             error: false,
                         });
@@ -193,7 +193,7 @@ impl SettingsView {
                             .text_size(px(11.5))
                             .font_weight(gpui_kit::FontWeight::MEDIUM)
                             .text_color(theme.text_dim)
-                            .child("Update available"),
+                            .child(tr!("Update available")),
                     )
                     .child(update_btn);
             }
@@ -207,7 +207,7 @@ impl SettingsView {
             let rollback_btn = named(
                 widgets::button(
                     SharedString::from(format!("plugin-rollback-btn-{id}")),
-                    "Roll back",
+                    tr!("Roll back"),
                     Kind::Quiet,
                     theme,
                 )
@@ -222,7 +222,7 @@ impl SettingsView {
             let dismiss_btn = named(
                 widgets::button(
                     SharedString::from(format!("plugin-rollback-dismiss-btn-{id}")),
-                    "Dismiss",
+                    tr!("Dismiss"),
                     Kind::Quiet,
                     theme,
                 )
@@ -304,7 +304,7 @@ impl SettingsView {
         let install_btn = named(
             widgets::button(
                 "plugins-install-btn",
-                if busy_install { "Installing\u{2026}" } else { "Install" },
+                if busy_install { tr!("Installing\u{2026}") } else { tr!("Install") },
                 Kind::Primary,
                 theme,
             )
@@ -318,7 +318,7 @@ impl SettingsView {
         let check_btn = named(
             widgets::button(
                 "plugins-check-updates-btn",
-                if busy_check { "Checking\u{2026}" } else { "Check for updates" },
+                if busy_check { tr!("Checking\u{2026}") } else { tr!("Check for updates") },
                 Kind::Secondary,
                 theme,
             )
@@ -326,7 +326,7 @@ impl SettingsView {
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.plugins.progress = Some(PluginProgressState {
                     what: "outdated".to_string(),
-                    text: "Checking for updates\u{2026}".to_string(),
+                    text: tr!("Checking for updates\u{2026}").to_string(),
                     done: false,
                     error: false,
                 });
@@ -358,13 +358,13 @@ impl SettingsView {
                                     .text_size(px(13.5))
                                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(theme.text)
-                                    .child("Install from a git repository or folder"),
+                                    .child(tr!("Install from a git repository or folder")),
                             )
                             .child(
                                 div()
                                     .text_size(px(12.0))
                                     .text_color(theme.text_dim)
-                                    .child("Installed plugins start OFF until you turn them on above."),
+                                    .child(tr!("Installed plugins start OFF until you turn them on above.")),
                             ),
                     )
                     .child(check_btn),
@@ -430,11 +430,11 @@ impl SettingsView {
             .is_some_and(|p| !p.done && (p.what == format!("install:{id}") || p.what == format!("install:{}", entry.source)));
 
         let label = if installed {
-            "Installed"
+            tr!("Installed")
         } else if installing_this {
-            "Installing\u{2026}"
+            tr!("Installing\u{2026}")
         } else {
-            "Install"
+            tr!("Install")
         };
         let src = entry.source.clone();
         let ref_ = entry.reference.clone();
@@ -450,7 +450,7 @@ impl SettingsView {
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.plugins.progress = Some(PluginProgressState {
                     what: format!("install:{btn_id}"),
-                    text: format!("Installing {btn_id}\u{2026}"),
+                    text: tr_f!("Installing {btn_id}\u{2026}", btn_id = btn_id),
                     done: false,
                     error: false,
                 });
