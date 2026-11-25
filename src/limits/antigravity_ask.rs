@@ -705,6 +705,54 @@ mod tests {
         assert!(began.elapsed() < Duration::from_secs(10), "it gave up when its time was out, and did not wait for the program");
     }
 
+    /// The Windows twin of `stand_in`: a batch file of the test's own, from a few lines of `cmd` (which every Windows has), run as `agy.cmd -p /usage` (what an install by npm leaves in the PATH is a
+    /// batch file, and it is that file that the sign starts), as strict about its words as the CLI is. `body` is what it does (a `%` is `%%` in a batch file). Without these `run` would be read by no test
+    /// that is built on Windows, and stand there as code that nothing calls (`dead_rules`).
+    #[cfg(windows)]
+    fn stand_in_on_windows(dir: &std::path::Path, body: &str) -> Launch {
+        let script = format!("@echo off\r\nif not \"%~1\"==\"-p\" goto unknown\r\nif not \"%~2\"==\"/usage\" goto unknown\r\n{body}\r\nexit /b 0\r\n:unknown\r\necho unknown arguments 1>&2\r\nexit /b 2\r\n");
+        let path = dir.join("agy.cmd");
+        std::fs::write(&path, script).unwrap();
+        asking(path)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_a_batch_file_that_prints_a_report_is_asked_read_and_ended() {
+        let dir = crate::testkit::scratch::Scratch::new("antigravity_ask_batch");
+        let report = "echo Model quota usage\r\necho Gemini 3.8 Pro   45%% used  resets in 3h 12m\r\necho Claude Sonnet 5.5   90%% remaining, resets in 3d";
+        let told = run(&stand_in_on_windows(dir.create(), report), crate::testkit::slack_for(Duration::from_secs(30)), NOW).expect("the stand-in answers");
+        assert_eq!(told.five_hour.map(|window| window.used), Some(45.0));
+        assert_eq!(told.week.map(|window| window.used), Some(10.0));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_a_batch_file_that_says_it_is_not_signed_in_on_its_error_stream_is_a_sign_in_and_one_that_prints_no_quota_is_none() {
+        let dir = crate::testkit::scratch::Scratch::new("antigravity_ask_batch_errors");
+        let within = crate::testkit::slack_for(Duration::from_secs(30));
+        let signed_out = stand_in_on_windows(dir.create(), "echo error: not signed in 1>&2\r\nexit /b 1");
+        assert_eq!(run(&signed_out, within, NOW), Err(Failure::SignIn));
+        let failing = stand_in_on_windows(dir.create(), "echo error: the service is down 1>&2\r\nexit /b 1");
+        assert_eq!(run(&failing, within, NOW), Err(Failure::Refused("error: the service is down".to_string())));
+        let none = stand_in_on_windows(dir.create(), "echo Quota is unlimited");
+        assert_eq!(run(&none, within, NOW), Err(Failure::NoQuotas));
+        let quiet = stand_in_on_windows(dir.create(), "rem it says nothing");
+        assert_eq!(run(&quiet, within, NOW), Err(Failure::Silent));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_a_program_that_is_not_there_is_not_installed_and_one_that_says_nothing_is_given_up_on() {
+        let missing = asking(PathBuf::from(r"C:\nonexistent\agy.exe"));
+        assert_eq!(run(&missing, Duration::from_secs(5), NOW), Err(Failure::NotInstalled));
+        // `cmd` starts `ping`, which holds the pipe for thirty seconds and says nothing into it: the program that was started is not the one that is left.
+        let quiet = Launch { program: crate::os_shell::cmd_program(), args: ["/c", "ping -n 31 127.0.0.1 > nul"].map(String::from).to_vec() };
+        let began = Instant::now();
+        assert_eq!(run(&quiet, Duration::from_millis(400), NOW), Err(Failure::Silent));
+        assert!(began.elapsed() < Duration::from_secs(10), "it gave up when its time was out, and did not wait for the program");
+    }
+
     #[test]
     fn a_press_is_answered_once_and_what_antigravity_said_stands_beside_the_feed() {
         let told = Limits { five_hour: Some(Window { used: 61.0, resets_at: NOW + 3000 }), week: None, month: None, seen_at: NOW, plan: None };
