@@ -261,10 +261,10 @@ fn tab_reaches_the_frames_and_the_close_button_and_enter_presses_a_frame_as_a_cl
         cx.simulate_keystrokes(handle, "tab");
         cx.run_until_parked();
         let here = cx.update_window(handle, |_, window, _| crate::controls::stop_here(window)).expect("the window is open");
-        if let Some(name) = here.filter(|name| name.starts_with("computer-card")) {
-            if !seen.contains(&name) {
-                seen.push(name);
-            }
+        if let Some(name) = here.filter(|name| name.starts_with("computer-card"))
+            && !seen.contains(&name)
+        {
+            seen.push(name);
         }
     }
     seen.sort();
