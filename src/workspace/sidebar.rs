@@ -278,6 +278,8 @@ pub(super) struct SidebarState {
     /// The card of the eye of the tabs along the top (b3344): where it stands, how a hand holds it, where the eye is and the keyboard it takes while it hangs from the bar
     /// (`sidebar_activity.rs`). In memory, never saved.
     pub(super) popup: activity_card::Popup,
+    /// The card of the row that the pointer rests on, which stands beside the list (`beside_card.rs`). In memory, never saved.
+    pub(super) beside: super::beside_card::Beside,
 }
 
 /// What the list keeps of its plate from one frame to the next. The list is drawn through `&self`, so it is kept in cells. The strip of tabs keeps one the same way (`strip_moves.rs`).
@@ -398,6 +400,7 @@ impl SidebarState {
             list_gap: std::cell::RefCell::new(None),
             settled: Default::default(),
             popup: Default::default(),
+            beside: Default::default(),
         }
     }
 
@@ -430,10 +433,11 @@ impl SidebarState {
     }
 
     /// The list changed its side: what belonged to the old edge is let go (the drawer that came with the pointer there, a swipe under way, the menu
-    /// of a tab, the drag of the edge, the slide that was under way), so that nothing of the old side is drawn or heard at the new one.
+    /// of a tab, the card beside the list, the drag of the edge, the slide that was under way), so that nothing of the old side is drawn or heard at the new one.
     pub(super) fn side_changed(&mut self) {
         self.hiding.forget();
         self.swipe.forget();
+        self.beside.dismiss();
         self.menu = None;
         self.resizing = false;
         self.sway = None;
@@ -1401,7 +1405,8 @@ impl Workspace {
     /// under the name only for a person who named `tab_facts` (`Config::list_facts`). All the rest a tab can do is in its menu (a right click) and in
     /// the palette. `after` is what the row says after its title when another tab shares that title. `nest` says whether the row is a Manager's, with its
     /// helpers listed under it, or a helper's under its Manager (`sidebar_nest`, drawn by `nest_rows`). `parts` is what the list's memory says of the row in this frame: how
-    /// tall it is, and which line stands under its name, how tall that line's box is and how clear, while the row goes from one form to another (`model::morph`).
+    /// tall it is, and which line stands under its name, how tall that line's box is and how clear, while the row goes from one form to another (`model::morph`). `beside` says the row
+    /// is a row of the list itself, whose card stands beside the list (`beside_card.rs`); a row of the card of the eye (`sidebar_activity.rs`) has no list to stand beside and its card stays at the pointer.
     #[allow(clippy::too_many_arguments)]
     fn side_row(
         &self,
@@ -1411,6 +1416,7 @@ impl Workspace {
         look: tab_hook::RowLook,
         number: Option<u8>,
         nest: &crate::sidebar_nest::Nest,
+        beside: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
@@ -1600,6 +1606,7 @@ impl Workspace {
             .then(|| self.facts_card(ix, row.title.clone(), Some(row.second.clone()), cx))
             .flatten()
             .map(|build| self.counted_card(build));
+        let (card, listed) = if beside { (None, card.map(|build| Rc::new(build) as beside_card::Build)) } else { (card, None) };
         // The mark of the row. A helper, wherever its row stands, says who began it when its mark is rested on.
         let shown = self.tabs.get(ix).and_then(|tab| self.tab_progress(&self.float.panes(tab), Some(self.naming_pane(tab)), cx));
         let mark = side_mark(row, status, number.map(|number| tab_numbers::chip(ix, number, self.sidebar.numbers.press(), theme)), self.tab_lift(id), self.line_up_in_front(ix, cx), shown, theme);
@@ -1743,21 +1750,9 @@ impl Workspace {
         } else {
             body.into_any_element()
         };
-        // The pointer is told by the box that holds the row, which is the row's own: `lit_on` has the only `on_hover` that the row itself may have.
-        div()
-            .id(("side-pointer", id))
-            .mx(px(SIDE))
-            .flex_none()
-            .on_hover(move |now, _, cx| {
-                pointed.update(cx, |pointed, cx| {
-                    if *pointed != *now {
-                        *pointed = *now;
-                        cx.notify();
-                    }
-                });
-            })
-            .child(body)
-            .into_any_element()
+        // The pointer is told by the box that holds the row, which is the row's own: `lit_on` has the only `on_hover` that the row itself may have. The same box tells the window where the
+        // pointer rests, for the card that stands beside the list (`beside_card.rs`).
+        self.beside_box(div().id(("side-pointer", id)).mx(px(SIDE)).flex_none(), beside_card::Key::Row(id), pointed, listed, cx).child(body).into_any_element()
     }
 
     /// The name of a computer, with its icon: the heading over its rows (`computers.rs`: the rows of every computer stand under its own heading).
@@ -2531,8 +2526,8 @@ impl Workspace {
                                     flush_spacer(&mut list, &mut spacer);
                                     let look = looks.get(rows[*at].place).copied().unwrap_or_default();
                                     let number = numbers.get(&model::Stop::Own(rows[*at].place)).copied();
-                                    let row = self.side_row(&rows[*at], parts, afters[*at].as_deref(), look, number, crate::sidebar_nest::nest_of(group, n), window, cx);
-                                    let lines = (under > 0.0).then(|| self.side_each(&rows[*at], &parts, window, cx));
+                                    let row = self.side_row(&rows[*at], parts, afters[*at].as_deref(), look, number, crate::sidebar_nest::nest_of(group, n), true, window, cx);
+                                    let lines = (under > 0.0).then(|| self.side_each(&rows[*at], &parts, true, window, cx));
                                     // A row in motion fades at an edge as the rows at rest do, by the box that it has now.
                                     let folding = Self::side_folding(row, lines, whole, share);
                                     list.push(if renaming { folding } else { fade.wrap(top, shown, folding) });
@@ -2545,7 +2540,7 @@ impl Workspace {
                                     flush_spacer(&mut list, &mut spacer);
                                     let look = looks.get(rows[*at].place).copied().unwrap_or_default();
                                     let number = numbers.get(&model::Stop::Own(rows[*at].place)).copied();
-                                    let row = self.side_row(&rows[*at], parts, afters[*at].as_deref(), look, number, crate::sidebar_nest::nest_of(group, n), window, cx);
+                                    let row = self.side_row(&rows[*at], parts, afters[*at].as_deref(), look, number, crate::sidebar_nest::nest_of(group, n), true, window, cx);
                                     // The name that is being typed stays clear at an edge too: it is the one thing in the list that a person is reading.
                                     list.push(if renaming { row } else { fade.wrap(top, height, row) });
                                 } else {
@@ -2557,7 +2552,7 @@ impl Workspace {
                                 if under > 0.0 {
                                     if row_in_view(y, under, view_top, view_height) {
                                         flush_spacer(&mut list, &mut spacer);
-                                        list.push(fade.wrap(y, under, self.side_each(&rows[*at], &parts, window, cx)));
+                                        list.push(fade.wrap(y, under, self.side_each(&rows[*at], &parts, true, window, cx)));
                                     } else {
                                         spacer += under;
                                     }

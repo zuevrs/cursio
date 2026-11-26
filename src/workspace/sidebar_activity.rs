@@ -304,8 +304,8 @@ impl Workspace {
                         Shape { row: row_height(true, false), detail: Detail::State, each }
                     };
                     let parts = Parts::resting(shape);
-                    let line = self.side_row(row, parts, afters[*at].as_deref(), tab_hook::RowLook::default(), None, crate::sidebar_nest::nest_of(group, n), window, cx);
-                    let under = (each > 0.0).then(|| self.side_each(row, &parts, window, cx));
+                    let line = self.side_row(row, parts, afters[*at].as_deref(), tab_hook::RowLook::default(), None, crate::sidebar_nest::nest_of(group, n), false, window, cx);
+                    let under = (each > 0.0).then(|| self.side_each(row, &parts, false, window, cx));
                     body = body.child(self.activity_row(row.tab, row.front, line, under, cx));
                 }
             }
