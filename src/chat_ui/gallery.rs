@@ -4,14 +4,15 @@
 //!
 //! Which pictures: what the Thread itself draws as pictures and no more (`thread_pictures`): the ones the person sent, the ones that stand alone on a line of the agent's
 //! words, the ones that a tool's card shows and the ones that a question comes with. A picture that is on the web is never fetched, so it is not here, and neither is one whose
-//! file is gone or is no picture. The same file is listed once.
+//! file is gone or is no picture. The same file is listed once. The tiles stand in rows of the same height, and only the rows that are in view are built (a Thread that holds two hundred
+//! pictures does not read two hundred files for each frame).
 
 use super::media_row::{self, Shape};
 use super::picture_menu::{Of, ThreadPicture};
 use super::picture_viewer::{BAR_H, bar_room};
 use super::pictures::{self, Prose};
 use super::*;
-use gpui_kit::{ImageSource, ObjectFit, ScrollHandle, StyledImage as _, img};
+use gpui_kit::{ImageSource, ObjectFit, ScrollStrategy, StyledImage as _, UniformListScrollHandle, img, uniform_list};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -142,16 +143,16 @@ pub enum GalleryEvent {
 }
 
 pub struct PictureGallery {
-    pictures: Vec<ThreadPicture>,
+    pictures: Rc<Vec<ThreadPicture>>,
     theme: Theme,
     focus: FocusHandle,
     /// Where the keyboard was when the sheet opened, to give it back.
     back_to: Option<FocusHandle>,
     /// The tile that the keys are on.
     lit: usize,
-    /// How many tiles a row of the last frame held: what Up and Down move by.
+    /// How many tiles a row of the last frame held: what Up and Down move by, and what the row of a tile is worked out with.
     columns: Rc<Cell<usize>>,
-    scroll: ScrollHandle,
+    scroll: UniformListScrollHandle,
 }
 
 impl EventEmitter<gpui_kit::DismissEvent> for PictureGallery {}
@@ -166,7 +167,7 @@ impl gpui_kit::Focusable for PictureGallery {
 impl PictureGallery {
     /// A gallery of these pictures, the first of them lit. The sheet takes the keyboard when the window asks it to (`take_keyboard`).
     pub fn new(pictures: Vec<ThreadPicture>, theme: Theme, back_to: Option<FocusHandle>, cx: &mut Context<Self>) -> Self {
-        PictureGallery { pictures, theme, focus: cx.focus_handle(), back_to, lit: 0, columns: Rc::new(Cell::new(1)), scroll: ScrollHandle::new() }
+        PictureGallery { pictures: Rc::new(pictures), theme, focus: cx.focus_handle(), back_to, lit: 0, columns: Rc::new(Cell::new(1)), scroll: UniformListScrollHandle::new() }
     }
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
@@ -187,13 +188,13 @@ impl PictureGallery {
         cx.emit(gpui_kit::DismissEvent);
     }
 
-    /// The keys are on this tile, which is brought into view.
+    /// The keys are on this tile, whose row is brought into view.
     fn light(&mut self, at: usize, cx: &mut Context<Self>) {
         if self.pictures.is_empty() {
             return;
         }
         self.lit = at.min(self.pictures.len() - 1);
-        self.scroll.scroll_to_item(self.lit);
+        self.scroll.scroll_to_item(self.lit / self.columns.get().max(1), ScrollStrategy::Nearest);
         cx.notify();
     }
 
@@ -239,46 +240,48 @@ impl PictureGallery {
         let name = if name.is_empty() { tr!("Picture").to_string() } else { name };
         crate::graphemes::head(&name, 60).to_string()
     }
+}
 
-    fn tile(&self, at: usize, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme;
-        let picture = &self.pictures[at];
-        let well = design::fill(&theme, Tone::Sunken);
-        let faint = theme.text_faint;
-        let source = match &picture.of {
-            Of::File(path) => crate::picture_cache::source(path.clone()),
-            Of::Bytes(image) => ImageSource::Image(image.clone()),
-        };
-        let gone = move || div().size_full().flex().items_center().justify_center().child(glyph(assets::FILE_IMAGE, crate::controls::ICON, faint)).into_any_element();
-        let face = div()
-            .relative()
-            .w_full()
-            .h(px(TILE_H))
-            .rounded(px(design::R_SMALL))
-            .bg(well)
-            .child(img(source).absolute().inset_0().size_full().rounded(px(design::R_SMALL)).object_fit(ObjectFit::Cover).with_fallback(gone))
-            .child(div().absolute().inset_0().rounded(px(design::R_SMALL)).edged(design::edge_on(&theme, well)));
-        let words = Self::caption(picture);
-        let tile = div()
-            .id(("gallery-tile", at))
-            .flex_none()
-            .w(px(TILE_W + 2.0 * design::XS))
-            .p(px(design::XS))
-            .flex()
-            .flex_col()
-            .gap(px(design::XS))
-            .rounded(px(design::R_CONTROL))
-            .cursor_pointer()
-            .hover_tone(&theme, Tone::Floating)
-            .when(at == self.lit, |tile| tile.selected_tone(&theme, Tone::Floating))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+/// The tile of the picture `at`: its picture in a well, and under it what it is called. A press on it shows the picture (`this` is told, as the keys tell it).
+fn tile(picture: &ThreadPicture, at: usize, lit: bool, theme: Theme, this: &Entity<PictureGallery>) -> AnyElement {
+    let this = this.clone();
+    let well = design::fill(&theme, Tone::Sunken);
+    let faint = theme.text_faint;
+    let source = match &picture.of {
+        Of::File(path) => crate::picture_cache::source(path.clone()),
+        Of::Bytes(image) => ImageSource::Image(image.clone()),
+    };
+    let gone = move || div().size_full().flex().items_center().justify_center().child(glyph(assets::FILE_IMAGE, crate::controls::ICON, faint)).into_any_element();
+    let face = div()
+        .relative()
+        .w_full()
+        .h(px(TILE_H))
+        .rounded(px(design::R_SMALL))
+        .bg(well)
+        .child(img(source).absolute().inset_0().size_full().rounded(px(design::R_SMALL)).object_fit(ObjectFit::Cover).with_fallback(gone))
+        .child(div().absolute().inset_0().rounded(px(design::R_SMALL)).edged(design::edge_on(&theme, well)));
+    let words = PictureGallery::caption(picture);
+    let tile = div()
+        .id(("gallery-tile", at))
+        .flex_none()
+        .w(px(TILE_W + 2.0 * design::XS))
+        .p(px(design::XS))
+        .flex()
+        .flex_col()
+        .gap(px(design::XS))
+        .rounded(px(design::R_CONTROL))
+        .cursor_pointer()
+        .hover_tone(&theme, Tone::Floating)
+        .when(lit, |tile| tile.selected_tone(&theme, Tone::Floating))
+        .on_click(move |_: &ClickEvent, _, cx| {
+            this.update(cx, |this, cx| {
                 this.lit = at;
                 this.show_lit(cx);
-            }))
-            .child(face)
-            .child(div().w_full().truncate().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(words)));
-        crate::probe::named(tile, move || format!("gallery-tile-{at}")).into_any_element()
-    }
+            })
+        })
+        .child(face)
+        .child(div().w_full().truncate().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(words)));
+    crate::probe::named(tile, move || format!("gallery-tile-{at}")).into_any_element()
 }
 
 impl Render for PictureGallery {
@@ -320,8 +323,9 @@ impl Render for PictureGallery {
 
         // As many tiles to a row as the width holds, which is what Up and Down move by.
         let width = f32::from(window.viewport_size().width) - 2.0 * SIDE;
-        let tile = TILE_W + 2.0 * design::XS;
-        self.columns.set((((width + GAP) / (tile + GAP)).floor() as usize).max(1));
+        let across = TILE_W + 2.0 * design::XS;
+        let columns = (((width + GAP) / (across + GAP)).floor() as usize).max(1);
+        self.columns.set(columns);
 
         let body: AnyElement = if count == 0 {
             crate::probe::named(
@@ -330,21 +334,22 @@ impl Render for PictureGallery {
             )
             .into_any_element()
         } else {
-            let tiles = (0..count).map(|at| self.tile(at, cx)).collect::<Vec<_>>();
-            // The tiles are the children of the scrolling box itself, so that the handle can bring the one the keys are on into view by its number.
-            div()
-                .id("gallery-scroll")
-                .size_full()
-                .overflow_y_scroll()
-                .track_scroll(&self.scroll)
-                .flex()
-                .flex_wrap()
-                .items_start()
-                .content_start()
-                .gap(px(GAP))
-                .p(px(SIDE))
-                .children(tiles)
-                .into_any_element()
+            // The rows are of one height, so that the list builds the ones in view and no others; the handle brings the row of the tile that the keys are on into view by its number.
+            let (pictures, lit, this) = (self.pictures.clone(), self.lit, cx.entity());
+            uniform_list("gallery-scroll", count.div_ceil(columns), move |rows, _, _| {
+                rows.map(|row| {
+                    let first = row * columns;
+                    let last = (first + columns).min(pictures.len());
+                    div().flex().items_start().gap(px(GAP)).pb(px(GAP)).children((first..last).map(|at| tile(&pictures[at], at, at == lit, theme, &this)))
+                })
+                .collect::<Vec<_>>()
+            })
+            .track_scroll(&self.scroll)
+            .size_full()
+            .pt(px(SIDE))
+            .px(px(SIDE))
+            .pb(px(SIDE - GAP))
+            .into_any_element()
         };
 
         crate::probe::named(
