@@ -235,11 +235,7 @@ impl Inner {
         }
         let (folder, path) = socket_place(self.base.as_deref())?;
         clear_stale(&folder);
-        let listener = UnixListener::bind(&path)?;
-        if let Err(error) = os_fs::set_private(&path, os_fs::Private::File) {
-            let _ = std::fs::remove_file(&path);
-            return Err(error);
-        }
+        let listener = crate::peer::bind_private(&path)?;
         let hub = Arc::downgrade(self);
         std::thread::Builder::new().name("ssh questions".into()).spawn(move || accept_loop(listener, hub))?;
         *slot = Some(path.clone());
@@ -472,7 +468,7 @@ fn socket_place(base: Option<&Path>) -> io::Result<(PathBuf, PathBuf)> {
             if path.as_os_str().len() < SOCKET_PATH_MAX {
                 Ok((folder, path))
             } else {
-                Err(io::Error::other("the place for the questions of ssh is too long for a socket"))
+                Err(io::Error::other("the place for the questions of ssh has too long a name"))
             }
         });
         match outcome {
@@ -483,25 +479,13 @@ fn socket_place(base: Option<&Path>) -> io::Result<(PathBuf, PathBuf)> {
     Err(last)
 }
 
-/// `cursio-ask-<account>` in `base`: made for the account alone, and whatever stands there already is looked at without following a link. A
-/// folder that is another account's, or a link, or not a folder is no place for it; one of this account's that others could enter is shut.
+/// `cursio-ask-<account>` in `base`, made for the account alone by `peer::private_folder`: whatever stands there already is looked at without
+/// following a link. A folder that is another account's, or a link, or not a folder is no place for it; one of this account's that others could
+/// enter is shut.
 #[cfg(unix)]
 fn private_folder(base: &Path) -> io::Result<PathBuf> {
-    use os_fs::DirBuilderExt as _;
-    let me = os_fs::effective_user();
-    let folder = base.join(format!("cursio-ask-{me}"));
-    match std::fs::DirBuilder::new().mode(0o700).create(&folder) {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-        Err(error) => return Err(error),
-    }
-    let meta = std::fs::symlink_metadata(&folder)?;
-    if !meta.is_dir() || !os_fs::is_owned_by_me(&meta) {
-        return Err(io::Error::other("the folder for the questions of ssh is not this account's own"));
-    }
-    if !os_fs::is_private_folder_of(&meta, me) {
-        os_fs::set_private(&folder, os_fs::Private::Folder)?;
-    }
+    let folder = base.join(format!("cursio-ask-{}", os_fs::effective_user()));
+    crate::peer::private_folder(&folder)?;
     Ok(folder)
 }
 
@@ -534,9 +518,11 @@ fn accept_loop(listener: UnixListener, hub: Weak<Inner>) {
     for stream in listener.incoming() {
         let Some(inner) = hub.upgrade() else { break };
         match stream {
-            Ok(stream) => {
+            // A program of another account is not read from, whatever it says: only a program of the person's own is ssh's.
+            Ok(stream) if crate::peer::same_user(&stream) => {
                 let _ = std::thread::Builder::new().name("ssh question".into()).spawn(move || serve(&inner, stream));
             }
+            Ok(_) => {}
             // A descriptor that cannot be had is not a reason to spin on it.
             Err(_) => std::thread::sleep(LOOK),
         }
@@ -618,6 +604,10 @@ pub fn askpass_run() -> Option<i32> {
 /// The question put to the window at `socket`, and its answer, which is `None` when the person gave none.
 #[cfg(unix)]
 pub fn ask_over(socket: &Path, ticket: &str, prompt: &str, hint: Option<&str>) -> Option<String> {
+    // What a person types is given to a socket that is theirs, in a folder that is theirs alone, and to no other.
+    if !crate::peer::own_socket(socket) {
+        return None;
+    }
     let mut stream = UnixStream::connect(socket).ok()?;
     let request = Request { ticket: ticket.to_string(), prompt: prompt.to_string(), hint: hint.map(str::to_string) };
     writeln!(stream, "{}", serde_json::to_string(&request).ok()?).ok()?;
