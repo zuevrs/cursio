@@ -58,6 +58,10 @@ pub mod clean;
 /// Archive Task would without asking (b3715). OFF unless the file says a number, and the window alone does it, as it does the clean-up of merged Tasks.
 #[cfg(feature = "gui")]
 pub mod cap;
+/// Cleaning away the Worktree of a Task that nobody has used for some days, merged or not, on the same terms as the caps (b1554). OFF at `0`, and a project's own table may say its
+/// number; the window alone does it, with the other rules of its half-hourly look.
+#[cfg(feature = "gui")]
+pub mod idle;
 #[cfg(test)]
 mod windows_paths_tests;
 #[cfg(test)]

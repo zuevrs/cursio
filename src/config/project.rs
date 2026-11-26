@@ -56,6 +56,8 @@ pub enum Key {
     NotifyPrograms,
     NotifyFinishedAfter,
     NotifyAgentIdle,
+    WorktreeCleanDays,
+    WorktreeIdleDays,
 }
 
 /// One row of the allow-list: the key as the file says it (`table` is empty for a key at the top), whether it has to do with power,
@@ -71,7 +73,7 @@ pub struct Allowed {
 
 /// What a project may say, and why. A new row needs a reason that a person who reads the file understands; one that changes what an
 /// agent may do must be `Power::NotAboveGeneral`, and one that cannot be said to be safe is not added.
-pub const ALLOWED: [Allowed; 8] = [
+pub const ALLOWED: [Allowed; 10] = [
     Allowed {
         key: Key::DefaultChatAgent,
         table: "",
@@ -128,6 +130,20 @@ pub const ALLOWED: [Allowed; 8] = [
         power: Power::Free,
         reason: "how long an agent is quiet before it is told to be done or waiting: some projects have slow agents",
     },
+    Allowed {
+        key: Key::WorktreeCleanDays,
+        table: "",
+        name: "worktree_clean_days",
+        power: Power::Free,
+        reason: "how many days after a merge the Worktree of a Task of this project is cleaned away, where nothing in it would be lost: a project of big builds wants it soon, one that is revisited wants it never",
+    },
+    Allowed {
+        key: Key::WorktreeIdleDays,
+        table: "",
+        name: "worktree_idle_days",
+        power: Power::Free,
+        reason: "how many days a Worktree of a Task of this project may lie unused before it is cleaned away, where nothing in it would be lost: a busy project wants a few weeks, a slow one a year",
+    },
 ];
 
 // The table is held to its own rules where it is compiled: no more than `MOST_ROWS` rows, a reason for each, and each row where its
@@ -145,7 +161,7 @@ const _: () = {
 impl Key {
     /// Every key, in the order of `ALLOWED`. For the tests that go through all of them.
     #[cfg(test)]
-    pub const ALL: [Key; 8] = [
+    pub const ALL: [Key; 10] = [
         Key::DefaultChatAgent,
         Key::ChatTools,
         Key::Checkpoints,
@@ -154,6 +170,8 @@ impl Key {
         Key::NotifyPrograms,
         Key::NotifyFinishedAfter,
         Key::NotifyAgentIdle,
+        Key::WorktreeCleanDays,
+        Key::WorktreeIdleDays,
     ];
 
     /// The row of the allow-list for it.
@@ -233,6 +251,12 @@ fn text_of(value: &toml::Value, most: usize) -> Option<String> {
     (!cut.is_empty()).then(|| cut.to_string())
 }
 
+/// A number of days of a project's table: a whole number, 0 or more, held to the most that the general setting waits (`MOST_CLEAN_DAYS`), as the general number is.
+fn days_of(value: &toml::Value) -> Option<u32> {
+    let days = u32::try_from(value.as_integer()?).ok()?;
+    Some(days.min(super::MOST_CLEAN_DAYS))
+}
+
 /// What one project's table says of the notifications, key by key.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Notify {
@@ -250,6 +274,8 @@ pub struct Table {
     chat_tools: Option<ChatTools>,
     checkpoints: Option<bool>,
     notifications: Notify,
+    worktree_clean_days: Option<u32>,
+    worktree_idle_days: Option<u32>,
     about: About,
 }
 
@@ -272,6 +298,14 @@ impl Table {
                     None => problems.push(format!("{label}.checkpoints is not true or false: the general one is used")),
                 },
                 "notifications" => kept.read_notifications(label, value, problems),
+                "worktree_clean_days" => match days_of(value) {
+                    Some(days) => kept.worktree_clean_days = Some(days),
+                    None => problems.push(format!("{label}.worktree_clean_days is not a number of days, 0 or more: the general one is used")),
+                },
+                "worktree_idle_days" => match days_of(value) {
+                    Some(days) => kept.worktree_idle_days = Some(days),
+                    None => problems.push(format!("{label}.worktree_idle_days is not a number of days, 0 or more: the general one is used")),
+                },
                 "name" => match text_of(value, NAME_MOST) {
                     Some(name) => kept.about.name = Some(name),
                     None => problems.push(format!("{label}.name is not a name (words on one line): the name of the folder is used")),
@@ -503,6 +537,9 @@ pub struct View {
     pub chat_tools: ChatTools,
     checkpoints: Option<bool>,
     pub notifications: NotificationConfig,
+    /// Days after a merge when the Worktree of a Task is cleaned away (0 is off), and days unused when it is.
+    pub worktree_clean_days: u32,
+    pub worktree_idle_days: u32,
     set: Vec<Key>,
     key: Option<String>,
 }
@@ -515,6 +552,8 @@ impl View {
             chat_tools: config.chat_tools(),
             checkpoints: config.checkpoints,
             notifications: config.notifications.clone(),
+            worktree_clean_days: config.worktree_clean_days,
+            worktree_idle_days: config.worktree_idle_days,
             set: Vec::new(),
             key: None,
         }
@@ -570,6 +609,14 @@ impl Config {
         if let Some(on) = table.checkpoints {
             view.checkpoints = Some(on);
             view.set.push(Key::Checkpoints);
+        }
+        for (key, set) in [
+            (Key::WorktreeCleanDays, table.worktree_clean_days.map(|days| view.worktree_clean_days = days).is_some()),
+            (Key::WorktreeIdleDays, table.worktree_idle_days.map(|days| view.worktree_idle_days = days).is_some()),
+        ] {
+            if set {
+                view.set.push(key);
+            }
         }
         let (here, says) = (&mut view.notifications, &table.notifications);
         for (key, set) in [

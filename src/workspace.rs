@@ -1382,6 +1382,9 @@ mod sidebar_pull_tests;
 // The look of the window keeps the caps on the Worktrees of Tasks (`b3715`, `auto_clean.rs`; the rule is `worktree/cap.rs`): a cap that is set takes the Worktree used longest ago, in one line.
 #[cfg(all(test, feature = "offscreen"))]
 mod auto_cap_tests;
+// The look of the window cleans away the Worktree of a Task that nobody has used (`b1554`, `auto_clean.rs`; the rule is `worktree/idle.rs`): each project's own days, one line, and what stays is said once.
+#[cfg(all(test, feature = "offscreen"))]
+mod auto_idle_tests;
 // `tab_status` (b3179) in a window: with it off no tab draws the mark of how its agent stands, the head of a pane still does.
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_status_tests;

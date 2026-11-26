@@ -192,7 +192,7 @@ impl Workspace {
     /// What the sheet says now: its lines, its button, and whether the button works.
     pub(in crate::workspace::tasks) fn merge_task_view(&self, ask: &MergeTask) -> MergeView {
         let branch = ask.here.branch.as_deref().unwrap_or(&ask.here.name);
-        merge_view_for(ask.facts.as_ref(), branch, ask.working, self.config.worktree_clean_days)
+        merge_view_for(ask.facts.as_ref(), branch, ask.working, self.config.for_folder(&ask.here.root).worktree_clean_days)
     }
 
     /// The sheet's `Merge into main`: the one place a merge is asked of GitHub. It does nothing while the sheet is still looking, while
@@ -255,7 +255,7 @@ impl Workspace {
                 // it is next due, two minutes (`gitops::watcher::QUIET`) after its last look at a pull request that nothing waits on, so it would
                 // say `open` for that long after the merge. It is asked to look again now.
                 self.ship_pr_changed(cx);
-                cx.emit(WorkspaceEvent::Tell(merged_told(number, after.as_ref(), self.config.worktree_clean_days)));
+                cx.emit(WorkspaceEvent::Tell(merged_told(number, after.as_ref(), self.config.for_folder(root).worktree_clean_days)));
             }
             Err(error) => {
                 if matches!(error, gitops::Error::HeadMoved) {

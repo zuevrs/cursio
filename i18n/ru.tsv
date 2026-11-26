@@ -808,6 +808,12 @@ Most room for all Worktrees, in GB	Больше всего места для в�
 Off: nothing is taken away by itself	Выключено: ничего не убирается само
 On: a Project with more than {count} Worktrees of Tasks loses the one used longest ago, if Archive Task would take it without asking. A Worktree with changes, a tab open in it, or used in the last day stays. The branch stays	Включено: если у проекта больше {count} рабочих деревьев задач, уходит то, которым давнее всего пользовались, — если «Архивировать задачу» убрало бы его без вопросов. Рабочее дерево с изменениями, с открытой в нём вкладкой или использованное за последние сутки остаётся. Ветка остаётся
 On: over {gb} GB together, the Worktree of a Task used longest ago goes first, with the same care as for the number of Worktrees. The branch stays	Включено: если всего больше {gb} ГБ, первым уходит рабочее дерево задачи, которой давнее всего пользовались, с той же осторожностью, что и при числе рабочих деревьев. Ветка остаётся
+Clean up	Очистка
+Clean up idle Tasks	Очищать неиспользуемые задачи
+Days without use	Дней без использования
+A Worktree with uncommitted files, commits that no remote has or a tab open in it stays, and the window says so once	Рабочее дерево с незафиксированными файлами, с коммитами, которых нет ни в одном удалённом репозитории, или с открытой в нём вкладкой остаётся, и окно сообщает об этом один раз
+Off: the Worktree of a Task stays until you archive the Task	Выключено: рабочее дерево задачи остаётся, пока вы не архивируете задачу
+On: a Worktree that nobody has used for {days}, merged or not, is cleaned away if Archive Task would take it without asking. The branch stays	Включено: рабочее дерево, которым никто не пользовался {days}, очищается, слита ветка или нет, если «Архивировать задачу» убрало бы его без вопросов. Ветка остаётся
 Branch prefix	Префикс ветки
 A branch cannot begin with a dash	Ветка не может начинаться с дефиса
 A prefix cannot begin with a slash, nor a part with a dot	Префикс не может начинаться со слэша, а его часть — с точки
@@ -2570,6 +2576,16 @@ The branches are kept.	Ветки сохранены.
 A branch that git found merged went with its Worktree, and the others are kept.	Ветка, которую git признал слитой, удалена вместе со своим рабочим деревом, а остальные сохранены.
 Cleaned the Worktree of {name}: {why}. {branches}	Очищено рабочее дерево {name}: {why}. {branches}
 Cleaned {count} Worktrees of Tasks over the limit that you set: {names}. {branches}	Сверх заданного вами лимита очищено рабочих деревьев задач: {count} ({names}). {branches}
+# src/worktree/idle.rs
+it is locked	оно заблокировано
+a tab is open in it	в нём открыта вкладка
+{n} file in it is not committed	{n} файл в нём не зафиксирован	{n} файла в нём не зафиксированы	{n} файлов в нём не зафиксированы
+{n} commit of it is on no remote	{n} коммит из него не отправлен в удалённый репозиторий	{n} коммита из него не отправлены в удалённый репозиторий	{n} коммитов из него не отправлены в удалённый репозиторий
+{n} day	{n} день	{n} дня	{n} дней
+Cleaned the Worktree of {name}: nobody had used it for {days}. {branches}	Очищено рабочее дерево {name}: им никто не пользовался {days}. {branches}
+Cleaned {count} idle Worktrees of Tasks: {names}. {branches}	Очищено неиспользуемых рабочих деревьев задач: {count} ({names}). {branches}
+The idle Worktree of {name} stays: {why}.	Неиспользуемое рабочее дерево {name} остаётся: {why}.
+{count} idle Worktrees stay, as something in them would be lost: {names}.	Неиспользуемые рабочие деревья остаются, потому что в них можно что-то потерять: {count} ({names}).
 # src/worktree.rs
 a program holds a file in it: close that program and archive the task again	какая-то программа держит в нём файл: закройте её и архивируйте задачу снова
 git does not take {name} as the name of a branch	git не принимает {name} как имя ветки

@@ -133,7 +133,7 @@ struct Held {
 
 /// When a Worktree was last used, in Unix seconds, as git's own folder for it tells: the newest of its `HEAD` and the log of it, which a commit, a checkout and a reset write to.
 /// `None` where neither can be read.
-fn touched(entry: &Entry) -> Option<i64> {
+pub(super) fn touched(entry: &Entry) -> Option<i64> {
     let admin = super::git_dir_of(&entry.path)?;
     [admin.join("logs").join("HEAD"), admin.join("HEAD")]
         .iter()

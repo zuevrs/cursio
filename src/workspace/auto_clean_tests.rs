@@ -345,6 +345,46 @@ fn the_look_is_not_started_in_the_window_of_a_computer(cx: &mut TestAppContext) 
     assert!(!cx.update(|cx| scene.workspace.read(cx).auto_clean.is_looking()));
 }
 
+/// The window's settings are the general ones in `general` and a table of the scene's project that says `own`, as a file says them (b1554: a project's own days over the general ones).
+#[cfg(unix)]
+fn say(scene: &Scene, cx: &mut TestAppContext, general: &str, own: &str) {
+    let text = format!("{general}\n[projects.\"{}\"]\n{own}\n", crate::testkit::in_toml(&scene.project));
+    scene.with(cx, |ws, _, _| ws.config = crate::config::Config::parse(&text).unwrap_or_else(|error| panic!("{error}\n{text}")));
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_projects_own_days_after_a_merge_count_in_its_folder_while_the_general_setting_is_off(cx: &mut TestAppContext) {
+    let scene = scene(cx, "auto-clean-own-days", 0, true);
+    say(&scene, cx, "", "worktree_clean_days = 7");
+    scene.look(cx, at(LOOKS_ON));
+    assert!(!scene.task.exists(), "eight days after the merge is over for the project that says a week");
+    assert_eq!(scene.calls().len(), 1, "GitHub was asked about the project: {:?}", scene.calls());
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_project_that_says_no_days_is_left_alone_and_github_is_not_asked_while_the_general_setting_is_on(cx: &mut TestAppContext) {
+    let scene = scene(cx, "auto-clean-own-off", 7, true);
+    say(&scene, cx, "worktree_clean_days = 7", "worktree_clean_days = 0");
+    scene.look(cx, at(LOOKS_ON));
+    assert!(scene.task.is_dir(), "the project that says 0 keeps its Task, whatever the general setting says");
+    assert!(scene.calls().is_empty(), "and GitHub is not asked about it: {:?}", scene.calls());
+    assert_eq!(scene.line(cx), "");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_project_that_waits_longer_than_the_general_setting_keeps_its_task_until_its_own_days_are_over(cx: &mut TestAppContext) {
+    let scene = scene(cx, "auto-clean-own-later", 7, true);
+    say(&scene, cx, "worktree_clean_days = 7", "worktree_clean_days = 30");
+    scene.look(cx, at(LOOKS_ON));
+    assert!(scene.task.is_dir(), "eight days is not thirty");
+    assert_eq!(scene.line(cx), "");
+    scene.look(cx, at(LOOKS_ON) + 23 * 86_400);
+    assert!(!scene.task.exists(), "thirty-one days after the merge it is");
+}
+
 #[test]
 fn a_window_looks_by_itself_only_where_it_is_this_macs_and_is_no_scripted_run() {
     assert!(looks_by_itself(false, false));

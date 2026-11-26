@@ -698,6 +698,9 @@ pub enum Pick {
     WorktreeMaxCount(u32),
     /// The most room that all the Worktrees of Tasks take together, in gigabytes (`worktree_max_gb`, b3715): `0` is no cap.
     WorktreeMaxGb(u32),
+    /// How many days a Task's Worktree may lie unused before it is cleaned away (`worktree_idle_days`, b1554): `0` is off, and is what the switch writes when it is turned off; the
+    /// switch turned on writes a week (`config::CLEAN_DAYS_ON`). A project's own table may say it (`changes_for`), and `0` there is off for that project.
+    CleanIdleAfter(u32),
     /// Which side of the window the list of the vertical tabs stands on (`tabs_side`, build187): both words are written, `left` too, as `tabs_hide`
     /// writes `never`, so that a press and a command that go back and forth change one key in place.
     TabsSide(config::TabsSide),
@@ -1336,6 +1339,7 @@ impl Pick {
             Pick::FileIcons(config::FileIcons::Calm) => vec![Change::Unset { table: "", key: "file_icons" }],
             Pick::FileIcons(icons) => one("", "file_icons", Setting::Text(icons.word().to_string())),
             Pick::CleanMergedAfter(days) => one("", "worktree_clean_days", Setting::Int(i64::from((*days).min(config::MOST_CLEAN_DAYS)))),
+            Pick::CleanIdleAfter(days) => one("", "worktree_idle_days", Setting::Int(i64::from((*days).min(config::MOST_CLEAN_DAYS)))),
             Pick::WorktreeMaxCount(count) => one("", "worktree_max_count", Setting::Int(i64::from((*count).min(config::MOST_WORKTREE_COUNT)))),
             Pick::WorktreeMaxGb(gb) => one("", "worktree_max_gb", Setting::Int(i64::from((*gb).min(config::MOST_WORKTREE_GB)))),
             Pick::TabsSide(side) => one("", "tabs_side", Setting::Text(side.word().to_string())),

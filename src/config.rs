@@ -12,7 +12,7 @@ use std::path::PathBuf;
 /// How many folders may be named to look for projects in.
 const MOST_ROOTS: usize = 16;
 const MOST_ACP: usize = 64;
-/// The most days that `worktree_clean_days` waits, and what the switch of Settings asks for when it is turned on (a week).
+/// The most days that `worktree_clean_days` and `worktree_idle_days` wait, and what the switch of Settings asks for when it is turned on (a week).
 pub(crate) const MOST_CLEAN_DAYS: u32 = 365;
 pub(crate) const CLEAN_DAYS_ON: u32 = 7;
 /// The most that `worktree_max_count` (Worktrees of Tasks for each Project) and `worktree_max_gb` (the room they take together, in gigabytes) are held to: a typing
@@ -4980,8 +4980,13 @@ pub struct Config {
     pub worktree_removed_command: Option<String>,
     /// How many days after its pull request is merged a Task's Worktree is cleaned away (`worktree_clean_days`, b872): `0` (the default) is
     /// off, and nothing is ever cleaned by itself. It cleans only what Archive Task calls safe (`worktree::clean`), only while a window of
-    /// this Mac is open, and keeps the branch with its commits. Settings, Projects has the same switch and number.
+    /// this Mac is open, and keeps the branch with its commits. Settings, Projects has the same switch and number; a project's own table may say another number
+    /// (`config::project`).
     pub worktree_clean_days: u32,
+    /// How many days a Task's Worktree may lie unused before it is cleaned away (`worktree_idle_days`, b1554): `0` (the default) is off. A Worktree is used when a commit, a checkout
+    /// or a reset is made in it; it goes only where Archive Task would take it without asking, only while a window of this Mac is open and no tab is in it, and the branch stays with
+    /// its commits (`worktree::idle`). Settings, Projects has the same switch and number; a project's own table may say another number (`config::project`).
+    pub worktree_idle_days: u32,
     /// Whether the merge that a window makes (the sheet of a Task, the loop of a pull request) leaves the lines out of the message of the commit that name an agent as a co-author
     /// (`merge_drop_agent_line`, `Co-Authored-By: Claude <noreply@anthropic.com>`): `false` (the default) is the message as GitHub makes it of the commits. A line that names a person stays.
     /// Settings, Projects has the switch `Remove agent Co-Authored-By line`; `cursio git pr merge` has no config and keeps the message as it is (`gitops::MergeAs`).
@@ -5660,6 +5665,7 @@ impl Default for Config {
             worktree_made_command: None,
             worktree_removed_command: None,
             worktree_clean_days: 0,
+            worktree_idle_days: 0,
             merge_drop_agent_line: false,
             worktree_max_count: 0,
             worktree_max_gb: 0,
@@ -6327,6 +6333,7 @@ impl Config {
         config.browser_zoom = config.browser_zoom.clamp(BROWSER_ZOOM_LEAST, BROWSER_ZOOM_MOST);
         // A year is the most that a clean-up waits (a number that is a typing mistake is not a Worktree kept for a lifetime).
         config.worktree_clean_days = config.worktree_clean_days.min(MOST_CLEAN_DAYS);
+        config.worktree_idle_days = config.worktree_idle_days.min(MOST_CLEAN_DAYS);
         config.worktree_max_count = config.worktree_max_count.min(MOST_WORKTREE_COUNT);
         config.worktree_max_gb = config.worktree_max_gb.min(MOST_WORKTREE_GB);
         config.next_waiting = config.next_waiting.trim().to_string();
@@ -7674,6 +7681,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # itself. Settings, Projects has the same switch and number; what it did is in worktree-clean.jsonl in
 # Cursio's data folder.
 # worktree_clean_days = 7
+# A Task whose Worktree has not been used for this many days (used: a commit, a checkout or a reset was made in
+# it) has it cleaned away the same way, merged or not, and the window says so once. The same care: nothing
+# uncommitted, no commit that no remote has, not locked, no tab open in it; the branch stays with its commits.
+# 0 (the default) cleans nothing by itself, and 30 is a month. Settings, Projects has the same switch and number.
+# A project may say its own number for this and for worktree_clean_days, in its table below.
+# worktree_idle_days = 0
 # A merge that a Cursio window makes (the sheet of a Task, the loop of a pull request) asks GitHub for a squash, and
 # GitHub makes the message of the commit from the commits of the pull request, with the line that an agent put into
 # each of them to name itself as a co-author (Co-Authored-By: Claude <noreply@anthropic.com>). true leaves the lines
@@ -8026,11 +8039,14 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # A few settings can differ for one project (Settings, "This project", writes them here). The
 # folder is the project's, from the root or from ~. Only these settings may differ: default_chat_agent,
 # the level of the tools of a Thread (chat_tools), the keeping of files at each turn (checkpoints),
-# and the notifications' enabled, bell, programs, finished_after and agent_idle. What a table
+# the notifications' enabled, bell, programs, finished_after and agent_idle, and the days after which
+# a Task's Worktree is cleaned away (worktree_clean_days after a merge, worktree_idle_days unused; 0 is
+# off, and says so for this project when the general setting is on). What a table
 # leaves out is the general setting. A project may turn the tools of its Threads down, never
 # above the general level. A file inside the project's folder is never read.
 # [projects."/Users/you/code/scratch"]
 # default_chat_agent = "Gemini CLI"
+# worktree_idle_days = 14
 # A project may also be called what you like (name), and have a mark before its name wherever it
 # is drawn (logo). Settings, Projects, "Your projects" writes them. What a table leaves out is the
 # folder's name and no logo. A project with removed set to true is taken out of Cursio's lists
@@ -11644,6 +11660,8 @@ pub use editor_kinds::EditorKinds;
 
 #[cfg(test)]
 mod project_tests;
+#[cfg(test)]
+mod project_clean_tests;
 #[cfg(all(test, windows))]
 mod project_case_tests;
 
