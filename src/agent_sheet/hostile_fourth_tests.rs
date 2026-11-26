@@ -77,7 +77,8 @@ fn common(format: FileFormat, good: &str) -> Vec<Damage> {
     let mut cells = vec![
         damage("the file as the person has it", good.as_bytes().to_vec(), Expect::Reads),
         damage("CRLF line ends", good.replace('\n', "\r\n").into_bytes(), Expect::Reads),
-        damage("UTF-8 BOM before the file", [vec![0xEF, 0xBB, 0xBF], good.as_bytes().to_vec()].concat(), Expect::Reads),
+        // Only the read of Windows drops the mark (`os_fs::read_text`, pinned for a Unix in `mark_tests`): on a Unix a JSON file with it is told in words, a TOML one reads.
+        damage("UTF-8 BOM before the file", [vec![0xEF, 0xBB, 0xBF], good.as_bytes().to_vec()].concat(), if toml || cfg!(windows) { Expect::Reads } else { Expect::Broken }),
         damage("empty file", Vec::new(), Expect::Reads),
         damage("a space and a newline only", b" \n".to_vec(), Expect::Reads),
         damage("cut in the middle", good.as_bytes()[..good.len() / 2].to_vec(), if toml { Expect::Either } else { Expect::Broken }),
