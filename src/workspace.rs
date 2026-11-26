@@ -809,6 +809,9 @@ mod pane_place_tests;
 // The list of what goes on in two orders, by session or with what needs the person first (`eye_group`, `build129` t4).
 #[cfg(all(test, feature = "offscreen"))]
 mod eye_group_tests;
+// The menu of the funnel for a person who has not chosen: both words stand and the new default is ticked (his b4160).
+#[cfg(all(test, feature = "offscreen"))]
+mod activity_default_tests;
 
 // The home that a window test has of its own (`t4`, b644).
 #[cfg(all(test, feature = "offscreen"))]

@@ -60,17 +60,26 @@ fn a_flat_switch_is_written_at_the_top(key: &'static str, pick: fn(bool) -> Pick
 /// A flat switch that is off until the file says on: an empty file, the defaults, the words of the file, a word that is not a switch, the
 /// template's line.
 fn a_flat_switch_is_off_until_it_is_turned_on(key: &'static str, read: fn(&Config) -> bool) {
+    a_flat_switch_is_off_here_and_the_template_says(key, read, false);
+}
+
+/// The same for a switch whose line of the template is the word of a person's own window, which is on (`activity_default_tests`): the window that is held here is a script's, which is
+/// where a switch is still off until the file says on.
+fn a_flat_switch_is_off_here_and_the_template_says(key: &'static str, read: fn(&Config) -> bool, template_says: bool) {
+    let _script = OwnWindow::scripted();
     assert!(!read(&Config::default()), "{key} is off by default");
     assert!(!read(&Config::parse("").unwrap()), "{key} is off in an empty file");
     assert!(read(&Config::parse(&format!("{key} = true")).unwrap()));
     assert!(!read(&Config::parse(&format!("{key} = false")).unwrap()));
     assert!(Config::parse(&format!("{key} = \"yes\"")).is_err(), "a word that is not a switch is refused by the strict reader, not read as on");
-    assert!(!read(&Config::parse(&template_line(key)).unwrap()), "the template's line is the default");
+    assert_eq!(read(&Config::parse(&template_line(key)).unwrap()), template_says, "the template's line is the word of a person's own window");
     before_the_first_table(key);
 }
 
 /// A word that is not a switch costs the key and not the file: the key has its default, the rest is used, one line says where the mistake is.
 fn a_wrong_word_costs_the_key_and_not_the_file(key: &str, read: fn(&Config) -> bool) {
+    // The default of the key that is wrong is the one of the window that is held: a script's, which is the old one (`activity_default_tests` holds a person's own).
+    let _script = OwnWindow::scripted();
     let text = format!("tabs = \"vertical\"\n{key} = \"always\"\nglass = true\n");
     let (config, problem) = load(&format!("rex-rail-bad-{key}"), &text);
     let problem = problem.expect("the mistake is told");
@@ -109,7 +118,8 @@ fn the_reference_tells_activity_idle() {
 
 #[test]
 fn activity_each_process_is_off_until_the_person_turns_it_on() {
-    a_flat_switch_is_off_until_it_is_turned_on("activity_each_process", |config| config.activity_each_process);
+    // Mended to the new fact (his b4160): off is what a window that a script drives and a unit test have; a person's own window has it on until the file says, and the template's line is that word.
+    a_flat_switch_is_off_here_and_the_template_says("activity_each_process", |config| config.activity_each_process, true);
 }
 
 #[test]
@@ -139,6 +149,8 @@ fn the_two_switches_of_the_list_of_what_goes_on_are_two_keys_that_do_not_know_ea
 fn the_reference_tells_activity_each_process() {
     let row = reference_row("activity_each_process");
     // Mended to the new fact by design36 (his A762, rule 8): "the eye at the top of the vertical tabs" is the funnel at the foot of them, and "the eye off" is "the funnel not lit".
+    // And to the new default (his b4160): the cell is `true`, the word of a person's own window, and the row still says the `false` that a file or a script's window has.
+    assert!(row.starts_with("| `activity_each_process` | `true` |"), "{row}");
     for word in ["`false`", "the funnel at the foot", "more than one pane is busy", "one quiet line under it for each busy pane", "gives that pane the keyboard", "one row as ever", "the full list", "Settings, Rail", "`Enable each process in tabs`"] {
         assert!(row.contains(word), "the row of activity_each_process does not say {word}: {row}");
     }

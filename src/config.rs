@@ -3092,7 +3092,7 @@ pub(crate) fn language_chosen() -> Language {
 }
 
 /// Whether the window being made is a person's own, which is the one question that every key with a word that is new asks (`TabsLayout::UNTIL_SAID`, `InterfaceStyle::UNTIL_SAID`,
-/// `ChromeWhenListAway::UNTIL_SAID`): a key that the file does not have takes the new word in a person's own window, and keeps the old one in a window that a script drives and in a unit
+/// `ChromeWhenListAway::UNTIL_SAID`, `EyeGroup::UNTIL_SAID`, `EACH_PROCESS_UNTIL_SAID`): a key that the file does not have takes the new word in a person's own window, and keeps the old one in a window that a script drives and in a unit
 /// test, so that no old script, picture or pin moves. It is the rule of the set of buttons (`chrome_buttons::calm_window`), which `CURSIO_CHROME=calm` bends for a script, and a test that
 /// must see what a person's own window gets holds an `OwnWindow` for its length instead (the environment is the whole process's, and tests run side by side).
 pub(crate) fn persons_own_window() -> bool {
@@ -3173,6 +3173,16 @@ impl ChromeWhenListAway {
     }
 }
 
+/// Whether a tab of the list of what goes on with more than one busy pane has a line for each of them, until the file says `activity_each_process`: yes in a person's own window, so that
+/// every process of a tab is shown (his b4160, as Rex Beta shows each process), and no in a window that a script drives and in a unit test, as it always was. A file that says
+/// `activity_each_process = false` keeps the one row. It is this one line, and `config::activity_default_tests` pins it and that the file's template and the reference say the same.
+pub const EACH_PROCESS_UNTIL_SAID: bool = true;
+
+/// What a file that does not say `activity_each_process` gives this window.
+fn each_process_unsaid() -> bool {
+    persons_own_window() && EACH_PROCESS_UNTIL_SAID
+}
+
 /// How the list of what goes on (the eye at the top of the vertical tabs) is put in order, as `eye_group` says it (build129, t4, b677):
 /// `session` is the list as it always was (the tabs in the order of their sessions, under their projects), `needs_you` puts what needs the
 /// person first (what asks, what failed, what finished unseen, what works, the rest: the one order of agents, `activity::rank`), the
@@ -3187,6 +3197,16 @@ pub enum EyeGroup {
 }
 
 impl EyeGroup {
+    /// What a person's own window has until the file says `eye_group`: what needs the person first, which is how Rex Beta groups its Activity (his b4160). A file that says
+    /// `eye_group = "session"` keeps the order of the sessions, and the menu of the funnel has both words. It is this one line, and `config::activity_default_tests` pins this word and that
+    /// the file's template and the reference name the same one.
+    pub const UNTIL_SAID: EyeGroup = EyeGroup::NeedsYou;
+
+    /// What a file that does not say `eye_group` gives this window: the word above in a person's own window, the order of the sessions in a window that a script drives and in a unit test.
+    fn unsaid() -> EyeGroup {
+        if persons_own_window() { EyeGroup::UNTIL_SAID } else { EyeGroup::default() }
+    }
+
     /// The word the file has for it.
     pub fn word(self) -> &'static str {
         match self {
@@ -5406,8 +5426,8 @@ pub struct Config {
     /// kept when it closes.
     pub activity_idle: bool,
     /// Whether a tab of the list of what goes on where more than one pane is busy is listed as its name with one quiet line under it for each
-    /// busy pane (`build117`, t2; `workspace/each_rows.rs`). Off unless the file says on: a tab is one row, and what the pane that speaks for
-    /// it does is its second line, as it always was. The full list (the funnel not lit) has a line a tab either way.
+    /// busy pane (`build117`, t2; `workspace/each_rows.rs`). Not said, `EACH_PROCESS_UNTIL_SAID` (on) in a person's own window, and off in a window that a script drives and in a unit test:
+    /// a tab is then one row, and what the pane that speaks for it does is its second line, as it always was. The full list (the funnel not lit) has a line a tab either way.
     pub activity_each_process: bool,
     /// When the icon of a tab shows its colour (`build117`, t3; `mark::colour_shows`): `always` unless the file says another word. `agent_icons`
     /// is how colourful an icon is when it shows, and this is when it does, in the strip, the list of tabs and the overview alike.
@@ -5471,7 +5491,7 @@ pub struct Config {
     /// otherwise; it is read with `tabs = "horizontal"` and does nothing with the list of the vertical tabs.
     pub strip_at: StripAt,
     /// `session` or `needs_you`: how the list of what goes on (the funnel at the foot of the vertical tabs) is put in order (`workspace/sidebar.rs`,
-    /// `sidebar::by_need`). `session` until the file says otherwise; the list with the funnel not lit is not changed by it.
+    /// `sidebar::by_need`). Not said, `EyeGroup::UNTIL_SAID` (`needs_you`) in a person's own window, and `session` in a window that a script drives and in a unit test; the list with the funnel not lit is not changed by it.
     pub eye_group: EyeGroup,
     /// `tabs`, `updated`, `created` or `title`: how the tabs of the list at the side are put in order (`workspace/sidebar.rs`, `sidebar::sorted`). `tabs` until the file says otherwise:
     /// the tabs in the order they were put in. The strip along the top is not changed by it.
@@ -5797,7 +5817,7 @@ impl Default for Config {
             show_window_on_launch: true,
             log_level: LogLevel::Off,
             activity_idle: false,
-            activity_each_process: false,
+            activity_each_process: each_process_unsaid(),
             tab_icon_colour: TabIconColour::default(),
             tab_icon_tint: TabIconTint::default(),
             tab_icon_count: TabIconCount::default(),
@@ -5817,7 +5837,7 @@ impl Default for Config {
             tabs_side: TabsSide::Left,
             sidebar_text_size: None,
             strip_at: StripAt::Top,
-            eye_group: EyeGroup::Session,
+            eye_group: EyeGroup::unsaid(),
             list_sort: ListSort::Tabs,
             list_rows: ListRows::Title,
             list_buttons: ListButtons::Standard,
@@ -6638,9 +6658,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # Whether a tab of that list where more than one pane is busy (an agent in it, a pane that rang, a program that runs) is
 # listed as its name with one quiet line under it for each busy pane: a dot, what the pane is, and how it stands. A press
-# on a line picks the tab and gives that pane the keyboard. Off: a tab is one row, and the pane that speaks for it is its
-# second line, as it always was. The full list, with the funnel not lit, has a line for each tab either way.
-# activity_each_process = false
+# on a line picks the tab and gives that pane the keyboard. On, as the list starts in a window of yours: every process of a tab is shown.
+# false: a tab is one row, and the pane that speaks for it is its second line. The full list, with the funnel not lit, has a line
+# for each tab either way.
+# activity_each_process = true
 
 # When the icon of a tab shows its colour, in the strip, the list of tabs and the overview: "always" (as agent_icons
 # says), "active_panes" (only the pane that has the keyboard in the tab in front), "active_tabs" (every icon of the tab
@@ -6752,11 +6773,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Appearance, "Tab position" (Top, Bottom, Left, Right) write this.
 # strip_at = "top"
 
-# "session" or "needs_you": how the list of what goes on (the funnel at the foot of the vertical tabs) is put in order. "session" is the
-# list as it always was: the tabs in the order of their sessions, under their projects. "needs_you" puts what needs you first: what
-# asks, then what failed, then what finished and was not looked at, then what works; tabs in one state stay in the order of the
-# tabs. A right press on the funnel opens its menu, Group by, which writes this. With the funnel not lit every tab is listed as it was.
-# eye_group = "session"
+# "session" or "needs_you": how the list of what goes on (the funnel at the foot of the vertical tabs) is put in order. "needs_you" puts
+# what needs you first, as the list starts in a window of yours: what asks, then what failed, then what finished and was not looked at,
+# then what works; tabs in one state stay in the order of the tabs. "session" is the list as it was: the tabs in the order of their
+# sessions, under their projects. A right press on the funnel opens its menu, Group by, which writes this. With the funnel not lit every tab is listed as it was.
+# eye_group = "needs_you"
 
 # "tabs", "updated", "created" or "title": how the tabs of the list at the side are put in order. "tabs" is the list as it always was: the tabs in the order you put
 # them in. "updated" puts the tab that something happened in last first, "created" the tab that was opened last first, and "title" goes by the names, A to Z. The
@@ -11870,6 +11891,10 @@ mod chrome_when_list_away_tests;
 // What a person's own window has until the file says: the list of tabs and the Glass look (his A979c, A979e), with the buttons of A960.
 #[cfg(test)]
 mod default_look_tests;
+
+// What a person's own window has until the file says for the list of what goes on: what needs the person first, with every process of a tab shown (his b4160).
+#[cfg(test)]
+mod activity_default_tests;
 
 // The card of `Ask on the side` as the person put it (`side_card`, build279): one record in the layout, none where it was never taken.
 #[cfg(test)]
