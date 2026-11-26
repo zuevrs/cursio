@@ -78,6 +78,27 @@ const MODIFIER_WORDS: [(&str, Hold); 9] = [
     ("win", |mods| mods.cmd = true),
 ];
 
+/// The glyphs that the page draws and a person may type or paste into a box, each as the word it says (a modifier with its plus, so that `⇧⌘P` is `shift+cmd+p`).
+const TYPED_GLYPHS: [(char, &str); 14] = [
+    ('⌃', "ctrl+"),
+    ('⌥', "alt+"),
+    ('⇧', "shift+"),
+    ('⌘', "cmd+"),
+    ('↑', "up"),
+    ('↓', "down"),
+    ('←', "left"),
+    ('→', "right"),
+    ('↩', "enter"),
+    ('⇥', "tab"),
+    ('⎋', "escape"),
+    ('⌫', "backspace"),
+    ('⌦', "delete"),
+    ('−', "-"),
+];
+
+/// The short names that are on the caps for words of GPUI's, as a person types them into a box.
+const TYPED_NAMES: [(&str, &str); 3] = [("opt", "alt"), ("return", "enter"), ("esc", "escape")];
+
 /// The keys that have a name and not a character: where they are on the keyboard does not change with the layout.
 const NAMED_KEYS: [&str; 16] = [
     "up", "down", "left", "right", "tab", "enter", "escape", "space", "backspace", "delete", "pageup", "pagedown", "home", "end", "insert", "menu",
@@ -128,6 +149,36 @@ impl Chord {
             rest.to_string()
         };
         Some(Chord { mods, key })
+    }
+
+    /// Reads a key as a person types it into a box: modifiers and a key joined by a plus, a dash or a space, in any case (`Cmd+K`, `ctrl-shift-p`, `cmd + shift + p`), the Mac's glyphs as the page
+    /// draws them (`⇧⌘P`), and a plus or a minus that ends the text after a separator as the key itself (`cmd++`, `cmd+-`). Nothing for a text with no modifier in it (`k` and `tab` are words),
+    /// for modifiers alone, and for words that are no key.
+    pub fn typed(text: &str) -> Option<Chord> {
+        let mut said = text.trim().to_lowercase();
+        for (glyph, word) in TYPED_GLYPHS {
+            said = said.replace(glyph, word);
+        }
+        let apart = |c: char| c == '+' || c == '-' || c.is_whitespace();
+        let mut key = None;
+        let mut ends = said.chars().rev();
+        if let (Some(last @ ('+' | '-')), Some(before)) = (ends.next(), ends.next())
+            && apart(before)
+        {
+            key = Some(last.to_string());
+            said.pop();
+        }
+        let mut words: Vec<String> = said.split(apart).filter(|word| !word.is_empty()).map(str::to_string).collect();
+        words.extend(key);
+        if words.len() < 2 {
+            return None;
+        }
+        for word in &mut words {
+            if let Some((_, name)) = TYPED_NAMES.iter().find(|(short, _)| word == short) {
+                *word = name.to_string();
+            }
+        }
+        Chord::parse(&words.join("-"))
     }
 
     /// The chord as GPUI writes it: Control, Option, Command, then Shift, then the key.

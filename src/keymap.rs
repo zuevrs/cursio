@@ -123,3 +123,6 @@ mod run_commands_late_pane_tests;
 // The row of the Browser's hard reload (b3811): its words, its key in a key context of its own, and no chord bound twice in one context.
 #[cfg(test)]
 mod hard_reload_row_tests;
+// A key as it is typed into the filter of the Keyboard page: `Cmd+K`, `ctrl-shift-p`, `⇧⌘P`, and what is left to the words.
+#[cfg(test)]
+mod typed_chord_tests;

@@ -656,8 +656,9 @@ Click on the menu bar icon	Щелчок по значку в строке мен
 
 # Settings: the Keyboard page and the keys from any app (src/settings_ui.rs, keyboard_page.rs, keys.rs)
 Filter	Фильтр
-Narrows the commands below to those with these words in their name or keys	Оставляет ниже команды, в названии или клавишах которых есть эти слова
+Narrows the commands below to those with these words in their name or keys. Type a key, such as cmd+k, to list what is bound to it	Оставляет ниже команды, в названии или клавишах которых есть эти слова. Введите клавишу, например cmd+k, чтобы увидеть всё, что на неё назначено
 No command has these words	Нет команды с такими словами
+No command has this key	Нет команды с такой клавишей
 Every command has the keys Cursio gives it	У каждой команды есть клавиши, которые дал ей Cursio
 Prefix	Префикс
 Off. Press a prefix and then a second key within a second and a half to run a command, as tmux does	Выключено. Нажмите префикс, а затем вторую клавишу не позже чем через полторы секунды, чтобы выполнить команду, как в tmux
