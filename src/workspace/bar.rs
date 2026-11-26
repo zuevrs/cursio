@@ -474,13 +474,13 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// The new tab's plus of the strip. Along the top it is the first button of the bar's right group (`bar-capsule-actions`) and stays where it is whatever the tabs do, as Rex Beta's
-    /// plus does (b3931); at the strip's foot, which has no right group, it follows the tabs. `fade` is how far the strip has come while it hides (`strip_hide.rs`): the plus comes and goes
+    /// The new tab's plus of the strip. Along the top it is the last button of the bar's right group (`bar-capsule-actions`: the eye, the search, the plus) and stays where it is whatever the
+    /// tabs do, as Rex Beta's plus does (b3931); at the strip's foot, which has no right group, it follows the tabs. `fade` is how far the strip has come while it hides (`strip_hide.rs`): the plus comes and goes
     /// with it, as the tabs do. A tab, a pane or folders carried onto it go to the end of the strip, as they do on the free space after the tabs.
     pub(super) fn strip_plus(&self, in_plate: bool, fade: Option<f32>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let count = self.tabs.len();
-        let row_end = self.strip_hold.right.clone();
+        let stood = self.strip_hold.plus.clone();
         probe::named(
             controls::bar_button("new-tab", assets::PLUS, theme)
                 .in_plate(in_plate)
@@ -524,9 +524,9 @@ impl Workspace {
                     cx.stop_propagation();
                     this.drop_paths_on_strip(dropped.paths(), window, cx);
                 }))
-                // Takes no room: the row of the strip reaches as far as the plus, so a pointer that goes from the tabs onto it does not let the tabs settle (`in_strip_row`).
+                // Takes no room: the plus is in the row of the strip, as the free space after the tabs is, so a pointer that goes from the tabs onto it does not let the tabs settle (`in_strip_row`).
                 .child(
-                    canvas(move |bounds, _, _| row_end.set(row_end.get().max(f32::from(bounds.origin.x + bounds.size.width))), |_, _, _, _| {})
+                    canvas(move |bounds, _, _| stood.set(Some((f32::from(bounds.origin.x), f32::from(bounds.origin.x + bounds.size.width)))), |_, _, _, _| {})
                         .absolute()
                         .size_full(),
                 ),
@@ -1217,7 +1217,7 @@ impl Workspace {
         let mark_dot = self.update_mark_is_dot(window_width, edges.list(), left, caption, merged);
         let mark_room = if mark_in_the_foot { 0.0 } else { update_notice::mark_room_of(self.update_mark_count(), mark_dot) };
         // What stands to the left of the right side and does not give way: the traffic lights' room, the button that brings the list back (and the new tab's plus that stands after
-        // it, `capsule_plus`), the clock of the Sessions where the strip has it (a button and the gap after it), the scope's chip, the least of the tabs (the list of them) and the room of the plus (the first button of the right
+        // it, `capsule_plus`), the clock of the Sessions where the strip has it (a button and the gap after it), the scope's chip, the least of the tabs (the list of them) and the room of the plus (the last button of the right
         // group along the top, `strip_plus`, which the other buttons may not take), and the gap that the free space between them and the right side has on its far side (it has none of its own when there is no room, but the bar's gap is there on both
         // sides of it); the right side then keeps what the rest is wide enough for.
         let taken = pad_left
@@ -1406,7 +1406,7 @@ impl Workspace {
                         || "tabs-all".to_string(),
                     ))
                 })
-                // Along the top the plus is the first button of the bar's right group and does not move (`strip_plus`); the strip's foot has no such group, so there it follows the tabs.
+                // Along the top the plus is the last button of the bar's right group and does not move (`strip_plus`); the strip's foot has no such group, so there it follows the tabs.
                 .when(build_strip && new_tab_drawn && foot, |this| this.child(self.strip_plus(false, None, cx)))
             };
             // The capsule of the tabs holds what the strip has but its free end, which stays outside it: the place to take the window by, and where a tab carried past the last goes.
@@ -1562,14 +1562,15 @@ impl Workspace {
                         "bar-capsule-actions",
                         in_capsules,
                         [
-                            // The strip's plus is the head of the right group and stays where it is, as the tabs come and go (b3931). It comes and goes with a strip that hides, as the tabs do.
+                            draws.activity.then(|| self.activity_button(cx).into_any_element()),
+                            draws.palette.then(|| self.search_button_in("palette", in_capsules, cx).into_any_element()),
+                            draws.board.then(|| self.cockpit_strip(alerts, in_capsules, window, cx).into_any_element()),
+                            // The strip's plus is the last button of the right group, as in Rex Beta's bar (the eye, the command, the plus), and stays where it is as the tabs come and go (b3931).
+                            // It comes and goes with a strip that hides, as the tabs do.
                             (build_strip && new_tab_drawn && !strip_below).then(|| {
                                 let fade = (self.strip_hides() && !hosted).then(|| self.strip_out()).filter(|out| *out < 1.0);
                                 self.strip_plus(in_capsules, fade, cx)
                             }),
-                            draws.activity.then(|| self.activity_button(cx).into_any_element()),
-                            draws.palette.then(|| self.search_button_in("palette", in_capsules, cx).into_any_element()),
-                            draws.board.then(|| self.cockpit_strip(alerts, in_capsules, window, cx).into_any_element()),
                         ],
                     ))
                     // The panel of files and changes and the one menu. The menu is in the foot of the list while the list stands in the layout (`carried`), and a group with neither

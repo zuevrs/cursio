@@ -106,7 +106,7 @@ struct Boxes {
 }
 
 /// The tabs fit: the box reaches past the first and the last by the room of the shadow, and nothing else moved: no list of all tabs, the strip's name at the strip's own place, the room the layout
-/// reads the strip and the free space after it. MENDED to the new fact (b3931, rule 8): the plus stood one gap after the last tab here, a pin of LOOK that is deleted, since the plus is the first button of the right group now.
+/// reads the strip and the free space after it. MENDED to the new fact (b3931, rule 8): the plus stood one gap after the last tab here, a pin of LOOK that is deleted, since the plus is the last button of the right group now.
 #[gpui_kit::test]
 fn tabs_that_fit_have_room_for_the_shadow_and_the_room_does_not_move(cx: &mut TestAppContext) {
     let scenes: [(&str, bool, Vec<String>, f32); 3] = [
@@ -163,7 +163,7 @@ fn a_strip_that_scrolls_has_no_room_at_its_edges(cx: &mut TestAppContext) {
         at.strip
     );
     assert!((clip.room - (at.strip[2] + at.free[2])).abs() <= ROUNDING, "the room the layout reads is {}: strip {:?}, free {:?}", clip.room, at.strip, at.free);
-    // MENDED to the new fact (b3931, rule 8): the plus stood one gap after the list of all tabs here, a pin of LOOK that is deleted, since the plus is the first button of the right group now.
+    // MENDED to the new fact (b3931, rule 8): the plus stood one gap after the list of all tabs here, a pin of LOOK that is deleted, since the plus is the last button of the right group now.
     assert!(at.list.is_some(), "the list of all tabs is drawn");
 }
 

@@ -130,13 +130,15 @@ fn the_bar_stays_with_the_buttons_that_have_a_door_and_the_ones_that_have_none_a
     for name in NO_DOOR {
         assert!(!seen.contains_key(name), "{name} opens what this window does not draw: {:?}", seen.keys().collect::<Vec<_>>());
     }
-    // The window's own buttons have their room first, and the plus is where a person who has tabs finds it: after Sessions.
+    // The window's own buttons have their room first, and the plus is where a person who has tabs finds it: the last button of the right capsule, after the search.
+    // MENDED to the new fact (b3931, his A1099c, rule 8): the plus stood after Sessions, with the free part of the bar between it and the search; it is the last button of the right capsule now, as
+    // his picture of Rex Beta's bar has it (the eye, the command, the plus), so the search stands before it and the free part of the bar is between Sessions and the search.
     let (sessions, plus, search) = (seen["sessions"], seen["new-tab"], seen["palette"]);
     assert!(sessions[0] >= left_room(false, 1.0), "clear of the traffic lights where the window has them, a margin from the edge where it has none: {sessions:?}");
-    assert!(sessions[0] + sessions[2] <= plus[0], "Sessions, then the plus: {sessions:?} {plus:?}");
-    assert!(plus[0] + plus[2] < search[0], "and the search is at the far side, with the free part of the bar to take the window by between: {plus:?} {search:?}");
+    assert!(sessions[0] + sessions[2] <= search[0], "Sessions, then the search: {sessions:?} {search:?}");
+    assert!(search[0] + search[2] < plus[0], "and the plus is at the far side, after the search, with the free part of the bar to take the window by before them: {search:?} {plus:?}");
     let width = f32::from(cx.update_window(handle, |_, window, _| window.viewport_size().width).expect("the window is open"));
-    assert!(search[0] + search[2] <= width - INSET + 0.5, "inside the window's right margin: {search:?}");
+    assert!(plus[0] + plus[2] <= width - INSET + 0.5, "inside the window's right margin: {plus:?}");
 }
 
 #[gpui_kit::test]
