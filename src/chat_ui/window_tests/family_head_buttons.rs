@@ -145,12 +145,13 @@ fn a_shut_list_names_who_asked_last_and_what_and_the_open_list_says_the_counts(c
         tell(&view, vec![reviewer, kin(5, "fixer", Look::Error, Some("Build failed")), kin(6, "builder", Look::Working, None)], cx);
         frames_with_card(window, cx, &view, "chat-foot-chip-agents");
         assert_eq!(words_of_the_head(&view, cx), "3 agents started \u{b7} 1 working, 1 needs you, 1 failed");
-        // The head is pressed: the list is shut and the head says whose question waits.
-        click_on(window, cx, "chat-family-pill");
+        // The chevron at the end of the head is pressed: the list is shut and the head says whose question waits. Mended to the new fact (his A1116): a press on the head itself shuts
+        // the whole card, as its chip is not drawn while the card is up, and the list is folded by the chevron.
+        click_on(window, cx, "chat-family-fold");
         frames_of(window, cx);
         assert_eq!(words_of_the_head(&view, cx), "3 agents started \u{b7} reviewer asks: Run the tests before I merge?");
         // The same press opens the list again, and the head is the counts.
-        click_on(window, cx, "chat-family-pill");
+        click_on(window, cx, "chat-family-fold");
         frames_of(window, cx);
         assert_eq!(words_of_the_head(&view, cx), "3 agents started \u{b7} 1 working, 1 needs you, 1 failed");
     })

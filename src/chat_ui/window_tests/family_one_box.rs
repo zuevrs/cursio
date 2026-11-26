@@ -1,15 +1,14 @@
-//! The card of the helpers is the OPEN STATE of the tab `Agents N` (the one box, design H1, way A). It stands ON the strip with no gap, as wide as the strip and the field,
-//! in the field's own ground, round at its top with the 14 points of a panel and square where it meets the strip, with a line of one point (the field's own edge) along its
-//! top and its two sides, which keeps one point at the top of the box for itself as the strip's does (so the card is 73, 105 and 125 high where its head and rows are 72, 104
-//! and 124); while it is open the strip under it has no top line and no round corners, so that card, strip and field are one block. Shut, the
-//! card leaves one tab, `Agents N`, whose number is every helper that was started (the done ones too) and whose dot is the state of the one that most wants a look. A
-//! helper's new question still opens the card by itself, and a press beside it shuts it. Read at 900 points (the Thread's column is 780 wide there and starts at 60: the 68 of the
-//! design's picture is the same column in a pane that stands 8 points in from the window's edge) from the boxes that the window names and the quads that it painted (the test
-//! platform draws no picture). No agent runs: the window is told the panes by hand.
+//! The card of the helpers is the OPEN STATE of the tab `Agents N`. Shut, the card leaves one tab, `Agents N`, whose number is every helper that was started (the done ones too) and
+//! whose dot is the state of the one that most wants a look. While the card is open the tab is not drawn: the head of the card says the same words, and a press on the head shuts the
+//! card (his A1116, `agents_card_without_chip.rs`). A helper's new question still opens the card by itself, and a press beside it shuts it. Read at 900 points from the boxes that the
+//! window names and the quads that it painted (the test platform draws no picture). No agent runs: the window is told the panes by hand.
+//!
+//! What stood here and is gone with that fact: the card as ONE box with the strip and the field (a stack of 140, 172 and 192 points, the card round at its top and square at its foot, its
+//! line of a point, the strip under it without a top line and without round corners, and the strip's own line and corners back when the card was shut). Those were pins of LOOK that read
+//! a strip which is not drawn while the card is up, so they are deleted and not mended.
 
 use super::composer_and_bar::frames_of;
-use super::edit_and_revert::{click_named, Boxes};
-use super::files_strip_docked::STRIP;
+use super::edit_and_revert::Boxes;
 use super::foot_ask_opens::{asking, listen, say, size_to, working};
 use super::foot_height::frames_with_card;
 use super::*;
@@ -20,8 +19,6 @@ use crate::rail::Look;
 
 const AGENTS: &str = "chat-foot-chip-agents";
 const SHORT: [&str; 3] = ["Allow once", "Always allow", "Reject"];
-/// Where the Thread's column starts in a window of 900 points: the column is 780 wide and stands in the middle.
-const COLUMN_X: f32 = 60.0;
 
 /// A helper that is over and well.
 fn done(pane: u32, name: &str) -> Kin {
@@ -33,15 +30,11 @@ fn failed(pane: u32, name: &str) -> Kin {
     Kin { pane, name: name.into(), look: Look::Error, said: Some("Build failed: missing semicolon".into()), offers: None, how: None, mark: None, held: None }
 }
 
-/// One quad of the last frame, in points: its box, the radius of its top corners and of its bottom ones, its fill where it is one colour, and its line (top, right, bottom,
-/// left) with its colour.
+/// One quad of the last frame, in points: its box, its fill where it is one colour, and its line (top, right, bottom, left).
 pub(super) struct Painted {
     pub(super) at: (f32, f32, f32, f32),
-    pub(super) top: f32,
-    pub(super) bottom: f32,
     pub(super) fill: Option<gpui_kit::Rgba>,
     pub(super) line: [f32; 4],
-    pub(super) line_ink: gpui_kit::Rgba,
 }
 
 pub(super) fn painted(window: &Window) -> Vec<Painted> {
@@ -51,14 +44,11 @@ pub(super) fn painted(window: &Window) -> Vec<Painted> {
         .painted_quads()
         .into_iter()
         .map(|quad| {
-            let (radii, bounds, widths) = (quad.corner_radii, quad.bounds, quad.border_widths);
+            let (bounds, widths) = (quad.bounds, quad.border_widths);
             Painted {
                 at: (points(bounds.origin.x), points(bounds.origin.y), points(bounds.size.width), points(bounds.size.height)),
-                top: points(radii.top_left).max(points(radii.top_right)),
-                bottom: points(radii.bottom_left).max(points(radii.bottom_right)),
                 fill: quad.background.as_solid().map(|fill| fill.to_rgb()),
                 line: [points(widths.top), points(widths.right), points(widths.bottom), points(widths.left)],
-                line_ink: quad.border_color.to_rgb(),
             }
         })
         .collect()
@@ -78,96 +68,6 @@ pub(super) fn alike(a: gpui_kit::Rgba, b: gpui_kit::Rgba) -> bool {
     (a.r - b.r).abs() <= 0.01 && (a.g - b.g).abs() <= 0.01 && (a.b - b.b).abs() <= 0.01 && (a.a - b.a).abs() <= 0.01
 }
 
-/// What the open card is in this frame, or what is wrong with it: the box with its ground, its corners and its line, standing on the strip, the strip joined to it
-/// and the field under it, with the heights that the design gives (the card, and the whole stack from the top of the card to the bottom of the field). The card is its head
-/// and its rows with the one point at its top that the line keeps for itself (`boxed_card`, as the strip keeps its own): 72, 104 and 124 points of them make the 73, 105 and
-/// 125 of the card, and with the strip's 27 and the field's 40 the stack of the design's table, 140, 172 and 192. Mended to the new fact (A1013c): the strip is 27 high now, a line
-/// of one point and a row of 26, and the stack was 145, 177 and 197 with the 28 that it was; and again with the one row of 40 (the controls' 24 and 8 over and under), where it was 44: the stack
-/// was 144, 176 and 196.
-fn the_card_is_one_box_with_the_strip(window: &Window, theme: Theme, boxes: &Boxes, card_high: f32, stack: f32, when: &str) {
-    let (Some(&card), Some(&strip), Some(&field)) = (boxes.get("chat-foot-card"), boxes.get("chat-foot-row"), boxes.get("chat-field")) else {
-        panic!("{when}: the card, the strip and the field are drawn: {:?}", names_with(boxes, "chat-f"));
-    };
-    assert!(near(card.0, COLUMN_X) && near(card.2, 780.0), "{when}: the card is as wide as the column, 780 points at x {COLUMN_X}: {card:?}");
-    assert!(same((card.0, 0.0, card.2, 0.0), (strip.0, 0.0, strip.2, 0.0)) && same((strip.0, 0.0, strip.2, 0.0), (field.0, 0.0, field.2, 0.0)), "{when}: card, strip and field are one width: {card:?} {strip:?} {field:?}");
-    assert!(near(card.1 + card.3, strip.1), "{when}: the card stands ON the strip, with no gap: card {card:?}, strip {strip:?}");
-    assert!(near(strip.3, STRIP), "{when}: the strip is {STRIP} high: {strip:?}");
-    assert!(near(strip.1 + strip.3, field.1), "{when}: and the strip is on the field: {strip:?} on {field:?}");
-    assert!(near(card.3, card_high), "{when}: the card is {card_high} high: {card:?}");
-    assert!(near(field.1 + field.3 - card.1, stack), "{when}: from the top of the card to the bottom of the field it is {stack} points: {:?}", field.1 + field.3 - card.1);
-    let quads = painted(window);
-    let ground = theme.field_ground().to_rgb();
-    // The box: the field's own ground, with the corners of a panel at the top and square ones where it meets the strip.
-    let Some(fill) = quads.iter().find(|quad| same(quad.at, card) && quad.fill.is_some_and(|fill| alike(fill, ground))) else {
-        panic!("{when}: the card is a quad of the field's own ground: {:?}", quads.iter().filter(|quad| same(quad.at, card)).map(|quad| (quad.fill, quad.top)).collect::<Vec<_>>());
-    };
-    assert!(near(fill.top, crate::design::R_PANEL) && near(fill.bottom, 0.0), "{when}: round at its top ({}) and square at its foot: {} and {}", crate::design::R_PANEL, fill.top, fill.bottom);
-    // Its line: one point on its top and its two sides, none under it, in the colour of the strip's own line, drawn over the box.
-    let Some(ring) = quads.iter().find(|quad| same(quad.at, card) && quad.line.iter().any(|width| *width > 0.0)) else {
-        panic!("{when}: the card has a line of its own");
-    };
-    assert!(
-        near(ring.line[0], 1.0) && near(ring.line[1], 1.0) && near(ring.line[2], 0.0) && near(ring.line[3], 1.0),
-        "{when}: the line is a point on the top and the two sides and none at the foot: {:?}",
-        ring.line
-    );
-    assert!(near(ring.top, crate::design::R_PANEL), "{when}: and it follows the round corners: {}", ring.top);
-    // The strip under it is joined to it: the same ground, square at the top, a line along its two sides and none on its top.
-    let Some(under) = quads.iter().find(|quad| same(quad.at, strip) && quad.fill.is_some_and(|fill| alike(fill, ground))) else {
-        panic!("{when}: the strip is a quad of the field's own ground");
-    };
-    assert!(near(under.top, 0.0) && near(under.bottom, 0.0), "{when}: the strip has no round corners while the card stands on it: {} and {}", under.top, under.bottom);
-    let Some(sides) = quads.iter().find(|quad| same(quad.at, strip) && quad.line.iter().any(|width| *width > 0.0)) else {
-        panic!("{when}: the strip has its line at the sides");
-    };
-    assert!(near(sides.line[0], 0.0) && near(sides.line[1], 1.0) && near(sides.line[2], 0.0) && near(sides.line[3], 1.0), "{when}: the strip has no line on its top while the card is open: {:?}", sides.line);
-    assert!(alike(sides.line_ink, ring.line_ink), "{when}: it is the card's own line: {:?}", sides.line_ink);
-}
-
-#[gpui_kit::test]
-fn the_card_of_one_helper_at_work_is_one_box_with_the_strip_and_the_field(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
-    cx.update_window(handle, |_, window, cx| {
-        let told = listen(&view, cx);
-        size_to(window, cx, 900.0);
-        say(&told, vec![working(4, "builder")]);
-        let boxes = frames_with_card(window, cx, &view, AGENTS);
-        let theme = view.read(cx).theme;
-        the_card_is_one_box_with_the_strip(window, theme, &boxes, 73.0, 140.0, "one helper at work");
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
-fn the_card_of_two_helpers_that_are_done_is_one_box_with_the_strip_and_the_field(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
-    cx.update_window(handle, |_, window, cx| {
-        let told = listen(&view, cx);
-        size_to(window, cx, 900.0);
-        say(&told, vec![done(4, "builder"), done(5, "fixer")]);
-        let boxes = frames_with_card(window, cx, &view, AGENTS);
-        let theme = view.read(cx).theme;
-        the_card_is_one_box_with_the_strip(window, theme, &boxes, 105.0, 172.0, "two helpers that are done");
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
-fn the_card_of_a_helper_that_asks_opens_by_itself_as_one_box_with_the_strip_and_the_field(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
-    cx.update_window(handle, |_, window, cx| {
-        let told = listen(&view, cx);
-        size_to(window, cx, 900.0);
-        say(&told, vec![asking(4, "reviewer", "Run cargo test?", &SHORT)]);
-        view.update(cx, |_, cx| cx.notify());
-        let boxes = frames_of(window, cx);
-        assert_eq!(view.read(cx).foot_open(), Some(AGENTS), "the question of a helper opens the card in the frame in which it comes, and no press was made");
-        let theme = view.read(cx).theme;
-        the_card_is_one_box_with_the_strip(window, theme, &boxes, 125.0, 192.0, "one helper that asks");
-    })
-    .unwrap();
-}
-
 #[gpui_kit::test]
 fn the_head_of_two_helpers_one_at_work_and_one_that_asks_fits_on_one_line_in_the_card(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
@@ -185,40 +85,6 @@ fn the_head_of_two_helpers_one_at_work_and_one_that_asks_fits_on_one_line_in_the
         assert!(near(words.3, crate::design::card::HEAD_LINE), "one line high: {words:?}");
         assert!(stop_all.0 - (words.0 + words.2) > crate::design::card::GAP + 8.0, "room is left over after the words, so none of them is cut: {words:?} then {stop_all:?}");
         assert!(words.0 + words.2 <= card.0 + card.2 - crate::design::card::PAD && near(pill.2, card.2), "inside the card: {words:?} in {card:?}");
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
-fn the_strip_has_its_top_line_and_its_round_corners_back_when_the_card_is_shut(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
-    cx.update_window(handle, |_, window, cx| {
-        let told = listen(&view, cx);
-        size_to(window, cx, 900.0);
-        say(&told, vec![working(4, "builder")]);
-        let shut = frames_of(window, cx);
-        assert!(!shut.contains_key("chat-foot-card") && shut.contains_key(AGENTS), "no card is drawn and the tab is in the strip: {:?}", names_with(&shut, "chat-foot"));
-        let (strip, theme) = (shut["chat-foot-row"], view.read(cx).theme);
-        let ground = theme.field_ground().to_rgb();
-        let quads = painted(window);
-        let under = quads.iter().find(|quad| same(quad.at, strip) && quad.fill.is_some_and(|fill| alike(fill, ground))).expect("the strip is a quad of the field's ground");
-        assert!(near(under.top, crate::design::R_PANEL) && near(under.bottom, 0.0), "shut, the strip is round at its top and square at its foot: {} and {}", under.top, under.bottom);
-        let line = quads.iter().find(|quad| same(quad.at, strip) && quad.line.iter().any(|width| *width > 0.0)).expect("the strip has its line");
-        assert!(near(line.line[0], 1.0) && near(line.line[1], 1.0) && near(line.line[2], 0.0) && near(line.line[3], 1.0), "and has its line on its top and its two sides: {:?}", line.line);
-        // Open: the strip is joined to the card; a second press on the tab shuts the card and the strip is what it was.
-        let open = frames_with_card(window, cx, &view, AGENTS);
-        assert_eq!(view.read(cx).foot_open(), Some(AGENTS));
-        assert!(same(open["chat-foot-row"], strip), "the strip does not move when the card opens: {:?} against {strip:?}", open["chat-foot-row"]);
-        let joined = painted(window);
-        let under = joined.iter().find(|quad| same(quad.at, strip) && quad.fill.is_some_and(|fill| alike(fill, ground))).expect("the strip is a quad");
-        assert!(near(under.top, 0.0), "open, the strip has no round corners: {}", under.top);
-        click_named(window, cx, AGENTS);
-        let again = frames_of(window, cx);
-        assert_eq!(view.read(cx).foot_open(), None, "a press on the tab shuts the card");
-        assert!(!again.contains_key("chat-foot-card") && same(again["chat-foot-row"], strip), "and the strip is where it was: {:?}", names_with(&again, "chat-foot"));
-        let back = painted(window);
-        let under = back.iter().find(|quad| same(quad.at, strip) && quad.fill.is_some_and(|fill| alike(fill, ground))).expect("the strip is a quad");
-        assert!(near(under.top, crate::design::R_PANEL), "shut again, the strip is round at its top: {}", under.top);
     })
     .unwrap();
 }
@@ -249,7 +115,13 @@ fn the_tab_counts_every_helper_that_was_started_and_has_one_dot_of_the_state_tha
         for (what, kids, words, dot) in table {
             say(&told, kids);
             view.update(cx, |_, cx| cx.notify());
-            let boxes = frames_of(window, cx);
+            let mut boxes = frames_of(window, cx);
+            // A helper's question opens the card by itself, and the tab is not drawn while that card stands (his A1116): the person shuts the card, and the tab is what is left.
+            if view.read(cx).foot_open() == Some(AGENTS) {
+                assert!(!boxes.contains_key(AGENTS), "{what}: the tab is not drawn while the card that the question opened stands");
+                view.update(cx, |view, cx| view.foot_close(cx));
+                boxes = frames_of(window, cx);
+            }
             let (said, planned, drawn) = the_tab(window, &view, &boxes, cx);
             assert_eq!((said.as_str(), planned), (words, Some(dot)), "{what}: the tab counts every helper and has the dot of the one that most wants a look");
             let ink = dot_ink(dot, theme).to_rgb();

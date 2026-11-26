@@ -213,7 +213,7 @@ fn a_click_on_the_plan_strip_opens_or_shuts_the_strip_and_leaves_the_drawer_of_t
         click_named(window, cx, "chat-foot-chip-plan");
         assert!(view.read(cx).strip_open(), "the card opened");
         assert!(!view.read(cx).todos_open, "and the drawer of to-dos stayed as it was");
-        // The head of the plan in its card shuts the card, as the chip does.
+        // The head of the plan in its card shuts the card (and, since his A1116, it is the one thing that does: the chip of a plan is not drawn while its card is up, as its words are the head's).
         click_named(window, cx, "plan-toggle");
         assert!(!view.read(cx).strip_open(), "the card shut");
         assert!(!view.read(cx).todos_open, "and the drawer was left as it was again");
@@ -221,7 +221,8 @@ fn a_click_on_the_plan_strip_opens_or_shuts_the_strip_and_leaves_the_drawer_of_t
         view.update(cx, |view, cx| view.toggle_todos(cx));
         click_named(window, cx, "chat-foot-chip-plan");
         assert!(view.read(cx).todos_open && view.read(cx).strip_open());
-        click_named(window, cx, "chat-foot-chip-plan");
+        // Mended to the new fact (his A1116): the card that is up is shut by a press on the head of the plan, as its chip is not drawn while the card is up.
+        click_named(window, cx, "plan-toggle");
         assert!(view.read(cx).todos_open && !view.read(cx).strip_open());
     })
     .unwrap();

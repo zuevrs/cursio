@@ -63,10 +63,13 @@ fn size_to(window: &mut Window, cx: &mut App, width: f32) {
     }
 }
 
-/// The card is up, and its chip is the one that opened it.
+/// The card is up, and its chip is the one that opened it. Mended to the new fact (his A1116): the chip of the agents and the chip of the plan are not drawn while their card is up
+/// (the head of the card says the same words as the chip), and the chips of the queue and of the files stand beside theirs.
 fn is_open(view: &Entity<ChatView>, cx: &App, chip: &str, boxes: &Boxes, what: &str) {
     assert_eq!(view.read(cx).foot_open(), Some(chip), "{what}: the card of {chip} is open");
-    assert!(boxes.contains_key("chat-foot-card") && boxes.contains_key(chip), "{what}: the card and its chip are drawn: {:?}", names_with(boxes, "chat-foot"));
+    assert!(boxes.contains_key("chat-foot-card"), "{what}: the card is drawn: {:?}", names_with(boxes, "chat-foot"));
+    let aside = chip == AGENTS || chip == PLAN;
+    assert_eq!(boxes.contains_key(chip), !aside, "{what}: the chip of a card is drawn beside it unless the head of the card has its words ({chip}): {:?}", names_with(boxes, "chat-foot"));
 }
 
 /// What is left when the last line of a card goes, in the frame in which it goes: no card is open, none is drawn, the chip is gone, and the row names
@@ -266,8 +269,8 @@ fn a_card_that_is_open_when_its_chip_is_folded_behind_the_chip_that_says_how_man
             size_to(window, cx, 860.0);
             let wide_again = frames_of(window, cx);
             is_open(&view, cx, chip, &wide_again, "wide again");
-            // Shut by a press on its chip, for the next round.
-            click_named(window, cx, chip);
+            // Shut by a press for the next round: on its chip, and where the chip is not drawn while its card is up (the agents, his A1116) on the head of the card, which is the roster's here.
+            click_named(window, cx, if chip == AGENTS { "chat-subagents-pill" } else { chip });
             assert_eq!(view.read(cx).foot_open(), None);
         }
     })
