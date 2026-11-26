@@ -171,6 +171,8 @@ mod permissions_page;
 mod places_page;
 // The page `Accounts`: every account of each agent in the order the rotation tries them, with a bar for each window it was told and `Sign in again` (b2756).
 mod accounts_page;
+// The page `Set up this PC`: the four steps that let a Mac open tabs and agents on a Windows PC, each checked while the page is open, with the commands to copy where one is not right (b2449).
+mod pc_setup_page;
 // The setup of the capture of the window in front, under the four rows of that page: the switch, the leave to record the screen and the key (b2604).
 mod permissions_capture;
 // What the scenes of a plugin add to the row `Empty Thread background`, a preview before each name, and the row of the steps under it (b2700).
@@ -485,11 +487,15 @@ pub enum Page {
     /// (`accounts_page.rs`, b2756). A look at what the Agents page and the engine already do: nothing is moved here. It is the last of the enum, after the page of the places, so that
     /// no page moved its place in it; the list has it right after the page of the plans, in the group of the agents.
     Accounts,
+    /// What a Windows PC needs before a Mac can open tabs and agents on it as a Computer: four steps, each checked while the page is open, with the commands to copy where one is not right
+    /// (`pc_setup_page.rs`, b2449). It is the last of the enum, after the page of the accounts, so that no page moved its place in it; the list has it right after the page of the Computers, and
+    /// only on a Windows PC, which is the computer that it is about.
+    PcSetup,
 }
 
 impl Page {
     /// All of them, in the order the list shows them: the pages of a group are side by side (see `group`).
-    const ALL: [Page; 20] = [
+    const ALL: [Page; 21] = [
         Page::General,
         Page::Appearance,
         Page::Notifications,
@@ -504,6 +510,7 @@ impl Page {
         Page::Customize,
         Page::Tools,
         Page::Computers,
+        Page::PcSetup,
         Page::Permissions,
         Page::Schedules,
         Page::Plugins,
@@ -519,6 +526,7 @@ impl Page {
         match self {
             Page::Customize => false,
             Page::Permissions => !mac_only::windows_here(),
+            Page::PcSetup => mac_only::windows_here() || crate::pc_setup::stood_in(),
             _ => true,
         }
     }
@@ -539,7 +547,7 @@ impl Page {
             Page::General | Page::Appearance | Page::Notifications | Page::Shortcuts | Page::Dictation => tr_const!("Personal"),
             Page::Projects | Page::Terminal => tr_const!("Work"),
             Page::Agents | Page::Rail | Page::Customize | Page::Subscriptions | Page::Accounts => tr_const!("Agents"),
-            Page::Tools | Page::Computers | Page::Permissions => tr_const!("Integrations"),
+            Page::Tools | Page::Computers | Page::PcSetup | Page::Permissions => tr_const!("Integrations"),
             Page::Schedules | Page::Plugins | Page::Places => tr_const!("Automation"),
             // Diagnostics is listed with About (b2609): the two are the pages that say what this Cursio is and how it stands, and they are the group at the foot of the list.
             Page::About | Page::Diagnostics => tr_const!("About"),
@@ -583,6 +591,8 @@ impl Page {
             Page::Places => assets::PIN,
             // The two arrows that change places: the account that is in use changes to the next one (the line `Move to` of a tab's menu wears the same, which is another list).
             Page::Accounts => assets::SWAP,
+            // The numbered list: the page is four steps in a row (no other page wears it).
+            Page::PcSetup => assets::LIST_ORDERED,
         }
     }
 
@@ -610,6 +620,7 @@ impl Page {
             Page::Permissions => tr!("macOS permissions"),
             Page::Places => tr_const!("Places"),
             Page::Accounts => tr_const!("Accounts"),
+            Page::PcSetup => tr!("Set up this PC"),
         }
     }
 
@@ -643,6 +654,7 @@ impl Page {
             Page::Diagnostics => "diagnostics".to_string(),
             Page::Places => "places".to_string(),
             Page::Accounts => "accounts".to_string(),
+            Page::PcSetup => "set-up-this-pc".to_string(),
         }
     }
 }
@@ -1174,6 +1186,8 @@ pub struct SettingsView {
     subs: subscriptions_page::Subs,
     /// The Accounts page: what was read of the accounts, the read in flight and the timer that reads again while the page is open (`accounts_page.rs`).
     accounts_page: accounts_page::Seen,
+    /// The page `Set up this PC`: what the last look at the PC found, the look that is out and the timer that looks again while the page is open (`pc_setup_page.rs`).
+    pc_setup: pc_setup_page::PcSetup,
     /// The row that was gone to, while it is lit, and the place it was laid out at (to scroll to it once).
     flash: Option<Flash>,
     flash_epoch: usize,
@@ -1403,6 +1417,7 @@ impl SettingsView {
             counts: [0; Page::ALL.len()],
             subs: Default::default(),
             accounts_page: Default::default(),
+            pc_setup: Default::default(),
             flash: None,
             flash_epoch: 0,
             flash_at: std::cell::Cell::new(None),
@@ -1461,6 +1476,10 @@ impl SettingsView {
         // The page of the accounts may be the one that opens first: the accounts are read at once.
         if view.page == Page::Accounts {
             view.sync_accounts_polling(cx);
+        }
+        // The page of this PC may be the one that opens first: the PC is looked at at once.
+        if view.page == Page::PcSetup {
+            view.sync_pc_setup_polling(cx);
         }
         // The page of the diagnostics may be the one that opens first: the computer is looked at at once.
         if view.page == Page::Diagnostics {
@@ -1696,6 +1715,8 @@ impl SettingsView {
         self.sync_meters_polling(cx);
         // The page of the accounts reads them at once and again while it is open; any other page lets the timer go.
         self.sync_accounts_polling(cx);
+        // The page of this PC looks at it at once and again while it is open; any other page lets the timer go.
+        self.sync_pc_setup_polling(cx);
         self.open_what_is_set(page);
         self.search.update(cx, |field, cx| field.clear(window, cx));
         self.scroll.set_offset(point(px(0.0), px(0.0)));
@@ -2045,6 +2066,7 @@ impl SettingsView {
             + &self.diagnostics_describe()
             + &self.places_describe()
             + &self.accounts_page_describe()
+            + &self.pc_setup_describe()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -4129,6 +4151,7 @@ impl SettingsView {
             Page::Permissions => self.permissions_items(cx),
             Page::Places => self.places_items(cx),
             Page::Accounts => self.accounts_items(cx),
+            Page::PcSetup => self.pc_setup_items(cx),
         };
         mac_only::left_out(mac_only::hides_rows(), page, items)
     }
@@ -5251,6 +5274,7 @@ impl SettingsView {
             Page::Permissions => self.permissions_searchable(),
             Page::Places => self.places_searchable(),
             Page::Accounts => self.accounts_searchable(),
+            Page::PcSetup => self.pc_setup_searchable(),
         }
     }
 

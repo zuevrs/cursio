@@ -757,3 +757,5 @@ mod sheet_room_drawn;
 mod rail_outside_row;
 // The row `Task budget` of the Usage and limits page (b1721): off until a number is asked for, the steps, the minus that turns it off, and the search.
 mod task_budget_row;
+// The page `Set up this PC` (b2449): a page of a Windows PC and not of a Mac, the four steps by what the look found, the Copy buttons, the search, and the same page in Russian.
+mod pc_setup_page;

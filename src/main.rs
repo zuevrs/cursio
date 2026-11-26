@@ -1348,6 +1348,10 @@ mod list_memory;
 // What Cursio keeps on disk between runs, counted by kind, for the Diagnostics page of the settings (b3375).
 #[cfg(feature = "gui")]
 mod storage;
+// What the page that sets this PC up as a Computer stands on: the look at the PC, and the four steps that it makes (b2449). The window is the one caller, and nothing in it is a sentence that a person reads: its texts
+// are commands for PowerShell, the values that a look reads, and the codes of what the page says, so it is no module of the window for the lint of the words.
+#[cfg(any(feature = "gui", test))]
+mod pc_setup;
 
 #[cfg(test)]
 mod tests {
