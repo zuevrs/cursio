@@ -1,6 +1,6 @@
 //! The second slice of the Workspace area in the language of the window (`i18n_workspace_b`, his A1033): a counted noun, a sentence with a hole and a text that a
 //! `const` keeps are shown in the words of their row when the window speaks Russian and are what the code wrote when it speaks English, and nothing that a machine
-//! reads (a probe's name, a variable of the environment, a key of the keymap's contexts, a word of the command line) is put behind the language in the 51 files of
+//! reads (a probe's name, a variable of the environment, a key of the keymap's contexts, a word of the command line) is put behind the language in the 50 files of
 //! the slice. With Russian forced the tests read the real `i18n/ru.tsv`, so the rows they name are the ones that are in it (`{count} file`,
 //! `{agent} has no second screen: {why}`, `Active again` and `Its agent wrote to it after you archived it.`).
 
@@ -8,10 +8,11 @@ use super::{join_words, session_rows, ship_view};
 use crate::i18n::{self, Lang};
 use crate::words_test::{Literal, is_test_file, literals, root, without_test_items};
 
-/// The files of the slice: the seven of the first group (the browser's three, the card and its branch cleanup, view and block), the fourteen of the second (the
+/// The files of the slice: the seven of the first group (the browser's three, the card and its branch cleanup, view and block), the thirteen of the second (the
 /// rows of the card, its preview), the twenty of the third (the ship view's parts, the turns, the workspace's own parts) and the ten of the fourth (the files'
-/// panel and its choices, the first run, the forms, the asks of git, the floating panes).
-const FILES: [&str; 51] = [
+/// panel and its choices, the first run, the forms, the asks of git, the floating panes). `list_earlier.rs` is not listed any more: the group Earlier went (his A1089a: the
+/// past sessions are plain rows of the tab list) and its file with it, so the guard of its words has nothing to read.
+const FILES: [&str; 50] = [
     "src/workspace/browser_view/annotating.rs",
     "src/workspace/browser_view/area.rs",
     "src/workspace/browser_view/pane.rs",
@@ -21,7 +22,6 @@ const FILES: [&str; 51] = [
     "src/workspace/card/branch_view.rs",
     "src/workspace/card/feed_rows.rs",
     "src/workspace/card/join_words.rs",
-    "src/workspace/card/list_earlier.rs",
     "src/workspace/card/preview.rs",
     "src/workspace/card/preview/at_line.rs",
     "src/workspace/card/preview/at_revision.rs",
@@ -169,7 +169,7 @@ fn a_text_that_a_const_keeps_is_the_key_in_every_language_and_is_looked_up_where
 #[test]
 fn no_probe_name_variable_key_or_word_of_a_command_line_of_the_slice_is_put_behind_the_language() {
     let sources = sources();
-    assert_eq!(sources.len(), 51);
+    assert_eq!(sources.len(), 50);
     let mut wrapped = 0;
     for (file, lits) in &sources {
         for lit in lits.iter().filter(|lit| lit.wrapped.is_some()) {
