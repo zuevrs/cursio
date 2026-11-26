@@ -70,6 +70,10 @@ mod one_order_tests;
 #[cfg(test)]
 mod set_tests;
 
+// The panes of a tab that has several, as rows of the one search (`palette_panes`): their kind, their words, their place in the lists.
+#[cfg(test)]
+mod pane_rows_tests;
+
 // The word that a person types to clone a repository.
 #[cfg(test)]
 mod clone_word_tests;
@@ -2185,6 +2189,9 @@ pub enum Choice {
     /// A computer in the list of `New Thread on computer...` (b3539): the Thread that a New Thread starts is started in that computer's window, which is opened first when it is not (`Shell::start_on`).
     /// Never found by the one search and never kept among what was picked lately (`key` is none): the list is the place of this row, and a computer that was gone to is the window's state.
     ThreadOn(String),
+    /// Go to this pane of a tab that has several (`palette_panes`): the tab comes forward with the pane focused, as the pane of a notification does. Never kept among what was picked lately
+    /// (`key` is none): a pane is a thing of now.
+    Pane(u32),
 }
 
 impl Choice {
@@ -2204,6 +2211,7 @@ impl Choice {
             | Choice::Shell(_)
             | Choice::ThreadSettings => Kind::Command,
             Choice::Tab(_) => Kind::Tab,
+            Choice::Pane(_) => Kind::Pane,
             Choice::Machine(_) | Choice::SshHost(_) => Kind::Computer,
             Choice::Setup(_) => Kind::Setup,
             Choice::Project(_) => Kind::Project,
@@ -3119,6 +3127,21 @@ impl Entry {
             logo: None,
         }
     }
+
+    /// A pane of a tab that has several, to go to: the name it is called by, and under it the tab it is in and what it does.
+    pub fn pane(pane: u32, name: &str, detail: Option<&str>) -> Entry {
+        Entry {
+            choice: Choice::Pane(pane),
+            title: name.to_string(),
+            detail: detail.map(str::to_string),
+            keywords: found_by(tr_const!("go to switch pane split")),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+            logo: None,
+        }
+    }
 }
 
 pub enum PaletteEvent {
@@ -3807,6 +3830,7 @@ impl Palette {
                 (
                     Choice::Agent(_)
                     | Choice::Tab(_)
+                    | Choice::Pane(_)
                     | Choice::Session(_)
                     | Choice::File(_)
                     | Choice::Prefix(_)
@@ -4022,7 +4046,7 @@ impl Palette {
                     urgent: entry.urgent,
                     tint: entry.tint.map(|rgb| gpui_kit::rgb(rgb).into()),
                     agent: matches!(entry.choice, Choice::Agent(_) | Choice::Session(_) | Choice::Words(_)),
-                    standing: matches!(entry.choice, Choice::Agent(_) | Choice::Session(_) | Choice::Tab(_) | Choice::Words(_)),
+                    standing: matches!(entry.choice, Choice::Agent(_) | Choice::Session(_) | Choice::Tab(_) | Choice::Pane(_) | Choice::Words(_)),
                     words: matches!(entry.choice, Choice::Words(_)),
                     mono: matches!(entry.choice, Choice::History(_)),
                     text: matches!(entry.choice, Choice::Text { head: false, .. }),
@@ -4403,12 +4427,12 @@ fn across(entries: &[Entry], one: &One, query: &str) -> Vec<Row> {
     };
     // The kind, how well its best row matched, the rows, how many more it has.
     let mut groups: Vec<(Kind, i32, Vec<Row>, usize)> = Vec::new();
-    for kind in [Kind::Agent, Kind::Command, Kind::Computer, Kind::Setup, Kind::Tab, Kind::Project, Kind::Session] {
+    for kind in [Kind::Agent, Kind::Command, Kind::Computer, Kind::Setup, Kind::Tab, Kind::Pane, Kind::Project, Kind::Session] {
         let mut at = entries_where(entries, |own| own == kind);
         at.sort_by_key(|&place| lately(&entries[place]));
-        // The tabs that are open are listed for what the words mean of them, not for letters strewn through their names (`build96`, t8); a list
+        // The tabs that are open, and their panes, are listed for what the words mean of them, not for letters strewn through their names (`build96`, t8); a list
         // narrowed to tabs (`#`), which a person asked for, still finds one that way.
-        let reach = if kind == Kind::Tab { goto::Reach::Meant } else { goto::Reach::Any };
+        let reach = if matches!(kind, Kind::Tab | Kind::Pane) { goto::Reach::Meant } else { goto::Reach::Any };
         let ranked = goto::rank_keyed(query, at.iter().map(|&place| keyed(&entries[place])), most, reach);
         if let Some(first) = ranked.best.first() {
             let rows = ranked.best.iter().map(|found| row_for(&entries[at[found.at]], found, query, kind.heading())).collect();
@@ -4831,7 +4855,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         // An agent that is known has its own logo.
         Choice::Agent(agent) => crate::mark::auto_logo(&agent.name).unwrap_or(assets::BOT),
         Choice::Command(_) | Choice::Rebind(_) | Choice::KeyHelp(_) => assets::ZAP,
-        Choice::Tab(_) | Choice::History(_) | Choice::Closed(_) => assets::PROMPT,
+        Choice::Tab(_) | Choice::Pane(_) | Choice::History(_) | Choice::Closed(_) => assets::PROMPT,
         Choice::Machine(_) | Choice::SshHost(_) | Choice::ThreadOn(_) => assets::SERVER,
         Choice::Schedule(_) => assets::PLAY,
         Choice::Revision { .. } => assets::HISTORY,
@@ -5416,7 +5440,7 @@ impl Palette {
             return keys;
         }
         let mut keys = match &row.entry.choice {
-            Choice::Tab(_) | Choice::Family { .. } => vec![(ENTER, tr_const!("go to"))],
+            Choice::Tab(_) | Choice::Pane(_) | Choice::Family { .. } => vec![(ENTER, tr_const!("go to"))],
             Choice::Closed(_) => vec![(ENTER, tr_const!("reopen"))],
             Choice::Revision { .. } => vec![(ENTER, tr_const!("show the file"))],
             Choice::Session(_) => vec![(ENTER, tr_const!("resume")), (with_command, tr_const!("split"))],

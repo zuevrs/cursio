@@ -65,11 +65,13 @@ pub(super) fn narrowed(typed: &str, keys: &crate::config::KeysConfig) -> Option<
     entries.push(settings_search::Entry { page: "", label: tr!(PREFIX_TITLE), detail: "", keywords: PREFIX_WORDS });
     entries.push(settings_search::Entry { page: "", label: tr!(HINTS_TITLE), detail: "", keywords: HINTS_WORDS });
     entries.push(settings_search::Entry { page: "", label: tr!(KEEPS_TITLE), detail: "", keywords: KEEPS_WORDS });
+    entries.push(settings_search::Entry { page: "", label: tr!(PANES_TITLE), detail: "", keywords: PANES_WORDS });
     let hits = settings_search::rank(typed, &entries);
     let own = |index: usize| match index - all.len() {
         0 => PREFIX_ID,
         1 => HINTS_ID,
-        _ => KEEPS_ID,
+        2 => KEEPS_ID,
+        _ => PANES_ID,
     };
     Some(hits.iter().map(|hit| all.get(hit.index).map_or_else(|| own(hit.index), |row| row.id)).collect())
 }
@@ -105,6 +107,7 @@ pub(super) fn entries() -> Vec<(&'static str, String, &'static str, Option<&'sta
     all.insert(2, (tr!(PREFIX_TITLE), tr!(PREFIX_OFF).to_string(), PREFIX_WORDS, None));
     all.insert(3, (tr!(HINTS_TITLE), tr!(HINTS_ABOUT).to_string(), HINTS_WORDS, None));
     all.insert(4, (tr!(KEEPS_TITLE), tr!(KEEPS_ABOUT).to_string(), KEEPS_WORDS, None));
+    all.insert(5, (tr!(PANES_TITLE), tr!(PANES_ABOUT).to_string(), PANES_WORDS, None));
     all.push((tr!(RESTORE_TITLE), tr!("Every command has the keys Cursio gives it").to_string(), "keyboard shortcuts reset defaults restore undo all keys", None));
     all
 }
@@ -115,6 +118,7 @@ const PREFIX_TITLE: &str = tr_const!("Prefix");
 const PREFIX_ID: &str = "prefix";
 const HINTS_ID: &str = "hints";
 const KEEPS_ID: &str = "keeps";
+const PANES_ID: &str = "panes";
 const PREFIX_WORDS: &str = "keyboard shortcuts prefix tmux chain chains leader second key two keys";
 const PREFIX_OFF: &str = tr_const!("Off. Press a prefix and then a second key within a second and a half to run a command, as tmux does");
 
@@ -128,6 +132,11 @@ const HINTS_WORDS: &str = "keyboard shortcuts key sequence hints chain chains pr
 const KEEPS_TITLE: &str = tr_const!("Keep the last text in the palette");
 const KEEPS_ABOUT: &str = tr_const!("The palette opens with the words that were in it the last time, selected, so that the first letter you type replaces them. Off: it opens empty");
 const KEEPS_WORDS: &str = "keyboard shortcuts command palette search one search keep remember last text typed words input preserve open empty";
+
+/// The row of the palette that lists panes, under the one that keeps its last text: one switch (`palette_panes`, off unless the file says `true`).
+const PANES_TITLE: &str = tr_const!("Show panes in the palette");
+const PANES_ABOUT: &str = tr_const!("Each pane of a tab that has several gets a row in the palette, to go straight to it. Off: the palette lists tabs only");
+const PANES_WORDS: &str = "keyboard shortcuts command palette search one search go to anything panes pane split tab tabs list rows show";
 
 /// What a recording says under the row: the keys, or a modifier tapped twice, and with `over` that Backspace takes the key away. A modifier is named as the keys of the system say it
 /// (`Tap::glyph`: a Mac's four glyphs, and on a PC the words on its caps), and on a PC the Windows key is not among them: the system keeps it and a tap of it never reaches the page.
@@ -470,6 +479,10 @@ impl SettingsView {
         }
         if stays(KEEPS_ID) {
             items.push(self.key_keeps_row(cx));
+            listed += 1;
+        }
+        if stays(PANES_ID) {
+            items.push(self.key_panes_row(cx));
             listed += 1;
         }
         for group in Group::ALL {
@@ -1046,6 +1059,12 @@ impl SettingsView {
     fn key_keeps_row(&self, cx: &mut Context<Self>) -> Item {
         let switch = self.switch("settings-palette-keeps-text", self.config.palette_keeps_text, Pick::PaletteKeepsText, cx);
         self.row(tr!(KEEPS_TITLE), tr!(KEEPS_ABOUT), KEEPS_WORDS, switch)
+    }
+
+    /// The row `Show panes in the palette`: the switch of the one search that lists each pane of a tab that has several (`palette_panes`, off unless the file says `true`).
+    fn key_panes_row(&self, cx: &mut Context<Self>) -> Item {
+        let switch = self.switch("settings-palette-panes", self.config.palette_panes, Pick::PalettePanes, cx);
+        self.row(tr!(PANES_TITLE), tr!(PANES_ABOUT), PANES_WORDS, switch)
     }
 
     /// What is said under the row: how to record it, why a press was refused, or while a prefix is set what it takes from the program in a pane.

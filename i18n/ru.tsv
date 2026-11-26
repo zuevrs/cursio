@@ -66,6 +66,9 @@ zoom in font larger increase	увеличить масштаб шрифт кру
 Connect to {name}	Подключиться к {name}
 {n} result	{n} результат	{n} результата	{n} результатов
 {n} more file	ещё {n} файл	ещё {n} файла	ещё {n} файлов
+{n} more pane	ещё {n} панель	ещё {n} панели	ещё {n} панелей
+Panes	Панели
+go to switch pane split	перейти переключиться панель разделить
 
 # The Thread: the words under a message that is cut at its third line, and under one that is open (src/chat_ui/rows.rs, the button msg-fold-N)
 Show more	Показать больше
@@ -666,6 +669,8 @@ Key sequence hints	Подсказки к последовательностям 
 A card at the foot of the panes lists what the next key does while a prefix or the first key of a sequence is waited for. Off: no card, and the keys still run their commands	Карточка внизу панелей показывает, что сделает следующая клавиша, пока ждут префикс или первую клавишу последовательности. Если выключено, карточки нет, а клавиши всё равно выполняют команды
 Keep the last text in the palette	Помнить последний текст в палитре
 The palette opens with the words that were in it the last time, selected, so that the first letter you type replaces them. Off: it opens empty	Палитра открывается со словами, которые были в ней в прошлый раз, и они выделены: первая набранная буква заменит их. Если выключено, палитра открывается пустой
+Show panes in the palette	Показывать панели в палитре
+Each pane of a tab that has several gets a row in the palette, to go straight to it. Off: the palette lists tabs only	У каждой панели вкладки, где их несколько, есть строка в палитре: по ней можно сразу перейти к панели. Выключено: палитра перечисляет только вкладки
 {} or {last}	{} или {last}
 Press the keys you want, or tap {taps} twice. Esc leaves it as it is, Backspace takes this key away	Нажмите нужные клавиши или дважды нажмите {taps}. Esc оставит всё как есть, Backspace уберёт эту клавишу
 Press the keys you want, or tap {taps} twice. Esc leaves it as it is	Нажмите нужные клавиши или дважды нажмите {taps}. Esc оставит всё как есть

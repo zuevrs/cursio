@@ -1182,6 +1182,9 @@ mod palette_filter_tests;
 // The palette that opens with the words of the last time (b3632), through the real keys.
 #[cfg(all(test, feature = "offscreen"))]
 mod palette_keeps_text_window_tests;
+// The panes of a tab that has several, as rows of the one search (`palette_panes`): which have one, and what picking one does.
+#[cfg(all(test, feature = "offscreen"))]
+mod palette_panes_window_tests;
 // The View menu's submenus of choices in a window: the ticks follow the file, a line asks the door that Customize View asks (b3181).
 #[cfg(all(test, feature = "offscreen"))]
 mod view_menu_tests;

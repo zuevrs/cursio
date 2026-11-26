@@ -15,6 +15,8 @@ pub enum Kind {
     Computer,
     Setup,
     Tab,
+    /// A pane of a tab that has several, when the palette is set to list them (`palette_panes`): found by what the words mean of it, as a tab is.
+    Pane,
     Project,
     Session,
     File,
@@ -32,6 +34,7 @@ impl Kind {
             Kind::Computer => tr!("Computers"),
             Kind::Setup => tr!("Setup"),
             Kind::Tab => tr!("Tabs"),
+            Kind::Pane => tr!("Panes"),
             Kind::Project => tr!("Projects"),
             Kind::Session => tr!("Sessions"),
             Kind::File => tr!("Files"),
@@ -48,6 +51,7 @@ impl Kind {
             Kind::Computer => "computer",
             Kind::Setup => "setup",
             Kind::Tab => "tab",
+            Kind::Pane => "pane",
             Kind::Project => "project",
             Kind::Session => "session",
             Kind::File => "file",
@@ -61,7 +65,7 @@ impl Kind {
         match self {
             Kind::Command | Kind::Computer | Kind::Setup => Narrow::Commands,
             Kind::Agent | Kind::Session => Narrow::Agents,
-            Kind::Tab | Kind::Project => Narrow::Tabs,
+            Kind::Tab | Kind::Pane | Kind::Project => Narrow::Tabs,
             Kind::File => Narrow::Files,
             Kind::History => Narrow::History,
             Kind::Words => Narrow::Words,
@@ -111,6 +115,7 @@ pub fn more_title(kind: Kind, count: usize) -> String {
         Kind::Computer => tr_n!(count, "{n} more computer", "{n} more computers"),
         Kind::Setup => tr_n!(count, "{n} more setup item", "{n} more setup items"),
         Kind::Tab => tr_n!(count, "{n} more tab", "{n} more tabs"),
+        Kind::Pane => tr_n!(count, "{n} more pane", "{n} more panes"),
         Kind::Project => tr_n!(count, "{n} more project", "{n} more projects"),
         Kind::Session => tr_n!(count, "{n} more session", "{n} more sessions"),
         Kind::File => tr_n!(count, "{n} more file", "{n} more files"),
@@ -997,7 +1002,7 @@ mod tests {
         assert_eq!((Narrow::Text.name(), Narrow::Text.slug()), ("Text in files", "text"));
         assert!(Narrow::Text.about().contains("files"));
         // The lines of the files are rows of their own (`palette/text_look.rs`), found when the words rest: no kind of the list is one.
-        for kind in [Kind::Agent, Kind::Command, Kind::Computer, Kind::Setup, Kind::Tab, Kind::Project, Kind::Session, Kind::File, Kind::History, Kind::Words] {
+        for kind in [Kind::Agent, Kind::Command, Kind::Computer, Kind::Setup, Kind::Tab, Kind::Pane, Kind::Project, Kind::Session, Kind::File, Kind::History, Kind::Words] {
             assert!(!Narrow::Text.wants(kind), "{kind:?}");
         }
         assert_eq!(split("% two words"), (Narrow::Text, "two words"));
@@ -1008,7 +1013,7 @@ mod tests {
     #[test]
     fn each_prefix_is_a_set_of_kinds_and_every_kind_has_one() {
         let kinds = [
-            Kind::Agent, Kind::Command, Kind::Computer, Kind::Setup, Kind::Tab, Kind::Project, Kind::Session, Kind::File, Kind::History,
+            Kind::Agent, Kind::Command, Kind::Computer, Kind::Setup, Kind::Tab, Kind::Pane, Kind::Project, Kind::Session, Kind::File, Kind::History,
             Kind::Words,
         ];
         for kind in kinds {
@@ -1017,7 +1022,7 @@ mod tests {
             assert_eq!(owners, [kind.narrow()], "{kind:?}");
             assert!(Narrow::All.wants(kind) && !Narrow::Help.wants(kind));
         }
-        assert!(Narrow::Agents.wants(Kind::Session) && Narrow::Tabs.wants(Kind::Project) && Narrow::Commands.wants(Kind::Setup));
+        assert!(Narrow::Agents.wants(Kind::Session) && Narrow::Tabs.wants(Kind::Project) && Narrow::Tabs.wants(Kind::Pane) && Narrow::Commands.wants(Kind::Setup));
     }
 
     #[test]

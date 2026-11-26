@@ -402,6 +402,64 @@ impl Workspace {
         rows.into_iter().map(|(_, _, entry)| entry).collect()
     }
 
+    /// The panes of the tabs that have several, a row for each, when the palette is set to list them (`palette_panes`): the name that the head of the pane shows (`head_title`: the tab's own name would
+    /// call every pane of it the same), and under it the tab it is in and what it does or where it stands. It is found by its agent, its folder, its project and what its screen last said, as its tab is. A tab of one pane is its own row already (`tabs` are the rows of the tabs, which
+    /// say what each is called), so it has none here; a pane that asks something of the person comes first.
+    pub(super) fn palette_pane_entries(&self, tabs: &[Entry], cx: &gpui_kit::App) -> Vec<Entry> {
+        let agents = self.agents(cx);
+        let mut rows: Vec<Entry> = Vec::new();
+        for (index, tab) in self.tabs.iter().enumerate() {
+            let leaves = self.float.panes(tab);
+            let Some(heading) = tabs.iter().find(|row| row.choice == Choice::Tab(index)).map(|row| row.title.as_str()).filter(|_| leaves.len() > 1) else {
+                continue;
+            };
+            let root = self.tab_group(tab);
+            for id in leaves {
+                let Some(pane) = self.panes.get(&id) else {
+                    continue;
+                };
+                let terminal = pane.terminal.read(cx);
+                let browser = pane.browser.is_some();
+                let badge = self.badges(&[id], &agents).into_iter().next();
+                let folder = if browser { None } else { terminal.short_dir() };
+                let doing = match &badge {
+                    Some(badge) if matches!(badge.look, rail::Look::Waiting | rail::Look::Error | rail::Look::Working) => Some(badge.said.clone()),
+                    _ => folder,
+                };
+                let detail = match doing {
+                    Some(doing) => format!("{heading} \u{b7} {doing}"),
+                    None => heading.to_string(),
+                };
+                let mut entry = Entry::pane(id, &self.head_title(id, cx), Some(&detail));
+                if browser {
+                    entry = entry.marked(crate::assets::GLOBE);
+                } else if let Some(log) = terminal.chat().filter(|_| pane.shows_chat() && !pane.page) {
+                    entry = entry.marked(mark::auto_logo(&log.who).unwrap_or(crate::assets::BOT));
+                }
+                let mut words: Vec<String> = badge.iter().flat_map(|badge| [badge.said.clone(), badge.look.word().to_string()]).collect();
+                words.push(heading.to_string());
+                if !browser {
+                    if let Some(cwd) = terminal.cwd.as_deref() {
+                        words.push(cwd.to_string_lossy().into_owned());
+                        entry = entry.copying(&cwd.to_string_lossy());
+                    }
+                    words.push(goto::last_lines(&terminal.screen_text(), 2));
+                }
+                if let Some(root) = root {
+                    words.push(self.config.project_label(root));
+                    words.push(projects::name_of(root));
+                }
+                entry = entry.knowing(&words.join(" "));
+                if badge.as_ref().is_some_and(|badge| matches!(badge.look, rail::Look::Waiting)) {
+                    entry = entry.asking();
+                }
+                rows.push(entry);
+            }
+        }
+        rows.sort_by_key(|entry| !entry.urgent);
+        rows
+    }
+
     /// The two ways along a family from the pane in front: to the pane that began it, and to the panes it began (one row, which goes to the
     /// one that wants the person most and names them all). A pane that began none and was begun by none has no such row.
     fn family_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
@@ -880,9 +938,12 @@ impl Workspace {
         cx.background_executor().spawn(async { crate::machines::read_ssh_hosts() }).detach();
         entries.extend(crate::palette::ssh_rows(&crate::machines::ssh_hosts_kept(), &used));
         entries.extend(Setup::ALL.iter().map(|setup| Entry::setup(*setup)));
+        let tabs = if self.tabs.len() > 1 || self.config.palette_panes { self.tab_entries(cx) } else { Vec::new() };
+        let panes = if self.config.palette_panes { self.palette_pane_entries(&tabs, cx) } else { Vec::new() };
         if self.tabs.len() > 1 {
-            entries.extend(self.tabs_by_visit(self.tab_entries(cx)));
+            entries.extend(self.tabs_by_visit(tabs));
         }
+        entries.extend(panes);
         // The projects, to be found by name; they are below the rest while
         // nothing is typed. One that a tab of the same name is in is that tab.
         let named: HashSet<String> = entries
@@ -972,7 +1033,7 @@ impl Workspace {
                     self.switch_form_with(id, Some(if chat { Form::Chat } else { Form::Terminal }), false, window, cx);
                 }
             }
-            Choice::Family { to, .. } => {
+            Choice::Family { to, .. } | Choice::Pane(to) => {
                 self.reveal(to, window, cx);
             }
             // Kept already, as the palette was going away (see `show_palette`).
