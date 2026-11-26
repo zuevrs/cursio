@@ -5,7 +5,7 @@
 //! `src/plugin_proto.rs` and `src/tsp.rs`.
 
 #[path = "../extensions/cursio_plugin.rs"]
-mod sdk;
+pub(super) mod sdk;
 
 use crate::plugin_proto::{self as proto, HostCall};
 use crate::tsp;

@@ -1,5 +1,5 @@
 //! What a plugin says about itself that a turn-on reads: the words it declares for what it uses (`capabilities`), the lowest Cursio it runs on
-//! (`engines.cursio`) and the SDK it was made with (the stamp on the first line of its copy of the SDK, `src/cursio_plugin.rs`).
+//! (`engines.cursio`) and the SDK it was made with (the stamp on the first line of its copy of the SDK: `src/cursio_plugin.rs`, `.py` or `.mjs`, the one that its language has).
 //!
 //! A declared word is shown to the person who turns the plugin on, and ONE of them is a promise that Cursio keeps: `places` (`places::PERMISSION`, b2702), which a plugin must have
 //! declared to fill any place of the window, and the card says of it that it is enforced. Every other word is not enforced: the plugin runs as the person either way, and the card
@@ -21,8 +21,8 @@ pub const ENFORCED: &str = tr_const!("declared, enforced");
 /// The words of `capabilities` that Cursio keeps and does not only show. A word that is not here is only declared.
 pub const ENFORCED_WORDS: [&str; 1] = [places::PERMISSION];
 
-/// Where a plugin that is written in Rust keeps its copy of the SDK.
-const SDK_FILE: &str = "src/cursio_plugin.rs";
+/// Where a plugin keeps its copy of the SDK, by the language it is written in: Rust, Python and Node (`plugin_scaffold::Language::sdk_file` writes them).
+const SDK_FILES: [&str; 3] = ["src/cursio_plugin.rs", "src/cursio_plugin.py", "src/cursio_plugin.mjs"];
 
 /// Whether `word` is a plain word for a capability: lower-case letters and digits with `.`, `-` and `_` among them, from a letter (`panes.read`,
 /// `ui.panel`).
@@ -122,9 +122,12 @@ fn cursio_of_note(note: &str) -> Option<String> {
 }
 
 /// The stamp on `line`: nothing when the line is not a stamp (a copy of the SDK that has none, or no copy), and for a stamp whose number is not
-/// `MAJOR` or `MAJOR.MINOR` what was written there, cut to be shown (empty for a stamp that says nothing).
+/// `MAJOR` or `MAJOR.MINOR` what was written there, cut to be shown (empty for a stamp that says nothing). A line comment of the language begins it:
+/// `//` in a Rust or a Node copy and `#` in a Python one.
 pub fn read_sdk_stamp(line: &str) -> Option<Result<SdkStamp, String>> {
-    let rest = line.trim_start().strip_prefix("//")?.trim_start().strip_prefix("cursio-plugin-sdk:")?.trim();
+    let line = line.trim_start();
+    let comment = line.strip_prefix("//").or_else(|| line.strip_prefix('#'))?;
+    let rest = comment.trim_start().strip_prefix("cursio-plugin-sdk:")?.trim();
     let (number, note) = match rest.split_once(char::is_whitespace) {
         Some((number, note)) => (number, note.trim()),
         None => (rest, ""),
@@ -149,13 +152,20 @@ pub fn host_sdk() -> (u32, u32) {
     }
 }
 
-/// The stamp of the plugin in `dir`, from the first line of its copy of the SDK: nothing where the plugin has none to read. It reads no more
-/// than the start of the file, whatever the file is.
-pub fn sdk_stamp_in(dir: &Path) -> Option<Result<SdkStamp, String>> {
+/// The copy of the SDK that the plugin in `dir` has (the first of `SDK_FILES` that is there), with the stamp on its first line: nothing where the plugin has
+/// none to read. It reads no more than the start of the file, whatever the file is.
+fn sdk_copy_in(dir: &Path) -> Option<(&'static str, Result<SdkStamp, String>)> {
     use std::io::Read;
+    let (file, opened) = SDK_FILES.iter().find_map(|file| Some((*file, std::fs::File::open(dir.join(file)).ok()?)))?;
     let mut start = Vec::new();
-    std::fs::File::open(dir.join(SDK_FILE)).ok()?.take(512).read_to_end(&mut start).ok()?;
-    read_sdk_stamp(String::from_utf8_lossy(&start).lines().next().unwrap_or_default())
+    opened.take(512).read_to_end(&mut start).ok()?;
+    Some((file, read_sdk_stamp(String::from_utf8_lossy(&start).lines().next().unwrap_or_default())?))
+}
+
+/// The stamp of the plugin in `dir`, from the first line of its copy of the SDK: nothing where the plugin has none to read.
+#[cfg(test)]
+pub fn sdk_stamp_in(dir: &Path) -> Option<Result<SdkStamp, String>> {
+    sdk_copy_in(dir).map(|(_, stamp)| stamp)
 }
 
 /// The Cursio that is running: the version of this build.
@@ -171,10 +181,11 @@ pub fn turn_on_refusal(manifest: &PluginManifest, dir: &Path, running: &str) -> 
     {
         return Some(format!("plugin `{id}` needs Cursio {} or newer, and this is Cursio {running}: update Cursio, then turn it on", shown(needs, 40)));
     }
-    match sdk_stamp_in(dir)? {
+    let (file, stamp) = sdk_copy_in(dir)?;
+    match stamp {
         Err(bad) => {
             let said = if bad.is_empty() { "it says nothing".to_string() } else { format!("it says `{bad}`") };
-            Some(format!("plugin `{id}` has a bad SDK stamp on the first line of {SDK_FILE} ({said}): it should be a number like `1` or `1.2`"))
+            Some(format!("plugin `{id}` has a bad SDK stamp on the first line of {file} ({said}): it should be a number like `1` or `1.2`"))
         }
         Ok(stamp) => {
             let (major, minor) = host_sdk();

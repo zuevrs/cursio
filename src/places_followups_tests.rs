@@ -341,7 +341,8 @@ fn the_help_of_account_and_plugin_names_the_folder_that_the_system_has_for_cursi
         let below = |names: &str| format!("{folder}{separator}{}", names.replace('/', &separator.to_string()));
         assert!(account.contains(&format!("create {}", below("accounts/<agent>/<profile>/"))), "{account}");
         assert!(plugin.contains(&format!("the plugins in {}, and how each stands", below("plugins"))), "{plugin}");
-        assert!(plugin.contains(&format!("scaffold a new Rust plugin in {} (--rust is the only template)", below("plugins/ID"))), "{plugin}");
+        // Mended to the words that `plugin new` has with three templates: the folder is still named the way of the system.
+        assert!(plugin.contains(&format!("scaffold a new plugin in {}: ", below("plugins/ID"))), "{plugin}");
         assert!(plugin.contains(&format!("A plugin is a folder in {} with a plugin.toml and a", below("plugins/<id>"))), "{plugin}");
         if windows {
             assert!(!account.contains("~/.config") && !plugin.contains("~/.config"), "a Mac's place is not said to a PC");

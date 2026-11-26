@@ -20,6 +20,7 @@ pub mod programs_first;
 #[cfg(any(windows, feature = "offscreen"))]
 pub mod process_counts;
 pub mod release_server;
+pub mod script_interpreters;
 pub mod text_folding_pairs;
 
 mod fuzz;

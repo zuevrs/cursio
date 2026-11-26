@@ -29,3 +29,23 @@ pub fn program_on(word: &str, path: &OsStr) -> PathBuf {
     }
     PathBuf::from(word)
 }
+
+/// What a plugin is told when its program did not start: the system's own reason after the name, and, when the program is the interpreter of a Python or a Node plugin and is not
+/// there, what to get, since a person who has never had either is told nothing by `it is not there`.
+pub fn start_failure(program: &Path, error: &std::io::Error) -> String {
+    let said = format!("failed to start `{}`: {}", program.display(), crate::io_words::why(error));
+    match interpreter_need(program).filter(|_| error.kind() == std::io::ErrorKind::NotFound) {
+        Some(need) => crate::io_words::with_next(&said, need),
+        None => said,
+    }
+}
+
+/// What the interpreter that a program's name is of needs to be there: the oldest it can be (the SDK's copy in the plugin runs on it) and the way on.
+fn interpreter_need(program: &Path) -> Option<&'static str> {
+    let name = program.file_stem()?.to_str()?.to_ascii_lowercase();
+    match name.as_str() {
+        "python3" | "python" | "py" => Some("This is a Python plugin: install Python 3.8 or newer, then reload the plugin"),
+        "node" | "nodejs" => Some("This is a Node plugin: install Node 18 or newer, then reload the plugin"),
+        _ => None,
+    }
+}

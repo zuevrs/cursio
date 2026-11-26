@@ -698,17 +698,18 @@ pub const BUILTIN_CURSIO_PLUGINS_SKILL_NAME: &str = "cursio-plugins";
 
 /// Description of the built-in `cursio-plugins` skill.
 pub const BUILTIN_CURSIO_PLUGINS_SKILL_DESCRIPTION: &str =
-    "Write a Cursio plugin: a small Rust program that adds commands, rail chips, panels and tools. Use only when the user asks for a plugin.";
+    "Write a Cursio plugin in Rust, Python or Node: a small program that adds commands, rail chips, panels and tools. Use only when the user asks for a plugin.";
 
 /// Body of the built-in `cursio-plugins` skill (`SKILL.md` <= 40 lines with front-matter).
 pub const BUILTIN_CURSIO_PLUGINS_SKILL_BODY: &str = "\
-# Cursio Plugins (Rust)
-A plugin is a standalone Rust binary in `~/.config/cursio/plugins/<id>/` that speaks JSON-RPC over stdin/stdout using the single-file SDK in `src/cursio_plugin.rs`.
+# Cursio Plugins (Rust, Python or Node)
+A plugin is a standalone program in `~/.config/cursio/plugins/<id>/` that speaks newline-delimited JSON over stdin/stdout through a single-file SDK in `src/`: `cursio_plugin.rs` (Rust), `cursio_plugin.py` (Python 3.8 or newer) or `cursio_plugin.mjs` (Node 18 or newer), with the same host calls and events in each.
+Pick the language: the one the user names, else the one of the project you are in, else the first of Python, Node and Rust that is installed (`cursio plugin --skill` says how). Python and Node have nothing to build.
 Workflow:
-1. Run `cursio plugin new ID --description \"...\"` (writes `plugin.toml`, `Cargo.toml`, `src/cursio_plugin.rs`, `src/main.rs`, `README.md`; starts Off).
-2. Read `README.md` (or `cursio plugin --skill`) and edit `plugin.toml` and `src/main.rs` against `src/cursio_plugin.rs` (`serde` and `serde_json` only).
-3. Run `cursio plugin build ID` (or `cursio plugin dev ID` to watch and rebuild) and fix any compiler errors printed to stdout. The scaffold is Rust edition 2024 with `rust-version = \"1.88\"`: it needs Rust 1.88 or newer (`rustup update`).
-4. If the plugin is already on, run `cursio plugin reload ID`; inspect runtime logs with `cursio plugin logs ID`. `cursio plugin doctor` says why a plugin is not running: after a failed build it names `build.log` and says to fix the source and run `cursio plugin build ID` again.
+1. Run `cursio plugin new ID --python --description \"...\"` (or with `--node`, or with `--rust`, which is the default): it writes `plugin.toml`, `README.md`, `src/cursio_plugin.*` and `src/main.*` (and `Cargo.toml` for Rust), and the plugin starts Off.
+2. Read `README.md` (or `cursio plugin --skill`) and edit `plugin.toml` and `src/main.*` against the SDK file (Python and Node: their standard library only; Rust: `serde` and `serde_json` only).
+3. Rust: run `cursio plugin build ID` (or `cursio plugin dev ID` to watch and rebuild) and fix any compiler errors printed to stdout. The scaffold is Rust edition 2024 with `rust-version = \"1.88\"`: it needs Rust 1.88 or newer (`rustup update`). Python and Node: there is nothing to build, and `cursio plugin build ID` says so.
+4. If the plugin is already on, run `cursio plugin reload ID`; inspect runtime logs with `cursio plugin logs ID`. `cursio plugin doctor` says why a plugin is not running: after a failed build it names `build.log` and says to fix the source and run `cursio plugin build ID` again, and a script that could not start says which program was missing.
 5. Tell the user to turn the plugin on in **Settings -> Plugins** or by running `cursio plugin enable ID` in their own terminal outside any agent pane (Cursio's own commands keep you from running `cursio plugin enable` in a pane, and you must not look for a way round that).
 Rules & Limits:
 - Never turn a plugin on yourself; remind the user: turn on only plugins you wrote or trust.
