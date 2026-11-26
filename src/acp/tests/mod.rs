@@ -1064,3 +1064,5 @@ mod account_project;
 mod empty_ticks;
 // What a Thread that a Sessions row's Fork starts makes of the two answers that Hermes Agent's `session/fork` can give: a session that it made, and an empty id (with and without words to begin a new session with).
 mod hermes_fork;
+// Side questions of omp over its RPC (`btw`, `btw_cancel`, `get_btw_history` and the frames `btw_record` and `btw_delta`): what the bridge sends, what the engine tells the window, and the whole way with a stand-in omp (b2395).
+mod omp_btw;

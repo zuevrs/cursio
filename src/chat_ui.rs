@@ -258,6 +258,8 @@ mod ask_files;
 mod thread_refs;
 // A question asked beside a Thread, in a fork of its session that only reads (`build48_side_thread`).
 pub(crate) mod side;
+// A side question of omp's own (`/btw`, b2395): omp answers it from the session as it stands, and its card is over the pane as the card of a side is.
+pub(crate) mod btw_panel;
 // A review of a turn by another agent, asked with one button under the turn.
 pub(crate) mod reviewer;
 // The summary that carries a Thread on into a new session when a session cannot be gone back to or the account has to change
@@ -1617,6 +1619,8 @@ pub struct ChatView {
     seek: view_hit::Seek,
     /// A question asked beside this Thread: how the window starts it, and its card while it is open (see `side`).
     side: side::Slot,
+    /// The card of a side question of omp while it is open (see `btw_panel`).
+    btw: btw_panel::Slot,
     /// The reviews of this Thread's turns by other agents: how the window lists the agents that are ready, and what was asked (see `reviewer`).
     reviewer: reviewer::Slot,
     /// How many times the rows were replaced whole (`ChatLog::swaps`) when the list was last built: a log that has more has its list made
@@ -2262,6 +2266,7 @@ impl ChatView {
             live: Default::default(),
             seek: Default::default(),
             side: Default::default(),
+            btw: Default::default(),
             reviewer: Default::default(),
             swaps: swaps_at_first,
             previewed: previewed_at_first,

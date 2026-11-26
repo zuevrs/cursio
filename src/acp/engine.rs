@@ -33,6 +33,8 @@ pub(crate) mod command_groups;
 mod command_end;
 mod paragraph;
 mod login;
+// The side questions of omp (`/btw`): what a window asks, what is sent to omp for it and what omp's records and frames are told as.
+mod btw;
 mod navigate;
 mod air_updates;
 mod air_later;
@@ -1486,6 +1488,8 @@ impl Engine {
             chat::Event::Tree { .. } => {}
             // The providers are read when a window asks and are told to it that asked, as the tree is.
             chat::Event::LoginProviders { .. } => {}
+            // The side questions of omp are the panel's and no part of the conversation: omp keeps the topics, and a window that comes later asks for them (`Input::ReadBtw`).
+            chat::Event::BtwTurn { .. } | chat::Event::BtwDelta { .. } | chat::Event::BtwHistory { .. } | chat::Event::BtwRefused { .. } => {}
             // What a turn used of the prompt cache is told to the window that is there when the turn ends and is no part of the conversation: a window that comes later has lived
             // no turn to read it by, and is told the next at the end of the next turn (`chat_ui::cache_hint`).
             chat::Event::Cache { .. } => {}
@@ -1913,6 +1917,9 @@ impl Engine {
             chat::Input::SignInAtTerminal => self.sign_in_escape(out),
             // A place that holds another place says nothing more (a window makes none).
             chat::Input::Placed { .. } => {}
+            chat::Input::Btw { question, topic } => self.ask_btw(question, topic, out),
+            chat::Input::BtwCancel { topic } => self.cancel_btw(topic, out),
+            chat::Input::ReadBtw => self.read_btw(out),
         }
     }
 

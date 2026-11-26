@@ -1,0 +1,742 @@
+//! The card of a side question of omp: its head with the close button, the questions of one topic with their answers as they are written, a strip of what can be done
+//! with the answer (Copy, Add to the Thread, New question, Earlier) and a small field to ask in. It stands over the right part of the pane where the card of a side does
+//! (`side::layout`) and takes no room from the Thread under it. What is asked here goes to omp's own side question (`Input::Btw`) and is answered by its records
+//! (`chat::btw::Log`), which are drawn here and nowhere else: the Thread has neither the question nor the answer, and omp does not add them to the session. Closing the card
+//! while an answer is on its way stops it (omp serves a side question in the line of its commands, so one left running would hold up the Thread's own next message).
+
+use super::model::{self, Body, Row, Shown, State, Ui};
+use super::side::layout;
+use super::*;
+use crate::assets;
+use crate::controls;
+use crate::design::card as anatomy;
+use crate::design::{R_SMALL, Tone};
+use crate::scale;
+use gpui_kit::{ClickEvent, ClipboardItem, EventEmitter, FocusHandle, KeyDownEvent, ScrollHandle, Stateful, canvas};
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Instant;
+
+/// How many lines the field grows to before it scrolls.
+const FIELD_LINES: usize = 4;
+
+/// What the head says under its name: the one sentence that the card of a side says, in the same words.
+const USES: &str = tr_const!("Uses this Thread's context. Nothing is added to it.");
+/// What the field says before a question is asked, and when the question goes on from the one that is shown.
+const ASK: &str = tr_const!("Ask on the side");
+const FOLLOW_UP: &str = tr_const!("Ask a follow-up");
+/// What the field says while an answer is on its way.
+const WAITING: &str = tr_const!("Waiting for the answer\u{2026}");
+/// What the card says to a question that begins with a slash: the side takes words, not commands.
+const NO_COMMANDS: &str = tr_const!("Commands are not run on the side. Ask in words.");
+const STOPPED: &str = tr_const!("Stopped.");
+const INTERRUPTED: &str = tr_const!("The session ended before the answer did.");
+
+/// How big the agent's mark in the head is: a line of the head's name (`anatomy::HEAD_LINE`).
+const MARK: f32 = anatomy::HEAD_LINE;
+
+/// The card asks to be taken away: the person closed it, or the Thread it stands over ended.
+pub(in crate::chat_ui) struct Closed;
+
+pub(in crate::chat_ui) struct BtwCard {
+    theme: Theme,
+    /// The Thread's own program: what it tells is the log that the card is drawn from, and what is asked goes to it.
+    terminal: Entity<Terminal>,
+    /// The Thread's view, which the links of an answer go through and which takes `Add to the Thread`.
+    thread: WeakEntity<ChatView>,
+    field: Entity<TextareaState>,
+    field_focus: FocusHandle,
+    /// The stop of the Tab key that the close button is.
+    close_focus: FocusHandle,
+    ui: Ui,
+    /// What the card says of what was typed, when it was not sent.
+    said: Option<SharedString>,
+    /// What the field's placeholder says now: it is told to the field only when it changes.
+    placeholder: &'static str,
+    /// The pane's size as the last frame measured it.
+    room: Rc<Cell<(f32, f32)>>,
+    scroll: ScrollHandle,
+    /// How much the last frame drew (the questions and the bytes of their answers): the list is taken to its end when it grew, and left where it is when it did not.
+    drawn: usize,
+    /// What the log had been told when the card last took it in (`Log::changes`).
+    seen: u64,
+    /// Whether a Stop was asked for the answer that is on its way: the square is the quieter one from the press until the answer is over.
+    stopping: bool,
+    copied: Option<Instant>,
+    _listening: Vec<Subscription>,
+}
+
+impl EventEmitter<Closed> for BtwCard {}
+
+/// The button at the end of the field.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum End {
+    /// The arrow, lit while there are words in the field.
+    Send { lit: bool },
+    /// The square, while an answer is on its way.
+    Stop { stopping: bool },
+}
+
+impl BtwCard {
+    pub(super) fn new(terminal: Entity<Terminal>, thread: WeakEntity<ChatView>, theme: Theme, room: Rc<Cell<(f32, f32)>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let field = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(1, FIELD_LINES).submit_on_enter(true).placeholder(tr!(ASK)));
+        let field_focus = gpui_kit::Focusable::focus_handle(&field, cx);
+        let listening = vec![
+            // The Thread's program tells something: the card is taken away with a Thread that ended or went to the agent's own screen, and takes in what the log was told of
+            // side questions, which is drawn again only when it changed (the Thread's own words come all the time).
+            cx.observe(&terminal, |this, terminal, cx| {
+                let (gone, changes) = {
+                    let terminal = terminal.read(cx);
+                    (terminal.chat().is_none() || terminal.ended().is_some(), terminal.chat().map(|log| log.btw.changes))
+                };
+                if gone {
+                    cx.emit(Closed);
+                } else if let Some(changes) = changes.filter(|changes| *changes != this.seen) {
+                    this.seen = changes;
+                    this.heard(cx);
+                }
+            }),
+            // What is typed lights the arrow.
+            cx.observe(&field, |_, _, cx| cx.notify()),
+            // Return asks; Shift and Return begin another line.
+            cx.subscribe_in(&field, window, |this, _, event: &InputEvent, window, cx| {
+                if let InputEvent::PressEnter { shift: false, .. } = event {
+                    this.send(window, cx);
+                }
+            }),
+        ];
+        let mut card = BtwCard {
+            theme,
+            terminal,
+            thread,
+            field,
+            field_focus,
+            close_focus: cx.focus_handle(),
+            ui: Ui::default(),
+            said: None,
+            placeholder: tr!(ASK),
+            room,
+            scroll: ScrollHandle::new(),
+            drawn: 0,
+            seen: 0,
+            stopping: false,
+            copied: None,
+            _listening: listening,
+        };
+        // omp keeps the topics of the session: the ones it has are asked for, so that the card can show them under `Earlier`.
+        card.tell(&chat::Input::ReadBtw, cx);
+        card
+    }
+
+    /// The Thread has other colours.
+    pub(super) fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        self.theme = theme;
+        cx.notify();
+    }
+
+    /// The keyboard goes to the field.
+    pub(super) fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.field_focus, cx);
+    }
+
+    /// Types into the field, when the keyboard is in it. Whether the words were taken.
+    pub(super) fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.field_focus.is_focused(window) {
+            return false;
+        }
+        let text = text.to_string();
+        self.field.update(cx, |field, cx| field.replace(text, window, cx));
+        true
+    }
+
+    /// Says something to the Thread's program. Whether it was sent: where the link is down nothing is, and the card says so under its list.
+    fn tell(&mut self, input: &chat::Input, cx: &mut Context<Self>) -> bool {
+        #[cfg(all(test, feature = "offscreen"))]
+        crate::chat_ui::window_tests::told(input);
+        let terminal = self.terminal.read(cx);
+        if terminal.send_chat(input) {
+            return true;
+        }
+        // The panel's own read when it opens is no question, and a link that is down says nothing of it (`tell_quietly`).
+        if !matches!(input, chat::Input::ReadBtw) {
+            let why = if terminal.signing_in() { NOT_SENT_SIGNING_IN } else { NOT_SENT_RECONNECTING };
+            self.said = Some(tr!(why).into());
+            cx.notify();
+        }
+        false
+    }
+
+    /// What the log of the Thread was told of side questions changed: the question that went has its record, or was refused.
+    fn heard(&mut self, cx: &mut Context<Self>) {
+        if let Some(log) = self.terminal.read(cx).chat() {
+            self.ui.settle(&log.btw);
+        }
+        if !self.body(cx).busy {
+            self.stopping = false;
+        }
+        cx.notify();
+    }
+
+    /// What the card draws, from the log and what the card remembers.
+    fn body(&self, cx: &App) -> Body {
+        self.terminal.read(cx).chat().map(|log| model::body(&log.btw, &self.ui)).unwrap_or_default()
+    }
+
+    /// Return in the field: the question goes to omp. It goes on from the topic that is shown, or begins one when none is. A line that begins with a slash is no question.
+    pub(super) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.field.read(cx).value().trim().to_string();
+        if text.is_empty() || self.body(cx).busy {
+            return;
+        }
+        if text.starts_with('/') {
+            self.said = Some(tr!(NO_COMMANDS).into());
+            cx.notify();
+            return;
+        }
+        let topic = self.terminal.read(cx).chat().and_then(|log| self.ui.goes_on_from(&log.btw));
+        if self.go(text, topic, cx) {
+            self.field.update(cx, |field, cx| field.set_value("", window, cx));
+        }
+    }
+
+    /// A question that comes from the Thread's own field (`/btw question`): it begins a topic of its own, whatever is shown, and the keyboard is in the field after it.
+    pub(super) fn ask_new(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let text = text.trim().to_string();
+        if text.is_empty() {
+            return false;
+        }
+        self.ui.start_over();
+        let sent = self.go(text, None, cx);
+        window.focus(&self.field_focus, cx);
+        sent
+    }
+
+    /// The question goes to omp, and the card shows it at once. Whether it was sent.
+    fn go(&mut self, question: String, topic: Option<String>, cx: &mut Context<Self>) -> bool {
+        if !self.tell(&chat::Input::Btw { question: question.clone(), topic: topic.clone() }, cx) {
+            return false;
+        }
+        self.said = None;
+        if let Some(log) = self.terminal.read(cx).chat() {
+            self.ui.asked(&log.btw, question, topic);
+        }
+        cx.notify();
+        true
+    }
+
+    /// The square: the answer that is on its way is stopped, and omp keeps the words that were written. Asked once.
+    fn stop(&mut self, cx: &mut Context<Self>) {
+        if self.stopping || !self.body(cx).busy {
+            return;
+        }
+        self.stopping = true;
+        let topic = self.ui.stop_topic();
+        self.tell(&chat::Input::BtwCancel { topic }, cx);
+        cx.notify();
+    }
+
+    /// `Try again`: the question that failed is asked again, of the topic it was asked of.
+    fn try_again(&mut self, cx: &mut Context<Self>) {
+        let again = match &self.ui.failed {
+            Some(failed) => Some((failed.question.clone(), failed.topic.clone())),
+            None => self.ui.shown.as_deref().and_then(|id| {
+                let log = self.terminal.read(cx).chat()?;
+                let topic = log.btw.topic(id)?;
+                Some((topic.latest()?.question.clone(), Some(id.to_string())))
+            }),
+        };
+        if let Some((question, topic)) = again {
+            self.go(question, topic, cx);
+        }
+    }
+
+    /// `New question`: nothing is shown, and the keyboard is in the field.
+    fn new_question(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ui.start_over();
+        window.focus(&self.field_focus, cx);
+        cx.notify();
+    }
+
+    fn toggle_earlier(&mut self, cx: &mut Context<Self>) {
+        self.ui.earlier = !self.ui.earlier;
+        cx.notify();
+    }
+
+    /// A row of the list of earlier topics: that topic is shown, and the list is put away.
+    fn open_topic(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.ui.show(id);
+        window.focus(&self.field_focus, cx);
+        cx.notify();
+    }
+
+    /// The words of the newest answer, which Copy and `Add to the Thread` take.
+    fn latest_answer(&self, cx: &App) -> Option<String> {
+        let body = self.body(cx);
+        body.turns.last().filter(|turn| matches!(turn.state, State::Done | State::Stopped)).map(|turn| turn.answer.clone()).filter(|answer| !answer.trim().is_empty())
+    }
+
+    fn copy(&mut self, cx: &mut Context<Self>) {
+        let Some(answer) = self.latest_answer(cx) else { return };
+        cx.write_to_clipboard(ClipboardItem::new_string(answer));
+        self.copied = Some(widgets::now());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(cards::COPIED).await;
+            this.update(cx, |_, cx| cx.notify()).ok();
+        })
+        .detach();
+    }
+
+    /// `Add to the Thread`: the words of the answer, quoted, go into the Thread's own field as a draft; nothing is sent. The Thread that is at work is not touched.
+    fn add_to_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(answer) = self.latest_answer(cx) else { return };
+        let quote = chat_msgs::quote(&answer);
+        self.thread.update(cx, |thread, cx| thread.take_from_side(&quote, window, cx)).ok();
+    }
+
+    /// Whether `Add to the Thread` is offered: the Thread is open and at rest, as it is for the answer of a side.
+    fn thread_takes_words(&self, cx: &App) -> bool {
+        self.terminal.read(cx).chat().map(chat_msgs::Now::of).is_some_and(|now| now.open && !now.busy)
+    }
+
+    /// The card asks the Thread to take it away: Escape, the close button and Return on it.
+    fn close(&mut self, cx: &mut Context<Self>) {
+        cx.emit(Closed);
+    }
+
+    /// The Thread takes the card away: an answer that is on its way is stopped, for omp would go on with it and hold up the Thread's own next message.
+    pub(super) fn end(&mut self, cx: &mut Context<Self>) {
+        if self.body(cx).busy {
+            let topic = self.ui.stop_topic();
+            self.tell(&chat::Input::BtwCancel { topic }, cx);
+        }
+    }
+
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let keys = &event.keystroke;
+        let plain = !keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt && !keys.modifiers.shift;
+        match keys.key.as_str() {
+            // Escape closes the card. It never goes on to the Thread under, where it would stop the agent that works there.
+            "escape" if plain => {
+                self.close(cx);
+                cx.stop_propagation();
+            }
+            // Tab walks the two stops of the card, the field and the close button, and never leaves it.
+            "tab" if !keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt => {
+                if self.close_focus.is_focused(window) {
+                    window.focus(&self.field_focus, cx);
+                } else {
+                    window.focus(&self.close_focus, cx);
+                }
+                cx.stop_propagation();
+            }
+            "enter" | "space" if plain && self.close_focus.is_focused(window) => {
+                self.close(cx);
+                cx.stop_propagation();
+            }
+            // Control and C stop the answer, as they stop the Thread's, and are not the Thread's.
+            "c" if keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt => {
+                self.stop(cx);
+                cx.stop_propagation();
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The dot of a topic or a question in the list of earlier ones: the colour that says how it ended.
+fn dot_of(state: &State, theme: &Theme) -> gpui_kit::Hsla {
+    match state {
+        State::Waiting | State::Writing => theme.working(),
+        State::Done => theme.done,
+        State::Failed(_) | State::Refused(_) => theme.danger,
+        State::Stopped | State::Interrupted => theme.text_faint,
+    }
+}
+
+/// What a failed answer says: omp's own words of why, after a plain sentence.
+fn failed_words(why: &Option<String>) -> String {
+    match why {
+        Some(why) if !why.trim().is_empty() => tr_f!("The answer failed: {why}", why = why),
+        _ => tr!("The answer failed.").to_string(),
+    }
+}
+
+impl BtwCard {
+    /// The field of the card, which is the Thread's own field in small, as the field of a side card is: the same fill and rim, the same type, and at its right end the round
+    /// button of the Thread's field, the arrow or the square. Return sends and Shift and Return begin another line; a press on the button sends or stops, and the keyboard
+    /// stays in the field.
+    fn ask_field(&mut self, end: End, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let ringed = field::ring_shown(self.field_focus.is_focused(window), window.last_input_was_keyboard());
+        let (rest, ring) = composer_border_colors(ModeTone::Quiet, theme);
+        let edge = if ringed { ring } else { rest };
+        // What is pressed on a button never takes the keyboard from the field, and never starts a selection of the words round it.
+        let keeps_field = |button: Stateful<Div>| {
+            button.on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
+            })
+        };
+        let round = |id: &'static str, fill| keeps_field(div().id(id).relative().size(px(SEND)).flex_none().flex().items_center().justify_center().rounded_full().bg(fill));
+        let button = match end {
+            End::Send { lit } => {
+                let colours = send_colours(theme, lit, false);
+                let tip = widgets::tip(tr!("Send"), None, Some(tr!("Return").to_string()), theme);
+                named(
+                    round("chat-btw-send", colours.fill)
+                        .cursor_pointer()
+                        .hover(move |style| style.bg(colours.hover))
+                        .active(move |style| style.bg(colours.press))
+                        .tooltip(tip)
+                        .role(gpui_kit::Role::Button)
+                        .aria_label(tr!("Send"))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
+                        .child(glyph(assets::SEND, controls::ICON, colours.text)),
+                    || "btw-send".to_string(),
+                )
+            }
+            End::Stop { stopping } => {
+                let colours = send_colours(theme, false, true);
+                // From the press until the answer is over the square is the quieter ink, with no wash under the pointer, no hand and no press: a stop that takes seconds must
+                // look as if it had been heard.
+                let ink = if stopping { stopping_ink(&colours) } else { colours.text };
+                let mark = if stopping { "btw-stopping-mark" } else { "btw-stop-mark" };
+                let base = round(if stopping { "chat-btw-stopping" } else { "chat-btw-stop" }, colours.fill).child(named(div().flex_none().child(controls::stop_mark(ink)), || mark.to_string()));
+                let base = if stopping {
+                    base.cursor_default().tooltip(widgets::tip(view_draft::stop_words(true), None, None, theme))
+                } else {
+                    base.cursor_pointer()
+                        .hover(move |style| style.bg(colours.hover))
+                        .active(move |style| style.bg(colours.press))
+                        .tooltip(widgets::tip(view_draft::stop_words(false), None, crate::keymap::live::mac_only("\u{2303}C").map(str::to_string), theme))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop(cx)))
+                };
+                named(base.role(gpui_kit::Role::Button).aria_label(view_draft::stop_words(stopping)), || "btw-stop".to_string())
+            }
+        };
+        let text = div()
+            .flex_1()
+            .min_w_0()
+            .py(px((field::CONTROLS - field::LINE) / 2.0))
+            .child(Textarea::new(&self.field).xsmall().appearance(false).bordered(false).text_size(px(PROSE)).line_height(px(field::LINE)));
+        let inside = div()
+            .id("chat-btw-field-box")
+            .w_full()
+            .min_w_0()
+            .relative()
+            .flex()
+            .items_end()
+            .gap(px(S2))
+            .rounded(px(anatomy::CORNER_IN))
+            .bg(field_ground(theme))
+            .edged(edge)
+            .pl(px(field::TEXT_INSET))
+            .pr(px(field::SIDE_CONTROLS))
+            .py(px(field::SIDE_CONTROLS))
+            // A click on what is round the text gives the field the keyboard, as it does in the Thread's card.
+            .cursor_text()
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| window.focus(&this.field_focus, cx)))
+            .child(text)
+            .child(button);
+        named(div().flex_none().px(px(anatomy::PAD)).pb(px(anatomy::PAD)).child(inside), || "chat-btw-field".to_string()).into_any_element()
+    }
+
+    /// A question as the person asked it: in a quiet box, as the Thread sets a message of the person's.
+    fn question_box(&self, ix: usize, question: &str) -> AnyElement {
+        let theme = self.theme;
+        named(
+            div().w_full().px(px(S3)).py(px(S2)).rounded(px(R_SMALL)).tone(&theme, Tone::Sunken).text_size(px(PROSE)).text_color(theme.text).child(question.to_string()),
+            move || format!("btw-question-{ix}"),
+        )
+        .into_any_element()
+    }
+
+    /// A line of the card in the quiet ink.
+    fn quiet_line(&self, words: impl Into<SharedString>, name: &'static str) -> AnyElement {
+        named(anatomy::sub(self.theme.text_dim).child(words.into()), move || name.to_string()).into_any_element()
+    }
+
+    /// A question that failed or was not taken, as a quiet card inside the card: the danger's dot and one plain sentence, and `Try again` under the newest question.
+    fn failure(&self, ix: usize, words: String, retry: bool, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let sentence = named(
+            div().flex_1().min_w_0().text_size(px(THREAD_ROW)).line_height(px(rich::TOOL_LINE)).text_color(theme.text).child(words),
+            move || format!("btw-failed-{ix}"),
+        );
+        let first = div()
+            .flex()
+            .items_start()
+            .gap(px(S2))
+            .child(div().flex_none().h(px(rich::TOOL_LINE)).flex().items_center().child(widgets::dot(theme.danger, 6.0)))
+            .child(sentence);
+        // The button of the Thread's own error row, for the same thing.
+        let again = retry.then(|| {
+            named(
+                cards::error_button(Button::new("chat-btw-retry").label(chat_states::words::TRY_AGAIN), theme, cx)
+                    .key_context(controls::stop_context("chat-btw-retry"))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.try_again(cx))),
+                || "btw-retry".to_string(),
+            )
+        });
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(S2))
+            .p(px(S3))
+            .rounded(px(anatomy::CORNER_IN))
+            .tone(&theme, Tone::Sunken)
+            .child(first)
+            .children(again)
+            .into_any_element()
+    }
+
+    /// The turns of the topic that is shown, each a question over its answer or what stands in the answer's place.
+    fn turns(&self, body: &Body, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = self.theme;
+        let last = body.turns.len().saturating_sub(1);
+        let mut out = Vec::new();
+        for (ix, turn) in body.turns.iter().enumerate() {
+            let Shown { question, answer, state } = turn;
+            let mut one = div().w_full().flex().flex_col().gap(px(S2)).child(self.question_box(ix, question));
+            let words = || prose_view_moving(("chat-btw-answer", ix), answer.clone().into(), theme, &self.thread, None, true);
+            match state {
+                State::Waiting => {
+                    let line = anatomy::sub(theme.text_dim).child(tr!(WAITING));
+                    one = one.child(named(div().flex_none().child(widgets::breathing(line, "chat-btw-waiting-pulse")), || "btw-waiting".to_string()));
+                }
+                State::Writing | State::Done => one = one.child(named(div().w_full().child(words()), move || format!("btw-answer-{ix}"))),
+                State::Stopped => {
+                    if !answer.trim().is_empty() {
+                        one = one.child(named(div().w_full().child(words()), move || format!("btw-answer-{ix}")));
+                    }
+                    one = one.child(self.quiet_line(tr!(STOPPED), "btw-stopped"));
+                }
+                State::Interrupted => {
+                    if !answer.trim().is_empty() {
+                        one = one.child(named(div().w_full().child(words()), move || format!("btw-answer-{ix}")));
+                    }
+                    one = one.child(self.quiet_line(tr!(INTERRUPTED), "btw-interrupted"));
+                }
+                State::Failed(why) => {
+                    if !answer.trim().is_empty() {
+                        one = one.child(named(div().w_full().child(words()), move || format!("btw-answer-{ix}")));
+                    }
+                    one = one.child(self.failure(ix, failed_words(why), ix == last, cx));
+                }
+                State::Refused(why) => one = one.child(self.failure(ix, why.clone(), ix == last, cx)),
+            }
+            out.push(one.into_any_element());
+        }
+        out
+    }
+
+    /// The topics before the one that is shown, as rows to press.
+    fn earlier(&self, body: &Body, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = self.theme;
+        let mut out: Vec<AnyElement> = vec![named(anatomy::label(&theme, tr!("Earlier questions")), || "btw-earlier-label".to_string()).into_any_element()];
+        for (ix, Row { id, question, state }) in body.earlier.iter().enumerate() {
+            let id = id.clone();
+            let row = div()
+                .id(("chat-btw-earlier", ix))
+                .w_full()
+                .h(px(28.0))
+                .px(px(S2))
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .rounded(px(R_SMALL))
+                .cursor_pointer()
+                .hover({
+                    let fill = controls::hover_fill(&theme);
+                    move |style| style.bg(fill)
+                })
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_topic(&id, window, cx)))
+                .child(div().flex_none().child(widgets::dot(dot_of(state, &theme), 6.0)))
+                .child(div().flex_1().min_w_0().truncate().text_size(px(THREAD_ROW)).text_color(theme.text).child(question.lines().next().unwrap_or_default().to_string()));
+            out.push(named(row, move || format!("btw-earlier-{ix}")).into_any_element());
+        }
+        if let Some(why) = &body.why_no_list {
+            out.push(self.quiet_line(tr_f!("The earlier questions could not be listed: {why}", why = why), "btw-earlier-why"));
+        }
+        out
+    }
+
+    /// The chips under the list: what can be done with the answer, and the way to another question or an earlier one. None while there is nothing to offer.
+    fn strip(&self, body: &Body, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = self.theme;
+        let mut chips: Vec<AnyElement> = Vec::new();
+        let answer = self.latest_answer(cx).is_some();
+        if self.ui.shown.is_some() || self.ui.failed.is_some() {
+            chips.push(named(
+                controls::chip("chat-btw-new", tr!("New question"), theme).on(Tone::Floating).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_question(window, cx))),
+                || "btw-new".to_string(),
+            )
+            .into_any_element());
+        }
+        if answer {
+            let copied = self.copied.is_some_and(|since| widgets::now().saturating_duration_since(since) < cards::COPIED);
+            let label = if copied { tr!("Copied") } else { tr!("Copy") };
+            chips.push(named(
+                controls::chip("chat-btw-copy", label, theme).on(Tone::Floating).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy(cx))),
+                || "btw-copy".to_string(),
+            )
+            .into_any_element());
+            if self.thread_takes_words(cx) {
+                chips.push(named(
+                    controls::chip("chat-btw-add", tr!("Add to the Thread"), theme)
+                        .on(Tone::Floating)
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_to_thread(window, cx))),
+                    || "btw-add".to_string(),
+                )
+                .into_any_element());
+            }
+        }
+        if !body.earlier.is_empty() || body.why_no_list.is_some() {
+            chips.push(named(
+                controls::chip("chat-btw-earlier-toggle", tr!("Earlier"), theme)
+                    .on(Tone::Floating)
+                    .chevron()
+                    .selected(self.ui.earlier)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_earlier(cx))),
+                || "btw-earlier".to_string(),
+            )
+            .into_any_element());
+        }
+        (!chips.is_empty()).then(|| div().flex_none().flex().flex_wrap().items_center().gap(px(S1)).px(px(anatomy::PAD)).pb(px(anatomy::GAP)).children(chips).into_any_element())
+    }
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+impl BtwCard {
+    /// What the card shows, for the tests of the window: each question with its answer and how far it has come.
+    pub(in crate::chat_ui) fn turns_shown(&self, cx: &App) -> Vec<(String, String, &'static str)> {
+        self.body(cx).turns.into_iter().map(|turn| (turn.question, turn.answer, turn.state.word())).collect()
+    }
+
+    /// The topics before the one that is shown, as the list has them: the question each began with and how it ended.
+    pub(in crate::chat_ui) fn earlier_shown(&self, cx: &App) -> Vec<(String, &'static str)> {
+        self.body(cx).earlier.into_iter().map(|row| (row.question, row.state.word())).collect()
+    }
+}
+
+impl Render for BtwCard {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let body = self.body(cx);
+        let who = self.terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
+        let words = self.field.read(cx).value().trim().is_empty();
+        let end = if body.busy { End::Stop { stopping: self.stopping } } else { End::Send { lit: !words } };
+        let placeholder = if body.busy {
+            tr!(WAITING)
+        } else if self.ui.shown.is_some() {
+            tr!(FOLLOW_UP)
+        } else {
+            tr!(ASK)
+        };
+        if self.placeholder != placeholder {
+            self.placeholder = placeholder;
+            self.field.update(cx, |field, cx| field.set_placeholder(placeholder, window, cx));
+        }
+        let showing_earlier = self.ui.earlier && (!body.earlier.is_empty() || body.why_no_list.is_some());
+        let has_rows = !body.turns.is_empty() || showing_earlier;
+        let place = layout::place(self.room.get(), has_rows);
+        let stood = layout::stand(place, self.room.get(), None, (0.0, 0.0));
+        let sheet = matches!(stood.place, layout::Place::Sheet { .. });
+        let measure = {
+            let room = self.room.clone();
+            let card = cx.entity().downgrade();
+            canvas(
+                move |bounds, _, cx| {
+                    let now = (scale::design(f32::from(bounds.size.width)), scale::design(f32::from(bounds.size.height)));
+                    let was = room.get();
+                    room.set(now);
+                    // The size is not what the frame was made with: one more frame, made with it (a card and a sheet differ by the width).
+                    if (was.0 - now.0).abs() > 0.5 || (was.1 - now.1).abs() > 0.5 {
+                        let card = card.clone();
+                        cx.defer(move |cx| {
+                            card.update(cx, |_, cx| cx.notify()).ok();
+                        });
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+        };
+        let close = div().flex_none().child(
+            div().id("chat-btw-close-stop").track_focus(&self.close_focus).flex_none().child(named(
+                controls::icon_button("chat-btw-close", assets::CLOSE, theme)
+                    .on(Tone::Floating)
+                    .tip(tr!("Close"), Some(tr!("Esc")))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close(cx))),
+                || "chat-btw-close".to_string(),
+            )),
+        );
+        let uses = named(anatomy::sub(theme.text_dim).child(tr!(USES)), || "chat-btw-uses".to_string());
+        let title = named(anatomy::head(&theme, tr!(ASK), [uses]), || "chat-btw-title".to_string());
+        // The agent's own mark, while an answer is on its way: it breathes as a working dot does, so that the head says who works.
+        let mark = body.busy.then(|| {
+            let tile = crate::mark::tile(MARK, crate::mark::auto_rgb(&who), rows::face_of(&who), None, theme, "chat-btw-mark-tile");
+            named(div().flex_none().child(widgets::breathing(tile, "chat-btw-mark-pulse")), || "chat-btw-mark".to_string())
+        });
+        let header = div()
+            .id("chat-btw-head")
+            .flex_none()
+            .flex()
+            .items_start()
+            .gap(px(anatomy::GAP))
+            .px(px(anatomy::PAD))
+            .pt(px(anatomy::PAD))
+            .pb(px(anatomy::GAP))
+            .child(div().flex_1().min_w_0().child(title))
+            .children(mark)
+            .child(close);
+        let header = named(header, || "chat-btw-head".to_string());
+
+        // What the last frame drew grew: the list goes to its end, where the newest words are. It is left where the person put it when nothing grew.
+        let drawn = body.turns.len() + body.turns.iter().map(|turn| turn.answer.len()).sum::<usize>();
+        if drawn > self.drawn && !showing_earlier {
+            self.scroll.scroll_to_bottom();
+        }
+        self.drawn = drawn;
+        let rows = has_rows.then(|| {
+            let inside = if showing_earlier { self.earlier(&body, cx) } else { self.turns(&body, cx) };
+            let list = div()
+                .id("chat-btw-list")
+                .w_full()
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll)
+                .px(px(anatomy::PAD))
+                .pb(px(anatomy::GAP))
+                .child(div().w_full().flex().flex_col().gap(px(S3)).children(inside));
+            let list = if sheet { list.flex_1() } else { list.flex_shrink_1() };
+            named(list, || "chat-btw-answer".to_string())
+        });
+        let strip = self.strip(&body, cx);
+        let note = self.said.clone().map(|words| named(anatomy::sub(theme.text_dim).flex_none().px(px(anatomy::PAD)).pb(px(anatomy::GAP)).child(words), || "chat-btw-note".to_string()));
+        let field = self.ask_field(end, window, cx);
+
+        let frame = anatomy::frame(&theme, Tone::Floating).occlude().overflow_hidden().absolute();
+        let frame = match stood.place {
+            layout::Place::Card { width, height } => {
+                let frame = frame.top(px(stood.top)).right(px(stood.right)).w(px(width));
+                match height {
+                    Some(most) => frame.max_h(px(most)),
+                    None => frame,
+                }
+            }
+            layout::Place::Sheet { height } => frame.left(px(layout::MARGIN)).right(px(layout::MARGIN)).bottom(px(layout::sheet_foot(self.room.get(), height))).h(px(height)),
+        };
+        let frame = named(frame.child(header).children(rows).children(strip).children(note).child(field), || "chat-btw-card".to_string());
+        // The root takes no mouse of its own: what is not the card is the Thread's, and goes on being touched.
+        let root = div().id("chat-btw").key_context("SideCard").absolute().top_0().left_0().size_full().on_key_down(cx.listener(Self::key_down)).child(measure).child(frame);
+        let root = named(root, move || if sheet { "chat-btw-sheet".to_string() } else { "chat-btw".to_string() });
+        // It comes up from a little below, as the other cards docked over the field do.
+        crate::chat_ui::motion::tray_in(crate::chat_ui::motion::tray_moves(), root, "chat-btw-in", |root, below| root.top(px(below)))
+    }
+}

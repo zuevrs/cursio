@@ -12,8 +12,9 @@
 //!
 //! Omp 18.13.0 added seven commands (`btw`, `btw_cancel`, `get_btw_history`, `get_logout_accounts`, `logout`, `set_slow_mode`,
 //! `abort_and_restore_queue`) and the frames `btw_delta` and `btw_record`. The wire layer below knows them, so a line of a window that names
-//! one reaches omp, and a side question's frames are told to the window as updates of their own. No window sends them yet: the panel of a
-//! side question and the picker of the accounts of `/logout` are screens, which are asked for before they are made.
+//! one reaches omp, and a side question's frames are told to the window as updates of their own. The panel of a side question sends `btw`, `btw_cancel`
+//! and `get_btw_history` (`engine/btw.rs`: `Input::Btw`, `BtwCancel`, `ReadBtw`; their answers are `omp_btw_refused` and `omp_btw_history`, and the frames
+//! `btw_record` and `btw_delta` are told as `Event::BtwTurn` and `BtwDelta`); the picker of the accounts of `/logout` is a screen that is asked for before it is made.
 //!
 //! Audit of omp 19.1.0 (b3295; build153 and A5 made it for 18.16.0): the RPC mode of its program has 77 commands and 13 host UI methods (read from its types,
 //! `rpc-types.ts`, nothing run). The bridge speaks 55 of the commands (`RpcCommand::kind_name`) and does not speak the other 22, each of which has its verdict (NOT NEEDED or
@@ -2790,7 +2791,7 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
                 vec![session_update_notice(session_id, update)]
             }
         }
-        // A side question is told to the window as its own kinds of update, which the engine leaves alone until a panel reads them: its
+        // A side question is told to the window as its own kinds of update, which the engine reads for the panel (`engine/btw.rs`): its
         // answer is not the agent's words, and the Thread must not take it for them.
         RpcEvent::BtwDelta { record_id, delta } => vec![session_update_notice(
             session_id,
@@ -4158,6 +4159,9 @@ pub struct OmpRpcBridge {
     /// The words that omp gave back with that move (`editorText`: those of the turn that was gone back to), told for the field once the open is done.
     leaf_text: Option<String>,
     pending_promote: HashMap<String, String>,
+    /// The side questions that were sent (`btw`) and have no end yet, by the id of the request, each with the topic it goes on from: omp's answer to a question that it did
+    /// not take does not say which one it was.
+    pending_btw: HashMap<String, Option<String>>,
     req_commands: HashMap<String, String>,
     roster: plan::Roster,
     host_tool_defs: Vec<RpcHostToolDef>,
@@ -4344,6 +4348,7 @@ impl OmpRpcBridge {
             pending_leaf: None,
             leaf_text: None,
             pending_promote: HashMap::new(),
+            pending_btw: HashMap::new(),
             req_commands: HashMap::new(),
             roster: plan::Roster::default(),
             host_tool_defs: Vec::new(),
@@ -4834,6 +4839,27 @@ impl OmpRpcBridge {
                     // The window of the providers opened: omp is asked which it can sign in to, and the answer is one update (`omp_login_providers`).
                     "omp/login_providers" => {
                         self.send_cmd(RpcCommand::GetLoginProviders, &mut to_rpc);
+                    }
+                    // A side question of the window's panel (`/btw`): omp answers it from the session as it stands. The answer comes as frames (`btw_delta`, `btw_record`) and,
+                    // when it is over, as the response; the one that omp did not take is told as its own update, with the topic that it went on from (`handle_rpc_response`).
+                    "omp/btw" => {
+                        let question = params.get("question").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+                        let record_id = params.get("recordId").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+                        if let Some(question) = question {
+                            let id = self.send_cmd(RpcCommand::Btw { question: question.to_string(), record_id: record_id.clone() }, &mut to_rpc);
+                            if self.pending_btw.len() < MAX_PENDING_RPC {
+                                self.pending_btw.insert(id, record_id);
+                            }
+                        }
+                    }
+                    // The answer that is being written is stopped. `btw_cancel` overtakes the serial queue in omp, so it reaches a question that is still being answered.
+                    "omp/btw_cancel" => {
+                        let record_id = params.get("recordId").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+                        self.send_cmd(RpcCommand::BtwCancel { record_id }, &mut to_rpc);
+                    }
+                    // The panel of the side questions opened: omp lists the topics it keeps for the session (`omp_btw_history`).
+                    "omp/btw_history" => {
+                        self.send_cmd(RpcCommand::GetBtwHistory, &mut to_rpc);
                     }
                     // A provider was picked: omp signs in to it. omp answers when the person is done at the browser and takes nothing else until then, so a second
                     // pick is not sent, and says why.
@@ -6148,6 +6174,29 @@ impl OmpRpcBridge {
                         }),
                     });
                 }
+            }
+            // A side question is over: its record is the last word of it (the frame `btw_record` said the same when it ended, and the window takes the one it has for a record
+            // told again). A question that omp did not take is told with the reason, and the topic that it went on from where it did. A refusal of the stop (`btw_cancel`) says
+            // nothing: the answer was stopped, or was over already.
+            "btw" => {
+                let asked = resp.id.as_ref().and_then(|id| self.pending_btw.remove(id)).flatten();
+                if resp.success {
+                    if let Some(record) = resp.data.as_ref().and_then(|data| data.get("record")) {
+                        to_engine.push(session_update_notice(&self.session_id, json!({"sessionUpdate": "btw_record", "record": record})));
+                    }
+                } else {
+                    let why = resp.error.as_deref().unwrap_or("omp did not take the question");
+                    to_engine.push(session_update_notice(&self.session_id, json!({"sessionUpdate": "omp_btw_refused", "recordId": asked, "error": why})));
+                }
+            }
+            // The topics that omp keeps for the session, told whole as one update; an omp that has no such command is told with its reason.
+            "get_btw_history" => {
+                let records = resp.data.as_ref().filter(|_| resp.success).and_then(|data| data.get("records")).cloned().unwrap_or_else(|| json!([]));
+                let mut update = json!({"sessionUpdate": "omp_btw_history", "records": records});
+                if !resp.success {
+                    update["error"] = json!(resp.error.as_deref().unwrap_or("omp did not list its side questions"));
+                }
+                to_engine.push(session_update_notice(&self.session_id, update));
             }
             _ => {}
         }

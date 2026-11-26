@@ -617,6 +617,24 @@ impl Engine {
                 self.login_done(update, out);
                 return;
             }
+            // omp's side questions: the topic as it is, words of the answer that is being written, the topics omp keeps, and a question it did not take (`btw.rs`). The panel's,
+            // and no row of the Thread.
+            Some("btw_record") => {
+                self.btw_record_told(update, out);
+                return;
+            }
+            Some("btw_delta") => {
+                self.btw_delta_told(update, out);
+                return;
+            }
+            Some("omp_btw_history") => {
+                self.btw_history_told(update, out);
+                return;
+            }
+            Some("omp_btw_refused") => {
+                self.btw_refused_told(update, out);
+                return;
+            }
             Some("open_url") => {
                 if let Some(url) = text(update, "url").map(str::trim).filter(|s| !s.is_empty()) {
                     self.agent_note(omp_rpc::open_url_words(url), false, out);

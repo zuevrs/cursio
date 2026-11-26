@@ -36,6 +36,7 @@ const LATER_FILES: &[&str] = &[];
 /// Every file that draws a capsule: its path, how many of each kind ("dot 7, bar 4"), and why they stay round (or wait).
 const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/chat_states.rs", "bar 2", "the bars of the loading skeleton and the end of their shimmer ramp"),
+    ("src/chat_ui/btw_panel/card.rs", "icon 1", "the round Send and Stop button at the end of the side question panel's field (one button that is the one or the other), icon only, as the Thread's"),
     ("src/chat_ui/cards.rs", "switch 1, icon 5", "a switch's track and round icon-only buttons (the Stop of a message's corner is the fifth); Send now is a rectangle of the ladder since build16_form_calm"),
     ("src/chat_ui/computer_card.rs", "icon 1", "the round close button at the corner of the card of the windows the agent looks at, icon only, as the other round close buttons of a card"),
     ("src/chat_ui/cursor.rs", "icon 1, bar 1, dot 4", "a round revert arrow, the usage bar and the dots of a to-do; the usage button, the pills over the field and the chips of the footer are rectangles of the ladder since build16_form_calm"),

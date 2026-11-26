@@ -127,6 +127,8 @@ pub(super) struct FakeOmp {
     printed: Vec<String>,
     /// The session that `--resume` named and the file of the same conversation that it opened instead.
     went_on: Option<(OmpSession, OmpSession)>,
+    /// How it answers a side question (`btw`, `btw_cancel`, `get_btw_history`, b2395): `omp_btw.rs`.
+    pub(super) btw: super::omp_btw::SideQuestions,
 }
 
 /// What omp 18.16.0 answers in place of a frame that is over the 1 MiB of protocol 1 (the text of its program, read with `strings`).
@@ -158,6 +160,7 @@ impl FakeOmp {
             wording: Redirect::WentOn,
             printed: Vec::new(),
             went_on: None,
+            btw: Default::default(),
         };
         if let Some(asked) = asked {
             match omp.kept.iter().find(|one| one.id == asked || one.id.starts_with(&asked) || one.file == asked).cloned() {
@@ -301,6 +304,7 @@ impl FakeOmp {
         self.got.push(frame.clone());
         let (id, kind) = (frame["id"].clone(), frame["type"].as_str().unwrap_or_default().to_string());
         let data = match kind.as_str() {
+            "btw" | "btw_cancel" | "get_btw_history" => return self.side_question(&kind, &frame, &id),
             "get_available_models" => json!({"models": self.models}),
             "get_available_thinking_levels" => json!({"levels": ["low", "high"]}),
             "get_available_commands" => json!({"commands": self.commands}),

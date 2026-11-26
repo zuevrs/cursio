@@ -1,0 +1,244 @@
+//! The side questions of omp (`/btw`) as a window is told of them. omp's RPC has its own: `btw` asks one of the session as it stands (the model, the prompt, the
+//! history and the half-written reply; no tool runs and nothing is added to the session), the answer streams as `btw_delta` frames, and every change of the topic
+//! is a whole record in a `btw_record` frame (`acp::omp_rpc`). A TOPIC is the opening question and the questions that went on from it; omp keeps the topics of
+//! a session beside it, and `get_btw_history` lists them.
+//!
+//! This is what the engine tells the window (`Event::BtwTurn`, `BtwDelta`, `BtwHistory`, `BtwRefused`), what the Thread's log keeps of it (`Log`, as data, so that
+//! every rule here is a test) and the bounds that keep each event under what a window takes (`osc::REPORT_LIMIT`, 64 KiB). A topic is told one question at a time,
+//! each with its number, so that a long topic is never one event too long, and a window that comes late is told what it asks for, because none of it is kept to be told
+//! again: omp is the keeper.
+
+use serde::{Deserialize, Serialize};
+
+/// The longest question that is told or sent, in bytes.
+pub const MOST_QUESTION: usize = 4_000;
+/// The longest answer that is told in one event, in bytes. An answer that is longer is cut at the end of a letter with a sign that it was.
+pub const MOST_ANSWER: usize = 12_000;
+/// The longest sentence of why a question failed, in letters.
+pub const MOST_WHY: usize = 300;
+/// How many topics the log keeps; when there are more the oldest that is not at work goes.
+pub const MOST_TOPICS: usize = 30;
+/// How many questions of one topic the log keeps, and how many of a record are told at once (the newest).
+pub const MOST_TURNS: usize = 12;
+/// The id of a topic is omp's: letters, digits, `_` and `-`, at most 128, and the first a letter or a digit (the pattern of omp's own record file).
+pub const MOST_ID: usize = 128;
+
+/// How far a question has come: omp's `status` of a turn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    /// The answer is being written.
+    #[default]
+    Running,
+    Complete,
+    /// It was stopped before it ended; what was written stays.
+    Cancelled,
+    /// The model or the connection failed; the turn says why.
+    Error,
+    /// The session ended while it was at work (omp says so when it reads a record that was left running).
+    Interrupted,
+}
+
+impl Status {
+    /// The status that omp's word names; none for a word that is not one of the five.
+    pub fn named(word: &str) -> Option<Status> {
+        Some(match word {
+            "running" => Status::Running,
+            "complete" => Status::Complete,
+            "cancelled" => Status::Cancelled,
+            "error" => Status::Error,
+            "interrupted" => Status::Interrupted,
+            _ => return None,
+        })
+    }
+
+    /// Whether the answer is no longer being written.
+    pub fn over(self) -> bool {
+        self != Status::Running
+    }
+}
+
+/// One question of a topic and what was answered to it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Turn {
+    /// Which question of its topic it is: 0 is the opening one.
+    pub n: usize,
+    pub question: String,
+    pub answer: String,
+    pub status: Status,
+    /// Why it failed, in omp's words, when it did.
+    pub why: Option<String>,
+}
+
+/// A topic: the questions asked about one thing, in order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Topic {
+    /// omp's id of it: what a question that goes on from it is sent with.
+    pub id: String,
+    pub turns: Vec<Turn>,
+    /// When it began, in milliseconds since 1970, where omp said.
+    pub at: u64,
+    /// How many topics the log had begun before this one (`Log::born`): what a window that asked a new question reads to find the topic that came of it.
+    pub born: u64,
+}
+
+impl Topic {
+    /// What the topic was opened with.
+    pub fn opening(&self) -> &str {
+        self.turns.first().map_or("", |turn| turn.question.as_str())
+    }
+
+    /// The newest question.
+    pub fn latest(&self) -> Option<&Turn> {
+        self.turns.last()
+    }
+
+    /// Whether an answer of it is being written.
+    pub fn running(&self) -> bool {
+        self.latest().is_some_and(|turn| !turn.status.over())
+    }
+
+    /// The question with this number takes its place among the others: an answer told again is the same answer, and a number that was not told before comes where it
+    /// belongs. The oldest go when there are more than `MOST_TURNS`.
+    fn put(&mut self, turn: Turn) {
+        match self.turns.binary_search_by_key(&turn.n, |had| had.n) {
+            Ok(at) => self.turns[at] = turn,
+            Err(at) => self.turns.insert(at, turn),
+        }
+        if self.turns.len() > MOST_TURNS {
+            self.turns.remove(0);
+        }
+    }
+}
+
+/// The topics that omp keeps, as it last listed them (`Event::BtwHistory`): the ids, the newest first, and why it could not list them when it could not.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Told {
+    /// How many times it was told: a panel that shows the list reads it again when this moves.
+    pub seq: u64,
+    pub order: Vec<String>,
+    pub why: Option<String>,
+}
+
+/// A question that omp did not take (`Event::BtwRefused`): an omp before 18.13 has no `btw`, a topic may be gone, and the model may be unreachable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refused {
+    /// How many times a question was refused: a panel that waits for an answer reads it to know that none is coming.
+    pub seq: u64,
+    /// The topic it was asked on, where it went on from one.
+    pub topic: Option<String>,
+    pub why: String,
+}
+
+/// What a Thread's log keeps of the side questions of omp.
+#[derive(Clone, Debug, Default)]
+pub struct Log {
+    /// The topics it has been told, in the order they began.
+    pub topics: Vec<Topic>,
+    /// The list that omp gave the last time it was asked; none before.
+    pub history: Option<Told>,
+    /// The last question that was refused; none before.
+    pub refused: Option<Refused>,
+    /// How many topics have begun in this log.
+    pub born: u64,
+    /// How many times the log was told something (a question, words of an answer, a list or a refusal): a card that is drawn from it reads this to know that it changed.
+    pub changes: u64,
+}
+
+impl Log {
+    /// One question of a topic, told by omp's record: the topic is made when it is new, and the question takes its place in it (`Topic::put`).
+    pub fn turn(&mut self, id: &str, turn: Turn, at: Option<u64>) {
+        let place = match self.topics.iter().position(|topic| topic.id == id) {
+            Some(place) => place,
+            None => {
+                self.born += 1;
+                self.topics.push(Topic { id: id.to_string(), turns: Vec::new(), at: 0, born: self.born });
+                self.topics.len() - 1
+            }
+        };
+        let topic = &mut self.topics[place];
+        if let Some(at) = at.filter(|_| turn.n == 0) {
+            topic.at = at;
+        }
+        topic.put(turn);
+        self.changes += 1;
+        self.forget_the_oldest();
+    }
+
+    /// Words of the answer that is being written: they go to the end of the topic's newest answer, as far as the bound lets. A topic that was not told yet is made with an
+    /// answer that is being written, whose question comes with the record (a window that came while it was at work hears the words first); words for a question that is
+    /// over are late, and let go of.
+    pub fn delta(&mut self, id: &str, text: &str) {
+        if !self.topics.iter().any(|topic| topic.id == id) {
+            self.turn(id, Turn::default(), None);
+        }
+        let Some(topic) = self.topics.iter_mut().find(|topic| topic.id == id) else { return };
+        let Some(turn) = topic.turns.last_mut().filter(|turn| !turn.status.over()) else { return };
+        let room = MOST_ANSWER.saturating_sub(turn.answer.len());
+        let words = crate::graphemes::head_bytes(text, room);
+        if !words.is_empty() {
+            turn.answer.push_str(words);
+            self.changes += 1;
+        }
+    }
+
+    /// The list that omp gave.
+    pub fn listed(&mut self, order: Vec<String>, why: Option<String>) {
+        let seq = self.history.as_ref().map_or(0, |told| told.seq) + 1;
+        self.history = Some(Told { seq, order, why });
+        self.changes += 1;
+    }
+
+    /// A question that omp did not take.
+    pub fn refuse(&mut self, topic: Option<String>, why: String) {
+        let seq = self.refused.as_ref().map_or(0, |refused| refused.seq) + 1;
+        self.refused = Some(Refused { seq, topic, why });
+        self.changes += 1;
+    }
+
+    /// The topic with this id, when the log has been told it.
+    pub fn topic(&self, id: &str) -> Option<&Topic> {
+        self.topics.iter().find(|topic| topic.id == id)
+    }
+
+    /// The first topic that began after `born` topics had: what a panel that asked a new question reads to find it.
+    pub fn after(&self, born: u64) -> Option<&Topic> {
+        self.topics.iter().find(|topic| topic.born > born)
+    }
+
+    /// The oldest topic that is not at work goes when the log holds more than `MOST_TOPICS`.
+    fn forget_the_oldest(&mut self) {
+        while self.topics.len() > MOST_TOPICS {
+            let Some(place) = self.topics.iter().position(|topic| !topic.running()) else { return };
+            self.topics.remove(place);
+        }
+    }
+}
+
+/// Whether `id` is a topic's id as omp makes them: what a question that goes on from a topic may be sent with. Anything else is not sent, and never put in a command.
+pub fn is_id(id: &str) -> bool {
+    let mut letters = id.chars();
+    letters.next().is_some_and(|first| first.is_ascii_alphanumeric()) && id.len() <= MOST_ID && letters.all(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '_' | '-'))
+}
+
+/// Text that omp wrote as it is kept and told: the lines stay, what turns a line round (`wire::is_turning`) and every control sign but the tab go (a line break is the
+/// text's own), cut at `most` bytes at the end of a whole letter. A cut leaves a sign that it was.
+pub fn clean(text: &str, most: usize) -> String {
+    let kept: String = text
+        .replace("\r\n", "\n")
+        .chars()
+        .filter(|letter| !crate::wire::is_turning(*letter))
+        .map(|letter| if letter.is_control() && !matches!(letter, '\n' | '\t') { ' ' } else { letter })
+        .collect();
+    if kept.len() <= most {
+        return kept;
+    }
+    let mut cut = crate::graphemes::head_bytes(&kept, most.saturating_sub('\u{2026}'.len_utf8())).to_string();
+    cut.push('\u{2026}');
+    cut
+}
+
+/// The words of a failure as they are shown: one line, cut (`wire::tidy`).
+pub fn why_of(text: &str) -> Option<String> {
+    crate::wire::tidy(text, MOST_WHY)
+}

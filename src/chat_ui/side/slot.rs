@@ -100,7 +100,7 @@ impl ChatView {
     /// Whether a side can be asked of this Thread now, or one is open: what the `/` menu lists `/btw` for. The facts are those of the doors of the palette and the pane's menu
     /// (`side_offer`), asked for the menu.
     pub(crate) fn side_in_reach(&self, cx: &App) -> bool {
-        self.side.open.is_some() || self.side_offer(cx).is_ok()
+        self.side.open.is_some() || self.btw_in_reach(cx) || self.side_offer(cx).is_ok()
     }
 
     /// `/btw question` and `/side question` (b2426): the card of the side opens, or the one that is open is used, and it is asked the words as Return in its own field asks them
@@ -163,6 +163,8 @@ impl ChatView {
             if was_hidden {
                 cx.notify();
             }
+            // The card of a side question of omp stands in the same place (`btw_panel`): the one that is asked for puts the other away.
+            self.end_btw(cx);
             return true;
         }
         let Ok(plan) = self.side_offer(cx) else { return false };
@@ -183,6 +185,7 @@ impl ChatView {
         let again = cx.subscribe_in(&card, window, |this, _, again: &Again, window, cx| this.side_again(&again.0, window, cx));
         // The person's hand moved or sized the card: the window is told, and it writes down what is in the shared memory.
         let kept = cx.subscribe(&card, |_, _, _: &Kept, cx| cx.emit(ChatEvent::SideCard));
+        self.end_btw(cx);
         self.side.open = Some(Open { card: card.clone(), hidden: false, _watch: None, _closed: closed, _hides: hidden, _again: again, _kept: kept });
         card.update(cx, |card, cx| card.take_keyboard(window, cx));
         cx.notify();
@@ -243,7 +246,7 @@ impl ChatView {
 
     /// The card was closed while an answer was on its way: it goes out of sight and the side is not ended, so the answer finishes and is there when the card is
     /// asked for again (`ask_on_the_side`). The keyboard goes back to the Thread's own field, as it does when the card ends.
-    fn hide_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::chat_ui) fn hide_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(open) = &mut self.side.open {
             open.hidden = true;
             // The answer comes, or the side fails, while the card is away: the chip that brings it back says so (`side_standing`).
