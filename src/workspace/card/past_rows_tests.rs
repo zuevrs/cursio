@@ -148,11 +148,6 @@ fn seen(cx: &mut TestAppContext, view: &Entity<Workspace>) -> [f32; 4] {
     })
 }
 
-/// The box of what a frame drew by this name.
-pub(super) fn at(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) -> [f32; 4] {
-    *spots(cx, handle, "").get(name).unwrap_or_else(|| panic!("{name} is not drawn"))
-}
-
 /// Whether the keyboard is in the filter of the Sessions card (its field has the focus). The list's own filter is the foot's (`foot_has_the_keyboard`).
 pub(super) fn filter_has_the_keyboard(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) -> bool {
     cx.update_window(handle, |_, window, cx| view.read(cx).files.card.filter_field().is_some_and(|field| field.read(cx).focus.is_focused(window))).expect("the window is open")
