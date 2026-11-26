@@ -35,7 +35,7 @@ unicode-segmentation = "1.13.3"
 # go into NFC (src/fold.rs). The window's libraries (`url`, through `idna`) have this crate in the build already, at this version.
 icu_normalizer = { version = "2.3", default-features = false, features = ["compiled_data"] }
 # The window.
-gpui-kit = { version = "0.8", optional = true }
+gpui-kit = { version = "0.10", optional = true }
 futures = { version = "0.3", optional = true }
 log = { version = "0.4", optional = true }
 # The very parser that the kit's text view reads Markdown with (one version, the one the kit locks, in the window's build already):
