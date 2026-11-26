@@ -3465,3 +3465,10 @@ Stopped: this Task cost {spent}, over its budget of {allowed}	Остановле
 {n} item	{n} элемент	{n} элемента	{n} элементов
 … and {count} more	… и ещё {count}
 No Guesses Found	Нет вариантов
+Yes	Да
+No	Нет
+Your answer	Ваш ответ
+ssh needs an answer to go on	ssh нужен ваш ответ, чтобы продолжить
+ssh shows this while it goes on	ssh показывает это, пока идёт подключение
+Answer what ssh asks	Ответить на вопрос ssh
+ssh is waiting for your answer	ssh ждёт вашего ответа

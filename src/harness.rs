@@ -27,6 +27,7 @@
 //! scrollbench 120 60 7 400 300 /tmp/b.txt   COUNT frames, HZ a second, a trackpad of DY points before each: what a frame costs while a pane
 //!                     scrolls by the pixel (the figures of `bench`, with the median of the thread's CPU time too)
 //! settingsfield port-here 3000   type in a field under a computer in the settings (replacing what was in it)
+//! sshanswer hunter2   type in the card of a question that ssh asks while a computer is reached (`ssh_ask_ui`; a yes or a no has its buttons)
 //! ctl theme-1 [first] tap the control that has this name (an offscreen build;
 //!                     `controls /tmp/c.txt` lists them, with where they are;
 //!                     `CURSIO_PLAIN_CLICK=1` uses a plain press-release). A name that is not drawn is told on stderr, and where the harness knows
@@ -1840,6 +1841,18 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_field(&which, &text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
+                    }
+                }
+                "sshanswer" => {
+                    let text = unescape(rest);
+                    let mut typed = false;
+                    let _ = window.update(cx, |_, window, cx| {
+                        if let Some(shell) = shell.upgrade() {
+                            typed = shell.update(cx, |shell, cx| shell.type_into_question(&text, window, cx));
+                        }
+                    });
+                    if !typed {
+                        eprintln!("cursio: no card of a question of ssh to type in");
                     }
                 }
                 "settingslibrary" => {

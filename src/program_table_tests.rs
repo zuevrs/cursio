@@ -121,6 +121,7 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     // computers asks that agent which keys it holds and asks ssh which computers have an agent of their own in its configuration.
     ("src/ssh_agent.rs", 1, "root", "`mac_socket` runs `/bin/launchctl getenv SSH_AUTH_SOCK`, a way from the root, to ask a Mac which agent it runs for the person who is logged in, and keeps the answer for half a minute"),
     ("src/ssh_agent/page.rs", 2, "root+find+remote", "`check` runs `/usr/bin/ssh-add -l` on a Mac and the `ssh-add` that `agents::on_path` finds elsewhere, to ask the agent which keys it holds, and `computers_with_an_agent` runs the `remote::program()` with `-G` and no connection to read what ssh would use for a computer"),
+    ("src/ssh_ask.rs", 1, "remote", "`version_of` runs the `remote::program()` that `connect` passes, with `-V` and nothing more, to read which OpenSSH it is (its asking needs 8.4), and ends it after five seconds"),
     ("src/tailscale.rs", 1, "find+root", "`run_status_json` runs the tailscale that `find_tailscale_binary` found in a PATH folder named from the root, else the app's own binary"),
     ("src/update_check.rs", 1, "find", "`ask` runs the `curl` that its caller passes, which is `agents::on_path(\"curl\")`"),
     ("src/update_check/agents.rs", 1, "find", "`fetch` runs the `curl` that its caller passes, which is `agents::on_path(\"curl\")`"),

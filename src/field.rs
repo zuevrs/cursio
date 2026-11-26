@@ -42,8 +42,23 @@ impl Field {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let placeholder = placeholder.into();
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        Field::made(placeholder.into(), false, theme, font_size, window, cx)
+    }
+
+    /// A line for a secret (a passphrase, a password): it shows a dot for each letter, and what is in it is kept out of the clipboard (the library's
+    /// masked input: Copy and Cut do nothing in it).
+    pub fn secret(
+        placeholder: impl Into<SharedString>,
+        theme: Theme,
+        font_size: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Field::made(placeholder.into(), true, theme, font_size, window, cx)
+    }
+
+    fn made(placeholder: SharedString, masked: bool, theme: Theme, font_size: f32, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).masked(masked));
         let focus = input.focus_handle(cx);
         let changes = cx.subscribe(&input, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {

@@ -147,6 +147,11 @@ pub fn ssh_args(machine: &MachineConfig) -> Vec<String> {
     ssh_args_to_run(machine, remote_command(machine.command.as_deref()))
 }
 
+/// `ssh_args` for the connection of a window, which may ask the person what ssh asks (`ssh_ask`).
+fn ssh_args_asking(machine: &MachineConfig) -> Vec<String> {
+    ssh_args_with(machine, remote_command(machine.command.as_deref()), cfg!(windows), true)
+}
+
 /// The arguments for ssh to run Cursio there with `args`.
 pub fn exec_args(machine: &MachineConfig, args: &[String]) -> Vec<String> {
     ssh_args_to_run(machine, remote_command_with(machine.command.as_deref(), args))
@@ -254,11 +259,17 @@ fn windows_options(windows: bool) -> &'static [&'static str] {
 
 /// `ssh_args_to_run` for the ssh of Windows (`windows`) or of another system.
 fn ssh_args_for(machine: &MachineConfig, remote: String, windows: bool) -> Vec<String> {
+    ssh_args_with(machine, remote, windows, false)
+}
+
+/// `ssh_args_for` for a connection that ssh may ask something of (`asking`): the window answers for the person (`ssh_ask`), so ssh is not told to
+/// ask nothing. Like the others the option follows the Computer's own `ssh_args`, where a `BatchMode=yes` still wins.
+fn ssh_args_with(machine: &MachineConfig, remote: String, windows: bool, asking: bool) -> Vec<String> {
     let mut args = machine.ssh_args.clone();
     for option in [
         // Nobody is there to type a password or to say yes to a new host:
-        // that is for a terminal, once.
-        "BatchMode=yes",
+        // that is for a terminal, once, or for the window, where it can ask.
+        if asking { "BatchMode=no" } else { "BatchMode=yes" },
         "ConnectTimeout=10",
         // A network that drops without a word is noticed, and the window
         // starts looking for the machine again.
@@ -375,7 +386,8 @@ pub fn is_place(host: &str) -> bool {
 pub enum Needs {
     /// ssh does not know the key that the computer offers: it was never trusted, or it is not the one that was.
     HostKey { changed: bool },
-    /// No key is taken. Cursio logs in without asking for anything, so a password or a passphrase is never given.
+    /// No key is taken, and no password or passphrase was accepted: where ssh can be asked (`ssh_ask`) it asked in the window and was refused, or was not answered;
+    /// the ssh of Windows is never asked.
     Login,
     /// Cursio is not on the computer, or not where it is looked for.
     Cursio,
@@ -410,7 +422,7 @@ pub fn needs_of(said: &str) -> Option<Needs> {
         Some(Needs::HostKey { changed: true })
     } else if lower.contains("host key verification failed") {
         Some(Needs::HostKey { changed: false })
-    } else if lower.contains("permission denied") || lower.contains("too many authentication") {
+    } else if lower.contains("permission denied") || lower.contains("too many authentication") || lower.contains(UNANSWERED) {
         Some(Needs::Login)
     } else if lower.contains("command not found")
         || lower.contains("not found") && lower.contains("cursio")
@@ -432,7 +444,7 @@ pub fn needs_of(said: &str) -> Option<Needs> {
 /// has). What is said for the other systems is what it always was, and the Windows words come after it.
 fn login_hint(host: &str, windows: bool) -> String {
     let said = format!(
-        "Cursio logs in without asking for anything, so a password is never given. Set up a key for {host} (ssh-copy-id), \
+        "No key is taken, and no password or passphrase was accepted. Set up a key for {host} (ssh-copy-id), \
          have the agent hold it (ssh-add), or name the key in the `Host` entry of ~/.ssh/config (`IdentityFile`), \
          and try `ssh {host}` in a terminal once."
     );
@@ -1437,6 +1449,20 @@ pub fn connector(machine: &MachineConfig) -> Connector {
     Arc::new(move || connect_with(&program(), &machine, CONNECT))
 }
 
+/// `connector` for a window that answers what ssh asks (`ssh_ask`): every try is an attempt of its own to the hub, and ssh puts its questions to the
+/// window where it can (OpenSSH 8.4 and later, on a Unix); where it cannot, the try is made as `connector` makes it.
+#[cfg(all(feature = "gui", unix))]
+pub fn connector_asking(machine: &MachineConfig, hub: &crate::ssh_ask::Hub) -> Connector {
+    let (machine, hub) = (machine.clone(), hub.clone());
+    Arc::new(move || crate::ssh_ask::connect(&program(), &machine, CONNECT, &hub))
+}
+
+/// The ssh of Windows is never asked: the window's questions are put over a Unix socket.
+#[cfg(all(feature = "gui", not(unix)))]
+pub fn connector_asking(machine: &MachineConfig, _hub: &crate::ssh_ask::Hub) -> Connector {
+    connector(machine)
+}
+
 /// The same through a program of a test's own (a stand-in for ssh) and the time that the far end has to say it is ready. A test
 /// that runs side by side with others cannot set `CURSIO_SSH` (it is the whole process's), and `Session::remote` asks the
 /// system's `tailscale` after a failure, so the session tests of a login that is hostile come here.
@@ -1450,13 +1476,90 @@ pub(crate) fn connector_through(program: &str, machine: &MachineConfig, timeout:
 /// Starts ssh, waits for the far end to say it is ready, and returns the
 /// socket that is joined to it.
 pub(crate) fn connect_with(program: &str, machine: &MachineConfig, timeout: Duration) -> io::Result<UnixStream> {
+    connect_inner(program, machine, timeout, None)
+}
+
+/// What a connection that ssh may ask something of takes from the one that answers for the person (`ssh_ask::Through`).
+pub(crate) trait Asked {
+    /// Gives ssh the program that it runs in place of a terminal, and what that program needs to find the window.
+    fn ready(&self, command: &mut Command);
+    /// Whether ssh waits for a person's answer now: the time that the far end is given does not run meanwhile.
+    fn is_asking(&self) -> bool;
+    /// The most that all the answers of the attempt may take.
+    fn patience(&self) -> Duration;
+}
+
+/// What a person is told when ssh asked and nothing answered it in all the time that is given to answers: `needs_of` takes it for a login that is refused.
+pub(crate) const UNANSWERED: &str = "nobody answered what ssh asked";
+
+/// The variables of ssh's questions: the first three are ssh's own, the other two are given to the ssh of a connection and to nothing else (`ssh_ask`).
+#[cfg(feature = "gui")]
+pub(crate) mod askpass_vars {
+    /// The program that ssh runs in place of a terminal.
+    pub const PROGRAM: &str = "SSH_ASKPASS";
+    /// `force` makes ssh run it whether it has a terminal and a display or not (OpenSSH 8.4).
+    pub const REQUIRE: &str = "SSH_ASKPASS_REQUIRE";
+    /// What ssh says it wants with a question: `confirm`, `none`, or nothing for a secret.
+    pub const PROMPT: &str = "SSH_ASKPASS_PROMPT";
+    /// The socket of the window that asks: what makes the program an askpass.
+    pub const SOCKET: &str = "CURSIO_ASKPASS";
+    /// The attempt that ssh is making, so that a question of an attempt that has ended is not taken for one of the next.
+    pub const TICKET: &str = "CURSIO_ASKPASS_TICKET";
+}
+
+/// Why the wait for the far end's ready line ended without it.
+enum Missed {
+    /// The connection ended.
+    Ended,
+    /// The time ran out.
+    TimedOut,
+    /// Ssh went on asking, and no one answered in the time that answers are given (`Asked::patience`).
+    Unanswered,
+}
+
+/// `recv_timeout` for the far end's ready line. When a person is asked, the time does not run while ssh waits for the answer (a passphrase is typed in
+/// a minute, and the connection that is waited for is given ten seconds); the answers have their own bound, so that a question that stays unanswered
+/// does not hold the attempt for ever.
+fn wait_for_ready<T>(ready: &mpsc::Receiver<T>, timeout: Duration, ask: Option<&dyn Asked>) -> Result<T, Missed> {
+    let Some(ask) = ask else {
+        return ready.recv_timeout(timeout).map_err(|failure| if matches!(failure, RecvTimeoutError::Timeout) { Missed::TimedOut } else { Missed::Ended });
+    };
+    let (mut left, mut asked_for) = (timeout, Duration::ZERO);
+    loop {
+        let started = std::time::Instant::now();
+        match ready.recv_timeout(left.min(Duration::from_millis(100))) {
+            Ok(found) => return Ok(found),
+            Err(RecvTimeoutError::Disconnected) => return Err(Missed::Ended),
+            Err(RecvTimeoutError::Timeout) => {
+                let spent = started.elapsed();
+                if ask.is_asking() {
+                    asked_for += spent;
+                    if asked_for >= ask.patience() {
+                        return Err(Missed::Unanswered);
+                    }
+                } else {
+                    left = left.saturating_sub(spent);
+                    if left.is_zero() {
+                        return Err(Missed::TimedOut);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `connect_with`, and for a window (`ask`): ssh is given the program that answers for the person, and told that it may ask.
+pub(crate) fn connect_inner(program: &str, machine: &MachineConfig, timeout: Duration, ask: Option<&dyn Asked>) -> io::Result<UnixStream> {
     let mut command = crate::os_exec::command(program);
     command
-        .args(ssh_args(machine))
+        .args(if ask.is_some() { ssh_args_asking(machine) } else { ssh_args(machine) })
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     crate::ssh_agent::apply(&mut command);
+    if let Some(ask) = ask {
+        ask.ready(&mut command);
+    }
     // This may be a thread of the system's pool, which blocks signals; ssh
     // must be one that can be asked to end.
     // SAFETY: the closure only makes async-signal-safe calls, as it must
@@ -1539,7 +1642,7 @@ pub(crate) fn connect_with(program: &str, machine: &MachineConfig, timeout: Dura
             })?;
     }
 
-    match ready.recv_timeout(timeout) {
+    match wait_for_ready(&ready, timeout, ask) {
         Ok(reader) => {
             let (window, far) = UnixStream::pair()?;
             stdio::bridge(far, reader, stdin);
@@ -1553,7 +1656,7 @@ pub(crate) fn connect_with(program: &str, machine: &MachineConfig, timeout: Dura
             Ok(window)
         }
         Err(failure) => {
-            let timed_out = matches!(failure, RecvTimeoutError::Timeout);
+            let timed_out = matches!(failure, Missed::TimedOut | Missed::Unanswered);
             // An ssh that is giving up is let to finish what it has to say.
             reap(&mut child, if timed_out { Duration::ZERO } else { Duration::from_millis(500) });
             // The last of what ssh said is in by the time its pipe closes. Not
@@ -1564,7 +1667,9 @@ pub(crate) fn connect_with(program: &str, machine: &MachineConfig, timeout: Dura
             // What ssh and the far end said on the error output is the answer when there is any (without ssh's own note that it added a
             // key to its list). With none, a far end that talked and never said the line is a login that talks, and one that said
             // nothing and was waited for is a computer that did not answer.
-            let message = if spoken(&said).next().is_some() {
+            let message = if matches!(failure, Missed::Unanswered) {
+                format!("{UNANSWERED} ({}): it was ended", machine.host)
+            } else if spoken(&said).next().is_some() {
                 explain(&said, &machine.host)
             } else if talked.load(Ordering::SeqCst) > 0 {
                 TALKING_LOGIN.to_string()
@@ -1621,6 +1726,8 @@ mod tests {
     #[cfg(windows)]
     mod stand_in_windows;
     mod forwardings;
+    #[cfg(feature = "gui")]
+    mod ask_through_the_window;
 
     #[test]
     fn a_computer_is_told_from_the_build_it_says_it_is() {

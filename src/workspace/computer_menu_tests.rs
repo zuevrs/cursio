@@ -46,6 +46,20 @@ fn what_ssh_asks_a_person_is_a_login_and_a_host_key_that_was_never_trusted() {
 }
 
 #[test]
+fn the_answer_row_is_there_while_ssh_waits_and_stands_after_the_try_again_and_before_the_rest() {
+    use super::computer_menu::with_answer;
+    // Nothing waits: the rows are what they were.
+    for rows in [computer_rows(Status::Ready, false, false), computer_rows(Status::Failed, false, true)] {
+        assert_eq!(with_answer(rows.clone(), false), rows);
+    }
+    // A computer that is being reached has no try again, and ssh asking is what it waits for: the answer is the first row.
+    assert_eq!(with_answer(computer_rows(Status::Connecting, false, false), true), [Answer, Edit, Remove]);
+    // After the try again, where there is one, and before the line that logs in by hand.
+    assert_eq!(with_answer(computer_rows(Status::Reconnecting(2), false, false), true), [Again, Answer, Edit, Remove]);
+    assert_eq!(with_answer(computer_rows(Status::Failed, false, true), true), [Again, Answer, SetUp, Edit, Remove]);
+}
+
+#[test]
 fn the_words_of_the_try_again_of_a_link_that_does_not_answer_are_the_chips() {
     assert_eq!(Again.words(Status::Ready), crate::machines::RETRY_NOW);
 }

@@ -174,6 +174,8 @@ const NOT_UNIX: Table = Table {
         ("src/plugin_install.rs", 3, "a link in the folder of a plugin is read and not made again in the copy: it is left out of it, as the comment says"),
         ("src/region.rs", 1, "`make_dir` makes the folder of the pictures with the access that its parent gives, where a Unix makes it for its owner alone"),
         ("src/running.rs", 1, "`is_gone` takes `NotFound` for the process that ended between the look and the press, as `os_process` says it: the same answer"),
+        // A new row (b4036): the three places where the questions of ssh come to the window over a Unix socket.
+        ("src/ssh_ask.rs", 3, "`listening` has no socket to make on Windows and `askpass_run` is no askpass there, and `remote::connector_asking` gives a Windows the ordinary connector, so its ssh keeps `BatchMode=yes` as it always had and is asked nothing in the window: a password or an unknown host key ends the try with the words that tell how to answer it in a terminal"),
         // A new row (b3375, the table is mended to the new fact): the count of Cursio's folder in Settings, Diagnostics.
         ("src/storage.rs", 1, "`disk_of` has no count of blocks on Windows, so a file there is its length and not the room it takes: a file of ten bytes shows as ten, a sparse or compressed one as more than it takes"),
     ],

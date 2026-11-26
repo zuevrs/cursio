@@ -40,6 +40,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 mod schedules;
 mod asking;
+// What ssh asks while a Computer is reached, answered in a card over the window (`ssh_ask`, b4036).
+mod ssh_questions;
 mod board_answer;
 mod watching;
 mod quick;
@@ -115,6 +117,8 @@ mod theme_editor_tests;
 mod window_capture_key;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_capture_key_tests;
+#[cfg(all(test, feature = "offscreen", unix))]
+mod ssh_questions_tests;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, PageStart, Watching};
 
@@ -444,6 +448,13 @@ pub struct Shell {
     schemes_listening: schemes_heard::Listening,
     /// The sheet that edits a colour scheme, while it is open over the window (`theme_editor.rs`).
     theme_editor: Option<theme_editor::OpenEditor>,
+    /// What ssh asks while a Computer is reached, answered in the window (`ssh_ask.rs`, `shell/ssh_questions.rs`): the questions of every attempt of this window,
+    /// the card of the one in front, and the ones whose card was put away (they stay open for ssh and the menu of their Computer brings the card back).
+    questions: crate::ssh_ask::Hub,
+    ask: Option<Entity<crate::ssh_ask_ui::AskView>>,
+    _ask_events: Option<Subscription>,
+    put_away: Vec<u64>,
+    ask_watch: Option<Task<()>>,
 }
 
 impl Shell {
@@ -660,6 +671,11 @@ impl Shell {
             secure: crate::secure_input::Keeper::new(crate::secure_input::system()),
             schemes_listening: schemes_heard::Listening::default(),
             theme_editor: None,
+            questions: crate::ssh_ask::Hub::new(),
+            ask: None,
+            _ask_events: None,
+            put_away: Vec::new(),
+            ask_watch: None,
         };
         shell.style = state.style.unwrap_or(shell.config.hotkey.style);
         // What the microphone and the recognizer say comes here, from any thread.
@@ -677,6 +693,7 @@ impl Shell {
         shell.watch_config(window, cx);
         shell.watch_display(window, cx);
         shell.watch_schemes(window, cx);
+        shell.listen_for_questions(window, cx);
         crate::app::show_secure_keyboard_entry_checked(shell.config.secure_keyboard_entry, cx);
         // The first time, the welcome comes by itself.
         if !scripted {
@@ -771,10 +788,11 @@ impl Shell {
     /// computer was let go of (which drops this task, not the thread that is still reaching it): `Held` closes it then.
     fn connect(&mut self, spec: MachineConfig, window: &Window, cx: &mut Context<Self>) -> Task<()> {
         let name = spec.name.clone();
+        let questions = self.questions.clone();
         cx.spawn_in(window, async move |this, cx| {
             let outcome = cx
                 .background_executor()
-                .spawn(async move { Session::remote(&spec).map(Held::new) })
+                .spawn(async move { Session::remote(&spec, Some(&questions)).map(Held::new) })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| this.connected(&name, outcome, window, cx));
         })
@@ -949,6 +967,7 @@ impl Shell {
         let machine = self.list.remove(ix);
         crate::forward::stop_machine(&machine.name);
         self.sendings.end(&machine.name);
+        self.questions.cancel(&machine.name);
         if let Slot::Ready { workspace, .. } = &machine.slot {
             workspace.update(cx, |workspace, cx| workspace.disconnect(cx));
         }
@@ -1056,6 +1075,7 @@ impl Shell {
             },
             MachinesEvent::OpenTab { machine, tab } => self.open_tab_of(*machine, *tab, window, cx),
             MachinesEvent::SetUp(ix) => self.set_up_machine(*ix, window, cx),
+            MachinesEvent::Answer(ix) => self.show_question_of(*ix, window, cx),
         }
     }
 
@@ -3133,6 +3153,10 @@ impl Shell {
         }
         let theme = self.local().read(cx).theme;
         self.rail.set_theme(theme, cx);
+        if let Some(ask) = &self.ask {
+            let mono = SharedString::from(self.config.font.family.clone());
+            ask.update(cx, |ask, cx| ask.set_look(theme, mono, cx));
+        }
         let agents = self.rail_entries(cx);
         self.wake_watching(window, cx);
         self.read_far_menu(&agents, window, cx);
@@ -4904,6 +4928,11 @@ impl Shell {
                     .child(SharedString::from(message)),
             );
         }
+        // ssh asked and the card was put away: the page says that it waits, and has the button that brings the card back.
+        let waiting = !matches!(machine.slot, Slot::Failed(_)) && self.questions.is_asking(&machine.name);
+        if waiting {
+            card = card.child(div().text_size(px(12.5)).text_color(theme.text_dim).child(tr!("ssh is waiting for your answer")));
+        }
         let buttons = div().flex().justify_end().gap(px(8.0));
         let buttons = if matches!(machine.slot, Slot::Failed(_)) {
             buttons
@@ -4918,11 +4947,17 @@ impl Shell {
                     )),
                 )
         } else {
-            buttons.child(
-                widgets::button("machine-cancel", tr!("Cancel"), Kind::Secondary, theme).on_click(cx.listener(
-                    move |this, _: &ClickEvent, window, cx| this.close_machine(ix, window, cx),
-                )),
-            )
+            buttons
+                .child(
+                    widgets::button("machine-cancel", tr!("Cancel"), Kind::Secondary, theme).on_click(cx.listener(
+                        move |this, _: &ClickEvent, window, cx| this.close_machine(ix, window, cx),
+                    )),
+                )
+                .children(waiting.then(|| {
+                    widgets::button("machine-answer", tr!("Answer"), Kind::Primary, theme).on_click(cx.listener(
+                        move |this, _: &ClickEvent, window, cx| this.show_question_of(ix, window, cx),
+                    ))
+                }))
         };
         card = card.child(buttons);
 
@@ -4985,7 +5020,7 @@ impl Render for Shell {
         // The notice that a newer Cursio is out waits while a sheet is over the window (build33_update_notices): beside the sheet it
         // would show dimmed and cut in half. The window under is told when this changes, and every sheet notifies the shell as it opens
         // and closes.
-        let covered = self.settings.is_some() || self.welcome.is_some() || self.import.is_some() || self.theme_editor.is_some();
+        let covered = self.settings.is_some() || self.welcome.is_some() || self.import.is_some() || self.theme_editor.is_some() || self.ask.is_some();
         if let Slot::Ready { workspace, .. } = &self.list[self.active].slot
             && workspace.read(cx).update_covered() != covered
         {
@@ -5006,7 +5041,9 @@ impl Render for Shell {
             .on_action(|_: &ToggleFullScreen, window, _| window.toggle_fullscreen())
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close_window(window, cx)))
             .on_action(cx.listener(|this, _: &ClosePane, window, cx| {
-                if this.theme_editor.is_some() {
+                if this.ask.is_some() {
+                    this.put_the_question_away(window, cx);
+                } else if this.theme_editor.is_some() {
                     this.close_theme_editor(window, cx);
                 } else if this.import.is_some() {
                     this.close_import(window, cx);
@@ -5047,7 +5084,9 @@ impl Render for Shell {
             .children(self.settings.clone().map(|sheet| over_the_window(layer_deferred, sheet)))
             .children(self.welcome.clone().map(|sheet| over_the_window(layer_deferred, sheet)))
             .children(self.import.clone().map(|sheet| over_the_window(layer_deferred, sheet)))
-            .children(self.theme_editor.as_ref().map(|open| over_the_window(layer_deferred, open.view.clone())));
+            .children(self.theme_editor.as_ref().map(|open| over_the_window(layer_deferred, open.view.clone())))
+            // What ssh asks is over all of them: it is what a connection waits for.
+            .children(self.ask.clone().map(|sheet| over_the_window(layer_deferred, sheet)));
         // A Windows window has no buttons of the system's in its bar: its three buttons go over all of this, at the right end of the bar, and a strip that moves the window stays
         // over a sheet that covers it (a Mac's content is what it was).
         crate::caption::wrap(content, theme, covered, window)

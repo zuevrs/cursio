@@ -92,6 +92,7 @@ fn listen(cx: &mut TestAppContext, view: &Entity<Workspace>) -> (Asked, gpui_kit
                 MachinesEvent::Browse => "browse".to_string(),
                 MachinesEvent::Reconnect(ix) => format!("reconnect {ix}"),
                 MachinesEvent::SetUp(ix) => format!("set up {ix}"),
+                MachinesEvent::Answer(ix) => format!("answer {ix}"),
             });
         })
     });

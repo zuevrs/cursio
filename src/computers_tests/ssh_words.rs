@@ -61,7 +61,7 @@ const ROWS: &[Row] = &[
     // The login.
     row(
         "me@devbox.example.com: Permission denied (publickey).",
-        &["Permission denied (publickey)", HOST, "ssh-copy-id", "ssh-add", "`Host` entry", "password is never given"],
+        &["Permission denied (publickey)", HOST, "ssh-copy-id", "ssh-add", "`Host` entry"],
     )
     .needing(Needs::Login),
     row("me@devbox.example.com: Permission denied (publickey,password).", &["(publickey,password)", HOST, "ssh-copy-id", "ssh-add"])

@@ -14,9 +14,10 @@ const POINT: &str = "pointing at the screen is for the Mac: the frame is refused
 const VOICE: &str = "Dictation is a Mac's alone: the step runs, and the window does nothing with the words";
 const HELD: &str = "a scripted run only sets the flag, as on a Mac: an adapter is held on a Unix socket, so nothing is held on Windows and every Thread starts cold";
 const FLAG: &str = "a scripted run only sets the flag, as on a Mac, and the drop-down window and the Spaces that it is for are a Mac's: nothing on Windows moves";
+const ASKED: &str = "ssh is never asked through the window on Windows (BatchMode stays there), so no card of a question stands up to be typed in: the step says so and goes on";
 
 /// Every step of the harness, in order of name, with `works` or why not.
-const STEPS: [(&str, &str); 118] = [
+const STEPS: [(&str, &str); 119] = [
     ("action", WORKS),
     ("active", WORKS),
     ("answer_paths", WORKS),
@@ -114,6 +115,8 @@ const STEPS: [(&str, &str); 118] = [
     ("shot", WORKS),
     ("shotr", WORKS),
     ("show", WORKS),
+    // Mended to the new fact (b4036): the table is 119 rows, not 118, with the step `sshanswer`, which types into the card of a question of ssh; written from the code, not run on a Windows PC.
+    ("sshanswer", ASKED),
     ("stamp", WORKS),
     ("startpage", WORKS),
     ("strip", WORKS),
