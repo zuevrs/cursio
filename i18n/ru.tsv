@@ -3478,3 +3478,10 @@ Newest {bound} shown	Показаны самые новые: {bound}
 # The word of a state that is no button, and the button that forwards a port: each had the words of a text that is another thing in another place
 Is set up	Настроен
 Forward port	Пробросить порт
+# This computer on a PC, in a list and in a sentence, and the four notices that hold the word: it stands in the hole as a name, so each sentence is made to read with it as it is
+This PC	Этот компьютер
+this PC	этот компьютер
+The folders to go to are {}'s: a window of another computer lists none.	Папки для перехода — те, что запомнил {}: окно другого компьютера их не показывает.
+The recent paths are {}'s: a window of another computer lists none.	Недавние пути — те, что запомнил {}: окно другого компьютера их не показывает.
+The recent folders are {}'s: a window of another computer lists none.	Недавние папки — те, что запомнил {}: окно другого компьютера их не показывает.
+{} has no session with that number, so nothing was opened.	{}: сессии с таким номером нет, поэтому ничего не открыто.
