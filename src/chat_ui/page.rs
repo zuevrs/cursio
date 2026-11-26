@@ -142,14 +142,14 @@ pub(super) fn margin_for(width: f32) -> f32 {
 
 /// THE ARITHMETIC OF THE ROOM: the blank that stands under the last row of a Thread whose message was sent, so that the message stands
 /// `margin` points under the top of a box `viewport` points tall, is what is left of the box after the margin, the rows from the message to the
-/// end and the `S5` that the list keeps under its last row anyway, and it is never negative: an answer that has filled the box has no room to give,
-/// and that is where the page hands the end to the follow (`outgrown`). In the window's own coordinates that is `bottom - S5 - end` for the box's
+/// end and the `END` that the list keeps under its last row anyway, and it is never negative: an answer that has filled the box has no room to give,
+/// and that is where the page hands the end to the follow (`outgrown`). In the window's own coordinates that is `bottom - END - end` for the box's
 /// `bottom` and the `end` of the last row (the live line of an agent at work hangs inside it, `render` takes the larger of the two). This is that
 /// room and `RESERVE` more: the points that the list needs under the content so that the message is held still; the reader sees them only as a
 /// little more to scroll. `bottom` is where the box ends and `end` where the last row ends (both in the window); none of the blank when the
 /// end is below the box already.
 pub(super) fn room_for(bottom: f32, end: f32) -> f32 {
-    (bottom - S5 - end + RESERVE).max(0.0)
+    (bottom - END - end + RESERVE).max(0.0)
 }
 
 /// Why the page was let go of: what a test reads of it (and no one else).
@@ -246,12 +246,12 @@ enum Fold {
 }
 
 impl Held {
-    /// Whether the answer is longer than the room: the end of the last row is below the foot of the box less the `S5` that the list keeps under
+    /// Whether the answer is longer than the room: the end of the last row is below the foot of the box less the `END` that the list keeps under
     /// it, or the last row is not drawn although it is not new, which is that it is below the box. That is the room used up, and the page hands
     /// the end to the follow.
     fn outgrown(&self, frame: &Frame) -> bool {
         match frame.end {
-            Some(end) => frame.bottom - S5 - end < -SIGHT,
+            Some(end) => frame.bottom - END - end < -SIGHT,
             None => !self.row_came(frame),
         }
     }
@@ -690,7 +690,7 @@ impl Page {
 
     /// A frame of the move of the message to its line: the list follows the end, and the MESSAGE is on a way of its own, from where it stood when it was first drawn
     /// to its line, over `Tempo::LEAVE` and in its ease-out; the room under the end is worked out in each frame as the one that puts it there with the rows as they are
-    /// in this frame (the box under the line, less the rows from the message to the end and the `S5` that the list keeps under them), so what the rows under the
+    /// in this frame (the box under the line, less the rows from the message to the end and the `END` that the list keeps under them), so what the rows under the
     /// message grow by (the answer that begins, the arrival of the message's own row) is taken from the room as it comes, and the message does not move by it. A
     /// reader who takes the list from the end (a wheel up, the bar, a key, a jump, a click that selects) ends the move: it is his from there and the room stays as it
     /// is. When the time of the move is gone the list is put to stand on the message in this very frame (`take_settle`) with the room that a page that holds has,
@@ -740,7 +740,7 @@ impl Page {
         // room cannot follow, so the message is put at its line in this frame, as it is where motion is not wanted.
         let arrived = frame.items > *glide.items.get_or_insert(frame.items);
         let line = if done < 1.0 && !arrived { from + (held.margin - from) * widgets::Tempo::LEAVE.curve.at(done) } else { held.margin };
-        let to = ((frame.bottom - S5) - (frame.top + line + (end - top))).max(0.0);
+        let to = ((frame.bottom - END) - (frame.top + line + (end - top))).max(0.0);
         if done < 1.0 && !arrived {
             (glide.last, held.room, held.items, held.last) = (to, to, frame.items, frame.last);
             return Some(to);
@@ -812,7 +812,7 @@ impl Page {
                 // the answer is in sight (the room that it did not use is kept) or the page is let go of.
                 Fold::Settled => {}
                 Fold::Never => match frame.end {
-                    // The end is in plain view with the `S5` of air that the list keeps under its last row: the room that the answer did not use is kept.
+                    // The end is in plain view with the `END` of air that the list keeps under its last row: the room that the answer did not use is kept.
                     Some(end) if !held.outgrown(frame) => (held.over, held.end_kept) = (true, end),
                     // The end is in plain view but the air under it is not: the answer left less than the list keeps under its last row, whose line of buttons would be under the strip
                     // over the field, with the end of the list short of where it is put to rest. That is the room used up, as it is for an answer that outgrows it while the turn works

@@ -7,7 +7,7 @@
 //! Since fix206 the chips and the working line are ONE line on the card's top edge that is out of the flow, so the row of chips has no place of its own to be
 //! measured to: the card's top is the foot, whatever the line holds.
 //!
-//! What may stand there is the line (`live_line::ROOM`) and the list's own room under its last row (`S5`) (the row's own air over the field, which was 8 points,
+//! What may stand there is the line (`live_line::ROOM`) and the list's own room under its last row (`END`) (the row's own air over the field, which was 8 points,
 //! is gone with the row), and, in a pane of `rest::TALL` or more while the agent is at work, the room that the Thread rests on by design (`rest.rs`: the end of an answer
 //! that is being written rests half way down the pane, as Cursor's does, and the room goes when the turn is over). The room is the rest's own and is the
 //! same whatever the row does, so for a tall pane the test asks that the distance is what a window opened in the same state shows: a band that is
@@ -176,7 +176,7 @@ fn the_end_of_the_thread_is_no_further_from_the_card_in_a_pane(cx: &mut TestAppC
     let readings = go_through(cx, height);
     println!("a pane {height} points tall:\n{}", describe(&readings));
     let tall = height >= crate::chat_ui::rest::TALL;
-    let most = ROOM + S5;
+    let most = ROOM + END;
     for (_, r) in &readings {
         assert!(r.follows, "{height}: {}: the list follows its end", r.label);
         if !tall {

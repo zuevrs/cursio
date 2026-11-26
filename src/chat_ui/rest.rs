@@ -41,13 +41,13 @@ const BAND: f32 = 24.0;
 
 /// How much room to leave under the last row of the conversation so that its end rests at `REST_AT` of a pane `window_height` tall
 /// whose card of the field begins at `card_top` (both in points from the top of the pane). It is the room that is left between the
-/// rest line and the card, less the `S5` the list keeps under its last row anyway; none for a pane that is not tall, and none for what
+/// rest line and the card, less the `END` the list keeps under its last row anyway; none for a pane that is not tall, and none for what
 /// would be less than `MIN_ROOM`.
 pub(super) fn rest_room(window_height: f32, card_top: f32) -> f32 {
     if window_height < TALL {
         return 0.0;
     }
-    let room = card_top - S5 - REST_AT * window_height;
+    let room = card_top - END - REST_AT * window_height;
     if room < MIN_ROOM { 0.0 } else { room }
 }
 
@@ -495,7 +495,7 @@ mod tests {
         // The recording: a window of 1,045 points, the card of the field at 835, the end of the stream at 540 to 580 and some 290 points of
         // empty room between it and the card (study E6).
         let room = rest_room(1045.0, 835.0);
-        let end = 835.0 - S5 - room;
+        let end = 835.0 - END - room;
         assert!((540.0..=580.0).contains(&end), "the end rests at {end}, room {room}");
         let empty = 835.0 - end;
         assert!((255.0..=295.0).contains(&empty), "{empty} points of room between the end and the card");
@@ -505,7 +505,7 @@ mod tests {
     fn the_end_rests_at_the_same_share_of_a_pane_of_any_height_that_is_tall_enough() {
         for height in [700.0, 800.0, 1045.0, 1400.0] {
             let card = height * 0.8;
-            let end = card - S5 - rest_room(height, card);
+            let end = card - END - rest_room(height, card);
             assert!((end / height - REST_AT).abs() < 0.001, "{height}: the end rests at {end}, which is {} of it", end / height);
         }
     }
@@ -530,8 +530,8 @@ mod tests {
     #[test]
     fn a_room_of_less_than_two_rows_is_no_room() {
         let line = REST_AT * 1000.0;
-        assert_eq!(rest_room(1000.0, line + S5 + MIN_ROOM - 1.0), 0.0);
-        assert!(rest_room(1000.0, line + S5 + MIN_ROOM + 1.0) >= MIN_ROOM);
+        assert_eq!(rest_room(1000.0, line + END + MIN_ROOM - 1.0), 0.0);
+        assert!(rest_room(1000.0, line + END + MIN_ROOM + 1.0) >= MIN_ROOM);
     }
 
     #[test]
@@ -692,7 +692,7 @@ mod tests {
             run(&view, start, (0, 100, 25), true, window, cx);
             let last = terminal.read(cx).chat().unwrap().items.len() - 1;
             let list = drawn("chat-transcript");
-            assert!((bottom_of(&view, last, cx) - (list.1 + list.3 - S5)).abs() < 1.5, "a conversation at rest ends at the card: {list:?}");
+            assert!((bottom_of(&view, last, cx) - (list.1 + list.3 - END)).abs() < 1.5, "a conversation at rest ends at the card: {list:?}");
             // The turn begins: the end goes up to the line and rests there, with room under it.
             begins(&terminal, &view, cx);
             frame(&view, start, 100, window, cx);
@@ -731,7 +731,7 @@ mod tests {
             run(&view, start, (ms + 400, ms + 600, 50), true, window, cx);
             let list = drawn("chat-transcript");
             let footer = end + 1;
-            assert!((bottom_of(&view, footer, cx) - (list.1 + list.3 - S5)).abs() < 1.5, "when the turn is over the end is at the card again: {list:?}");
+            assert!((bottom_of(&view, footer, cx) - (list.1 + list.3 - END)).abs() < 1.5, "when the turn is over the end is at the card again: {list:?}");
             STEPPED.with(|stepped| stepped.set(None));
         })
         .unwrap();
@@ -762,10 +762,10 @@ mod tests {
     /// The time that a move of the room is given: `Tempo::LEAVE` is 200 ms, and a little more is let go by.
     const MOVE_MS: u64 = 250;
 
-    /// How far the bottom of the item `end` is above the card of the field, in the last frame: the list ends at the card less the `S5` that it keeps.
+    /// How far the bottom of the item `end` is above the card of the field, in the last frame: the list ends at the card less the `END` that it keeps.
     fn above_the_card(view: &Entity<ChatView>, end: usize, cx: &App) -> f32 {
         let list = drawn("chat-transcript");
-        (list.1 + list.3 - S5) - bottom_of(view, end, cx)
+        (list.1 + list.3 - END) - bottom_of(view, end, cx)
     }
 
     /// Mended to the new fact of `design18_thread_alive` (the live line), by the clock of the window and not by the time that its frames took. It
@@ -932,7 +932,7 @@ mod tests {
             assert!(!view.read(cx).list.read(cx).is_scrolled_up(), "back at the end the list follows it");
             let list = drawn("chat-transcript");
             let footer = terminal.read(cx).chat().unwrap().items.len() - 1;
-            assert!((bottom_of(&view, footer, cx) - (list.1 + list.3 - S5)).abs() < 1.5, "and the end is at the card: {list:?}");
+            assert!((bottom_of(&view, footer, cx) - (list.1 + list.3 - END)).abs() < 1.5, "and the end is at the card: {list:?}");
             STEPPED.with(|stepped| stepped.set(None));
         })
         .unwrap();

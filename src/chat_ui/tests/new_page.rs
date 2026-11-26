@@ -73,17 +73,17 @@ fn a_reader_who_turned_the_page_off_gets_none_in_any_state_of_the_thread() {
 
 #[test]
 fn the_room_under_the_end_keeps_the_content_from_the_message_on_a_reserve_taller_than_the_box() {
-    for end in [140.0, 300.0, 520.0, 700.0, BOTTOM - S5] {
+    for end in [140.0, 300.0, 520.0, 700.0, BOTTOM - END] {
         let room = room_for(BOTTOM, end);
-        // The list keeps S5 under its last row anyway: what is under the end is the room and that.
-        assert!((end + S5 + room - BOTTOM - RESERVE).abs() < 0.01, "the end at {end}: the room is {room}");
+        // The list keeps END under its last row anyway: what is under the end is the room and that.
+        assert!((end + END + room - BOTTOM - RESERVE).abs() < 0.01, "the end at {end}: the room is {room}");
     }
 }
 
 #[test]
 fn an_end_that_is_below_the_box_has_the_reserve_less_the_overflow_and_never_less_than_none() {
-    assert_eq!(room_for(BOTTOM, BOTTOM - S5 + RESERVE / 2.0), RESERVE / 2.0);
-    assert_eq!(room_for(BOTTOM, BOTTOM - S5 + RESERVE), 0.0);
+    assert_eq!(room_for(BOTTOM, BOTTOM - END + RESERVE / 2.0), RESERVE / 2.0);
+    assert_eq!(room_for(BOTTOM, BOTTOM - END + RESERVE), 0.0);
     assert_eq!(room_for(BOTTOM, BOTTOM + 5000.0), 0.0, "an answer far below the box has no room to give: it is already past the end");
 }
 
@@ -170,7 +170,7 @@ fn the_message_stays_at_its_line_while_the_answer_grows_and_the_room_gives_way_t
         assert!(room < last, "the room is less as the answer grows: {room} after {last}");
         last = room;
         // What the list would have to take away from under the message to reach the end of the content: the reserve, at every step.
-        let beyond = end + S5 + room - BOTTOM;
+        let beyond = end + END + room - BOTTOM;
         assert!((beyond - RESERVE).abs() < 0.01, "the content is {beyond} taller than the box at {end}");
     }
     assert!(page.holds() && page.owner() == Some(5));
@@ -249,7 +249,7 @@ fn a_turn_that_ends_with_its_end_below_the_box_lets_go_of_the_page() {
     // room of the page's (the message stayed while the answer ran past the foot). The page lets go for the follow in that frame, and the turn's end
     // finds a list that follows: what is let go of for `Over` is a page that held up to the end of the turn, so that is asked of a page that did.
     let mut page = holding();
-    page.frame(&frame(at_line(40.0), Some(BOTTOM - S5 - 50.0), true)).unwrap();
+    page.frame(&frame(at_line(40.0), Some(BOTTOM - END - 50.0), true)).unwrap();
     assert_eq!(page.frame(&frame(at_line(40.0), Some(BOTTOM + 300.0), false)), None, "an answer longer than the box has no room under it to keep");
     assert_eq!(page.why(), Some(Why::Over));
     let mut followed = holding();
@@ -348,8 +348,8 @@ fn a_message_that_glides_has_the_room_come_up_from_the_one_there_was_to_the_one_
     page.begin_gliding(5, "the message", S4);
     assert!(page.holds() && page.gliding(), "the page holds from the first frame, and the message is on its way to its line");
     // The message is the last row and stands low in the box with the room of 30 that the rest had under it: it is 40 tall, and the rows end where it ends.
-    let (top, end) = (BOTTOM - S5 - 30.0 - 40.0, BOTTOM - S5 - 30.0);
-    let to = (BOTTOM - S5) - (TOP + S4 + 40.0);
+    let (top, end) = (BOTTOM - END - 30.0 - 40.0, BOTTOM - END - 30.0);
+    let to = (BOTTOM - END) - (TOP + S4 + 40.0);
     let mut rooms = Vec::new();
     for ms in [0, 16, 48, 100, 150, 199] {
         rooms.push(page.frame(&gliding(started, ms, top, end, 30.0)).expect("the page has a room in every frame of the move"));
@@ -376,7 +376,7 @@ fn a_reader_who_takes_the_list_from_the_end_in_the_middle_of_the_move_ends_it() 
     let started = Instant::now();
     let mut page = Page::default();
     page.begin_gliding(5, "the message", S4);
-    let (top, end) = (BOTTOM - S5 - 40.0, BOTTOM - S5);
+    let (top, end) = (BOTTOM - END - 40.0, BOTTOM - END);
     page.frame(&gliding(started, 0, top, end, 0.0));
     assert!(page.frame(&gliding(started, 48, top, end, 0.0)).is_some_and(|room| room > 0.0));
     let mut taken = gliding(started, 64, top - 20.0, end - 20.0, 0.0);
@@ -392,15 +392,16 @@ fn a_frame_of_the_move_with_no_rows_drawn_keeps_the_room_of_the_frame_before() {
     let started = Instant::now();
     let mut page = Page::default();
     page.begin_gliding(5, "the message", S4);
-    let (top, end) = (BOTTOM - S5 - 30.0 - 40.0, BOTTOM - S5 - 30.0);
+    let (top, end) = (BOTTOM - END - 30.0 - 40.0, BOTTOM - END - 30.0);
     let mut blind = gliding(started, 0, top, end, 30.0);
     blind.owner = None;
     assert_eq!(page.frame(&blind), Some(30.0), "no rows yet: the room that the rest had");
     // Mended to the new fact by `fix324`: the first frame with the rows is told of rows that the frame before it drew (the one at 0), so the move began there and is 48 ms
     // on its way in this frame (it began in this very frame, and the room held the message where it stood, when the time was counted from the frame that was told).
-    assert_eq!(page.frame(&gliding(started, 48, top, end, 30.0)).map(f32::round), Some(502.0), "the move began in the frame that drew the rows, 48 ms ago");
+    // Mended again to the new fact by b2254: the list keeps `END` (27) under its end where it kept 24, so the room 48 ms into the move is 500 where it was 502.
+    assert_eq!(page.frame(&gliding(started, 48, top, end, 30.0)).map(f32::round), Some(500.0), "the move began in the frame that drew the rows, 48 ms ago");
     let before = page.frame(&gliding(started, 80, top, end, 30.0)).unwrap();
-    assert!(before > 502.0, "the move is on its way: {before}");
+    assert!(before > 500.0, "the move is on its way: {before}");
     let mut blind = gliding(started, 96, top, end, 30.0);
     blind.end = None;
     assert_eq!(page.frame(&blind), Some(before), "a frame in the middle of the move in which the end was not drawn does not let the room fall back");
@@ -416,7 +417,7 @@ fn a_turn_that_ends_in_the_middle_of_the_move_lets_the_page_go_at_once() {
     let started = Instant::now();
     let mut page = Page::default();
     page.begin_gliding(5, "the message", S4);
-    let (top, end) = (BOTTOM - S5 - 40.0, BOTTOM - S5);
+    let (top, end) = (BOTTOM - END - 40.0, BOTTOM - END);
     page.frame(&gliding(started, 0, top, end, 0.0));
     let mut over = gliding(started, 200, top, end, 0.0);
     over.working = false;
@@ -431,7 +432,7 @@ fn a_row_that_comes_after_the_message_in_the_move_ends_it_at_once_with_the_messa
     let started = Instant::now();
     let mut page = Page::default();
     page.begin_gliding(5, "the message", S4);
-    let (top, end) = (BOTTOM - S5 - 40.0, BOTTOM - S5);
+    let (top, end) = (BOTTOM - END - 40.0, BOTTOM - END);
     page.frame(&gliding(started, 0, top, end, 0.0));
     assert!(page.frame(&gliding(started, 48, top, end, 0.0)).is_some() && page.gliding());
     // The answer begins: the conversation has a seventh item, and the rows end 60 points lower.
@@ -440,7 +441,7 @@ fn a_row_that_comes_after_the_message_in_the_move_ends_it_at_once_with_the_messa
     let room = page.frame(&answer).expect("a room");
     assert!(!page.gliding() && page.holds(), "the move is over, and the page holds");
     assert_eq!(page.take_settle(), Some((5, S4)), "the list is to be put on the message at once");
-    assert_eq!(room.round(), ((BOTTOM - S5) - (TOP + S4 + 100.0) + RESERVE).round(), "with the room of a page at its line");
+    assert_eq!(room.round(), ((BOTTOM - END) - (TOP + S4 + 100.0) + RESERVE).round(), "with the room of a page at its line");
 }
 
 // The way back to the latest under a page (fix392, the owner's A794: "when the agent works, a blue Latest button flickers over the field"): a frame in which the
@@ -505,7 +506,7 @@ fn the_list_that_the_page_puts_on_its_message_is_no_hand_for_the_way_back() {
     let at = |ms: u64| started + Duration::from_millis(ms);
     let mut page = Page::default();
     page.begin_gliding(5, "the message", S4);
-    let (top, end) = (BOTTOM - S5 - 30.0 - 40.0, BOTTOM - S5 - 30.0);
+    let (top, end) = (BOTTOM - END - 30.0 - 40.0, BOTTOM - END - 30.0);
     // The list follows the end for the whole of the move, and stands where the frames of the pill saw it until the move is over.
     let following = Look { in_sight: true, following: true, top: (4, 0.0) };
     for ms in [0, 16, 48, 100, 150, 199] {

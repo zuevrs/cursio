@@ -642,7 +642,7 @@ impl ChatView {
             // Each row brings the room above it (see `slots`), and stands in a column of its own that is as wide as a line
             // is read at ease (`COLUMN`), in the middle of a pane that is wider.
             .with_row_style(StyleRefinement::default().pb(px(0.0)).pl(px(margin + gutter)).pr(px(margin)))
-            .with_list_padding(px(S4 + if has_todos { TODOS_ROOM } else { 0.0 }), px(S5))
+            .with_list_padding(px(S4 + if has_todos { TODOS_ROOM } else { 0.0 }), px(END))
             .with_log_room(room)
             .with_kind(move |row, cx| kinds.read_with(cx, |this, cx| this.row_kind(row, cx)).unwrap_or("other"))
             .with_jump_button_label(tr!("Back to the latest"))

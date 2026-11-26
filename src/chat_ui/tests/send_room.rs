@@ -25,8 +25,8 @@ fn holding() -> Page {
 
 #[test]
 fn the_room_is_what_the_box_has_left_under_the_end_and_the_reserve_and_never_less_than_nothing() {
-    assert_eq!(room_for(BOTTOM, 300.0), BOTTOM - S5 - 300.0 + RESERVE);
-    assert_eq!(room_for(BOTTOM, BOTTOM - S5), RESERVE, "an answer that ends where the list keeps its S5 leaves only the reserve");
+    assert_eq!(room_for(BOTTOM, 300.0), BOTTOM - END - 300.0 + RESERVE);
+    assert_eq!(room_for(BOTTOM, BOTTOM - END), RESERVE, "an answer that ends where the list keeps its END leaves only the reserve");
     assert_eq!(room_for(BOTTOM, BOTTOM + RESERVE), 0.0, "an answer that is past the foot by more than the reserve has no room to give");
     assert_eq!(room_for(BOTTOM, BOTTOM + 2000.0), 0.0, "and it is never less than nothing");
     let mut last = f32::MAX;
@@ -53,12 +53,12 @@ fn a_pane_of_300_points_or_less_stands_the_message_a_small_gap_under_the_top() {
 fn the_page_lets_go_for_the_follow_in_the_frame_in_which_the_end_comes_to_the_foot() {
     let mut page = holding();
     // The answer grows into the room: the end goes down, and up to the line that the list keeps its last row from the foot by the page is the page's.
-    for end in [300.0, 500.0, 700.0, BOTTOM - S5 - 1.0, BOTTOM - S5] {
+    for end in [300.0, 500.0, 700.0, BOTTOM - END - 1.0, BOTTOM - END] {
         assert_eq!(page.frame(&frame(Some(end), true, 6)), Some(room_for(BOTTOM, end)), "the end is at {end}");
         assert!(page.holds() && !page.follows_the_end(true), "the end is at {end}");
     }
     // The next frame draws the end past that line: the room is used up. The page lets go, the follow has the end, and there is no room under it.
-    assert_eq!(page.frame(&frame(Some(BOTTOM - S5 + 1.0), true, 6)), None);
+    assert_eq!(page.frame(&frame(Some(BOTTOM - END + 1.0), true, 6)), None);
     assert_eq!(page.why(), Some(Why::Followed));
     assert!(!page.holds());
     assert!(page.follows_the_end(true), "the room under the end is none from here, whatever the rest would give");
@@ -212,10 +212,10 @@ fn a_move_whose_message_is_pushed_out_of_sight_while_the_turn_works_lets_go_and_
     assert!(room > 0.0 && page.gliding(), "the move has worked out a room under the message ({room})");
     // The chunk comes: the end of the last row is at the foot and the row of the message is not drawn. The page waits for the row as long as it does for a first one.
     for ms in [116, 132] {
-        assert_eq!(page.frame(&seen(ms, None, BOTTOM - S5)), Some(room), "{ms} ms: the room of the frame before, as the move had it");
+        assert_eq!(page.frame(&seen(ms, None, BOTTOM - END)), Some(room), "{ms} ms: the room of the frame before, as the move had it");
         assert!(page.gliding());
     }
-    assert_eq!(page.frame(&seen(148, None, BOTTOM - S5)), None, "the row is out of sight for good: no room is held for it");
+    assert_eq!(page.frame(&seen(148, None, BOTTOM - END)), None, "the row is out of sight for good: no room is held for it");
     assert_eq!(page.why(), Some(Why::OutOfSight));
     assert!(!page.holds() && !page.gliding(), "the page let go, and the move with it");
     assert_eq!(page.take_settle(), None, "the list is not put anywhere");

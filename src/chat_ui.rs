@@ -449,6 +449,9 @@ const S2: f32 = 8.0;
 const S3: f32 = 12.0;
 const S4: f32 = 16.0;
 const S5: f32 = 24.0;
+/// What the list keeps clear under its last row: the gap between turns, and no less than the strip of facts reaches over the field (`foot_chips::STRIP`). The strip stands out of the
+/// flow, on the field's top edge, so a last row that has no room of its own under it (a card) lay behind it where the list kept less than the strip is high (b2254).
+const END: f32 = if foot_chips::STRIP > S5 { foot_chips::STRIP } else { S5 };
 /// The widest the column of the conversation is (Cursor's 780): a pane that is wider than this keeps the column in its middle instead
 /// of stretching the lines. A pane that is narrower has all of it.
 const COLUMN: f32 = 780.0;

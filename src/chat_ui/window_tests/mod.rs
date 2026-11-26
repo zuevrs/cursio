@@ -591,6 +591,8 @@ mod resume_at_line;
 mod foot_one_size;
 // The last row of a Thread has air over the strip docked on the field, the line of finished tasks too (his A984f).
 mod last_row_air;
+// A card that ends the Thread is not behind that strip (b2254, b2222, b2317).
+mod end_card_over_strip;
 // A Manager whose helpers are at work names them in its live line (his A949a, gap 4): the roster that the window tells the Thread, asked for the panes that work.
 mod live_line_helper;
 mod cache_hint_window;
