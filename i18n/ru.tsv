@@ -1889,7 +1889,6 @@ Close this tab?	Закрыть эту вкладку?
 Close this pane?	Закрыть эту панель?
 Closing it ends what is running in it.	Закрытие остановит всё, что в ней запущено.
 # src/workspace/computer_menu.rs
-Retry now	Повторить сейчас
 Edit in Settings	Изменить в Настройках
 Removed {name}: what runs there carries on	Удалён {name}: то, что там запущено, продолжает работать
 # src/workspace/continue_all.rs
@@ -3172,7 +3171,6 @@ No pane to put the window of {app} in: the picture is at {path}	Нет пане�
 without its text: macOS has not let Cursio read other apps	без текста окна: Cursio не получил от macOS права читать другие приложения
 the window showed no text	в окне не было текста
 # The card that a page is drawn in, named for a screen reader in the window's tree (src/workspace/browser_view/native_pane.rs)
-Web page: {name}	Веб-страница: {name}
 # src/workspace/actions.rs
 # src/workspace/agent_switch.rs
 # src/workspace/ask_first.rs

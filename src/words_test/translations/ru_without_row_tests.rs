@@ -14,11 +14,13 @@ use super::*;
 /// The numbers are those of the tree where the meter landed (2026-11-26) plus what was in the lane in the same hours, scanned on the sum of both, so that no order of landing turns a
 /// tail red: the work that had asked for texts before the meter existed brings 2 more of Thread and 99 more of Other window files (a pack that wrapped bare English in `tr!` and
 /// wrote no row yet), and the areas that fell since the meter was written (Workspace, Palette, Rail) are set to what they are now. The pack that lands last lowers a row to what is left.
+/// The Russian stack of the window (2026-11-26) takes the rows of the other areas down and leaves Other window files at 330: the 99 texts of the last slice of that area were asked for through `tr!`
+/// before their rows were written, and the rows of that area are still to come.
 const RU_WITHOUT_ROW: [(&str, usize); 7] = [
     ("Workspace", 464),
-    ("Settings", 428),
+    ("Settings", 426),
     ("Thread", 1087),
-    ("Other window files", 231),
+    ("Other window files", 330),
     ("Palette", 568),
     ("Rail, Manager, Board", 0),
     ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 205),
