@@ -223,8 +223,18 @@ fn the_rows_stand_at_the_end_of_the_group_of_the_project_whose_sessions_they_are
     assert!(other < own_one.min(own_two) || other >= last[1] + last[3] - 0.5, "the tab of the other project is over the group or under the rows, never between them: {other} {own_one} {own_two} {first}");
 }
 
+/// The list is turned to its foot, where the line under the rows is (it is far down the list once more rows are listed than the window shows), and the line `name` is pressed.
+fn press_at_the_foot(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, name: &str) {
+    cx.update(|cx| view.update(cx, |ws, cx| { ws.sidebar.scroll.scroll_to_bottom(); cx.notify(); }));
+    settle(cx, handle);
+    click(cx, handle, "session-", name);
+    settle(cx, handle);
+}
+
 /// The cap is the card's: twelve rows and, under them, `Show 8 more`; a press lists the next eight, and when the rest is all listed `Show fewer` takes the place of the line and goes back.
-/// (Mended to the new fact: the word of the group stood over the twelve, and the counts had it.)
+/// (Mended to the new fact: the word of the group stood over the twelve in the old counts, and the batch is eight and not ten (`MORE_STEP`, b3722), so thirty sessions are listed 12, 20, 28 and
+/// 30 and the third press lists two. The list builds only the rows that are in view, so what is listed is read from the list's own words (`describe_past`) and not from the rows that
+/// a frame happens to draw, and each press is on a line that the list was turned to.)
 #[gpui_kit::test]
 fn twelve_rows_show_and_show_n_more_lists_the_next_batch_and_show_fewer_goes_back(cx: &mut TestAppContext) {
     let (_guard, handle, view) = column(cx, false, sessions_of("page", 30));
@@ -232,18 +242,16 @@ fn twelve_rows_show_and_show_n_more_lists_the_next_batch_and_show_fewer_goes_bac
     assert_eq!(rows(cx, handle).len(), 12, "twelve rows");
     assert!(spots(cx, handle, "session-").contains_key("session-more"), "with `Show 8 more` under them");
     assert!(described(cx, &view).contains("past: on | 12 rows | 8 more"), "{}", described(cx, &view));
-    click(cx, handle, "session-", "session-more");
-    settle(cx, handle);
-    assert_eq!(rows(cx, handle).len(), 20, "the next eight are listed in place");
-    click(cx, handle, "session-", "session-more");
-    settle(cx, handle);
-    assert_eq!(rows(cx, handle).len(), 30, "and the last ten");
+    press_at_the_foot(cx, handle, &view, "session-more");
+    assert!(described(cx, &view).contains("past: on | 20 rows | 8 more"), "the next eight are listed in place: {}", described(cx, &view));
+    press_at_the_foot(cx, handle, &view, "session-more");
+    assert!(described(cx, &view).contains("past: on | 28 rows | 2 more"), "and the next eight, with two left for the line: {}", described(cx, &view));
+    press_at_the_foot(cx, handle, &view, "session-more");
+    assert!(described(cx, &view).contains("past: on | 30 rows | fewer"), "and the last two: {}", described(cx, &view));
     let all = spots(cx, handle, "session-");
     assert!(all.contains_key("session-fewer") && !all.contains_key("session-more"), "the way back takes the place of the line: {:?}", all.keys().collect::<Vec<_>>());
-    assert!(described(cx, &view).contains("past: on | 30 rows | fewer"), "{}", described(cx, &view));
-    click(cx, handle, "session-", "session-fewer");
-    settle(cx, handle);
-    assert_eq!(rows(cx, handle).len(), 12, "`Show fewer` goes back to the first twelve");
+    press_at_the_foot(cx, handle, &view, "session-fewer");
+    assert!(described(cx, &view).contains("past: on | 12 rows | 8 more"), "`Show fewer` goes back to the first twelve: {}", described(cx, &view));
 }
 
 // ---- the switch -------------------------------------------------------------------------------------------------------------------------
