@@ -515,6 +515,9 @@ mod workspace;
 mod dock_icon;
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod services;
+// What the Services menu's answers read off a pasteboard, and that the provider answers the messages that `Info.plist` names (b2582).
+#[cfg(all(test, feature = "gui", target_os = "macos"))]
+mod services_tests;
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod macos;
 // What `macos.rs` is to the screen of a Mac, this is to a monitor of Windows (`build267`): its free part and the place of the pointer, in the points that GPUI
@@ -1352,6 +1355,9 @@ mod deeplink_thread_tests;
 // The folder and the agent of a link (b2578): `cursio://open?folder=PATH` and `cursio://prompt?agent=KEY&text=WORDS`.
 #[cfg(all(test, feature = "gui"))]
 mod deeplink_open_tests;
+// What the Services menu hands over, read as strictly as a link is: the words that were selected and the files that were picked (b2582).
+#[cfg(all(test, feature = "gui"))]
+mod deeplink_services_tests;
 #[cfg(all(test, feature = "gui"))]
 mod open_paths_links_tests;
 // The folder that a Thread with no project works in (`scratch_threads`): where it is, how it is named, made and taken away.

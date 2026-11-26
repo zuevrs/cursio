@@ -13,9 +13,14 @@
 //! What is read is strict for the same reason: the whole address is bounded; a field that is given twice is refused (the first and the last would be two
 //! readings of one link); words that hide something (a control character, the marks that turn a line round, the invisible letters that spell a second message
 //! that only an agent reads) are refused; and a link that asks for anything but the acts above is refused with a sentence, never guessed at.
+//!
+//! What the Services menu of another program hands over (`services.rs`: the words that a person selected, the files that a person picked) is no link but takes the same road and is read as strictly:
+//! `selection` has the bounds and the refusals of a prompt's words, and `files` keeps the paths that the addresses name. Neither sends, runs or saves anything.
 
 use crate::chat_ui::issue_chip::ref_of_url;
+use crate::open_door::path_of_url;
 use crate::sessions::{Product, valid_session_id};
+use std::path::PathBuf;
 
 /// The scheme of the addresses (`cursio://...`), as the app tells the system it takes.
 pub const SCHEME: &str = "cursio";
@@ -33,7 +38,7 @@ pub const MOST_FOLDER: usize = 1_024;
 /// the rest of the address. One over this is a mistake or an attack, and is refused before any of it is read.
 const MOST_LINK: usize = 100_000;
 
-/// What a link asks the window to do.
+/// What a link, or the Services menu of another program, asks the window to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Link {
     /// These words go on the line of a new Thread. Nothing is sent.
@@ -54,6 +59,8 @@ pub enum Link {
     Folder(String),
     /// These words go on the line of a new Thread of this agent (`cursio://prompt?agent=KEY&text=WORDS`, b2578): the key of one of the agents that keep sessions, as `thread` takes it. Nothing is sent.
     AgentPrompt { agent: String, text: String },
+    /// Files that a person picked in another program's Services menu (`files`): a new Thread opens and they go along with the next message, as files that were dropped on it do. Nothing is sent.
+    Files(Vec<PathBuf>),
 }
 
 /// Why a link of ours was not taken. The window says it in a sentence (`Workspace::open_link`); none of them says what the stranger wrote.
@@ -83,6 +90,14 @@ pub enum Refusal {
     NotAFolder,
     /// A prompt that names an agent that Cursio does not know (`agent=KEY`).
     NotAnAgent,
+    /// Selected words with nothing in them but blanks.
+    NoSelection,
+    /// Selected words of more than `MOST_TEXT` characters.
+    TooMuchSelection,
+    /// Selected words that hide something from the person who reads them.
+    HiddenSelection,
+    /// Addresses of which none names a file or a folder of this Mac.
+    NoFiles,
 }
 
 /// What the system's hand-over leaves for the window: a link that can be done, or the reason that it cannot.
@@ -105,9 +120,47 @@ impl Link {
                 Some(format!("Review pull request {owner}/{repo}#{number}: https://github.com/{owner}/{repo}/pull/{number}\n"))
             }
             Link::AgentPrompt { text, .. } => Some(text.clone()),
-            Link::Server { .. } | Link::Thread { .. } | Link::Settings(_) | Link::Folder(_) => None,
+            Link::Server { .. } | Link::Thread { .. } | Link::Settings(_) | Link::Folder(_) | Link::Files(_) => None,
         }
     }
+}
+
+/// The words that a person selected in another program and gave to Cursio's Services menu (`Ask the agent in Cursio`): they go on the line of a new Thread as a prompt's words do, and
+/// are bounded and refused as those are. Blanks around them are not kept, and words of several lines end with a line break, so that what the person adds starts on a line of its own.
+pub fn selection(text: &str) -> Handed {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(Refusal::NoSelection);
+    }
+    if text.chars().count() > MOST_TEXT {
+        return Err(Refusal::TooMuchSelection);
+    }
+    if text.chars().any(hides) {
+        return Err(Refusal::HiddenSelection);
+    }
+    Ok(Link::Prompt(if text.contains('\n') { format!("{text}\n") } else { text.to_string() }))
+}
+
+/// The most paths that the Services menu's files are kept to: a Thread's field takes eight (`chat_ui::MOST_FILES`), so a list of thousands is never carried to the window.
+pub const MOST_FILES: usize = 64;
+
+/// The files that a person picked in another program and gave to Cursio's Services menu (`Attach to a Cursio Thread`), told by their `file:` addresses. What is not a path of this Mac is left
+/// out; a folder stays in the list, and the Thread's own attaching leaves it out, as it does for a folder that was dropped. Each path is kept once, up to `MOST_FILES`.
+pub fn files(urls: &[String]) -> Handed {
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for path in urls.iter().filter_map(|url| path_of_url(url)) {
+        if paths.len() == MOST_FILES {
+            break;
+        }
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    if paths.is_empty() {
+        return Err(Refusal::NoFiles);
+    }
+    Ok(Link::Files(paths))
 }
 
 /// What follows `cursio:` in a link of ours.

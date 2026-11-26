@@ -2010,6 +2010,12 @@ That link names an agent that Cursio does not know, so nothing was opened.	В с
 That link names an agent that cannot be started here, so nothing was opened.	В ссылке назван агент, которого здесь нельзя запустить, поэтому ничего не открыто.
 That link names a folder that is not there, so nothing was opened.	В ссылке названа папка, которой нет, поэтому ничего не открыто.
 That is not a link of Cursio's, so nothing was opened.	Это не ссылка Cursio, поэтому ничего не открыто.
+The Thread did not start, so the files were not attached	Тред не запустился, поэтому файлы не прикреплены
+Files added to the prompt: say what about them, then send	Файлы добавлены в промпт: напишите, что с ними сделать, и отправьте
+Nothing but blanks was selected, so nothing was opened.	Выделены одни пробелы, поэтому ничего не открыто.
+That selection has more words than Cursio takes from another program, so nothing was opened.	В выделенном больше текста, чем Cursio берёт из другой программы, поэтому ничего не открыто.
+That selection hides something in its words, so nothing was opened.	Выделенный текст что-то скрывает, поэтому ничего не открыто.
+Nothing that Cursio can attach was handed over, so nothing was opened.	Cursio не передали ничего, что можно прикрепить, поэтому ничего не открыто.
 # src/workspace/page_pickers.rs
 Add another computer	Добавить ещё один компьютер
 There is no agent to start in that folder	Для этой папки нет агента, которого можно запустить
