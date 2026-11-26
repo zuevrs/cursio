@@ -2026,6 +2026,7 @@ Export Thread…	Экспортировать Тред…
 Export Thread as markdown…	Экспортировать Тред как markdown…
 Window menu	Меню окна
 Rename pane	Переименовать панель
+Asleep	Спит
 # src/workspace/peek/find.rs
 Find in this change	Найти в этом изменении
 # src/workspace/peek/kit.rs

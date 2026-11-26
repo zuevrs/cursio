@@ -1542,7 +1542,8 @@ mod translations {
         // are asked for through `tr!`; the scanner of this file says the true number: 2094 to 2090.
         // Lowered by 2 where the pack of the past rows finished the take-out of the group Earlier (his A1089a): the old foot of the panel, its archived row and the words of the fold are gone with their
         // functions, and the stack lands with the one panel at the right: 1450 to 1448 (the scanner of this file said so on the whole sum).
-        ("Workspace", 1448),
+        // Lowered by 1 where the chip `Asleep` of a pane's head went through `tr!` (his A1133a, `pack_cold_card_out_1127`): 1448 to 1447.
+        ("Workspace", 1447),
         // Lowered by 56 where the body of the sheet of an agent's settings and the open card of a row of the Agents page left (`agent_page_retire`): what they said in bare English is
         // gone, and what the page of an agent says in their place is asked for through `tr!`, `tr_f!` and `tr_n!`; the row is 1907 to 1851 (the scanner of this file said so).
         // Lowered by 276 where `settings_ui.rs` went behind the language layer (`i18n_settings_a`, group A of the slice: 265 texts by the codemod, 11 by hand): 1851 to 1575 (the scanner of this file said so).
@@ -2297,6 +2298,8 @@ mod tests { fn t() { let _ = "A text in a test."; } }
 
     // How many texts that the code asks for have no row in the table of Russian yet, by area (a file of its own: it only falls).
     mod ru_without_row_tests;
+    // The script of the Russian column: no word of a row has Cyrillic letters and the look-alike of another script together (a Latin C in the middle of a Russian word).
+    mod ru_script_tests;
 }
 
 // The rule that an `io::Error` is not put bare into a line, and the scanner that holds it.
