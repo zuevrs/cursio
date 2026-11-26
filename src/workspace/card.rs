@@ -210,6 +210,10 @@ pub(super) struct Card {
     /// The place a comment is typed in, made the first time it is wanted.
     pub(super) field: Option<Entity<Field>>,
     scroll_sessions: ScrollHandle,
+    /// The body of the open group of earlier sessions in the list of tabs, tracked only so that what stands over its rows can be measured (`earlier_head_height`).
+    earlier_body: ScrollHandle,
+    /// Where the last frame told the fade to count the first row of that group from (`section_top_placed`), in design points: what the window tests read.
+    fade_placed: std::cell::Cell<f32>,
     scroll_changes: ScrollHandle,
     /// The names the user gave to sessions (by `sessions::name_key`): they are said where the first thing
     /// that was asked would be, and are kept with the layout.
