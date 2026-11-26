@@ -137,6 +137,30 @@ fn return_on_a_tile_and_a_press_on_one_show_the_picture_with_the_gallery_under_i
 }
 
 #[gpui_kit::test]
+fn only_the_rows_in_view_are_built_and_the_keys_bring_the_row_of_the_tile_they_are_on_into_view(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("gallery-rows");
+    // Sixty pictures, the newest first: the tile 0 is the one that was sent last.
+    let pictures: Vec<PathBuf> = (2..62).map(|side| png(scratch.create(), side)).collect();
+    let opened = open(cx, Some(&pictures));
+    press(cx, opened.1, KEY);
+    let tiles = |cx: &mut TestAppContext| -> Vec<usize> { drawn(cx, opened.1, "gallery-tile-").iter().filter_map(|name| name.strip_prefix("gallery-tile-")?.parse().ok()).collect() };
+    assert!(described(cx, &opened).contains("picture gallery: 60 pictures, lit 0\n"), "{}", described(cx, &opened));
+
+    let at_the_top = tiles(cx);
+    assert!(at_the_top.contains(&0), "the first tile is in view: {at_the_top:?}");
+    assert!(at_the_top.len() < 60 && !at_the_top.contains(&59), "only the rows in view are built, not the sixty tiles: {at_the_top:?}");
+
+    press(cx, opened.1, "end");
+    let at_the_end = tiles(cx);
+    assert!(described(cx, &opened).contains("lit 59\n"), "{}", described(cx, &opened));
+    assert!(at_the_end.contains(&59), "the keys on the last tile bring its row into view: {at_the_end:?}");
+    assert!(at_the_end.len() < 60 && !at_the_end.contains(&0), "and the rows that went out of view are not built: {at_the_end:?}");
+
+    press(cx, opened.1, "home");
+    assert!(tiles(cx).contains(&0), "and Home brings the first row back: {:?}", tiles(cx));
+}
+
+#[gpui_kit::test]
 fn a_thread_with_no_picture_has_a_gallery_that_says_so_and_a_pane_that_is_no_thread_says_it_has_none(cx: &mut TestAppContext) {
     let opened = open(cx, Some(&[]));
     press(cx, opened.1, KEY);
