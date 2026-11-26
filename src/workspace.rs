@@ -6,6 +6,7 @@
 include!("workspace/more_mods.in");
 
 mod actions;
+mod dock_menu;
 mod agent_switch;
 // The keys that go from agent to agent: the next one and the one before (b3590).
 mod agent_walk;

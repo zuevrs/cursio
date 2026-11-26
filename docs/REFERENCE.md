@@ -72,6 +72,8 @@ The link is made only for a Cursio that stands in `/Applications` or `~/Applicat
 
 In Finder, a folder's Services menu has Open in Cursio, which opens the folder as a tab as Open Folder... does. A folder dropped on the Cursio icon in the Dock, and `open -a Cursio FOLDER`, do the same. If the entry is not in the menu, System Settings, Keyboard, Keyboard Shortcuts, Services lists it under Files and Folders, where it can be switched on.
 
+The menu of the Dock icon (a right-click; on Windows the Jump List of the taskbar button) has New Thread and New Terminal. While an agent waits for you it adds the heading Needs you with up to six such agents, and a press on one goes to its pane. It ends with the heading Recent Projects and up to eight of the projects you worked in lately, and a press on one opens it as a tab.
+
 ### Opening Cursio from a link
 
 A link that begins with `cursio://` (in a page, a message, a tracker, a notification or a README, or run by Raycast, Alfred or Shortcuts) opens Cursio and does one of six things. On a Mac the system hands the link to Cursio. On Windows the setup registers the address for the person who runs it (`HKCU`, no administrator, taken away by the uninstaller), and the launcher hands the whole link to Cursio. From a terminal, `cursio 'cursio://prompt?text=hello'` does the same for a person (an agent's call is refused: an agent never takes the window), which is the way for a program that runs a command and not a link. None of them sends, runs or saves anything: the words are put where you read them and press the key yourself.

@@ -954,6 +954,14 @@ fn main() {
         Some(word) if control::is_link_word(word) => std::process::exit(control::run("open", &args).unwrap_or(2)),
         // `cursio .`, `cursio some/folder` and `cursio some/file`: a word that is no verb and names a path opens it, as `cursio open` does.
         Some(word) if control::is_path_word(word) => std::process::exit(control::run("open", &args).unwrap_or(2)),
+        // A task of the Jump List of Windows starts the program with `--dock-action N` (the words that GPUI writes for it): the window that runs does the N-th task of its menu, and with none running the
+        // program starts and does it once its window is there (`dock_menu::asked_of_the_window`).
+        #[cfg(feature = "gui")]
+        Some("--dock-action") => {
+            if !dock_menu::asked_of_the_window(&rest()) {
+                run_app();
+            }
+        }
         Some(other) => {
             eprintln!("cursio: unknown option {other}\n\n{}", help());
             std::process::exit(2);
@@ -1327,6 +1335,9 @@ mod window_capture;
 // What goes along with a capture of a window: the app, the title of the window and, where it was switched on, the words that it shows (b2604).
 #[cfg(feature = "gui")]
 mod glimpse;
+// The menu on the app's icon (`b2579`): the Dock menu of a Mac and the Jump List of Windows, with New Thread and New Terminal, the agents that wait and the recent projects.
+#[cfg(feature = "gui")]
+mod dock_menu;
 // The `cursio://` links that the system hands to the app (`b3637`): the words of a prompt for a new Thread, a pull request to review, and an MCP server for the form of Customize that adds one.
 #[cfg(feature = "gui")]
 mod deeplink;

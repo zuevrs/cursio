@@ -253,6 +253,8 @@ actions!(
         RedoArchive,
         // The Help menu's Copy Diagnostics (b2577): a short text of what lately happened to the window (where the keyboard was, the keys that reached it, what the agents did), on the clipboard (`diary.rs`).
         CopyDiagnostics,
+        // A line of the menu on the app's icon that only names the lines under it (`dock_menu`, b2579): nothing in the program hears it, so the system draws the line dim and it cannot be pressed.
+        DockHeading,
     ]
 );
 
@@ -309,3 +311,9 @@ pub struct RunKeyCommands(pub usize);
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = cursio, no_json)]
 pub struct RunCommand(pub crate::palette::Command);
+
+/// A line of the menu on the app's icon (`dock_menu`, b2579), with what it does as `dock_menu::Act::word` wrote it. The Dock draws a line only where something hears its action, and no
+/// window need be in front when it is pressed, so the program hears it as a whole (`app.rs`) and not in a window.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = cursio, no_json)]
+pub struct DockPick(pub String);

@@ -228,6 +228,12 @@ pub fn run() {
             }
         });
         cx.on_action(|_: &OpenGuide, cx| crate::guide::open(cx));
+        // A line of the menu on the app's icon is pressed with no window in front to take it, and the Dock draws a line only where the program as a whole hears its action.
+        cx.on_action(|pick: &DockPick, _| {
+            if let Some(act) = crate::dock_menu::Act::read(&pick.0) {
+                crate::dock_menu::pressed(act);
+            }
+        });
         cx.on_action(|_: &About, _| {
             #[cfg(target_os = "macos")]
             crate::macos::show_about();
@@ -426,6 +432,18 @@ pub fn run() {
             async move |cx| {
                 while let Some(handed) = asked_to_open_links.next().await {
                     let _ = window.update(cx, |_, window, cx| shell.update(cx, |shell, cx| shell.link_handed_over(handed, window, cx)));
+                }
+            }
+        })
+        .detach();
+        // What is pressed in the menu on the app's icon (`dock_menu`) is done one by one in the window, as a link is.
+        let (to_do, mut asked_to_do) = futures::channel::mpsc::unbounded::<crate::dock_menu::Act>();
+        crate::dock_menu::listen(to_do);
+        cx.spawn({
+            let shell = shell.clone();
+            async move |cx| {
+                while let Some(act) = asked_to_do.next().await {
+                    let _ = window.update(cx, |_, window, cx| shell.update(cx, |shell, cx| shell.dock_picked(act, window, cx)));
                 }
             }
         })

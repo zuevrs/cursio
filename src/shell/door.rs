@@ -17,6 +17,7 @@ impl Shell {
             Some(Asked::Go(pane)) => self.go_to_pane_asked(pane, window, cx).line(),
             Some(Asked::Show) => self.show_asked(window, cx).line(),
             Some(Asked::Link(link)) => self.link_asked(&link, window, cx).line(),
+            Some(Asked::Dock(number)) => self.dock_asked(number, window, cx).line(),
             None => self.rail_answer(question),
         }
     }
@@ -110,7 +111,7 @@ impl Shell {
     }
 
     /// The window comes to the user with this Mac in it: the folders and the panes that are asked for are this Mac's.
-    fn show_this_mac(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_this_mac(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show(window, cx);
         if self.active != 0 {
             self.select(0, window, cx);
