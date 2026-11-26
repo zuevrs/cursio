@@ -40,6 +40,9 @@ pub(super) struct Run {
     mark: Rc<dyn Fn()>,
     marked: bool,
     began: Instant,
+    /// The moment of the press on the window's motion clock (`widgets::now`), which the card's seconds go from: the window tells them to the card, and a test that moves the clock moves
+    /// them. `began` is the wall's own and only measures how long the pane has been coming up.
+    pub(super) since: Instant,
     pub phase: Phase,
     /// The one text that goes to the reviewer, once it is made.
     brief: Option<String>,
@@ -48,6 +51,8 @@ pub(super) struct Run {
     refused: HashSet<u64>,
     _watch: Subscription,
     _wake: Task<()>,
+    /// Draws the window again each second for as long as the review reads, so that the seconds of its card go on where nothing else asks for a frame (motion that is not wanted).
+    _tick: Task<()>,
 }
 
 impl Run {
@@ -181,6 +186,21 @@ impl ChatView {
             cx.background_executor().timer(STARTS_WITHIN).await;
             this.update(cx, |this, cx| this.review_poll(id, None, cx)).ok();
         });
+        let tick = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let reads = this.update(cx, |this, cx| {
+                    let reads = this.reviewer.runs.iter().any(|run| run.id == id);
+                    if reads {
+                        cx.notify();
+                    }
+                    reads
+                });
+                if !reads.unwrap_or(false) {
+                    break;
+                }
+            }
+        });
         self.reviewer.runs.push(Run {
             id,
             turn: key,
@@ -188,12 +208,14 @@ impl ChatView {
             mark,
             marked: false,
             began: Instant::now(),
+            since: crate::widgets::now(),
             phase: Phase::Starting,
             brief: None,
             sent: false,
             refused: HashSet::new(),
             _watch: watch,
             _wake: wake,
+            _tick: tick,
         });
         // However this Thread goes (its pane is closed, the window with it), the reviewers' panes do not stay on the server.
         if !std::mem::replace(&mut self.reviewer.hooked, true) {
