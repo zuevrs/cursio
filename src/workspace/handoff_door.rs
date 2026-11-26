@@ -114,7 +114,7 @@ pub(super) fn door_menu(
         // Fixed, so that a note that is long wraps and does not widen the door.
         menu = menu.min_w(px(WIDTH)).max_w(px(WIDTH));
         // `handoff-door` is the head of the door: the scripts know the door by it.
-        menu = menu.item(PopupMenuItem::element(move |_, _| probe::named(heading("Hand off to", theme), || "handoff-door".to_string())).disabled(true));
+        menu = menu.item(PopupMenuItem::element(move |_, _| probe::named(heading(tr!("Hand off to"), theme), || "handoff-door".to_string())).disabled(true));
         for (ix, target) in targets.into_iter().enumerate() {
             let (product, label, pick) = (target.product, target.label, pick.clone());
             menu = menu.item(
@@ -122,7 +122,7 @@ pub(super) fn door_menu(
             );
         }
         menu = menu.separator();
-        menu = menu.item(PopupMenuItem::element(move |_, _| heading("What goes along", theme)).disabled(true));
+        menu = menu.item(PopupMenuItem::element(move |_, _| heading(tr!("What goes along"), theme)).disabled(true));
         // A conversation says how much of it goes along; a screen has no say in it.
         if let Some(chat) = chat.clone() {
             let choose = {
@@ -263,7 +263,7 @@ impl Workspace {
     /// Opens the door of the agent in a pane, with its top left at `at`. The keyboard goes to it, to be given back when it is closed.
     pub(super) fn open_hand_off_door(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         if !self.has_door(id, cx) {
-            let words = if self.door_product(id, cx).is_some() { "There is no other agent here to hand this session to" } else { "No agent session here to hand off" };
+            let words = if self.door_product(id, cx).is_some() { tr!("There is no other agent here to hand this session to") } else { tr!("No agent session here to hand off") };
             self.say_why(id, words.to_string(), true, cx);
             return;
         }
@@ -274,7 +274,7 @@ impl Workspace {
     /// The same for a session that is over, from its row in the list.
     pub(super) fn open_hand_off_door_of_session(&mut self, past: sessions::Past, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         if self.hand_off_targets(Some(past.product)).is_empty() {
-            cx.emit(WorkspaceEvent::Tell("There is no other agent here to hand this session to".to_string()));
+            cx.emit(WorkspaceEvent::Tell(tr!("There is no other agent here to hand this session to").to_string()));
             return;
         }
         self.open_door(Door::Row(Box::new(past)), at, window, cx);

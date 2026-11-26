@@ -80,14 +80,14 @@ impl Workspace {
     /// the agent's name in the head or from the palette, not from the pane's menu). Nothing for a pane that has no agent in it.
     pub(super) fn carry_lines(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<(String, String, Carry)> {
         let Some(source) = self.source_of_pane(id, cx) else { return Vec::new() };
-        let fork = self.pane_fork_route(id, &source, cx).is_some().then_some("Fork this session");
+        let fork = self.pane_fork_route(id, &source, cx).is_some().then_some(tr!("Fork this session"));
         carry_rows(fork, false)
     }
 
     /// The same for the row of a session that is over: its agent's own ways to fork, which need no conversation to ask, and the door of a
     /// hand-off where the file that holds it is on this computer to be read.
     pub(super) fn row_carry_lines(&self, product: Product, id: &str, readable: bool) -> Vec<(String, String, Carry)> {
-        let fork = handoff::fork_route(product, None, id).is_some().then_some("Fork");
+        let fork = handoff::fork_route(product, None, id).is_some().then_some(tr!("Fork"));
         let door = readable && self.machine.is_none() && !self.hand_off_targets(Some(product)).is_empty();
         carry_rows(fork, door)
     }
@@ -134,7 +134,7 @@ impl Workspace {
             return;
         }
         let Some(route) = self.pane_fork_route(id, &source, cx) else {
-            self.say_why(id, format!("{} cannot fork this session", source.product.name()), true, cx);
+            self.say_why(id, tr_f!("{} cannot fork this session", source.product.name()), true, cx);
             return;
         };
         self.fork_from(source, route, window, cx);
@@ -222,8 +222,13 @@ impl Workspace {
                 }
             }
         }
-        let carried = if mode == HandoffMode::Full { String::new() } else { format!(", with {}", mode.label()) };
-        cx.emit(WorkspaceEvent::Tell(format!("Forked {} into a new tab from turn {}{carried}", source.product.name(), ix + 1)));
+        // Two whole sentences: what went along is part of the second, not a piece put after the first.
+        let told = if mode == HandoffMode::Full {
+            tr_f!("Forked {} into a new tab from turn {}", source.product.name(), ix + 1)
+        } else {
+            tr_f!("Forked {} into a new tab from turn {}, with {}", source.product.name(), ix + 1, mode.label())
+        };
+        cx.emit(WorkspaceEvent::Tell(told));
     }
 
     /// Starts the agent of `id` again in-place as a new session, seeded with the turns before `keep` and told what was said before
@@ -241,7 +246,7 @@ impl Workspace {
             let notice = self
                 .source_of_pane(id, cx)
                 .map(|s| working_notice(s.product))
-                .unwrap_or_else(|| "This agent is still at work — wait for the turn to end or stop it first".to_string());
+                .unwrap_or_else(|| tr!("This agent is still at work — wait for the turn to end or stop it first").to_string());
             self.say_why(id, notice, true, cx);
             return;
         }
@@ -278,7 +283,7 @@ impl Workspace {
             .as_ref()
             .map(|s| s.product.name().to_string())
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| if log_who.is_empty() { "This agent".to_string() } else { log_who.clone() });
+            .unwrap_or_else(|| if log_who.is_empty() { tr!("This agent").to_string() } else { log_who.clone() });
         let Some(command) = command else {
             if let Some(pane) = self.panes.get(&id) {
                 let term = pane.terminal.read(cx);
@@ -287,7 +292,7 @@ impl Workspace {
                     let _ = term.send_chat(&chat::Input::Say { text, files });
                 }
             }
-            self.say_why(id, format!("{who_name} cannot be started again here"), true, cx);
+            self.say_why(id, tr_f!("{who_name} cannot be started again here", who_name = who_name), true, cx);
             return;
         };
         let cwd = source
@@ -406,7 +411,7 @@ impl Workspace {
     /// The same for a session that is over, from its row in the list.
     pub(super) fn fork_row(&mut self, past: &sessions::Past, window: &mut Window, cx: &mut Context<Self>) {
         let Some(route) = handoff::fork_route(past.product, None, &past.id) else {
-            cx.emit(WorkspaceEvent::Tell(format!("{} cannot fork a session that is over", past.product.name())));
+            cx.emit(WorkspaceEvent::Tell(tr_f!("{} cannot fork a session that is over", past.product.name())));
             return;
         };
         let source = Source { product: past.product, session: Some(past.id.clone()), cwd: Some(past.cwd.clone()), name: past.title.clone(), pane: None };
@@ -431,8 +436,13 @@ impl Workspace {
         {
             self.give_fork_its_parent(new_pane, parent, window, cx);
         }
-        let how = if route.is_chat() { "a Thread" } else { "Terminal" };
-        cx.emit(WorkspaceEvent::Tell(format!("Forked {} into a new tab, in {how}: from the end of the session", source.product.name())));
+        // One whole sentence for each way the fork goes on: the place it is in is not a word that another language puts into a sentence as it stands.
+        let told = if route.is_chat() {
+            tr_f!("Forked {} into a new tab, in a Thread: from the end of the session", source.product.name())
+        } else {
+            tr_f!("Forked {} into a new tab, in Terminal: from the end of the session", source.product.name())
+        };
+        cx.emit(WorkspaceEvent::Tell(told));
     }
 
     // ---- hand-off ------------------------------------------------------------------------------------------------------------
@@ -447,7 +457,7 @@ impl Workspace {
             return;
         }
         let Some(target) = self.hand_off_targets(Some(source.product)).into_iter().find(|target| target.product == to) else {
-            self.say_why(id, format!("{} cannot be started here", to.name()), true, cx);
+            self.say_why(id, tr_f!("{} cannot be started here", to.name()), true, cx);
             return;
         };
         let carry = self.handoff_choice(id, cx);
@@ -465,12 +475,12 @@ impl Workspace {
         });
         match from_chat {
             Some(brief) if brief.asks == 0 && brief.last.is_empty() => {
-                self.say_why(id, "Nothing was said in this session yet: there is nothing to hand off".to_string(), true, cx);
+                self.say_why(id, tr!("Nothing was said in this session yet: there is nothing to hand off").to_string(), true, cx);
             }
             Some(brief) => self.hand_off_now(source, brief, true, carry, target, window, cx),
             None => match source.session.clone().and_then(|session| self.listed_session(source.product, &session)) {
                 Some(past) => self.hand_off_file(source, past, target, window, cx),
-                None => self.say_why(id, "This session is not in the list of sessions yet, so there is nothing to read: say something to it first".to_string(), true, cx),
+                None => self.say_why(id, tr!("This session is not in the list of sessions yet, so there is nothing to read: say something to it first").to_string(), true, cx),
             },
         }
     }
@@ -478,7 +488,7 @@ impl Workspace {
     /// The same for a session that is over, from its row in the list: its file is read out of the way of the window.
     pub(super) fn hand_off_row(&mut self, past: &sessions::Past, to: Product, window: &mut Window, cx: &mut Context<Self>) {
         let Some(target) = self.hand_off_targets(Some(past.product)).into_iter().find(|target| target.product == to) else {
-            cx.emit(WorkspaceEvent::Tell(format!("{} cannot be started here", to.name())));
+            cx.emit(WorkspaceEvent::Tell(tr_f!("{} cannot be started here", to.name())));
             return;
         };
         let source = Source { product: past.product, session: Some(past.id.clone()), cwd: Some(past.cwd.clone()), name: past.title.clone(), pane: None };
@@ -609,7 +619,7 @@ impl Workspace {
             self.say_when_up(pane, prompt, unsent_brief_words(saved.as_deref()), window, cx);
         }
         // The original keeps its conversation as it was: a line says where the work went.
-        let words = format!("Handed off to {}", target.label);
+        let words = tr_f!("Handed off to {}", target.label);
         let note = source.pane.and_then(|pane| self.panes.get(&pane)).map(|pane| pane.terminal.clone()).filter(|terminal| terminal.read(cx).chat().is_some());
         match note {
             Some(terminal) => {
@@ -698,7 +708,7 @@ impl Workspace {
         match cwd {
             Some(dir) if !dir.is_dir() => {
                 let shown = projects::shown(dir, crate::procinfo::home().as_deref());
-                cx.emit(WorkspaceEvent::Tell(format!("{shown} is not there any more.")));
+                cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is not there any more.", shown = shown)));
                 false
             }
             _ => true,
@@ -735,7 +745,7 @@ fn carry_rows(fork: Option<&str>, door: bool) -> Vec<(String, String, Carry)> {
         lines.push((label.to_string(), "fork".to_string(), Carry::Fork));
     }
     if door {
-        lines.push(("Hand off to\u{2026}".to_string(), "handoff".to_string(), Carry::Door));
+        lines.push((tr!("Hand off to\u{2026}").to_string(), "handoff".to_string(), Carry::Door));
     }
     lines
 }
@@ -767,14 +777,14 @@ fn poll_prompt(over: bool, sent: Option<bool>, elapsed: Duration) -> PromptPoll 
 /// read, and the way that does work, which is to open the session in a tab and hand it off from there, where the agent itself reads it.
 pub(super) fn session_file_missing_words() -> String {
     crate::io_words::with_next(
-        "The file of that session is not on this computer: it cannot be read for a brief",
-        "Open the session in a tab, then hand it off from there",
+        tr!("The file of that session is not on this computer: it cannot be read for a brief"),
+        tr!("Open the session in a tab, then hand it off from there"),
     )
 }
 
 /// The file of a past session was there and could not be read into a brief: nothing was handed off, and the same way on.
 pub(super) fn hand_off_failed_words() -> String {
-    crate::io_words::with_next("That session could not be read: nothing was handed off", "Open the session in a tab, then hand it off from there")
+    crate::io_words::with_next(tr!("That session could not be read: nothing was handed off"), tr!("Open the session in a tab, then hand it off from there"))
 }
 
 /// The first message of a hand-off has no spelling in the shell of the new tab (a line break, in PowerShell or `cmd`): the agent was started without it.
@@ -784,8 +794,8 @@ fn no_spelling_of_brief_words(agent: &str) -> String {
 
 pub(super) fn unsent_brief_words(saved: Option<&Path>) -> String {
     match saved {
-        Some(path) => format!("The hand-off brief could not be sent in time: it is saved at {}", path.display()),
-        None => "The hand-off brief could not be sent in time".to_string(),
+        Some(path) => tr_f!("The hand-off brief could not be sent in time: it is saved at {}", path.display()),
+        None => tr!("The hand-off brief could not be sent in time").to_string(),
     }
 }
 
@@ -812,7 +822,7 @@ fn rewind_in_place_inputs(
 }
 
 pub(super) fn working_notice(product: Product) -> String {
-    format!("{} is at work: wait for the turn to end, or stop it first", product.name())
+    tr_f!("{} is at work: wait for the turn to end, or stop it first", product.name())
 }
 
 #[cfg(test)]

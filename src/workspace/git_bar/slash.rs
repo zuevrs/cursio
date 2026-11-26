@@ -51,7 +51,7 @@ fn unreadable() -> gitops::Error {
 
 /// How many files, in words.
 fn files(count: usize) -> String {
-    if count == 1 { "1 file".to_string() } else { format!("{} files", crate::diff::thousands(count)) }
+    tr_n!(count, "{count} file", "{count} files", count = crate::diff::thousands(count))
 }
 
 /// The first line of a message, cut to what a note holds, with a mark where it was cut.
@@ -69,12 +69,13 @@ pub(super) fn run(door: Door, said: &Said, what: &GitAsk, message: &str) -> Done
         Err(error) => return failed(&error, None),
     };
     let mine: Vec<&gitops::File> = status.files.iter().filter(|file| said.has(file)).collect();
-    let verb = match what {
-        GitAsk::Stage => "stage",
-        GitAsk::Commit(_) => "commit",
-    };
     if mine.is_empty() {
-        return told(format!("Nothing to {verb}: no file this Thread changed is waiting"), Some(status));
+        // One whole sentence for each verb: a verb put into a sentence is no word of another language's.
+        let words = match what {
+            GitAsk::Stage => tr!("Nothing to stage: no file this Thread changed is waiting"),
+            GitAsk::Commit(_) => tr!("Nothing to commit: no file this Thread changed is waiting"),
+        };
+        return told(words, Some(status));
     }
     let message = message.trim();
     if matches!(what, GitAsk::Commit(_)) {
@@ -86,7 +87,7 @@ pub(super) fn run(door: Door, said: &Said, what: &GitAsk, message: &str) -> Done
             return refused(why, Some(status));
         }
         if message.is_empty() {
-            return refused("Say what it is for: /commit and a few words", Some(status));
+            return refused(tr!("Say what it is for: /commit and a few words"), Some(status));
         }
     }
     // What is not staged is staged by the panel's own door.
@@ -104,11 +105,11 @@ pub(super) fn run(door: Door, said: &Said, what: &GitAsk, message: &str) -> Done
             },
         }
         if matches!(what, GitAsk::Stage) {
-            let words = if count == 1 { format!("Staged {first}") } else { format!("Staged {}", files(staged)) };
+            let words = if count == 1 { tr_f!("Staged {first}", first = first) } else { tr_f!("Staged {}", files(staged)) };
             return told(words, Some(status));
         }
     } else if matches!(what, GitAsk::Stage) {
-        return told(format!("Already staged: {}", files(count)), Some(status));
+        return told(tr_f!("Already staged: {}", files(count)), Some(status));
     }
     // The commit, as the panel's button makes it.
     if let Some(why) = commit_block(status.staged().count(), 0, false, false, false) {
@@ -118,7 +119,7 @@ pub(super) fn run(door: Door, said: &Said, what: &GitAsk, message: &str) -> Done
         Err(error) => failed(&error, Some(status)),
         Ok(value) => {
             let oid = field::<String>(&value, "oid").unwrap_or_default();
-            told(format!("Committed {}: {}", crate::graphemes::head(&oid, 7), first_line(message)), status_of(&value).or(Some(status)))
+            told(tr_f!("Committed {}: {}", crate::graphemes::head(&oid, 7), first_line(message)), status_of(&value).or(Some(status)))
         }
     }
 }
@@ -129,7 +130,7 @@ impl Workspace {
     pub(in crate::workspace) fn git_slash(&mut self, id: PaneId, what: GitAsk, cx: &mut Context<Self>) {
         let Some(root) = self.branch_folder_of(id) else { return };
         if self.files.card.ship.bars.acting.is_some() {
-            self.git_note(id, "Something is being done: wait for it", true, cx);
+            self.git_note(id, tr!("Something is being done: wait for it"), true, cx);
             return;
         }
         let Some(said) = self.panes.get(&id).and_then(|pane| pane.chat.as_ref()).map(|chat| Said::new(&root, &chat.read(cx).changed_paths(cx))) else { return };
