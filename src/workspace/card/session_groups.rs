@@ -356,7 +356,7 @@ fn group_of(by: GroupBy, row: &Row, now: SystemTime, offset: i64) -> (String, St
         GroupBy::Status => match row.phase {
             Phase::Back => ("back".to_string(), tr!("Active again").to_string()),
             Phase::Archived => ("archived".to_string(), tr!("Archived").to_string()),
-            Phase::Earlier => ("earlier".to_string(), tr!("Earlier").to_string()),
+            Phase::Earlier => ("earlier".to_string(), tr!("Past sessions").to_string()),
         },
         GroupBy::Environment => (row.place.env.key().to_string(), tr!(row.place.env.label()).to_string()),
         GroupBy::Agent => (agent_key(&row.agent), row.agent.clone()),
