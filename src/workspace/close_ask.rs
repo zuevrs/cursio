@@ -5,7 +5,8 @@
 //!
 //! What did not change: a second press of the close, once the question could be read and in a few seconds (`confirm::Confirm`), is still the yes, and it takes the card away with it. A tab
 //! that is only pinned or locked, a program that runs in front of a shell, and the bulk closes (the tabs but one, a project's tabs, the chosen ones) ask with the line as before: the card
-//! is for a tab or a pane that has a program to name. Only the card's rows are the pane's own words; the question and the answers are the window's.
+//! is for a tab or a pane that has a program to name or, where the tab is not the one in front, something that came since the person looked (`close_reasons.rs`, b4154). Only the card's
+//! rows are the pane's own words; the question and the answers are the window's.
 //!
 //! Over the Board (a middle click on the card of a tab raises it) the card is a form that has the keyboard by right, as the question of a task is (`overview_left`): the Board stays under it,
 //! `Cancel` and `Close` give the keyboard back to the Board, and `Go to pane` is the person leaving the Board for the pane.
@@ -30,16 +31,20 @@ pub(super) enum Target {
     Pane(PaneId),
 }
 
-/// How a program that closing would end stands, in the order the card reads them: what waits for the person first.
+/// How a program that closing would end, or a pane that was not looked at, stands, in the order the card reads them: what waits for the person first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Stand {
     Waiting,
     Working,
     Unseen,
+    /// The person marked the pane as unread (`unread_marks.rs`).
+    Marked,
+    /// A pane that is no agent's rang, or a program in it ended, since the person looked.
+    Output,
 }
 
 impl Stand {
-    fn of(busy: Busy) -> Stand {
+    pub(super) fn of(busy: Busy) -> Stand {
         match busy {
             Busy::Waiting => Stand::Waiting,
             Busy::Working => Stand::Working,
@@ -52,15 +57,22 @@ impl Stand {
             Stand::Waiting => tr!("is waiting for your answer"),
             Stand::Working => tr!("is still working"),
             Stand::Unseen => tr!("has finished, and you have not looked yet"),
+            Stand::Marked => tr!("is marked as unread"),
+            Stand::Output => tr!("has new output you have not seen"),
         }
     }
 
+    /// Whether closing would end something that runs: what waits for the person and what works. The others are what was not looked at.
+    pub(super) fn runs(self) -> bool {
+        matches!(self, Stand::Waiting | Stand::Working)
+    }
+
     /// The dot of a row, in the colour that the tab's own mark has for the same state.
-    fn status(self) -> mark::Status {
+    pub(super) fn status(self) -> mark::Status {
         match self {
             Stand::Waiting => mark::Status::Needs,
             Stand::Working => mark::Status::Working,
-            Stand::Unseen => mark::Status::Unseen,
+            Stand::Unseen | Stand::Marked | Stand::Output => mark::Status::Unseen,
         }
     }
 }
@@ -162,45 +174,21 @@ impl Workspace {
             }
     }
 
-    /// The programs among `leaves` that closing would end: the agents that wait or work, then those that ended while nobody looked (named only where something is busy, so that the
-    /// card is never opened for them alone). Nothing where no agent is busy.
-    fn close_lines(&self, leaves: &[PaneId], cx: &gpui_kit::App) -> Vec<Line> {
-        let mut lines = Vec::new();
-        for &pane in leaves {
-            for (busy, who) in self.busy_in(&[pane], cx) {
-                lines.push(Line { pane, who, stand: Stand::of(busy) });
-            }
-        }
-        if lines.is_empty() {
-            return lines;
-        }
-        let agents = self.agents(cx);
-        for &pane in leaves {
-            if lines.iter().any(|line| line.pane == pane) || !self.panes.get(&pane).is_some_and(|view| view.attention) {
-                continue;
-            }
-            if let Some(agent) = agents.iter().find(|agent| agent.key.1 == pane) {
-                lines.push(Line { pane, who: agent.name.clone(), stand: Stand::Unseen });
-            }
-        }
-        lines
-    }
-
-    /// Opens the question for `target`, over the panes `leaves` that closing would end. Whether it opened: nothing opens where no agent is busy (the caller says its line), and a question
+    /// Opens the question for `target`, over the panes `leaves` that closing would end. Whether it opened: nothing opens where nothing is a reason to ask (`close_reasons.rs`; the caller says its line), and a question
     /// that is open for the same target stays as it is.
     pub(super) fn ask_to_close(&mut self, target: Target, leaves: &[PaneId], window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.close_ask.asks_about(target) {
             return true;
-        }
-        let lines = self.close_lines(leaves, cx);
-        if lines.is_empty() {
-            return false;
         }
         let ix = match target {
             Target::Tab(id) => self.tabs.iter().position(|tab| tab.id == id),
             Target::Pane(id) => self.tabs.iter().position(|tab| self.float.holds(tab, id)),
         };
         let Some(ix) = ix else { return false };
+        let lines = self.close_lines(ix, leaves, cx);
+        if lines.is_empty() {
+            return false;
+        }
         let (rows, more) = rows(lines);
         let at = match self.chip_box(ix) {
             Some(chip) => (chip.x + chip.w / 2.0, chip.y + chip.h + 6.0),
@@ -323,6 +311,8 @@ impl Workspace {
             Target::Tab(_) => tr!("Close this tab?"),
             Target::Pane(_) => tr!("Close this pane?"),
         };
+        // What closing ends is said where something runs in what is closed; where only what was not looked at is named, that is said instead.
+        let note = if ask.rows.iter().any(|line| line.stand.runs()) { tr!("Closing it ends what is running in it.") } else { tr!("There is something in it that you have not looked at.") };
         let card = anatomy::frame(&theme, Tone::Floating)
             .absolute()
             .top(px(top))
@@ -333,7 +323,7 @@ impl Workspace {
             // A press on the card is not a press on the pane under it, nor the click away that says `Cancel`.
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(anatomy::head(&theme, title, [anatomy::sub(theme.text_dim).child(SharedString::from(tr!("Closing it ends what is running in it.")))]))
+            .child(anatomy::head(&theme, title, [anatomy::sub(theme.text_dim).child(SharedString::from(note))]))
             .child(div().w_full().flex().flex_col().gap(px(anatomy::ROW_GAP)).children(rows).children(more))
             .child(anatomy::foot(actions));
         Some(

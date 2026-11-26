@@ -1666,6 +1666,10 @@ mod lean_ghost_tests;
 mod close_ask;
 #[cfg(all(test, feature = "offscreen"))]
 mod close_ask_tests;
+// Why closing a tab that is not in front asks: what came since the person looked, five reasons, a line each on the same card (`close_reasons`, his b4154).
+mod close_reasons;
+#[cfg(test)]
+mod close_reasons_tests;
 // The pane that has a state that wants the person comes to the front of its tab's stack in the strip (`tab_stack::promote`, b3329).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_stack_promote_tests;

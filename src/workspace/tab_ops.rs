@@ -377,8 +377,8 @@ impl Workspace {
         let busy = self.busy_in(&[id], cx);
         let started_busy = self.busy_children_of(&[id], cx);
         let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
-        // A program that runs in front of the shell asks last, and only where the person turned that on (`ask_first.rs`).
-        if let Some(words) = closing_asks_with_children(held, panes, &borrowed, &started_busy).or_else(|| self.running_asks(&[id], cx)) {
+        // A program that runs in front of the shell asks last, and only where the person turned that on (`ask_first.rs`); what was not looked at, in a tab that is not in front, asks after it (`close_reasons.rs`).
+        if let Some(words) = closing_asks_with_children(held, panes, &borrowed, &started_busy).or_else(|| self.running_asks(&[id], cx)).or_else(|| self.news_asks(ix, &[id], cx)) {
             let key = if panes == 1 { tab_id } else { pane_confirm_key(id) };
             if !self.closing_pinned.press(key, Instant::now(), repeated) {
                 // A busy agent is asked about with a card that names it (`close_ask`, b3322); what else asks (a program in front of the shell) asks with its line.
@@ -970,7 +970,7 @@ impl Workspace {
         let busy = self.busy_in(&leaves, cx);
         let started_busy = self.busy_children_of(&leaves, cx);
         let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
-        if let Some(words) = closing_asks_with_children(held, 1, &borrowed, &started_busy).or_else(|| self.running_asks(&leaves, cx))
+        if let Some(words) = closing_asks_with_children(held, 1, &borrowed, &started_busy).or_else(|| self.running_asks(&leaves, cx)).or_else(|| self.news_asks(ix, &leaves, cx))
             && !self.closing_pinned.press(id, Instant::now(), repeated)
         {
             // A busy agent is asked about with a card that names it (`close_ask`, b3322); a pinned tab and a program in front of the shell ask with their line.

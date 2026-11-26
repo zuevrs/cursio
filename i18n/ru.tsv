@@ -3772,3 +3772,7 @@ install restart relaunch itself hands free	установить перезапу
 Reading the sessions again	Сессии читаются заново
 Copied the debug info	Отладочные сведения скопированы
 mark as unread read unseen ring dot bell badge flag later come back tab pane terminal browser thread agent notification	отметить как непрочитанное прочитанное не просмотрено кольцо точка колокольчик значок флаг позже вернуться вкладка панель терминал браузер тред агент уведомление
+is marked as unread	отмечено как непрочитанное
+has new output you have not seen	вывел новое, а вы ещё не смотрели
+There is something in it that you have not looked at.	В ней есть то, что вы ещё не смотрели.
+There is something in it that you have not looked at. Close it again to confirm	В ней есть то, что вы ещё не смотрели. Закройте ещё раз, чтобы подтвердить
