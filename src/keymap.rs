@@ -14,6 +14,7 @@
 //! `windows` is the table's twin for Windows: the chords each command has there, or the reason that it has none, and the bindings the window makes from them.
 //! `reserved` is the list of the chords that macOS keeps for itself (b3550), which the Keyboard page says to a person who records one.
 //! `commands` makes a row for every command of the palette that the table has none written for, so that each command can be given a key.
+//! `remap` is a key put on a command where the command is (the palette's `Set shortcut`, the Keyboard page): what the file keeps, what it kept before (the way back, Undo) and the words of the line that says it.
 
 pub mod bindings;
 pub mod chains;
@@ -25,6 +26,7 @@ pub mod listen;
 pub mod live;
 pub mod modes;
 pub mod presets;
+pub mod remap;
 pub mod reserved;
 pub mod run_commands;
 pub mod scripts;
@@ -55,6 +57,9 @@ mod hints_tests;
 mod table_tests;
 #[cfg(test)]
 mod edit_tests;
+// A key put on a command where the command is, and the way back (b2510): what the file keeps, what it kept, and the words.
+#[cfg(test)]
+mod remap_tests;
 #[cfg(test)]
 mod presets_tests;
 #[cfg(test)]

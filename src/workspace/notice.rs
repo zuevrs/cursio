@@ -56,6 +56,8 @@ pub(super) enum Action {
     /// Puts the sessions that ONE press put away (`Archive older sessions`, `Archive all`) back as each stood before it (`Workspace::undo_sessions_archive`): the same button as
     /// `UndoArchive`, for a run. One session is `UndoArchive`.
     UndoArchiveMany { entries: Vec<(String, card::Archiving)> },
+    /// Puts the keys that were set on a command in the palette back as the file had them (`Workspace::undo_key_remap`): the lines of `[keys]` that the press changed, each as it was.
+    UndoKeys { before: crate::keymap::remap::Lines },
 }
 
 impl Action {
@@ -63,7 +65,7 @@ impl Action {
     pub fn label(&self) -> &'static str {
         match self {
             Action::RemoveWorktree(_) => "Remove worktree",
-            Action::UndoArchive { .. } | Action::UndoArchiveMany { .. } | Action::UndoBranches { .. } => "Undo",
+            Action::UndoArchive { .. } | Action::UndoArchiveMany { .. } | Action::UndoBranches { .. } | Action::UndoKeys { .. } => "Undo",
             Action::CancelClone(_) => "Stop",
         }
     }
@@ -75,11 +77,12 @@ impl Action {
             Action::UndoArchive { .. } | Action::UndoArchiveMany { .. } => "session-archive-undo",
             Action::UndoBranches { .. } => "branch-cleanup-undo",
             Action::CancelClone(_) => "open-repository-stop",
+            Action::UndoKeys { .. } => "key-remap-undo",
         }
     }
 
     /// Every name that `probe` gives, so that the registry forgets the ones that the line that is up has not got.
-    pub const PROBES: [&'static str; 4] = ["window-notice-action", "session-archive-undo", "branch-cleanup-undo", "open-repository-stop"];
+    pub const PROBES: [&'static str; 5] = ["window-notice-action", "session-archive-undo", "branch-cleanup-undo", "open-repository-stop", "key-remap-undo"];
 }
 
 /// What the pointer has done to a line that is held while it is on it (`Notice::holds`). A new line starts with neither: a pointer that
@@ -491,6 +494,7 @@ impl Workspace {
             Some(Action::UndoArchive { key, before }) => self.undo_session_archive(&key, before, cx),
             Some(Action::UndoArchiveMany { entries }) => self.undo_sessions_archive(entries, cx),
             Some(Action::UndoBranches { machine, root, batch }) => self.undo_branch_cleanup(machine, root, batch, cx),
+            Some(Action::UndoKeys { before }) => self.undo_key_remap(before, cx),
             // The clone ends by itself in a moment and its words come then (`open_repo.rs`).
             Some(Action::CancelClone(cancel)) => cancel.stop(),
             None => {}
@@ -955,7 +959,9 @@ mod tests {
     fn every_button_has_a_name_for_scripts_and_the_registry_forgets_the_names_of_the_buttons_that_are_not_up() {
         let branches = Action::UndoBranches { machine: None, root: PathBuf::from("/p"), batch: "1".to_string() };
         let stop = Action::CancelClone(crate::gitops::clone::Cancel::default());
-        let all = [remove("/p/w"), undo("claude:a"), branches, stop];
+        // MENDED to the new fact (b2510): the Undo of a key set in the palette is a kind of button too, so the list that pins `PROBES` has five.
+        let keys = Action::UndoKeys { before: vec![("new-tab", None)] };
+        let all = [remove("/p/w"), undo("claude:a"), branches, stop, keys];
         for action in &all {
             assert!(Action::PROBES.contains(&action.probe()), "{} is not in PROBES, and a stale box of it would stay in the registry", action.probe());
         }
@@ -963,6 +969,7 @@ mod tests {
         assert_ne!(all[0].probe(), all[1].probe());
         assert_eq!((all[2].probe(), all[2].label()), ("branch-cleanup-undo", "Undo"), "the Undo of a clean-up of branches has a name of its own");
         assert_eq!((all[3].probe(), all[3].label()), ("open-repository-stop", "Stop"), "the button of a clone that goes on (b873) has a name of its own");
+        assert_eq!((all[4].probe(), all[4].label()), ("key-remap-undo", "Undo"), "the Undo of a key set in the palette has a name of its own");
         assert_eq!(undo("claude:a").probe(), "session-archive-undo", "the name that scripts press: `ctl session-archive-undo`");
         assert_eq!(undo("claude:a").label(), "Undo");
         assert_eq!(remove("/p/w").probe(), "window-notice-action", "the name that the scripts of the cancelled task know");

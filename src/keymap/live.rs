@@ -61,7 +61,6 @@ pub fn key_commands() -> Rc<Entries> {
 }
 
 /// What the file says of the keys, as the window works with it now (a copy): a place that has to know the chords that are bound, and not only the ones that the table gives, asks this.
-#[cfg(all(windows, feature = "native-browser"))]
 pub fn keys() -> KeysConfig {
     LIVE.with(|live| live.borrow().keys.clone())
 }

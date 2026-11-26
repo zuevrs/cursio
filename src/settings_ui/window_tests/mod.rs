@@ -656,6 +656,8 @@ mod tab_icons_preview;
 mod sidebar_text_row;
 // The commands of the palette that the table of keys writes no row for stand on the Keyboard page, take a recorded key, and are none of what a search lists (b3549).
 mod keyboard_more;
+// The Undo of a key put on a command on the Keyboard page: the note under the row, the button beside its keys, and the one pick it writes (b2510).
+mod keys_undo;
 // The two caps on the Worktrees of Tasks in Settings, Projects (b3715): two steppers that are off until the file says a number, and the words that the search finds them by.
 mod worktree_caps;
 // The row `Show activity in tabs` of the card `Icons` on the Appearance page: a switch, on until the file says otherwise.
