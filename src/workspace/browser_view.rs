@@ -95,6 +95,9 @@ mod tab_chip_tests;
 // A sheet of the shell is over the window's own layer, which is drawn after the tree once the window has the person's pages.
 #[cfg(all(test, feature = "offscreen"))]
 mod sheet_over_pages_tests;
+// A page that an agent opened before the pane was made is what the pane shows at its first draw, and the chip of the agent's browser says when the agent is at work in it.
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_first_tests;
 use area::Pick;
 pub(in crate::workspace) use native_pane::PageDo;
 pub(super) use pane::{BrowserSeat, NAME as BROWSER_NAME};
@@ -392,6 +395,8 @@ pub(super) struct Browser {
     native_seen: Option<(Option<crate::config::BrowserView>, bool)>,
     /// A native page was tried and could not be made: the pane keeps the pictures for the rest of the window's life.
     native_failed: bool,
+    /// An agent opened a page while no pane had made the person's own pages yet: the draw that makes them begins on the agent's browser (`native_begin`) and takes this.
+    agent_first: bool,
 }
 
 impl Browser {
@@ -435,6 +440,7 @@ impl Browser {
             native: None,
             native_seen: None,
             native_failed: false,
+            agent_first: false,
         }
     }
 }
