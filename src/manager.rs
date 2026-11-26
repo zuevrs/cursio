@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 // ---- The feed -----------------------------------------------------------------------------------
 
 /// How many lines the server keeps of what the panes that a pane started did, for each pane that started any. They are kept in
-/// memory only: nothing of them is written down, and a server that is started again has none. More are kept than are shown
+/// memory only: nothing of them is written down here, and a server that is started again has none (what the helpers of a Manager did is also
+/// written to the notes of its Project, `manager_notes`, which a Manager that comes back reads). More are kept than are shown
 /// (`FEED_SHOWN`): a pane that goes round asking and finishing is two lines of the feed however many times it did, so the lines that
 /// are shown are made of more things that happened than there are lines.
 pub const FEED_KEPT: usize = 200;
@@ -455,10 +456,11 @@ impl Feed {
 }
 
 /// What a manager is told when the person asks for it ("Brief This Manager"): where to read how an agent starts, waits for and hears from
-/// other agents, and that it starts an agent only when it is asked to. One line, so that any program takes it as one piece, and it does
-/// not end with Enter: the person reads it first.
+/// other agents, where the notes of its Project are (`manager_notes`: what was done here before, which a Manager that comes back reads first),
+/// and that it starts an agent only when it is asked to. One line, so that any program takes it as one piece, and it does not end with
+/// Enter: the person reads it first.
 pub fn brief_words() -> String {
-    "You lead the agents you start from this pane. Read how with `cursio --skill`. A helper you start that may write files gets a Worktree of its own (a Task on the Board, with its own diff; `--same-folder` keeps it in this Folder); one that only reads shares it. To wait for a pull request's checks, call `checks` with `wait`. Start an agent only when I ask you to.".to_string()
+    "You lead the agents you start from this pane. Read how with `cursio --skill` and your notes with `cursio project notes`. A helper you start that may write files gets a Worktree of its own (a Task on the Board; `--same-folder` keeps it in this Folder); one that only reads shares it. To wait for a pull request's checks, call `checks` with `wait`. Start an agent only when I ask you to.".to_string()
 }
 
 #[cfg(test)]
@@ -470,19 +472,17 @@ mod tests {
     #[test]
     fn the_brief_points_at_the_skill_says_nothing_of_teams_and_is_one_line_that_is_not_sent() {
         let words = brief_words();
-        assert_eq!(
-            words,
-            // Mended to the new fact (build63 p2): one sentence is new, `To wait for a pull request's checks, call `checks` with `wait`.`;
-            // and (build44 p3) the Worktree sentence says what a helper that may write gets without being asked. The brief is still under the
-            // 400 characters that are asserted below.
-            "You lead the agents you start from this pane. Read how with `cursio --skill`. A helper you start that may write files gets a Worktree of its own (a Task on the Board, with its own diff; `--same-folder` keeps it in this Folder); one that only reads shares it. To wait for a pull request's checks, call `checks` with `wait`. Start an agent only when I ask you to."
-        );
+        // The words themselves are no longer pinned letter for letter (a word of the window: the notes sentence is new, and the Task's `with its own
+        // diff` went to make room for it under the 400 characters below); what the brief must still do is asserted by its parts.
         // One piece for any program, which asks for the person's Enter, and says that nothing starts by itself.
         assert!(!words.contains('\n') && !words.ends_with('\n'), "{words}");
         assert!(words.contains("only when I ask you to"), "{words}");
         // build44_helpers_apart mended this pin to the NEW fact: Cursio gives a helper that may write a Worktree of its own, so the brief says
         // that and no longer tells the Manager to make one.
         assert!(words.contains("gets a Worktree of its own") && words.contains("one that only reads shares it"), "{words}");
+        // Where a Manager that comes back finds what was done before, and the line that waits for a pull request's checks (build63 p2).
+        assert!(words.contains("`cursio --skill`") && words.contains("`cursio project notes`"), "{words}");
+        assert!(words.contains("call `checks` with `wait`"), "{words}");
         assert!(words.chars().count() < 400, "short enough to read before sending: {}", words.chars().count());
     }
 

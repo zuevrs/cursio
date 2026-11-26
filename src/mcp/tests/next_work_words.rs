@@ -139,6 +139,7 @@ fn cursio_skill_has_a_sixth_rule_for_the_helper_that_is_there_and_the_fifth_call
     let skill = plain(SKILL_MARKDOWN);
     assert!(skill.contains("6. **A helper that is there gets the next task.**"), "{skill}");
     assert!(skill.contains("(with prompt it is the helper's first turn)"), "{skill}");
-    // The rules are numbered one after the other, and the sixth is the last.
-    assert!(!skill.contains("7. **"), "{skill}");
+    // The rules are numbered one after the other: the seventh is the Manager's notes (`manager_notes`), and it is the last.
+    assert!(skill.contains("7. **A Manager reads its notes first, and keeps them.**"), "{skill}");
+    assert!(!skill.contains("8. **"), "{skill}");
 }

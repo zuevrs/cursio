@@ -1875,6 +1875,8 @@ pub struct Server {
     stop_wake: Condvar,
     /// Who started whom, kept in `lineage.json` by the standalone server (`server_lineage`).
     memory: server_lineage::Memory,
+    /// What the helpers of a Manager did, waiting to be written to the notes of the Manager's Project (`server_manager_notes`).
+    notes: server_manager_notes::Notes,
     /// How often each pane asked the windows for a banner (`cursio notify`): 5 in a minute, the rest are dropped.
     banners: Mutex<crate::notify_verb::Pace>,
     /// What the windows said of themselves with `Request::Away`, for the count of the others that each is told (`server_presence`).
@@ -2162,6 +2164,7 @@ impl Server {
             stop_timer: Mutex::new(StopTimer::default()),
             stop_wake: Condvar::new(),
             memory: server_lineage::Memory::default(),
+            notes: server_manager_notes::Notes::default(),
             banners: Mutex::new(crate::notify_verb::Pace::default()),
             presence: presence::Presence::default(),
         })
@@ -4519,6 +4522,7 @@ impl Server {
     /// to `state_dir` via temporary `.part` files, `sync_all` (`fsync`), and `rename`.
     pub fn flush_all_atomic(&self, state_dir: &std::path::Path) -> std::io::Result<()> {
         let _ = self.lineage_flush();
+        let _ = self.notes_flush();
         let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
         let lines = config::Config::load().0.terminal.scrollback_saved;
         if lines > 0 {
@@ -5033,6 +5037,8 @@ impl Server {
         let line = lock(&self.feeds).entry(parent).or_default().note(Instant::now(), child, name, kind, took, said);
         let Some(line) = line else { return };
         if self.pane(parent).is_some_and(|pane| pane.is_manager()) {
+            // The notes of the Manager's Project keep what the feed loses with this server (`server_manager_notes`).
+            self.notes_hear(parent, &line);
             let frame = Arc::new(wire::control(&Reply::Feed { pane: parent, events: vec![line] }));
             let windows = lock(&self.clients).clone();
             for client in windows {
@@ -6550,6 +6556,8 @@ fn start_saving(server: &Arc<Server>) {
                 keep_scrollback_in(&server, &config::data_dir(), lines, &mut cleared);
                 // What changed in who started whom since the last second is written, with the disk waited for here and never under a pane.
                 let _ = server.lineage_flush();
+                // So are the lines that the helpers of a Manager gave to the notes of its Project.
+                let _ = server.notes_flush();
             }
         })
         .ok();
@@ -7350,6 +7358,15 @@ mod server_lineage_tests;
 #[cfg(all(test, windows))]
 #[path = "server_lineage_held_tests.rs"]
 mod server_lineage_held_tests;
+
+/// What the helpers of a Manager did, written to the notes of the Manager's Project by the tick (`manager_notes`).
+#[path = "server_manager_notes.rs"]
+mod server_manager_notes;
+
+/// The notes at the server's doors: a Manager's helpers start, finish and fail, and the lines come to the file of the Project, in order, and only for a Manager.
+#[cfg(test)]
+#[path = "server_manager_notes_tests.rs"]
+mod server_manager_notes_tests;
 
 /// The word that a pane waits for a password (`Reply::Info::password`): said only while it does, and read by a window or a server of the build before.
 #[cfg(test)]
