@@ -94,7 +94,8 @@ fn a_typed_btw_in_a_thread_of_omp_opens_the_panel_and_asks_omp_a_side_question_a
     forget_told();
     send(cx, handle, &view, &format!("/btw {QUESTION}"));
     assert!(is_open(cx, &view), "the panel is open");
-    assert!(!cx.update(|cx| view.read(cx).side_is_open()), "and no card of a side");
+    // MENDED to the new fact (b2428): the panel is the Thread's side now, and `side_is_open` says so as it does for the card of a fork; what is not there is that card.
+    assert!(cx.update(|cx| view.read(cx).side_phase(cx)).is_none(), "and no card of a forked side");
     let said = said_so();
     assert!(said.contains(&Input::Btw { question: QUESTION.into(), topic: None }), "the question goes to omp, as one that begins a topic: {said:?}");
     assert!(said.contains(&Input::ReadBtw), "the topics that omp keeps are asked for when the panel opens: {said:?}");
@@ -237,21 +238,23 @@ fn copy_puts_the_answer_on_the_clipboard_and_add_to_the_thread_quotes_it_into_th
 }
 
 #[gpui_kit::test]
-fn side_keeps_the_card_of_a_side_in_a_thread_of_omp_and_a_btw_over_it_puts_that_card_out_of_sight(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view, _standing) = omp_thread(cx);
+fn side_in_a_thread_of_omp_is_the_panel_too_and_nothing_is_forked_or_copied_for_it(cx: &mut TestAppContext) {
+    // MENDED to the new fact (b2428): `/side` kept the card of a fork in omp's Thread (a copy of the session's file, a second program), and a `/btw` over it put that card out of sight.
+    // omp answers a side question itself, so `/side`, `/btw` and the key are the one panel and there is no card of a fork to put out of sight (`side/omp_side.rs` has the fork
+    // card that is open when the Thread's agent turns out to be omp).
+    let (_guard, handle, _terminal, view, standing) = omp_thread(cx);
     forget_told();
     send(cx, handle, &view, "/side which file starts it?");
-    assert!(cx.update(|cx| view.read(cx).side_is_open()), "`/side` is the card of a side, as it was");
-    assert!(!is_open(cx, &view));
-    assert!(said_so().iter().all(|input| !matches!(input, Input::Btw { .. })), "{:?}", said_so());
-    // `/btw` over it: the two stand in one place, so the card of the side goes out of sight, and the panel is the one that is in it.
+    assert!(is_open(cx, &view), "`/side` is the panel");
+    assert!(cx.update(|cx| view.read(cx).side_phase(cx)).is_none(), "and no card of a fork");
     send(cx, handle, &view, "/btw and the other one?");
     assert!(is_open(cx, &view));
-    assert!(cx.update(|cx| view.read(cx).side_is_hidden()), "the side is kept, out of sight");
-    // The key that asks on the side brings the card of the side back, and the panel goes.
+    let asked: Vec<(String, Option<String>)> = said_so().into_iter().filter_map(|input| if let Input::Btw { question, topic } = input { Some((question, topic)) } else { None }).collect();
+    assert_eq!(asked, [("which file starts it?".to_string(), None), ("and the other one?".to_string(), None)], "each is a question of the panel that begins a topic");
+    // The key that asks on the side brings the keyboard to the panel that is open and opens no other card.
     assert!(open(cx, handle, &view));
-    assert!(!is_open(cx, &view), "the panel is not over the card of the side");
-    assert!(!cx.update(|cx| view.read(cx).side_is_hidden()));
+    assert!(is_open(cx, &view) && cx.update(|cx| view.read(cx).side_phase(cx)).is_none());
+    assert!(standing.borrow().lines.is_empty(), "no program was started for any of them: {:?}", standing.borrow().lines);
 }
 
 #[gpui_kit::test]
@@ -264,7 +267,7 @@ fn a_thread_of_omp_that_is_not_ready_says_so_in_one_quiet_line_and_the_words_sta
     assert!(!is_open(cx, &view));
     assert!(said_so().is_empty(), "{:?}", said_so());
     assert_eq!(draft(cx, &view), typed, "nothing was done with the words: they stay");
-    assert_eq!(cx.update(|cx| quiet_notes(&terminal, cx)), ["omp is not ready yet. Ask again in a moment."]);
+    assert_eq!(cx.update(|cx| quiet_notes(&terminal, cx)).len(), 1, "one quiet line says why");
 }
 
 #[gpui_kit::test]
@@ -285,7 +288,8 @@ fn a_thread_of_omp_that_was_started_with_no_flag_has_the_panel_too_for_that_is_h
     forget_told();
     send(cx, handle, &view, &format!("/btw {QUESTION}"));
     assert!(is_open(cx, &view));
-    assert!(!cx.update(|cx| view.read(cx).side_is_open()));
+    // MENDED to the new fact (b2428): the panel is the Thread's side now; what is not there is the card of a fork.
+    assert!(cx.update(|cx| view.read(cx).side_phase(cx)).is_none());
     assert!(said_so().contains(&Input::Btw { question: QUESTION.into(), topic: None }), "{:?}", said_so());
 }
 

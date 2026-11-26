@@ -12,8 +12,8 @@ use crate::config::SideCardState;
 use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
 use std::cell::Cell;
 
-type At = (f32, f32);
-type Box4 = (f32, f32, f32, f32);
+pub(super) type At = (f32, f32);
+pub(super) type Box4 = (f32, f32, f32, f32);
 
 /// A side that is open and up in a Thread, in a pane (a window) of `pane` points.
 struct Opened {
@@ -61,20 +61,20 @@ fn opened_with(cx: &mut TestAppContext, width: f32, height: f32, memory: Option<
     Opened { _guard: guard, handle, view, standing, pane: (width, height), rest }
 }
 
-fn point(at: At) -> gpui_kit::Point<gpui_kit::Pixels> {
+pub(super) fn point(at: At) -> gpui_kit::Point<gpui_kit::Pixels> {
     gpui_kit::point(px(at.0), px(at.1))
 }
 
-fn middle(at: Box4) -> At {
+pub(super) fn middle(at: Box4) -> At {
     (at.0 + at.2 / 2.0, at.1 + at.3 / 2.0)
 }
 
 /// Where the head is pressed to carry the card: a little way in from its left end, on the line of its title, never on the close button.
-fn grab_of(head: Box4) -> At {
+pub(super) fn grab_of(head: Box4) -> At {
     (head.0 + 24.0, head.1 + head.3 / 2.0)
 }
 
-fn dispatch(cx: &mut TestAppContext, handle: AnyWindowHandle, event: PlatformInput) {
+pub(super) fn dispatch(cx: &mut TestAppContext, handle: AnyWindowHandle, event: PlatformInput) {
     cx.update_window(handle, |_, window, cx| {
         window.dispatch_event(event, cx);
         window.render_frame(cx);
@@ -82,21 +82,21 @@ fn dispatch(cx: &mut TestAppContext, handle: AnyWindowHandle, event: PlatformInp
     .expect("the window is open");
 }
 
-fn press_at(cx: &mut TestAppContext, handle: AnyWindowHandle, at: At, count: usize) {
+pub(super) fn press_at(cx: &mut TestAppContext, handle: AnyWindowHandle, at: At, count: usize) {
     dispatch(cx, handle, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: point(at), modifiers: Modifiers::none(), click_count: count, first_mouse: false }));
 }
 
-fn move_to(cx: &mut TestAppContext, handle: AnyWindowHandle, at: At) {
+pub(super) fn move_to(cx: &mut TestAppContext, handle: AnyWindowHandle, at: At) {
     dispatch(cx, handle, PlatformInput::MouseMove(MouseMoveEvent { position: point(at), pressed_button: Some(MouseButton::Left), modifiers: Modifiers::none() }));
 }
 
-fn let_go(cx: &mut TestAppContext, handle: AnyWindowHandle, at: At, count: usize) {
+pub(super) fn let_go(cx: &mut TestAppContext, handle: AnyWindowHandle, at: At, count: usize) {
     dispatch(cx, handle, PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: point(at), modifiers: Modifiers::none(), click_count: count }));
 }
 
 /// A hand that takes what is at `from` and puts it down at `to`, with the moves between that a hand makes: a few points first, which is what makes a press a
 /// drag, then the way to `to` in four steps.
-fn take(cx: &mut TestAppContext, handle: AnyWindowHandle, from: At, to: At) {
+pub(super) fn take(cx: &mut TestAppContext, handle: AnyWindowHandle, from: At, to: At) {
     press_at(cx, handle, from, 1);
     let (along, down) = (to.0 - from.0, to.1 - from.1);
     let long = along.hypot(down).max(1.0);
@@ -109,14 +109,14 @@ fn take(cx: &mut TestAppContext, handle: AnyWindowHandle, from: At, to: At) {
 }
 
 /// Two presses on one place, as a double press is made.
-fn double_press(cx: &mut TestAppContext, handle: AnyWindowHandle, at: At) {
+pub(super) fn double_press(cx: &mut TestAppContext, handle: AnyWindowHandle, at: At) {
     press_at(cx, handle, at, 1);
     let_go(cx, handle, at, 1);
     press_at(cx, handle, at, 2);
     let_go(cx, handle, at, 2);
 }
 
-fn close_to(got: Box4, wanted: Box4, what: &str) {
+pub(super) fn close_to(got: Box4, wanted: Box4, what: &str) {
     let apart = [got.0 - wanted.0, got.1 - wanted.1, got.2 - wanted.2, got.3 - wanted.3];
     assert!(apart.iter().all(|apart| apart.abs() <= 0.6), "{what}: the box is {got:?} and should be {wanted:?}");
 }
@@ -128,11 +128,11 @@ fn widened(got: Box4, wanted: Box4, what: &str) {
     assert!(apart.iter().all(|apart| apart.abs() <= 0.6) && got.3 <= wanted.3 + 0.6, "{what}: the box is {got:?} and should be {wanted:?}, or less high");
 }
 
-fn near(got: f32, wanted: f32, what: &str) {
+pub(super) fn near(got: f32, wanted: f32, what: &str) {
     assert!((got - wanted).abs() <= 0.6, "{what}: {got} and should be {wanted}");
 }
 
-fn record(got: Option<SideCardState>, dx: f32, dy: f32, width: Option<f32>, height: Option<f32>, what: &str) {
+pub(super) fn record(got: Option<SideCardState>, dx: f32, dy: f32, width: Option<f32>, height: Option<f32>, what: &str) {
     let made = got.unwrap_or_else(|| panic!("{what}: the hand made nothing of it"));
     near(made.dx, dx, &format!("{what}: dx"));
     near(made.dy, dy, &format!("{what}: dy"));

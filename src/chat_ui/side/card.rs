@@ -6,7 +6,6 @@
 
 use super::*;
 use crate::assets;
-use crate::config::SideCardState;
 use crate::controls;
 use crate::design::card as anatomy;
 use crate::design::{R_SMALL, Tone};
@@ -40,10 +39,6 @@ pub(in crate::chat_ui) struct Hidden;
 /// when it is up: empty where nothing had been asked.
 pub(in crate::chat_ui) struct Again(pub String);
 
-/// The person's hand changed the card (carried it, sized it, or put it back): the Thread tells the window, which keeps the record in its layout. What the
-/// hand made is in the window's memory already (`SideCard::memory`); this says only that it changed.
-pub(in crate::chat_ui) struct Kept;
-
 pub(in crate::chat_ui) struct SideCard {
     pub(super) theme: Theme,
     /// The program of the side and what it tells: held here, never in a tab.
@@ -61,9 +56,6 @@ pub(in crate::chat_ui) struct SideCard {
     mono: SharedString,
     /// Whether the agent's own words of a failure are shown under its sentence.
     details_open: bool,
-    /// The session of the Thread that this side is a fork of, for an agent whose fork is a COPY of the session's file (omp, `acp::omp_copy`): the
-    /// copy is no part of the person's work and is taken away when the side ends (`copies`). None for every other agent.
-    copy_of: Option<String>,
     began: Instant,
     /// Whether the Thread that the card is beside is at work: the head says that the side may lack the newest words while it is (`STALE`). The card is drawn again only when this turns.
     parent_working: bool,
@@ -95,15 +87,8 @@ pub(in crate::chat_ui) struct SideCard {
     pub(super) room: Rc<Cell<(f32, f32)>>,
     /// What the paint saw of the list's height, which the card's own height follows once there are rows (`fit`).
     fit: Rc<fit::Fit>,
-    /// What the person's hand made of the card (carried, wider, taller), laid over the place the card comes at by `layout::stand` at every frame. None is the
-    /// card as it comes. Where the pane has no room for it, it is held back where it is drawn and this stays as it is (`grips`).
-    pub(super) made: Option<SideCardState>,
-    /// What the hand has hold of while it presses the head or an edge.
-    pub(super) held: Option<layout::Held>,
-    /// How big the card was drawn in the last frame (width and height, in design points), which a press on the head or an edge measures from.
-    pub(super) shown: Rc<Cell<(f32, f32)>>,
-    /// The window's memory of `made`, which every Thread of the window shares: a new card begins with it, and what the hand makes is put in it.
-    pub(super) memory: SideMemory,
+    /// What the person's hand made of the card (carried, wider, taller) and holds, which the window shares between its Threads (`grips`).
+    hand: Hand,
     mark: Rc<dyn Fn()>,
     marked: bool,
     ended: bool,
@@ -115,6 +100,24 @@ impl EventEmitter<Closed> for SideCard {}
 impl EventEmitter<Hidden> for SideCard {}
 impl EventEmitter<Again> for SideCard {}
 impl EventEmitter<Kept> for SideCard {}
+
+impl Handed for SideCard {
+    fn hand(&self) -> &Hand {
+        &self.hand
+    }
+
+    fn hand_mut(&mut self) -> &mut Hand {
+        &mut self.hand
+    }
+
+    fn room(&self) -> (f32, f32) {
+        self.room.get()
+    }
+
+    fn theme(&self) -> Theme {
+        self.theme
+    }
+}
 
 impl SideCard {
     #[allow(clippy::too_many_arguments)]
@@ -199,7 +202,6 @@ impl SideCard {
             who: plan.who.clone(),
             mono,
             details_open: false,
-            copy_of: (plan.card.id == crate::vendors::VendorId::Omp).then(|| plan.session.clone()),
             began: Instant::now(),
             parent_working,
             earlier: Vec::new(),
@@ -215,10 +217,7 @@ impl SideCard {
             room,
             fit,
             // The card begins where the hand last put one in this window (none: where it comes).
-            made: memory.get(),
-            held: None,
-            shown: Rc::new(Cell::new((0.0, 0.0))),
-            memory,
+            hand: Hand::new(memory),
             mark,
             marked: false,
             ended: false,
@@ -412,18 +411,19 @@ impl SideCard {
     fn end_pane(&mut self, cx: &mut App) {
         if !self.ended {
             self.ended = true;
-            // The session that the side ran in is the one its program told (`Hello`): for omp that is the copy that was made for it.
-            let copy = self.copy_of.take().zip(self.terminal.read(cx).chat().and_then(|log| log.session.clone()));
             self.terminal.read(cx).close();
-            if let Some((parent, copy)) = copy {
-                copies::leave_none(parent, copy);
-            }
         }
     }
 
     /// The Thread takes the card away: the pane goes now, without waiting for the card to be let go of.
     pub(super) fn end(&mut self, cx: &mut Context<Self>) {
         self.end_pane(cx);
+    }
+
+    /// What the person's hand has made of the card, for the tests.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(super) fn made_by_hand(&self) -> Option<crate::config::SideCardState> {
+        self.hand.made().copied()
     }
 
     /// Whether the side's pane was closed on the server, for the tests (a card that is out of sight must still have its pane).
@@ -724,7 +724,7 @@ impl Render for SideCard {
         let place = layout::place(self.room.get(), has_rows);
         // What the person's hand made of the card (carried, wider, taller) is laid over the place it comes at: a card only, and held to the pane at every frame,
         // never written over, so that a pane made big again gives the card back where it was put (`layout::stand`).
-        let stood = layout::stand(place, self.room.get(), self.made.as_ref(), self.shown.get());
+        let stood = layout::stand(place, self.room.get(), self.hand.made(), self.hand.shown());
         // With rows the card is as tall as they are, and no taller than the room that `place` has for it; before there are rows it is as tall as its head
         // and its field (a card) or the half of the pane (a sheet), as it was. A height that the hand gave is the card's height, rows or none.
         let count = self.view.read(cx).list.read(cx).item_count();
@@ -851,27 +851,7 @@ impl Render for SideCard {
         let spacer = (definite && !has_rows).then(|| div().flex_1().into_any_element());
         // The size the card is drawn at is told to the next frame (a press on the head or an edge measures from it, and a card that was carried is held to
         // the pane by its own height); the strips of the edges come last, so that they lie over what the card holds at its edge. A sheet has neither.
-        let sized = {
-            let (shown, card, carried) = (self.shown.clone(), cx.entity().downgrade(), self.made.is_some());
-            canvas(
-                move |bounds, _, cx| {
-                    let now = (scale::design(f32::from(bounds.size.width)), scale::design(f32::from(bounds.size.height)));
-                    let was = shown.replace(now);
-                    // A card that was carried is held to the pane by its own size: it is drawn again with the size it came to.
-                    if carried && ((was.0 - now.0).abs() > 0.5 || (was.1 - now.1).abs() > 0.5) {
-                        let card = card.clone();
-                        cx.defer(move |cx| {
-                            card.update(cx, |_, cx| cx.notify()).ok();
-                        });
-                    }
-                },
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-        };
+        let sized = self.sized(cx);
         let grips = if sheet { Vec::new() } else { self.grips(cx) };
         let earlier = self.earlier_block(cx);
         let frame = named(

@@ -82,14 +82,20 @@ impl ChatView {
         self.side.memory = memory;
     }
 
-    /// Whether this Thread may be asked something on the side now, and what would start it, or why not. The palette, the pane's menu and the
-    /// key all ask this, so that each shows, hides and refuses for the same reasons.
-    pub(crate) fn side_offer(&self, cx: &App) -> Result<Plan, Why> {
+    /// The window's memory of what the person's hand made of the card, for the panel of a side question that the agent answers itself (`btw_panel`): the one card of a side that
+    /// a Thread has is where the hand put it, whichever program answers it.
+    pub(in crate::chat_ui) fn side_memory(&self) -> SideMemory {
+        self.side.memory.clone()
+    }
+
+    /// Whether this Thread may be asked something on the side now, and how it would be answered (what would start a fork, or that the agent answers itself), or why not. The
+    /// palette, the pane's menu and the key all ask this, so that each shows, hides and refuses for the same reasons.
+    pub(crate) fn side_offer(&self, cx: &App) -> Result<Way, Why> {
         let terminal = self.terminal.read(cx);
         // The Thread's folder is looked at here, where the disk is (`Thread::folder` is data): what the agent said is words (`~/proj`), `ChatLog::folder` makes the
         // folder of them, and a folder that is not there is none. A Thread of a Computer says a folder of another disk, which is not looked for here.
         let folder = terminal.chat().and_then(crate::chat::ChatLog::folder).filter(|folder| self.local && folder.is_dir());
-        offer(&Thread {
+        offer_way(&Thread {
             log: terminal.chat(),
             command: terminal.chat_command(),
             session: terminal.session(),
@@ -102,17 +108,21 @@ impl ChatView {
     /// Whether a side can be asked of this Thread now, or one is open: what the `/` menu lists `/btw` for. The facts are those of the doors of the palette and the pane's menu
     /// (`side_offer`), asked for the menu.
     pub(crate) fn side_in_reach(&self, cx: &App) -> bool {
-        self.side.open.is_some() || self.btw_in_reach(cx) || self.side_offer(cx).is_ok()
+        self.side_is_open() || self.side_offer(cx).is_ok()
     }
 
     /// `/btw question` and `/side question` (b2426): the card of the side opens, or the one that is open is used, and it is asked the words as Return in its own field asks them
     /// (`SideCard::ask_with`: at once where the side is up, when it is up where it opens); with none the card only opens and has the keyboard. Where this Thread may not have a
-    /// side now (`side_offer`), or the window could not start the pane, nothing is asked and the line that says why is the answer, for the Thread's own quiet line.
+    /// side now (`side_offer`), or the window could not start the pane, nothing is asked and the line that says why is the answer, for the Thread's own quiet line. A Thread of an agent
+    /// that answers a side question itself (`Way::Own`, omp's `btw`) is asked in the panel of that question (`ask_btw`) and no fork is made.
     pub(crate) fn ask_beside(&mut self, question: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        if self.side.open.is_none()
+        if !self.side_is_open()
             && let Some(why) = self.side_refusal(cx)
         {
             return Err(tr_f!("Ask on the side: {why}.", why = why));
+        }
+        if self.btw_is_open() || matches!(self.side_offer(cx), Ok(Way::Own)) {
+            return self.ask_btw(question, window, cx);
         }
         if !self.ask_on_the_side(window, cx) {
             return Err(tr!(NOT_OPENED).to_string());
@@ -140,9 +150,9 @@ impl ChatView {
         self.side.maker.clone()
     }
 
-    /// Whether a side is open beside this Thread.
+    /// Whether a side is open beside this Thread: the card of a fork, or the panel of the side question that the agent answers itself.
     pub(crate) fn side_is_open(&self) -> bool {
-        self.side.open.is_some()
+        self.side.open.is_some() || self.btw_is_open()
     }
 
     /// The questions that this Thread remembers of its side, oldest first, for the tests.
@@ -159,7 +169,8 @@ impl ChatView {
     }
 
     /// `Ask on the side`: a side is started in a fork of this Thread's session, which only reads, and its card is over the right of the pane
-    /// with the keyboard in its field. A side that is open already has the keyboard brought to it, for there is one side for each Thread.
+    /// with the keyboard in its field. A side that is open already has the keyboard brought to it, for there is one side for each Thread. A Thread of an agent that answers
+    /// a side question itself (`Way::Own`) has the panel of that question open with the keyboard in its field, and nothing is forked.
     /// Whether anything was done: not where the Thread may not have a side (`side_offer`) or the window could not start the pane.
     pub(crate) fn ask_on_the_side(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if let Some(open) = &mut self.side.open {
@@ -175,7 +186,11 @@ impl ChatView {
             self.end_btw(cx);
             return true;
         }
-        let Ok(plan) = self.side_offer(cx) else { return false };
+        let plan = match self.side_offer(cx) {
+            Ok(Way::Fork(plan)) => *plan,
+            Ok(Way::Own) => return self.ask_btw("", window, cx).is_ok(),
+            Err(_) => return false,
+        };
         let Some(maker) = self.side.maker.clone() else { return false };
         // The side's program runs in the Thread's own folder as a path of the disk: the words the agent said it with (`~/proj`) are no path, and the server starts a pane
         // whose folder is not one in its own, `/` (b713).
@@ -242,13 +257,23 @@ impl ChatView {
 
     /// `Move to side` in the menu of a line that waits for its turn (`cards::queue_menu`, b2065): the line's words are asked on the side instead, in a card that
     /// opens with them in its field and sends them by itself when the side is up (`SideCard::hold`), and the line leaves the queue. The line leaves only where the side
-    /// opened, so that a Thread that may not have one (`side_offer`), or a side that is open already (there is one for each Thread), loses nothing.
+    /// opened, so that a Thread that may not have one (`side_offer`), or a side that is open already (there is one for each Thread), loses nothing. Where the agent answers a
+    /// side question itself (`Way::Own`) the words are asked in its panel at once.
     pub(crate) fn queue_to_side(&mut self, place: usize, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        if self.side.open.is_some() || !self.ask_on_the_side(window, cx) {
+        if self.side_is_open() {
             return;
         }
-        if let Some(open) = &self.side.open {
-            open.card.update(cx, |card, cx| card.hold(&text, window, cx));
+        if matches!(self.side_offer(cx), Ok(Way::Own)) {
+            if self.ask_btw(&text, window, cx).is_err() {
+                return;
+            }
+        } else {
+            if !self.ask_on_the_side(window, cx) {
+                return;
+            }
+            if let Some(open) = &self.side.open {
+                open.card.update(cx, |card, cx| card.hold(&text, window, cx));
+            }
         }
         self.unqueue(place, text, cx);
     }

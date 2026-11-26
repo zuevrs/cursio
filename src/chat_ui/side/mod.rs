@@ -4,6 +4,10 @@
 //! engine, log, field and checkpoints are never touched. Closing the card ends the side's program and nothing of it is left anywhere in the Thread; while
 //! an answer is on its way, closing only puts the card out of sight, the answer finishes, and `Ask on the side` brings the card back.
 //!
+//! An agent that answers a side question itself, over the program that holds the Thread (omp's `btw`: `SideWay::answers_itself`, `offer::Way::Own`), has no fork: the
+//! doors ask it, and its side is the panel in `btw_panel`, with the same hand (`grips`) and place (`layout`). It sees the reply that is being written, keeps its own
+//! topics, and starts no program and copies no file. What follows is about the fork.
+//!
 //! What keeps a side to reading is not one thing, so that no one thing has to be right:
 //! - the CARD of the agent names the one mode in which it changes nothing (`vendors::side`), and an agent with none has no side at all;
 //! - the ENGINE (`cursio acp --side ID=VALUE`) asks for that mode first and says nothing to the agent before the agent has taken it, and ends the
@@ -23,11 +27,10 @@ use super::*;
 mod add_to_thread;
 mod body;
 mod card;
-// The copy of a session that a side of omp ran in goes when the side ends.
-mod copies;
 // What a Thread remembers of its side's earlier questions, listed in the card that is asked for again (b2432).
 mod earlier;
-// The person's hand on the card: its head carries it, its left and bottom edges and the corner size it (`build279_side_card_moves_and_resizes`).
+// The person's hand on the card: its head carries it, its left and bottom edges and the corner size it (`build279_side_card_moves_and_resizes`). The panel of omp's own
+// side question (`btw_panel`) has the same hand.
 mod grips;
 // The card's place over its pane is pure arithmetic, which the tests of the Thread read (`chat_ui/tests/side.rs`).
 pub(in crate::chat_ui) mod layout;
@@ -44,12 +47,15 @@ mod words;
 pub(in crate::chat_ui) mod fit;
 
 pub(crate) use line::fresh_line;
-pub(crate) use offer::{Plan, Thread, Why, folder_missing_words, offer};
+pub(crate) use offer::{Plan, Thread, Way, Why, folder_missing_words, offer_way};
+#[cfg(test)]
+pub(crate) use offer::offer;
 pub(crate) use phase::{Phase, STARTS_WITHIN, Seen, refusal, step};
 #[cfg(test)]
 pub(crate) use phase::sentence;
 pub(crate) use slot::{Made, Maker, PANE_NAME, SideMemory, Start};
-use card::{Again, Closed, Hidden, Kept, SideCard};
+use card::{Again, Closed, Hidden, SideCard};
+pub(in crate::chat_ui) use grips::{Hand, Handed, Kept};
 pub(in crate::chat_ui) use slot::Slot;
 
 #[cfg(test)]
@@ -69,6 +75,9 @@ mod flags_tests;
 mod says_tests;
 #[cfg(test)]
 mod grips_tests;
+// How a side is answered: by a fork, or by the agent itself over its own protocol (b2428).
+#[cfg(test)]
+mod way_tests;
 // What the guide says of the side card is what the card does: its button, its chip and its Escape, by the words they wear.
 #[cfg(test)]
 mod guide_tests;

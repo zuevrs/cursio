@@ -111,6 +111,39 @@ pub(crate) fn card_of(log: &ChatLog, command: Option<&str>) -> Option<&'static V
     vendors::acp_vendor(&command.map(agent_words).unwrap_or_default(), &log.who, omp_rpc)
 }
 
+/// How a side of a Thread is answered when one may be asked: in a fork of its session that another program reads (`Plan`), or by the agent itself, over the program that holds the
+/// Thread (omp's `btw`, `SideWay::answers_itself`), where nothing is forked, started or copied.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Way {
+    /// Boxed: a plan is a few hundred bytes and the other way carries nothing.
+    Fork(Box<Plan>),
+    Own,
+}
+
+/// Whether the Thread may be asked something on the side now, and how it would be answered: the doors ask this, so that all of them are shown, hidden and refused for the same
+/// reasons. A Thread of an agent whose card says that it answers itself is asked of the agent (an omp that has no side questions says so when it is asked: the engine's refusal
+/// is the sentence in the place of the answer); every other Thread has the fork (`offer`).
+pub(crate) fn offer_way(thread: &Thread) -> Result<Way, Why> {
+    if let Some(log) = thread.log
+        && card_of(log, thread.command).and_then(|card| card.side).is_some_and(|way| way.answers_itself)
+    {
+        return asked_of_itself(log).map(|()| Way::Own);
+    }
+    offer(thread).map(|plan| Way::Fork(Box::new(plan)))
+}
+
+/// A side that the agent answers itself needs a Thread that is open and no more: no folder to start in, no pane, no session to fork, and no word said before (the question goes over
+/// the Thread's own link, to a computer that is not this one as well). A Thread at work may be asked, which is what such a side is for: the agent has the reply that it is writing.
+fn asked_of_itself(log: &ChatLog) -> Result<(), Why> {
+    if log.over {
+        return Err(if crate::chat_states::did_not_open(log) { Why::DidNotOpen } else { Why::Ended });
+    }
+    if !log.ready || log.loading_total.is_some() {
+        return Err(Why::Loading);
+    }
+    Ok(())
+}
+
 /// Whether the Thread may be asked something on the side, in the order that a person would meet the reasons: no Thread, not open yet, over,
 /// nothing said, and then what the agent is and says it can do.
 pub(crate) fn offer(thread: &Thread) -> Result<Plan, Why> {

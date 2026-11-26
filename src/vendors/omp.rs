@@ -138,19 +138,23 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `omp --mode rpc`, the way a Thread runs omp first, names none and has no command that enters it (the mode belongs to omp's own screen), so a
     // side over rpc was refused whole by the engine (`hold_for_side`: "says no such setting, and not `plan` for its `mode`"), and never run in a mode
     // that is not there (fix170: it used to be asked as a `/plan` prompt, which omp's model answered as words, and the side was not read-only).
-    // Since fix174 a side over rpc is held to reading by what omp is started WITHOUT: `omp --help` lists `--no-tools` ("Disable all built-in tools")
-    // and `--no-extensions` ("Disable extension discovery"), both on the side's line (`flags`), and the bridge tells the engine the mode `plan` only for
-    // a start that has both (`OmpRpcBridge::config_options`). That the two flags leave omp nothing that changes a file (an MCP tool of Cursio's own
-    // is not given to a side: `--tools none`) was not run against a real omp: it is still owed.
+    // Since fix174 a program that Cursio starts in omp's place to read is held to reading by what omp is started WITHOUT: `omp --help` lists `--no-tools` ("Disable all
+    // built-in tools") and `--no-extensions` ("Disable extension discovery"), both on that line (`flags`; the review of a change starts omp so), and the bridge tells the engine
+    // the mode `plan` only for a start that has both (`OmpRpcBridge::config_options`). That the two flags leave omp nothing that changes a file (an MCP tool of Cursio's own
+    // is not given to it: `--tools none`) was not run against a real omp: it is still owed.
+    // A side question over omp's own protocol is not that program: omp answers it itself (`btw`, `answers_itself`), from the session as it stands and with the reply that is being
+    // written in it, on a request of its own whose tool calls omp discards, and keeps the topics. The mode, the flags and the copy of the session's file are not used for it.
     side: Some(
         super::side::plan(
             "Read-only planning mode that drafts a plan to a markdown file before any code changes",
             "chat_options.rs, fixtures::omp_non_reasoning and omp_reasoning (the mode `plan` of `omp acp`); over `omp --mode rpc` `--no-tools --no-extensions` of omp's own `--help`",
-            Some("over `omp --mode rpc` a side runs with no tools and no extensions and is told the mode `plan` by Cursio, not by omp; only a real omp can prove that it then changes nothing"),
+            Some("over `omp --mode rpc` a program that reads runs with no tools and no extensions and is told the mode `plan` by Cursio, not by omp; only a real omp can prove that it then changes nothing"),
         )
         .with_flags(&["--no-tools", "--no-extensions"])
-        // Read from Cursio's own code, not from a run of omp: the side is a copy of the session's FILE made when the side opens, and a row that is being written is left out whole.
-        .seen_at_work("seen: omp's side is a copy of the session's file made when the side opens, and the row that is being written is left out whole (acp/omp_copy.rs), so what the agent is writing is not in it"),
+        .answering_itself()
+        // Read from omp's own code (the source of 18.13.0), not from a run of omp: a side question is a request of its own over a snapshot of the session that includes the reply that is
+        // being written, and the tool calls of that request are discarded.
+        .seen_at_work("seen: omp's own side question reads the session with the reply that is being written in it (pi-coding-agent session/agent-session.ts, runEphemeralTurn and its snapshot, omp 18.13.0)"),
     ),
     // `omp acp` says `loadSession` and `sessionCapabilities.resume` (`traces/omp`), and omp's session files are read by `sessions`.
     wake: super::wake::Wake::Load,

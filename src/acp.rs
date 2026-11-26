@@ -26,7 +26,7 @@ mod git_roots;
 #[cfg(test)]
 mod fuzz;
 mod list;
-// A session copied for a fork of omp (`session/fork` by a session id): the copy, and the removing of it when a side ends.
+// A session copied for a fork of omp (`session/fork` by a session id).
 pub(crate) mod omp_copy;
 mod omp_facts;
 // The `form` that omp 19.1.0 asks its `ask` tool by: the HTML read, the card that it is asked by, and the answer that is checked before it is sent.

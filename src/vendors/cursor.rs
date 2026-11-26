@@ -117,6 +117,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         source: "chat_options.rs, fixtures::cursor_select (the mode `ask`)",
         at_work: super::side::AT_WORK_NOT_SEEN,
         flags: super::side::NO_FLAGS,
+        answers_itself: false,
         caveat: None,
     }),
     // The recorded handshake of `cursor-agent acp` says `loadSession: true` (`traces/cursor`), and its `session/list` is what the card

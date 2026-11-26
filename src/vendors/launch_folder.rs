@@ -3,7 +3,7 @@
 //! omp 18.14.0 started in the person's HOME folder moves itself to `/tmp` before it does anything else: the sessions it files are of `/tmp`
 //! (`--private-tmp--`, a header that says `cwd: /tmp`) and its tools work there, while the Thread that started it says `~`. Its own flag
 //! `--cwd=<dir>` is honoured, whatever folder it was run from. And its `switch_session` answers `cancelled` for a session file whose header says
-//! another folder than the one it works in, so a side of such a Thread (a copy of the session, sent to the program by `switch_session`) has to be
+//! another folder than the one it works in, so a fork of such a Thread (a copy of the session, sent to the program by `switch_session`) has to be
 //! started in the SAME folder as the Thread was. A card says this once (`VendorSpec::launch_folder`); the functions here decide whether a start line
 //! needs the flag and put it in, and `acp/cli.rs::command_to_start` (the Thread's start, the side's start and the wake) and `handoff::command_kept_in`
 //! (the line that a hand-off types for an agent's own screen) ask them, so no other place types `--cwd` for an agent.
