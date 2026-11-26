@@ -1297,7 +1297,10 @@ fn the_side_after_the_trip(cx: &mut TestAppContext, product: Product, base: Pane
         wrong.push(format!("the side is offered {:?} before the trip and {:?} after it", before_trip.0, after_trip.0));
     }
     match (&after_trip.0, &after_trip.1) {
-        (Ok(plan), None) if forkable => {
+        // MENDED to the new fact (b2428): an agent whose card says that it answers a side question itself (omp's `btw`) is asked of the agent: no plan of a fork, no line, and no
+        // need to fork or to have a session or a folder.
+        (Ok(crate::chat_ui::side::Way::Own), None) if card.side.is_some_and(|way| way.answers_itself) => {}
+        (Ok(crate::chat_ui::side::Way::Fork(plan)), None) if forkable => {
             if plan.session != spec.session || !crate::projects::same_folder(&plan.folder, &spec.root) || !plan.line.contains(&format!(" --fork {} --side ", spec.session)) {
                 wrong.push(format!("the side's plan after the trip is for {} in {:?} by {:?}", plan.session, plan.folder, plan.line));
             }

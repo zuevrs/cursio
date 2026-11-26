@@ -242,36 +242,6 @@ pub fn fork_by_copy(source: &str, state: Option<&Value>, now: SystemTime) -> Res
     make(&original, folder, &new_id(now), now).map_err(words)
 }
 
-/// Takes away the copy `copy_id` among the folders of `root`, if it is one: its header says it is a copy (`parentSession`) of the file of the session
-/// `parent_id`. A file that is anything else is left where it is (a fork that a person made of the session keeps the parent too, with another id,
-/// and is never asked for here). What omp keeps beside the file for that one session (a lock, a folder of what its tools wrote) goes with it: those
-/// names carry the id of the copy, which no other session has. Whether anything was taken away.
-pub fn remove(root: &Path, copy_id: &str, parent_id: &str) -> std::io::Result<bool> {
-    let Some(path) = find(root, copy_id) else { return Ok(false) };
-    let rows = top_rows(&path, HEADER_WITHIN)?;
-    let Some((_, header)) = header_of(&rows) else { return Ok(false) };
-    let is_copy = header.get("id").and_then(Value::as_str) == Some(copy_id)
-        && header.get("parentSession").and_then(Value::as_str).is_some_and(|parent| !parent_id.is_empty() && parent.contains(parent_id));
-    if !is_copy {
-        return Ok(false);
-    }
-    std::fs::remove_file(&path)?;
-    if let Some(folder) = path.parent() {
-        let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-        for entry in std::fs::read_dir(folder)?.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let is_lock = name.starts_with('.') && name.contains(copy_id);
-            let is_folder_of_it = name == stem && entry.file_type().is_ok_and(|kind| kind.is_dir());
-            if is_folder_of_it {
-                let _ = std::fs::remove_dir_all(entry.path());
-            } else if is_lock {
-                let _ = std::fs::remove_file(entry.path());
-            }
-        }
-    }
-    Ok(true)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -440,39 +410,6 @@ mod tests {
         file.set_len(COPY_AT_MOST + 1).unwrap();
         let made = make(&original, original.parent().unwrap(), "big-1", at(40, 0));
         assert!(matches!(made, Err(Unmade::TooBig(size)) if size > COPY_AT_MOST), "{made:?}");
-    }
-
-    #[test]
-    fn a_copy_is_taken_away_when_it_is_one_and_nothing_else_is() {
-        let (root, original) = root_with_original("omp-copy-remove", "--Users-p-project--");
-        let folder = root.join("--private-tmp--");
-        let made = make(&original, &folder, "gone-1", at(50, 0)).unwrap();
-        // What omp keeps beside the file of that one session goes with it; another session's lock stays.
-        let stem = made.path.file_stem().unwrap().to_string_lossy().into_owned();
-        std::fs::create_dir_all(folder.join(&stem).join("artifacts")).unwrap();
-        std::fs::write(folder.join(".gone-1.lock.os"), b"").unwrap();
-        std::fs::write(folder.join(".other-2.lock.os"), b"").unwrap();
-        // The original is no copy (no parent), and a copy of another parent is not this parent's.
-        assert!(!remove(&root, PARENT, "any").unwrap());
-        assert!(!remove(&root, "gone-1", "another-parent").unwrap());
-        assert!(made.path.exists() && original.exists());
-        assert!(remove(&root, "gone-1", PARENT).unwrap());
-        assert_eq!(names_of(&folder), [".other-2.lock.os"]);
-        assert!(original.exists(), "the original stays");
-        assert!(!remove(&root, "gone-1", PARENT).unwrap(), "nothing is there any more, and that is no failure");
-        assert!(!remove(&root, "", PARENT).unwrap() && !remove(&root, "gone-1", "").unwrap());
-    }
-
-    #[test]
-    fn a_copy_that_the_program_still_holds_open_is_taken_away_all_the_same() {
-        let (root, original) = root_with_original("omp-copy-held", "--Users-p-project--");
-        let made = make(&original, &root.join("--private-tmp--"), "held-1", at(55, 0)).unwrap();
-        // The program of a side keeps its session file open while it runs, and a side is over a moment before its program has quite ended.
-        let holding = File::open(&made.path).unwrap();
-        assert!(remove(&root, "held-1", PARENT).unwrap());
-        assert!(!made.path.exists(), "the copy is gone while a handle of it is still open");
-        drop(holding);
-        assert!(original.exists(), "the original stays");
     }
 
     #[test]

@@ -107,24 +107,32 @@ fn a_way_says_where_it_was_read_and_how_it_is_held() {
 }
 
 #[test]
-fn what_a_fork_of_a_session_at_work_holds_is_said_for_each_agent_and_none_is_said_from_memory() {
+fn what_a_side_at_work_holds_is_said_for_each_agent_and_none_is_said_from_memory() {
     for vendor in VendorId::ALL {
         let card = vendor.spec();
         let Some(way) = card.side else { continue };
         let said = way.at_work;
-        assert!(said.starts_with("seen:") || said.starts_with("not seen:"), "{}: what is known of a fork at work is said as seen or not seen: {said}", card.key);
+        assert!(said.starts_with("seen:") || said.starts_with("not seen:"), "{}: what is known of a side at work is said as seen or not seen: {said}", card.key);
         if said.starts_with("seen:") {
-            assert!(said.contains(".rs") || said.contains(".py"), "{}: a fork that was seen names the file it was seen in: {said}", card.key);
+            // MENDED to the new fact (b2428), over the line: a `seen:` line names the file it was seen in, and omp's was read in its own source (TypeScript), not in a file of Cursio's.
+            assert!(said.contains(".rs") || said.contains(".py") || said.contains(".ts"), "{}: a side that was seen names the file it was seen in: {said}", card.key);
         }
     }
-    // MENDED to the new fact (b2430), over the line: omp's card says what its own code does (its copy of the session's file leaves out the row that was being written, `acp/omp_copy.rs`),
-    // and it is the one that says it. No agent's own fork of a turn that has not ended was read here; the day one is, its card says `seen:` and this pin is mended again.
+    // MENDED to the new fact (b2428), over the line: omp answers a side question itself now (`btw`), and its card says what its own code does with a reply that is being written: the
+    // snapshot of the side request includes it (`agent-session.ts`, omp 18.13.0), so the side SEES it. That was read in omp's source and was not run against a real omp. No other agent's
+    // side of a turn that has not ended was read here; the day one is, its card says `seen:` and this pin is mended again.
     for vendor in VendorId::ALL {
         let Some(way) = vendor.spec().side else { continue };
         if vendor == VendorId::Omp {
-            assert!(way.at_work.starts_with("seen:") && way.at_work.contains("omp_copy.rs") && way.at_work.contains("left out"), "{}", way.at_work);
+            assert!(way.at_work.starts_with("seen:") && way.at_work.contains("agent-session.ts") && way.at_work.contains("being written"), "{}", way.at_work);
         } else {
-            assert_eq!(way.at_work, AT_WORK_NOT_SEEN, "{}: no fork of a turn at work was read for it", vendor.spec().key);
+            assert_eq!(way.at_work, AT_WORK_NOT_SEEN, "{}: no side of a turn at work was read for it", vendor.spec().key);
         }
     }
+}
+
+#[test]
+fn only_omp_answers_a_side_question_itself() {
+    let itself: Vec<&str> = VendorId::ALL.iter().filter(|vendor| vendor.spec().side.is_some_and(|way| way.answers_itself)).map(|vendor| vendor.spec().key).collect();
+    assert_eq!(itself, ["omp"]);
 }

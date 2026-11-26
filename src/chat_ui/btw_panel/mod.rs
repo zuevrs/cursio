@@ -11,7 +11,7 @@ mod card;
 mod model;
 mod slot;
 
-pub(in crate::chat_ui) use slot::{Slot, typed_btw};
+pub(in crate::chat_ui) use slot::Slot;
 
 #[cfg(test)]
 mod model_tests;

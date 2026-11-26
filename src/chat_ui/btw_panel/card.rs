@@ -1,11 +1,11 @@
 //! The card of a side question of omp: its head with the close button, the questions of one topic with their answers as they are written, a strip of what can be done
 //! with the answer (Copy, Add to the Thread, New question, Earlier) and a small field to ask in. It stands over the right part of the pane where the card of a side does
-//! (`side::layout`) and takes no room from the Thread under it. What is asked here goes to omp's own side question (`Input::Btw`) and is answered by its records
-//! (`chat::btw::Log`), which are drawn here and nowhere else: the Thread has neither the question nor the answer, and omp does not add them to the session. Closing the card
-//! while an answer is on its way stops it (omp serves a side question in the line of its commands, so one left running would hold up the Thread's own next message).
+//! (`side::layout`) and takes no room from the Thread under it; the person's hand carries and sizes it as it does the card of a side (`side::grips`). What is asked here goes
+//! to omp's own side question (`Input::Btw`) and is answered by its records (`chat::btw::Log`), which are drawn here and nowhere else: the Thread has neither the question nor
+//! the answer, and omp does not add them to the session. Closing the card while an answer is on its way stops it (omp serves a side question in the line of its commands, so one left running would hold up the Thread's own next message).
 
 use super::model::{self, Body, Row, Shown, State, Ui};
-use super::side::layout;
+use super::side::{Hand, Handed, Kept, SideMemory, layout};
 use super::*;
 use crate::assets;
 use crate::controls;
@@ -63,10 +63,31 @@ pub(in crate::chat_ui) struct BtwCard {
     /// Whether a Stop was asked for the answer that is on its way: the square is the quieter one from the press until the answer is over.
     stopping: bool,
     copied: Option<Instant>,
+    /// What the person's hand made of the card and holds, which the window shares with the card of a side (`side::grips`).
+    hand: Hand,
     _listening: Vec<Subscription>,
 }
 
 impl EventEmitter<Closed> for BtwCard {}
+impl EventEmitter<Kept> for BtwCard {}
+
+impl Handed for BtwCard {
+    fn hand(&self) -> &Hand {
+        &self.hand
+    }
+
+    fn hand_mut(&mut self) -> &mut Hand {
+        &mut self.hand
+    }
+
+    fn room(&self) -> (f32, f32) {
+        self.room.get()
+    }
+
+    fn theme(&self) -> Theme {
+        self.theme
+    }
+}
 
 /// The button at the end of the field.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -78,7 +99,15 @@ enum End {
 }
 
 impl BtwCard {
-    pub(super) fn new(terminal: Entity<Terminal>, thread: WeakEntity<ChatView>, theme: Theme, room: Rc<Cell<(f32, f32)>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(
+        terminal: Entity<Terminal>,
+        thread: WeakEntity<ChatView>,
+        theme: Theme,
+        room: Rc<Cell<(f32, f32)>>,
+        memory: SideMemory,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let field = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(1, FIELD_LINES).submit_on_enter(true).placeholder(tr!(ASK)));
         let field_focus = gpui_kit::Focusable::focus_handle(&field, cx);
         let listening = vec![
@@ -121,6 +150,8 @@ impl BtwCard {
             seen: 0,
             stopping: false,
             copied: None,
+            // The card begins where the hand last put one in this window (none: where it comes).
+            hand: Hand::new(memory),
             _listening: listening,
         };
         // omp keeps the topics of the session: the ones it has are asked for, so that the card can show them under `Earlier`.
@@ -642,7 +673,9 @@ impl Render for BtwCard {
         let showing_earlier = self.ui.earlier && (!body.earlier.is_empty() || body.why_no_list.is_some());
         let has_rows = !body.turns.is_empty() || showing_earlier;
         let place = layout::place(self.room.get(), has_rows);
-        let stood = layout::stand(place, self.room.get(), None, (0.0, 0.0));
+        // What the person's hand made of the card is laid over the place it comes at: a card only, and held to the pane at every frame, never written over, so that a pane
+        // made big again gives the card back where it was put (`layout::stand`).
+        let stood = layout::stand(place, self.room.get(), self.hand.made(), self.hand.shown());
         let sheet = matches!(stood.place, layout::Place::Sheet { .. });
         let measure = {
             let room = self.room.clone();
@@ -667,7 +700,9 @@ impl Render for BtwCard {
             .left_0()
             .size_full()
         };
-        let close = div().flex_none().child(
+        // A press on the close button is not a press on the head that carries the card: it stops here, over the button and its stop of the Tab key, so that the head neither
+        // holds the card nor counts the press for a double press.
+        let close = div().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(
             div().id("chat-btw-close-stop").track_focus(&self.close_focus).flex_none().child(named(
                 controls::icon_button("chat-btw-close", assets::CLOSE, theme)
                     .on(Tone::Floating)
@@ -695,7 +730,8 @@ impl Render for BtwCard {
             .child(div().flex_1().min_w_0().child(title))
             .children(mark)
             .child(close);
-        let header = named(header, || "chat-btw-head".to_string());
+        // The head of a card carries it (a sheet is not carried: it stands where a sheet does).
+        let header = named(if sheet { header } else { self.carry_by(header, cx) }, || "chat-btw-head".to_string());
 
         // What the last frame drew grew: the list goes to its end, where the newest words are. It is left where the person put it when nothing grew.
         let drawn = body.turns.len() + body.turns.iter().map(|turn| turn.answer.len()).sum::<usize>();
@@ -714,9 +750,11 @@ impl Render for BtwCard {
                 .overflow_y_scroll()
                 .track_scroll(&self.scroll)
                 .child(div().w_full().flex().flex_col().gap(px(S3)).px(px(anatomy::PAD)).pb(px(anatomy::GAP)).children(inside));
-            let list = if sheet { list.flex_1() } else { list.flex_shrink_1() };
+            let list = if sheet || stood.given.is_some() { list.flex_1() } else { list.flex_shrink_1() };
             named(list, || "chat-btw-answer".to_string())
         });
+        // With a height of its own and nothing to list, what is under the head still goes to the foot of the card: the field is at the bottom.
+        let spacer = (stood.given.is_some() && !has_rows).then(|| div().flex_1().into_any_element());
         let strip = self.strip(&body, cx);
         let note = self.said.clone().map(|words| named(anatomy::sub(theme.text_dim).flex_none().px(px(anatomy::PAD)).pb(px(anatomy::GAP)).child(words), || "chat-btw-note".to_string()));
         let field = self.ask_field(end, window, cx);
@@ -724,18 +762,28 @@ impl Render for BtwCard {
         let frame = anatomy::frame(&theme, Tone::Floating).occlude().overflow_hidden().absolute();
         let frame = match stood.place {
             layout::Place::Card { width, height } => {
+                // Where the card comes at is the right margin and the top margin; where the hand carried it is less of the one and more of the other.
                 let frame = frame.top(px(stood.top)).right(px(stood.right)).w(px(width));
-                match height {
-                    Some(most) => frame.max_h(px(most)),
-                    None => frame,
+                match (stood.given, height) {
+                    // A height that the hand gave is the card's height, rows or none.
+                    (Some(given), _) => frame.h(px(given)),
+                    (None, Some(most)) => frame.max_h(px(most)),
+                    (None, None) => frame,
                 }
             }
             layout::Place::Sheet { height } => frame.left(px(layout::MARGIN)).right(px(layout::MARGIN)).bottom(px(layout::sheet_foot(self.room.get(), height))).h(px(height)),
         };
-        let frame = named(frame.child(header).children(rows).children(strip).children(note).child(field), || "chat-btw-card".to_string());
-        // The root takes no mouse of its own: what is not the card is the Thread's, and goes on being touched.
+        // The size the card is drawn at is told to the next frame, and the strips of the edges come last, so that they lie over what the card holds at its edge. A sheet has neither.
+        let sized = self.sized(cx);
+        let grips = if sheet { Vec::new() } else { self.grips(cx) };
+        let frame = named(
+            frame.child(header).children(rows).children(spacer).children(strip).children(note).child(field).child(sized).children(grips),
+            || "chat-btw-card".to_string(),
+        );
+        // The root takes no mouse of its own: what is not the card is the Thread's, and goes on being touched. It listens to the drag of the card's head and edges, which
+        // follows the pointer wherever it goes.
         let root = div().id("chat-btw").key_context("SideCard").absolute().top_0().left_0().size_full().on_key_down(cx.listener(Self::key_down)).child(measure).child(frame);
-        let root = named(root, move || if sheet { "chat-btw-sheet".to_string() } else { "chat-btw".to_string() });
+        let root = named(self.listen_to_the_hand(root, cx), move || if sheet { "chat-btw-sheet".to_string() } else { "chat-btw".to_string() });
         // It comes up from a little below, as the other cards docked over the field do.
         crate::chat_ui::motion::tray_in(crate::chat_ui::motion::tray_moves(), root, "chat-btw-in", |root, below| root.top(px(below)))
     }

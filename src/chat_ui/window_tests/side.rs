@@ -19,6 +19,8 @@ mod held_question;
 mod keyboard_back;
 mod sheet_above_field;
 mod hand;
+// The panel of omp's side question takes the same hand as the card of a fork (b2428).
+mod btw_hand;
 mod node_words;
 mod typed_btw;
 mod hides_mid_answer;
@@ -35,7 +37,7 @@ pub(super) type Boxes = std::collections::BTreeMap<String, (f32, f32, f32, f32)>
 /// What the stand-in way of starting a pane was asked, and the pane it made.
 #[derive(Default)]
 pub(super) struct Standing {
-    lines: Vec<String>,
+    pub(super) lines: Vec<String>,
     /// The folder that each start was asked to run its program in (`Start::cwd`), which is where the side works: none is the server's own.
     folders: Vec<Option<PathBuf>>,
     side: Option<Entity<Terminal>>,

@@ -1,109 +1,133 @@
-//! A side of omp, in a window (`fix174`, t4). omp over its own protocol cannot fork a session it is not in, and has no mode that only reads: its side is a
-//! copy of the Thread's session file that the side's program is sent into (`acp::omp_copy`), started with no tools and no extensions, and the copy is
-//! taken away when the side ends. The bridge and the engine that make the copy are tried with a stand-in omp in `acp/tests/omp_fork_copy.rs`; here is what
-//! the window starts the side with and what it takes away.
+//! The side of omp, in a window (b2428). omp answers a side question itself (`btw`), so each door of `Ask on the side` (the key, `/side`, `/btw`, `Move to side`) opens the panel of that
+//! question over the Thread, and none of them starts a program or copies a session file: no pane is made for it, the Thread may be at work, and what is asked goes to omp and never into the
+//! Thread. What the panel shows is in `btw_panel.rs`; here is what the doors do for omp, and that a card of a fork that is open is put out of sight by it.
 
 use super::*;
-use crate::sessions::{self, Homes};
-use std::path::{Path, PathBuf};
+use crate::chat::Input;
 
-const PARENT: &str = "01a19dcf-67d4-73f2-8379-f6fc06616d7e";
-const COPY: &str = "01a19dd0-0000-7000-8000-000000000001";
+const QUESTION: &str = "which file starts it?";
 
-/// A Thread of omp over its own protocol (`--omp-rpc`), asked something and answered, in the session `PARENT`, in a window that has a way to start a side.
-fn omp_thread(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, Rc<RefCell<Standing>>) {
+/// A Thread of omp, asked something and answered, in a window that has a way to start a side, which no door may use for omp.
+pub(super) fn omp_thread(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, Rc<RefCell<Standing>>) {
     let (guard, handle, terminal, view, standing) = thread(cx, true);
     cx.update(|cx| {
         terminal.update(cx, |terminal, cx| {
-            terminal.started_as("\"$CURSIO_BIN\" acp --name omp --omp-rpc -- omp");
-            terminal.hears(&[Event::Hello { who: "omp".into(), cwd: work_folder(), ready: true, session: Some(PARENT.into()) }], cx);
+            terminal.started_as("\"$CURSIO_BIN\" acp --name omp -- omp --mode rpc");
+            terminal.hears(&[Event::Hello { who: "omp".into(), cwd: work_folder(), ready: true, session: Some("s1".into()) }], cx);
         });
     });
     (guard, handle, terminal, view, standing)
 }
 
-/// What omp wrote for a session: its title record, its header (with `parentSession` for a copy) and one message.
-fn omp_file(path: &Path, id: &str, parent: Option<&Path>) {
-    // The path goes into the text of a JSON line through the library, where the `\` of a Windows path would start an escape.
-    let parent = parent.map(|parent| format!(r#","parentSession":{}"#, serde_json::to_string(&parent.display().to_string()).unwrap())).unwrap_or_default();
-    let lines = [
-        r#"{"type":"title","v":1,"title":"","source":"auto"}"#.to_string(),
-        format!(r#"{{"type":"session","version":3,"id":"{id}","timestamp":"2026-11-02T20:00:00.000Z","cwd":"/tmp"{parent}}}"#),
-        r#"{"type":"message","id":"u1","message":{"role":"user","content":[{"type":"text","text":"what is in this folder"}]}}"#.to_string(),
-    ];
-    std::fs::write(path, lines.join("\n") + "\n").expect("the file");
+fn btw_is_open(cx: &mut TestAppContext, view: &Entity<ChatView>) -> bool {
+    cx.update(|cx| view.read(cx).btw_is_open())
+}
+
+fn side_is_open(cx: &mut TestAppContext, view: &Entity<ChatView>) -> bool {
+    cx.update(|cx| view.read(cx).side_is_open())
+}
+
+fn asks(said: &[Input]) -> Vec<&Input> {
+    said.iter().filter(|input| matches!(input, Input::Btw { .. })).collect()
 }
 
 #[gpui_kit::test]
-fn a_side_of_omp_starts_with_no_tools_and_no_extensions_which_is_what_holds_it_to_reading(cx: &mut TestAppContext) {
+fn the_key_opens_the_panel_of_omp_and_no_program_is_started_and_no_session_is_copied_for_it(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view, standing) = omp_thread(cx);
-    assert!(open(cx, handle, &view), "omp has a way to read only over its own protocol: its card names the flags that make it");
-    let lines = standing.borrow().lines.clone();
-    // Mended to the new fact (fix176, `--name` is kept): the side keeps the Thread's name, so its card says `omp` and not `omp rpc`.
-    assert_eq!(
-        lines,
-        [format!(
-            "\"$CURSIO_BIN\" acp --name omp --omp-rpc --approve ask --tools none --fork {PARENT} --side mode=plan -- omp --no-tools --no-extensions"
-        )]
-    );
+    forget_told();
+    assert!(open(cx, handle, &view), "omp has a side question of its own");
+    assert!(btw_is_open(cx, &view), "its card is the panel of that question");
+    // MENDED to the new fact (b2428): the panel is the Thread's side, and every door that asks whether there is one means it; what is absent is the card of a fork.
+    assert!(side_is_open(cx, &view), "the panel is the Thread's side");
+    assert_eq!(phase(cx, &view), None, "no card of a fork");
+    assert!(standing.borrow().lines.is_empty() && standing.borrow().side.is_none(), "no program was started for it: {:?}", standing.borrow().lines);
+    assert!(said_so().contains(&Input::ReadBtw), "omp is asked for the topics it keeps when the panel opens: {:?}", said_so());
+    assert!(asks(&said_so()).is_empty(), "and nothing was asked yet: {:?}", said_so());
 }
 
 #[gpui_kit::test]
-fn the_copy_that_a_side_of_omp_ran_in_is_taken_away_when_the_side_ends_and_the_session_of_the_thread_is_not(cx: &mut TestAppContext) {
-    let dir = crate::testkit::scratch::fresh("omp-side-copy-gone");
-    let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp"), pi: dir.join("pi") };
-    let folder = homes.omp.join("sessions/--private-tmp--");
-    std::fs::create_dir_all(&folder).unwrap();
-    let original = folder.join(format!("2026-11-02T20-00-00-000Z_{PARENT}.jsonl"));
-    omp_file(&original, PARENT, None);
-    let copy = folder.join(format!("2026-11-02T20-05-00-000Z_{COPY}.jsonl"));
-    omp_file(&copy, COPY, Some(&original));
-    let _homes = sessions::homes_for_test(homes);
-    let (_guard, handle, _terminal, view, standing) = omp_thread(cx);
+fn a_question_asked_while_the_thread_is_at_work_goes_to_omp_and_the_thread_is_left_as_it_is(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, standing) = omp_thread(cx);
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[message("and the lexer?"), Event::Started, Event::Working { doing: None, secs: 0 }, Event::Said { text: "The lexer reads the".into(), fresh: true }], cx)
+        })
+    });
+    assert!(cx.update(|cx| terminal.read(cx).chat().expect("a conversation").working.is_some()), "the Thread is at work");
+    let had = what_the_thread_has(cx, &terminal);
+    forget_told();
+    assert!(open(cx, handle, &view), "a Thread at work may be asked: that is what the side is for");
+    let asked = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.ask_beside(QUESTION, window, cx))).expect("the window is open");
+    assert_eq!(asked, Ok(()));
+    let said = said_so();
+    assert_eq!(asks(&said), [&Input::Btw { question: QUESTION.into(), topic: None }], "the question goes to omp, as one that begins a topic: {said:?}");
+    assert!(said.iter().all(|input| !matches!(input, Input::Say { .. })), "nothing is said to the model: {said:?}");
+    assert_eq!(what_the_thread_has(cx, &terminal), had, "the Thread has neither the question nor an answer, and its reply goes on");
+    assert!(cx.update(|cx| terminal.read(cx).chat().expect("a conversation").working.is_some()), "and the turn was not stopped");
+    assert!(standing.borrow().lines.is_empty(), "no program was started: {:?}", standing.borrow().lines);
+}
+
+#[gpui_kit::test]
+fn a_line_that_waits_is_moved_to_the_side_of_omp_and_asked_in_the_panel_and_leaves_the_queue(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, standing) = omp_thread(cx);
+    let line = "and then check the docs";
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[message("run the tests"), Event::Started, Event::User { text: line.into(), queued: true, files: Vec::new() }], cx)
+        })
+    });
+    forget_told();
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.queue_to_side(0, line.into(), window, cx))).expect("the window is open");
+    assert!(btw_is_open(cx, &view), "the panel opened");
+    let said = said_so();
+    assert_eq!(asks(&said), [&Input::Btw { question: line.into(), topic: None }], "the line's words are the question: {said:?}");
+    assert!(said.iter().any(|input| matches!(input, Input::Unqueue { at: 0, text } if text == line)), "the program was told to let the line go: {said:?}");
+    assert!(standing.borrow().lines.is_empty(), "no program was started: {:?}", standing.borrow().lines);
+}
+
+#[gpui_kit::test]
+fn a_thread_of_omp_that_cannot_fork_and_has_no_session_or_folder_is_asked_all_the_same(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, standing) = thread(cx, false);
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.started_as("\"$CURSIO_BIN\" acp --name omp -- omp --mode rpc");
+            terminal.hears(&[Event::Hello { who: "omp".into(), cwd: "/a/folder/that/is/not/there".into(), ready: true, session: None }, Event::Forkable { can: false }], cx);
+        })
+    });
+    assert!(cx.update(|cx| view.read(cx).side_in_reach(cx)), "the doors show: a fork needs all of these, and omp's side question needs none");
+    assert_eq!(cx.update(|cx| view.read(cx).side_refusal(cx)), None);
     assert!(open(cx, handle, &view));
-    // The side's program says the session it is in: the copy that was made for it.
-    side_hears(cx, &standing, vec![Event::Reset, Event::Hello { who: "omp".into(), cwd: "/w".into(), ready: true, session: Some(COPY.into()) }]);
-    press(cx, handle, "escape");
-    assert!(!cx.update(|cx| view.read(cx).side_is_open()), "Escape ends the side");
-    assert!(!copy.exists(), "the copy goes with the side");
-    assert!(original.exists(), "the Thread's own session stays");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// A folder of omp's sessions that has the Thread's own session `PARENT` and `other`, which says it is a fork of `parent` (when there is one).
-fn home_with_the_threads_session(name: &str, other: Option<&Path>) -> (PathBuf, PathBuf, PathBuf, impl Drop) {
-    let dir = crate::testkit::scratch::fresh(name);
-    let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp"), pi: dir.join("pi") };
-    let folder = homes.omp.join("sessions/--private-tmp--");
-    std::fs::create_dir_all(&folder).unwrap();
-    let original = folder.join(format!("2026-11-02T20-00-00-000Z_{PARENT}.jsonl"));
-    omp_file(&original, PARENT, None);
-    let kept = folder.join(format!("2026-11-02T20-06-00-000Z_{COPY}.jsonl"));
-    omp_file(&kept, COPY, other);
-    (dir, original, kept, sessions::homes_for_test(homes))
+    assert!(btw_is_open(cx, &view));
+    assert!(standing.borrow().lines.is_empty());
 }
 
 #[gpui_kit::test]
-fn a_session_that_is_a_fork_of_another_session_is_not_taken_away_with_the_side(cx: &mut TestAppContext) {
-    // A session of the person's own, made as a fork of ANOTHER session, which a side happens to say it is in: it is not what this side made.
-    let (dir, original, other, _homes) = home_with_the_threads_session("omp-side-copy-kept", Some(Path::new("/tmp/2026-11-01_somebody-elses-session.jsonl")));
-    let (_guard, handle, _terminal, view, standing) = omp_thread(cx);
-    assert!(open(cx, handle, &view));
-    side_hears(cx, &standing, vec![Event::Reset, Event::Hello { who: "omp".into(), cwd: "/w".into(), ready: true, session: Some(COPY.into()) }]);
-    press(cx, handle, "escape");
-    assert!(other.exists(), "a fork of another session is not what this side made");
-    assert!(original.exists());
-    let _ = std::fs::remove_dir_all(&dir);
+fn a_thread_of_omp_that_is_still_loading_has_no_side_yet_and_nothing_opens(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, standing) = omp_thread(cx);
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Loading { total: 40 }], cx)));
+    assert!(!cx.update(|cx| view.read(cx).side_in_reach(cx)), "the doors are hidden while the session is being told again");
+    assert!(cx.update(|cx| view.read(cx).side_refusal(cx)).is_some(), "and the key says why");
+    forget_told();
+    assert!(!open(cx, handle, &view));
+    assert!(!btw_is_open(cx, &view) && !side_is_open(cx, &view));
+    assert!(said_so().is_empty(), "{:?}", said_so());
+    assert!(standing.borrow().lines.is_empty());
 }
 
 #[gpui_kit::test]
-fn a_side_that_is_in_the_threads_own_session_takes_nothing_of_it_away(cx: &mut TestAppContext) {
-    let (dir, original, _other, _homes) = home_with_the_threads_session("omp-side-own-kept", None);
-    let (_guard, handle, _terminal, view, standing) = omp_thread(cx);
-    assert!(open(cx, handle, &view));
-    // The side's program says the Thread's own session (it was no fork): nothing that is the Thread's is ever taken away.
-    side_hears(cx, &standing, vec![Event::Reset, Event::Hello { who: "omp".into(), cwd: "/w".into(), ready: true, session: Some(PARENT.into()) }]);
-    press(cx, handle, "escape");
-    assert!(original.exists(), "the Thread's own session is never taken away");
-    let _ = std::fs::remove_dir_all(&dir);
+fn a_card_of_a_fork_that_is_open_when_the_agent_turns_out_to_be_omp_is_put_out_of_sight_by_the_panel(cx: &mut TestAppContext) {
+    // A pane whose agent was another one when the card was opened and is omp now: the two cards stand in one place, so one at a time.
+    let (_guard, handle, terminal, view, _standing) = thread(cx, true);
+    assert!(open(cx, handle, &view), "the Thread of the first agent has a fork");
+    assert!(phase(cx, &view).is_some());
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.started_as("\"$CURSIO_BIN\" acp --name omp -- omp --mode rpc");
+            terminal.hears(&[Event::Hello { who: "omp".into(), cwd: work_folder(), ready: true, session: Some("s1".into()) }], cx);
+        })
+    });
+    let asked = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.ask_beside(QUESTION, window, cx))).expect("the window is open");
+    assert_eq!(asked, Ok(()));
+    assert!(btw_is_open(cx, &view), "the panel is the one that is in the place");
+    assert!(cx.update(|cx| view.read(cx).side_is_hidden()), "the card of the fork is kept, out of sight");
 }
