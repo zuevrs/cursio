@@ -754,6 +754,9 @@ impl Source for RealSource {
     }
 }
 
+/// What the I/O registry of a Mac says of the GPU, for the GPU card of the Diagnostics page.
+pub mod gpu;
+
 #[cfg(test)]
 mod far_clock_tests;
 #[cfg(test)]

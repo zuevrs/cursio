@@ -1403,6 +1403,59 @@ Open log	Открыть журнал
 Looking…	Смотрим…
 Check again	Проверить снова
 Copy report	Копировать отчёт
+# Settings, Diagnostics: the live views, the connections and the console of the session server (src/settings_ui/diagnostics_live.rs, src/diag_live/)
+Live	Сейчас
+What is happening to this window now. It is kept in memory only, and a card that is closed does no work.	Что происходит с этим окном сейчас. Всё хранится только в памяти, а закрытая карточка ничего не делает.
+Events	События
+GPU	GPU
+Connections	Соединения
+Server console	Консоль сервера
+A request as JSON, like "List"	Запрос в виде JSON, например "List"
+Nothing has happened since the window started	С запуска окна ничего не происходило
+{n} event, the newest at {clock}	{n} событие, последнее в {clock}	{n} события, последнее в {clock}	{n} событий, последнее в {clock}
+This system does not say which programs use the GPU	Эта система не сообщает, какие программы используют GPU
+Not read. Open it to read the GPU once a second	Не читается. Откройте карточку, чтобы читать GPU раз в секунду
+The system gave no reading of the GPU	Система не дала показаний GPU
+Reading the GPU…	Читаем GPU…
+The system does not say how busy the GPU is	Система не сообщает, насколько загружен GPU
+The GPU is {busy}% busy	GPU загружен на {busy}%
+No session server is open in this window	В этом окне не открыт ни один сервер сессий
+{n} connection, up	{n} соединение, на связи	{n} соединения, все на связи	{n} соединений, все на связи
+{bad} of {total} connections need a look	{bad} из {total} соединений требуют внимания
+No request sent yet	Запросов пока не отправлено
+is waiting for an answer	ждёт ответа
+was answered	получил ответ
+failed	не удался
+{n} request sent, the last one {state}	{n} запрос отправлен, последний {state}	{n} запроса отправлено, последний {state}	{n} запросов отправлено, последний {state}
+The newest {shown} of {total}, newest first	Последние {shown} из {total}, сначала новые
+Newest first	Сначала новые
+Clear	Очистить
+The whole GPU	Весь GPU
+No program used the GPU in the last second	За последнюю секунду ни одна программа не использовала GPU
+Of the last second, by program	За последнюю секунду, по программам
+Type a request first	Сначала введите запрос
+A request is at most {most} letters	Запрос может быть не длиннее {most} символов
+The server does not read that: {said}	Сервер не понимает такой запрос: {said}
+{name} changes something, and the console only asks questions	{name} что-то меняет, а консоль только задаёт вопросы
+Sending…	Отправляем…
+Try	Попробуйте
+Waiting	Ждёт
+Waiting for the server…	Ждём сервер…
+… {n} more line	… ещё {n} строка	… ещё {n} строки	… ещё {n} строк
+Copy reply	Копировать ответ
+Up, not answering	На связи, не отвечает
+Up	На связи
+Mending, try {tries}	Восстанавливается, попытка {tries}
+Stuck	Не восстанавливается
+Up for {held}	На связи уже {held}
+Broken for {held}, being picked up again	Нет связи уже {held}, идёт восстановление
+Stuck for {held}	Не восстанавливается уже {held}
+Answers in {time}	Отвечает за {time}
+{n} pane, kept by a server that outlives the window	{n} панель, её держит сервер, который переживёт окно	{n} панели, их держит сервер, который переживёт окно	{n} панелей, их держит сервер, который переживёт окно
+{n} pane, kept by a server that goes with the window	{n} панель, её держит сервер, который закроется вместе с окном	{n} панели, их держит сервер, который закроется вместе с окном	{n} панелей, их держит сервер, который закроется вместе с окном
+Panes	Панели
+Explain	Объяснение
+Runs	Запуски
 Schemes you made or brought from another terminal	Схемы, которые вы сделали или принесли из другого терминала
 Filter your schemes	Фильтр ваших схем
 No scheme of your own yet	Своих схем пока нет

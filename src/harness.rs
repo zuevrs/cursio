@@ -72,6 +72,11 @@
 //! answer_save [PATH]   answer the oldest dialog for a new file that the app asked for (Export Thread..., Save on a card that shows a picture
 //!                     or a table) with where to keep it: a folder keeps the name that the app suggested, any other path is the file itself;
 //!                     with none, the dialog is cancelled. A scripted run never opens the system's panel for it either, so it waits for this step
+//! diagevent KIND WORDS   puts one event into the stream of the Diagnostics page's Events card, as an event of that kind that happens now (`window`, `link`, `agent` or `call`;
+//!                     WORDS is the rest of the line); offscreen runs only
+//! diaggpu BUSY NAME:PART...   says what the GPU does, so that the page's GPU card shows the same on every Mac: BUSY is the whole percent the device is busy (or `none`), and each
+//!                     NAME:PART is a program (`_` is a space in its name) with its part of every second, from 0 to 1; offscreen runs only
+//! diagconsole REQUEST   puts REQUEST in the line of the Diagnostics page's Server console, instead of what was there (`ctl diagnostics-console-send` sends it); offscreen runs only
 //! services_ask WORDS   what the Services menu hands over when a person selects WORDS in another program and chooses Ask the agent in Cursio: they are read as
 //!                     the system's answer reads them (`deeplink::selection`) and go the road that the system's hand-over goes, so a Thread of its own opens with them on its line
 //!                     (`\n` and `\t` are escapes of WORDS; no words at all is a selection of blanks, which the window refuses in a sentence)
@@ -961,6 +966,36 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 "services_attach" => {
                     let urls: Vec<String> = split_words(rest).into_iter().map(|path| format!("file://{path}")).collect();
                     crate::open_paths::hand_over_links([crate::deeplink::files(&urls)]);
+                }
+                // What the Diagnostics page's live cards are given in a picture: an event, and what the GPU does.
+                #[cfg(feature = "offscreen")]
+                "diagevent" => {
+                    let (kind, words) = rest.split_once(' ').unwrap_or((rest, ""));
+                    match crate::diag_live::events::Kind::of(kind) {
+                        Some(kind) => crate::diag_live::events::record(kind, words),
+                        None => eprintln!("cursio: diagevent: {kind} is no kind of event"),
+                    }
+                }
+                #[cfg(feature = "offscreen")]
+                "diaggpu" => {
+                    let mut words = split_words(rest).into_iter();
+                    let busy = words.next().and_then(|word| word.parse::<u32>().ok());
+                    let parts: Vec<(String, f32)> = words
+                        .filter_map(|word| {
+                            let (name, part) = word.rsplit_once(':')?;
+                            Some((name.replace('_', " "), part.parse().ok()?))
+                        })
+                        .collect();
+                    crate::diag_live::gpu::stand_in(busy, parts);
+                }
+                #[cfg(feature = "offscreen")]
+                "diagconsole" => {
+                    let text = unescape(rest);
+                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
+                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.console_put(&text, window, cx)));
+                    } else {
+                        eprintln!("cursio: no settings to type in");
+                    }
                 }
                 // Where the person would keep the file in the dialog for a new file (Export Thread...): the path, or none for Cancel.
                 "answer_save" => {

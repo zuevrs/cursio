@@ -10,6 +10,7 @@
 use super::*;
 use crate::doctor::standing::{self, Hooks, Look, PluginLine};
 use crate::doctor::{self, Mark};
+use super::diagnostics_live::LiveView;
 use gpui_kit::ClipboardItem;
 
 const LOOKING: &str = tr_const!("Looking at this computer\u{2026}");
@@ -75,6 +76,8 @@ pub(super) struct Diagnostics {
     pub(super) storage: Option<Kept>,
     /// The count that is out now, which the page keeps so that a count that is not wanted any more is dropped.
     counting: Option<Task<()>>,
+    /// What the live cards keep (`diagnostics_live`): which are open, what the GPU said last, and the console.
+    pub(super) live: super::diagnostics_live::Live,
 }
 
 /// How the count of the folder that Cursio keeps stands: out (it is made in the background), or in.
@@ -125,6 +128,8 @@ enum Part {
     About(&'static str),
     Trouble(String),
     Row(Planned),
+    /// One of the live cards (`diagnostics_live`).
+    Live(LiveView),
 }
 
 /// The group `Storage`: how much disk Cursio's own folder takes and where it is, then the kinds in it. Nothing here deletes anything: it tells, and `Show folder` is how a person
@@ -374,6 +379,11 @@ impl SettingsView {
         if let Some(kept) = self.diagnostics.storage {
             plan.extend(storage_parts(kept));
         }
+        // What is happening to the window now: four cards, each closed until a person opens it.
+        let (live_heading, live_about) = Self::live_heading();
+        plan.push(Part::Heading(live_heading));
+        plan.push(Part::About(live_about));
+        plan.extend(LiveView::ALL.map(Part::Live));
         // The report: the look again, and the text for an issue (which waits for the first look: there is nothing to copy before it).
         plan.push(Part::Heading(tr!("Report")));
         plan.push(Part::About(tr!(REPORT_ABOUT)));
@@ -440,7 +450,7 @@ impl SettingsView {
         }
     }
 
-    fn diagnostics_ink(&self, ink: Ink) -> Hsla {
+    pub(super) fn diagnostics_ink(&self, ink: Ink) -> Hsla {
         match ink {
             Ink::Quiet => self.theme.text_dim,
             Ink::Good => self.theme.ok,
@@ -449,7 +459,7 @@ impl SettingsView {
     }
 
     /// The items of the page.
-    pub(super) fn diagnostics_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+    pub(super) fn diagnostics_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         self.diagnostics_plan()
             .into_iter()
             .map(|part| match part {
@@ -461,6 +471,7 @@ impl SettingsView {
                     let control = self.diagnostics_control(planned.control, cx);
                     self.row_told(planned.title, detail, planned.words, control)
                 }
+                Part::Live(view) => Item::Card { label: view.title(), words: view.words(), body: self.live_card(view, window, cx).into_any_element() },
             })
             .collect()
     }
@@ -471,6 +482,7 @@ impl SettingsView {
             .into_iter()
             .filter_map(|part| match part {
                 Part::Row(planned) => Some((planned.title, planned.detail.map(|(words, _)| words).unwrap_or_default(), planned.words, None)),
+                Part::Live(view) => Some((view.title(), String::new(), view.words(), None)),
                 _ => None,
             })
             .collect()
@@ -497,6 +509,7 @@ impl SettingsView {
         let Some(look) = &self.diagnostics.seen else {
             let mut out = "  diagnostics: looking\n".to_string();
             out.push_str(&stored);
+            out.push_str(&self.live_describe());
             return out;
         };
         let here = look.agents.iter().filter(|agent| agent.here()).count();
@@ -515,6 +528,7 @@ impl SettingsView {
             out.push_str(&format!("  diagnostics plugin {}: {}; {}\n", line.id, line.status, line.diagnosis));
         }
         out.push_str(&stored);
+        out.push_str(&self.live_describe());
         out.push_str(&format!("  diagnostics report: {}\n", if self.diagnostics.copied { "copied" } else { "ready" }));
         out
     }
