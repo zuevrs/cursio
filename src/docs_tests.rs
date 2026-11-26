@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+mod title_phrase_tests;
 mod claims_tests;
 mod licence_tests;
 mod update_mark_tests;
