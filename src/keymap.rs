@@ -25,6 +25,7 @@ pub mod layout;
 pub mod listen;
 pub mod live;
 pub mod modes;
+pub mod moved;
 pub mod presets;
 pub mod remap;
 pub mod reserved;
@@ -126,3 +127,6 @@ mod hard_reload_row_tests;
 // A key as it is typed into the filter of the Keyboard page: `Cmd+K`, `ctrl-shift-p`, `⇧⌘P`, and what is left to the words.
 #[cfg(test)]
 mod typed_chord_tests;
+// The default keys that moved since the last release and the one question about each: the table, when a move is due, what `Keep` writes (his b4153).
+#[cfg(test)]
+mod moved_tests;
