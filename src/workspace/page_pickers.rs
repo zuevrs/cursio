@@ -67,7 +67,7 @@ pub(super) fn folder_lines(recent: &[PathBuf], current: Option<&Path>, home: Opt
         .into_iter()
         .map(|dir| {
             let is_home = home == Some(dir);
-            let name = if is_home { "~".to_string() } else { projects::name_of(dir) };
+            let name = if is_home { "~".to_string() } else { crate::thread_scratch::display_name(dir).unwrap_or_else(|| projects::name_of(dir)) };
             let parent = if is_home { String::new() } else { dir.parent().map(|parent| projects::shown(parent, home)).unwrap_or_default() };
             FolderLine::Folder { dir: dir.to_path_buf(), name, parent, ticked: current == Some(dir) }
         })
@@ -456,6 +456,10 @@ impl Workspace {
         blank.then_some(ix)
     }
 }
+
+#[cfg(test)]
+#[path = "page_picker_scratch_tests.rs"]
+mod scratch_tests;
 
 #[cfg(test)]
 mod tests {

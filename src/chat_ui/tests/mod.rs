@@ -231,6 +231,8 @@ mod live_line_stalled;
 mod tips_facts;
 // What the Thread remembers of the branches that its agent worked on, and the part more that the tip of the chain says of one that it has not (b3382).
 mod branch_unworked;
+// The folder that was made for a Thread with no project, as the chip over the field and its tip say it: two words, and when it was made (his A1131a).
+mod scratch_folder_chip;
 // The words of a call of computer use: which calls are one, what its row and the line over the field say, the caption of its picture and the place of the pointer (b3377).
 mod computer_row;
 // The card of the windows that the agent looks at: which picture is of which window, what stands in front, how many windows and for how long (his A1105).

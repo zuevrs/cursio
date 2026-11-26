@@ -121,7 +121,8 @@ pub(super) struct Chain {
     pub third: Option<Third>,
     /// The dot of the pull request, where there is one.
     pub tone: Option<BranchTone>,
-    /// The tip: the whole path first, then the computer, the branch as it is called, how the pull request stands and, where the agent has not worked on the branch, `UNWORKED`.
+    /// The tip: the whole path first, then the computer, when the folder was made (a folder made for a Thread with no project), the branch as it is called, how the pull request stands and,
+    /// where the agent has not worked on the branch, `UNWORKED`.
     pub path: String,
     pub more: String,
     /// A press has a repository to show (the Branch view): a folder that is no repository is a label.
@@ -171,6 +172,10 @@ pub(super) fn chain(facts: &ChainFacts) -> Option<Chain> {
         None if facts.this_mac.trim().is_empty() => tr!("On this Mac").to_string(),
         None => tr_f!("On {}", facts.this_mac.trim()),
     });
+    // The chip says two words for the folder that was made for a Thread with no project, and its name on the disk is a date and an id: the tip says the date (`thread_scratch::display_name`).
+    if let Some(made) = crate::thread_scratch::made_words_of_shown(path) {
+        more.push(tr_f!("Folder made {when}", when = made));
+    }
     if let Some(branch) = named {
         more.push(if now.worktree { tr_f!("Worktree on {branch}", branch = branch) } else { tr_f!("Branch {branch}", branch = branch) });
     } else if now.worktree {

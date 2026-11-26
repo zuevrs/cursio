@@ -47,7 +47,8 @@ impl Workspace {
         self.remember_started_in(&folder, cx);
         // The projects of the panes are looked at again at once, so that the tab stands with its project in the next frame and not at the next look.
         self.projects.at = None;
-        let shown = projects::shown(&folder, crate::procinfo::home().as_deref());
+        // The two words that the Thread's folder is called by everywhere, and not the path with its date and id.
+        let shown = scratch::display_name(&folder).unwrap_or_else(|| projects::shown(&folder, crate::procinfo::home().as_deref()));
         cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is a project now", shown = shown)));
         self.touch(cx);
         cx.notify();

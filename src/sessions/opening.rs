@@ -40,8 +40,13 @@ impl Past {
 }
 
 /// A folder as a row or a line of the window names it: its last part (`/Users/me/proj` is `proj`, a slash at the end changes nothing), and the whole path where it has none
-/// (`/`). The sheet of omp's sessions says it on a row that opens in a new tab and in its search, and the line that says where a tab was opened says it too.
+/// (`/`). The sheet of omp's sessions says it on a row that opens in a new tab and in its search, and the line that says where a tab was opened says it too. A folder that was made for a Thread with
+/// no project is its two words (`thread_scratch::display_name`).
 pub fn folder_name(folder: &Path) -> String {
+    #[cfg(feature = "gui")]
+    if let Some(words) = crate::thread_scratch::display_name(folder) {
+        return words;
+    }
     folder.file_name().map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned())
 }
 

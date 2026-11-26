@@ -472,7 +472,10 @@ pub fn is_default_title(title: &str, folder: Option<&str>) -> bool {
     }
     let said = words.join(" ").to_lowercase();
     let is = |name: &str| said == name.trim().to_lowercase();
+    // A program that titles itself by its folder says the name that the folder has on the disk, and for a folder that was made for a Thread with no project that is a date and an id, which no person gave
+    // (the tab says the folder in two words: `thread_scratch::display_name`).
     folder.is_some_and(is)
+        || crate::thread_scratch::made_of(&said).is_some()
         || crate::vendors::all().iter().map(|vendor| vendor.spec()).any(|card| {
             [card.key, card.display_name, card.chip_label, card.tui_binary].into_iter().chain(card.binaries.iter().copied()).chain(card.aliases.iter().copied()).any(is)
         })
