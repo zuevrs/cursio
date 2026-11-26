@@ -17,7 +17,8 @@ use super::*;
 /// The Russian stack of the window (2026-11-26) takes the rows of the other areas down and leaves Other window files at 330: the 99 texts of the last slice of that area were asked for through `tr!`
 /// before their rows were written, and the rows of that area are still to come.
 const RU_WITHOUT_ROW: [(&str, usize); 7] = [
-    ("Workspace", 464),
+    // 465 where the stack lands without the pack of the past rows (464 with it; the scanner of this file said so on both sums).
+    ("Workspace", 465),
     ("Settings", 426),
     ("Thread", 1086),
     ("Other window files", 329),
