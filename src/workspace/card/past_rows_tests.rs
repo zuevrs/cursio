@@ -33,11 +33,16 @@ pub(super) fn window_of(cx: &mut TestAppContext, layout: TabsLayout, open: bool,
 
 /// The same in a window `width` points wide, opened at that width (a window that is resized under `sidebar::WINDOW_LEAST` after it is open keeps the least of its platform).
 pub(super) fn window_at(cx: &mut TestAppContext, width: f32, layout: TabsLayout, open: bool, tabs: u32, list: Vec<sessions::Past>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+    window_sized(cx, width, 800.0, layout, open, tabs, list)
+}
+
+/// The same in a window `height` points tall as well: a test of what the list builds needs a window that is shorter than its rows.
+pub(super) fn window_sized(cx: &mut TestAppContext, width: f32, height: f32, layout: TabsLayout, open: bool, tabs: u32, list: Vec<sessions::Past>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let guard = crate::probe::lock_window();
     let options = gpui_kit::WindowOptions {
         window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
             gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)),
-            gpui_kit::size(gpui_kit::px(width), gpui_kit::px(800.0)),
+            gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)),
         ))),
         ..Default::default()
     };
@@ -414,10 +419,11 @@ fn the_rows_list_what_agents_said_before_any_door_was_used_and_ask_nobody(cx: &m
 // ---- the list scrolls as one --------------------------------------------------------------------------------------------------------------
 
 /// The rows are part of the list's own scroll area: with thirty tabs the list scrolls, the rows are far under the tabs and none is built while they are out of sight, and at the foot of
-/// the list the rows that are in view are built and no more, with `Show 8 more` under them. (Mended to the new fact: the word of the group stood between the tabs and the rows.)
+/// the list the rows that are in view are built and no more, with `Show 8 more` under them. (Mended to the new fact: the word of the group stood between the tabs and the rows, and the
+/// window is a short one, 360 points: in a tall window all twelve rows are in view at the foot of the list, and a window that shows them all builds them all.)
 #[gpui_kit::test]
 fn the_list_scrolls_the_tabs_and_the_rows_as_one_and_builds_only_the_rows_in_view(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = window_of(cx, TabsLayout::Vertical, false, 30, sessions_of("scroll", 40));
+    let (_guard, handle, view) = window_sized(cx, 1280.0, 360.0, TabsLayout::Vertical, false, 30, sessions_of("scroll", 40));
     settle(cx, handle);
     assert_eq!(scrolled(cx, &view), 0.0, "the list is at its top");
     assert!(rows(cx, handle).is_empty(), "the rows are far under thirty tabs, and the list builds none of them: {:?}", rows(cx, handle));
