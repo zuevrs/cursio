@@ -22,7 +22,7 @@ const MENU_TABS: usize = 12;
 const MENU_NAME: usize = 30;
 
 /// What the line of a tab says at its end when the pane is all that tab has: the move takes the tab with it.
-pub(super) const CLOSES_TAB: &str = "closes tab";
+pub(super) const CLOSES_TAB: &str = tr_const!("closes tab");
 
 /// The word a side of a pane goes by in the names the scripts know its drop zone by.
 pub(super) fn side_word(side: Side) -> &'static str {
@@ -98,7 +98,7 @@ impl Workspace {
         };
         let alone = self.float.panes(&self.tabs[from]).len() == 1;
         moves.zoom = self.zoom_state(id).map(|zoomed| {
-            let (label, key, icon) = if zoomed { ("Unzoom pane", "unzoom", assets::MINIMIZE) } else { ("Zoom pane", "zoom", assets::MAXIMIZE) };
+            let (label, key, icon) = if zoomed { (tr!("Unzoom pane"), "unzoom", assets::MINIMIZE) } else { (tr!("Zoom pane"), "zoom", assets::MAXIMIZE) };
             MenuLine::new(label, key, crate::keymap::live::shown("zoom-pane"), menus::LineDo::Pane(PaneDo::Zoom)).with_icon(icon)
         });
         let hand = self.float_hand(id);
@@ -121,11 +121,11 @@ impl Workspace {
         for ((ix, tab), name) in others.into_iter().zip(numbered(&names)) {
             // The only pane of a tab takes the tab with it: the line says so, in plain faint words at its end, and choosing it is the
             // asking for it.
-            let note = if alone { CLOSES_TAB } else { "" };
+            let note = if alone { tr!(CLOSES_TAB) } else { "" };
             moves.tabs.push(MenuLine { note, ..MenuLine::new(name, format!("move-{ix}"), "", menus::LineDo::Pane(PaneDo::MoveTo(tab))) });
         }
         if !alone {
-            moves.break_out = Some(MenuLine::new("Break pane out to a tab", "break-out", "", menus::LineDo::Pane(PaneDo::BreakOut)).with_icon(assets::OPEN));
+            moves.break_out = Some(MenuLine::new(tr!("Break pane out to a tab"), "break-out", "", menus::LineDo::Pane(PaneDo::BreakOut)).with_icon(assets::OPEN));
         }
         moves
     }
@@ -229,7 +229,7 @@ impl Workspace {
     pub(super) fn beside_line(&self, tab: u64, cx: &gpui_kit::App) -> Option<String> {
         let ix = self.tabs.iter().position(|candidate| candidate.id == tab)?;
         let (_, manager) = self.helper_of_tab(ix)?;
-        Some(format!("Show beside {}", menu_name(&self.pane_name(manager, cx))))
+        Some(tr_f!("Show beside {}", menu_name(&self.pane_name(manager, cx))))
     }
 
     /// The helper `id` brought beside its Manager: out of its tab into the Manager's, where the room that `kids_beside::beside` asks for is there (at most three
@@ -248,8 +248,9 @@ impl Workspace {
         let area = self.panes_area(window);
         let Some((target, axis)) = kids_beside::beside(&self.tabs[to].root, manager, id, |pane| self.session.parent_pane(pane), area) else {
             let name = menu_name(&self.pane_name(manager, cx));
-            let (width, height) = (kids_beside::BESIDE_WIDTH, kids_beside::BESIDE_HEIGHT);
-            self.say_here(format!("No room beside {name}: a tab holds three panes at most, each {width:.0} by {height:.0} points or more"), false, cx);
+            // The sizes are made into words first: a hole with a spec is not filled from a table.
+            let (width, height) = (format!("{:.0}", kids_beside::BESIDE_WIDTH), format!("{:.0}", kids_beside::BESIDE_HEIGHT));
+            self.say_here(tr_f!("No room beside {name}: a tab holds three panes at most, each {width} by {height} points or more", name = name, width = width, height = height), false, cx);
             return;
         };
         let side = match axis {
@@ -294,7 +295,7 @@ impl Workspace {
             Ok(moved) => moved,
             Err(Refused::EndsTab) => {
                 self.say_here(
-                    "This is the only pane of its tab, so moving it closes the tab: use Move to in its menu".to_string(),
+                    tr!("This is the only pane of its tab, so moving it closes the tab: use Move to in its menu").to_string(),
                     true,
                     cx,
                 );

@@ -69,12 +69,12 @@ pub(crate) enum Declined {
 impl Declined {
     pub(crate) fn words(self) -> &'static str {
         match self {
-            Declined::Gone => "That is not asked any more",
-            Declined::Changed => "That ask changed. Open it to see",
-            Declined::Answered => "Already answered",
+            Declined::Gone => tr!("That is not asked any more"),
+            Declined::Changed => tr!("That ask changed. Open it to see"),
+            Declined::Answered => tr!("Already answered"),
             Declined::NotSent(why) => why,
-            Declined::Moved => "That Thread has gone on since",
-            Declined::Going => "Already going on",
+            Declined::Moved => tr!("That Thread has gone on since"),
+            Declined::Going => tr!("Already going on"),
         }
     }
 }

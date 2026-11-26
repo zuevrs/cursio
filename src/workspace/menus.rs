@@ -20,7 +20,7 @@ pub(super) enum PaneMenuKind {
 const CAPTION_BELOW: f32 = 2.0;
 
 /// Why `Open scrollback in editor` is greyed: the words of the palette's door when no editor is found (`editor::nobody`, pinned equal).
-const NO_EDITOR: &str = "No editor was found: Cursor, Zed or VS Code. Install one of them, then try again";
+const NO_EDITOR: &str = tr_const!("No editor was found: Cursor, Zed or VS Code. Install one of them, then try again");
 
 /// What a line of the menu of a pane does.
 #[derive(Clone, Debug)]
@@ -179,8 +179,8 @@ impl PaneMenuLines {
 /// from, and a line that nobody can take is greyed and says the same words).
 fn ask_line(taker: Taker) -> MenuLine {
     let (label, what) = match taker {
-        Taker::Pick => ("Ask agent\u{2026}", PaneDo::AskWhich),
-        _ => ("Ask agent", PaneDo::Ask),
+        Taker::Pick => (tr!("Ask agent\u{2026}"), PaneDo::AskWhich),
+        _ => (tr!("Ask agent"), PaneDo::Ask),
     };
     let line = MenuLine::pane(label, "ask", crate::keymap::live::shown("ask-agent"), what).with_icon(assets::BOT);
     MenuLine { enabled: taker != Taker::Nobody, ..line }
@@ -191,12 +191,12 @@ fn ask_line(taker: Taker) -> MenuLine {
 fn screen_groups(shows_chat: bool, selected: bool, taker: Option<Taker>) -> Vec<Vec<MenuLine>> {
     let mut about_text = Vec::new();
     if selected {
-        about_text.push(MenuLine::pane("Copy", "copy", crate::keymap::live::shown("copy"), PaneDo::Copy).with_icon(assets::COPY));
+        about_text.push(MenuLine::pane(tr!("Copy"), "copy", crate::keymap::live::shown("copy"), PaneDo::Copy).with_icon(assets::COPY));
         about_text.push(ask_line(taker.unwrap_or(Taker::Nobody)));
     }
-    let mut rest = vec![MenuLine::pane("Paste", "paste", crate::keymap::live::shown("paste"), PaneDo::Paste).with_icon(assets::PASTE)];
+    let mut rest = vec![MenuLine::pane(tr!("Paste"), "paste", crate::keymap::live::shown("paste"), PaneDo::Paste).with_icon(assets::PASTE)];
     if !shows_chat {
-        rest.push(MenuLine::pane("Select all", "select-all", crate::keymap::live::shown("select-all"), PaneDo::SelectAll).with_icon(assets::SCAN));
+        rest.push(MenuLine::pane(tr!("Select all"), "select-all", crate::keymap::live::shown("select-all"), PaneDo::SelectAll).with_icon(assets::SCAN));
     }
     vec![about_text, rest]
 }
@@ -205,16 +205,16 @@ fn screen_groups(shows_chat: bool, selected: bool, taker: Option<Taker>) -> Vec<
 /// its buttons also lists: `pane_menu_lines` drops a line of the head that a line above it already is, so that none is said twice.
 fn split_lines() -> [MenuLine; 2] {
     [
-        MenuLine::new("Split right", "split-right", crate::keymap::live::shown("split-right"), LineDo::Head(HeaderMenuDo::SplitRight)).with_icon(assets::SPLIT_RIGHT),
-        MenuLine::new("Split down", "split-down", crate::keymap::live::shown("split-down"), LineDo::Head(HeaderMenuDo::SplitDown)).with_icon(assets::SPLIT_DOWN),
+        MenuLine::new(tr!("Split right"), "split-right", crate::keymap::live::shown("split-right"), LineDo::Head(HeaderMenuDo::SplitRight)).with_icon(assets::SPLIT_RIGHT),
+        MenuLine::new(tr!("Split down"), "split-down", crate::keymap::live::shown("split-down"), LineDo::Head(HeaderMenuDo::SplitDown)).with_icon(assets::SPLIT_DOWN),
     ]
 }
 
 /// What is done to the screen of a Terminal besides the text: find in it, read it as a file, clear it, make it new. (`scrollback` is the line that
 /// `Workspace::pane_facts` made, greyed where this Mac has no editor.)
 fn screen_lines(scrollback: Option<MenuLine>, reset: Option<MenuLine>, restart: Option<MenuLine>) -> Vec<MenuLine> {
-    let find = MenuLine::pane("Find", "find", crate::keymap::live::shown("find"), PaneDo::Find).with_icon(assets::SEARCH);
-    let clear = MenuLine::pane("Clear screen", "clear", crate::keymap::live::shown("clear-screen"), PaneDo::Clear).with_icon(assets::ERASER);
+    let find = MenuLine::pane(tr!("Find"), "find", crate::keymap::live::shown("find"), PaneDo::Find).with_icon(assets::SEARCH);
+    let clear = MenuLine::pane(tr!("Clear screen"), "clear", crate::keymap::live::shown("clear-screen"), PaneDo::Clear).with_icon(assets::ERASER);
     std::iter::once(find).chain(scrollback).chain(std::iter::once(clear)).chain(reset).chain(restart).collect()
 }
 
@@ -225,7 +225,7 @@ fn restart_line(not_now: Option<restart::NotNow>) -> MenuLine {
         enabled: not_now.is_none(),
         why_not: not_now.map(|why| why.says),
         why_title: not_now.map_or("", |why| why.title),
-        ..MenuLine::pane("Restart shell", "restart", "", PaneDo::Restart).with_icon(assets::RELOAD)
+        ..MenuLine::pane(tr!("Restart shell"), "restart", "", PaneDo::Restart).with_icon(assets::RELOAD)
     }
 }
 
@@ -243,9 +243,9 @@ fn rename_line() -> MenuLine {
 /// tabs do (`alone`).
 fn close_line(alone: bool) -> MenuLine {
     MenuLine {
-        note: if alone { move_pane::CLOSES_TAB } else { "" },
+        note: if alone { tr!(move_pane::CLOSES_TAB) } else { "" },
         destructive: true,
-        ..MenuLine::pane("Close pane", "close", crate::keymap::live::shown("close-pane"), PaneDo::Close).with_icon(assets::CLOSE)
+        ..MenuLine::pane(tr!("Close pane"), "close", crate::keymap::live::shown("close-pane"), PaneDo::Close).with_icon(assets::CLOSE)
     }
 }
 
@@ -260,8 +260,8 @@ fn close_others_line() -> MenuLine {
 fn scrollback_line(listed: bool) -> MenuLine {
     MenuLine {
         enabled: listed,
-        why_not: (!listed).then_some(NO_EDITOR),
-        ..MenuLine::pane("Open scrollback in editor", "open-scrollback", "", PaneDo::OpenScrollback).with_icon(assets::FILE_TEXT)
+        why_not: (!listed).then_some(tr!(NO_EDITOR)),
+        ..MenuLine::pane(tr!("Open scrollback in editor"), "open-scrollback", "", PaneDo::OpenScrollback).with_icon(assets::FILE_TEXT)
     }
 }
 
@@ -290,7 +290,7 @@ pub(super) fn link_lines(link: &crate::links::Link) -> Vec<MenuLine> {
 /// head carries them (`Workspace::window_groups_of`), its `bar-more` opens them as a menu of their own.
 pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuLines {
     let PaneFacts { shows_chat, selected, taker, zoom, float, new_float, tabs, break_out, window, head, carry, managers, scrollback, close, restart, read, link, close_others, rename, reset } = facts;
-    let move_to = || (!tabs.is_empty()).then(|| MenuLine::new("Move to\u{2026}", "move", "", LineDo::Tabs).with_icon(assets::SWAP));
+    let move_to = || (!tabs.is_empty()).then(|| MenuLine::new(tr!("Move to\u{2026}"), "move", "", LineDo::Tabs).with_icon(assets::SWAP));
     let mut groups = screen_groups(shows_chat, selected, taker);
     // What the right button is on stands first: the link or the path of the screen's text that is under it (`link_lines`), a group of its own.
     if kind == PaneMenuKind::Screen {
@@ -470,7 +470,7 @@ impl Workspace {
                 // A side is asked of a Thread, whichever way its agent forks, so its line is not one of the carries: it is added here, under
                 // them, for a Thread that may have a side (or has its card open).
                 if self.side_thread_in(id, cx).is_some() {
-                    carry.push(MenuLine::new("Ask on the side", "side", crate::keymap::live::shown("ask-on-the-side"), LineDo::Side));
+                    carry.push(MenuLine::new(tr!("Ask on the side"), "side", crate::keymap::live::shown("ask-on-the-side"), LineDo::Side));
                 }
                 carry
             },
@@ -479,7 +479,7 @@ impl Workspace {
                     .into_iter()
                     .map(|ManagerLine { label, key, what, why_not }| MenuLine {
                         why_not,
-                        why_title: "Older Cursio server",
+                        why_title: tr!("Older Cursio server"),
                         enabled: why_not.is_none(),
                         ..MenuLine::new(label, key, "", LineDo::Manager(what))
                     })
@@ -566,7 +566,7 @@ impl Workspace {
     /// to copy and no shell to find in, clear or restart.
     pub(super) fn browser_menu_lines(&self, id: PaneId, cx: &gpui_kit::App) -> PaneMenuLines {
         let moves = self.move_lines(id, cx);
-        let move_to = (!moves.tabs.is_empty()).then(|| MenuLine::new("Move to\u{2026}", "move", "", LineDo::Tabs).with_icon(assets::SWAP));
+        let move_to = (!moves.tabs.is_empty()).then(|| MenuLine::new(tr!("Move to\u{2026}"), "move", "", LineDo::Tabs).with_icon(assets::SWAP));
         let in_tab = self.tab_of_pane(id).and_then(|ix| self.tabs.get(ix)).map(|tab| self.float.panes(tab).len());
         // The head of a Browser pane has ONE `...`: the page's lines come first, then a rule, then the pane's.
         let mut groups = if self.is_browser_pane(id) { self.page_menu_groups() } else { Vec::new() };
@@ -589,7 +589,7 @@ impl Workspace {
     /// back, put it back in the split, or close it. The pane is not drawn, so the keyboard is not given to it (`note_focus` leaves a float that is put away
     /// alone).
     pub(super) fn open_chip_menu(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let show = MenuLine::pane("Show pane", "float-show", "", PaneDo::Show(id)).with_icon(assets::PIP);
+        let show = MenuLine::pane(tr!("Show pane"), "float-show", "", PaneDo::Show(id)).with_icon(assets::PIP);
         let about_it: Vec<MenuLine> = self.show_all_line(id).into_iter().chain(std::iter::once(show)).chain(self.move_lines(id, cx).float).collect();
         let menu = PaneMenuLines { groups: vec![about_it, vec![close_line(false)]] };
         self.open_menu_lines(id, at, menu, window, cx);
@@ -602,7 +602,7 @@ impl Workspace {
         let lines: Vec<MenuLine> = self
             .show_all_line(first)
             .into_iter()
-            .chain(panes.into_iter().map(|pane| MenuLine::pane(&format!("Show {}", self.float_look(pane, cx).name), &format!("float-show-{pane}"), "", PaneDo::Show(pane)).with_icon(assets::PIP)))
+            .chain(panes.into_iter().map(|pane| MenuLine::pane(&tr_f!("Show {}", self.float_look(pane, cx).name), &format!("float-show-{pane}"), "", PaneDo::Show(pane)).with_icon(assets::PIP)))
             .collect();
         self.open_menu_lines(first, at, PaneMenuLines { groups: vec![lines] }, window, cx);
     }
@@ -716,7 +716,7 @@ impl Workspace {
             // an element lower than 26 points, which is as low as the caption gets (a row is 30 and the pitch 32).
             menu = menu.item(
                 PopupMenuItem::element(move |_, _| {
-                    let words = div().flex_none().self_end().pb(px(CAPTION_BELOW)).text_size(px(11.0)).text_color(theme.text_faint).child("Move to");
+                    let words = div().flex_none().self_end().pb(px(CAPTION_BELOW)).text_size(px(11.0)).text_color(theme.text_faint).child(tr!("Move to"));
                     probe::named(words, || "pane-menu-move-title".to_string())
                 })
                 .disabled(true),
@@ -967,39 +967,39 @@ impl Workspace {
         let mut items = vec![item(super::card::ADD_TO_PROMPT, "mention", FilesDo::Mention)];
         match agent {
             Who::One(name) => {
-                items.push((format!("Add to {name}\u{2019}s prompt"), "mention-agent".to_string(), FilesDo::MentionAgent));
+                items.push((tr_f!("Add to {name}\u{2019}s prompt", name = name), "mention-agent".to_string(), FilesDo::MentionAgent));
             }
             Who::Many => {
-                items.push(item("Add to an agent\u{2019}s prompt\u{2026}", "mention-agent", FilesDo::MentionAgent));
+                items.push(item(tr!("Add to an agent\u{2019}s prompt\u{2026}"), "mention-agent", FilesDo::MentionAgent));
             }
             Who::Here(_) | Who::Nobody => {}
         }
         if !dir && changed {
-            items.push(item("Show what changed", "diff", FilesDo::Diff));
+            items.push(item(tr!("Show what changed"), "diff", FilesDo::Diff));
             // What the last commit has of it, beside what changed: a file of this Mac only (the git of another computer is not asked from here).
             if !far {
-                items.push(item("View at HEAD", "view-head", FilesDo::ViewAtHead));
+                items.push(item(tr!("View at HEAD"), "view-head", FilesDo::ViewAtHead));
             }
         }
         // The commits that touched it, renames followed: a file of this Mac only (the git of another computer is not asked from here).
         if !dir && !far {
-            items.push(item("File history", "file-history", FilesDo::History));
+            items.push(item(tr!("File history"), "file-history", FilesDo::History));
         }
         if far {
             // What is on another computer is not for the Finder or the apps of this Mac: a file of it is brought here first.
             if dir {
-                items.push(item("Open a tab here", "tab", FilesDo::Tab));
+                items.push(item(tr!("Open a tab here"), "tab", FilesDo::Tab));
             } else {
-                items.push(item("Download\u{2026}", "download", FilesDo::Download));
+                items.push(item(tr!("Download\u{2026}"), "download", FilesDo::Download));
             }
             items.extend(door_item);
         } else if dir {
-            items.push(item("Open a tab here", "tab", FilesDo::Tab));
-            items.push(item(crate::os_words::file_words("Show in Finder"), "show", FilesDo::Show));
+            items.push(item(tr!("Open a tab here"), "tab", FilesDo::Tab));
+            items.push(item(tr!(crate::os_words::file_words(tr_const!("Show in Finder"))), "show", FilesDo::Show));
             items.extend(door_item);
         } else {
-            items.push(item(crate::os_words::file_words("Show in Finder"), "show", FilesDo::Show));
-            items.push(item("Open", "open", FilesDo::Open));
+            items.push(item(tr!(crate::os_words::file_words(tr_const!("Show in Finder"))), "show", FilesDo::Show));
+            items.push(item(tr!("Open"), "open", FilesDo::Open));
             items.extend(door_item);
             for editor in files::editors() {
                 // The editor that has its own entry above is not offered twice.
@@ -1009,8 +1009,8 @@ impl Workspace {
                 items.push((tr_f!("Open in {}", editor.name), format!("edit-{}", probe::slug(editor.name, || "editor".into())), FilesDo::Edit(editor.app)));
             }
         }
-        items.push(item("Copy path", "copy", FilesDo::CopyPath));
-        items.push(item("Copy path from the project", "copy-relative", FilesDo::CopyRelative));
+        items.push(item(tr!("Copy path"), "copy", FilesDo::CopyPath));
+        items.push(item(tr!("Copy path from the project"), "copy-relative", FilesDo::CopyRelative));
         items
     }
 
@@ -1050,7 +1050,7 @@ impl Workspace {
                 };
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
                 if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
-                    self.say(id, "Copied".to_string(), false, cx);
+                    self.say(id, tr!("Copied").to_string(), false, cx);
                 }
             }
             // The settings are where the computers are, and the sheet that sends and fetches files is theirs.

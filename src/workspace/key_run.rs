@@ -82,7 +82,7 @@ impl Workspace {
     pub(super) fn run_key_script(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(script) = live::scripts().get(at).cloned() else { return };
         if let Some(computer) = self.machine.clone() {
-            self.notice(format!("{} is a program of {}, and this window is of {computer}", script.name, crate::this_computer::in_a_sentence()), true, cx);
+            self.notice(tr_f!("{} is a program of {}, and this window is of {computer}", script.name, crate::this_computer::in_a_sentence(), computer = computer), true, cx);
             return;
         }
         let folder = script.cwd.as_deref().map(PathBuf::from).or_else(|| self.current_directory(cx));
@@ -173,14 +173,14 @@ impl Workspace {
         let wide = (width - 2.0 * INSET).clamp(0.0, CARD_WIDTH);
         let top = self.bar_height() + design::LG;
         let no = probe::named(
-            widgets::button("key-run-ask-no", "Not now", widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+            widgets::button("key-run-ask-no", tr!("Not now"), widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.answer_key_run(false, window, cx);
             })),
             || "key-run-ask-no".to_string(),
         );
         let yes = probe::named(
-            widgets::button("key-run-ask-yes", "Run", widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+            widgets::button("key-run-ask-yes", tr!("Run"), widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.answer_key_run(true, window, cx);
             })),
@@ -199,12 +199,12 @@ impl Workspace {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(anatomy::head(
                 &theme,
-                format!("Run {} from a key?", ask.script.name),
-                [anatomy::sub(theme.text_dim).child(SharedString::from("A line of your own file asks to run a program. It is asked once for each line."))],
+                tr_f!("Run {} from a key?", ask.script.name),
+                [anatomy::sub(theme.text_dim).child(SharedString::from(tr!("A line of your own file asks to run a program. It is asked once for each line.")))],
             ))
-            .child(fact("Program", ask.script.line.clone()))
-            .child(fact("Folder", shown_folder(ask.folder.as_deref())))
-            .child(fact("Key", keys_words(&ask.script)))
+            .child(fact(tr!("Program"), ask.script.line.clone()))
+            .child(fact(tr!("Folder"), shown_folder(ask.folder.as_deref())))
+            .child(fact(tr!("Key"), keys_words(&ask.script)))
             .child(anatomy::foot([no.into_any_element(), yes.into_any_element()]));
         Some(
             div()
@@ -243,8 +243,8 @@ fn found_program(script: &Script, folder: Option<&Path>) -> Result<Vec<String>, 
             words[0] = path.to_string_lossy().into_owned();
             Ok(words)
         }
-        Err(crate::terminal_command::Why::NotAProgram(_)) => Err(Outcome::NotStarted(format!("{program} is not a program that can run"))),
-        Err(_) => Err(Outcome::NotStarted(format!("{program} is not there"))),
+        Err(crate::terminal_command::Why::NotAProgram(_)) => Err(Outcome::NotStarted(tr_f!("{program} is not a program that can run", program = program))),
+        Err(_) => Err(Outcome::NotStarted(tr_f!("{program} is not there", program = program))),
     }
 }
 

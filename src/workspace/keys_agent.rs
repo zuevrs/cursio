@@ -39,7 +39,7 @@ impl Workspace {
             keys_agent::start_line(command, brief)
         };
         let Some(line) = line else {
-            return Err("That agent does not take a first message when it starts, so it cannot be handed this".to_string());
+            return Err(tr!("That agent does not take a first message when it starts, so it cannot be handed this").to_string());
         };
         let whole = self.machine.is_none() && crate::handoff::went_whole_for_the_shell(line.len(), &shell, brief);
         let folder = crate::config::config_path().parent().map(Path::to_path_buf).filter(|dir| dir.is_dir());
@@ -50,7 +50,7 @@ impl Workspace {
             self.split_into(Axis::Columns, folder, input, window, cx);
         }
         if whole {
-            let who = crate::agents::binary_of(command).unwrap_or("the agent");
+            let who = crate::agents::binary_of(command).unwrap_or(tr!("the agent"));
             self.say_here(crate::handoff::typed_whole_words(&shell, who), false, cx);
         }
         Ok(())

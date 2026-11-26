@@ -22,10 +22,10 @@ const LIST_ROOM: f32 = 420.0;
 const DETAIL_LINES: usize = 10;
 
 /// The name of the list in every menu and in the palette.
-pub(crate) const NOTICES: &str = "Notices";
+pub(crate) const NOTICES: &str = tr_const!("Notices");
 
 /// What the list says when there is nothing in it.
-const NOTHING: &str = "Nothing to tell.";
+const NOTHING: &str = tr_const!("Nothing to tell.");
 
 /// What the window keeps of the notices: the list, whether its card is open, the keyboard it holds while it is, which rows have their `Details` open, and what each
 /// Thread has said of its tool servers so far (so that the words of the notice are of everything said, and a fact told again changes nothing).
@@ -46,7 +46,7 @@ pub(super) fn forget_names() {
 /// The row of a menu that opens the list: `Notices`, and for the problems that nobody has looked at yet their count, as `Notices (2)`. Facts never count
 /// (`Notices::unseen_problems`), so a window that only has facts has the plain word.
 pub(crate) fn menu_words(unseen: usize) -> String {
-    if unseen == 0 { NOTICES.to_string() } else { format!("{NOTICES} ({unseen})") }
+    if unseen == 0 { tr!(NOTICES).to_string() } else { format!("{} ({unseen})", tr!(NOTICES)) }
 }
 
 impl Workspace {
@@ -112,11 +112,11 @@ impl Workspace {
     pub(super) fn agent_update_noted(&mut self, key: &str, ending: &Ending, cx: &mut Context<Self>) {
         let Some(name) = crate::vendors::by_key(key).map(|vendor| vendor.spec().display_name) else { return };
         let (notice, details) = match ending {
-            Ending::Took { now } => (Notice::fact(format!("{name} is now on {now}")), None),
-            Ending::DidNotTake { still } => (Notice::problem(format!("{name} is still on {still}: the update did not take")), None),
-            Ending::Unread { why } => (Notice::problem(format!("The version of {name} could not be read after its update")), Some(why.clone())),
-            Ending::NotEnded => (Notice::problem(format!("The update of {name} did not end: look at its tab")), None),
-            Ending::NotRun => (Notice::fact(format!("The update line of {name} was not run")), None),
+            Ending::Took { now } => (Notice::fact(tr_f!("{name} is now on {now}", name = name, now = now)), None),
+            Ending::DidNotTake { still } => (Notice::problem(tr_f!("{name} is still on {still}: the update did not take", name = name, still = still)), None),
+            Ending::Unread { why } => (Notice::problem(tr_f!("The version of {name} could not be read after its update", name = name)), Some(why.clone())),
+            Ending::NotEnded => (Notice::problem(tr_f!("The update of {name} did not end: look at its tab", name = name)), None),
+            Ending::NotRun => (Notice::fact(tr_f!("The update line of {name} was not run", name = name)), None),
             Ending::Closed => return,
         };
         let notice = notice.of_agent(name).keyed(format!("update-{key}"));
@@ -170,10 +170,10 @@ impl Workspace {
         let top = self.bar_height() + design::SM;
         let now = crate::update_check::now();
         let rows: Vec<Notice> = self.notices_list.list.newest_first().cloned().collect();
-        let mut head = div().flex().items_center().justify_between().child(anatomy::head(&theme, NOTICES, std::iter::empty()));
+        let mut head = div().flex().items_center().justify_between().child(anatomy::head(&theme, tr!(NOTICES), std::iter::empty()));
         if !rows.is_empty() {
             head = head.child(probe::named(
-                widgets::button("notices-clear", "Clear all", widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                widgets::button("notices-clear", tr!("Clear all"), widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     this.notices_list.list.clear();
                     this.notices_list.details.clear();
@@ -194,7 +194,7 @@ impl Workspace {
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .child(head);
         if rows.is_empty() {
-            list = list.child(probe::named(anatomy::sub(theme.text_dim).child(NOTHING), || "notices-empty".to_string()));
+            list = list.child(probe::named(anatomy::sub(theme.text_dim).child(tr!(NOTHING)), || "notices-empty".to_string()));
         } else {
             let mut body = div().id("notices-body").flex().flex_col().gap(px(anatomy::GAP)).max_h(px(LIST_ROOM)).overflow_y_scroll();
             for (at, notice) in rows.iter().enumerate() {
@@ -263,7 +263,7 @@ impl Workspace {
                     .text_size(px(11.5))
                     .text_color(theme.text_dim)
                     .hover(move |style| style.text_color(theme.text))
-                    .child(if open { "Hide details" } else { "Details" })
+                    .child(if open { tr!("Hide details") } else { tr!("Details") })
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
                         if !this.notices_list.details.remove(&id) {
@@ -275,7 +275,7 @@ impl Workspace {
             )
         });
         let dismiss = probe::named(
-            controls::small_button(("notice-dismiss", id as usize), assets::CLOSE, theme).tip("Dismiss", None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            controls::small_button(("notice-dismiss", id as usize), assets::CLOSE, theme).tip(tr!("Dismiss"), None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.notices_list.list.dismiss(id);
                 this.notices_list.details.remove(&id);

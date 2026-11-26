@@ -37,7 +37,7 @@ impl Workspace {
                 // The bin that did not take it is called as the system calls it: the bin of a Mac, the Recycle Bin of Windows.
                 let bin_name = delete::system_bin().map_or("bin", |bin| bin.name());
                 let hint = match &bin_said_no {
-                    Some(why) => format!("The {bin_name} did not take it: {why}. {}", fate.question(&name)),
+                    Some(why) => tr_f!("The {bin_name} did not take it: {why}. {}", fate.question(&name), bin_name = bin_name, why = why),
                     None => fate.question(&name),
                 };
                 let state = if bin_said_no.is_some() { format!("{id}:for-good") } else { id.to_string() };
@@ -100,8 +100,13 @@ impl Workspace {
         if by_dark {
             cx.emit(WorkspaceEvent::Setting(Pick::ThemeDark(ThemeChoice::Auto)));
         }
-        let back = if worn || by_theme || by_light || by_dark { format!(" The window is back in {}.", own.name) } else { String::new() };
-        let said = if was_gone { format!("The look {name} was already gone.{back}") } else { format!("Deleted the look {name}.{back}") };
+        // Four whole sentences: the one about the window is part of the sentence it follows, not a piece put after it.
+        let said = match (was_gone, worn || by_theme || by_light || by_dark) {
+            (true, true) => tr_f!("The look {name} was already gone. The window is back in {own}.", name = name, own = own.name),
+            (true, false) => tr_f!("The look {name} was already gone.", name = name),
+            (false, true) => tr_f!("Deleted the look {name}. The window is back in {own}.", name = name, own = own.name),
+            (false, false) => tr_f!("Deleted the look {name}.", name = name),
+        };
         self.say_here(said, false, cx);
         cx.notify();
     }

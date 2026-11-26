@@ -53,16 +53,16 @@ pub(super) fn merge_of(pr: &gitops::Pr) -> Merge {
 pub(super) fn line_of(pr: &gitops::Pr) -> Option<String> {
     let base = if pr.base.is_empty() { "main" } else { pr.base.as_str() };
     match merge_of(pr) {
-        Merge::Merged => Some(format!("Merged into {base} as #{}", pr.number)),
+        Merge::Merged => Some(tr_f!("Merged into {base} as #{}", pr.number, base = base)),
         // The one sentence of a conflict is `ship::conflict_said`: the popover of the chip in the Changes panel says it in the same words.
         Merge::Blocked => Some(ship::conflict_said(pr)),
         Merge::Waiting => pr.holds().first().map(|hold| match hold {
-            Hold::Pending { total: 1, .. } => "Waiting for its check: it is still running".to_string(),
-            Hold::Pending { running, total } => format!("Waiting for checks: {running} of {total} still running"),
-            Hold::Unclear => "Waiting for checks: GitHub did not say how one stands".to_string(),
-            Hold::ReviewRequired => "Waiting for a review: it cannot be merged without one".to_string(),
-            Hold::Draft => "A draft: it cannot be merged yet".to_string(),
-            _ => "Waiting for GitHub to say whether it merges cleanly".to_string(),
+            Hold::Pending { total: 1, .. } => tr!("Waiting for its check: it is still running").to_string(),
+            Hold::Pending { running, total } => tr_f!("Waiting for checks: {running} of {total} still running", running = running, total = total),
+            Hold::Unclear => tr!("Waiting for checks: GitHub did not say how one stands").to_string(),
+            Hold::ReviewRequired => tr!("Waiting for a review: it cannot be merged without one").to_string(),
+            Hold::Draft => tr!("A draft: it cannot be merged yet").to_string(),
+            _ => tr!("Waiting for GitHub to say whether it merges cleanly").to_string(),
         }),
         Merge::Ready | Merge::Unknown => None,
     }

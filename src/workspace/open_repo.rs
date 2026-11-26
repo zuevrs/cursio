@@ -19,8 +19,8 @@ use futures::StreamExt as _;
 pub(super) const ADDRESS: &str = "open-repository-address";
 pub(super) const FOLDER: &str = "open-repository-folder";
 
-const ADDRESS_HINT: &str = "Which git repository? Paste its address (https://github.com/owner/repo) or owner/repo, then Enter. Esc leaves.";
-const FOLDER_HINT: &str = "Where should it go? A folder that is not there yet is made for it. Enter clones it, Esc leaves.";
+const ADDRESS_HINT: &str = tr_const!("Which git repository? Paste its address (https://github.com/owner/repo) or owner/repo, then Enter. Esc leaves.");
+const FOLDER_HINT: &str = tr_const!("Where should it go? A folder that is not there yet is made for it. Enter clones it, Esc leaves.");
 
 /// What the window keeps of a clone that is going on: one at a time.
 #[derive(Default)]
@@ -74,14 +74,14 @@ pub(super) enum Progress {
 /// The line while a clone goes on: what is cloned and, once git has said, how far.
 fn cloning_words(shown: &str, said: Option<&str>) -> String {
     match said {
-        Some(said) => format!("Cloning {shown}\u{2026} {said}"),
-        None => format!("Cloning {shown}\u{2026}"),
+        Some(said) => tr_f!("Cloning {shown}\u{2026} {said}", shown = shown, said = said),
+        None => tr_f!("Cloning {shown}\u{2026}", shown = shown),
     }
 }
 
 /// The line when a clone did not end: what it was and why, in one line.
 fn failed_words(shown: &str, error: &gitops::Error) -> String {
-    crate::graphemes::head(&format!("{shown} did not open: {}", clone::why(error, shown)), 200).to_string()
+    crate::graphemes::head(&tr_f!("{shown} did not open: {}", clone::why(error, shown), shown = shown), 200).to_string()
 }
 
 /// The folder that a repository is put in when the person does not say: where they keep projects. The first folder that the settings name for
@@ -121,7 +121,7 @@ pub(super) fn folder_for(typed: &str, name: &str, parent: &Path, home: Option<&P
         return Ok(parent.join(name));
     }
     if typed.chars().any(|ch| ch.is_control() || crate::graphemes::is_unseen(ch)) {
-        return Err("A folder has no line break or hidden mark in its name".to_string());
+        return Err(tr!("A folder has no line break or hidden mark in its name").to_string());
     }
     let path = if typed.contains('/') || typed.starts_with('~') {
         PathBuf::from(worktree::expand(typed, home))
@@ -129,13 +129,13 @@ pub(super) fn folder_for(typed: &str, name: &str, parent: &Path, home: Option<&P
         parent.join(typed)
     };
     if !path.is_absolute() {
-        return Err("Give the whole path of the folder, or begin it with ~/".to_string());
+        return Err(tr!("Give the whole path of the folder, or begin it with ~/").to_string());
     }
     if path.components().any(|part| matches!(part, std::path::Component::ParentDir | std::path::Component::CurDir)) {
-        return Err("A folder is named, not walked to: take the .. or the . out of it".to_string());
+        return Err(tr!("A folder is named, not walked to: take the .. or the . out of it").to_string());
     }
     if path.parent().is_none() {
-        return Err("That is the whole disk: give a folder of its own".to_string());
+        return Err(tr!("That is the whole disk: give a folder of its own").to_string());
     }
     Ok(path.components().collect())
 }
@@ -154,7 +154,7 @@ impl Workspace {
             }
             return;
         }
-        self.ask_address(String::new(), ADDRESS_HINT.to_string(), window, cx);
+        self.ask_address(String::new(), tr!(ADDRESS_HINT).to_string(), window, cx);
     }
 
     fn ask_address(&mut self, preset: String, hint: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -195,13 +195,13 @@ impl Workspace {
             Ok(found) => found,
             // Asked again, with what was typed and what is wrong with it said where the question was.
             Err(why) => {
-                self.ask_address(text.trim().to_string(), format!("{why}. Type it again, or press Esc to leave."), window, cx);
+                self.ask_address(text.trim().to_string(), tr_f!("{why}. Type it again, or press Esc to leave.", why = why), window, cx);
                 return;
             }
         };
         let parent = self.repository_parent();
         let preset = projects::shown(&parent.join(&found.name), crate::procinfo::home().as_deref());
-        self.ask_folder(&Carried { address: text.trim().to_string() }, preset, FOLDER_HINT.to_string(), window, cx);
+        self.ask_folder(&Carried { address: text.trim().to_string() }, preset, tr!(FOLDER_HINT).to_string(), window, cx);
     }
 
     fn folder_answered(&mut self, state: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -212,13 +212,13 @@ impl Workspace {
         let dest = match folder_for(&typed, &found.name, &self.repository_parent(), home.as_deref()) {
             Ok(dest) => dest,
             Err(why) => {
-                self.ask_folder(&carried, typed, format!("{why}. Type it again, or press Esc to leave."), window, cx);
+                self.ask_folder(&carried, typed, tr_f!("{why}. Type it again, or press Esc to leave.", why = why), window, cx);
                 return;
             }
         };
         // A folder that is there is never written over, and an empty one is not taken either: it is asked again, with the reason.
         if dest.symlink_metadata().is_ok() {
-            let hint = format!("{} is there already. A clone is never written over a folder: give one that is not there.", projects::shown(&dest, home.as_deref()));
+            let hint = tr_f!("{} is there already. A clone is never written over a folder: give one that is not there.", projects::shown(&dest, home.as_deref()));
             self.ask_folder(&carried, projects::shown(&dest, home.as_deref()), hint, window, cx);
             return;
         }
@@ -283,9 +283,9 @@ impl Workspace {
                         let home = crate::procinfo::home();
                         let where_to = projects::shown(&cloned.path, home.as_deref());
                         self.open_folder_chosen(cloned.path, window, cx);
-                        self.notice(format!("Cloned {shown} into {where_to}"), false, cx);
+                        self.notice(tr_f!("Cloned {shown} into {where_to}", shown = shown, where_to = where_to), false, cx);
                     }
-                    Err(gitops::Error::Cancelled) => self.notice(format!("Stopped cloning {shown}. Nothing of it was kept."), false, cx),
+                    Err(gitops::Error::Cancelled) => self.notice(tr_f!("Stopped cloning {shown}. Nothing of it was kept.", shown = shown), false, cx),
                     Err(error) => self.notice(failed_words(shown, &error), true, cx),
                 }
             }

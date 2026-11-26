@@ -219,7 +219,7 @@ impl Laid {
 /// than that, `2 of 4`. The rest are there with their family and each of them says how it stands itself (`Face::word`), so the number is
 /// one that can be checked against the cards under it, and no more words than that follow it (a head used to add `+2 manager's`).
 pub(super) fn head_count(number: usize, cards: usize) -> String {
-    if cards > number { format!("{number} of {cards}") } else { number.to_string() }
+    if cards > number { tr_f!("{number} of {cards}", number = number, cards = cards) } else { number.to_string() }
 }
 
 /// What the head of a tray says of its cards in one line, for a script, as it is drawn: the label and `head_count`.
@@ -333,11 +333,11 @@ impl Column {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Column::NeedsInput => "Needs you",
+            Column::NeedsInput => tr!("Needs you"),
             // An agent works and a process runs (`words_running`): the lane was the one place that said Running for an agent.
             Column::Working => crate::words_running::AGENTS_WORKING.working,
-            Column::ReviewReady => "Review",
-            Column::IdleDone => "Done",
+            Column::ReviewReady => tr!("Review"),
+            Column::IdleDone => tr!("Done"),
         }
     }
 
@@ -417,14 +417,10 @@ impl Alerts {
 
     /// What the button says of them when it is rested on.
     pub(super) fn words(self) -> String {
-        let asks = match self.asking {
-            0 => None,
-            1 => Some("1 tab needs you".to_string()),
-            many => Some(format!("{many} tabs need you")),
-        };
-        let looks = (self.review > 0).then(|| format!("{} to review", self.review));
+        let asks = (self.asking > 0).then(|| tr_n!(self.asking, "{n} tab needs you", "{n} tabs need you"));
+        let looks = (self.review > 0).then(|| tr_f!("{} to review", self.review));
         match (asks, looks) {
-            (None, None) => "Nothing waits for you".to_string(),
+            (None, None) => tr!("Nothing waits for you").to_string(),
             (Some(asks), None) => asks,
             (None, Some(looks)) => looks,
             (Some(asks), Some(looks)) => format!("{asks}, {looks}"),

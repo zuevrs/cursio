@@ -16,8 +16,8 @@ pub(crate) fn words(said: &str, now: i64) -> Option<String> {
         return None;
     }
     Some(match limit_resume::reset_of(said, None, now) {
-        Some(at) => format!("Limit \u{b7} back in {}", crate::elapsed::span_fine(at - now)),
-        None => "Limit".to_string(),
+        Some(at) => tr_f!("Limit \u{b7} back in {}", crate::elapsed::span_fine(at - now)),
+        None => tr!("Limit").to_string(),
     })
 }
 

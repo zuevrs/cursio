@@ -225,7 +225,7 @@ fn zone_offset(at: i64) -> i64 {
 
 /// What the Thread says of itself when it has gone on: that the window did it, and when.
 pub(crate) fn went_on_words(now: i64) -> String {
-    format!("Went on by itself at {}, when the limit reset", clock_at(now))
+    tr_f!("Went on by itself at {}, when the limit reset", clock_at(now))
 }
 
 // ---- the window ---------------------------------------------------------------------------------------------------------------------

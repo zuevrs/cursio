@@ -24,7 +24,7 @@ impl Workspace {
             self.close_palette(window, cx);
         }
         let entries = Self::rebindable_commands().into_iter().map(Entry::rebind).collect();
-        let nothing = "No command has keys that can be changed here.".to_string();
+        let nothing = tr!("No command has keys that can be changed here.").to_string();
         let theme = self.theme;
         let palette = cx.new(|cx| Palette::rebinding(entries, nothing, theme, window, cx));
         self.show_palette(palette, window, cx);
