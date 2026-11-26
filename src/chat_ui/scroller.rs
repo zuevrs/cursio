@@ -1165,12 +1165,14 @@ impl RenderOnce for MessageScroller {
             .when(self.jump_button && jump_button_visibility > 0., |this| {
                 let state = self.state.clone();
 
+                // The way back comes and goes by its opacity alone: it stays where it is while it fades. The kit's own button also rose half a rem as it came, which is a
+                // slide, and the button of Cursor's Thread only fades.
                 this.child(
                     div()
                         .absolute()
                         .left_0()
                         .right_0()
-                        .bottom(rems(0.5 + jump_button_visibility * 0.5))
+                        .bottom(rems(1.0))
                         .flex()
                         .justify_center()
                         .opacity(jump_button_visibility)
