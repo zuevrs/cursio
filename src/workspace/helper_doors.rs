@@ -4,7 +4,7 @@
 //! What the head has of them is told to its width arithmetic as two numbers (`HeaderChips::parent_chars`, `to_tab`), and drawn here.
 
 use super::*;
-use crate::design;
+use crate::{design, family};
 
 /// The most letters of a Manager's name that the chip counts: a longer name is cut by the chip.
 pub(super) const PARENT_LETTERS: usize = 14;
@@ -30,14 +30,27 @@ impl Workspace {
         self.session.parent_pane(id).filter(|parent| *parent != id && self.panes.contains_key(parent) && self.tab_of_pane(*parent).is_some())
     }
 
+    /// The door that the pane `helper` has between its tab and its Manager's: `Beside` while it has a tab of its own and the Manager stands in another, `ToTab` while it stands in
+    /// the Manager's tab with other panes. None for a pane that nobody here began and for a lone pane in the Manager's tab. The head of the pane, the roster of its Manager (in the
+    /// head of a Terminal Manager and over the field of a Thread) and the lines of the family's menu all read this one answer.
+    pub(super) fn helper_door(&self, helper: PaneId) -> Option<family::Door> {
+        let manager = self.manager_of_pane(helper)?;
+        let (mine, theirs) = (self.tab_of_pane(helper)?, self.tab_of_pane(manager)?);
+        if mine != theirs {
+            return Some(family::Door::Beside);
+        }
+        (self.float.panes(&self.tabs[mine]).len() > 1).then_some(family::Door::ToTab)
+    }
+
     /// What the head of the pane `id` has of its Manager (see `Doors`).
     pub(super) fn head_doors(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Doors> {
-        let manager = self.manager_of_pane(id)?;
-        let (mine, theirs) = (self.tab_of_pane(id)?, self.tab_of_pane(manager)?);
-        if mine != theirs {
-            return Some(Doors::Parent { manager, name: self.pane_name(manager, cx) });
+        match self.helper_door(id)? {
+            family::Door::Beside => {
+                let manager = self.manager_of_pane(id)?;
+                Some(Doors::Parent { manager, name: self.pane_name(manager, cx) })
+            }
+            family::Door::ToTab => Some(Doors::ToTab),
         }
-        (self.float.panes(&self.tabs[mine]).len() > 1).then_some(Doors::ToTab)
     }
 
     /// The pane that a press on the chip goes to: the Manager's tab comes to the front, and its pane has the keyboard.

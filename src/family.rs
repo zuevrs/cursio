@@ -363,6 +363,33 @@ impl Cost {
     }
 }
 
+/// Where a helper's pane can go from its row: the window knows the tabs and the panes, so it says which door a helper has and the chat only draws it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Door {
+    /// The helper has a tab of its own while its Manager stands in another: it can be brought beside the Manager, into the Manager's tab.
+    Beside,
+    /// The helper stands in a tab with other panes, beside its Manager: it can be taken out into a tab of its own.
+    ToTab,
+}
+
+impl Door {
+    /// The word of the door's button on a row.
+    pub fn word(self) -> &'static str {
+        match self {
+            Door::Beside => tr!("Beside"),
+            Door::ToTab => tr!("To tab"),
+        }
+    }
+
+    /// What a press on the button does, as its tip says it: where the pane goes. The pane is the same one and its agent goes on.
+    pub fn tip(self) -> &'static str {
+        match self {
+            Door::Beside => tr!("Show beside its Manager"),
+            Door::ToTab => tr!("Break pane out to a tab"),
+        }
+    }
+}
+
 /// What the window tells a chat of the panes it started: who they are, most pressing first, and the line of a start that the caps
 /// refused (`refusal_note`), which stands over the list until the next start is taken.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -373,6 +400,8 @@ pub struct Bar {
     pub cost: Cost,
     /// The helpers whose Thread is on its way up and has been for `STARTING_AFTER`, each with what the start waits for where the Thread says it (`Bar::with_starting`).
     pub starting: Vec<(u32, Option<String>)>,
+    /// The door that each helper that has one is offered (`Bar::with_doors`), by pane.
+    pub doors: Vec<(u32, Door)>,
 }
 
 impl Bar {
@@ -380,7 +409,18 @@ impl Bar {
     /// order they were given in.
     pub fn new(mut kids: Vec<Kin>, refused: Option<String>) -> Bar {
         kids.sort_by_key(|kin| kin.look.urgency());
-        Bar { kids, refused, cost: Cost::default(), starting: Vec::new() }
+        Bar { kids, refused, cost: Cost::default(), starting: Vec::new(), doors: Vec::new() }
+    }
+
+    /// The same bar with the door of each helper that has one, as `(pane, door)`.
+    pub fn with_doors(mut self, doors: Vec<(u32, Door)>) -> Bar {
+        self.doors = doors;
+        self
+    }
+
+    /// The door the row of `pane` offers, if it has one.
+    pub fn door_of(&self, pane: u32) -> Option<Door> {
+        self.doors.iter().find(|(helper, _)| *helper == pane).map(|(_, door)| *door)
     }
 
     /// The same bar with what the family cost.
@@ -727,6 +767,8 @@ mod question_tests;
 mod starting_tests;
 #[cfg(test)]
 mod language_tests;
+#[cfg(test)]
+mod door_tests;
 
 #[cfg(test)]
 mod tests {

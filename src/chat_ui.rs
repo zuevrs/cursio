@@ -1212,6 +1212,11 @@ pub enum ChatEvent {
     /// The button `Checkout {branch}` of the line over the field, or the choice that it asked for (`Stash`, `Commit`, `Discard`): the window takes the folder of this Thread back to `branch`
     /// (`Workspace::git_checkout`) and tells the Thread what came of it (`ChatView::checkout_answer`).
     Checkout { branch: String, way: CheckoutWay },
+    /// `Beside` on a row of the roster of the panes this chat started (`family_bar`): that helper has a tab of its own, and the window brings it beside this Thread, into its tab
+    /// (`Workspace::bring_beside`).
+    FamilyBeside(u32),
+    /// `To tab` on a row of that roster: that helper stands in this Thread's tab, and the window takes it out into a tab of its own (`Workspace::break_pane_out`).
+    FamilyToTab(u32),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

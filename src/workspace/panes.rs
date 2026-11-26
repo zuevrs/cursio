@@ -1417,6 +1417,7 @@ impl Workspace {
         let key = self.hud_key(id);
         let popover = pane_hud_popover().filter(|_| !dead);
         let services_open = popover == Some(PaneHudPopover::Services(key.clone())) && !shows_chat;
+        let roster_open = popover == Some(PaneHudPopover::Roster(key.clone())) && !shows_chat;
         let procs_open = popover == Some(PaneHudPopover::Processes(key));
         if !services_open {
             probe::forget_exact(&format!("pane-services-popover-{id}"));
@@ -1424,6 +1425,9 @@ impl Workspace {
             probe::forget_exact(&format!("pane-services-close-{id}"));
             probe::forget_named(&format!("pane-service-run-{id}-"));
             probe::forget_named(&format!("pane-service-tab-{id}-"));
+        }
+        if !roster_open {
+            super::roster_card::forget_names(id);
         }
         if !procs_open {
             probe::forget_exact(&format!("pane-proc-popover-{id}"));
@@ -1442,6 +1446,12 @@ impl Workspace {
         if services_open {
             if let Some(pop) = self.render_services_popover(id, pane, cx) {
                 overlays.push(pop);
+            }
+        } else if roster_open {
+            match self.render_roster_popover(id, super::roster_card::ROSTER_CARD_WIDTH.min(rect.w - 2.0 * design::MD).max(240.0), cx) {
+                Some(pop) => overlays.push(pop),
+                // The last helper is gone (closed, or ended with its Manager): a card with no rows has nothing to say.
+                None => set_pane_hud_popover(None),
             }
         } else if procs_open {
             match self.render_processes_popover(id, proc_card::CARD_WIDTH.min(rect.w - 2.0 * design::MD).max(240.0), cx) {
@@ -1636,7 +1646,7 @@ impl Workspace {
             })
             .collect();
 
-        let card = hud_card("pane-services-popover", id, 268.0, CardHead { title: "Services", line: None }, rows, &theme, cx);
+        let card = hud_card("pane-services-popover", id, 268.0, CardHead { title: "Services".into(), line: None, end: None }, rows, &theme, cx);
         Some(probe::named(card, move || format!("pane-services-popover-{id}")).into_any_element())
     }
 
@@ -1659,7 +1669,7 @@ impl Workspace {
         };
         let theme = self.theme;
         let (title, line) = proc_card::head_words(thread.is_some());
-        let card = hud_card("pane-proc-popover", id, width, CardHead { title, line: Some(line) }, list, &theme, cx);
+        let card = hud_card("pane-proc-popover", id, width, CardHead { title: title.into(), line: Some(line.into()), end: None }, list, &theme, cx);
         Some(probe::named(card, move || format!("pane-proc-popover-{id}")).into_any_element())
     }
 
@@ -1763,6 +1773,16 @@ impl Workspace {
         }
     }
 
+    /// A press beside the card of a pane's head, at `at`, puts it away (`close_pane_card`) and says where the press was: the click that it goes on to, if it hits the card's own
+    /// chip, is that chip's second press and must not open the card again (`press_put_card_away`).
+    pub(super) fn close_pane_card_pressed(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, cx: &mut Context<Self>) {
+        let key = self.hud_key(id);
+        if pane_hud_popover().is_some_and(|open| open.key() == &key) {
+            PANE_HUD.with(|hud| hud.borrow_mut().put_away_by = Some((key, at, Instant::now())));
+        }
+        self.close_pane_card(id, cx);
+    }
+
     /// Puts away the card of a pane's head, whichever of the two is open (its close control, a press beside it, Esc): the question that
     /// an agent's row asked goes with it. Nothing else is touched. The card never held the keyboard, so there is none to give back, and a
     /// press beside the card goes on to what it hit: that is how a click on the terminal still puts the cursor there.
@@ -1770,7 +1790,7 @@ impl Workspace {
         let key = self.hud_key(id);
         if matches!(
             pane_hud_popover(),
-            Some(PaneHudPopover::Services(open) | PaneHudPopover::Processes(open)) if open == key
+            Some(PaneHudPopover::Services(open) | PaneHudPopover::Processes(open) | PaneHudPopover::Roster(open)) if open == key
         ) {
             proc_card::clear_asking();
             set_pane_hud_popover(None);
@@ -1793,7 +1813,7 @@ impl Workspace {
         let terminal = pane.terminal.read(cx);
         let drawn = terminal.exited.is_none()
             && !terminal.lost
-            && (!matches!(open, PaneHudPopover::Services(_)) || !pane.shows_chat());
+            && (!matches!(open, PaneHudPopover::Services(_) | PaneHudPopover::Roster(_)) || !pane.shows_chat());
         if !drawn || !pane.focus_handle(cx).contains_focused(window, cx) {
             return false;
         }
@@ -2019,13 +2039,15 @@ impl Running {
 pub(crate) enum PaneHudPopover {
     Services(rail::Key),
     Processes(rail::Key),
+    /// The helpers of a Terminal Manager (`roster_card.rs`).
+    Roster(rail::Key),
 }
 
 impl PaneHudPopover {
     /// The pane that the card is open on, with its computer.
     pub(crate) fn key(&self) -> &rail::Key {
         match self {
-            PaneHudPopover::Services(key) | PaneHudPopover::Processes(key) => key,
+            PaneHudPopover::Services(key) | PaneHudPopover::Processes(key) | PaneHudPopover::Roster(key) => key,
         }
     }
 }
@@ -2058,6 +2080,8 @@ struct PaneHudState {
     shell_pids: HashMap<rail::Key, u32>,
     last_session_lookup: Option<Instant>,
     open_popover: Option<PaneHudPopover>,
+    /// The card that a press beside it put away, where the press was and when: the same press goes on to what it hit, and when that is the card's own chip it must not open it again.
+    put_away_by: Option<(rail::Key, gpui_kit::Point<gpui_kit::Pixels>, Instant)>,
 }
 
 thread_local! {
@@ -2083,11 +2107,13 @@ pub(super) fn forget_pane_hud(key: &rail::Key) {
         proc_card::forget(key);
         if matches!(
             &hud.open_popover,
-            Some(PaneHudPopover::Services(open) | PaneHudPopover::Processes(open)) if open == key
+            Some(PaneHudPopover::Services(open) | PaneHudPopover::Processes(open) | PaneHudPopover::Roster(open)) if open == key
         ) {
             hud.open_popover = None;
         }
     });
+    super::roster_card::forget_names(id);
+    probe::forget_exact(&format!("pane-roster-{id}"));
     probe::forget_named(&format!("pane-services-{id}"));
     probe::forget_named(&format!("pane-proc-{id}"));
     probe::forget_exact(&format!("pane-services-head-{id}"));
@@ -2138,6 +2164,15 @@ pub(crate) fn set_pane_hud_popover(popover: Option<PaneHudPopover>) {
     PANE_HUD.with(|hud| {
         hud.borrow_mut().open_popover = popover;
     });
+}
+
+/// How long a press that put a card away is the one that a click on its chip may belong to: a click is a press and a release, a moment apart.
+const PRESS_AWAY_FOR: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Whether the click that began with the press at `at` is the very press that put the card of the pane `key` away. A chip that opens its card asks it once for a click: the card was put away
+/// by the press (it is seen first, and not stopped), so the click that follows is the chip's second press and puts nothing back.
+pub(super) fn press_put_card_away(key: &rail::Key, at: gpui_kit::Point<gpui_kit::Pixels>) -> bool {
+    PANE_HUD.with(|hud| hud.borrow_mut().put_away_by.take().is_some_and(|(held, spot, when)| held == *key && spot == at && when.elapsed() < PRESS_AWAY_FOR))
 }
 
 /// What the pane `key` runs is `procs` and nothing the machine says: the list is read as it is, with no look and no new sample, until the
@@ -2312,11 +2347,13 @@ pub(crate) fn pane_proc_sample(key: &rail::Key, only: &[u32]) -> ProcSample {
 }
 
 /// What the top of a card of a pane's head says of itself.
-struct CardHead {
+pub(super) struct CardHead {
     /// What the card is.
-    title: &'static str,
+    pub title: SharedString,
     /// Under it, quietly, what it is for and what is done with it; none for a card whose rows say it themselves.
-    line: Option<&'static str>,
+    pub line: Option<SharedString>,
+    /// A control of the card's own, before the one that puts it away (`Close done` of the roster).
+    pub end: Option<gpui_kit::AnyElement>,
 }
 
 /// The most that the rows of a card take before they scroll: a little over six rows of the processes' height, so that the next one
@@ -2328,7 +2365,7 @@ const CARD_ROWS_MAX: f32 = controls::MENU_PITCH * 7.0;
 /// the card is and has the one control that puts it away; a press anywhere beside the card does too (and goes on to what it hit),
 /// and so does Esc while the keyboard is in the pane (`escape_card`). The `rows` come from the caller, of a menu's pitch, in a list
 /// that scrolls when there are more than fit, under a head that stays.
-fn hud_card(
+pub(super) fn hud_card(
     kind: &'static str,
     pane: PaneId,
     width: f32,
@@ -2370,6 +2407,7 @@ fn hud_card(
                 .text_color(theme.text)
                 .child(head.title),
         )
+        .children(head.end)
         .child(close);
     let head_name = format!("{}-head-{pane}", kind.trim_end_matches("-popover"));
     // The head of the anatomy: the name, and under it the dim line of what the card is for.
@@ -2390,7 +2428,7 @@ fn hud_card(
         .p(px(design::XS))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         // The press is seen here first and not stopped: the card goes, and the pane or the control that was pressed does what it does.
-        .on_mouse_down_out(cx.listener(move |this, _: &MouseDownEvent, _, cx| this.close_pane_card(pane, cx)))
+        .on_mouse_down_out(cx.listener(move |this, event: &MouseDownEvent, _, cx| this.close_pane_card_pressed(pane, event.position, cx)))
         .child(head)
         .child(
             div()

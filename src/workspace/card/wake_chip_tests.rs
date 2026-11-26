@@ -34,10 +34,11 @@ fn the_menu_of_a_helper_has_the_three_lines_and_the_menu_of_a_manager_that_began
     let lines = drawn(cx, handle, "family-menu-");
     // Mended to the new fact (Move to window): the menu of an agent that runs in this window has the line that takes it out into a window of its own (`agent_window.rs`), so the list has one
     // more name; the other lines are as they were.
+    // Mended to the new fact (the door Beside, b1692): a helper that has a tab of its own has the line that brings it beside its Manager, so the list has one more name again.
     assert_eq!(
         lines,
-        ["family-menu-end", "family-menu-move-to-window", "family-menu-open", "family-menu-parent", "family-menu-wake-end", "family-menu-wake-off", "family-menu-wake-stuck"],
-        "the helper can be opened, taken out into a window, its parent opened, told how to wake its Manager, and ended"
+        ["family-menu-beside", "family-menu-end", "family-menu-move-to-window", "family-menu-open", "family-menu-parent", "family-menu-wake-end", "family-menu-wake-off", "family-menu-wake-stuck"],
+        "the helper can be brought beside its Manager, opened, taken out into a window, its parent opened, told how to wake its Manager, and ended"
     );
     // The Manager began no pane of its own: no parent to open, and nobody to tell.
     cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.open_family_menu(1, at(), window, cx))).expect("the window is open");

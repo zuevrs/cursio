@@ -15,14 +15,14 @@ impl Workspace {
     }
 
     /// Whether the head of this pane is not drawn at all, not even under the pointer: the setting is `hidden`, nothing holds the head open (a menu or a card of it, a hand that brought it
-    /// back) and the pane asks the person for nothing. `asks` is what the head's own drawing reads (`AtRest::of`); the pointer is taken out of it, for with `hidden` the pointer brings
-    /// nothing. The head keeps its room: the strip is there and empty, so no pane moves when the setting is changed or a head is brought back.
-    pub(super) fn head_is_hidden(&self, id: PaneId, asks: Asks) -> bool {
+    /// back) and the pane asks the person for nothing (a helper of a Terminal Manager that asks is its roster asking: `helpers_ask`). `asks` is what the head's own drawing reads
+    /// (`AtRest::of`); the pointer is taken out of it, for with `hidden` the pointer brings nothing. The head keeps its room: the strip is there and empty, so no pane moves when the setting is changed or a head is brought back.
+    pub(super) fn head_is_hidden(&self, id: PaneId, asks: Asks, helpers_ask: bool) -> bool {
         if self.config.pane_head != PaneHeadShows::Hidden || self.head_held_open(id) {
             return false;
         }
         let asking = AtRest::of(Asks { open: false, ..asks });
-        !(asking.who || asking.state || asking.asleep || asking.words)
+        !(asking.who || asking.state || asking.asleep || asking.words || helpers_ask)
     }
 
     /// `Reveal pane head`: the head of the pane that has the keyboard is drawn whole until the command is run again. Heads of panes that are gone are let go of with it.

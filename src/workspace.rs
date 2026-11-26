@@ -94,6 +94,11 @@ mod managers;
 mod nest_rows;
 // The doors between a helper and its Manager's tab: the chip in the head of a helper's pane, the button `To tab`, and `Show beside` in the menu of its tab.
 mod helper_doors;
+// The roster of a Terminal Manager's helpers: the chip in the head of its pane and the card that opens from it (`design38_helpers_fold`, T2).
+mod roster_card;
+// The chip of the roster in the arithmetic of the head, and the line of a tab's menu that closes the helpers that are done (b1692).
+#[cfg(test)]
+mod roster_logic_tests;
 pub(crate) mod plugins;
 pub(crate) mod plugin_panels;
 mod carry_on;

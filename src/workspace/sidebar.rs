@@ -173,6 +173,8 @@ pub(super) enum TabDo {
     MergeIntoFront,
     /// Take the agent of the tab out into a window of its own (`agent_window.rs`): a line only a tab whose pane in front is an agent that runs here has.
     MoveToWindow,
+    /// Close the helpers of the Manager in the tab that are done, as the roster's `Close done` does (`close_done_helpers`): a line only a tab that has a Manager with one done has.
+    CloseDone,
 }
 
 /// What the window keeps of the sidebar.
@@ -445,7 +447,7 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
         TabDo::Mark => assets::BOT,
         TabDo::Pin | TabDo::Unpin => assets::PIN,
         TabDo::LetGo | TabDo::Fold | TabDo::TurnIntoProject => assets::FOLDER,
-        TabDo::Close | TabDo::CloseOthers | TabDo::CloseAfter => assets::CLOSE,
+        TabDo::Close | TabDo::CloseOthers | TabDo::CloseAfter | TabDo::CloseDone => assets::CLOSE,
         TabDo::Hook => assets::CROWN,
         TabDo::Mute | TabDo::Unmute => assets::BELL_OFF,
         TabDo::Beside | TabDo::MergeIntoFront => assets::SPLIT_RIGHT,
@@ -627,6 +629,16 @@ pub(super) fn with_window_line(mut lines: Vec<(&'static str, &'static str, TabDo
     if can {
         let at = lines.iter().position(|(_, _, what, _)| *what == TabDo::MergeIntoFront).or_else(|| lines.iter().position(|(_, _, what, _)| *what == TabDo::MoveForward)).map_or(lines.len(), |at| at + 1);
         lines.insert(at, (tr!("Move to window"), "move-to-window", TabDo::MoveToWindow, true));
+    }
+    lines
+}
+
+/// The line of the menu of a tab that closes the helpers of its Manager that are done (`done`: how many there are in the tab's Managers' families now): the last of the lines that close,
+/// for a tab that has no Manager with one done has none. The Board keeps each helper closed that way with Bring back, so the line asks nothing, as the roster's `Close done` asks nothing.
+pub(super) fn with_done_line(mut lines: Vec<(&'static str, &'static str, TabDo, bool)>, done: usize) -> Vec<(&'static str, &'static str, TabDo, bool)> {
+    if done > 0 {
+        let at = lines.iter().position(|(_, _, what, _)| *what == TabDo::CloseAfter).map_or(lines.len(), |at| at + 1);
+        lines.insert(at, (tr!("Close done helpers"), "close-done", TabDo::CloseDone, true));
     }
     lines
 }
@@ -2923,6 +2935,7 @@ impl Workspace {
         let (back, forward) = self.tab_can_move(ix, by_list, cx);
         let items = with_merge_line(tab_menu_lines(items, by_list, back, forward), self.can_merge_into_front(ix));
         let items = with_window_line(items, self.can_move_to_window(self.tabs[ix].focused, cx));
+        let items = with_done_line(items, self.done_helpers_of_tab(ix, cx).iter().map(|(_, done)| done.len()).sum());
         // The colour of the tab is the mark of the pane in front of it: what is chosen now, and the line that the row of colours follows.
         let tint = self.panes.get(&tab_now.focused).and_then(|pane| pane.mark.tint);
         let colour_after = if items.iter().any(|(_, _, what, _)| *what == TabDo::Hook) { TabDo::Hook } else { TabDo::Mark };
@@ -3390,6 +3403,11 @@ impl Workspace {
             TabDo::MoveToWindow => {
                 let pane = self.tabs[ix].focused;
                 self.move_pane_to_window(pane, window, cx);
+            }
+            TabDo::CloseDone => {
+                for (manager, done) in self.done_helpers_of_tab(ix, cx) {
+                    self.close_done_helpers(manager, &done, window, cx);
+                }
             }
         }
         cx.notify();

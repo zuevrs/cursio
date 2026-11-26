@@ -73,8 +73,8 @@ pub(super) struct Roster {
 }
 
 /// The names of the controls of one row, which a script clicks.
-fn names(pane: u32) -> [String; 5] {
-    ["row", "open", "stop", "answer", "field"].map(|what| format!("chat-family-{what}-{pane}"))
+fn names(pane: u32) -> [String; 7] {
+    ["row", "open", "stop", "answer", "field", "beside", "to-tab"].map(|what| format!("chat-family-{what}-{pane}"))
 }
 
 /// What the names of the buttons of the offers of one row begin with (`chat-family-choose-4-0`, `-1`, ...): the dash at the end keeps pane 4
@@ -283,6 +283,17 @@ impl ChatView {
             forget_named(&format!("chat-family-answer-{}", kin.pane));
             forget_named(&format!("chat-family-field-{}", kin.pane));
         }
+        // The same for the door of a row that has none now, or whose room for the word is gone (the list says how wide it is).
+        let door_room = self.family.room.get() == 0.0 || self.family.room.get() - 2.0 * anatomy::PAD >= DOOR_AT;
+        for kin in bar.kids.iter().filter(|_| open) {
+            let door = bar.door_of(kin.pane).filter(|_| door_room);
+            if door != Some(family::Door::Beside) {
+                forget_named(&format!("chat-family-beside-{}", kin.pane));
+            }
+            if door != Some(family::Door::ToTab) {
+                forget_named(&format!("chat-family-to-tab-{}", kin.pane));
+            }
+        }
         // The buttons of the offers are drawn again as the pane has them now, as many as it has: the names of the last frame go before it.
         if open {
             for kin in &bar.kids {
@@ -324,7 +335,8 @@ impl ChatView {
                 .children(refusal)
                 .children(bar.kids.iter().map(|kin| {
                     let answer = answers.iter().find(|(pane, ..)| *pane == kin.pane).map(|(_, field, focused)| (field.clone(), *focused));
-                    kin_row(kin, bar.event_of(kin, latest.get(&kin.pane).copied()), answer, theme, &view, room)
+                    let door = bar.door_of(kin.pane).filter(|_| door_room);
+                    kin_row(kin, bar.event_of(kin, latest.get(&kin.pane).copied()), answer, door, theme, &view, room)
                 }));
             named(list, || "chat-family-list".to_string())
         });
@@ -554,11 +566,42 @@ pub(super) fn word_button(
     named(word, move || format!("{what}-{pane}")).into_any_element()
 }
 
+/// The list's width, in points, from which a row has room for the word of its door (`Beside`, `To tab`) beside its name and its buttons: in a narrower card the door is
+/// a line of the family's menu and of the tab's menu.
+const DOOR_AT: f32 = 340.0;
+/// What the word of a door takes in a row: its letters at the size of the sub line and the room at its sides.
+const DOOR_WIDTH: f32 = 56.0;
+
+/// The word of a row's door, before its Open: `Beside` brings the helper into this Thread's tab, `To tab` takes it out into a tab of its own. It is a word of the head's recipe (`word_button`), quiet,
+/// and what it does is its tip's.
+fn door_button(door: family::Door, pane: u32, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    let press = view.clone();
+    let what = match door {
+        family::Door::Beside => "chat-family-beside",
+        family::Door::ToTab => "chat-family-to-tab",
+    };
+    let word = widgets::button((what, pane as usize), door.word(), widgets::Kind::Quiet, theme)
+        .px(px(anatomy::GAP))
+        .text_size(px(anatomy::SUB))
+        .text_color(dim(theme))
+        .tab_stop(false)
+        .tooltip(door.tip())
+        .on_click(move |_: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            let event = match door {
+                family::Door::Beside => ChatEvent::FamilyBeside(pane),
+                family::Door::ToTab => ChatEvent::FamilyToTab(pane),
+            };
+            press.update(cx, |_, cx| cx.emit(event)).ok();
+        });
+    named(word, move || format!("{what}-{pane}")).into_any_element()
+}
+
 /// The row of a pane, the one row of an agent's panel (`agent_row`): its tile (the dot where the window knows no tile), its name, how it stands
 /// in a word and, from a minute, for how long, what it does under its name, and Open and Stop at the end; under it, quiet, what it runs on, and for
 /// a pane that asks the question and the place to answer it (`answer` is the field, and whether the keyboard is in it). What the pane said when
 /// it finished or why it failed is the whole of its words when the row is rested on, for a row that cuts them short. `room` is how wide the row is.
-fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, theme: Theme, view: &WeakEntity<ChatView>, room: f32) -> AnyElement {
+fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, door: Option<family::Door>, theme: Theme, view: &WeakEntity<ChatView>, room: f32) -> AnyElement {
     let pane = kin.pane;
     let tone = crate::rail_ui::tone(event.look(), &theme);
     let asking = event == Event::Asking;
@@ -597,7 +640,15 @@ fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, theme
     let for_the_mark = row.status;
     row.status = Status::of(event.look(), event.look() == Look::Done);
     row.dot = true;
-    let words_room = room - agent_row::MARK - 2.0 * anatomy::GAP - agent_row::BUTTON * (1 + usize::from(stop.is_some())) as f32 - agent_row::DOT_ROOM;
+    let door_button = door.map(|door| door_button(door, pane, theme, view));
+    // Where a row has a door, Stop keeps its room when the helper is not at work, so that the doors and the Opens of the rows stand in columns.
+    let stop_room = door_button.is_some() && stop.is_none();
+    let words_room = room
+        - agent_row::MARK
+        - 2.0 * anatomy::GAP
+        - agent_row::BUTTON * (1 + usize::from(stop.is_some() || stop_room)) as f32
+        - agent_row::DOT_ROOM
+        - if door_button.is_some() { DOOR_WIDTH } else { 0.0 };
     let word_shown = agent_row::lines(&row, words_room).word.is_some();
     let status = (!word_shown).then_some(for_the_mark).flatten();
     let mark = match &kin.mark {
@@ -617,7 +668,7 @@ fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, theme
             .into_any_element(),
     };
     // The two pictures stand against each other: each is its own 24 points, the picture in the middle of it.
-    let buttons = div().flex().flex_none().items_center().child(open).children(stop).into_any_element();
+    let buttons = div().flex().flex_none().items_center().children(door_button).child(open).children(stop).children(stop_room.then(|| div().w(px(agent_row::BUTTON)).flex_none())).into_any_element();
     let line = agent_row::draw(
         &row,
         words_room,

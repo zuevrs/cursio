@@ -205,6 +205,9 @@ impl Workspace {
                     this.reveal(*pane, window, cx);
                 }
                 ChatEvent::FamilyStop(pane) => this.interrupt_pane(*pane, cx),
+                // The door of a row: the helper brought beside this Thread, or taken out of its tab.
+                ChatEvent::FamilyBeside(pane) => this.bring_beside(*pane, window, cx),
+                ChatEvent::FamilyToTab(pane) => this.break_pane_out(*pane, window, cx),
                 // `Close done` and `Review` in the head of the roster: the helpers that are done close as each would by hand, and the Board opens over this tab.
                 ChatEvent::FamilyCloseDone(panes) => this.close_done_helpers(id, panes, window, cx),
                 ChatEvent::FamilyReview => this.review_family(id, window, cx),
