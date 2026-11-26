@@ -119,4 +119,4 @@ fn the_field_keeps_a_family_whole_a_head_that_a_pane_it_began_matches_and_the_pa
 
 // DELETED (his A1089a, rule 8): the tests of rows of the Running group of the old panel at the left (and of the walks and fields that read them): no row of the group is drawn any more, a Thread at work is a row of the list's tabs.
 // The walk of the keys across the row at work and the sessions (`the_keys_walk_the_rows_that_the_field_leaves_and_not_the_rows_that_it_takes_away`) and the helpers that typed in the field and
-// read the rows at work went with them; the walk of the rows of `Earlier` is `list_earlier` and `panel_keys_tests`.
+// read the rows at work went with them; the walk of the past rows is `past_rows_tests` and `panel_keys_tests`.

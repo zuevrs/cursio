@@ -508,6 +508,36 @@ fn down_in_the_foots_filter_with_no_rows_leaves_the_keyboard_in_the_filter(cx: &
     assert_ne!(stop(cx, handle).as_deref(), Some("sessions-list"), "there is no row to go into");
 }
 
+/// A window whose tree of files was never made (neither panel was open since it began, so nothing followed the pane's folder) draws the rows from the project that the pane names, and the keys
+/// of the list reach them the same: Down in the foot's filter goes into the rows with no door asked, and Return goes back to the one it is on.
+#[gpui_kit::test]
+fn the_rows_are_walked_in_a_window_whose_tree_of_files_was_never_made(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = column(cx, false, sessions_of("notree", 3));
+    cx.update(|cx| {
+        view.update(cx, |ws, cx| {
+            ws.files.tree = None;
+            ws.files.following = None;
+            for pane in 1..=3 {
+                ws.panes.get_mut(&pane).expect("the pane").project = Some(crate::projects::Found::new(PathBuf::from(ROOT), Some("main".to_string())));
+            }
+            cx.notify();
+        })
+    });
+    settle(cx, handle);
+    assert!(view.read_with(cx, |ws, _| ws.files.tree.is_none()), "there is no tree of files");
+    assert_eq!(rows(cx, handle).len(), 3, "the rows are drawn all the same");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.foot_focus(window, cx))).expect("the window is open");
+    settle(cx, handle);
+    assert!(foot_has_the_keyboard(cx, handle, &view), "the filter has the keyboard");
+    press(cx, handle, "down");
+    assert_eq!(stop(cx, handle).as_deref(), Some("sessions-list"), "Down goes into the rows");
+    press(cx, handle, "down");
+    assert_eq!(cx.update(|cx| view.read(cx).files.card.session_pick), 1, "and the arrows walk them");
+    let tabs = cx.update(|cx| view.read(cx).tabs.len());
+    press(cx, handle, "enter");
+    assert_eq!(cx.update(|cx| view.read(cx).tabs.len()), tabs + 1, "Return goes back to the second session in a tab of its own");
+}
+
 /// ⇧⌘S is the one search at its Sessions kind: it lists the sessions and goes back to one with no card and no door needed.
 #[gpui_kit::test]
 fn the_one_search_has_its_sessions_kind_beside_a_list_with_no_panel(cx: &mut TestAppContext) {
