@@ -298,9 +298,9 @@ fn every_script_offers_the_names_where_the_table_says_a_name_stands() {
 fn what_each_script_did_before_is_in_it_still() {
     let bash = script(Shell::Bash);
     assert!(bash.contains("compgen -W \"open -e --safe "), "{bash}");
-    assert!(bash.contains("            if [[ \"$cur\" == -* ]]; then\n                COMPREPLY=( $(compgen -W \"-n --lines\" -- \"$cur\") )\n"), "{bash}");
+    assert!(bash.contains("            if [[ \"$cur\" == -* ]]; then\n                COMPREPLY=( $(compgen -W \"-n --lines --at\" -- \"$cur\") )\n"), "{bash}");
     let zsh = script(Shell::Zsh);
-    assert!(zsh.contains("            if [[ \"$cur\" == -* ]]; then\n                compadd -- -n --lines\n"), "{zsh}");
+    assert!(zsh.contains("            if [[ \"$cur\" == -* ]]; then\n                compadd -- -n --lines --at\n"), "{zsh}");
     // The functions are there once, and the file still ends in the dispatch that zsh needs when it is loaded from the fpath.
     assert_eq!(zsh.matches("_cursio_names() {").count(), 1);
     assert!(zsh.trim_end().ends_with("fi"), "{zsh}");
@@ -335,7 +335,7 @@ fn bash_offers_the_panes_the_tabs_and_the_machines_where_a_name_goes_and_nothing
     assert_eq!(first, ["3", "12", "40"]);
     assert_eq!(bash_offers_names(&["cursio", "read", "1"]).unwrap(), ["12"]);
     // A flag comes first and is no name; a word that is not a flag ends the place.
-    assert_eq!(bash_offers_names(&["cursio", "read", "-"]).unwrap(), ["-n", "--lines"]);
+    assert_eq!(bash_offers_names(&["cursio", "read", "-"]).unwrap(), ["-n", "--lines", "--at"]);
     assert_eq!(bash_offers_names(&["cursio", "send", "--no-enter", ""]).unwrap(), ["3", "12", "40"]);
     assert!(bash_offers_names(&["cursio", "send", "3", ""]).unwrap().is_empty());
     for verb in ["send", "keys", "answer", "wait", "name", "close", "restart"] {

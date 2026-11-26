@@ -1038,6 +1038,7 @@ pub fn pane_tools() -> Vec<Tool> {
             vec![
                 text("pane", PANE).must(),
                 whole("lines", "How many of the last lines; the screen as it is when left out."),
+                text("at", "How long ago, as 90s, 10m or 1h: the screen as it stood then, from the tape of an agent's pane (the last hour). Not with lines."),
                 machine(),
             ],
             |params| {
@@ -1045,6 +1046,7 @@ pub fn pane_tools() -> Vec<Tool> {
                 Ok(Argv::of(&["read"])
                     .machine(params)
                     .option("-n", lines.map(|lines| lines.to_string()))
+                    .option("--at", params.some("at"))
                     .word("--")
                     .word(params.pane()?)
                     .done(30))
@@ -4348,6 +4350,9 @@ mod tests {
             ),
             ("pane_read", json!({ "pane": 1, "lines": "20" }), vec!["read", "-n", "20", "--", "1"]),
             ("pane_read", json!({ "pane": 1, "lines": 0 }), vec!["read", "--", "1"]),
+            ("pane_read", json!({ "pane": 1, "at": "10m" }), vec!["read", "--at", "10m", "--", "1"]),
+            ("pane_read", json!({ "pane": "review/lead", "at": "1h30m", "machine": "m" }), vec!["read", "--machine", "m", "--at", "1h30m", "--", "review/lead"]),
+            ("pane_read", json!({ "pane": 1, "at": "  " }), vec!["read", "--", "1"]),
             ("pane_keys", json!({ "pane": "x", "keys": ["down", "enter"] }), vec!["keys", "--", "x", "down", "enter"]),
             ("pane_keys", json!({ "pane": 2, "keys": "ctrl-c" }), vec!["keys", "--", "2", "ctrl-c"]),
             ("pane_keys", json!({ "pane": 2, "keys": ["-", 5] }), vec!["keys", "--", "2", "-", "5"]),
