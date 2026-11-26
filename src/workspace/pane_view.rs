@@ -230,8 +230,8 @@ pub(super) fn button_rows(buttons: Buttons) -> Vec<(String, String, HeaderMenuDo
     match buttons {
         Buttons::Full => Vec::new(),
         Buttons::Folded => vec![
-            ("Split right".to_string(), "split-right".to_string(), HeaderMenuDo::SplitRight, true),
-            ("Split down".to_string(), "split-down".to_string(), HeaderMenuDo::SplitDown, true),
+            (tr!("Split right").to_string(), "split-right".to_string(), HeaderMenuDo::SplitRight, true),
+            (tr!("Split down").to_string(), "split-down".to_string(), HeaderMenuDo::SplitDown, true),
         ],
     }
 }
@@ -352,7 +352,7 @@ pub(super) fn state_chip(said: Option<&str>, chip: &str, broken: bool) -> Option
         Some("failed") => (Some(Stand::Failed), Some(chip.to_string())),
         Some("limit") => (Some(Stand::Limit), Some(chip.to_string())),
         // A chat whose last turn was stopped says it in a word, as one that failed does: the feed has the rest.
-        Some("stopped") => (Some(Stand::Stopped), Some("Stopped".to_string())),
+        Some("stopped") => (Some(Stand::Stopped), Some(tr!("Stopped").to_string())),
         _ => (None, None),
     };
     text.is_some().then_some(StateChip { stand, text })
@@ -363,10 +363,10 @@ pub(super) fn state_chip(said: Option<&str>, chip: &str, broken: bool) -> Option
 /// to be sent after a cut (`Session::input`, `Fate::Drop`), which is why the words do not promise that typing is kept. The chip goes
 /// with the first word that comes, and nothing is resynced. It takes the place of the head's one state chip while it lasts: what the
 /// agent waits for is still in the tile and its words, and the head says what is wrong with the road to it.
-pub(super) const NO_ANSWER: &str = "No answer for a few seconds";
+pub(super) const NO_ANSWER: &str = tr_const!("No answer for a few seconds");
 
 pub(super) fn link_chip(quiet: bool, dead: bool) -> Option<StateChip> {
-    (quiet && !dead).then(|| StateChip { stand: Some(Stand::Link), text: Some(NO_ANSWER.to_string()) })
+    (quiet && !dead).then(|| StateChip { stand: Some(Stand::Link), text: Some(tr!(NO_ANSWER).to_string()) })
 }
 
 /// What of a pane that decides whether its head says anything while nobody has the pointer on it (`AtRest::of`).
@@ -474,7 +474,7 @@ pub(super) fn seen<E: gpui_kit::IntoElement>(part: E) -> gpui_kit::AnyElement {
 /// What the tile says in its tooltip, in a line: how the pane stands and what the agent does (`activity::View::line`), what the head had
 /// no room for (the folder, the branch, the agent's last sentence), the subagents at work, what runs.
 pub(super) fn state_words(said: Option<&str>, folder: Option<&str>, branch: Option<&str>, helpers: usize, running: Option<&str>, sentence: Option<&str>) -> String {
-    let helpers = (helpers > 0).then(|| format!("{helpers} subagent{}", if helpers == 1 { "" } else { "s" }));
+    let helpers = (helpers > 0).then(|| tr_n!(helpers, "{n} subagent", "{n} subagents"));
     [said, folder, branch]
         .into_iter()
         .map(|words| words.map(str::to_string))
@@ -488,10 +488,10 @@ pub(super) fn state_words(said: Option<&str>, folder: Option<&str>, branch: Opti
 /// being reached again, or the program ended with a code. A pane that is well has none.
 pub(super) fn ended_words(exited: Option<i32>, lost: bool, reconnecting: bool, waits_for_a_person: bool) -> Option<String> {
     match (exited, lost) {
-        _ if lost => Some("Cursio's background server went away".to_string()),
-        _ if reconnecting && waits_for_a_person => Some("cannot reach Cursio's background server".to_string()),
-        _ if reconnecting => Some("reconnecting to Cursio's background server\u{2026}".to_string()),
-        (Some(code), _) => Some(format!("exited with code {code}")),
+        _ if lost => Some(tr!("Cursio's background server went away").to_string()),
+        _ if reconnecting && waits_for_a_person => Some(tr!("cannot reach Cursio's background server").to_string()),
+        _ if reconnecting => Some(tr!("reconnecting to Cursio's background server\u{2026}").to_string()),
+        (Some(code), _) => Some(tr_f!("exited with code {code}", code = code)),
         _ => None,
     }
 }
@@ -871,7 +871,7 @@ const FORM_BUTTON: f32 = controls::ICON_BUTTON;
 /// The sign that opens the Find of a Thread: one icon button of the head's own size (the gap before it is counted with the others').
 const FIND_BUTTON: f32 = controls::ICON_BUTTON;
 /// What the sign of Find says when it is rested on, and the line of the pane's menu that takes its place where the head has no room.
-const FIND_WORDS: &str = "Find in this Thread";
+const FIND_WORDS: &str = tr_const!("Find in this Thread");
 /// What the caret of a name that is a door takes after its words: 2 points of gap and the glyph. A head that has a door (`HeaderChips::door`) counts
 /// it in the name's room; a head that has none still has the sign of Find ask for this much more before it stays: two Claude Code Threads side by
 /// side in a window of 860 points showed their names whole, and a sign that took the last 16 points of a name's room cut the last letter
@@ -889,8 +889,8 @@ const RUNNING_WORD: f32 = 84.0;
 /// The chip of a Thread whose agent was let go of (`Asleep`: a pill of 20, 8 of room each side of the word).
 const ASLEEP_WORD: f32 = 62.0;
 /// What the chip says when it is rested on: what happened, and what wakes it (the pane's menu has the same line, `Wake this Thread`).
-const ASLEEP_TIP: &str = "Its agent was let go to save memory.";
-const ASLEEP_TIP_MORE: &str = "Your next message wakes it.";
+const ASLEEP_TIP: &str = tr_const!("Its agent was let go to save memory.");
+const ASLEEP_TIP_MORE: &str = tr_const!("Your next message wakes it.");
 /// What a chip that a plugin put next to the title takes besides its letters: the padding of the pill (7 each side), a picture or an icon (14) and the gap after it (4).
 const PLACE_BASE: f32 = 32.0;
 /// The badge of a manager: the crown and its word, and the crown alone.
@@ -1028,7 +1028,7 @@ impl Workspace {
         );
         let mut rows = Vec::new();
         if services {
-            rows.push(("Services\u{2026}".to_string(), "services".to_string(), HeaderMenuDo::Services, true));
+            rows.push((tr!("Services\u{2026}").to_string(), "services".to_string(), HeaderMenuDo::Services, true));
         }
         rows.extend(self.task_run_rows(id, cx));
         if let Some(count) = running.as_ref().map(|running| running.count).or(thread_running) {
@@ -1053,52 +1053,52 @@ impl Workspace {
         }
         // The sign of Find of a Thread, which the head had no room for: its words, and Command-F beside them (`menus::pane_facts`).
         if self.head_has_find(id, cx) && fit.find == ChipFit::Hidden {
-            rows.push((FIND_WORDS.to_string(), "find-in-thread".to_string(), HeaderMenuDo::FindInThread, true));
+            rows.push((tr!(FIND_WORDS).to_string(), "find-in-thread".to_string(), HeaderMenuDo::FindInThread, true));
         }
         // The chip of a Thread that sleeps, which the head had no room for: the line that wakes it.
         if self.is_asleep(id, cx) && fit.asleep == ChipFit::Hidden {
-            rows.push(("Wake this Thread".to_string(), "wake-thread".to_string(), HeaderMenuDo::Wake, true));
+            rows.push((tr!("Wake this Thread").to_string(), "wake-thread".to_string(), HeaderMenuDo::Wake, true));
         }
         // The chip that says whose helper the pane is, which the head had no room for: the line that goes to the Manager.
         if fit.parent == ChipFit::Hidden
             && let Some(Doors::Parent { manager, name }) = doors
         {
-            rows.push((format!("Go to {name}"), "go-to-manager".to_string(), HeaderMenuDo::GoToManager(manager), true));
+            rows.push((tr_f!("Go to {name}", name = name), "go-to-manager".to_string(), HeaderMenuDo::GoToManager(manager), true));
         }
         if fit.silence == ChipFit::Hidden
             && let Some(silence) = silence
         {
             match silence {
                 rail::Silence::SetUp(which) => {
-                    rows.push((format!("Set up {}", which.title()), "set-up".to_string(), HeaderMenuDo::SetUp, true));
+                    rows.push((tr_f!("Set up {}", which.title()), "set-up".to_string(), HeaderMenuDo::SetUp, true));
                 }
                 rail::Silence::Restart(_) => {
-                    rows.push(("Restart it to see its state".to_string(), "restart-state".to_string(), HeaderMenuDo::Info, false));
+                    rows.push((tr!("Restart it to see its state").to_string(), "restart-state".to_string(), HeaderMenuDo::Info, false));
                 }
             }
         }
         if fit.suggestion == ChipFit::Hidden
             && let Some(program) = suggestion
         {
-            rows.push(("Track as agent".to_string(), "track-agent".to_string(), HeaderMenuDo::Track(program.clone()), true));
-            rows.push(("Not an agent".to_string(), "not-agent".to_string(), HeaderMenuDo::NotAnAgent(program), true));
+            rows.push((tr!("Track as agent").to_string(), "track-agent".to_string(), HeaderMenuDo::Track(program.clone()), true));
+            rows.push((tr!("Not an agent").to_string(), "not-agent".to_string(), HeaderMenuDo::NotAnAgent(program), true));
         }
         if fit.branch == ChipFit::Hidden
             && let Some(branch) = quiet.branch
         {
-            rows.push((format!("Branch: {branch}"), "branch".to_string(), HeaderMenuDo::Info, false));
+            rows.push((tr_f!("Branch: {branch}", branch = branch), "branch".to_string(), HeaderMenuDo::Info, false));
         }
         // The words of the chip had no room: the tile says it by its colour and its tooltip, and the menu in words.
         if fit.state == ChipFit::Hidden
             && state.is_some()
             && let Some(word) = said
         {
-            rows.push((format!("Status: {word}"), "status".to_string(), HeaderMenuDo::Info, false));
+            rows.push((tr_f!("Status: {word}", word = word), "status".to_string(), HeaderMenuDo::Info, false));
         }
         // The subagents are in no chip: the line says how many are at work.
         if helpers > 0 {
             rows.push((
-                format!("{helpers} subagent{}", if helpers == 1 { "" } else { "s" }),
+                tr_n!(helpers, "{n} subagent", "{n} subagents"),
                 "subagents".to_string(),
                 HeaderMenuDo::Info,
                 false,
@@ -1106,7 +1106,7 @@ impl Workspace {
         }
         if let Some(session_id) = pane_session_id(shows_chat, pane.terminal.read(cx)) {
             rows.push((
-                "Copy session ID".to_string(),
+                tr!("Copy session ID").to_string(),
                 "copy-session-id".to_string(),
                 HeaderMenuDo::CopySessionId(session_id),
                 true,
@@ -1114,7 +1114,7 @@ impl Workspace {
         }
         // The Thread as a document, beside the number of its session: only where the pane shows a Thread that has had something said in it.
         if self.has_thread_document(id, cx) {
-            rows.push(("Copy Thread as markdown".to_string(), "copy-thread-markdown".to_string(), HeaderMenuDo::CopyThreadMarkdown, true));
+            rows.push((tr!("Copy Thread as markdown").to_string(), "copy-thread-markdown".to_string(), HeaderMenuDo::CopyThreadMarkdown, true));
             rows.push((tr!("Export Thread\u{2026}").to_string(), "export-thread".to_string(), HeaderMenuDo::ExportThread, true));
             rows.push((tr!("Export Thread as markdown\u{2026}").to_string(), "export-thread-markdown".to_string(), HeaderMenuDo::ExportThreadMarkdown, true));
         }
@@ -1123,7 +1123,7 @@ impl Workspace {
             rows.push((tr!("Mark as unread").to_string(), "mark-thread-unread".to_string(), HeaderMenuDo::MarkThreadUnread, true));
         }
         // The pane's own number, which `cursio ps` prints and `cursio read` and `cursio send` take: every pane has one to copy.
-        rows.push(("Copy pane number".to_string(), "copy-pane-number".to_string(), HeaderMenuDo::CopyPaneNumber, true));
+        rows.push((tr!("Copy pane number").to_string(), "copy-pane-number".to_string(), HeaderMenuDo::CopyPaneNumber, true));
         // What the foot line, the agents and the commands told, kept in a list: the row says how many problems in it nobody has looked at (facts never count). Every head has it, the one
         // that carries the window's lines too: the dot that a `...` wears for a notice (`notices_unseen_at`) goes to a line of the menu that `...` opens, and the window's menu has the
         // same line (`one_row.rs`).
@@ -1169,7 +1169,7 @@ impl Workspace {
             controls::icon_button(("pane-find", id), assets::SEARCH, theme)
                 .chrome()
                 .shown_with(group)
-                .when(!menu_open, |btn| btn.tip(FIND_WORDS, keys_or("find", "\u{2318}F")))
+                .when(!menu_open, |btn| btn.tip(tr!(FIND_WORDS), keys_or("find", "\u{2318}F")))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.focus_pane(id, window, cx);
@@ -1204,8 +1204,8 @@ impl Workspace {
             }
             HeaderMenuDo::CopySessionId(session_id) => {
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(session_id));
-                self.say(id, "Session ID copied".to_string(), false, cx);
-                cx.emit(WorkspaceEvent::Tell("Session ID copied".to_string()));
+                self.say(id, tr!("Session ID copied").to_string(), false, cx);
+                cx.emit(WorkspaceEvent::Tell(tr!("Session ID copied").to_string()));
             }
             HeaderMenuDo::Plugin { plugin, action } => self.run_plugin_command_in(&plugin, &action, Some(id)),
             HeaderMenuDo::OmpSettings => self.open_omp_settings_from_head(id, window, cx),
@@ -1356,7 +1356,7 @@ impl Workspace {
                     .text_size(px(11.0))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(theme.text_dim)
-                    .when(!menu_open, |chip| chip.tooltip(widgets::tip(ASLEEP_TIP, Some(ASLEEP_TIP_MORE), None, theme)))
+                    .when(!menu_open, |chip| chip.tooltip(widgets::tip(tr!(ASLEEP_TIP), Some(tr!(ASLEEP_TIP_MORE)), None, theme)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
                         this.wake_thread(id, cx);
@@ -1531,7 +1531,7 @@ impl Workspace {
         let door = self.head_name_is_door(id, cx);
         let door_at = self.head_door_at(id);
         // What the door says it does: in a Thread the name opens the list of agents the Thread can go on with; on an agent's own screen it is a hand-off.
-        let door_words = if self.is_switchable_thread(id, cx) { "Switch agent\u{2026}" } else { "Hand off to\u{2026}" };
+        let door_words = if self.is_switchable_thread(id, cx) { tr!("Switch agent\u{2026}") } else { tr!("Hand off to\u{2026}") };
         // While a menu of this pane is open (its hand-off door or its head's menu) its tips would stand over the menu.
         let menu_open = self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id);
         // The card of its programs or of its services hangs from the head too. With a menu or a card open the pointer is on that and not on the head,
@@ -1801,7 +1801,7 @@ impl Workspace {
                     controls::icon_button(("pane-split-right", id), assets::SPLIT_RIGHT, theme)
                         .chrome()
                         .shown_with(buttons.clone())
-                        .when(!menu_open, |btn| btn.tooltip(widgets::tip("Split right", None, tip_keys("split-right", "\u{2318}D"), theme)))
+                        .when(!menu_open, |btn| btn.tooltip(widgets::tip(tr!("Split right"), None, tip_keys("split-right", "\u{2318}D"), theme)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
                             this.focus_pane(id, window, cx);
@@ -1816,7 +1816,7 @@ impl Workspace {
                     controls::icon_button(("pane-split-down", id), assets::SPLIT_DOWN, theme)
                         .chrome()
                         .shown_with(buttons.clone())
-                        .when(!menu_open, |btn| btn.tooltip(widgets::tip("Split down", None, tip_keys("split-down", "\u{21e7}\u{2318}D"), theme)))
+                        .when(!menu_open, |btn| btn.tooltip(widgets::tip(tr!("Split down"), None, tip_keys("split-down", "\u{21e7}\u{2318}D"), theme)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
                             this.focus_pane(id, window, cx);
@@ -1834,7 +1834,7 @@ impl Workspace {
                         .disabled(float_why.is_some())
                         .when(!menu_open, |btn| match float_why {
                             Some(why) => btn.tooltip(widgets::tip(why, None, None, theme)),
-                            None => btn.tooltip(widgets::tip("Picture in picture", None, tip_keys("pop-out-pane", "\u{2303}\u{2318}P"), theme)),
+                            None => btn.tooltip(widgets::tip(tr!("Picture in picture"), None, tip_keys("pop-out-pane", "\u{2303}\u{2318}P"), theme)),
                         })
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
@@ -1887,7 +1887,7 @@ impl Workspace {
                         ))
                     })
                     .opens_list(menu_open)
-                    .when(!menu_open, |btn| btn.tooltip(widgets::tip("More", None, None, theme)))
+                    .when(!menu_open, |btn| btn.tooltip(widgets::tip(tr!("More"), None, None, theme)))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         // The pane's menu on every head, the one that carries the window's lines too (his A949k): the right button on a head opens the same menu, and the window's
@@ -1902,7 +1902,7 @@ impl Workspace {
                     .chrome()
                     .shown_with(buttons.clone())
                     // The one button of the head that ends the pane is named like its neighbours, with the key that does the same.
-                    .when(!menu_open, |btn| btn.tip("Close pane", keys_or("close-pane", "\u{2318}W")))
+                    .when(!menu_open, |btn| btn.tip(tr!("Close pane"), keys_or("close-pane", "\u{2318}W")))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.request_close_pane(id, event.click_count() > 1, window, cx);
@@ -1913,7 +1913,7 @@ impl Workspace {
         let told = if keeps_line {
             line.clone()
         } else if word == Some("stopped") {
-            "Stopped".to_string()
+            tr!("Stopped").to_string()
         } else {
             chip.clone()
         };
@@ -1936,8 +1936,8 @@ impl Workspace {
         let shown = |on: ChipFit, words: &Option<String>| words.as_deref().filter(|_| on == ChipFit::Hidden).map(str::to_string);
         // A computer that does not answer is the first thing the tile says, with what the pane was doing when it last said.
         let tile_said = match (quiet_link, active_said) {
-            (true, Some(_)) => Some(format!("{NO_ANSWER} \u{b7} {told}")),
-            (true, None) => Some(NO_ANSWER.to_string()),
+            (true, Some(_)) => Some(format!("{} \u{b7} {told}", tr!(NO_ANSWER))),
+            (true, None) => Some(tr!(NO_ANSWER).to_string()),
             (false, Some(_)) => Some(told.clone()),
             (false, None) => None,
         };
@@ -2118,12 +2118,12 @@ impl Workspace {
                                 .hover(move |style| style.bg(quiet.hover))
                                 .text_size(px(11.0))
                                 .text_color(theme.text_dim)
-                                .tooltip(widgets::tip("Put the panes back", None, tip_keys("zoom-pane", "\u{21e7}\u{2318}\u{21a9}"), theme))
+                                .tooltip(widgets::tip(tr!("Put the panes back"), None, tip_keys("zoom-pane", "\u{21e7}\u{2318}\u{21a9}"), theme))
                                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                     cx.stop_propagation();
                                     this.toggle_zoom(id, window, cx);
                                 }))
-                                .when(fit.zoomed == ChipFit::Ellipsis, |chip| chip.child("Zoom\u{2026}"))
+                                .when(fit.zoomed == ChipFit::Ellipsis, |chip| chip.child(tr!("Zoom\u{2026}")))
                                 .when(fit.zoomed == ChipFit::Icon, |chip| chip.child(glyph(assets::MINIMIZE, controls::ICON_SMALL, theme.text_dim))),
                             move || format!("pane-zoomed-{id}"),
                         ),
@@ -2140,8 +2140,8 @@ impl Workspace {
                 let which = silence.agent();
                 let is_setup = matches!(silence, rail::Silence::SetUp(_));
                 let full_note = match silence {
-                    rail::Silence::SetUp(_) => "Can\u{2019}t see its state",
-                    rail::Silence::Restart(_) => "Restart it to see its state",
+                    rail::Silence::SetUp(_) => tr!("Can\u{2019}t see its state"),
+                    rail::Silence::Restart(_) => tr!("Restart it to see its state"),
                 };
                 if fit.silence == ChipFit::Icon {
                     this.child(with_head(
@@ -2161,7 +2161,7 @@ impl Workspace {
                                 }))
                             })
                             .when(is_setup, |chip| {
-                                chip.tooltip(widgets::tip_with(full_note.to_string(), format!("Set up {}", which.title()), theme))
+                                chip.tooltip(widgets::tip_with(full_note.to_string(), tr_f!("Set up {}", which.title()), theme))
                             })
                             .when(!is_setup, |chip| chip.tooltip(widgets::tip(full_note, None, None, theme)))
                             .child(glyph(assets::ALERT, controls::ICON_SMALL, theme.warn)),
@@ -2170,14 +2170,14 @@ impl Workspace {
                     ))
                 } else {
                     let note = match (fit.silence, silence) {
-                        (ChipFit::Ellipsis, rail::Silence::SetUp(_)) => "State\u{2026}",
-                        (ChipFit::Ellipsis, rail::Silence::Restart(_)) => "Restart\u{2026}",
+                        (ChipFit::Ellipsis, rail::Silence::SetUp(_)) => tr!("State\u{2026}"),
+                        (ChipFit::Ellipsis, rail::Silence::Restart(_)) => tr!("Restart\u{2026}"),
                         _ => full_note,
                     };
                     let button_label = if fit.silence == ChipFit::Ellipsis {
-                        "Set up".to_string()
+                        tr!("Set up").to_string()
                     } else {
-                        format!("Set up {}", which.title())
+                        tr_f!("Set up {}", which.title())
                     };
                     this.child(with_head(
                         div()
@@ -2235,7 +2235,7 @@ impl Workspace {
                                 .rounded_full()
                                 .cursor_pointer()
                                 .bg(quiet.fill)
-                                .tooltip(widgets::tip("Looks like an agent", Some("Track it"), None, theme))
+                                .tooltip(widgets::tip(tr!("Looks like an agent"), Some(tr!("Track it")), None, theme))
                                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                     cx.stop_propagation();
                                     this.teach(&track, id, cx);
@@ -2247,7 +2247,7 @@ impl Workspace {
                         at_rest.rest,
                     ))
                 } else {
-                    let note = if fit.suggestion == ChipFit::Ellipsis { "Agent\u{2026}" } else { "Looks like an agent" };
+                    let note = if fit.suggestion == ChipFit::Ellipsis { tr!("Agent\u{2026}") } else { tr!("Looks like an agent") };
                     this.child(with_head(
                         div()
                             .id(("pane-looks", id))
@@ -2263,7 +2263,7 @@ impl Workspace {
                             .text_size(px(11.0))
                             .font_weight(gpui_kit::FontWeight::MEDIUM)
                             .text_color(theme.text_dim)
-                            .when(fit.suggestion == ChipFit::Ellipsis, |chip| chip.tooltip(widgets::tip("Looks like an agent", None, None, theme)))
+                            .when(fit.suggestion == ChipFit::Ellipsis, |chip| chip.tooltip(widgets::tip(tr!("Looks like an agent"), None, None, theme)))
                             .child(note)
                             // Both are known by a name to a script (`ctl pane-track-1`): where the chip stands depends on the width of the head.
                             .child(probe::named(
@@ -2276,7 +2276,7 @@ impl Workspace {
                                         .px(px(7.0))
                                         .text_size(px(11.0))
                                         .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                        .child("Track")
+                                        .child(tr!("Track"))
                                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                             cx.stop_propagation();
                                             this.teach(&track, id, cx);
@@ -2631,7 +2631,7 @@ impl Workspace {
             .when_some(wake_info, |banner, info| {
                 let machine_name = machine.to_string();
                 banner.child(probe::named(
-                    crate::machines::again_button(("pane-wake", id), "Wake", color, 22.0, theme)
+                    crate::machines::again_button(("pane-wake", id), tr!("Wake"), color, 22.0, theme)
                         .tooltip(widgets::tip(crate::wake::WAKE_TOOLTIP, None, None, theme))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             cx.stop_propagation();
@@ -2645,7 +2645,7 @@ impl Workspace {
             })
             .when(build_differs, |banner| {
                 banner.child(probe::named(
-                    crate::machines::again_button(("pane-update", id), format!("Update Cursio on {machine}"), color, 22.0, theme).on_click(cx.listener(
+                    crate::machines::again_button(("pane-update", id), tr_f!("Update Cursio on {machine}", machine = machine), color, 22.0, theme).on_click(cx.listener(
                         |this, _: &ClickEvent, _, cx| {
                             cx.stop_propagation();
                             this.computer_do(crate::settings_ui::Computing::Update, cx);
@@ -2675,16 +2675,16 @@ fn link_words(machine: &str, link: &crate::session::Condition) -> Option<(String
     match link {
         Condition::Up => None,
         Condition::Mending { tries } => Some((
-            format!("Lost the connection to {machine}. Reconnecting (try {tries})."),
+            tr_f!("Lost the connection to {machine}. Reconnecting (try {tries}).", machine = machine, tries = tries),
             // What is not lost, said only as far as it is true (`session::resume`): the window's connection dropping stops nothing there, and when
             // the server that the window knew is found again each pane asks for its screen anew; a server that is not the one it knew has no panes.
-            "Typing is paused: nothing you type now is sent. What runs there is not stopped by this, and if the server there is still up, each pane catches up with its program."
+            tr!("Typing is paused: nothing you type now is sent. What runs there is not stopped by this, and if the server there is still up, each pane catches up with its program.")
                 .to_string(),
-            "Reconnect now",
+            tr!("Reconnect now"),
         )),
         Condition::Stuck { short, said } => {
             // words-allow: A banner over the pane with the pane under it, not a place, and its words are the Computers' own: fix14_states_one_look kept `Cannot reconnect` on purpose
-            Some((format!("Cannot reconnect to {machine}: {short}."), said.clone(), "Try again"))
+            Some((tr_f!("Cannot reconnect to {machine}: {short}.", machine = machine, short = short), said.clone(), tr!("Try again")))
         }
     }
 }

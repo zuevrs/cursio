@@ -172,8 +172,8 @@ impl CardState {
     pub(in crate::workspace) fn word(self) -> Option<&'static str> {
         match self {
             CardState::Idle => None,
-            CardState::Working => Some("Working"),
-            CardState::NeedsYou => Some("Needs you"),
+            CardState::Working => Some(tr!("Working")),
+            CardState::NeedsYou => Some(tr!("Needs you")),
         }
     }
 }

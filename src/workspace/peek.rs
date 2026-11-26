@@ -30,12 +30,12 @@ const MOST_DRAWN: usize = 1500;
 const LINE: f32 = 20.0;
 
 /// What is said when something is to be put on the line of a pane that would run it.
-const NOT_HERE: &str = "The pane in front would run pasted lines as commands: bring an agent in front and add it again.";
+const NOT_HERE: &str = tr_const!("The pane in front would run pasted lines as commands: bring an agent in front and add it again.");
 
 /// What is said when one more comment would not go into the message of the review: those that are written are to be added to the prompt
 /// first (the review's button is the one name of that act, `Add to prompt`).
 fn review_is_full(most: usize) -> String {
-    format!("{most} comments are as many as go in one message: add them to the prompt first.")
+    tr_f!("{most} comments are as many as go in one message: add them to the prompt first.", most = most)
 }
 
 /// What the bar of a review and the banner over the changes say of its notes (b2081, N26): how many (and in how many files, in the banner), and
@@ -91,10 +91,10 @@ fn head_room(width: f32) -> Room {
 /// what it would do (the reason is in its tooltip), not what the pane is.
 fn send_words(target: Target, label: &str, room: Room) -> String {
     match target {
-        Target::Nowhere => "Add".to_string(),
+        Target::Nowhere => tr!("Add").to_string(),
         Target::Line => label.to_string(),
         Target::Agent if room.words => label.to_string(),
-        Target::Agent => "Add".to_string(),
+        Target::Agent => tr!("Add").to_string(),
     }
 }
 
@@ -310,7 +310,7 @@ impl Looked {
         use super::card::viewed;
         match self {
             Looked::Shown(shown) => Some(viewed::print_of(shown)),
-            Looked::Said(said) if said == NOT_TEXT => Some(viewed::print_of_words(said)),
+            Looked::Said(said) if said == tr!(NOT_TEXT) => Some(viewed::print_of_words(said)),
             _ => None,
         }
     }
@@ -318,14 +318,14 @@ impl Looked {
 
 /// What is said of a file that git no longer finds different, and of a new file with nothing in it: no line of
 /// either is in a change.
-const NO_CHANGE: &str = "It does not differ from the last commit any more.";
-const EMPTY_FILE: &str = "The file is empty.";
+const NO_CHANGE: &str = tr_const!("It does not differ from the last commit any more.");
+const EMPTY_FILE: &str = tr_const!("The file is empty.");
 /// What is said of a part of a change that is all staged, or of which nothing is: no line of either is in a change.
-const ALL_STAGED: &str = "Nothing is left to stage in it.";
-const NONE_STAGED: &str = "Nothing of it is staged any more.";
+const ALL_STAGED: &str = tr_const!("Nothing is left to stage in it.");
+const NONE_STAGED: &str = tr_const!("Nothing of it is staged any more.");
 /// What is said of a change that is not text: git says only that it differs. It is the one thing a viewed file's tick can know of such a
 /// change (`Looked::print`).
-const NOT_TEXT: &str = "It is not text: git says only that it differs.";
+const NOT_TEXT: &str = tr_const!("It is not text: git says only that it differs.");
 /// What is said over a change whose every changed line differs from its other side in whitespace only: the lines are drawn as git has them, and
 /// a person who looks for what changed is told at once that no letter of it did.
 const ONLY_WHITESPACE: &str = tr_const!("Only whitespace changed: the letters are the same.");
@@ -379,7 +379,7 @@ impl Card {
         let nothing = diff::Diff::default();
         let shown = match &peek.state {
             Looked::Shown(shown) => shown,
-            Looked::Said(said) if [NO_CHANGE, EMPTY_FILE, ALL_STAGED, NONE_STAGED].contains(&said.as_str()) => &nothing,
+            Looked::Said(said) if [tr!(NO_CHANGE), tr!(EMPTY_FILE), tr!(ALL_STAGED), tr!(NONE_STAGED)].contains(&said.as_str()) => &nothing,
             // Not read yet, or not readable: nothing is known of the lines, and no comment is told otherwise.
             _ => return,
         };
@@ -417,9 +417,20 @@ impl Target {
         match self {
             // The one name of the act, wherever the piece lands: the tip says where (`card::ADD_TO_PROMPT`).
             Target::Agent | Target::Line => super::card::ADD_TO_PROMPT,
-            Target::Nowhere => "Not here",
+            Target::Nowhere => tr!("Not here"),
         }
     }
+}
+
+/// What a button of the review adds to the prompt of an agent (`Workspace::add_to_agent`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Adds {
+    /// One piece of a change.
+    Piece,
+    /// The comments of the review, as one message.
+    Comments,
+    /// The lines that are picked out in the diff.
+    Lines,
 }
 
 /// Reads what changed in a file, on this computer: what git says of it, and for a
@@ -434,14 +445,14 @@ fn looked_of(seen: crate::disk::Seen) -> Looked {
     match seen {
         Seen::New { text } => {
             let all = diff::all_added(&text, diff::MOST_NEW);
-            if all.is_empty() { Looked::Said(EMPTY_FILE.to_string()) } else { Looked::Shown(all) }
+            if all.is_empty() { Looked::Said(tr!(EMPTY_FILE).to_string()) } else { Looked::Shown(all) }
         }
         Seen::Diff { text } => {
             let parsed = diff::parse(&text);
             if parsed.binary {
-                Looked::Said(NOT_TEXT.to_string())
+                Looked::Said(tr!(NOT_TEXT).to_string())
             } else if parsed.is_empty() {
-                Looked::Said(NO_CHANGE.to_string())
+                Looked::Said(tr!(NO_CHANGE).to_string())
             } else {
                 Looked::Shown(parsed)
             }
@@ -457,7 +468,7 @@ fn looked_of_past(kind: crate::checkpoint::ChangeKind, said: Result<String, Stri
         Ok(text) => {
             let parsed = diff::parse(&text);
             if parsed.binary {
-                Looked::Said("It is not text: git says only that it differs.".to_string())
+                Looked::Said(tr!(NOT_TEXT).to_string())
             } else if parsed.is_empty() {
                 Looked::Said(super::card::turn_pick::nothing_to_show(kind).to_string())
             } else {
@@ -474,7 +485,7 @@ fn look_in(far: Option<&Arc<Far>>, root: &Path, path: &str, mark: files::Mark) -
     match far.ask(Question::Look { root: far::text_of(root), path: path.to_string(), mark }) {
         Ok(told) => match told.seen {
             Some(seen) => looked_of(seen),
-            None => Looked::Said(format!("{} did not say.", far.host())),
+            None => Looked::Said(tr_f!("{} did not say.", far.host())),
         },
         Err(why) => Looked::Said(far::explained(&why, far.host())),
     }
@@ -492,10 +503,10 @@ fn look_scoped(place: &ship::Place, root: &Path, path: &str, scope: gitops::Scop
         Ok(value) => {
             let parsed = diff::parse(value.get("diff").and_then(|text| text.as_str()).unwrap_or_default());
             if parsed.binary {
-                Looked::Said(NOT_TEXT.to_string())
+                Looked::Said(tr!(NOT_TEXT).to_string())
             } else if parsed.is_empty() {
                 if base {
-                    return Looked::Said(NO_CHANGE.to_string());
+                    return Looked::Said(tr!(NO_CHANGE).to_string());
                 }
                 // Nothing in this part. If the other part has the change, it is all staged (or none of it is); if that is
                 // empty too, the file was changed back or committed from outside, and does not differ at all.
@@ -505,9 +516,9 @@ fn look_scoped(place: &ship::Place, root: &Path, path: &str, scope: gitops::Scop
                 });
                 Looked::Said(
                     match elsewhere {
-                        Some(true) => NO_CHANGE,
-                        _ if staged => NONE_STAGED,
-                        _ => ALL_STAGED,
+                        Some(true) => tr!(NO_CHANGE),
+                        _ if staged => tr!(NONE_STAGED),
+                        _ => tr!(ALL_STAGED),
                     }
                     .to_string(),
                 )
@@ -526,7 +537,7 @@ fn look_commit(place: &ship::Place, root: &Path, oid: &str, path: &str) -> Looke
         Ok(value) => {
             let parsed = diff::parse(value.get("diff").and_then(|text| text.as_str()).unwrap_or_default());
             if parsed.binary {
-                Looked::Said(NOT_TEXT.to_string())
+                Looked::Said(tr!(NOT_TEXT).to_string())
             } else if parsed.is_empty() {
                 Looked::Said(tr!(NOT_IN_LINES).to_string())
             } else {
@@ -576,7 +587,7 @@ impl Workspace {
         let (path, mark) = (change.path, change.mark);
         let (state, reading) = if path.ends_with('/') {
             (
-                Looked::Said("A folder that git does not know yet: what is in it is not compared with anything.".to_string()),
+                Looked::Said(tr!("A folder that git does not know yet: what is in it is not compared with anything.").to_string()),
                 None,
             )
         } else {
@@ -834,7 +845,7 @@ impl Workspace {
             return field.clone();
         }
         let theme = self.theme;
-        let field = cx.new(|cx| Field::new("Comment on this line", theme, 12.5, window, cx));
+        let field = cx.new(|cx| Field::new(tr!("Comment on this line"), theme, 12.5, window, cx));
         self.files.card.field = Some(field.clone());
         field
     }
@@ -888,7 +899,7 @@ impl Workspace {
         // A review is of one project at a time.
         if self.files.card.review.as_ref().is_some_and(|review| review.root != root && !review.comments.is_empty()) {
             cx.emit(WorkspaceEvent::Tell(
-                "The comments written in another project were put away: a review is of one project at a time.".to_string(),
+                tr!("The comments written in another project were put away: a review is of one project at a time.").to_string(),
             ));
         }
         let review = self.files.card.review.get_or_insert_with(|| Review { root: root.clone(), comments: Vec::new() });
@@ -997,7 +1008,7 @@ impl Workspace {
     fn review_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.hunk_target(cx);
         if target == Target::Nowhere {
-            cx.emit(WorkspaceEvent::Tell(NOT_HERE.to_string()));
+            cx.emit(WorkspaceEvent::Tell(tr!(NOT_HERE).to_string()));
             return;
         }
         let Some(review) = self.files.card.review.as_ref() else { return };
@@ -1053,7 +1064,7 @@ impl Workspace {
     fn send_hunk(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.hunk_target(cx);
         if target == Target::Nowhere {
-            cx.emit(WorkspaceEvent::Tell(NOT_HERE.to_string()));
+            cx.emit(WorkspaceEvent::Tell(tr!(NOT_HERE).to_string()));
             return;
         }
         let Some(peek) = self.files.card.peek.as_ref() else { return };
@@ -1212,7 +1223,7 @@ impl Workspace {
         let mut marks: Option<gpui_kit::Div> = None;
         // The body is a list of blocks that the scroll holds: one for each piece of the change, with the stretch before it (see `more`).
         let body: Vec<gpui_kit::AnyElement> = match (&peek.state, kit) {
-            (Looked::Reading, _) => vec![div().p(px(8.0)).child(said("Reading\u{2026}", theme)).into_any_element()],
+            (Looked::Reading, _) => vec![div().p(px(8.0)).child(said(tr!("Reading\u{2026}"), theme)).into_any_element()],
             (Looked::Said(text), _) => vec![div().p(px(8.0)).child(said(text.clone(), theme)).into_any_element()],
             (Looked::Shown(shown), Some(kit)) => vec![self.render_kit(peek, kit, shown, &here, cx)],
             (Looked::Shown(_), None) if folded.is_some() => {
@@ -1246,7 +1257,7 @@ impl Workspace {
                 let mut cut = false;
                 for (hunk_ix, hunk) in shown.hunks.iter().enumerate() {
                     if left == 0 {
-                        column = column.child(said("The rest of the change is not drawn.", theme));
+                        column = column.child(said(tr!("The rest of the change is not drawn."), theme));
                         cut = true;
                         break;
                     }
@@ -1314,7 +1325,7 @@ impl Workspace {
                 }
                 // What was written about lines that the change has not got now.
                 if put.contains(&false) {
-                    column = column.child(heading("Comments on lines that are not shown now", theme));
+                    column = column.child(heading(tr!("Comments on lines that are not shown now"), theme));
                     for (at, (ix, comment)) in here.iter().enumerate() {
                         if !put[at] {
                             column = column.child(self.comment_row(*ix, comment, cx));
@@ -1449,14 +1460,14 @@ impl Workspace {
                     .map(|counts| counts.font_family(mono.clone()).text_size(px(SECOND))),
             )
             .child(div().flex_1())
-            .when(parts.updated, |head| head.child(div().flex_none().text_size(px(SECOND)).text_color(theme.text_dim).child("Updated")))
+            .when(parts.updated, |head| head.child(div().flex_none().text_size(px(SECOND)).text_color(theme.text_dim).child(tr!("Updated"))))
             .when(parts.hint, |head| {
-                head.child(div().flex_none().text_size(px(SECOND)).text_color(theme.text_faint).child("Click a line to comment"))
+                head.child(div().flex_none().text_size(px(SECOND)).text_color(theme.text_faint).child(tr!("Click a line to comment")))
             })
             .when(parts.toggle, |head| head.child(self.view_toggle(window, cx)))
             .when(parts.steps, |head| {
-                head.child(self.step_button("peek-prev-file", assets::CHEVRON_UP, "Previous file", "[", before, false, window, cx))
-                    .child(self.step_button("peek-next-file", assets::CHEVRON_DOWN, "Next file", "]", after, true, window, cx))
+                head.child(self.step_button("peek-prev-file", assets::CHEVRON_UP, tr!("Previous file"), "[", before, false, window, cx))
+                    .child(self.step_button("peek-next-file", assets::CHEVRON_DOWN, tr!("Next file"), "]", after, true, window, cx))
             })
             .when(parts.menu, |head| head.child(self.menu_button(window, cx)))
             .child(
@@ -1464,7 +1475,7 @@ impl Workspace {
                     "peek-close",
                     probe::named(
                         round_button("peek-close", assets::CLOSE, theme, 22.0)
-                            .tooltip(widgets::tip("Close", None, Some("Esc".to_string()), theme))
+                            .tooltip(widgets::tip(tr!("Close"), None, Some(tr!("Esc").to_string()), theme))
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_peek(window, cx))),
                         || "peek-close".to_string(),
                     ),
@@ -1572,22 +1583,27 @@ impl Workspace {
 
     /// The title of the tip of a button that adds `what` to the prompt of the agent in front: the button has the one name of the act
     /// (`Add to prompt`) wherever it lands, and the tip says whose prompt, by the name of the agent that is in front (`Add this piece to
-    /// Claude’s prompt`), or of an agent that is not (`to an agent’s prompt`).
-    pub(super) fn add_to_agent(&self, what: &str, cx: &gpui_kit::App) -> String {
+    /// Claude’s prompt`), or of an agent that is not (`to an agent’s prompt`). A sentence for each thing that is added, not one with the
+    /// thing as a hole: a language that bends the noun by its case cannot take it from a hole.
+    pub(super) fn add_to_agent(&self, what: Adds, cx: &gpui_kit::App) -> String {
         let pane = self.tabs.get(self.active).map(|tab| tab.focused);
         let name = pane.and_then(|pane| self.agents(cx).into_iter().find(|agent| agent.key.1 == pane).map(|agent| agent.title().to_string()));
-        match name {
-            Some(name) => format!("Add {what} to {name}\u{2019}s prompt"),
-            None => format!("Add {what} to an agent\u{2019}s prompt"),
+        match (what, name) {
+            (Adds::Piece, Some(name)) => tr_f!("Add this piece to {name}\u{2019}s prompt", name = name),
+            (Adds::Piece, None) => tr!("Add this piece to an agent\u{2019}s prompt").to_string(),
+            (Adds::Comments, Some(name)) => tr_f!("Add the comments to {name}\u{2019}s prompt", name = name),
+            (Adds::Comments, None) => tr!("Add the comments to an agent\u{2019}s prompt").to_string(),
+            (Adds::Lines, Some(name)) => tr_f!("Add these lines to {name}\u{2019}s prompt", name = name),
+            (Adds::Lines, None) => tr!("Add these lines to an agent\u{2019}s prompt").to_string(),
         }
     }
 
     /// The tip of the button of a piece of a change: where it goes (see `add_to_agent`), and what the pane does with it.
     fn hunk_help(&self, target: Target, cx: &gpui_kit::App) -> (String, &'static str) {
         match target {
-            Target::Agent => (self.add_to_agent("this piece", cx), "It goes on that pane’s line, to add to and send"),
-            Target::Line => ("Add this piece to the line in front".to_string(), "It is not run: it waits there for you"),
-            Target::Nowhere => ("The pane in front does not take it".to_string(), "Bring an agent in front: it would run there as lines that are typed"),
+            Target::Agent => (self.add_to_agent(Adds::Piece, cx), tr!("It goes on that pane’s line, to add to and send")),
+            Target::Line => (tr!("Add this piece to the line in front").to_string(), tr!("It is not run: it waits there for you")),
+            Target::Nowhere => (tr!("The pane in front does not take it").to_string(), tr!("Bring an agent in front: it would run there as lines that are typed")),
         }
     }
 
@@ -1901,8 +1917,8 @@ impl Workspace {
             )
             .child(div().flex_1())
             .child(probe::named(
-                small_button("peek-review-discard", "Discard", false, theme)
-                    .tooltip(widgets::tip("Take all the comments back", None, None, theme))
+                small_button("peek-review-discard", tr!("Discard"), false, theme)
+                    .tooltip(widgets::tip(tr!("Take all the comments back"), None, None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.review_discard(cx))),
                 || "peek-review-discard".to_string(),
             ))
@@ -1913,9 +1929,9 @@ impl Workspace {
     /// The button that hands the comments to the agent in front, or says that it cannot.
     fn review_send_button(&self, id: &'static str, target: Target, label: &str, cx: &mut Context<Self>) -> widgets::Pill {
         let help = match target {
-            Target::Agent => (self.add_to_agent("the comments", cx), "They go on that pane’s line as one message, to add to and send"),
-            Target::Line => ("Add the comments to the line in front".to_string(), "They are not run: they wait there for you"),
-            Target::Nowhere => ("The pane in front does not take them".to_string(), "Bring an agent in front: it would run there as lines that are typed"),
+            Target::Agent => (self.add_to_agent(Adds::Comments, cx), tr!("They go on that pane’s line as one message, to add to and send")),
+            Target::Line => (tr!("Add the comments to the line in front").to_string(), tr!("They are not run: they wait there for you")),
+            Target::Nowhere => (tr!("The pane in front does not take them").to_string(), tr!("Bring an agent in front: it would run there as lines that are typed")),
         };
         self.send_pill(id, label, target, help).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.review_send(window, cx)))
     }
@@ -1951,8 +1967,8 @@ impl Workspace {
                         // Notes that went stay on their lines and are not handed over a second time: the button is there while one waits.
                         .children((tally.ready() > 0).then(|| probe::named(self.review_send_button("review-send", target, &label, cx), || "review-send".to_string())))
                         .child(probe::named(
-                            small_button("review-discard", "Discard", false, theme)
-                                .tooltip(widgets::tip("Take all the comments back", None, None, theme))
+                            small_button("review-discard", tr!("Discard"), false, theme)
+                                .tooltip(widgets::tip(tr!("Take all the comments back"), None, None, theme))
                                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.review_discard(cx))),
                             || "review-discard".to_string(),
                         )),

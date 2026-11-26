@@ -308,7 +308,7 @@ pub(super) fn note_row(
             move || format!("peek-comment-edit-{ix}"),
         ))
         .child(probe::named(
-            small_button(("peek-comment-x", ix), tr!("Remove"), false, theme).tooltip(widgets::tip("Take the comment back", None, None, theme)).on_click(remove),
+            small_button(("peek-comment-x", ix), tr!("Remove"), false, theme).tooltip(widgets::tip(tr!("Take the comment back"), None, None, theme)).on_click(remove),
             move || format!("peek-comment-x-{ix}"),
         ));
     let body = div()
@@ -395,14 +395,14 @@ pub(super) fn composer_row(
                         .child(field),
                 )
                 .child(probe::named(
-                    small_button("peek-comment-add", "Add", true, theme)
-                        .tooltip(widgets::tip("Put the comment down", Some("Enter does the same"), None, theme))
+                    small_button("peek-comment-add", tr!("Add"), true, theme)
+                        .tooltip(widgets::tip(tr!("Put the comment down"), Some(tr!("Enter does the same")), None, theme))
                         .on_click(add),
                     || "peek-comment-add".to_string(),
                 ))
                 .child(probe::named(
-                    small_button("peek-comment-leave", "Cancel", false, theme)
-                        .tooltip(widgets::tip("Let it go", Some("Esc does the same"), None, theme))
+                    small_button("peek-comment-leave", tr!("Cancel"), false, theme)
+                        .tooltip(widgets::tip(tr!("Let it go"), Some(tr!("Esc does the same")), None, theme))
                         .on_click(leave),
                     || "peek-comment-leave".to_string(),
                 )),
@@ -585,7 +585,7 @@ impl Workspace {
     pub(super) fn kit_send_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.hunk_target(cx);
         if target == Target::Nowhere {
-            cx.emit(WorkspaceEvent::Tell(NOT_HERE.to_string()));
+            cx.emit(WorkspaceEvent::Tell(tr!(NOT_HERE).to_string()));
             return;
         }
         let lines = self.kit_selection();
@@ -629,8 +629,8 @@ impl Workspace {
         };
         probe::named(
             controls::segmented(theme)
-                .child(choice("peek-unified", "Unified", DiffView::Unified, cx))
-                .child(choice("peek-split", "Split", DiffView::Split, cx)),
+                .child(choice("peek-unified", tr!("Unified"), DiffView::Unified, cx))
+                .child(choice("peek-split", tr!("Split"), DiffView::Split, cx)),
             || "peek-mode-toggle".to_string(),
         )
     }
@@ -639,9 +639,9 @@ impl Workspace {
     pub(super) fn selection_bar(&self, count: usize, target: Target, words: &str, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         let help = match target {
-            Target::Agent => (self.add_to_agent("these lines", cx), "They go on that pane’s line, to add to and send"),
-            Target::Line => ("Add these lines to the line in front".to_string(), "They are not run: they wait there for you"),
-            Target::Nowhere => ("The pane in front does not take them".to_string(), "Bring an agent in front: it would run there as lines that are typed"),
+            Target::Agent => (self.add_to_agent(Adds::Lines, cx), tr!("They go on that pane’s line, to add to and send")),
+            Target::Line => (tr!("Add these lines to the line in front").to_string(), tr!("They are not run: they wait there for you")),
+            Target::Nowhere => (tr!("The pane in front does not take them").to_string(), tr!("Bring an agent in front: it would run there as lines that are typed")),
         };
         div()
             .flex_none()
@@ -663,7 +663,7 @@ impl Workspace {
             )
             .child(div().flex_1())
             .child(probe::named(
-                small_button("peek-selection-clear", "Clear", false, theme)
+                small_button("peek-selection-clear", tr!("Clear"), false, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.kit_clear(cx))),
                 || "peek-selection-clear".to_string(),
             ))
@@ -761,7 +761,7 @@ impl Workspace {
             .size_full();
         let mut body = div().id("peek-body").flex_1().min_h_0().flex().flex_col();
         if !orphans.is_empty() {
-            let mut gone = div().flex_none().max_h(px(160.0)).overflow_hidden().child(heading("Comments on lines that are not shown now", theme));
+            let mut gone = div().flex_none().max_h(px(160.0)).overflow_hidden().child(heading(tr!("Comments on lines that are not shown now"), theme));
             for (ix, comment) in orphans {
                 gone = gone.child(self.comment_row(ix, comment, cx));
             }
@@ -773,7 +773,7 @@ impl Workspace {
 
 /// What the bar under the head says of the lines that are picked out: how many, with the thousands told apart from 1,000 (b205).
 fn picked_words(count: usize) -> String {
-    format!("{} line{} picked", crate::diff::thousands(count), if count == 1 { "" } else { "s" })
+    tr_n!(count, "{count} line picked", "{count} lines picked", count = crate::diff::thousands(count))
 }
 
 #[cfg(test)]

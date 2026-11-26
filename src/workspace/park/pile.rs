@@ -175,7 +175,7 @@ impl Workspace {
         let name = SharedString::from(crate::graphemes::head(&card.name, foot::NAME_CUT).to_string());
         let fill = super::super::float::frame::float_fill(&theme);
         let hover = Hsla { a: 1.0, ..crate::theme::over(theme.pill_hover, fill) };
-        let tip = widgets::tip_with(card.name.clone(), if card.said.is_empty() { "Deal back".to_string() } else { card.said.clone() }, theme);
+        let tip = widgets::tip_with(card.name.clone(), if card.said.is_empty() { tr!("Deal back").to_string() } else { card.said.clone() }, theme);
         let dot = card.status.map(|status| {
             let dot = widgets::dot(status.colour(theme), 6.0);
             probe::named(dot, move || format!("park-dot-{id}"))
@@ -270,7 +270,7 @@ impl Workspace {
                 .cursor_pointer()
                 .hover(move |style| style.bg(hover))
                 .when(self.carrying.is_none(), |more| more.block_mouse_except_scroll())
-                .tooltip(widgets::tip_with(format!("{count} more parked"), "Show them all".to_string(), theme))
+                .tooltip(widgets::tip_with(tr_f!("{count} more parked", count = count), tr!("Show them all").to_string(), theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.open_hand(window, cx);
@@ -322,7 +322,7 @@ impl Workspace {
                 .text_size(px(12.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(ink)
-                .child("Park"),
+                .child(tr!("Park")),
             || "park-pocket".to_string(),
         );
         let slot = div()

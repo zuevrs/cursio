@@ -184,11 +184,11 @@ fn quiet_foot(column: Column) -> Option<&'static str> {
 /// What a tray says when it has no card: one quiet line, and no picture.
 pub(super) fn empty_line(column: Column) -> &'static str {
     match column {
-        Column::NeedsInput => "Nothing needs you",
+        Column::NeedsInput => tr!("Nothing needs you"),
         // `Nothing is working` would read as "nothing works": the line says that no agent is.
-        Column::Working => "No agent is working",
-        Column::ReviewReady => "Nothing to review",
-        Column::IdleDone => "Nothing is done yet",
+        Column::Working => tr!("No agent is working"),
+        Column::ReviewReady => tr!("Nothing to review"),
+        Column::IdleDone => tr!("Nothing is done yet"),
     }
 }
 
@@ -201,7 +201,7 @@ impl Alerts {
     pub(super) fn forms(self) -> Vec<String> {
         let short = match (self.asking, self.review) {
             (0, 0) => empty_line(Column::NeedsInput).to_string(),
-            (0, review) => format!("{review} to review"),
+            (0, review) => tr_f!("{review} to review", review = review),
             (asking, _) => crate::manager::Count { asking, ..Default::default() }.words(),
         };
         let mut forms = vec![self.words(), short];
@@ -1146,7 +1146,7 @@ impl Workspace {
         let hint = div().flex_1().min_w_0().flex().items_center().child(fit::Forms::new(&forms, 12.5, gpui_kit::FontWeight::NORMAL, theme.text_dim, inbox.hint.clone()));
         // The Board's own way out, at the end of the line: Escape and a press on the empty ground do the same, and the tip says the key.
         let close = controls::icon_button("overview-close", assets::CLOSE, theme)
-            .tooltip(widgets::tip("Close the Board", None, Some("Esc".to_string()), theme))
+            .tooltip(widgets::tip(tr!("Close the Board"), None, Some(tr!("Esc").to_string()), theme))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.close_overview(window, cx);

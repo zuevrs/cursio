@@ -16,7 +16,7 @@ impl Workspace {
         }
         let number = crate::control::pane_number(u64::from(id));
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(number.clone()));
-        let words = format!("Pane number {number} copied");
+        let words = tr_f!("Pane number {number} copied", number = number);
         self.say(id, words.clone(), false, cx);
         cx.emit(WorkspaceEvent::Tell(words));
     }

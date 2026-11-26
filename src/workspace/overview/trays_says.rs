@@ -51,20 +51,25 @@ impl Counts {
     }
 }
 
+/// `1 file`, `2 files`: the form follows the count, which is given as it is shown (thousands told apart, or `5,000+` where the count was cut).
+fn files_words(count: usize, shown: String) -> String {
+    tr_n!(count, "{count} file", "{count} files", count = shown)
+}
+
 /// What a card counts, at the right of its foot: the lines its agent changed when its edits told their size (the card's own, and not the
 /// folder's: every card of one folder says the same of that), else how many steps it took; where the agent told nothing of the kind and the
 /// tab is to be looked over, what the folder has to look over, as the card always said it.
 pub(super) fn card_counts(counts: Option<Counts>, column: Column, delta: Delta) -> Option<String> {
     if let Some(counts) = counts {
         if let Some(lines) = counts.lines() {
-            return Some(if counts.files > 1 { format!("{lines} \u{b7} {} files", crate::diff::thousands(counts.files as usize)) } else { lines });
+            return Some(if counts.files > 1 { format!("{lines} \u{b7} {}", files_words(counts.files as usize, crate::diff::thousands(counts.files as usize))) } else { lines });
         }
-        return Some(if counts.steps == 1 { "1 step".to_string() } else { format!("{} steps", counts.steps) });
+        return Some(tr_n!(counts.steps, "{n} step", "{n} steps"));
     }
     match (column, delta) {
         (Column::ReviewReady, Delta::Lines(lines)) => Some(format!("+{} -{}", crate::diff::thousands(lines.added), crate::diff::thousands(lines.removed))),
-        (Column::ReviewReady, Delta::Files(files)) => Some(format!("{} {}", crate::diff::thousands(files), if files == 1 { "file" } else { "files" })),
-        (Column::ReviewReady, Delta::FilesCut(files)) => Some(format!("{} files", crate::diff::at_least(files, true))),
+        (Column::ReviewReady, Delta::Files(files)) => Some(files_words(files, crate::diff::thousands(files))),
+        (Column::ReviewReady, Delta::FilesCut(files)) => Some(files_words(files, crate::diff::at_least(files, true))),
         _ => None,
     }
 }

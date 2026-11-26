@@ -176,12 +176,12 @@ impl Workspace {
         if let Some(name) = self.machine.clone() {
             // Another computer's: it is asked, and the list fills in when it has answered.
             let known = self.config.machines.iter().find(|known| known.name == name).cloned();
-            let waiting = format!("Reading the commands from {name}\u{2026}");
+            let waiting = tr_f!("Reading the commands from {name}\u{2026}", name = name);
             let palette = cx.new(|cx| Palette::history(&[], waiting, mono, theme, window, cx));
             self.show_palette(palette.clone(), window, cx);
             let Some(known) = known else {
                 palette.update(cx, |palette, cx| {
-                    palette.fill_history(&[], format!("{name} is not among the computers of the settings."), cx);
+                    palette.fill_history(&[], tr_f!("{name} is not among the computers of the settings.", name = name), cx);
                 });
                 return;
             };
@@ -195,10 +195,10 @@ impl Workspace {
                     Ok((shell, _)) => (
                         Vec::new(),
                         match history::Kind::of(&shell) {
-                            Some(kind) => format!("{name} has kept no command of {} so far.", kind.name()),
-                            None => format!("The commands are read from zsh, bash, fish and PowerShell. {name} has {}.", {
+                            Some(kind) => tr_f!("{name} has kept no command of {} so far.", kind.name(), name = name),
+                            None => tr_f!("The commands are read from zsh, bash, fish and PowerShell. {name} has {}.", {
                                 if shell.is_empty() { "none that can be told" } else { shell.as_str() }
-                            }),
+                            }, name = name),
                         },
                     ),
                     Err(problem) => (Vec::new(), problem),
@@ -225,31 +225,31 @@ impl Workspace {
         let Some(kind) = history::Kind::of(&name) else {
             return (
                 Vec::new(),
-                format!("The commands are read from zsh, bash, fish and PowerShell. {name} keeps them in its own way."),
+                tr_f!("The commands are read from zsh, bash, fish and PowerShell. {name} keeps them in its own way.", name = name),
             );
         };
         let env = history::Env::current();
         let Some((path, origin)) = history::locate(kind, &env, &self.config.terminal.history_file) else {
-            return (Vec::new(), format!("There is no home folder to look for the commands of {} in.", kind.name()));
+            return (Vec::new(), tr_f!("There is no home folder to look for the commands of {} in.", kind.name()));
         };
         let shown = history::shown(&path, &env);
         match history::load(kind, &path) {
             Ok(commands) if !commands.is_empty() => (commands, String::new()),
-            Ok(_) => (Vec::new(), format!("There is nothing in {shown} yet.")),
+            Ok(_) => (Vec::new(), tr_f!("There is nothing in {shown} yet.", shown = shown)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => (
                 Vec::new(),
                 match origin {
-                    history::Origin::Named => format!("{shown}, which the settings give for the commands, is not there."),
-                    history::Origin::Startup(from) => format!(
+                    history::Origin::Named => tr_f!("{shown}, which the settings give for the commands, is not there.", shown = shown),
+                    history::Origin::Startup(from) => tr_f!(
                         "{} says the commands are in {shown}, and it is not there yet.",
-                        history::shown(&from, &env)
+                        history::shown(&from, &env), shown = shown
                     ),
                     history::Origin::Usual => {
-                        format!("There is no {shown} yet: {} has not kept a command so far.", kind.name())
+                        tr_f!("There is no {shown} yet: {} has not kept a command so far.", kind.name(), shown = shown)
                     }
                 },
             ),
-            Err(error) => (Vec::new(), format!("{shown} could not be read: {}", crate::io_words::why(&error))),
+            Err(error) => (Vec::new(), tr_f!("{shown} could not be read: {}", crate::io_words::why(&error), shown = shown)),
         }
     }
 
@@ -492,12 +492,38 @@ impl Workspace {
     /// A command's row, with what it tells at its right: that its mode is on, or what it is set to now.
     pub(super) fn command_entry(&self, command: Command, editors: &[crate::editor::Found]) -> Entry {
         let entry = Entry::command(command);
-        let there = self.machine.as_deref().unwrap_or("this computer");
+        // A whole sentence for the computer the window is on and one for a computer that has a name: the place is a noun that another language puts in the case the verb takes.
+        let there = self.machine.as_deref();
         match command {
-            Command::UpdateThere => Entry { title: format!("Update Cursio on {there}"), ..entry },
-            Command::SendFile => Entry { title: format!("Send file to {there}..."), ..entry },
-            Command::FetchFile => Entry { title: format!("Fetch file from {there}..."), ..entry },
-            Command::ForwardPort => Entry { title: "Forward a port...".to_string(), detail: Some(format!("from {there}")), ..entry },
+            Command::UpdateThere => Entry {
+                title: match there {
+                    Some(there) => tr_f!("Update Cursio on {there}", there = there),
+                    None => tr!("Update Cursio on this computer").to_string(),
+                },
+                ..entry
+            },
+            Command::SendFile => Entry {
+                title: match there {
+                    Some(there) => tr_f!("Send file to {there}...", there = there),
+                    None => tr!("Send file to this computer...").to_string(),
+                },
+                ..entry
+            },
+            Command::FetchFile => Entry {
+                title: match there {
+                    Some(there) => tr_f!("Fetch file from {there}...", there = there),
+                    None => tr!("Fetch file from this computer...").to_string(),
+                },
+                ..entry
+            },
+            Command::ForwardPort => Entry {
+                title: tr!("Forward a port...").to_string(),
+                detail: Some(match there {
+                    Some(there) => tr_f!("from {there}", there = there),
+                    None => tr!("from this computer").to_string(),
+                }),
+                ..entry
+            },
             Command::OpenInCursor | Command::OpenInZed | Command::OpenInVsCode | Command::OpenInEditor => {
                 self.editor_command_entry(command, entry, editors)
             }
@@ -540,7 +566,7 @@ impl Workspace {
             Command::ZoomInterfaceReset => entry.showing(Show::Value(format!("{}%", crate::scale::percent()))),
             // The title says the look a press goes to, the other of the two; the look it is now stays at the right.
             Command::ToggleAppearance => {
-                let goes_to = if self.theme.appearance == crate::theme::Appearance::Dark { "Switch to light" } else { "Switch to dark" };
+                let goes_to = if self.theme.appearance == crate::theme::Appearance::Dark { tr!("Switch to light") } else { tr!("Switch to dark") };
                 Entry { title: goes_to.to_string(), ..entry }.showing(Show::Value(self.theme.appearance.name().to_string()))
             }
             Command::ChangeTheme => {
@@ -581,7 +607,7 @@ impl Workspace {
             self.close_palette(window, cx);
         }
         if self.closed.is_empty() {
-            self.say_here("No tab was closed lately".to_string(), false, cx);
+            self.say_here(tr!("No tab was closed lately").to_string(), false, cx);
             return;
         }
         let home = crate::procinfo::home();
@@ -611,7 +637,7 @@ impl Workspace {
             .iter()
             .map(|schedule| Entry::schedule(&schedule.name, &crate::schedule_words::when_words(&schedule.when), !schedule.enabled))
             .collect();
-        let nothing = "No automation is written in the config file: the Automations page of the settings says how".to_string();
+        let nothing = tr!("No automation is written in the config file: the Automations page of the settings says how").to_string();
         let theme = self.theme;
         let palette = cx.new(|cx| Palette::schedules(entries, nothing, theme, window, cx));
         self.show_palette(palette, window, cx);
@@ -1224,10 +1250,10 @@ fn thread_row(entry: &catalogue::Entry, state: &catalogue::State, default: bool,
     let left = said.and_then(crate::limits::left_words);
     row.detail = Some(thread_row_detail(state.word(), default, left.as_deref()));
     // words-allow: Search words of an agent's row with its names filled in: the old words (chat, conversation, acp) are there so that a person who types them finds the row; they are never shown
-    row.keywords = format!("thread chat new agent conversation acp {} {}", entry.id, state.word());
+    row.keywords = tr_f!("thread chat new agent conversation acp {} {}", entry.id, state.word());
     let tip = said
         .and_then(crate::limits::left_tip)
-        .map(|body| RowTip { command: agent.command.clone(), label: format!("{}: plan left", entry.name), body });
+        .map(|body| RowTip { command: agent.command.clone(), label: tr_f!("{}: plan left", entry.name), body });
     (row, tip)
 }
 
@@ -1235,7 +1261,7 @@ fn thread_row(entry: &catalogue::Entry, state: &catalogue::State, default: bool,
 /// starts it is not in it (build126, the owner's "хрен пойми какие блоки непонятные": the program's name and flags are not what a person picks an agent by;
 /// the row still has them for the choice, and the page of agents in Settings shows them), so the line is short enough to stand whole in a narrow card.
 pub(super) fn thread_row_detail(state: &str, default: bool, left: Option<&str>) -> String {
-    let ready = format!("{state}{}", if default { ", the default" } else { "" });
+    let ready = if default { tr_f!("{state}, the default", state = state) } else { state.to_string() };
     match left {
         Some(left) => format!("{ready} \u{b7} {left}"),
         None => ready,

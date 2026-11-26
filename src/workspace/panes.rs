@@ -1119,7 +1119,7 @@ impl Workspace {
                 cx.emit(WorkspaceEvent::Upload(machine, files.to_vec(), folder.to_string_lossy().into_owned()))
             }
             _ => cx.emit(WorkspaceEvent::Tell(
-                "This tab has no folder, so nothing was sent: Send file, in the computer’s row of Settings, asks for one."
+                tr!("This tab has no folder, so nothing was sent: Send file, in the computer’s row of Settings, asks for one.")
                     .to_string(),
             )),
         }
@@ -1512,7 +1512,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .tooltip(widgets::tip("Secure Keyboard Entry is on", None, None, theme))
+                    .tooltip(widgets::tip(tr!("Secure Keyboard Entry is on"), None, None, theme))
                     .child(glyph(assets::FILE_LOCK, controls::ICON_SMALL, theme.text_dim)),
                 || SECURE_LOCK.to_string(),
             )
@@ -1632,7 +1632,7 @@ impl Workspace {
                             controls::icon_button(("pane-service-tab-btn", key), assets::PLUS, theme)
                                 .on(Tone::Floating)
                                 .lifted()
-                                .tip("Run in a new tab", None)
+                                .tip(tr!("Run in a new tab"), None)
                                 .invisible()
                                 .group_hover(group, |style| style.visible())
                                 .on_mouse_down(
@@ -1650,7 +1650,7 @@ impl Workspace {
             })
             .collect();
 
-        let card = hud_card("pane-services-popover", id, 268.0, CardHead { title: "Services".into(), line: None, end: None }, rows, &theme, cx);
+        let card = hud_card("pane-services-popover", id, 268.0, CardHead { title: tr!("Services"), line: None, end: None }, rows, &theme, cx);
         Some(probe::named(card, move || format!("pane-services-popover-{id}")).into_any_element())
     }
 
@@ -1725,7 +1725,7 @@ impl Workspace {
                 .gap(px(2.0))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(
-                    action_btn(("pane-sel-send", id), "Ask agent", "pane-sel-send", true).on_mouse_down(
+                    action_btn(("pane-sel-send", id), tr!("Ask agent"), "pane-sel-send", true).on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                             cx.stop_propagation();
@@ -1734,7 +1734,7 @@ impl Workspace {
                     ),
                 )
                 .child(
-                    action_btn(("pane-sel-copy", id), "Copy", "pane-sel-copy", false).on_mouse_down(
+                    action_btn(("pane-sel-copy", id), tr!("Copy"), "pane-sel-copy", false).on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                             cx.stop_propagation();
@@ -1946,8 +1946,8 @@ impl Workspace {
             self.open_background_service_tab(cwd, service, window, cx);
             // A program that would have taken the command as its own input is named: the tab is not a thing the person asked for.
             let said = match proc_name.as_deref().filter(|proc| !agent_pane && !in_background_tab && takes_the_line(proc)) {
-                Some(program) => format!("{program} is open here: started {} in a new tab", service.name),
-                None => format!("Started {} in background tab", service.name),
+                Some(program) => tr_f!("{program} is open here: started {} in a new tab", service.name, program = program),
+                None => tr_f!("Started {} in background tab", service.name),
             };
             self.say_for(id, said, false, SETTLED, cx);
             return;
@@ -1961,8 +1961,9 @@ impl Workspace {
             });
         }
         self.focus_pane(id, window, cx);
-        let action = if restart { "Restarted" } else { "Started" };
-        self.say_for(id, format!("{action} {}", service.name), false, SETTLED, cx);
+        // A whole sentence for each: the verb is not a word that another language puts in front of a name as it stands.
+        let said = if restart { tr_f!("Restarted {}", service.name) } else { tr_f!("Started {}", service.name) };
+        self.say_for(id, said, false, SETTLED, cx);
     }
 
     fn open_background_service_tab(
@@ -2395,7 +2396,7 @@ pub(super) fn hud_card(
     let close = probe::named(
         controls::icon_button(("pane-card-close", pane), assets::CLOSE, theme)
             .on(Tone::Floating)
-            .tip("Close", Some("Esc"))
+            .tip(tr!("Close"), Some(tr!("Esc")))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, _, cx| {
