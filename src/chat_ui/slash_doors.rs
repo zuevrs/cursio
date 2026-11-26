@@ -1,8 +1,8 @@
-//! The commands that an agent's own screen has and that a Thread answers by what the window already holds, never by words for the model (b2398, b2400, b2401): `/copy` puts the last answer on the
+//! The commands that an agent's own screen has and that a Thread answers by what the window already holds, never by words for the model (b2398, b2399, b2400, b2401): `/copy` puts the last answer on the
 //! clipboard, as the button under it does; `/skills` opens the sheet of Customize that the link at the foot of the `/` menu opens; `/help` puts a card in the Thread that lists the commands of this
-//! Thread. The commands of the window's own that ask the agent for something are `chat_offer::Builtin`'s; these three do nothing of the kind, so the agent need not be up for them, and the `/` menu
-//! lists them with the window's own (`woven`). A command or a skill that the agent advertises under the same name is the agent's (Codex has a `/skills` of its own): no row and no word of ours
-//! takes its place.
+//! Thread; `/exit` and `/quit` close the pane of the Thread as a press on its x does, asking first where an agent works. The commands of the window's own that ask the agent for something are
+//! `chat_offer::Builtin`'s; these do nothing of the kind, so the agent need not be up for them, and the `/` menu lists them with the window's own (`woven`). A command or a skill that the agent
+//! advertises under the same name is the agent's (Codex has a `/skills` of its own): no row and no word of ours takes its place.
 
 use crate::chat::{Command, HelpCard, HelpRow};
 use crate::chat_offer::{Offer, Section, Skill, Talk};
@@ -19,11 +19,15 @@ pub(super) enum Door {
     Skills,
     /// A card in the Thread lists the commands of this Thread.
     Help,
+    /// The pane of the Thread is closed, as a press on its x closes it (`ChatEvent::CloseThread`). The agent's screens end their program by this word; here it ends the Thread.
+    Exit,
+    /// `/quit`, the same as `/exit`: some agents' screens have the one, some the other.
+    Quit,
 }
 
 impl Door {
     /// Every door, in the order the `/` menu lists them.
-    pub(super) const ALL: [Door; 3] = [Door::Copy, Door::Skills, Door::Help];
+    pub(super) const ALL: [Door; 5] = [Door::Copy, Door::Skills, Door::Help, Door::Exit, Door::Quit];
 
     /// The name after the slash.
     pub(super) fn name(self) -> &'static str {
@@ -31,7 +35,15 @@ impl Door {
             Door::Copy => "copy",
             Door::Skills => "skills",
             Door::Help => "help",
+            Door::Exit => "exit",
+            Door::Quit => "quit",
         }
+    }
+
+    /// Whether a bare slash lists it. `/exit` and `/quit` close the pane, so they are found by typing the word and never stand in a list that the arrow keys and Return walk through, where one
+    /// Return too many would close the Thread (`/help` does not list them either: it says what the menu says).
+    pub(super) fn listed_bare(self) -> bool {
+        !matches!(self, Door::Exit | Door::Quit)
     }
 
     /// What its row in the `/` menu says of it.
@@ -40,6 +52,7 @@ impl Door {
             Door::Copy => tr!("Copy the last answer"),
             Door::Skills => tr!("Open the skills of this agent"),
             Door::Help => tr!("List the commands of this Thread"),
+            Door::Exit | Door::Quit => tr!("Close this Thread"),
         }
     }
 
@@ -88,7 +101,11 @@ fn rank(typed: &str, name: &str) -> Option<u8> {
 /// choosing it does are not the agent's.
 pub(super) fn woven(mut rows: Vec<Offer>, talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> (Vec<Offer>, Vec<Option<Door>>) {
     let typed = crate::fold::lower(typed);
-    let mut ours: Vec<(u8, Door)> = open_in(talk, skills).into_iter().filter_map(|door| rank(&typed, door.name()).map(|rank| (rank, door))).collect();
+    let mut ours: Vec<(u8, Door)> = open_in(talk, skills)
+        .into_iter()
+        .filter(|door| !typed.is_empty() || door.listed_bare())
+        .filter_map(|door| rank(&typed, door.name()).map(|rank| (rank, door)))
+        .collect();
     ours.sort_by_key(|(rank, _)| *rank);
     rows.retain(|row| !matches!(row, Offer::TerminalOnly(away) if ours.iter().any(|(_, door)| door.name().eq_ignore_ascii_case(away.name))));
     let mut doors: Vec<Option<Door>> = vec![None; rows.len()];
