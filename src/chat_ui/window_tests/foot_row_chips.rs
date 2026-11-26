@@ -1,14 +1,15 @@
 //! The chips of what an agent was given stand in the ONE foot row under the field, and no second strip hangs under it (his A1109: «не нравится что тулзы появляются почему то под строкой»).
 //!
-//! The Tools chip was a strip of its own under the foot row. A Thread that had no tools of its own had no strip, so the foot of the Thread was one line high, and two lines high once the agent
-//! was given its first tool. The chip is a chip of the foot row now, after the chip of the place the Thread runs at; where the row has no room for it, it is a row of the list that the overflow
-//! opens. These tests read where the chip stands and how high the Thread is under its field. They pin no look: no size, no colour, no word. No agent runs: the Thread is told by hand.
+//! The Tools chip, the chip of what was allowed for the session and the words of what the Thread has off (`No tools`) were a strip of their own under the foot row. A Thread that had none
+//! of them had no strip, so the foot of the Thread was one line high, and two lines high once one of them came: the field and the list moved when the agent was given its first tool. They
+//! are chips of the foot row now, after the chip of the place the Thread runs at, in the order that `strip::strip_items` gives them; where the row has no room for one it is a row of the list
+//! that the overflow opens, and what is left of the strip is a far computer whose link is not up. These tests read where each chip stands and how high the Thread is under its field. They pin no look: no size, no colour, no word. No agent runs: the Thread is told by hand.
 
 use super::composer_and_bar::boxes_drawn;
 use super::edit_and_revert::{Boxes, click_named};
 use super::menus_and_slash::{names_with, slash_window};
 use super::*;
-use crate::chat::How;
+use crate::chat::{How, Quiet, QuietKey};
 use crate::chat_ui::branch_chip::WhereNow;
 use std::rc::Rc;
 
@@ -18,12 +19,24 @@ type Square = (f32, f32, f32, f32);
 /// What the Thread says of the tools that it was given, in the words of its tip: not the plain ones of the Tools page, so that the chip is wanted.
 const TOOLS: &str = "panes and tabs (read only)";
 
-/// Each of the chips of what the Thread was given: the name that it is drawn under in the foot row, and the name of what stands in the list of the overflow for it where the row has no
-/// room.
+/// Each of the three chips of what the Thread was given: the name that it is drawn under in the foot row, and the name of what stands in the list of the overflow for it where the row
+/// has no room.
 const TOOLS_CHIP: (&str, &str) = ("chat-footer-tools", "chat-footer-tools-list");
+const ALLOWED_CHIP: (&str, &str) = ("chat-footer-allow-reset", "chat-more-allowing");
+const QUIET_CHIP: (&str, &str) = ("chat-footer-no-tools", "chat-footer-no-tools-reason");
 
 /// The widths of a pane from a wide one down to the narrowest that still draws the field.
 const WIDTHS: [f32; 9] = [900.0, 640.0, 520.0, 420.0, 360.0, 320.0, 280.0, 240.0, 200.0];
+
+/// What the engine says of a Thread whose agent takes none of Cursio's tools: the one word of it that stays in the footer.
+fn no_tools() -> Quiet {
+    Quiet {
+        word: "No tools".into(),
+        reason: "The address that this Thread gives the agent for Cursio's tools would not open, so it has none of them.".into(),
+        what_to_do: "Open the Thread again.".into(),
+        details: String::new(),
+    }
+}
 
 /// An agent that is up in `/w` and has said nothing.
 fn up() -> Event {
@@ -59,6 +72,19 @@ fn give_tools(view: &Entity<ChatView>, cx: &mut TestAppContext, tools: Option<&s
         view.plain_tools = None;
         cx.notify();
     });
+}
+
+/// A tool of the Thread is allowed for the rest of the session.
+fn allow(view: &Entity<ChatView>, cx: &mut TestAppContext) {
+    view.update(cx, |view, cx| {
+        view.session_allowed_tools.insert("execute:cargo test".to_string());
+        cx.notify();
+    });
+}
+
+/// The engine says that the agent takes none of the tools.
+fn say_no_tools(terminal: &Entity<Terminal>, cx: &mut TestAppContext) {
+    terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Quiet { key: QuietKey::Tools, quiet: Some(no_tools()) }], cx));
 }
 
 /// The window `width` by `height` drawn until it settles, and the boxes of what is named in it.
@@ -179,4 +205,75 @@ fn where_the_row_has_no_room_the_tools_chip_is_a_row_of_the_list_of_the_overflow
         assert!((then - now).abs() <= 0.5, "{width}: under the field there is {now} points with the tools given and {then} without them: {:?}", names_with(&given, "chat-foot"));
         assert!(!given.contains_key("chat-footer-bar"), "{width}: no strip under the row: {:?}", names_with(&given, "chat-foot"));
     }
+}
+
+#[gpui_kit::test]
+fn what_is_allowed_and_the_word_of_what_is_off_stand_in_the_foot_row_in_the_order_of_the_strip_and_a_press_on_the_chip_is_what_it_was(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = thread(cx);
+    give_tools(&view, cx, Some(TOOLS));
+    allow(&view, cx);
+    say_no_tools(&terminal, cx);
+    let boxes = cx.update_window(handle, |_, window, cx| settled(window, cx, 900.0, 700.0)).unwrap();
+    let line = must(&boxes, "chat-foot-line");
+    let [tools, allowed, quiet] = [TOOLS_CHIP.0, ALLOWED_CHIP.0, QUIET_CHIP.0].map(|name| must(&boxes, name));
+    for (name, one) in [("tools", tools), ("allowed", allowed), ("the word of what is off", quiet)] {
+        assert!(inside(one, line), "{name} is a chip of the foot row: {one:?} in {line:?}");
+        assert!(on_one_line(one, tools), "{name} is on the line of the others: {one:?} {tools:?}");
+    }
+    // The order of `strip::strip_items`: the tools, what is allowed, the words of what is off.
+    assert!(tools.0 + tools.2 <= allowed.0 + 0.5 && allowed.0 + allowed.2 <= quiet.0 + 0.5, "tools, then what is allowed, then the word: {tools:?} {allowed:?} {quiet:?}");
+    assert!(!boxes.contains_key("chat-footer-bar"), "no strip under the row: {:?}", names_with(&boxes, "chat-foot"));
+    // One press on the chip of what is allowed and everything is asked about again, as it was in the strip.
+    cx.update_window(handle, |_, window, cx| click_named(window, cx, ALLOWED_CHIP.0)).unwrap();
+    cx.update(|cx| assert!(view.read(cx).session_allowed_tools.is_empty(), "a press on the chip asks again"));
+    let after = cx.update_window(handle, |_, window, cx| drawn(window, cx, 900.0, 700.0)).unwrap();
+    assert!(!after.contains_key(ALLOWED_CHIP.0) && after.contains_key(TOOLS_CHIP.0) && after.contains_key(QUIET_CHIP.0), "the chip goes, the others stay: {:?}", names_with(&after, "chat-footer"));
+}
+
+#[gpui_kit::test]
+fn where_the_row_has_no_room_what_is_allowed_and_the_word_of_what_is_off_are_rows_of_the_list_of_the_overflow(cx: &mut TestAppContext) {
+    fn allowed_and_off(cx: &mut TestAppContext) -> Made {
+        let made = thread(cx);
+        allow(&made.3, cx);
+        say_no_tools(&made.2, cx);
+        made
+    }
+    every_chip_is_in_the_row_or_in_the_list(cx, allowed_and_off, &[ALLOWED_CHIP, QUIET_CHIP]);
+    // The row of the list does what the chip does: one press and everything is asked about again.
+    let (_guard, handle, _terminal, view) = allowed_and_off(cx);
+    let width = *WIDTHS.last().expect("a width");
+    let open = with_the_list_open(cx, handle, width).expect("the dots are there at the narrowest width");
+    assert!(open.contains_key(ALLOWED_CHIP.1), "the row of what is allowed is in the list: {:?}", names_with(&open, "chat-"));
+    cx.update_window(handle, |_, window, cx| click_named(window, cx, ALLOWED_CHIP.1)).unwrap();
+    cx.update(|cx| assert!(view.read(cx).session_allowed_tools.is_empty(), "a press on the row asks again"));
+}
+
+#[gpui_kit::test]
+fn a_thread_on_a_computer_whose_link_is_not_up_keeps_the_strip_with_the_computer_and_one_whose_link_is_up_has_none(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = thread(cx);
+    view.update(cx, |view, cx| {
+        view.local = false;
+        view.set_machine(Some("devbox".to_string()), cx);
+    });
+    give_tools(&view, cx, Some(TOOLS));
+    // The link is up: the chain and the chip of the place name the computer, and nothing hangs under the row.
+    let up = cx.update_window(handle, |_, window, cx| settled(window, cx, 900.0, 700.0)).unwrap();
+    assert!(up.contains_key("chat-place") && up.contains_key(TOOLS_CHIP.0), "the foot row has the place and the tools: {:?}", names_with(&up, "chat-"));
+    assert!(!up.contains_key("chat-footer-bar") && !up.contains_key("chat-footer-env"), "a link that is up has no strip: {:?}", names_with(&up, "chat-foot"));
+    // The link is down, trying again and then given up: the strip is under the row, with the computer in it, and the tools stay in the row.
+    for (what, reconnecting, lost) in [("trying again", true, false), ("lost", false, true)] {
+        terminal.update(cx, |terminal, _| {
+            terminal.reconnecting = reconnecting;
+            terminal.lost = lost;
+        });
+        let boxes = cx.update_window(handle, |_, window, cx| settled(window, cx, 900.0, 700.0)).unwrap();
+        let (line, strip, computer) = (must(&boxes, "chat-foot-line"), must(&boxes, "chat-footer-bar"), must(&boxes, "chat-footer-env"));
+        assert!(inside(computer, strip), "{what}: the computer is in the strip: {computer:?} in {strip:?}");
+        assert!(strip.1 >= line.1 + line.3 - 1.0, "{what}: the strip stands under the foot row: {strip:?} {line:?}");
+        assert!(inside(must(&boxes, TOOLS_CHIP.0), line), "{what}: the tools stay in the foot row: {:?}", names_with(&boxes, "chat-foot"));
+    }
+    // And the link is back: the strip goes with it.
+    terminal.update(cx, |terminal, _| terminal.lost = false);
+    let back = cx.update_window(handle, |_, window, cx| settled(window, cx, 900.0, 700.0)).unwrap();
+    assert!(!back.contains_key("chat-footer-bar") && !back.contains_key("chat-footer-env"), "the link is up again, and the strip is gone: {:?}", names_with(&back, "chat-foot"));
 }

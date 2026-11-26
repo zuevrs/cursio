@@ -900,18 +900,21 @@ fn a_control_that_goes_behind_the_overflow_is_not_found_where_it_was(cx: &mut Te
 }
 
 #[gpui_kit::test]
-fn the_strip_names_the_computer_of_a_remote_session_and_a_long_name_neither_widens_the_chip_past_its_limit_nor_leaves_the_strip(
+fn the_strip_names_the_computer_of_a_remote_session_whose_link_is_down_and_a_long_name_neither_widens_the_chip_past_its_limit_nor_leaves_the_strip(
     cx: &mut TestAppContext,
 ) {
+    // Mended to the new fact (his A1109: what the Thread was given and a computer whose link is up are said in the foot row, and the strip under it is left to a computer whose link is not up):
+    // the link of the remote session is on its way back, which is when the strip names the computer.
     // Mended for `build16_form_calm`: the ring is in the bar from 75 per cent full, and the pane of 860 points is asked for it.
     let said = vec![Event::Usage { used: 80_000, size: 100_000, cost: None }];
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
     let long = "a-very-long-name-of-a-computer-in-the-rack-of-the-office-number-seventeen";
     for width in [360.0f32, 520.0, 860.0] {
         let measure = |cx: &mut TestAppContext, local: bool, machine: Option<&str>| {
             cx.update_window(handle, |_, window, cx| {
                 window.resize(gpui_kit::size(px(width), px(760.0)));
                 window.bounds_changed(cx);
+                terminal.update(cx, |terminal, _| terminal.reconnecting = !local);
                 view.update(cx, |view, cx| {
                     view.local = local;
                     view.set_machine(machine.map(str::to_string), cx);

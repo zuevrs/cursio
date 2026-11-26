@@ -682,30 +682,36 @@ pub(super) fn quiet_name(key: chat::QuietKey) -> String {
 }
 
 impl ChatView {
-    /// The word that the footer says of something the thread has off (`chat::Quiet`): a chip like the others of the strip, saying why
-    /// when it is rested on, and a small card when it is pressed, which says it again, what a person can do, and under `Details` what the
-    /// program said, where it said something. `Undo off` is not one of them: it is said nowhere in the footer (fix227, the owner's A612), because `strip::strip_items`
-    /// leaves its key out although the Thread still holds it, so the words that come here are the tools' (`Tools`, `ToolsHttp`).
-    pub(super) fn quiet_chip(&self, key: chat::QuietKey, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The word that the foot row says of something the thread has off (`chat::Quiet`): a chip like the others of the row, saying why when it is rested on, and a small card when it is pressed,
+    /// which says it again, what a person can do, and under `Details` what the program said, where it said something. It is a chip of what the Thread was given (`strip::stands`), after what was
+    /// allowed, and the same card is what the overflow's list has for it, under the word, where the row has no room for the chip. `Undo off` is not one of them: it is said nowhere in the footer
+    /// (fix227, the owner's A612), because `strip::strip_items` leaves its key out although the Thread still holds it, so the words that come here are the tools' (`Tools`, `ToolsHttp`).
+    pub(super) fn quiet_entry(&self, place: usize, key: chat::QuietKey, cx: &mut Context<Self>) -> Option<slots::Entry> {
         let quiet = self.terminal.read(cx).chat().and_then(|log| log.quiet_of(key).cloned())?;
         let theme = self.theme;
         let name = quiet_name(key);
-        let look = ButtonCustomVariant::new(cx).color(theme.chip).foreground(dim(theme)).hover(theme.pill_hover).active(theme.pill_active);
         let button = Button::new(SharedString::from(format!("{name}-pill")))
-            .custom(look)
+            .custom(field::foot_variant(theme, cx))
             .compact()
             .with_size(Size::XSmall)
-            .h(px(CHIP))
+            .h(px(field::FOOT_CHIP))
             .px(px(S2))
-            .rounded_full()
+            .rounded(px(design::R_SMALL))
             .text_size(px(META))
             .tab_stop(true)
             .key_context(crate::controls::stop_context(name.clone()))
-            .child(SharedString::from(quiet.word.clone()));
+            .child(field::foot_words(SharedString::from(quiet.word.clone())).min_w_0().truncate());
+        let button = field::foot_chip(button, theme);
         let tip = widgets::tip_with(quiet.word.clone(), quiet.reason.clone(), theme);
         let shown = name.clone();
-        let chip = named(widgets::list_button(SharedString::from(name.clone()), button, Anchor::BottomLeft, quiet_card(quiet, name, self.card_theme.clone()), tip), move || shown.clone());
-        Some(chip.into_any_element())
+        let live = self.card_theme.clone();
+        let chip = named(
+            widgets::list_button(SharedString::from(name.clone()), button, Anchor::BottomLeft, quiet_card(quiet.clone(), name.clone(), live.clone()), tip),
+            move || shown.clone(),
+        );
+        let (card, word) = (quiet_card(quiet.clone(), name, live), SharedString::from(quiet.word));
+        let listing = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| card(menu.item(PopupMenuItem::label(word.clone())), window, cx);
+        Some(slots::Entry::new(slots::Slot::Given(place), chip.into_any_element()).listed(listing))
     }
 }
 
