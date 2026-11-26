@@ -266,8 +266,10 @@ fn always_allow_answers_the_ask_and_the_later_ones_of_its_kind_and_nothing_that_
         let boxes = drawn_boxes(window, cx);
         assert!(boxes.contains_key("chat-footer-allow-reset"), "the chip says that something is allowed: {:?}", boxes.keys().collect::<Vec<_>>());
         assert!(!boxes.contains_key("chat-ask-session-3"), "a command that deletes has no such button");
-        let (chip, strip) = (boxes["chat-footer-allow-reset"], boxes["chat-footer-bar"]);
-        assert!(chip.0 >= strip.0 - 1.0 && chip.0 + chip.2 <= strip.0 + strip.2 + 1.0, "the chip is in the strip: {chip:?} {strip:?}");
+        // Mended to the new fact (the chips of what the Thread was given are chips of the foot row, and no strip hangs under it): the chip stood in a strip under the foot row.
+        let (chip, line) = (boxes["chat-footer-allow-reset"], boxes["chat-foot-line"]);
+        assert!(chip.0 >= line.0 - 1.0 && chip.0 + chip.2 <= line.0 + line.2 + 1.0 && chip.1 >= line.1 - 1.0 && chip.1 + chip.3 <= line.1 + line.3 + 1.0, "the chip is in the foot row: {chip:?} {line:?}");
+        assert!(!boxes.contains_key("chat-footer-bar"), "no strip stands under the row: {:?}", boxes.keys().collect::<Vec<_>>());
         // One click on the chip and everything is asked about again.
         click_on(window, cx, "chat-footer-allow-reset");
         assert!(view.read(cx).session_allowed_tools.is_empty());

@@ -1,6 +1,6 @@
 //! What the chat has taken from Cursor's: the card of the files a turn changed (a badge for each file's language, the bare name of the
 //! file, plain counts), the card that sticks to the top of the conversation with what the user asked and the to-dos docked under it,
-//! the pills over the field, the quiet strip under it, and the menu that comes with a selection of what the agent said.
+//! the pills over the field, what the Thread was given as chips of the foot row under it (and the quiet strip under that), and the menu that comes with a selection of what the agent said.
 //!
 //! What is decided (which message sticks, which hue a language has, what a changed file is called, what a tally of git says) is a plain
 //! function with a test; what is drawn is thin. They live here so that `chat_ui.rs`, which is long enough, only names them.
@@ -1220,13 +1220,13 @@ fn commit_menu(theme: Theme, view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &
 // ---- what the session stands in ----------------------------------------------------------------------------------------------
 
 /// What the chip of the computer in the strip says: the name of the computer (as the settings call it) that the agent is on, and Remote where
-/// the name is not known. The strip has this chip only for a session that is NOT on this Mac (`strip::strip_items`), so there is no word here for
-/// this Mac (b962: its arm had no caller); where a Thread runs here the row over the field says it (`newroom::room_row`).
+/// the name is not known. The strip has this chip only for a session that is NOT on this Mac and whose link is not up (`strip::stands`: with the link up the chain and the chip of the place
+/// in the foot row name the computer), so there is no word here for this Mac (b962: its arm had no caller); where a Thread runs here the row over the field says it (`newroom::room_row`).
 pub(super) fn computer_words(machine: Option<&str>) -> String {
     machine.map(str::trim).filter(|name| !name.is_empty()).unwrap_or(tr!("Remote")).to_string()
 }
 
-/// Where the session works and how it is doing: what the strip under the field says.
+/// Where the session works and how it is doing: what the foot row and the strip under it say of the session (`strip::strip_items`).
 pub(super) struct Surroundings {
     /// The servers of tools that the session has used, `cursio mcp` first when the chat was started with tools.
     pub mcp_servers: Vec<String>,
@@ -1823,9 +1823,9 @@ impl ChatView {
         Some((super::strip::strip_items(&facts), mcp_servers))
     }
 
-    /// The chips of what the Thread was given that the foot row has (`strip::stands`): the Cursio tools. Each is a control of the row after the chip of the place the Thread runs at
-    /// (`slots::Slot::Given`), in the order of `strip::strip_items`, and a row of the overflow's list where the row has no room for it, so nothing the Thread was given is left unsaid and no
-    /// strip hangs under the row for it. Empty where the Thread has nothing of the kind.
+    /// The chips of what the Thread was given (`strip::stands`): the Cursio tools, what was allowed for the session and the words of what it has off. Each is a control of the row after the chip of
+    /// the place the Thread runs at (`slots::Slot::Given`), in the order of `strip::strip_items`, and a row of the overflow's list where the row has no room for it, so nothing the Thread was
+    /// given is left unsaid and no strip hangs under the row for it. Empty where the Thread has nothing of the kind.
     pub(super) fn given_entries(&mut self, cx: &mut Context<Self>) -> Vec<slots::Entry> {
         let Some((items, servers)) = self.strip_now(cx) else {
             return Vec::new();
@@ -1835,8 +1835,12 @@ impl ChatView {
             let super::strip::Stands::FootRow(place) = super::strip::stands(&item) else {
                 continue;
             };
-            if item == super::strip::StripItem::Tools {
-                entries.push(self.tools_entry(place, servers.clone(), cx));
+            match item {
+                super::strip::StripItem::Tools => entries.push(self.tools_entry(place, servers.clone(), cx)),
+                super::strip::StripItem::Allowing(_) => entries.extend(self.allow_entry(place, cx)),
+                super::strip::StripItem::Quiet(key) => entries.extend(self.quiet_entry(place, key, cx)),
+                // A computer is never a chip of the row: the chain and the chip of the place name it.
+                super::strip::StripItem::Computer { .. } => {}
             }
         }
         entries
@@ -1874,67 +1878,49 @@ impl ChatView {
         slots::Entry::new(slots::Slot::Given(place), chip.into_any_element()).listed(tools_menu(servers, self.card_theme.clone()))
     }
 
-    /// The strip under the foot row, with no card and no rule: what the foot row cannot say. What the Thread was given is a chip of the foot row (`given_entries`), and how full the context is
-    /// is the ring in it (`slots`); the strip has the computer of a Thread that is not on this Mac, and the subscription. Empty where there is nothing of the kind.
+    /// The strip under the foot row, with no card and no rule: what the foot row cannot say. What the Thread was given is a chip of the foot row (`given_entries`), a computer whose link is up is
+    /// named by the chain and the chip of the place in it, and how full the context is is the ring in it (`slots`); the strip has the computer of a Thread that is not on this Mac while its link is
+    /// not up, and the subscription. Empty where there is nothing of the kind.
     pub(super) fn footer_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
         let (items, _) = self.strip_now(cx)?;
         let dim = dim(theme);
-        if self.local {
+        let items: Vec<super::strip::StripItem> = items.into_iter().filter(|item| matches!(super::strip::stands(item), super::strip::Stands::Strip)).collect();
+        // The computer is a chip of the strip only while its link is not up: where it is not drawn its name is forgotten, and the one drawn now makes it again.
+        if items.is_empty() {
             forget_named("chat-footer-env");
-        }
-        for key in [chat::QuietKey::Undo, chat::QuietKey::Tools, chat::QuietKey::ToolsHttp] {
-            if !items.contains(&super::strip::StripItem::Quiet(key)) {
-                forget_named(&super::view_strips::quiet_name(key));
-            }
         }
         let mut chips: Vec<AnyElement> = Vec::with_capacity(items.len() + 1);
         for item in items {
-            if !matches!(super::strip::stands(&item), super::strip::Stands::Strip) {
+            // What the Thread was given is a chip of the foot row (`given_entries`), and a computer whose link is up is named by that row: only a computer whose link is not up stands here.
+            let super::strip::StripItem::Computer { name, link } = item else {
                 continue;
-            }
-            match item {
-                super::strip::StripItem::Computer { name, link } => {
-                    let (ink, dot_color) = match link {
-                        super::strip::LinkState::Reconnecting => (legible(theme.warn, theme), theme.warn),
-                        super::strip::LinkState::Lost | super::strip::LinkState::Ended => (dim, theme.text_faint),
-                        super::strip::LinkState::Up | super::strip::LinkState::Working => (dim, theme.ok),
-                    };
-                    let chip = named(
-                        div()
-                            .id("chat-footer-env-pill")
-                            .flex_none()
-                            .max_w(px(COMPUTER_MAX))
-                            .overflow_hidden()
-                            .h(px(CHIP))
-                            .px(px(S2))
-                            .flex()
-                            .items_center()
-                            .gap(px(S1))
-                            .rounded(px(design::R_SMALL))
-                            .bg(theme.chip)
-                            .text_size(px(META))
-                            .text_color(ink)
-                            .child(glyph(assets::SERVER, crate::controls::ICON_SMALL, ink))
-                            .child(div().min_w_0().truncate().child(SharedString::from(name)))
-                            .child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(dot_color).flex_none()),
-                        || "chat-footer-env".to_string(),
-                    );
-                    chips.push(chip.into_any_element());
-                }
-                // A chip of the foot row (`given_entries`), skipped above.
-                super::strip::StripItem::Tools => {}
-                super::strip::StripItem::Allowing(_) => {
-                    if let Some(chip) = self.allow_chip(cx) {
-                        chips.push(chip);
-                    }
-                }
-                super::strip::StripItem::Quiet(key) => {
-                    if let Some(chip) = self.quiet_chip(key, cx) {
-                        chips.push(chip);
-                    }
-                }
-            }
+            };
+            let (ink, dot_color) = match link {
+                super::strip::LinkState::Reconnecting => (legible(theme.warn, theme), theme.warn),
+                _ => (dim, theme.text_faint),
+            };
+            let chip = named(
+                div()
+                    .id("chat-footer-env-pill")
+                    .flex_none()
+                    .max_w(px(COMPUTER_MAX))
+                    .overflow_hidden()
+                    .h(px(CHIP))
+                    .px(px(S2))
+                    .flex()
+                    .items_center()
+                    .gap(px(S1))
+                    .rounded(px(design::R_SMALL))
+                    .bg(theme.chip)
+                    .text_size(px(META))
+                    .text_color(ink)
+                    .child(glyph(assets::SERVER, crate::controls::ICON_SMALL, ink))
+                    .child(div().min_w_0().truncate().child(SharedString::from(name)))
+                    .child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(dot_color).flex_none()),
+                || "chat-footer-env".to_string(),
+            );
+            chips.push(chip.into_any_element());
         }
         // The subscription, quietly, where the chip of the bar does not say it and the Thread is not empty (`limits_strip`).
         match self.limits_strip(cx) {

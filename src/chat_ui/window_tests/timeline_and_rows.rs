@@ -379,8 +379,8 @@ fn queued_message_editor_and_env_diagnostics_pill_work_in_window(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
-fn a_local_chat_with_nothing_to_report_has_no_strip_and_a_remote_chat_draws_its_computer_chip(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+fn a_local_chat_with_nothing_to_report_has_no_strip_and_a_remote_chat_draws_its_computer_chip_only_while_its_link_is_down(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
         let boxes = drawn_boxes(window, cx);
@@ -421,9 +421,14 @@ fn a_local_chat_with_nothing_to_report_has_no_strip_and_a_remote_chat_draws_its_
             view.local = false;
             view.set_machine(Some("devbox".to_string()), cx);
         });
+        // Mended to the new fact (his A1109: a computer whose link is up is named by the chain and the chip of the place in the foot row): a remote chat has no strip while its link is up, and draws its
+        // computer in one while the link is on its way back.
         let boxes = drawn_boxes(window, cx);
-        assert!(boxes.contains_key("chat-footer-bar"), "a remote chat draws the strip");
-        assert!(boxes.contains_key("chat-footer-env"), "a remote chat draws chat-footer-env");
+        assert!(!boxes.contains_key("chat-footer-bar") && !boxes.contains_key("chat-footer-env"), "a remote chat whose link is up has no strip: {:?}", boxes.keys().collect::<Vec<_>>());
+        terminal.update(cx, |terminal, _| terminal.reconnecting = true);
+        let boxes = drawn_boxes(window, cx);
+        assert!(boxes.contains_key("chat-footer-bar"), "a remote chat whose link is on its way back draws the strip");
+        assert!(boxes.contains_key("chat-footer-env"), "and its computer in it, as chat-footer-env");
     })
     .unwrap();
 

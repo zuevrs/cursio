@@ -771,14 +771,14 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The chip in the strip under the field that says that asks are answered for the user: one click and they are asked again. Nothing
-    /// where nothing was allowed.
-    pub(super) fn allow_chip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The chip of the foot row that says that asks are answered for the user: one press and they are asked again. It is a chip of what the Thread was given (`strip::stands`), after the Tools
+    /// chip, and the same press is a row of the overflow's list where the row has no room for it (`allow_row`). Nothing where nothing was allowed.
+    pub(super) fn allow_entry(&mut self, place: usize, cx: &mut Context<Self>) -> Option<slots::Entry> {
         if self.session_allowed_tools.is_empty() {
             return None;
         }
         let theme = self.theme;
-        let dim = dim(theme);
+        let foot = field::foot_ink(theme);
         let mut keys: Vec<&String> = self.session_allowed_tools.iter().collect();
         keys.sort();
         let words = keys.iter().map(|key| words_of_key(key)).collect::<Vec<_>>().join(", ");
@@ -786,37 +786,47 @@ impl ChatView {
             0 => String::new(),
             count => format!(" {}", tr_n!(count, "{n} ask was answered for you.", "{n} asks were answered for you.")),
         };
+        let count = self.session_allowed_tools.len();
         let view = cx.entity().downgrade();
-        Some(named(
-            div()
-                .id("chat-footer-allow-chip")
-                .flex_none()
-                .h(px(CHIP))
-                .px(px(S2))
-                .flex()
-                .items_center()
-                .gap(px(S1))
-                .rounded_full()
-                .bg(theme.chip)
-                .text_size(px(META))
-                .text_color(dim)
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
-                .tooltip(widgets::tip_with(
-                    tr!("Always allowed in this session").to_string(),
-                    tr_f!("{words}.{answered} Press to be asked again.", words = words, answered = answered),
-                    theme,
-                ))
-                .on_click(move |_: &ClickEvent, _, cx| {
-                    view.update(cx, |this, cx| this.reset_allowed(cx)).ok();
-                })
-                .child(glyph(assets::ZAP, crate::controls::ICON_SMALL, dim))
-                .child(SharedString::from(tr_f!("Allowing {}", self.session_allowed_tools.len())))
-                .child(glyph(assets::CLOSE, crate::controls::ICON_SMALL, theme.text_faint)),
-            || "chat-footer-allow-reset".to_string(),
-        )
-        .into_any_element())
+        let row_view = view.clone();
+        let handle = self.stop_handle("chat-footer-allow-reset", cx);
+        let chip = div()
+            .id("chat-footer-allow-chip")
+            .group(field::FOOT_GROUP)
+            .flex_none()
+            .h(px(field::FOOT_CHIP))
+            .px(px(S2))
+            .flex()
+            .items_center()
+            .gap(px(S1))
+            // The small corner of the ladder, as the chips of the line have it (the chip is 20 high).
+            .rounded(px(design::R_SMALL))
+            .text_color(foot.rest)
+            .cursor_pointer()
+            .hover(|style| style.text_color(foot.pointed))
+            .tooltip(widgets::tip_with(
+                tr!("Always allowed in this session").to_string(),
+                tr_f!("{words}.{answered} Press to be asked again.", words = words, answered = answered),
+                theme,
+            ))
+            .on_click(move |_: &ClickEvent, _, cx| {
+                view.update(cx, |this, cx| this.reset_allowed(cx)).ok();
+            })
+            .child(field::foot_picture(assets::ZAP, crate::controls::ICON_SMALL, theme))
+            .child(field::foot_words(SharedString::from(tr_f!("Allowing {}", count))))
+            .child(field::foot_picture(assets::CLOSE, crate::controls::ICON_SMALL, theme));
+        let chip = named(crate::controls::key_stop(chip, &handle, "chat-footer-allow-reset", &theme), || "chat-footer-allow-reset".to_string());
+        Some(slots::Entry::new(slots::Slot::Given(place), chip.into_any_element()).listed(move |menu, _, _| menu.item(allow_row(&row_view, count))))
     }
+}
+
+/// The chip of what was allowed as a row of the overflow's list, for a row that has no room for the chip: its words, and the press that the chip has (everything is asked about again).
+fn allow_row(view: &WeakEntity<ChatView>, count: usize) -> PopupMenuItem {
+    let view = view.clone();
+    let words = SharedString::from(tr_f!("Allowing {}", count));
+    PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(words.clone()), || "chat-more-allowing".to_string())).on_click(move |_, _, cx| {
+        view.update(cx, |this, cx| this.reset_allowed(cx)).ok();
+    })
 }
 
 /// What the banner says of a turn that went outside its plan, with the two ways on, or the quiet line that is left when the user accepted

@@ -40,7 +40,6 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/chat_ui/cards.rs", "switch 1, icon 5", "a switch's track and round icon-only buttons (the Stop of a message's corner is the fifth); Send now is a rectangle of the ladder since build16_form_calm"),
     ("src/chat_ui/computer_card.rs", "icon 1", "the round close button at the corner of the card of the windows the agent looks at, icon only, as the other round close buttons of a card"),
     ("src/chat_ui/cursor.rs", "icon 1, bar 1, dot 4", "a round revert arrow, the usage bar and the dots of a to-do; the usage button, the pills over the field and the chips of the footer are rectangles of the ladder since build16_form_calm"),
-    ("src/chat_ui/govern.rs", "state 1", "the footer chip that says what is allowed for this session"),
     ("src/chat_ui/history_rail.rs", "dot 1", "a tick of the rail, 2 points thick"),
     ("src/chat_ui/media_row.rs", "icon 2", "the round remove button of a thumbnail and its hit box, icon only"),
     ("src/chat_ui/omp_sheets/view.rs", "bar 1", "the three loading bars of a glance that is not there yet, 8 points tall, as the bars of the Thread's loading skeleton"),
@@ -57,7 +56,8 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/chat_ui/slots.rs", "icon 1", "the round overflow button of the composer's bar, icon only"),
     // Mended to the new fact (his A964e): the Stop is a click box of 28 with a smaller disc drawn in it, as Send is: the box (the shape of the keyboard's ring) and the disc.
     ("src/chat_ui/view_draft.rs", "icon 2", "the round Stop button, icon only: its click box and the disc drawn in it"),
-    ("src/chat_ui/view_strips.rs", "state 2", "the pill on the top edge of the field and the chip of what the Thread has off say a state"),
+    // Mended to the new fact (the chip of what the Thread has off is a chip of the foot row, a rectangle of the ladder as the rest of it): the pill on the top edge of the field is the one capsule left.
+    ("src/chat_ui/view_strips.rs", "state 1", "the pill on the top edge of the field says a state"),
     // The plan-left chip of the composer's bar is a rectangle of the ladder since design39 (it opens the card of the plan's limits, as the other chips open their menus), so the figure that was a count is gone.
     ("src/controls/limits_card.rs", "bar 2", "the track and the fill of a window's bar in the card of an agent's plan limits, 6 points thick"),
     ("src/files_list.rs", "dot 1", "the change dot of a row, 6 points"),

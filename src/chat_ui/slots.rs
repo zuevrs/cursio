@@ -1079,7 +1079,7 @@ impl ChatView {
     /// the one row and 0 under the stacked card.
     pub(super) fn foot_row(&mut self, can_compact: bool, inset: f32, frame: &Frame, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
-        for name in ["chat-usage", "chat-context-ring", "chat-more", "chat-plan-left", "chat-omp-settings", "composer-plugin-", "chat-where", "chat-above-branch", "chat-isolation", "chat-place", "chat-footer-tools"] {
+        for name in ["chat-usage", "chat-context-ring", "chat-more", "chat-plan-left", "chat-omp-settings", "composer-plugin-", "chat-where", "chat-above-branch", "chat-isolation", "chat-place", "chat-footer-tools", "chat-footer-allow-reset", "chat-footer-no-tools", "chat-footer-door"] {
             forget_named(name);
         }
         let Frame { setup, calm, .. } = frame;
