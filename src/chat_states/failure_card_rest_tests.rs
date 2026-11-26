@@ -3,7 +3,7 @@
 //! pointer. The cause is the kit's: it lays the colour of a custom button on what is under it at a fifth of its alpha, and the card gave the button the variant's colour and no
 //! fill of its own, so what the window painted at rest was a fifth of the primary fill that the card asked for (`widgets::pill`, `widgets::on_picked` and `cards::error_button_as`
 //! meet the same fault the same way: the button's own `bg`). Read here from what the window PAINTED (`Window::painted_quads`: what a person sees, since the test platform draws
-//! no picture), in the very box of the button with the pointer far from it, in the looks of the window. Only a colour is read, never a size. No agent runs: what the program
+//! no picture), in the pill of the button with the pointer far from it, in the looks of the window. Only a colour is read, never a size. No agent runs: what the program
 //! would tell is told by hand.
 
 use super::window_tests::{Room, room_of, spots};
@@ -74,7 +74,8 @@ fn at_rest_in(cx: &mut TestAppContext, room: &Room, theme: Theme) {
     .expect("the window is open");
 }
 
-/// The solid fills that the last frame painted in the very box of the control `name` (the box that its probe read, to a point), as the screen has them.
+/// The solid fills that the last frame painted as the pill of the control `name`, as the screen has them. Its probe reads the box of the label inside the pill, so the pill is the quad
+/// that is as high as that box (to a point), holds it, and reaches out of it by no more than the room of the button's padding to each side.
 fn painted_in_box(cx: &mut TestAppContext, room: &Room, name: &str) -> Vec<Hsla> {
     let at = *spots(cx, room.handle).get(name).unwrap_or_else(|| panic!("{name} is not drawn"));
     cx.update_window(room.handle, |_, window, _| {
@@ -86,7 +87,13 @@ fn painted_in_box(cx: &mut TestAppContext, room: &Room, name: &str) -> Vec<Hsla>
             .filter(|quad| {
                 let (left, top) = (points(quad.bounds.origin.x), points(quad.bounds.origin.y));
                 let (width, height) = (points(quad.bounds.size.width), points(quad.bounds.size.height));
-                (left - at[0]).abs() <= 1.0 && (top - at[1]).abs() <= 1.0 && (width - at[2]).abs() <= 1.0 && (height - at[3]).abs() <= 1.0
+                const PADDING: f32 = 20.0;
+                (top - at[1]).abs() <= 1.0
+                    && (height - at[3]).abs() <= 1.0
+                    && left <= at[0] + 1.0
+                    && left + width >= at[0] + at[2] - 1.0
+                    && left >= at[0] - PADDING
+                    && left + width <= at[0] + at[2] + PADDING
             })
             .filter_map(|quad| quad.background.as_solid())
             .collect()
