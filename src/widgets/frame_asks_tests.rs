@@ -599,6 +599,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`Swing::wants_frame` is false when the pointer is read as at rest and the angle has come to where it goes, with a stepped clock and where motion is not wanted; a pill that is carried and not moved asks nothing",
     },
+    // A NEW row (b2341): the chip or the pill of a tab that is carried far from its row grows into the picture of the window it would become.
+    Row {
+        file: "src/tabs/tear.rs",
+        calls: 1,
+        what: "the chip of a tab on the strip, or its pill in the list, carried far from its row grows into the card of the window it would become (0.18667 s, the ease of a window's entrance)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`Torn::grown` asks only until the picture is whole, 0.18667 s after the tab got far enough, and never with a stepped clock or where motion is not wanted (the picture is whole at once); a tab that is carried near its row, or not carried, asks nothing",
+    },
     // The sample under the Cursor rows of the Terminal page (b3458): a cursor on a few commands that plays a named look of the trail.
     Row {
         file: "src/settings_ui/trail_preview.rs",

@@ -1656,9 +1656,12 @@ impl Workspace {
                     this.click_tab(ix, event.modifiers(), event.click_count() >= 2, window, cx);
                 }))
                 .on_drag(carried, {
-                    let list = self.sidebar.scroll.clone();
+                    let (list, tears) = (self.sidebar.scroll.clone(), self.tear_flag.clone());
                     move |carried, grab, _, cx| {
-                        cx.new(|_| tab_hook::HookGhost::new(carried.label.clone(), theme, (f32::from(grab.x), f32::from(grab.y)), says.clone()).held_in(&list))
+                        tears.set(false);
+                        cx.new(|_| {
+                            tab_hook::HookGhost::new(carried.label.clone(), theme, (f32::from(grab.x), f32::from(grab.y)), says.clone()).held_in(&list).tearing(tears.clone())
+                        })
                     }
                 })
                 .on_mouse_down(

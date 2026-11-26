@@ -849,10 +849,11 @@ impl Workspace {
                         }))
                         .on_drag(carried, {
                             // What the chip is held with is the strip's box as the last frame drew it, asked again in every frame of the drag (`tabs::band`, b3337).
-                            let (moves, strip) = (self.strip_moves.clone(), self.tab_scroll.clone());
+                            let (moves, strip, tears) = (self.strip_moves.clone(), self.tab_scroll.clone(), self.tear_flag.clone());
                             move |carried, grab, _, cx| {
-                                let (moves, strip) = (moves.clone(), strip.clone());
-                                cx.new(|_| TabGhost::new(carried.label.clone(), theme).of_chip(chip_h).held_in(move || moves.reach(&strip), grab))
+                                let (moves, strip, tears) = (moves.clone(), strip.clone(), tears.clone());
+                                tears.set(false);
+                                cx.new(|_| TabGhost::new(carried.label.clone(), theme).of_chip(chip_h).held_in(move || moves.reach(&strip), grab).tearing(tears))
                             }
                         })
                     })

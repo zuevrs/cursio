@@ -88,6 +88,7 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/settings_ui/subscriptions_page/used.rs", "bar 2", "the track and the fill of the share bar of a model or a folder in the Used card, 3 points thick"),
     ("src/settings_ui/tools_page.rs", "disc 1", "the radio ring of a level"),
     ("src/shell.rs", "dot 1", "the breathing dot of a computer that is connecting"),
+    ("src/tabs/tear.rs", "bar 1", "the lines of a screen in the picture of the window that a carried tab would become, 5 points thick, as the bars of the loading skeletons"),
     ("src/tsp_cards.rs", "dot 1", "a gutter tick of a node card, 4 points wide"),
     ("src/tsp_view.rs", "bar 2", "the progress track and its fill, 4 points"),
     ("src/view.rs", "dot 1", "a gutter mark of a command block, 4 points wide"),

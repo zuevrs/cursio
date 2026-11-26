@@ -940,6 +940,11 @@ pub struct TabGhost {
     chip: bool,
     /// How the card leans while it is carried (b3345).
     tilt: lean::Tilt,
+    /// Whether the tab would be torn out into a window of its own where the pointer is (`Workspace::tear_aim` tells it in every move): while it would be, what follows the pointer is the picture of
+    /// that window and not the chip (`tear`).
+    tears: Option<std::rc::Rc<std::cell::Cell<bool>>>,
+    /// How far the picture of that window has grown from the chip.
+    growth: tear::Torn,
 }
 
 /// How a ghost is held with its row (`band`): what says the row's box in this frame, where in the chip the pointer took it, and how big the ghost was drawn in the frame before, which its far
@@ -963,7 +968,7 @@ impl Hold {
 
 impl TabGhost {
     pub fn new(label: SharedString, theme: Theme) -> Self {
-        TabGhost { label, theme, height: HEIGHT, hold: None, chip: false, tilt: lean::Tilt::default() }
+        TabGhost { label, theme, height: HEIGHT, hold: None, chip: false, tilt: lean::Tilt::default(), tears: None, growth: tear::Torn::default() }
     }
 
     /// The picture of a chip that is `height` high, as the strip's chips are where the strip stands (`Workspace::chip_height`): what is carried is as tall as what was picked up.
@@ -980,10 +985,30 @@ impl TabGhost {
         self.hold = Some(Hold { reach: Box::new(reach), grab: (f32::from(grab.x), f32::from(grab.y)), size: Default::default() });
         self
     }
+
+    /// The tab can be torn out into a window of its own: while `torn` says it would be, where the pointer is, the picture is that window's (`tear`).
+    pub fn tearing(mut self, torn: std::rc::Rc<std::cell::Cell<bool>>) -> Self {
+        self.tears = Some(torn);
+        self
+    }
+
+    /// The picture of the window that the tab would become, while it would be torn out where the pointer is: none while it would not, and the next time it would it grows from the chip again.
+    fn torn_picture(&mut self, window: &mut Window) -> Option<gpui_kit::AnyElement> {
+        let torn = self.tears.as_ref().is_some_and(|torn| torn.get());
+        let grown = self.growth.grown(torn, window)?;
+        let (grab, drawn) = self.hold.as_ref().map_or(((0.0, 0.0), (0.0, 0.0)), |hold| (hold.grab, hold.size.get()));
+        let chip = (if drawn.0 > 0.0 { crate::scale::design(drawn.0) } else { 80.0 }, self.height);
+        let view = window.viewport_size();
+        let size = tear::picture_size((crate::scale::design(f32::from(view.width)), crate::scale::design(f32::from(view.height))));
+        Some(tear::picture(self.label.clone(), &self.theme, chip, size, grown, (crate::scale::design(grab.0), crate::scale::design(grab.1))))
+    }
 }
 
 impl Render for TabGhost {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        if let Some(picture) = self.torn_picture(window) {
+            return picture;
+        }
         let theme = self.theme;
         // Where the band puts the chip is where it stands, and the pointer may be a long way from it.
         let (across, down) = self.hold.as_ref().map_or((0.0, 0.0), |hold| hold.shift(window.mouse_position()));
@@ -1024,7 +1049,7 @@ impl Render for TabGhost {
             None => ghost,
         };
         // What a script reads of the carried chip: where it is drawn, which is where the band holds it.
-        crate::probe::named(ghost, || "tab-ghost".to_string())
+        crate::probe::named(ghost, || "tab-ghost".to_string()).into_any_element()
     }
 }
 
@@ -1034,6 +1059,8 @@ pub mod band;
 pub mod sway;
 /// What leans in a carried card: its plate and its words painted turned by the angle that `sway` gives (b3345).
 pub mod lean;
+/// A tab torn out into a window of its own: how far the pointer must be, the picture of the window while the tab is carried, and where the window goes.
+pub mod tear;
 
 #[cfg(test)]
 mod hostile_tests;

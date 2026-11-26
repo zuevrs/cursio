@@ -333,11 +333,31 @@ pub(super) struct HookGhost {
     /// How the pill leans while it is carried (`tabs::lean`, b3345): it is held at its near corner, which is the pointer's side of it, so it trails the pointer and swings back level when the
     /// pointer stops. None where motion is not shown, and then it is the plain pill, upright, as it always was.
     tilt: Tilt,
+    /// Whether the tab would be torn out into a window of its own where the pointer is (`tab_tear.rs`): while it would be, the pill is the picture of that window.
+    tears: Option<Rc<Cell<bool>>>,
+    /// How far the picture of that window has grown from the pill.
+    growth: crate::tabs::tear::Torn,
 }
 
 impl HookGhost {
     pub(super) fn new(label: SharedString, theme: Theme, grab: (f32, f32), says: Said) -> Self {
-        HookGhost { label, theme, grab, says, held: None, tilt: Tilt::default() }
+        HookGhost { label, theme, grab, says, held: None, tilt: Tilt::default(), tears: None, growth: crate::tabs::tear::Torn::default() }
+    }
+
+    /// The pill is the picture of a window of its own while `torn` says that the tab would be torn out where the pointer is.
+    pub(super) fn tearing(mut self, torn: Rc<Cell<bool>>) -> Self {
+        self.tears = Some(torn);
+        self
+    }
+
+    /// The picture of the window that the tab would become, while it would be torn out where the pointer is; none while it would not.
+    fn torn_picture(&mut self, window: &mut Window) -> Option<gpui_kit::AnyElement> {
+        let torn = self.tears.as_ref().is_some_and(|torn| torn.get());
+        let grown = self.growth.grown(torn, window)?;
+        let view = window.viewport_size();
+        let size = crate::tabs::tear::picture_size((crate::scale::design(f32::from(view.width)), crate::scale::design(f32::from(view.height))));
+        let pill = (140.0, crate::tabs::HEIGHT + 4.0);
+        Some(crate::tabs::tear::picture(self.label.clone(), &self.theme, pill, size, grown, (crate::scale::design(self.grab.0), crate::scale::design(self.grab.1))))
     }
 
     /// The pill stays with the list it was taken from (`tabs::band`, b3337): its near corner is never farther from the list's box than the band lets it be, however far the pointer goes.
@@ -374,6 +394,9 @@ fn ghost_lifted() -> gpui_kit::Div {
 
 impl Render for HookGhost {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        if let Some(picture) = self.torn_picture(window) {
+            return picture;
+        }
         let theme = self.theme;
         let Says { words, refuses } = self.says.borrow().clone();
         // The pill's near corner is where the pointer puts it (the drag's root is at the pointer less where the tab was taken, and the pill is a little down and across from there);
@@ -420,7 +443,7 @@ impl Render for HookGhost {
                         .child(Leaning::new(words, degrees, pivot))
                 })),
         };
-        probe::named(pill, move || name)
+        probe::named(pill, move || name).into_any_element()
     }
 }
 
