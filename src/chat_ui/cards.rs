@@ -2100,6 +2100,9 @@ pub(super) struct StripFacts {
     pub(super) can_edit: bool,
     /// His message is the one that the turn which runs answers (`chat_msgs::turn_runs`): its corner has an arc, which Stop takes the place of under the pointer (b3262).
     pub(super) running: bool,
+    /// What the eye of `Review with…` says while a review of this turn goes (`Reviewing with Codex`): the eye carries the mark that tells work and these words as its tip. None where
+    /// no review of the turn goes.
+    pub(super) reviewing: Option<String>,
 }
 
 /// What the conversation says of the message at `ix` for its buttons; None where there is no conversation to read.
@@ -2154,7 +2157,8 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
         let can_edit = by_user && edit_box::editable(actual, &chat_msgs::Now::of(log));
         let over = !by_user && this.slots.get(ix).is_some_and(|slot| slot.over);
         let running = by_user && chat_msgs::turn_runs(log, ix);
-        Some(StripFacts { actions, copied, over, focus, confirm, stamp, worked, asking, then, can_edit, running })
+        let reviewing = if actions.contains(&Action::Review) { this.review_going_at(ix, cx) } else { None };
+        Some(StripFacts { actions, copied, over, focus, confirm, stamp, worked, asking, then, can_edit, running, reviewing })
     })
     .ok()
     .flatten()
@@ -2278,7 +2282,7 @@ pub(super) fn pointer_here(ix: usize, view: &WeakEntity<ChatView>) -> AnyElement
 /// the time that its turn ended is quiet, right after the last button (one cluster at the left, not a column away at the other edge). What the user
 /// said has its buttons in the corner of its box instead (`user_row`).
 pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
-    let StripFacts { actions, copied, over, focus, confirm, stamp, worked, asking, then, .. } = strip_facts(ix, item, view, cx)?;
+    let StripFacts { actions, copied, over, focus, confirm, stamp, worked, asking, then, reviewing, .. } = strip_facts(ix, item, view, cx)?;
     if actions.is_empty() {
         return None;
     }
@@ -2288,15 +2292,24 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
         .map(|(n, action)| {
             let (name, label, about) = (action.name(), action.label(), action.about());
             let on = view.clone();
-            let button = round_button(("msg-action", ix * 8 + n), action_icon(action, copied), theme, STRIP)
-                .stop(format!("msg-{name}-{ix}"))
-                .tooltip(widgets::tip(label, about, None, theme))
-                .on_click(move |event: &ClickEvent, window, cx| do_action(&on, action, ix, event.position(), window, cx));
+            // While a review of the turn goes, the eye carries the mark that tells work in the place of its picture, and says what goes on where it said `Review with…`.
+            let going = if action == Action::Review { reviewing.clone() } else { None };
+            let icon = if going.is_some() { assets::BLANK } else { action_icon(action, copied) };
+            let button = round_button(("msg-action", ix * 8 + n), icon, theme, STRIP).stop(format!("msg-{name}-{ix}"));
+            let button = match &going {
+                Some(words) => button.tooltip(widgets::tip_of(words.clone(), None, theme)),
+                None => button.tooltip(widgets::tip(label, about, None, theme)),
+            };
+            let button = button.on_click(move |event: &ClickEvent, window, cx| do_action(&on, action, ix, event.position(), window, cx));
             let button = named(button, move || format!("msg-{name}-{ix}"));
             // The copy under an answer is the one copy that there is for it now, and has the name of the one at the end of the turn.
             let button = if action == Action::Copy { named(button, move || format!("chat-copy-{ix}")) } else { button };
             let lit = action == Action::Copy && copied;
-            div().flex_none().rounded_full().when(lit, |this| this.bg(theme.pill_active)).child(button).into_any_element()
+            // The mark lies over the button, in its middle, and takes no press: the button under it is the eye that opens the list as ever.
+            let mark = going.map(|_| {
+                div().absolute().top_0().left_0().size_full().flex().items_center().justify_center().child(crate::work_motion::dots(crate::work_motion::Place::Review, true, theme, ("msg-review-mark", ix)))
+            });
+            div().relative().flex_none().rounded_full().when(lit, |this| this.bg(theme.pill_active)).child(button).children(mark).into_any_element()
         })
         .collect();
     // The time is quiet words, and no button: it stands right after the last button, so that the strip is ONE cluster at the left (copy, the other buttons, the

@@ -504,6 +504,8 @@ mod review_scenes;
 mod review_alive;
 // The foot of the card of a review that reads has ONE button, `Stop`; after the answer it has `Dismiss`, `Open` and `Send to`.
 mod review_stop;
+// A review that is asked is seen to begin: the head of its card in sight when the Thread follows its end, and the eye of the strip under its turn with the mark.
+mod review_in_sight;
 mod start_page_tiles;
 mod thread_scenes;
 mod thread_dump;

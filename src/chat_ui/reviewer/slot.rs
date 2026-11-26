@@ -99,6 +99,19 @@ impl ChatView {
         (!cards.is_empty()).then(|| Shown { main: log.who.clone(), cards })
     }
 
+    /// What the eye under the answer at `ix` says while a review of its turn goes (`Reviewing with Codex`, the words of the card's own head): the strip puts them in the eye's tip and
+    /// the mark that tells work on the eye. None where no review of the turn goes.
+    pub(in crate::chat_ui) fn review_going_at(&self, ix: usize, cx: &App) -> Option<String> {
+        if self.reviewer.verdicts.is_empty() {
+            return None;
+        }
+        let key = self.terminal.read(cx).chat().and_then(|log| TurnKey::of(&log.items, ix))?;
+        match self.reviewer.verdicts.asked(key) {
+            Asked::Reading(names) => Some(super::card::eye_tip_of(&names.join(", "))),
+            Asked::Not | Asked::Done(_) => None,
+        }
+    }
+
     /// The cards of the reviews under the row `ix`, and whether the card `id` shows all of its answer, for the tests.
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn review_cards_for_tests(&self, ix: usize, cx: &App) -> Option<(String, Vec<super::verdicts::Verdict>)> {
@@ -109,6 +122,12 @@ impl ChatView {
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn review_is_open(&self, id: u64) -> bool {
         self.reviewer.open.contains(&id)
+    }
+
+    /// What the eye under the answer at `ix` says while a review of its turn goes, for the tests: the words of its tip, none where no review of the turn goes.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn review_tip_for_tests(&self, ix: usize, cx: &App) -> Option<String> {
+        self.review_going_at(ix, cx)
     }
 
     /// The cards of the Thread's session that an earlier window kept are read, once, as soon as the session is known (`kept`): the rows of their turns are measured again, for
