@@ -58,7 +58,8 @@ fn the_script_and_the_scenes_find_each_part_of_a_review_by_its_name_in_the_order
     // The card, from the pick: it stands while the reviewer reads, and has all its parts when it has answered.
     press_named(cx, handle, "chat-review-agent-codex");
     resized(cx, handle, &view);
-    assert_eq!(missing(cx, handle, &["chat-review-card-1", "chat-review-title-1", "chat-review-dismiss-1"]), none, "the card while it reads");
+    // MENDED to the new fact: the one button of a card that reads is `Stop` (`chat-review-stop-ID`); `Dismiss` is the button of the card that has answered or failed.
+    assert_eq!(missing(cx, handle, &["chat-review-card-1", "chat-review-title-1", "chat-review-stop-1"]), none, "the card while it reads");
     reviewer_hears(cx, &standing, hello("rev-1"));
     reviewer_hears(cx, &standing, answer_events());
     resized(cx, handle, &view);

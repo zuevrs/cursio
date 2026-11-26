@@ -163,8 +163,9 @@ impl ChatView {
                 self.add_text(&super::card::quote_of(&card.who, answer), window, cx);
                 window.focus(&self.focus, cx);
             }
-            Act::Dismiss => {
-                // A review that is still reading is stopped: its pane is closed and its answer, if one comes, is not wanted.
+            Act::Dismiss | Act::Stop => {
+                // A review that is still reading is stopped (`Stop` is the button of a card that reads, and does what `Dismiss` did on it): its pane is closed and its answer, if one
+                // comes, is not wanted.
                 if let Some(at) = self.reviewer.runs.iter().position(|run| run.id == id) {
                     self.reviewer.runs.remove(at).close(cx);
                 }

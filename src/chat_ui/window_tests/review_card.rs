@@ -65,19 +65,21 @@ fn the_answer_comes_back_as_one_card_under_that_turn_and_it_is_no_row_of_the_thr
     assert_eq!(runs(cx, &view), Vec::<(u64, &str)>::new(), "the reviewer's pane is closed");
 }
 
+// MENDED to the new fact: the foot of a card that reads is ONE button that says what it does, `Stop` (`chat-review-stop-ID`), and not `Dismiss`; the other two states keep `Dismiss`.
 #[gpui_kit::test]
-fn a_review_that_is_still_reading_is_a_card_that_can_only_be_dismissed_and_dismissing_it_stops_it(cx: &mut TestAppContext) {
+fn a_review_that_is_still_reading_is_a_card_that_can_only_be_stopped_and_stopping_it_puts_it_away(cx: &mut TestAppContext) {
     let held = crate::chat_ui::reviewer::use_test_dir("review-card-reading");
     let (_guard, handle, _terminal, view, standing) = thread(cx);
     review_with(cx, handle, &view, "codex");
     resized(cx, handle, &view);
     let (_, cards) = cards_at(cx, &view, 2).expect("the card stands from the pick");
     assert_eq!(cards[0].state, State::Reading);
-    assert!(frames_of_has(cx, handle, "chat-review-card-1") && frames_of_has(cx, handle, "chat-review-dismiss-1"));
+    assert!(frames_of_has(cx, handle, "chat-review-card-1") && frames_of_has(cx, handle, "chat-review-stop-1"));
+    assert!(!frames_of_has(cx, handle, "chat-review-dismiss-1"), "while it reads the one button is Stop");
     assert!(!frames_of_has(cx, handle, "chat-review-send-1") && !frames_of_has(cx, handle, "chat-review-open-1"), "there is nothing to send or to open yet");
     assert!(!held.path().join("s1.json").exists(), "a review that was not done is not kept for a window that comes later");
-    // Dismissed, it is gone and its pane with it: an answer that comes after is not wanted.
-    press_named(cx, handle, "chat-review-dismiss-1");
+    // Stopped, it is gone and its pane with it: an answer that comes after is not wanted.
+    press_named(cx, handle, "chat-review-stop-1");
     assert!(cards_at(cx, &view, 2).is_none() && runs(cx, &view).is_empty());
     reviewer_hears(cx, &standing, hello("rev-1"));
     reviewer_hears(cx, &standing, answer_events());
