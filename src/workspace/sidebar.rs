@@ -1765,17 +1765,20 @@ impl Workspace {
     fn side_machine(&self, ix: usize, first: bool, away: usize, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         use crate::machines::{Lead, Status};
         let theme = self.theme;
-        let (chip, front, folded) = {
+        let (chip, front, folded, asking) = {
             let machines = self.machines.read(cx);
             let chip = machines.chips[ix].clone();
             let folded = machines.is_folded(chip.name.as_ref());
-            (chip, machines.active == ix, folded)
+            let asking = machines.is_asking(chip.name.as_ref());
+            (chip, machines.active == ix, folded, asking)
         };
         let pointed = window.use_keyed_state(("side-machine-pointed", ix), cx, |_, _| false);
         let under_pointer = *pointed.read(cx);
         let name = if chip.is_remote() { chip.name.to_string() } else { self.this_mac_label() };
         let lead = crate::machines::lead_of(chip.status, chip.is_remote());
+        // What ssh asks of a person while the computer is reached is what the computer waits for: the dot of a thing that needs the person, whatever else the heading says.
         let marker = match (lead, chip.status, chip.attention > 0 && !front) {
+            _ if asking => Some(theme.waiting),
             (Lead::Alert(_), ..) => None,
             (Lead::Own, Status::Connecting, _) => Some(theme.working()),
             (Lead::Own, Status::Ready, true) => Some(theme.waiting),

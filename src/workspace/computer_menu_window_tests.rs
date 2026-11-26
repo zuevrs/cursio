@@ -82,6 +82,7 @@ fn listen(cx: &mut TestAppContext, view: &Entity<Workspace>) -> (Asked, [gpui_ki
                     MachinesEvent::Closed(ix) => format!("closed {ix}"),
                     MachinesEvent::Reconnect(ix) => format!("reconnect {ix}"),
                     MachinesEvent::SetUp(ix) => format!("set up {ix}"),
+                    MachinesEvent::Answer(ix) => format!("answer {ix}"),
                     _ => return,
                 };
                 from_machines.borrow_mut().push(said);
@@ -186,4 +187,29 @@ fn each_row_asks_for_what_the_window_already_knows_how_to_ask_for_and_the_menu_g
     // The file is written first and the connection ended after: when the window is the computer's own, ending it takes the window's subscription away.
     press(cx, "computer-menu-remove");
     assert_eq!(asked.take(), ["forget gone", "closed 2"]);
+}
+
+#[gpui_kit::test]
+fn the_answer_row_is_there_while_ssh_waits_for_an_answer_and_asks_the_shell_to_bring_the_card_back(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = open(cx, &[(FRONT, "mine")], false);
+    three_computers(cx, &view);
+    let machines = cx.update(|cx| view.read(cx).machines.clone());
+    let rows = |cx: &mut TestAppContext, ix: usize| cx.update(|cx| view.read(cx).computer_menu_rows(ix, cx));
+    assert!(!rows(cx, 3).contains(&ComputerRow::Answer), "nothing waits for an answer: no row");
+
+    cx.update(|cx| machines.update(cx, |machines, cx| machines.set_asking(&["kept".to_string()], cx)));
+    assert_eq!(rows(cx, 3), [ComputerRow::Again, ComputerRow::Answer, ComputerRow::Edit, ComputerRow::Remove]);
+    assert!(!rows(cx, 2).contains(&ComputerRow::Answer), "the menu of another computer is not changed by it");
+
+    let (asked, _subs) = listen(cx, &view);
+    right_press(cx, handle, "side-machine-3");
+    assert_eq!(rows_drawn(cx, handle), ["computer-menu-again", "computer-menu-answer", "computer-menu-edit", "computer-menu-remove"]);
+    click(cx, handle, "computer-menu", "computer-menu-answer");
+    settle(cx);
+    assert_eq!(asked.take(), ["answer 3"], "the shell is asked for the card of that computer's question");
+    assert_eq!(menu_layer(cx, &view), None, "the row closes the menu");
+
+    // ssh gave up, or was answered: the row goes with the question.
+    cx.update(|cx| machines.update(cx, |machines, cx| machines.set_asking(&[], cx)));
+    assert!(!rows(cx, 3).contains(&ComputerRow::Answer));
 }

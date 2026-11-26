@@ -132,6 +132,8 @@ pub enum MachinesEvent {
     /// The computer at this position is to be logged in to by hand: the line that does it is typed into a new Terminal tab of this Mac, where ssh
     /// can ask what it needs (`b3339`, the menu of a computer's heading).
     SetUp(usize),
+    /// The card of what ssh asks while the computer at this position is reached is to be shown again: it was put away, and the menu of the heading says that it waits.
+    Answer(usize),
 }
 
 impl EventEmitter<MachinesEvent> for Machines {}
@@ -157,6 +159,9 @@ pub struct Machines {
     /// key that was never trusted). Their status is `Failed`, which says nothing of why, and the menu of the heading offers the one thing that mends
     /// those: the ssh line, typed into a Terminal tab (`b3339`). In memory, by name.
     by_hand: Vec<SharedString>,
+    /// The computers that ssh is asking something of while they are reached (`ssh_ask`): the window has a card for the question, its heading says that
+    /// it waits and its menu has a row that brings the card back. In memory, by name.
+    asking: Vec<SharedString>,
 }
 
 /// What the chip of a computer that does not answer says, and what its button is called.
@@ -178,6 +183,7 @@ impl Machines {
             tabs: HashMap::new(),
             folded: Vec::new(),
             by_hand: Vec::new(),
+            asking: Vec::new(),
         }
     }
 
@@ -288,6 +294,27 @@ impl Machines {
         cx.notify();
     }
 
+    /// Whether ssh is waiting for a person's answer while the computer called `name` is reached.
+    pub fn is_asking(&self, name: &str) -> bool {
+        self.asking.iter().any(|held| held.as_ref() == name)
+    }
+
+    /// The shell says which computers have a question that waits for an answer: the others have none.
+    pub fn set_asking(&mut self, names: &[String], cx: &mut Context<Self>) {
+        if self.asking.len() == names.len() && names.iter().all(|name| self.is_asking(name)) {
+            return;
+        }
+        self.asking = names.iter().map(|name| SharedString::from(name.clone())).collect();
+        cx.notify();
+    }
+
+    /// The card of the question that waits at the computer at `ix` is to be shown: the shell brings it back.
+    pub fn answer(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if ix < self.chips.len() && self.chips[ix].is_remote() {
+            cx.emit(MachinesEvent::Answer(ix));
+        }
+    }
+
     /// The computer at `ix` is to be logged in to by hand, in a Terminal tab: the shell types the line there.
     pub fn set_up(&mut self, ix: usize, cx: &mut Context<Self>) {
         if ix < self.chips.len() && self.chips[ix].is_remote() {
@@ -370,6 +397,7 @@ impl Machines {
         self.tabs.remove(removed.name.as_ref());
         self.folded.retain(|folded| *folded != removed.name);
         self.by_hand.retain(|held| *held != removed.name);
+        self.asking.retain(|held| *held != removed.name);
         if self.active > ix {
             self.active -= 1;
         } else if self.active == ix {
@@ -390,7 +418,7 @@ impl Machines {
         let mut out = String::new();
         for (ix, chip) in self.chips.iter().enumerate() {
             out.push_str(&format!(
-                "{} machine {}{}{}{}\n",
+                "{} machine {}{}{}{}{}\n",
                 if ix == self.active { ">" } else { " " },
                 chip.name,
                 match chip.status {
@@ -402,6 +430,7 @@ impl Machines {
                     Status::Stuck(short) => format!(" [stuck: {short}]"),
                 },
                 if chip.attention > 0 { " [attention]" } else { "" },
+                if self.is_asking(chip.name.as_ref()) { " asking" } else { "" },
                 chip.host
                     .as_ref()
                     .map(|host| format!(" ({host})"))

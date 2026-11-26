@@ -1,7 +1,8 @@
 //! The menu of a computer's heading in the list of the tabs (his A1065a, `b3339`): a right press on the name of a computer that is not this Mac opens it. Rex's host header offers
 //! five things, and each has its place here by what the app can do: try to reach the computer again (the words and the state are the chip's own: `Reconnect now` while it is picked
 //! up again, `Try again` for one that waits for a person or could not be reached, `Retry now` for a link that is up and does not answer), log in by hand where ssh can ask (the line of
-//! the Computers page's `Set up in a Terminal tab`, typed in a Terminal tab of this Mac), its line in the Settings, and Remove. A row that has nothing to do in the state of the
+//! the Computers page's `Set up in a Terminal tab`, typed in a Terminal tab of this Mac), its line in the Settings, and Remove. While ssh waits for an answer (`ssh_ask`: the card of its
+//! question may have been put away) the menu has a row that brings the card back, after the try again. A row that has nothing to do in the state of the
 //! computer is not drawn: a computer that answers has no try again, one that is being reached has none either (the try is on), and the ssh line is offered only where ssh has to ask a
 //! person something (`Needs::asks_by_hand`: a login, a host key that was never trusted). This Mac's own heading has no menu: it is not a computer to reach, edit or remove.
 
@@ -20,6 +21,8 @@ pub(super) enum ComputerRow {
     Edit,
     /// Let it go and take it off the list: what runs there carries on.
     Remove,
+    /// Answer what ssh asks while the computer is reached: the card of the question, which was put away, comes back (`ssh_ask`).
+    Answer,
 }
 
 impl ComputerRow {
@@ -34,6 +37,7 @@ impl ComputerRow {
             ComputerRow::SetUp => tr!("Set up in a Terminal tab"),
             ComputerRow::Edit => tr!("Edit in Settings"),
             ComputerRow::Remove => tr!("Remove"),
+            ComputerRow::Answer => tr!("Answer what ssh asks"),
         }
     }
 
@@ -43,6 +47,7 @@ impl ComputerRow {
             ComputerRow::SetUp => assets::TERMINAL,
             ComputerRow::Edit => assets::SETTINGS,
             ComputerRow::Remove => assets::TRASH,
+            ComputerRow::Answer => assets::CHAT,
         }
     }
 
@@ -53,6 +58,7 @@ impl ComputerRow {
             ComputerRow::SetUp => "computer-menu-set-up",
             ComputerRow::Edit => "computer-menu-edit",
             ComputerRow::Remove => "computer-menu-remove",
+            ComputerRow::Answer => "computer-menu-answer",
         }
     }
 }
@@ -86,6 +92,16 @@ pub(super) fn computer_rows(status: Status, quiet: bool, asks: bool) -> Vec<Comp
     [again.then_some(ComputerRow::Again), set_up.then_some(ComputerRow::SetUp), Some(ComputerRow::Edit), Some(ComputerRow::Remove)].into_iter().flatten().collect()
 }
 
+/// The rows of `computer_rows` with the one that answers ssh in them when ssh is waiting (`asking`): after the try again, before everything else, since what waits is what is
+/// asked for first.
+pub(super) fn with_answer(mut rows: Vec<ComputerRow>, asking: bool) -> Vec<ComputerRow> {
+    if asking {
+        let at = rows.iter().position(|row| *row == ComputerRow::Again).map_or(0, |again| again + 1);
+        rows.insert(at, ComputerRow::Answer);
+    }
+    rows
+}
+
 impl Workspace {
     /// The rows that the menu of the computer at `ix` has now, or none for This Mac and a place that is no computer.
     pub(super) fn computer_menu_rows(&self, ix: usize, cx: &gpui_kit::App) -> Vec<ComputerRow> {
@@ -94,7 +110,7 @@ impl Workspace {
         let name = chip.name.as_ref();
         let has_line = self.config.machines.iter().find(|spec| spec.name == name).and_then(crate::remote::setup_line).is_some();
         let asks = has_line && asks_by_hand(chip.status, machines.is_by_hand(name));
-        computer_rows(chip.status, machines.is_quiet(name), asks)
+        with_answer(computer_rows(chip.status, machines.is_quiet(name), asks), machines.is_asking(name))
     }
 
     /// Opens the menu of the computer at `ix` where it was asked for (a right press on its heading).
@@ -139,6 +155,7 @@ impl Workspace {
         match row {
             ComputerRow::Again => self.machines.update(cx, |machines, cx| machines.reconnect(ix, cx)),
             ComputerRow::SetUp => self.machines.update(cx, |machines, cx| machines.set_up(ix, cx)),
+            ComputerRow::Answer => self.machines.update(cx, |machines, cx| machines.answer(ix, cx)),
             ComputerRow::Edit => cx.emit(WorkspaceEvent::ComputerDo(name, crate::settings_ui::Computing::Show)),
             ComputerRow::Remove => {
                 // The file is written first and the connection ended after: when this window is the computer's own, ending the connection takes the window's subscription

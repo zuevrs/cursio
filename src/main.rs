@@ -163,6 +163,11 @@ mod sha256;
 mod shellint;
 mod snapshot;
 mod ssh_agent;
+// What ssh asks while a Computer is reached, answered in the window: the hub, and the program that ssh runs in place of a terminal (b4036).
+#[cfg(feature = "gui")]
+mod ssh_ask;
+#[cfg(feature = "gui")]
+mod ssh_ask_ui;
 mod start_folder;
 mod start_prompt;
 mod stdio;
@@ -851,6 +856,11 @@ fn verb_of(word: &str) -> &str {
 fn main() {
     // Before anything else is started: a program that Windows will not run is an error that Cursio words, and never a window of the system that waits for a click (b2823).
     os_exec::fail_with_a_code_and_no_window();
+    // ssh runs this program in place of a terminal to put a question to the window (`ssh_ask`): that is all it does then, and no word of it is a verb.
+    #[cfg(feature = "gui")]
+    if let Some(code) = ssh_ask::askpass_run() {
+        std::process::exit(code);
+    }
     let args = cli_args();
     // Every command but the window and the server it starts ends quietly, as the commands of a shell do, when what reads its output has gone.
     if !matches!(args.first().map(String::as_str), Some("--daemon") | None) {

@@ -1018,9 +1018,15 @@ impl Session {
     }
 
     /// A session on another machine, over ssh. Blocks until the machine has
-    /// answered, or has been given up on.
-    pub fn remote(machine: &crate::config::MachineConfig) -> std::io::Result<Session> {
-        let connector = crate::remote::connector(machine);
+    /// answered, or has been given up on. With `asks`, what ssh asks while it
+    /// is reached (a passphrase, a password, a host's key) is put to the window
+    /// that the hub belongs to, for the first connection and for every one that
+    /// is made again after it was lost.
+    pub fn remote(machine: &crate::config::MachineConfig, asks: Option<&crate::ssh_ask::Hub>) -> std::io::Result<Session> {
+        let connector = match asks {
+            Some(hub) => crate::remote::connector_asking(machine, hub),
+            None => crate::remote::connector(machine),
+        };
         let stream = match connector() {
             Ok(stream) => stream,
             Err(error) => {
