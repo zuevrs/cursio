@@ -858,3 +858,5 @@ mod json_fold;
 mod spelling_menu;
 // The card of the agents while it stands (his A1116): the strip does not draw the chip `Agents N`, the head of the card is its name and its press shuts it, and the chips that stay do not move.
 mod agents_card_without_chip;
+// The field of an old Thread while it loads (his A1115): its box, its caret, its keyboard and its words are what they were in every frame, and nothing stands over it unless a question must be answered.
+mod field_kept_while_loading;
