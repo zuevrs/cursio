@@ -40,7 +40,7 @@ pub(super) struct Scene {
 
 /// A window with `count` tabs along the top (the first in front), the switch as asked, at rest.
 pub(super) fn open(cx: &mut TestAppContext, on: bool, count: PaneId) -> Scene {
-    open_with(cx, count, TabsLayout::Horizontal, move |config| config.tab_words = on)
+    open_with(cx, count, TabsLayout::Horizontal, move |config| config.tab_words = Some(on))
 }
 
 /// A window with `count` tabs (the first in front) in `layout`, at rest, with `set` given the config to turn on what the test is about (the words of a tab, the beat of its icon).
@@ -130,8 +130,16 @@ fn drawn_titles(cx: &mut TestAppContext, scene: &Scene) -> (Vec<String>, Vec<Str
 }
 
 #[gpui_kit::test]
-fn the_line_is_off_to_begin_with_and_with_the_switch_off_no_tab_says_anything(cx: &mut TestAppContext) {
-    assert!(!crate::config::Config::default().tab_words, "a new window has no lines on its tabs");
+fn the_line_is_off_in_a_window_that_a_script_drives_and_with_the_switch_off_no_tab_says_anything(cx: &mut TestAppContext) {
+    // Mended to the new fact (b3914): a key that the file does not say is on in a person's own window and off in a window that a script drives, which is what a unit test is.
+    assert!(!crate::config::Config::default().tab_words(), "a window that a script drives has no lines on its tabs");
+    assert!(
+        {
+            let _own = crate::config::OwnWindow::now();
+            crate::config::Config::default().tab_words()
+        },
+        "a person's own window has them"
+    );
     let scene = open(cx, false, 3);
     asks(cx, &scene, FIRST + 1, "Allow Bash(git push)?");
     pass(cx, &scene, 100);
@@ -194,7 +202,7 @@ fn turning_the_switch_off_in_the_middle_of_a_line_takes_it_off_the_tab_at_once(c
     assert!(said_by(cx, &scene, 1).is_some() && !drawn_titles(cx, &scene).1.is_empty());
     cx.update(|cx| {
         scene.view.update(cx, |ws, cx| {
-            let off = crate::config::Config { tab_words: false, ..ws.config.clone() };
+            let off = crate::config::Config { tab_words: Some(false), ..ws.config.clone() };
             ws.apply_config(&off, cx);
         })
     });

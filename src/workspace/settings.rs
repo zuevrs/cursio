@@ -462,7 +462,7 @@ impl Workspace {
             // The tabs are drawn with the mark of how their agent stands, or with none, from the next frame (`notify::marks::keep_on_tab`; the shell has set it).
                 cx.notify();
             }
-        if new.tab_words != old.tab_words {
+        if new.tab_words() != old.tab_words() {
             // Turned off, a line that a tab says goes at once and the name is back; turned on, the next agent that starts to wait in a tab behind says its line (`tab_announce.rs`).
             self.announcing.clear();
             cx.notify();

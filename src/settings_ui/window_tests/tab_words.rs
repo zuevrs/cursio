@@ -1,4 +1,4 @@
-//! Settings, Rail, `Words on tabs` (`tab_words`, b3318): a switch in the card of the tabs' rows, after the one for the hop of the icon. It is off until the file says on, a press picks its own key
+//! Settings, Rail, `Words on tabs` (`tab_words`, b3318): a switch in the card of the tabs' rows, after the one for the hop of the icon. It is off in a window that a script drives until the file says on (a person's own window has it on, b3914), a press picks its own key
 //! and nothing else, the readout says how it stands, and the search finds the row by what a person who wants the tabs to say what their agents ask would type.
 
 use super::agent_list::{found, scrolled_to};
@@ -15,7 +15,7 @@ fn the_switch_is_off_to_begin_with_stands_after_the_hop_and_a_press_picks_its_ke
     assert!(said(cx, &view).contains("tab words: off"), "{}", said(cx, &view));
     click(cx, handle, "tab-words");
     assert_eq!(*picked.borrow(), [Pick::TabWords(true)], "a press says only its own key");
-    let on = Config { tab_words: true, ..Config::default() };
+    let on = Config { tab_words: Some(true), ..Config::default() };
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&on, ThemeChoice::Auto, cx))).unwrap();
     drawn(cx, handle);
     assert!(said(cx, &view).contains("tab words: on"), "{}", said(cx, &view));

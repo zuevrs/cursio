@@ -5430,8 +5430,9 @@ pub struct Config {
     /// `notify::marks::keep_on_tab`). On unless the file says `false`, as a tab has always drawn it. The head of a pane and the rail are no tabs and keep their marks.
     pub tab_status: bool,
     /// Whether the tabs of the strip along the top say in words how their agents stand (his A1065, b3317 and b3318; `workspace/tab_words.rs`, `tab_announce.rs`): a capsule after the title with the word of the
-    /// state, and, for a tab that is not in front, the line its agent waits with in the place of the title for five seconds when it starts to wait, in the window the person is in. Off unless the file says on.
-    pub tab_words: bool,
+    /// state, and, for a tab that is not in front, the line its agent waits with in the place of the title for five seconds when it starts to wait, in the window the person is in. What the file says; where it
+    /// says nothing, on in a person's own window and off in a window that a script drives and in a unit test (`persons_own_window`, b3914). Read it through `tab_words`.
+    pub tab_words: Option<bool>,
     /// `classic` or `glass`: which of the two looks of the window is worn. A file that does not say it is read from `glass`; `glass` is kept
     /// equal to it, so the older key still works in both directions. A file with neither key: `InterfaceStyle::UNTIL_SAID` (`glass`) in a person's own window and `classic` in a window that
     /// a script drives and in a unit test (`persons_own_window`).
@@ -5791,7 +5792,7 @@ impl Default for Config {
             tab_numbers: true,
             tab_bounce: false,
             tab_status: true,
-            tab_words: false,
+            tab_words: None,
             interface_style: InterfaceStyle::unsaid(),
             glass_amount: GlassAmount::default(),
             pane_glass: false,
@@ -5849,6 +5850,12 @@ impl Config {
     /// the window and in a unit test, so that no old script, picture or pin has a folder made for it.
     pub fn scratch_threads(&self) -> bool {
         self.scratch_threads.unwrap_or_else(persons_own_window)
+    }
+
+    /// Whether the tabs of the strip say in words how their agents stand (`tab_words`, b3914): what the file says, else on in a person's own window and off where a script drives the window
+    /// and in a unit test, so that no old script, picture or pin has a capsule on its tabs.
+    pub fn tab_words(&self) -> bool {
+        self.tab_words.unwrap_or_else(persons_own_window)
     }
 
     /// The buttons of the bar over the panes that are hidden: what the file says, else the calm set (nothing hidden in a window that a
@@ -6678,8 +6685,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether the tabs of the strip say in words how their agents stand: a capsule after the tab's name with the word (Working,
 # Needs you, Done), and, when the agent of a tab that is not in front starts to wait for you, the line it waits with in the
 # place of the tab's name for five seconds, in the window you are in (a line the same pane told less than thirty seconds
-# ago is not told again). Off: the tabs show their names and their marks. Settings, Rail, Words on tabs.
-# tab_words = false
+# ago is not told again). true (the default in a window of your own) or false: the tabs show their names and their marks. A window that a script drives has it
+# off. Settings, Rail, Words on tabs.
+# tab_words = true
 
 # "vertical" or "horizontal": where the tabs are. "vertical" is the list down the left side of the window, where each tab
 # says how its agent is; "horizontal" is a strip of tabs along the top. Without this key a window of your own has the list.

@@ -1,7 +1,7 @@
 //! A tab behind says it when its agent starts to wait for you (b3318). Rex Beta's tab item has an announcement: when a program in the tab reports itself blocked, with a message, the line stands in the
 //! place of the tab's title for a turn (five seconds where the line has words, longer when its ticker needs it), only while the window is seen, and a record that was told once is not told again. Ours
 //! had a note at the foot of the panes for a tab that a program opened (`pill`), and on the tab itself the dot and the ring that say an agent asks; this is the tab's own line. It is one of the two
-//! things the switch `tab_words` turns on (the other is `tab_words.rs`), and it is off at first.
+//! things the switch `tab_words` turns on (the other is `tab_words.rs`), and it is on at first in a person's own window.
 
 use super::*;
 use crate::design::motion::ms;
@@ -71,7 +71,7 @@ impl Workspace {
     /// An agent in pane `id` asked, or ended its turn (`mark_for_a_look` is told so): if the switch is on, the window is the one the person is in and the pane's tab is not the one in front, that tab says
     /// the line that the agent waits with, in the place of its title, for `LENGTH`.
     pub(super) fn announce_on_tab(&mut self, id: PaneId, kind: notify::Kind, window: &Window, cx: &mut Context<Self>) {
-        if !self.config.tab_words || !matches!(kind, notify::Kind::Waiting) || !notify::window_active(window) {
+        if !self.config.tab_words() || !matches!(kind, notify::Kind::Waiting) || !notify::window_active(window) {
             return;
         }
         // Only an agent: one that says how it is has a status, one that does not is known by its program (the same two ways `bounce_tab` knows one).
@@ -107,7 +107,7 @@ impl Workspace {
 
     /// What the chip of the tab `tab` says in place of its title now, when the switch is on and the tab says something.
     pub(super) fn tab_announcement(&self, tab: u64) -> Option<Told> {
-        self.config.tab_words.then(|| self.announcing.of(tab).cloned()).flatten()
+        self.config.tab_words().then(|| self.announcing.of(tab).cloned()).flatten()
     }
 }
 
