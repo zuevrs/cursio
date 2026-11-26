@@ -18,7 +18,10 @@ use super::*;
 /// before their rows were written, and the rows of that area are still to come.
 const RU_WITHOUT_ROW: [(&str, usize); 7] = [
     // 465 where the stack lands without the pack of the past rows (464 with it; the scanner of this file said so on both sums).
-    ("Workspace", 465),
+    // Raised to 867 where the third slice of the Workspace files was put behind the language layer (`i18n_workspace_c`, his A1033): 544 texts of the area are asked for through `tr!`, `tr_f!`, `tr_n!` and
+    // `tr_const!` that were bare, and the slice writes only the three rows that its own tests read, so 407 more texts have no row yet (460 were found on main, 867 are found now: the scanner of this file said so).
+    // The rows of the area are still to come, as those of Other window files are; the pack that writes them lowers this row to what is left.
+    ("Workspace", 867),
     // 729 where the third slice of the Settings files (his A1033) asks for 303 more texts through `tr!` before their rows are written, as the last slice of Other window files did: the rows of this area are still to come.
     ("Settings", 729),
     ("Thread", 1086),

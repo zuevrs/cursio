@@ -1543,7 +1543,12 @@ mod translations {
         // Lowered by 2 where the pack of the past rows finished the take-out of the group Earlier (his A1089a): the old foot of the panel, its archived row and the words of the fold are gone with their
         // functions, and the stack lands with the one panel at the right: 1450 to 1448 (the scanner of this file said so on the whole sum).
         // Lowered by 1 where the chip `Asleep` of a pane's head went through `tr!` (his A1133a, `pack_cold_card_out_1127`): 1448 to 1447.
-        ("Workspace", 1447),
+        // Lowered by 544 where the third slice of the Workspace files was put behind the language layer (`i18n_workspace_c`, his A1033: 63 files in four groups, the slash line of the git bar and the one search,
+        // the hand-off, isolation, the keys, the limits and the looks, the menus and the notices, the overview's parts, the palette and the panes, the park, the peek, the plugins, the pull request loop, the
+        // processes, the project's colour, follow and lock, the prompts and the rail's menus): the scanner of this file counted 663 bare texts in them and 119 are left, which stay bare on purpose, being no
+        // text of a window (the lines of the dump that a script reads, the names of probes and of variables of the environment, the words that are handed to an agent on its own line, the words that a limit
+        // line of an agent is read by, the search words of two rows, the names of the folders of home where projects are looked for): 1448 to 904 (the scanner of this file said so).
+        ("Workspace", 904),
         // Lowered by 56 where the body of the sheet of an agent's settings and the open card of a row of the Agents page left (`agent_page_retire`): what they said in bare English is
         // gone, and what the page of an agent says in their place is asked for through `tr!`, `tr_f!` and `tr_n!`; the row is 1907 to 1851 (the scanner of this file said so).
         // Lowered by 276 where `settings_ui.rs` went behind the language layer (`i18n_settings_a`, group A of the slice: 265 texts by the codemod, 11 by hand): 1851 to 1575 (the scanner of this file said so).

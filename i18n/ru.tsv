@@ -3626,3 +3626,7 @@ Other build	Другая сборка
 {words} level	{words} уровень	{words} уровня	{words} уровней
 Each agent may have up to {agents} at work, {level} down	Каждый агент может держать в работе до {agents}, на {level} вниз
 The file of the look {name} is already gone.	Файл оформления {name} уже удалён.
+# The words that src/workspace/language_c_tests.rs reads, one row for each kind of text the third slice of the Workspace files asks for: a counted noun, a sentence with a hole and the key of a const.
+Close {n} locked tab? Do it again to confirm	Закрыть {n} заблокированную вкладку? Повторите, чтобы подтвердить	Закрыть {n} заблокированные вкладки? Повторите, чтобы подтвердить	Закрыть {n} заблокированных вкладок? Повторите, чтобы подтвердить
+Locked {name}: its tabs ask before they close	Проект {name} заблокирован: его вкладки спросят перед закрытием
+No answer for a few seconds	Нет ответа уже несколько секунд

@@ -156,3 +156,9 @@ impl Workspace {
         cx.notify();
     }
 }
+
+// What the third slice of the Workspace files says in the language of the window (`i18n_workspace_c`): a counted noun, a sentence with a hole and a text that a `const` keeps,
+// and that no name that a machine reads is behind the language.
+#[cfg(test)]
+#[path = "language_c_tests.rs"]
+mod language_c_tests;
