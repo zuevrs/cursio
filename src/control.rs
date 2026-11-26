@@ -4254,7 +4254,7 @@ pub(crate) fn prompt_agent_with(
 
 /// `cursio .`, `cursio PATH` and `cursio -e COMMAND`: a folder or a file opened in the window, and a command run in a new tab (build84).
 mod open;
-pub use open::{is_path_word, typed_alone};
+pub use open::{is_link_word, is_path_word, typed_alone};
 
 /// `cursio run`: a command in a pane of its own, waited for, with what it wrote and the code it ended with (build137, t2).
 mod run_verb;

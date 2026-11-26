@@ -582,7 +582,9 @@ usage: cursio                 open the window
                               is the folder you are in; `cursio PATH` is the same where PATH is no verb, and `cursio` typed
                               alone in a terminal opens the folder it is in. A path that is not there is said, exit 2. With
                               --machine NAME the path is a folder of that Computer, written in full, and its tab opens behind
-                              the front one
+                              the front one. `cursio ADDRESS` takes a link of Cursio's (`cursio://open?folder=PATH`,
+                              `cursio://prompt?agent=KEY&text=WORDS`, ...) to the window as a link pressed in a browser or a
+                              tracker is, and says why when the link is refused
        cursio -e [--name NAME] [--wait [--timeout SECONDS] | --close] COMMAND [-- ARGUMENT...]
                               run COMMAND in a new tab, in the folder you are in, named by the command, and end when the tab
                               is open; with --wait wait for the program to end and end with its code (124 when --timeout runs
@@ -925,6 +927,9 @@ fn main() {
         Some("hint") => std::process::exit(hint::command(&rest())),
         Some("--help" | "-h") => print!("{}", help()),
         Some("wake") => std::process::exit(wake::command(&rest())),
+        // `cursio cursio://prompt?text=...`: the link of a page, a tracker or a notification, handed over as the one word of the command (the launcher of a PC does it for a link that is pressed there); the
+        // window reads it and does what a link does (`open_door::Asked::Link`). It is told from a path by its first letters, before a file of that name could be looked for.
+        Some(word) if control::is_link_word(word) => std::process::exit(control::run("open", &args).unwrap_or(2)),
         // `cursio .`, `cursio some/folder` and `cursio some/file`: a word that is no verb and names a path opens it, as `cursio open` does.
         Some(word) if control::is_path_word(word) => std::process::exit(control::run("open", &args).unwrap_or(2)),
         Some(other) => {
@@ -1308,6 +1313,9 @@ mod deeplink_tests;
 // The link of a Thread (b3588, b3634): `cursio://thread?agent=KEY&session=ID`, and the N-th message of the person in it.
 #[cfg(all(test, feature = "gui"))]
 mod deeplink_thread_tests;
+// The folder and the agent of a link (b2578): `cursio://open?folder=PATH` and `cursio://prompt?agent=KEY&text=WORDS`.
+#[cfg(all(test, feature = "gui"))]
+mod deeplink_open_tests;
 #[cfg(all(test, feature = "gui"))]
 mod open_paths_links_tests;
 // The folder that a Thread with no project works in (`scratch_threads`): where it is, how it is named, made and taken away.

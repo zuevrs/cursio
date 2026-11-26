@@ -3,12 +3,15 @@
 //! chosen in Open Folder...: a tab in it, the folder remembered as a project, and the first tab goes with it when nothing was done in it
 //! (`start_in_folder`), so a Cursio that was started by a folder opens in that folder and not beside an empty tab. A file is shown in the
 //! viewer. What is said back is one line for whoever asked (`open_door::Said`). A `cursio://` link that the system hands over (`deeplink`) is asked from outside too:
-//! it opens a Thread of its own with its words on the line (`open_link`).
+//! it opens a Thread of its own with its words on the line, a folder as a tab, or a Thread of the agent that it names (`open_link`).
 
 use super::project_follow::folder_trouble;
 use super::*;
+use crate::catalogue::{self, Kind as EntryKind};
+use crate::controls::{no_agent_found_line, AgentKind, Host};
 use crate::deeplink::{Handed, Link, Refusal};
 use crate::open_door::Said;
+use crate::sessions::Product;
 
 impl Workspace {
     /// A folder to open as a tab, or a file to show.
@@ -57,16 +60,78 @@ impl Workspace {
     /// refused says why in the corner of the pane in front, and opens nothing. The shell asks only this Mac's window (`Shell::link_handed_over`). A link of a Thread has no words: it goes back to
     /// the Thread (`open_thread_link`).
     pub fn open_link(&mut self, handed: Handed, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = self.link_opened(handed, window, cx);
+    }
+
+    /// `open_link`, saying what came of it for whoever asked over the door (`cursio ADDRESS`, `Shell::link_asked`): opened, or refused in the very sentence that the corner of the pane says. A server
+    /// and a setting are the shell's (`Shell::link_handed_over`) and are not asked of this. A link of a folder opens a tab in it as Open Folder... does, and one of an agent opens a Thread of that agent.
+    pub fn link_opened(&mut self, handed: Handed, window: &mut Window, cx: &mut Context<Self>) -> Said {
         let link = match handed {
             Ok(link) => link,
-            Err(refusal) => return self.say_here(refusal_words(refusal).to_string(), true, cx),
+            Err(refusal) => return self.link_refused(refusal_words(refusal).to_string(), cx),
         };
-        if let Link::Thread { agent, session, message } = &link {
-            return self.open_thread_link(agent, session, *message, window, cx);
+        match &link {
+            Link::Thread { agent, session, message } => {
+                self.open_thread_link(agent, session, *message, window, cx);
+                return Said::Opened;
+            }
+            Link::Folder(path) => return self.open_folder_link(path, window, cx),
+            Link::AgentPrompt { agent, text } => return self.open_agent_prompt(agent, text, window, cx),
+            _ => {}
         }
-        let Some(line) = link.line() else { return };
-        if let Some(pane) = self.open_thread_tab(false, window, cx) {
-            self.put_on_line_when_up(pane, line, window, cx);
+        let Some(line) = link.line() else { return Said::Opened };
+        match self.open_thread_tab(false, window, cx) {
+            Some(pane) => {
+                self.put_on_line_when_up(pane, line, window, cx);
+                Said::Opened
+            }
+            // The window said why in the corner of the pane (`open_thread_tab`); the door is told the same line.
+            None => Said::Refused(no_agent_found_line(AgentKind::Thread, Host::ThisMac)),
+        }
+    }
+
+    /// A link that cannot be done: its sentence is said in the corner of the pane in front (a window with no tab says it on the line at its foot), and it is what whoever asked over the door is told.
+    fn link_refused(&mut self, words: String, cx: &mut Context<Self>) -> Said {
+        self.say_here(words.clone(), true, cx);
+        Said::Refused(words)
+    }
+
+    /// `cursio://open?folder=PATH`, read already (`deeplink`: a path written in full that hides nothing and is no share): a tab in the folder, as Open Folder... makes it. Only a folder that is there is
+    /// opened: a link never makes one and never shows a file. What the folder says of itself (a path that cannot be read) is told as it is for a folder that was dropped on the Dock.
+    fn open_folder_link(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) -> Said {
+        let path = PathBuf::from(path);
+        if !path.is_dir() {
+            return self.link_refused(tr!("That link names a folder that is not there, so nothing was opened.").to_string(), cx);
+        }
+        match self.open_from_outside(&path, window, cx) {
+            Said::Refused(words) => self.link_refused(format!("{words}."), cx),
+            said => said,
+        }
+    }
+
+    /// `cursio://prompt?agent=KEY&text=WORDS`, read already (the key is one that `Product` knows): a new Thread of that agent, in the folder of the pane in front and started as a New Thread starts it (the line
+    /// of its card and of the settings: a link adds no flag and no power), with the words on its line when it is up. Nothing is sent. An agent that the window has no Thread for, or that cannot be started
+    /// here now, opens nothing and says so.
+    fn open_agent_prompt(&mut self, agent: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) -> Said {
+        let cannot = tr!("That link names an agent that cannot be started here, so nothing was opened.");
+        let merged = catalogue::merged(&self.config);
+        let dirs = crate::agents::search_dirs();
+        let entry = merged.entries.iter().find(|entry| {
+            entry.kind == EntryKind::Acp
+                && Product::named(&entry.name).is_some_and(|product| product.key() == agent)
+                && catalogue::standing(entry, &dirs, &self.found).can_start()
+        });
+        let Some(entry) = entry.cloned() else {
+            return self.link_refused(cannot.to_string(), cx);
+        };
+        let line = entry.start_line_with_starts(&self.config);
+        let cwd = self.current_directory(cx);
+        match self.start_thread_tab(cwd, &entry, line, window, cx) {
+            Some(pane) => {
+                self.put_on_line_when_up(pane, text.to_string(), window, cx);
+                Said::Opened
+            }
+            None => self.link_refused(cannot.to_string(), cx),
         }
     }
 }
@@ -84,5 +149,7 @@ fn refusal_words(refusal: Refusal) -> &'static str {
         Refusal::NoServer => tr!("That link does not say what the server is: one program to start, or one web address to reach."),
         Refusal::BadName => tr!("That link gives the server no name that the library can keep: lowercase letters, digits and hyphens."),
         Refusal::NotAThread => tr!("That link does not name an agent and a session that Cursio can go back to, so nothing was opened."),
+        Refusal::NotAFolder => tr!("That link does not give a folder written in full, so nothing was opened."),
+        Refusal::NotAnAgent => tr!("That link names an agent that Cursio does not know, so nothing was opened."),
     }
 }

@@ -237,9 +237,9 @@ fn with_main_thread_ms(answer: &str, took: Duration) -> String {
     text
 }
 
-/// The most of a question that the window reads. The rail's questions are a few words, and a path that `cursio .` asks it to open is
-/// longer (`open_door` writes a byte of a path as three at most).
-const QUESTION_MOST: u64 = 16 * 1024;
+/// The most of a question that the window reads (`open_door::MOST_QUESTION`, which the command line holds a link to). The rail's questions are a few words, and a path that `cursio .` asks it to
+/// open is longer (`open_door` writes a byte of a path as three at most).
+const QUESTION_MOST: u64 = crate::open_door::MOST_QUESTION as u64;
 
 /// What is answered to a line that was read. A line that fills the limit and has no end was cut, and a path that is cut short is another
 /// path, so it is not answered as a question.

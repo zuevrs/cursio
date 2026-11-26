@@ -1988,6 +1988,11 @@ That link does not point at a pull request on GitHub.	Ссылка не указ
 That link does not say what the server is: one program to start, or one web address to reach.	В ссылке не сказано, что это за сервер: нужна одна программа для запуска или один веб-адрес.
 That link gives the server no name that the library can keep: lowercase letters, digits and hyphens.	Ссылка не даёт серверу имени, которое сможет сохранить библиотека: строчные буквы, цифры и дефисы.
 That link does not name an agent and a session that Cursio can go back to, so nothing was opened.	Ссылка не называет агента и сессию, к которым Cursio может вернуться, поэтому ничего не открыто.
+That link does not give a folder written in full, so nothing was opened.	В ссылке нет папки, записанной полностью, поэтому ничего не открыто.
+That link names an agent that Cursio does not know, so nothing was opened.	В ссылке назван агент, которого Cursio не знает, поэтому ничего не открыто.
+That link names an agent that cannot be started here, so nothing was opened.	В ссылке назван агент, которого здесь нельзя запустить, поэтому ничего не открыто.
+That link names a folder that is not there, so nothing was opened.	В ссылке названа папка, которой нет, поэтому ничего не открыто.
+That is not a link of Cursio's, so nothing was opened.	Это не ссылка Cursio, поэтому ничего не открыто.
 # src/workspace/page_pickers.rs
 Add another computer	Добавить ещё один компьютер
 There is no agent to start in that folder	Для этой папки нет агента, которого можно запустить
