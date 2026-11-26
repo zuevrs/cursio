@@ -119,11 +119,13 @@ fn the_ask_is_there(boxes: &Boxes, pane: u32, offers: usize, when: &str) {
         }
         assert!(!boxes.contains_key(&format!("chat-family-field-{pane}")), "{when}: an ask that has offers has no well");
     }
-    // The card is over the row, and the buttons or the well stand inside it: they are not under the field, where a card that is cut would have them.
-    let (card, row) = (boxes["chat-foot-card"], boxes["chat-foot-row"]);
+    // The card is over the row, and the buttons or the well stand inside it: they are not under the field, where a card that is cut would have them. Mended to the new fact (his A1116): the chip
+    // of a card that stands is not drawn, so a row that had no other chip is not drawn either and the card ends on the field's top edge; what is under the card is the row where there is one.
+    let card = boxes["chat-foot-card"];
+    let under = boxes.get("chat-foot-row").copied().unwrap_or_else(|| boxes["chat-field"]);
     // Half a point of slack and no more, in the frame in which the strip comes as in every other: the middle of an empty Thread does not stand on a half point for that one frame
     // (`newroom::pad_for` is given the change of the lift), so a whole point of slack for it is not needed; `new_room_strip_comes` reads that frame.
-    assert!(card.1 + card.3 <= row.1 + 0.5, "{when}: the card stands over the row: {card:?} over {row:?}");
+    assert!(card.1 + card.3 <= under.1 + 0.5, "{when}: the card stands over the row, or over the field where there is no row: {card:?} over {under:?}");
 }
 
 #[gpui_kit::test]
@@ -174,17 +176,19 @@ fn the_chip_keeps_its_waiting_dot_whether_its_card_is_open_or_shut_and_has_the_d
         assert_eq!(open_card(&view, cx), Some(AGENTS));
         let waiting = Some(("Agents 1".to_string(), Some(Dot::Waiting)));
         assert_eq!(view.read(cx).agents_chip(cx), waiting, "the pane that asks is the dot of the chip while its card is open");
-        click_named(window, cx, AGENTS);
+        // Mended to the new fact (his A1116): the chip is not drawn while its card is up, and the head of the card, which is the name of the chip, is what a press shuts it by.
+        assert!(!open.contains_key(AGENTS), "the chip of the card that is up is not drawn: {:?}", names_with(&open, "chat-foot"));
+        click_named(window, cx, "chat-family-pill");
         let shut = settled(window, cx, &view);
-        assert_eq!(open_card(&view, cx), None, "a press on the chip shuts the card that the ask opened");
+        assert_eq!(open_card(&view, cx), None, "a press on the head of the card shuts the card that the ask opened");
         assert_eq!(view.read(cx).agents_chip(cx), waiting, "and while it is shut");
         say(&told, vec![working(4, "reviewer")]);
         let quiet = settled(window, cx, &view);
         // Mended to the new fact (the card is the open state of the tab `Agents N`): the tab has ONE dot at all times, the state of the helper that most wants a look, so a
         // pane that stops asking changes the dot from waiting to the dot of work and the tab keeps its width. It had no dot at all then, and was `7 + S2` points narrower.
         assert_eq!(view.read(cx).agents_chip(cx), Some(("Agents 1".to_string(), Some(Dot::Working))), "the pane at work is the dot of work");
-        assert!((open[AGENTS].2 - quiet[AGENTS].2).abs() < 0.6, "the chip is as wide with the dot of work as with the waiting one, the card open: {:?} against {:?}", open[AGENTS], quiet[AGENTS]);
-        assert!((shut[AGENTS].2 - quiet[AGENTS].2).abs() < 0.6, "and the card shut: {:?} against {:?}", shut[AGENTS], quiet[AGENTS]);
+        // The chip is not drawn while the card is open, so its width with the waiting dot is read from the frame in which the card was shut.
+        assert!((shut[AGENTS].2 - quiet[AGENTS].2).abs() < 0.6, "the chip is as wide with the dot of work as with the waiting one: {:?} against {:?}", shut[AGENTS], quiet[AGENTS]);
     })
     .unwrap();
 }
@@ -198,8 +202,9 @@ fn a_card_shut_by_a_press_stays_shut_for_that_ask_across_ten_frames_and_a_press_
         say(&told, vec![asking(4, "reviewer", "Run cargo test?", &SHORT)]);
         let _ = settled(window, cx, &view);
         assert_eq!(open_card(&view, cx), Some(AGENTS), "the ask opened the card");
-        click_named(window, cx, AGENTS);
-        assert_eq!(open_card(&view, cx), None, "a press on the chip shuts it");
+        // Mended to the new fact (his A1116): the chip is not drawn while its card is up, and a press on the head of the card shuts it.
+        click_named(window, cx, "chat-family-pill");
+        assert_eq!(open_card(&view, cx), None, "a press on the head of the card shuts it");
         ten_frames(window, cx, &view);
         let boxes = settled(window, cx, &view);
         assert_eq!(open_card(&view, cx), None, "it stays shut for the same ask, ten frames on");
@@ -220,7 +225,8 @@ fn a_second_ask_opens_the_card_again_and_so_does_the_same_pane_asking_again_afte
         size_to(window, cx, 720.0);
         say(&told, vec![asking(4, "reviewer", "Run cargo test?", &SHORT)]);
         let _ = settled(window, cx, &view);
-        click_named(window, cx, AGENTS);
+        // Mended to the new fact (his A1116): the card that is up is shut by a press on its head, as its chip is not drawn.
+        click_named(window, cx, "chat-family-pill");
         ten_frames(window, cx, &view);
         assert_eq!(open_card(&view, cx), None, "shut for the first ask");
 
@@ -229,7 +235,7 @@ fn a_second_ask_opens_the_card_again_and_so_does_the_same_pane_asking_again_afte
         let second = one_frame(window, cx, &view);
         assert_eq!(open_card(&view, cx), Some(AGENTS), "a second pane asks: the card opens again, in the frame in which it asks");
         assert!(second.contains_key("chat-family-field-5"), "and the second ask is in it: {:?}", names_with(&second, "chat-family-"));
-        click_named(window, cx, AGENTS);
+        click_named(window, cx, "chat-family-pill");
         ten_frames(window, cx, &view);
         assert_eq!(open_card(&view, cx), None, "shut for the second ask as well");
 
@@ -307,7 +313,8 @@ fn an_ask_takes_the_place_of_the_card_that_was_open_and_that_card_is_not_brought
             let boxes = one_frame(window, cx, &view);
             assert_eq!(open_card(&view, cx), Some(AGENTS), "the ask opens its card in the place of {chip}'s");
             assert!(!boxes.contains_key("plan-strip") && !boxes.contains_key("chat-queued-strip"), "one card at a time: {:?}", names_with(&boxes, "chat-"));
-            click_named(window, cx, AGENTS);
+            // Mended to the new fact (his A1116): the card of the agents is shut by a press on its head, and not by its chip, which is not drawn while the card is up.
+            click_named(window, cx, "chat-family-pill");
             ten_frames(window, cx, &view);
             assert_eq!(open_card(&view, cx), None, "the person shut the ask's card: the card that gave way is not brought back");
             say(&told, Vec::new());

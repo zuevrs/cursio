@@ -38,17 +38,18 @@ const NEEDS: &[Need] = &[
     Need { kind: "the Thread's question", made: "an ask of kind Question with two choices", wanted: Where::AskDock, drawn: &["chat-ask-1"] },
     Need { kind: "a permission", made: "an ask of kind Permission, Allow and Reject", wanted: Where::AskDock, drawn: &["chat-ask-2"] },
     Need { kind: "a plan to approve", made: "an ask of kind Plan", wanted: Where::AskDock, drawn: &["chat-ask-3"] },
+    // Mended to the new fact (his A1116): the chip `Agents` is not drawn while its card is up (the head of the card, `chat-family-pill`, is its name), so it is the head that is drawn with the card.
     Need {
         kind: "a helper's ask with buttons",
         made: "a pane of the family looks Waiting and has offers",
         wanted: Where::RowCard,
-        drawn: &["chat-foot-chip-agents", "chat-foot-card", "chat-family-choose-4-0", "chat-family-choose-4-2"],
+        drawn: &["chat-family-pill", "chat-foot-card", "chat-family-choose-4-0", "chat-family-choose-4-2"],
     },
     Need {
         kind: "a helper's ask in words",
         made: "a pane of the family looks Waiting and has no offers",
         wanted: Where::RowCard,
-        drawn: &["chat-foot-chip-agents", "chat-foot-card", "chat-family-field-5", "chat-family-answer-5"],
+        drawn: &["chat-family-pill", "chat-foot-card", "chat-family-field-5", "chat-family-answer-5"],
     },
     Need {
         kind: "a Thread that did not open",
@@ -151,10 +152,11 @@ fn what_needs_the_person_is_drawn_and_not_folded_behind_a_chip_at_300_410_and_72
                 match need.wanted {
                     Where::AskDock if boxes.contains_key("chat-foot-row") => said.push("the row is drawn while the Thread's own ask is up".to_string()),
                     Where::RowCard => {
-                        if let (Some(card), Some(row)) = (boxes.get("chat-foot-card"), boxes.get("chat-foot-row"))
-                            && card.1 + card.3 > row.1 + 0.5
+                        // Over the row where there is one, and over the field where the chip of the card was the row's only one and the row is not drawn.
+                        if let (Some(card), Some(under)) = (boxes.get("chat-foot-card"), boxes.get("chat-foot-row").or_else(|| boxes.get("chat-field")))
+                            && card.1 + card.3 > under.1 + 0.5
                         {
-                            said.push(format!("the card does not stand over the row: {card:?} over {row:?}"));
+                            said.push(format!("the card does not stand over the row or the field: {card:?} over {under:?}"));
                         }
                     }
                     _ => {}
