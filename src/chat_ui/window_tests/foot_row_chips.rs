@@ -26,8 +26,9 @@ const TOOLS_CHIP: (&str, &str) = ("chat-footer-tools", "chat-footer-tools-list")
 const ALLOWED_CHIP: (&str, &str) = ("chat-footer-allow-reset", "chat-more-allowing");
 const QUIET_CHIP: (&str, &str) = ("chat-footer-no-tools", "chat-footer-no-tools-reason");
 
-/// The widths of a pane from a wide one down to the narrowest that still draws the field.
-const WIDTHS: [f32; 9] = [900.0, 640.0, 520.0, 420.0, 360.0, 320.0, 280.0, 240.0, 200.0];
+/// The widths of a pane from a wide one down to 240, which is below the 320 that the window leaves a pane at the least. At 200 a chip that was behind the overflow at 240 stands in the row again,
+/// as `slots::plan_with_bare` plans a row that narrow, and no pane is that narrow: so a chip that stands in a narrow row stands in every wider one down to 240, and the widths stop there.
+const WIDTHS: [f32; 8] = [900.0, 640.0, 520.0, 420.0, 360.0, 320.0, 280.0, 240.0];
 
 /// What the engine says of a Thread whose agent takes none of Cursio's tools: the one word of it that stays in the footer.
 fn no_tools() -> Quiet {
@@ -312,6 +313,10 @@ fn nothing_moves_when_the_view_is_told_the_tools_of_a_thread_in_a_wide_pane_or_a
         let (_guard, handle, _terminal, view) = made(cx);
         for width in [900.0, 520.0, 300.0, 220.0] {
             give_tools(&view, cx, None);
+            // The pane was made another width a moment ago, and what the history strip gives up at the left of the words follows the width one update later (`history_rail::gutter`): the Thread is
+            // drawn once more, after that update, before it is taken as it stood.
+            cx.update_window(handle, |_, window, cx| settled(window, cx, width, 700.0)).unwrap();
+            cx.run_until_parked();
             let before = cx
                 .update_window(handle, |_, window, cx| {
                     settled(window, cx, width, 700.0);

@@ -943,7 +943,9 @@ fn the_strip_names_the_computer_of_a_remote_session_whose_link_is_down_and_a_lon
             assert!(width < 860.0, "a pane of {width}px has room for the ring in its bar");
         }
         assert!(named.2 <= COMPUTER_MAX + 80.0, "a long name is cut: the chip is {} wide at {width}px", named.2);
-        assert!(named.2 > short.2 && short.2 > 0.0, "the chip holds the name it was given: {} against {} at {width}px", named.2, short.2);
+        // Mended to the new fact (his A1109): the chip stands only while the link is down, and says so after the name (`Reconnecting…`), so the words of a short name are already as long as the limit
+        // lets the chip be: a long name's chip is as wide as the short one's, no wider, and neither is wider than the limit.
+        assert!(named.2 >= short.2 && short.2 > 0.0 && short.2 <= COMPUTER_MAX + 80.0, "the chip holds the name it was given: {} against {} at {width}px", named.2, short.2);
     }
 }
 
