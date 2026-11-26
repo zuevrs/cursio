@@ -861,7 +861,7 @@ fn the_helpers_that_wait_are_each_a_function_that_the_code_has() {
 }
 
 #[test]
-fn a_bound_that_is_bare_is_found_and_one_that_goes_through_slack_for_is_not() {
+fn a_bare_bound_a_wait_for_something_and_a_poll_that_counts_its_turns_are_found_and_the_rest_is_not() {
     let none = BTreeSet::new();
     let lines = |text: &str| bare_lines(text, true, &none).len();
     // The fault itself: an assertion over `elapsed()` with no slack, in all its forms.
@@ -897,12 +897,6 @@ fn a_bound_that_is_bare_is_found_and_one_that_goes_through_slack_for_is_not() {
     // Words in a comment or a string are no code; a helper's own definition is no call.
     assert_eq!(lines("fn t() {\n    // assert!(began.elapsed() < Duration::from_secs(2));\n    let s = \"Instant::now() + Duration::from_secs(5)\";\n}"), 0);
     assert_eq!(lines("fn within(wait: Duration) -> bool {\n    true\n}"), 0);
-}
-
-#[test]
-fn a_quiet_window_is_no_bound_to_stretch_and_a_wait_for_something_to_happen_is() {
-    let none = BTreeSet::new();
-    let lines = |text: &str| bare_lines(text, true, &none).len();
     // Nothing is to come: the window is the program's pause that the test keeps its eyes on, and it is left alone.
     assert_eq!(lines("fn t() {\n    assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());\n}"), 0);
     assert_eq!(lines("fn t() {\n    assert!(window.wait_for(Duration::from_millis(300), |r| pick(r)).is_none(), \"told\");\n}"), 0);
@@ -915,6 +909,15 @@ fn a_quiet_window_is_no_bound_to_stretch_and_a_wait_for_something_to_happen_is()
     assert_eq!(lines("fn t() {\n    assert!(window.wait_for(Duration::from_secs(5), |r| pick(r)).is_some());\n}"), 1);
     assert_eq!(lines("fn t() {\n    assert!(within(Duration::from_secs(1), || done()), \"it did not end\");\n}"), 1);
     assert_eq!(lines("fn t() {\n    assert!(a != within(Duration::from_secs(1), || done()));\n}"), 1);
+    // A poll that counts its turns has the count times its pause for a deadline.
+    assert_eq!(lines("fn until() -> bool {\n    for _ in 0..300 {\n        if done() {\n            return true;\n        }\n        std::thread::sleep(Duration::from_millis(10));\n    }\n    false\n}"), 1);
+    assert_eq!(lines("fn until() -> bool {\n    for _ in 0..300 * crate::testkit::slack() as usize {\n        if done() {\n            return true;\n        }\n        std::thread::sleep(Duration::from_millis(10));\n    }\n    false\n}"), 0);
+    // A loop of frames that checks something at each of them has no way out early, and its length is what it pins.
+    assert_eq!(lines("fn t() {\n    for frame in 0..30 {\n        draw();\n        std::thread::sleep(Duration::from_millis(16));\n        assert!(still(frame));\n    }\n}"), 0);
+    // Four thousand turns of fifty milliseconds are over three minutes, which is long enough.
+    assert_eq!(lines("fn until() {\n    for _ in 0..4000 {\n        if done() {\n            break;\n        }\n        std::thread::sleep(Duration::from_millis(50));\n    }\n}"), 0);
+    // A pause that is not a number of the test's own says nothing of how long the poll is.
+    assert_eq!(lines("fn until() {\n    for _ in 0..10 {\n        if done() {\n            break;\n        }\n        std::thread::sleep(pause);\n    }\n}"), 0);
 }
 
 #[test]
@@ -931,20 +934,6 @@ fn a_helper_that_stretches_its_bound_frees_its_callers_and_one_that_does_not_doe
     assert_eq!(bare_lines(caller, true, &both).len(), 2);
     let seconds = "fn within(seconds: u64, work: impl FnOnce()) {\n    let by = slack_for(Duration::from_secs(seconds));\n}";
     assert!(stretching_helpers(&[seconds]).contains("within"), "a time in a number of seconds is a time");
-}
-
-#[test]
-fn a_poll_that_counts_its_turns_is_a_deadline_and_a_loop_that_never_leaves_early_is_not() {
-    let none = BTreeSet::new();
-    let lines = |text: &str| bare_lines(text, true, &none).len();
-    assert_eq!(lines("fn until() -> bool {\n    for _ in 0..300 {\n        if done() {\n            return true;\n        }\n        std::thread::sleep(Duration::from_millis(10));\n    }\n    false\n}"), 1);
-    assert_eq!(lines("fn until() -> bool {\n    for _ in 0..300 * crate::testkit::slack() as usize {\n        if done() {\n            return true;\n        }\n        std::thread::sleep(Duration::from_millis(10));\n    }\n    false\n}"), 0);
-    // A loop of frames that checks something at each of them has no way out early, and its length is what it pins.
-    assert_eq!(lines("fn t() {\n    for frame in 0..30 {\n        draw();\n        std::thread::sleep(Duration::from_millis(16));\n        assert!(still(frame));\n    }\n}"), 0);
-    // Four thousand turns of fifty milliseconds are over three minutes, which is long enough.
-    assert_eq!(lines("fn until() {\n    for _ in 0..4000 {\n        if done() {\n            break;\n        }\n        std::thread::sleep(Duration::from_millis(50));\n    }\n}"), 0);
-    // A pause that is not a number of the test's own says nothing of how long the poll is.
-    assert_eq!(lines("fn until() {\n    for _ in 0..10 {\n        if done() {\n            break;\n        }\n        std::thread::sleep(pause);\n    }\n}"), 0);
 }
 
 #[test]
@@ -975,7 +964,7 @@ fn a_helper_is_judged_by_what_the_file_that_calls_it_can_see() {
 }
 
 #[test]
-fn only_test_code_is_read() {
+fn only_test_code_is_read_and_a_field_that_only_a_test_has_does_not_start_it() {
     let none = BTreeSet::new();
     let text = "fn program() {\n    let by = Instant::now() + Duration::from_secs(5);\n}\n#[cfg(test)]\nmod tests {\n    fn t() {\n        let by = Instant::now() + Duration::from_secs(5);\n    }\n}\n";
     let found = bare_lines(text, false, &none);
@@ -997,11 +986,6 @@ fn only_test_code_is_read() {
         assert!(found.contains(path), "{path} is test-only: {found:?}");
     }
     assert!(!found.contains("src/program.rs"), "a module that has its tests in a file of its own is no test file");
-}
-
-#[test]
-fn a_field_that_only_a_test_has_does_not_make_the_code_below_it_test_code() {
-    let none = BTreeSet::new();
     let text = "struct Pane {\n    shown: u8,\n    #[cfg(test)]\n    handed_on: Vec<u8>,\n}\nimpl Pane {\n    fn new() -> Self {\n        Pane {\n            shown: 0,\n            #[cfg(test)]\n            handed_on: Default::default(),\n        }\n    }\n    fn mark(&mut self) {\n        self.until = Instant::now() + Duration::from_secs(4);\n    }\n}\n#[cfg(test)]\nmod tests {\n    fn t() {\n        let by = Instant::now() + Duration::from_secs(5);\n    }\n}\n";
     let found = bare_lines(text, false, &none);
     assert_eq!(found.keys().copied().collect::<Vec<_>>(), vec![21], "the program's own pause under a field with #[cfg(test)] is the program's: only the unit test's deadline is read");
