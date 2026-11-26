@@ -12,6 +12,7 @@ use crate::chat::Event;
 use crate::glass_style::{Platform, Strength};
 use crate::theme::{Appearance, schemes};
 use gpui_kit::{AppContext as _, Hsla, TestAppContext};
+use gpui_kit::test::TestWindowExt as _;
 
 /// What omp's failed resume told in the pictures of A1061e: the error of `session/load`, and the two lines that it printed with it, each with a path of its own folder.
 fn the_pictures_failure() -> Vec<Event> {
