@@ -55,7 +55,7 @@ fn tracked(selection: &[&str]) -> Option<(PathBuf, Vec<String>)> {
         println!("SKIPPED: git is not here");
         return None;
     };
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root().to_path_buf();
     if !root.join(".git").exists() {
         println!("SKIPPED: {} has no git folder", root.display());
         return None;

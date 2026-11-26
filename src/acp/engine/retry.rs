@@ -874,7 +874,7 @@ mod tests {
     fn every_row_is_said_where_it_says_it() {
         // A word is in the table only where the tree shows an agent say it: the sample is in the file that has the test.
         for row in ROWS {
-            let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(row.seen);
+            let file = crate::testkit::tree::root().join(row.seen);
             let source = std::fs::read_to_string(&file).unwrap_or_else(|why| panic!("{}: {why}", file.display()));
             assert!(source.contains(row.sample), "{:?} is not in {}", row.sample, row.seen);
         }

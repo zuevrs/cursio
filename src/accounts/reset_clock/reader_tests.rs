@@ -120,7 +120,7 @@ fn sources(dir: &std::path::Path, into: &mut Vec<(std::path::PathBuf, String)>) 
 /// believed is the window's and stays in `limit_resume::reset_of`; the reader has none.
 #[test]
 fn the_clock_reader_is_defined_once_and_the_window_reads_that_one() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let root = crate::testkit::tree::root().join("src");
     let mut all = Vec::new();
     sources(&root, &mut all);
     assert!(all.len() > 1000, "the source was not read: {} files", all.len());

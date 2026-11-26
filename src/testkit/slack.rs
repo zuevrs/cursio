@@ -181,7 +181,7 @@ mod tests {
 
     #[test]
     fn the_workflow_gives_the_linux_and_macos_jobs_a_slack_of_three_and_no_other_job_or_run() {
-        let workflow = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/.github/workflows/ci.yml")).expect("ci.yml");
+        let workflow = std::fs::read_to_string(crate::testkit::tree::root().join(".github/workflows/ci.yml")).expect("ci.yml");
         let wanted = format!("{VARIABLE}: \"3\"");
         for job in ["linux", "macos"] {
             let env = env_of(&job_of(&workflow, job));

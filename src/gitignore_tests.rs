@@ -8,7 +8,7 @@
 //! repository's. The pattern is for the top of the repository only, so a folder of that name deeper down is still the repository's to keep.
 
 use crate::testkit::scratch::Scratch;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 /// `git ARGS` in `repo`, reading none of the settings of whoever runs the test and none of the variables that would point it at another repository.
@@ -38,7 +38,7 @@ fn ignored(binary: &Path, repo: &Path, path: &str) -> bool {
 
 /// The `.gitignore` of the repository, which is the folder of `Cargo.toml`.
 fn real_gitignore() -> String {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".gitignore");
+    let path = crate::testkit::tree::root().join(".gitignore");
     std::fs::read_to_string(&path).unwrap_or_else(|why| panic!("cannot read {}: {why}", path.display()))
 }
 

@@ -54,7 +54,7 @@ fn the_lint_knows_the_loop_that_sets_the_thousands_apart_and_not_another_third()
 
 #[test]
 fn only_diff_thousands_sets_the_thousands_of_a_number_apart_in_the_program() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root();
     let mut files = Vec::new();
     sources(&root.join("src"), &mut files);
     let mut found: Vec<(String, usize)> = Vec::new();
@@ -96,7 +96,7 @@ fn the_handoff_says_how_long_the_message_it_cut_was_with_the_commas_of_every_cou
 
 #[test]
 fn a_row_of_the_table_of_owed_copies_still_has_its_copy() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root();
     for (file, why) in OWED {
         let text = std::fs::read_to_string(root.join(file)).unwrap_or_default();
         assert_eq!(hand_made_groupings(&text), 1, "{file} has no copy of its own any more, so its row of OWED goes ({why})");

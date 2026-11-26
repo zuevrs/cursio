@@ -3,7 +3,6 @@
 //! finds the flag turned when it runs beside one of those, and fails with "the test binary wants motion" for nothing that it did. `widgets/tip_travel_lock_tests.rs` reads the two files
 //! of the tooltips; this reads the others that ask in an assertion.
 
-use std::path::Path;
 
 /// Whether a line takes the window lock, or calls the helper of its file that takes it before it does anything else (`omp_window`).
 fn takes_the_lock(line: &str) -> bool {
@@ -17,7 +16,7 @@ fn asks_for_motion(line: &str) -> bool {
 
 /// For each function of a file of tests (its path from the folder of the sources): its name, where (the line) it first takes the window lock and where it first asks for motion.
 fn locks_and_asks(file: &str) -> Vec<(String, Option<usize>, Option<usize>)> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(file);
+    let path = crate::testkit::tree::root().join("src").join(file);
     let source = std::fs::read_to_string(&path).unwrap_or_else(|why| panic!("{}: {why}", path.display()));
     let mut found: Vec<(String, Option<usize>, Option<usize>)> = Vec::new();
     for (at, line) in source.lines().enumerate() {

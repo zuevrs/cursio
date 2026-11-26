@@ -1,9 +1,8 @@
 //! What the page for the small Windows PC says about its script (`release/windows/setup_pc.ps1`) and about the compiler, read against the script, the workflows and `Cargo.toml`.
-use std::path::Path;
 
 /// A file of the repository, with one kind of line end.
 fn read(relative: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(relative);
+    let path = crate::testkit::tree::root().join(relative);
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{relative}: {error}")).replace("\r\n", "\n")
 }
 

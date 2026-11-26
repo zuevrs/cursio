@@ -253,7 +253,7 @@ mod tests {
     #[test]
     fn the_copyright_that_the_programs_take_from_the_licence_of_the_tree_names_zuevrs_and_not_contributors() {
         // The holder is the one person whose name the history of the tree carries, and the line of the licence is what the Details of both programs show.
-        let licence = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("LICENSE-MIT")).expect("LICENSE-MIT is in the tree");
+        let licence = std::fs::read_to_string(crate::testkit::tree::root().join("LICENSE-MIT")).expect("LICENSE-MIT is in the tree");
         let copyright = copyright_in(&licence).expect("LICENSE-MIT says who holds the copyright");
         assert_eq!(copyright, "Copyright (c) 2026 zuevrs");
         for program in PROGRAMS {

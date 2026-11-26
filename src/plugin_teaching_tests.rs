@@ -14,7 +14,7 @@ fn texts() -> Vec<(String, String)> {
         ("the skill cursio-plugins (src/library.rs)".to_string(), crate::library::builtin_cursio_plugins_skill_md()),
         ("the guide of cursio plugin --skill (src/plugin_scaffold.rs)".to_string(), crate::plugin_scaffold::plugin_authoring_guide_md().to_string()),
     ];
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs");
+    let folder = crate::testkit::tree::root().join("docs");
     let mut files: Vec<_> = std::fs::read_dir(&folder).expect("the docs folder is in the source tree").flatten().map(|entry| entry.path()).collect();
     files.sort();
     for file in files.into_iter().filter(|file| file.extension().is_some_and(|extension| extension == "md")) {
@@ -212,7 +212,7 @@ fn the_texts_name_every_subcommand_of_the_plugin_verb_where_they_list_them_and_t
     // `cursio --help` has the lines of the verb, and the row of docs/REFERENCE.md lists what it has: a subcommand that is added is named in both.
     let help = crate::help();
     let lines = crate::usage_of("plugin").expect("cursio --help has the plugin verb");
-    let reference = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/REFERENCE.md")).unwrap();
+    let reference = std::fs::read_to_string(crate::testkit::tree::root().join("docs/REFERENCE.md")).unwrap();
     let row = reference.lines().find(|line| line.starts_with("| `cursio plugin` |")).expect("REFERENCE.md has the row of cursio plugin");
     let names = |text: &str| -> Vec<String> { text.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '-').map(str::to_string).collect() };
     let (in_help, in_row) = (names(&lines), names(row));

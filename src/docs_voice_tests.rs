@@ -14,7 +14,6 @@
 //! capital letter, a backtick, a bracket, a quote or a digit ends one too. The alt text of a picture is read as sentences of its own, because a person who cannot see the picture reads only that.
 //! A word is a whitespace-separated piece with a letter or a digit in it.
 
-use std::path::Path;
 
 /// The pages a person who uses Cursio reads: the README, the index of `docs/` and the pages for the people who use the app.
 const USER_PAGES: [&str; 10] = [
@@ -53,7 +52,7 @@ const SENTENCE_PARDONS: [(&str, &str, &str); 0] = [];
 
 /// The text of a page of the repository, with one kind of line end.
 fn page(relative: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(relative);
+    let path = crate::testkit::tree::root().join(relative);
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{relative}: {error}")).replace("\r\n", "\n")
 }
 
@@ -392,7 +391,7 @@ fn the_template_and_the_reference_tell_the_mark_of_the_rail_in_the_same_words() 
 
 #[test]
 fn every_page_of_the_docs_folder_is_read_or_left_alone_on_purpose() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs");
+    let folder = crate::testkit::tree::root().join("docs");
     let mut listed: Vec<String> = std::fs::read_dir(&folder)
         .expect("docs/ is there")
         .filter_map(|entry| entry.ok())

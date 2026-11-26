@@ -32,7 +32,7 @@ fn its_mark_is_a_file_of_one_colour_that_the_assets_serve_under_the_path_of_its_
 #[test]
 // Mended to the new fact (the real mark of Hermes Agent): the mark is Lobe Icons' `hermesagent.svg` with its paths joined, and the notice says so. It was a mark drawn for Cursio, and the notice said that.
 fn its_mark_is_lobe_icons_hermesagent_with_its_paths_joined_and_is_a_copy_of_no_other_logo_of_the_folder() {
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join("logos");
+    let folder = crate::testkit::tree::root().join("assets").join("logos");
     let mut others = 0;
     for entry in std::fs::read_dir(&folder).unwrap() {
         let path = entry.unwrap().path();

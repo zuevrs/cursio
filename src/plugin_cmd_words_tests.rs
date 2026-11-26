@@ -3,7 +3,7 @@
 //! that failed, that timed out, that never ran, that went well, and no record; a plugin from a folder, from git, and from nowhere.
 
 use super::*;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 fn build(ok: bool, state: Option<&str>) -> BuildStatus {
     BuildStatus { ok, when: Some(1), message: Some("what the build said".into()), binary: None, seconds: Some(1.0), error: None, state: state.map(str::to_string) }
@@ -177,7 +177,7 @@ fn the_words_of_the_plugin_commands_and_the_docs_spell_it_catalog() {
     ] {
         assert_eq!(spoken(text), Vec::<String>::new(), "{name} says `catalogue` in a sentence");
     }
-    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs");
+    let docs = crate::testkit::tree::root().join("docs");
     for entry in std::fs::read_dir(&docs).unwrap().flatten().filter(|entry| entry.path().extension().is_some_and(|ext| ext == "md")) {
         let text = std::fs::read_to_string(entry.path()).unwrap();
         let found: Vec<String> = text.lines().filter(|line| line.to_lowercase().contains("catalogue")).map(str::to_string).collect();

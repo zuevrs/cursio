@@ -210,7 +210,7 @@ pub(crate) fn screens_of(key: &'static str) -> impl Iterator<Item = &'static Scr
 
 /// The folder of the captures, as the tests read it from the source tree.
 fn folder() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/vendors/real_screens")
+    crate::testkit::tree::root().join("src/vendors/real_screens")
 }
 
 fn files_in_folder() -> Vec<String> {

@@ -5,7 +5,6 @@
 //! of hosts in the README (`SECURITY.md`) and a reason here, never a silent addition.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use super::programs::sources;
 
@@ -19,7 +18,7 @@ const NETWORK_CRATES: &[&str] = &[
 /// The names of the crates that `Cargo.toml` lists under `[dependencies]` and under a `[target...dependencies]`, `[dev-dependencies]` and
 /// `[build-dependencies]` table (a line `name = ...` or `name.workspace = ...` or a `[dependencies.name]` table).
 fn dependency_names() -> Vec<String> {
-    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml")).expect("Cargo.toml");
+    let text = std::fs::read_to_string(crate::testkit::tree::root().join("Cargo.toml")).expect("Cargo.toml");
     let mut names = Vec::new();
     let mut in_table = false;
     for line in text.lines().map(str::trim) {

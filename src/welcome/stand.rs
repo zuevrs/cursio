@@ -162,7 +162,7 @@ mod tests {
     /// others, and the tests of the window say what they check).
     #[test]
     fn the_words_are_spelled_out_in_this_file_alone() {
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let src = crate::testkit::tree::root().join("src");
         let mut files = vec![src.join("welcome_ui.rs"), src.join("welcome/plan.rs"), src.join("settings_ui/catalogue_page.rs")];
         let page = src.join("settings_ui/catalogue_page");
         if let Ok(read) = std::fs::read_dir(&page) {

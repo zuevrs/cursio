@@ -43,7 +43,7 @@ fn the_sentence_of_the_hooks_in_the_help_names_every_agent_that_has_hooks_by_its
 
 #[test]
 fn the_row_of_the_hooks_in_the_reference_says_the_same_agents_as_the_help() {
-    let reference = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/REFERENCE.md")).expect("docs/REFERENCE.md");
+    let reference = std::fs::read_to_string(crate::testkit::tree::root().join("docs/REFERENCE.md")).expect("docs/REFERENCE.md");
     let row = reference.lines().find(|line| line.starts_with("| `cursio hooks` |")).expect("the Reference has a row for `cursio hooks`");
     for spec in agents_with_hooks() {
         assert!(row.contains(spec.display_name), "the row of `cursio hooks` in docs/REFERENCE.md does not name {}: {row}", spec.display_name);

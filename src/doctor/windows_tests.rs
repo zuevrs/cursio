@@ -122,7 +122,7 @@ fn the_shells_that_the_doctor_says_have_marks_are_given_them_and_the_ones_it_say
 
 #[test]
 fn docs_windows_says_the_same_of_the_shells_and_of_the_recycle_bin_as_the_doctor_does() {
-    let doc = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs").join("WINDOWS.md")).expect("docs/WINDOWS.md is there");
+    let doc = std::fs::read_to_string(crate::testkit::tree::root().join("docs").join("WINDOWS.md")).expect("docs/WINDOWS.md is there");
     let lines = places(&windows());
     for what in ["shells with marks", "shells without marks", "recycle bin"] {
         let line = the(&lines, what);
@@ -318,7 +318,7 @@ const FAILS_IN_WORDS: &[(&str, &str)] = &[
 #[test]
 fn every_thing_that_fails_in_words_on_windows_has_its_line_in_the_list() {
     let mut files = Vec::new();
-    sources(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+    sources(&crate::testkit::tree::root().join("src"), &mut files);
     let mut said = Vec::new();
     for (name, text) in &files {
         for part in text.split("not_yet(\"").skip(1) {

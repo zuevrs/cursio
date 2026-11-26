@@ -82,7 +82,7 @@ fn said_in_the_sources() -> Vec<Said> {
             }
         }
     }
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root().to_path_buf();
     let mut files = Vec::new();
     walk(&root.join("src"), &mut files);
     files.sort();

@@ -811,7 +811,7 @@ fn words_allow_reason(line: &str) -> Option<&str> {
 }
 
 pub(crate) fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    crate::testkit::tree::root().to_path_buf()
 }
 
 /// Every source file of `UI`, as a path from the root of the crate (with `/`) and its text.

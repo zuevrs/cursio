@@ -97,7 +97,7 @@ fn check_counts(counts: &BTreeMap<String, usize>, mut errors: Vec<String>) -> Ve
 
 #[test]
 fn no_new_dead_code_allows() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root();
     let mut files = Vec::new();
     walk(&root.join("src"), &mut files);
 

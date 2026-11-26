@@ -16,7 +16,7 @@
 
 use crate::testkit::scratch::Scratch;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 /// A file of more than this many bytes is big.
@@ -210,7 +210,7 @@ fn the_tracked_files_of_this_checkout_hold_no_build_folder_no_build_product_and_
         println!("SKIPPED: git is not here");
         return;
     };
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root().to_path_buf();
     if !root.join(".git").exists() {
         println!("SKIPPED: {} has no git folder", root.display());
         return;

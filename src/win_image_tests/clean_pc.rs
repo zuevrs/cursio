@@ -45,7 +45,7 @@ const THE_BINDING: [&str; 3] = ["webview2-com", "webview2-com-macros", "webview2
 /// the binding, each said in the README of the folder with what it is for.
 #[test]
 fn only_the_windows_page_of_the_browser_names_webview2_or_its_key_and_the_readme_says_what_the_crates_in_the_lock_are_for() {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root().to_path_buf();
     let mut files = Vec::new();
     sources(&root.join("src"), &mut files);
     assert!(files.len() > 500, "the sources were not found ({})", files.len());

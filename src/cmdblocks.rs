@@ -2207,7 +2207,7 @@ mod tests {
         assert!(fenced.contains("\n````\nerror snippet:\n```rust\npanic!();\n```\ndone\n````"), "{fenced}");
 
         // Transient prompt without prompt branch token does not read `.git/HEAD` from disk.
-        let tp = format_transient_prompt("cargo check", Some(env!("CARGO_MANIFEST_DIR")), Some("~/proj"), None, Some(0));
+        let tp = format_transient_prompt("cargo check", Some(crate::testkit::tree::root().to_str().expect("the tree is at a path that is text")), Some("~/proj"), None, Some(0));
         assert_eq!(tp.branch, None);
     }
 

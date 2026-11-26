@@ -3,11 +3,10 @@
 //! named on the page.
 use crate::welcome::Agent;
 use crate::welcome::plan::Gets;
-use std::path::Path;
 
 /// The text of the page, with one kind of line end.
 fn page() -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/INSTALL.md");
+    let path = crate::testkit::tree::root().join("docs/INSTALL.md");
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("docs/INSTALL.md: {error}")).replace("\r\n", "\n")
 }
 

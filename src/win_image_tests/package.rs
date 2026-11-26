@@ -79,10 +79,10 @@ fn the_tree_that_is_zipped_is_the_install_that_win_install_reads() {
     assert!(text.contains("$Folder = Join-Path $Stage $Version") && text.contains("(Join-Path $Folder 'cursio.exe')"));
     for name in ["LICENSE-APACHE", "LICENSE-MIT", "NOTICES.md"] {
         assert!(text.contains(&format!("'{name}'")), "{SCRIPT} does not copy {name}");
-        assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(name).is_file(), "{name} is not in the repository");
+        assert!(crate::testkit::tree::root().join(name).is_file(), "{name} is not in the repository");
     }
     assert!(text.contains("THIRD-PARTY-LICENSES.txt") && text.contains("release\\gen_notices.py"));
-    assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("release/gen_notices.py").is_file());
+    assert!(crate::testkit::tree::root().join("release/gen_notices.py").is_file());
 }
 
 #[test]

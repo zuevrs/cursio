@@ -267,7 +267,7 @@ mod tests {
     /// One name for one thing: the way to the file reads `FILE_LINK` wherever it stands, and no page spells it another way.
     #[test]
     fn the_config_file_has_one_name_in_the_settings() {
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let src = crate::testkit::tree::root().join("src");
         let mut files = vec![src.join("settings_ui.rs")];
         files.extend(std::fs::read_dir(src.join("settings_ui")).unwrap().map(|entry| entry.unwrap().path()));
         files.retain(|file| file.extension().is_some_and(|ext| ext == "rs"));

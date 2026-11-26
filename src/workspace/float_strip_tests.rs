@@ -184,7 +184,7 @@ fn what_has_no_room_is_one_more_chip_in_the_same_row_and_its_menu_lists_the_hidd
 
 #[test]
 fn the_strip_is_drawn_from_one_place_and_nothing_else_names_its_parts() {
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let src = crate::testkit::tree::root().join("src");
     let mut files = Vec::new();
     crate::inbound_doors_tests::walk(&src, &mut files);
     assert!(files.len() > 500, "the walk of src finds the program's files; it found {}", files.len());

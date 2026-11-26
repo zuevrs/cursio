@@ -39,7 +39,7 @@ fn table() -> &'static str {
 #[cfg(test)]
 pub(super) fn table() -> &'static str {
     static TEXT: OnceLock<String> = OnceLock::new();
-    TEXT.get_or_init(|| std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/settings_ui/rows.tsv")).expect("the table of doors is in the source tree"))
+    TEXT.get_or_init(|| std::fs::read_to_string(crate::testkit::tree::root().join("src/settings_ui/rows.tsv")).expect("the table of doors is in the source tree"))
 }
 
 /// Every row of the table, in its order: the pages as the list of the settings shows them, and the rows as each page draws them.

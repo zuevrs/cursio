@@ -24,7 +24,7 @@ fn hermes() -> Options {
 
 /// The first lines of the capture of Hermes's handshake (`traces/hermes`, a stand-in's, as `hermes_wire.rs` says).
 fn handshake() -> Value {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/vendors/traces/hermes/hermes_read.jsonl");
+    let path = crate::testkit::tree::root().join("src/vendors/traces/hermes/hermes_read.jsonl");
     let raw = std::fs::read_to_string(&path).unwrap_or_else(|why| panic!("the capture {}: {why}", path.display()));
     let line = raw.lines().find(|line| !line.trim().is_empty()).expect("a first line");
     serde_json::from_str(line).expect("a line of JSON")

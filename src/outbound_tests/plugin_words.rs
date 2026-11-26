@@ -4,10 +4,9 @@
 //! card), while an agent runs as the person and can reach the files and the socket that Cursio reaches. The words are read as text, as the
 //! other pins of this audit read the workflows: a line of them that moves is a new fact for the owner to look at, not a quiet edit.
 
-use std::path::Path;
 
 fn read(rel: &str) -> String {
-    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)).unwrap_or_else(|why| panic!("{rel} was not read: {why}")).replace('\u{2019}', "'")
+    std::fs::read_to_string(crate::testkit::tree::root().join(rel)).unwrap_or_else(|why| panic!("{rel} was not read: {why}")).replace('\u{2019}', "'")
 }
 
 /// Where the sentence stood: the page of Settings and its card, the help of `cursio plugin`, the guide that agents read, the two

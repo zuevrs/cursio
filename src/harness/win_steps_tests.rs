@@ -141,7 +141,7 @@ fn works(step: &str) -> bool {
 }
 
 fn root() -> &'static Path {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    crate::testkit::tree::root()
 }
 
 /// The steps the header of the harness has a row for: the first word of each row of its list (`show, hide` is two).

@@ -1,7 +1,6 @@
 //! The guide page of the Luau API (`docs/plugins.md`, b2710) says what the code says: the kinds of node that `ui` has, the names that the code can see, the limits that hold it, the places and their
 //! shapes, the words that the window shows while it starts no code, and what a check prints for the example. A change of the code that the page does not follow is a red test that names the line to mend.
 
-use std::path::Path;
 
 use serde_json::json;
 
@@ -14,7 +13,7 @@ use crate::tsp::panel::{ID_BYTES, PANEL_HOLD, PANEL_NODES, PANEL_TEXT};
 
 /// The text of the guide page.
 fn page() -> String {
-    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/plugins.md")).expect("the guide page of the Luau API").replace("\r\n", "\n")
+    std::fs::read_to_string(crate::testkit::tree::root().join("docs/plugins.md")).expect("the guide page of the Luau API").replace("\r\n", "\n")
 }
 
 /// Names as the page writes a list of them: each in backticks, commas between, and "and" before the last.
@@ -128,7 +127,7 @@ fn the_sample_of_the_page_is_what_a_check_of_the_example_prints() {
     assert!(page.contains(command), "docs/plugins.md does not show the command: {command}");
     let start = page.find("```text\n").expect("the sample of the page") + "```text\n".len();
     let sample = &page[start..start + page[start..].find("```").expect("the end of the sample")];
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/project-grounds");
+    let folder = crate::testkit::tree::root().join("plugins/project-grounds");
     let ask = crate::plugin_check::Ask { function: "ground_for".to_string(), with: json!({ "name": "api", "path": "/work/api" }) };
     let said = crate::plugin_check::check_folder(&folder, Some(&ask)).words();
     assert_eq!(steady(sample), steady(&said), "the sample of docs/plugins.md is not what the check prints; it prints:\n{said}");

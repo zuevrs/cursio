@@ -18,7 +18,7 @@ static READ: AtomicUsize = AtomicUsize::new(0);
 pub fn rust_files() -> &'static BTreeMap<String, String> {
     static TREE: OnceLock<BTreeMap<String, String>> = OnceLock::new();
     TREE.get_or_init(|| {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let root = crate::testkit::tree::root();
         let mut into = BTreeMap::new();
         walk(&root.join("src"), root, &mut into);
         into

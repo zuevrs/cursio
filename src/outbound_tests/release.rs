@@ -8,12 +8,11 @@
 //! new fact for the owner to look at, not a quiet edit.
 
 use std::collections::BTreeSet;
-use std::path::Path;
 
 use super::programs::sources;
 
 fn read(rel: &str) -> String {
-    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)).unwrap_or_else(|why| panic!("{rel} was not read: {why}"))
+    std::fs::read_to_string(crate::testkit::tree::root().join(rel)).unwrap_or_else(|why| panic!("{rel} was not read: {why}"))
 }
 
 const CI: &str = ".github/workflows/ci.yml";
@@ -188,7 +187,7 @@ fn a_run_step_reads_what_an_event_says_through_env_and_never_inline() {
 fn the_token_reads_everything_and_writes_in_the_one_job_that_makes_the_draft() {
     let mut writes = Vec::new();
     // Every workflow of the folder, and not only the ones that the other tests of this file name: a file that is added comes under the same rule.
-    let mut files: Vec<String> = std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join(".github/workflows"))
+    let mut files: Vec<String> = std::fs::read_dir(crate::testkit::tree::root().join(".github/workflows"))
         .expect("the folder of the workflows")
         .flatten()
         .map(|entry| entry.file_name().to_string_lossy().into_owned())

@@ -31,7 +31,7 @@ fn pictures_in_ico(file: &[u8]) -> Vec<(u32, Vec<u8>)> {
 }
 
 fn bytes_of(relative: &str) -> Vec<u8> {
-    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(relative);
+    let path = crate::testkit::tree::root().join(relative);
     std::fs::read(&path).unwrap_or_else(|why| panic!("cannot read {relative}: {why}"))
 }
 

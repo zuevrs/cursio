@@ -48,7 +48,7 @@ const ORIGINS: &[&str] = &["free", "free+fill", "monocode", "hand"];
 const HAND_MOST: usize = 14;
 
 fn root() -> &'static Path {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    crate::testkit::tree::root()
 }
 
 /// A tag of an SVG: its name (`/svg` for a closing one, `!--` for a comment) and its attributes in the order written.

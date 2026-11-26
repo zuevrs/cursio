@@ -37,7 +37,7 @@ fn a_line_that_is_piped_in_is_read_past_the_mark_and_keeps_its_line_end() {
 /// helper says so. The sources are read, since the verbs read the real standard input, which no test of this program is given.
 #[test]
 fn every_reader_of_piped_text_takes_the_mark_off_through_the_call_that_does() {
-    let source = |file: &str| std::fs::read_to_string(format!("{}/src/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap_or_else(|error| panic!("{file}: {error}"));
+    let source = |file: &str| std::fs::read_to_string(crate::testkit::tree::root().join("src").join(file)).unwrap_or_else(|error| panic!("{file}: {error}"));
     // Mended to the new fact (2026-11-20): `control.rs` read the standard input at two places, one for `send` and one for `agent prompt`, and it reads it at ONE now, the helper `piped_text`
     // that takes the Windows line end off the end of the text too (`30439cf4d`), which both verbs call; the mark is still taken off at every reader, so the count of the calls of
     // `read_piped` is one and the count of the verbs that go through the helper (below) is the two that it was.

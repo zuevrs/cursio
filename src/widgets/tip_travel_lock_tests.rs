@@ -2,11 +2,10 @@
 //! one flag of the whole test process, and a window test that turns it does so under that lock and gives it back before the lock goes (`probe/leak_tests.rs`): a test that reads `moves()` before it has the
 //! lock finds the flag turned when it runs beside one of those, and fails with "the test binary wants motion" for nothing that it did (seen on a busy machine, in one run of a few).
 
-use std::path::Path;
 
 /// For each function of a file of tests of this folder: its name, where (the line) it first takes the window lock and where it first asks `moves()`.
 fn locks_and_asks(file: &str) -> Vec<(String, Option<usize>, Option<usize>)> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("widgets").join(file);
+    let path = crate::testkit::tree::root().join("src").join("widgets").join(file);
     let source = std::fs::read_to_string(&path).unwrap_or_else(|why| panic!("{}: {why}", path.display()));
     let mut found: Vec<(String, Option<usize>, Option<usize>)> = Vec::new();
     for (at, line) in source.lines().enumerate() {

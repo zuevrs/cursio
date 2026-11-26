@@ -62,7 +62,7 @@ fn with_comma(number: usize) -> String {
 #[test]
 fn the_guide_says_how_many_files_the_look_at_change_times_goes_to_and_that_a_file_beyond_it_is_not_put_back_by_undo() {
     // Read as it stands (not built in), so that the words and the limit are looked at together whenever the test runs.
-    let guide = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/GUIDE.md")).unwrap();
+    let guide = std::fs::read_to_string(crate::testkit::tree::root().join("docs/GUIDE.md")).unwrap();
     let limit = format!("more than {} files is not checked for a file that was written again", with_comma(MOST_LOOKED_AT));
     assert!(guide.contains(&limit), "docs/GUIDE.md does not say `{limit}`: a limit of the undo that the guide does not say is one that a person finds out by losing a file");
     assert!(guide.contains("and Undo does not put it back"), "docs/GUIDE.md does not say what the undo does not do for such a file");

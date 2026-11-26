@@ -32,7 +32,7 @@ const FIXED_NOW_SECS: u64 = 1_792_368_000;
 const FIXED_MTIME_SECS: u64 = FIXED_NOW_SECS - 120;
 
 fn traces_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/vendors/traces")
+    crate::testkit::tree::root().join("src/vendors/traces")
 }
 
 fn bless_enabled() -> bool {

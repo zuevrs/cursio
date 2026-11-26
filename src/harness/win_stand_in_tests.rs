@@ -217,7 +217,7 @@ mod run {
     use std::time::{Duration, Instant};
 
     fn script() -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("release/windows/scenes/stand_in_acp.ps1")
+        crate::testkit::tree::root().join("release/windows/scenes/stand_in_acp.ps1")
     }
 
     fn start() -> (Child, ChildStdin, Receiver<serde_json::Value>) {

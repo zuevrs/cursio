@@ -1,7 +1,6 @@
 //! The line of keys: its words, its numbers, and the five places that say it.
 
 use super::*;
-use std::path::Path;
 
 #[test]
 fn an_act_is_its_key_then_its_word_and_the_acts_are_parted_by_a_point() {
@@ -70,7 +69,7 @@ const HAND_WRITTEN: [&str; 6] = ["Enter or Tab to take it", "Esc to leave it", "
 
 #[test]
 fn the_five_strings_come_from_the_one_table() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root();
     for (file, name) in PLACES {
         let source = std::fs::read_to_string(root.join(file)).unwrap_or_else(|why| panic!("{file}: {why}"));
         // The tests of a file are kept out of the reading: they pin what the line says, in the words of the table. (A file may declare test files near its

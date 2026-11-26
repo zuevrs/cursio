@@ -46,7 +46,7 @@ fn without_tests(text: &str) -> String {
 
 /// What is not a test: a file of the code, without the `mod tests` that it may hold, as `(path from the crate, lines)`.
 pub(crate) fn code() -> Vec<(String, Vec<String>)> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root();
     let mut files = Vec::new();
     walk(&root.join("src"), &mut files);
     files
@@ -149,7 +149,7 @@ const TCP_DOOR_SHUT: [(&str, &str, &str); 11] = [
 
 #[test]
 fn the_tcp_door_of_a_thread_is_shut_in_each_way_it_says_and_asks_before_it_reads() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root();
     for (file, name, why) in TCP_DOOR_SHUT {
         let path = root.join("src/mcp_http/tests").join(format!("{file}.rs"));
         let text = fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
@@ -186,7 +186,7 @@ const TCP_DOOR_ENGINE: [(&str, &str); 3] = [
 
 #[test]
 fn the_engine_opens_a_door_only_for_a_thread_that_has_tools_and_an_agent_that_takes_an_address_and_shuts_it_with_the_agent() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root();
     let path = root.join("src/acp/tests/tools_door.rs");
     let text = fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     for (name, why) in TCP_DOOR_ENGINE {

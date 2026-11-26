@@ -10,16 +10,16 @@
 //! put it into `src/acp/tests/wires/`, and this test says whether the scrub missed something.
 
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 /// The folder where the recorded wires are.
 pub(super) fn wires_folder() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/acp/tests/wires")
+    crate::testkit::tree::root().join("src/acp/tests/wires")
 }
 
 fn scrub_script() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/wires/scrub.py")
+    crate::testkit::tree::root().join("tools/wires/scrub.py")
 }
 
 /// How many wires are kept (`fix128_recorded_wires`, w2): the guard fails when fewer than these are in the folder, so that a folder that was
@@ -298,7 +298,7 @@ pub(super) fn python(args: &[&str]) -> Option<(bool, String)> {
     let output = Command::new("python3")
         .arg("-B")
         .args(args)
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .current_dir(crate::testkit::tree::root())
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .stdin(Stdio::null())
         .output();

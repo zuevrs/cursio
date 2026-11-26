@@ -114,7 +114,7 @@ fn a_file_that_the_program_made_for_the_terminal_is_removed_after_it_was_read_an
     assert!(kept.exists());
 
     // `t=t` and the right name, but not in a folder of temporary files (the folder of this work, which is no temporary folder): kept.
-    let outside = Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join(format!("fix150-kitty-outside-{}", std::process::id()));
+    let outside = crate::testkit::tree::root().join("target").join(format!("fix150-kitty-outside-{}", std::process::id()));
     std::fs::create_dir_all(&outside).unwrap();
     let elsewhere = outside.join("tty-graphics-protocol-3.png");
     std::fs::write(&elsewhere, &png).unwrap();

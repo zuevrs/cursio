@@ -73,7 +73,7 @@ fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
 #[test]
 fn no_loop_asks_for_its_frames_at_a_pace_of_its_own() {
     let mut files = Vec::new();
-    rust_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+    rust_files(&crate::testkit::tree::root().join("src"), &mut files);
     let mut asks = Vec::new();
     for path in files {
         let name = path.to_string_lossy().to_string();

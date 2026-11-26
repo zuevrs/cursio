@@ -3,10 +3,9 @@
 //! key that is there is copied too and stays for as many turns as the store keeps. Nothing is built for it: the words say what is true, so
 //! that nobody learns it from a backup of the data folder. They are read as text, as the other pins of this audit read the files.
 
-use std::path::Path;
 
 fn read(rel: &str) -> String {
-    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)).unwrap_or_else(|why| panic!("{rel} was not read: {why}"))
+    std::fs::read_to_string(crate::testkit::tree::root().join(rel)).unwrap_or_else(|why| panic!("{rel} was not read: {why}"))
 }
 
 /// A text as one line of single spaces, in lower case: what a paragraph says does not depend on where its lines break.
