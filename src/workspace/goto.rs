@@ -223,13 +223,13 @@ impl Workspace {
     /// that changed are read), and the palette is told when it has come.
     fn goto_words(&mut self, cx: &mut Context<Self>) -> (Option<Arc<session_index::Index>>, String) {
         if self.machine.is_some() {
-            return (None, "The words of the Threads of another computer are not looked through from here.".to_string());
+            return (None, tr!("The words of the Threads of another computer are not looked through from here.").to_string());
         }
         let Some(limit) = session_index::limit_of(self.config.search_threads_mb()) else {
             // No word of a Thread stays on the disk while this is off, whatever left it there (a file that an older run wrote, or a read that was
             // under way when the switch was pressed).
             self.goto.forget_words();
-            return (None, "Searching the words of Threads is off. Settings, Agents turns it on.".to_string());
+            return (None, tr!("Searching the words of Threads is off. Settings, Agents turns it on.").to_string());
         };
         let stale = self.goto.words_at.is_none_or(|at| at.elapsed() >= WORDS_FRESH);
         // The tests of the window never read the sessions of the computer they run on (they are given an index: `set_test_words`).
@@ -279,7 +279,7 @@ impl Workspace {
                 });
             }));
         }
-        let why = if self.goto.words.is_none() { "Reading the Threads\u{2026}".to_string() } else { String::new() };
+        let why = if self.goto.words.is_none() { tr!("Reading the Threads\u{2026}").to_string() } else { String::new() };
         (self.goto.words.clone(), why)
     }
 
@@ -288,10 +288,10 @@ impl Workspace {
     fn goto_files(&mut self, cx: &mut Context<Self>) -> (Option<PathBuf>, Arc<Vec<String>>, String) {
         let none = Arc::new(Vec::new());
         if self.machine.is_some() && self.far.is_none() {
-            return (None, none, "The files of another computer are looked through from its own tab.".to_string());
+            return (None, none, tr!("The files of another computer are looked through from its own tab.").to_string());
         }
         let Some(root) = self.tab_root_at(self.active) else {
-            return (None, none, "This pane is not in a project folder, so there are no files to look through.".to_string());
+            return (None, none, tr!("This pane is not in a project folder, so there are no files to look through.").to_string());
         };
         if let Some(index) = self.files.index.as_ref().filter(|index| index.root == root) {
             return (Some(root), index.files.clone(), String::new());
@@ -304,7 +304,7 @@ impl Workspace {
             return (Some(root), files, String::new());
         }
         self.goto_read_files(root.clone(), cx);
-        (Some(root), none, "Reading the files of this project\u{2026}".to_string())
+        (Some(root), none, tr!("Reading the files of this project\u{2026}").to_string())
     }
 
     /// Reads the files of a project, out of the way of the window.
@@ -341,8 +341,8 @@ impl Workspace {
         let none = Arc::new(Vec::new());
         if let Some(name) = &self.machine {
             let listed = match crate::keymap::live::keys_or("command-history", "\u{2318}R") {
-                Some(keys) => format!("The commands of {name} are listed with {keys}."),
-                None => format!("The commands of {name} are listed in the command history."),
+                Some(keys) => tr_f!("The commands of {name} are listed with {keys}.", name = name, keys = keys),
+                None => tr_f!("The commands of {name} are listed in the command history.", name = name),
             };
             return (none, listed);
         }
@@ -352,7 +352,7 @@ impl Workspace {
             .filter(|process| is_shell(process));
         let name = in_front.unwrap_or_else(crate::pty::shell_name);
         let Some(kind) = history::Kind::of(&name) else {
-            return (none, format!("The commands are read from zsh, bash, fish and PowerShell. {name} keeps them in its own way."));
+            return (none, tr_f!("The commands are read from zsh, bash, fish and PowerShell. {name} keeps them in its own way.", name = name));
         };
         let commands = self.history.commands(kind);
         if !commands.is_empty() {
@@ -369,7 +369,7 @@ impl Workspace {
                 let _ = this.update(cx, |this, _| this.goto.again = None);
             }));
         }
-        (none, format!("No command of {} has been kept yet.", kind.name()))
+        (none, tr_f!("No command of {} has been kept yet.", kind.name()))
     }
 
     /// Begins to read the sessions of the project in front and of the latest others, when they were never read or are old. Those of
@@ -467,7 +467,7 @@ impl Workspace {
         }
         if self.machine.is_none() && !past.cwd.is_dir() {
             let shown = projects::shown(&past.cwd, crate::procinfo::home().as_deref());
-            cx.emit(WorkspaceEvent::Tell(format!("{shown} is not there any more.")));
+            cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is not there any more.", shown = shown)));
             return None;
         }
         if beside && !self.tabs.is_empty() {
@@ -590,7 +590,7 @@ pub(super) fn session_entries_of(heard: &[Heard], given: impl Fn(&sessions::Past
     for found in heard {
         let given = given(&found.past);
         let title = given.name.as_deref().unwrap_or(found.past.title.as_str());
-        let when = if given.archived { ARCHIVED_SAID.to_string() } else { crate::elapsed::ago_at(now, found.past.at) };
+        let when = if given.archived { tr!(ARCHIVED_SAID).to_string() } else { crate::elapsed::ago_at(now, found.past.at) };
         let entry = Entry::session(&found.past, title, &label(&found.root), &when).with_note(given.note.as_deref());
         if given.archived { away.push(entry) } else { listed.push(entry) }
     }
@@ -599,7 +599,7 @@ pub(super) fn session_entries_of(heard: &[Heard], given: impl Fn(&sessions::Past
 }
 
 /// What the line of a session in the one search says where it says how long ago, when the session was put away.
-pub(super) const ARCHIVED_SAID: &str = "Archived";
+pub(super) const ARCHIVED_SAID: &str = tr_const!("Archived");
 
 /// What is typed into a new shell to go to a folder and run a command there, with the line break that sends it. None when the name
 /// of the folder holds a control character (see `view::shell_quote`): nothing is typed for it.
