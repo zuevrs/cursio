@@ -158,6 +158,9 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     // build172, C6: Customize is a sheet and has no row in the list of pages; the old name of the page, which scripts press, is a box of one point
     // that opens it in this frame on Skills. A person never meets it.
     ("page-library", "the alias of the page that was the Library and is Customize now: one point, no look, pressed by old scripts and never by a hand"),
+    // Found by the landing of the Russian rows, red on main since the label of a page was named (b4055, 2026-11-25 16:12): the words inside the row of a page in the list at the side of Settings
+    // (`page-item-N`, 28 high, which takes the press) are named so that a test can read where the label is cut; they are no control and the rule of the hit box is not held to them.
+    ("page-*-label", "the words of a page in the list at the side of Settings, named for the test that says where a long label is cut (b4055), inside the row of the page, which takes the press: words, not a control"),
 ];
 
 /// The pages that a person changes things on, as they are drawn with nothing set, by the name that the scripts give them.
