@@ -17,7 +17,7 @@ const ASKING: Facts = Facts { in_front: false, asks: true };
 const ALL: [FadeInactive; 4] = [FadeInactive::None, FadeInactive::Surface, FadeInactive::Content, FadeInactive::Both];
 
 #[test]
-fn with_the_settings_as_they_come_nothing_fades_in_any_state() {
+fn with_the_mode_none_and_the_window_fade_off_nothing_fades_in_any_state() {
     let off = rule(FadeInactive::None, false);
     assert!(off.is_off());
     for facts in [FRONT, BEHIND, ASKING] {
@@ -25,6 +25,18 @@ fn with_the_settings_as_they_come_nothing_fades_in_any_state() {
             assert_eq!(wanted(off, facts, window_in_front), Fade::NONE, "{facts:?} {window_in_front}");
         }
     }
+}
+
+#[test]
+fn with_the_settings_as_they_come_a_pane_that_is_not_in_front_fades_in_both_parts_by_the_default_and_the_pane_in_front_stays_whole() {
+    let config = crate::config::Config::default();
+    let rule = Rule { mode: config.fade_inactive, amount: crate::config::fade_amount_of(config.fade_amount), window: config.fade_window_inactive };
+    assert!(!rule.is_off());
+    let by = crate::config::FADE_DEFAULT;
+    assert_eq!(wanted(rule, BEHIND, true), Fade { surface: by, content: by });
+    assert_eq!(wanted(rule, FRONT, true), Fade::NONE);
+    assert_eq!(wanted(rule, ASKING, true), Fade::NONE, "a pane that asks you for something is never faded");
+    assert_eq!(wanted(rule, FRONT, false), Fade::NONE, "the window's own fade is off, so a window that is away fades nothing more");
 }
 
 #[test]

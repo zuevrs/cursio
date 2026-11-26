@@ -5344,10 +5344,10 @@ pub struct Config {
     /// Whether the panes of a tab are made even whenever one opens or closes (`autobalance_panes`: off unless the file says on). Off, only
     /// Equalize panes (⌃⌘=) does it. The window's side is `workspace/autobalance.rs`; Settings, Terminal has the switch.
     pub autobalance_panes: bool,
-    /// Which part of a pane that does not have the keyboard fades (`fade_inactive`: `none` unless the file says `surface`, `content` or `both`). The
+    /// Which part of a pane that does not have the keyboard fades (`fade_inactive`: `both` unless the file says `none`, `surface` or `content`). The
     /// window's side is `workspace/pane_fade.rs`; Settings, Terminal has the row.
     pub fade_inactive: FadeInactive,
-    /// How much of a faded pane is taken away (`fade_amount`, 0.1 to 0.8, 0.4 unless the file says); a number outside that is held to it.
+    /// How much of a faded pane is taken away (`fade_amount`, 0.1 to 0.8, 0.3 unless the file says); a number outside that is held to it.
     pub fade_amount: f32,
     /// Whether every pane fades while the window is not in front (`fade_window_inactive`: off unless the file says on).
     pub fade_window_inactive: bool,
@@ -5770,7 +5770,7 @@ impl Default for Config {
             font_smoothing: FontSmoothing::System,
             diff_colours: DiffColours::Standard,
             autobalance_panes: false,
-            fade_inactive: FadeInactive::None,
+            fade_inactive: FadeInactive::Both,
             fade_amount: FADE_DEFAULT,
             fade_window_inactive: false,
             focus_border_color: FocusBorderColor::Default,
@@ -7797,9 +7797,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Fade the panes that do not have the keyboard, so that the one that does stands out without a line round it: "none" (as it is), "surface" (the
 # pane's frame, its head and the tone it stands on), "content" (what the program or the Thread shows) or "both". A pane that asks you for something
 # never fades. Settings, Terminal has the same row.
-# fade_inactive = "none"
-# How much of a faded pane is taken away, from 0.1 to 0.8; Settings offers 0.2, 0.4 and 0.6.
-# fade_amount = 0.4
+# fade_inactive = "both"
+# How much of a faded pane is taken away, from 0.1 to 0.8; Settings offers 0.2, 0.3 and 0.6.
+# fade_amount = 0.3
 # Fade every pane while the window is not the one in front, so that a window that you left is told apart at a glance.
 # fade_window_inactive = false
 # The line round the pane that has the keyboard (drawn when a tab has several panes). Its colour: "default" (the theme's own faint line, as it has
