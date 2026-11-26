@@ -474,6 +474,67 @@ impl Workspace {
         .into_any_element()
     }
 
+    /// The new tab's plus of the strip. Along the top it is the first button of the bar's right group (`bar-capsule-actions`) and stays where it is whatever the tabs do, as Rex Beta's
+    /// plus does (b3931); at the strip's foot, which has no right group, it follows the tabs. `fade` is how far the strip has come while it hides (`strip_hide.rs`): the plus comes and goes
+    /// with it, as the tabs do. A tab, a pane or folders carried onto it go to the end of the strip, as they do on the free space after the tabs.
+    pub(super) fn strip_plus(&self, in_plate: bool, fade: Option<f32>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let count = self.tabs.len();
+        let row_end = self.strip_hold.right.clone();
+        probe::named(
+            controls::bar_button("new-tab", assets::PLUS, theme)
+                .in_plate(in_plate)
+                .when_some(fade, |button, out| button.relative().top(px(-design::STRIP_SLIDE * (1.0 - out))).opacity(out))
+                .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
+                    btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), tip_keys("new-tab", "\u{2318}T"), theme))
+                })
+                // A Thread, or a plain shell where `new_tab` says so (`agent_switch.rs`): what the key of New Tab does.
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_tab(window, cx)))
+                // The way back for a tab that was closed, with the mouse: the list of them, to pick one from.
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_closed_menu(event.position, window, cx);
+                    }),
+                )
+                // Dropped past the last tab, a tab goes to the end, and the gap of the row is there while it is over the plus. The plus
+                // is lit only for a tab that is not the last already.
+                .drag_over::<DraggedTab>(move |style, carried, _, _| {
+                    if carried.from + 1 < count { tab_drop::lit_for_carried(style, &theme) } else { style }
+                })
+                .on_drag_move::<DraggedTab>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedTab>, window, cx| {
+                    this.strip_over_end(event, window, cx);
+                }))
+                .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
+                    let last = this.tabs.len().saturating_sub(1);
+                    this.move_tab(carried.id, last, cx);
+                }))
+                // A pane carried here has a tab of its own, unless it is alone in its own: then nothing would happen and nothing lights. The tab stands after the last (`pane_place.rs`).
+                .drag_over::<DraggedPane>({
+                    let lights = self.pane_would_break_out();
+                    move |style, _, _, _| if lights { tab_drop::lit_for_carried(style, &theme) } else { style }
+                })
+                .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
+                    this.drop_pane_on_plus(carried.id, window, cx);
+                }))
+                // Folders carried from Finder open a tab for each.
+                .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
+                .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
+                    cx.stop_propagation();
+                    this.drop_paths_on_strip(dropped.paths(), window, cx);
+                }))
+                // Takes no room: the row of the strip reaches as far as the plus, so a pointer that goes from the tabs onto it does not let the tabs settle (`in_strip_row`).
+                .child(
+                    canvas(move |bounds, _, _| row_end.set(row_end.get().max(f32::from(bounds.origin.x + bounds.size.width))), |_, _, _, _| {})
+                        .absolute()
+                        .size_full(),
+                ),
+            || "new-tab".to_string(),
+        )
+        .into_any_element()
+    }
+
     /// The bar over the panes, from `edges.left` (where a sidebar at the left ends: nothing without one) to `edges.right` short of the right edge of the
     /// window (where a sidebar at the right begins: `tabs_side`). The traffic lights are at its left end whenever no list stands there.
     pub(super) fn render_bar(&self, edges: crate::sidebar::Edges, window: &mut Window, cx: &mut Context<Self>) -> super::strip_bottom::BarRows {
@@ -1156,8 +1217,8 @@ impl Workspace {
         let mark_dot = self.update_mark_is_dot(window_width, edges.list(), left, caption, merged);
         let mark_room = if mark_in_the_foot { 0.0 } else { update_notice::mark_room_of(self.update_mark_count(), mark_dot) };
         // What stands to the left of the right side and does not give way: the traffic lights' room, the button that brings the list back (and the new tab's plus that stands after
-        // it, `capsule_plus`), the clock of the Sessions where the strip has it (a button and the gap after it), the scope's chip, the least of the tabs (the list of them and the
-        // plus), and the gap that the free space between them and the right side has on its far side (it has none of its own when there is no room, but the bar's gap is there on both
+        // it, `capsule_plus`), the clock of the Sessions where the strip has it (a button and the gap after it), the scope's chip, the least of the tabs (the list of them) and the room of the plus (the first button of the right
+        // group along the top, `strip_plus`, which the other buttons may not take), and the gap that the free space between them and the right side has on its far side (it has none of its own when there is no room, but the bar's gap is there on both
         // sides of it); the right side then keeps what the rest is wide enough for.
         let taken = pad_left
             + if put_away { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
@@ -1345,51 +1406,8 @@ impl Workspace {
                         || "tabs-all".to_string(),
                     ))
                 })
-                .when(build_strip && new_tab_drawn, |this| {
-                    this.child(probe::named(
-                        controls::bar_button("new-tab", assets::PLUS, theme)
-                            .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
-                                btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), tip_keys("new-tab", "\u{2318}T"), theme))
-                            })
-                            // A Thread, or a plain shell where `new_tab` says so (`agent_switch.rs`): what the key of New Tab does.
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_tab(window, cx)))
-                            // The way back for a tab that was closed, with the mouse: the list of them, to pick one from.
-                            .on_mouse_down(
-                                MouseButton::Right,
-                                cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                                    cx.stop_propagation();
-                                    this.open_closed_menu(event.position, window, cx);
-                                }),
-                            )
-                            // Dropped past the last tab, a tab goes to the end, and the gap of the row is there while it is over the plus. The plus
-                            // is lit only for a tab that is not the last already.
-                            .drag_over::<DraggedTab>(move |style, carried, _, _| {
-                                if carried.from + 1 < count { tab_drop::lit_for_carried(style, &theme) } else { style }
-                            })
-                            .on_drag_move::<DraggedTab>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedTab>, window, cx| {
-                                this.strip_over_end(event, window, cx);
-                            }))
-                            .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
-                                let last = this.tabs.len().saturating_sub(1);
-                                this.move_tab(carried.id, last, cx);
-                            }))
-                            // A pane carried here has a tab of its own, unless it is alone in its own: then nothing would happen and nothing lights. The tab stands after the last (`pane_place.rs`).
-                            .drag_over::<DraggedPane>({
-                                let lights = self.pane_would_break_out();
-                                move |style, _, _, _| if lights { tab_drop::lit_for_carried(style, &theme) } else { style }
-                            })
-                            .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
-                                this.drop_pane_on_plus(carried.id, window, cx);
-                            }))
-                            // Folders carried from Finder open a tab for each.
-                            .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
-                            .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
-                                cx.stop_propagation();
-                                this.drop_paths_on_strip(dropped.paths(), window, cx);
-                            })),
-                        || "new-tab".to_string(),
-                    ))
-                })
+                // Along the top the plus is the first button of the bar's right group and does not move (`strip_plus`); the strip's foot has no such group, so there it follows the tabs.
+                .when(build_strip && new_tab_drawn && foot, |this| this.child(self.strip_plus(false, None, cx)))
             };
             // The capsule of the tabs holds what the strip has but its free end, which stays outside it: the place to take the window by, and where a tab carried past the last goes.
             let this = if capsules && build_strip {
@@ -1544,6 +1562,11 @@ impl Workspace {
                         "bar-capsule-actions",
                         in_capsules,
                         [
+                            // The strip's plus is the head of the right group and stays where it is, as the tabs come and go (b3931). It comes and goes with a strip that hides, as the tabs do.
+                            (build_strip && new_tab_drawn && !strip_below).then(|| {
+                                let fade = (self.strip_hides() && !hosted).then(|| self.strip_out()).filter(|out| *out < 1.0);
+                                self.strip_plus(in_capsules, fade, cx)
+                            }),
                             draws.activity.then(|| self.activity_button(cx).into_any_element()),
                             draws.palette.then(|| self.search_button_in("palette", in_capsules, cx).into_any_element()),
                             draws.board.then(|| self.cockpit_strip(alerts, in_capsules, window, cx).into_any_element()),

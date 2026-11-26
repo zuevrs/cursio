@@ -34,7 +34,8 @@ pub(super) struct Hold {
     held: Cell<Option<Held>>,
     /// The width the tabs were drawn at in the last frame (none while they hug their names): what a close holds.
     shown: Cell<Option<f32>>,
-    /// Where the free space after the tabs ended when it was last drawn, in the window's own points: the strip's row is from the strip's start to there.
+    /// Where the free space after the tabs ended when it was last drawn, or the plus (the first button of the bar's right group, `strip_plus`) if that lies farther right, in the window's own points: the
+    /// strip's row is from the strip's start to there.
     pub right: Rc<Cell<f32>>,
 }
 
@@ -82,7 +83,7 @@ impl Workspace {
         }
     }
 
-    /// Whether `at`, a point of the window, is in the row of the strip: from the strip's start to the end of the free space after its tabs, and as high as the strip.
+    /// Whether `at`, a point of the window, is in the row of the strip: from the strip's start to the end of the free space after its tabs, or to the plus that stands after it, and as high as the strip.
     pub(super) fn in_strip_row(&self, at: gpui_kit::Point<gpui_kit::Pixels>) -> bool {
         let strip = self.tab_scroll.bounds();
         let right = self.strip_hold.right.get().max(f32::from(strip.origin.x + strip.size.width));
