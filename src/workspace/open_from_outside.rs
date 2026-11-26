@@ -4,6 +4,7 @@
 //! (`start_in_folder`), so a Cursio that was started by a folder opens in that folder and not beside an empty tab. A file is shown in the
 //! viewer. What is said back is one line for whoever asked (`open_door::Said`). A `cursio://` link that the system hands over (`deeplink`) is asked from outside too:
 //! it opens a Thread of its own with its words on the line, a folder as a tab, or a Thread of the agent that it names (`open_link`).
+//! The words that another program's Services menu hands over (`Ask the agent in Cursio`) do the same, and the files that it picks (`Attach to a Cursio Thread`) open a Thread with the files along.
 
 use super::project_follow::folder_trouble;
 use super::*;
@@ -77,6 +78,10 @@ impl Workspace {
             }
             Link::Folder(path) => return self.open_folder_link(path, window, cx),
             Link::AgentPrompt { agent, text } => return self.open_agent_prompt(agent, text, window, cx),
+            Link::Files(paths) => {
+                self.attach_to_new_thread(paths.clone(), window, cx);
+                return Said::Opened;
+            }
             _ => {}
         }
         let Some(line) = link.line() else { return Said::Opened };
@@ -134,9 +139,27 @@ impl Workspace {
             None => self.link_refused(cannot.to_string(), cx),
         }
     }
+
+    /// Files that the Services menu of another program handed over: a Thread of its own opens, as for a link's words, and they go along with its next message when it is up. Nothing is sent.
+    fn attach_to_new_thread(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = self.open_thread_tab(false, window, cx) else { return };
+        self.when_thread_up(
+            pane,
+            tr!("The Thread did not start, so the files were not attached"),
+            move |this, chat, _, cx| {
+                let before = chat.read(cx).attached().len();
+                chat.update(cx, |chat, cx| chat.attach(&paths, cx));
+                if chat.read(cx).attached().len() > before {
+                    this.say_for(pane, tr!("Files added to the prompt: say what about them, then send").to_string(), false, SETTLED, cx);
+                }
+            },
+            window,
+            cx,
+        );
+    }
 }
 
-/// What a refused link is answered with: a sentence about the link, never what the stranger wrote in it.
+/// What a refused link, or selection of another program's, is answered with: a sentence about it, never what the stranger wrote in it.
 fn refusal_words(refusal: Refusal) -> &'static str {
     match refusal {
         Refusal::Malformed => tr!("That link is not whole, so nothing was opened."),
@@ -151,5 +174,9 @@ fn refusal_words(refusal: Refusal) -> &'static str {
         Refusal::NotAThread => tr!("That link does not name an agent and a session that Cursio can go back to, so nothing was opened."),
         Refusal::NotAFolder => tr!("That link does not give a folder written in full, so nothing was opened."),
         Refusal::NotAnAgent => tr!("That link names an agent that Cursio does not know, so nothing was opened."),
+        Refusal::NoSelection => tr!("Nothing but blanks was selected, so nothing was opened."),
+        Refusal::TooMuchSelection => tr!("That selection has more words than Cursio takes from another program, so nothing was opened."),
+        Refusal::HiddenSelection => tr!("That selection hides something in its words, so nothing was opened."),
+        Refusal::NoFiles => tr!("Nothing that Cursio can attach was handed over, so nothing was opened."),
     }
 }

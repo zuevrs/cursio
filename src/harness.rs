@@ -72,6 +72,10 @@
 //! answer_save [PATH]   answer the oldest dialog for a new file that the app asked for (Export Thread..., Save on a card that shows a picture
 //!                     or a table) with where to keep it: a folder keeps the name that the app suggested, any other path is the file itself;
 //!                     with none, the dialog is cancelled. A scripted run never opens the system's panel for it either, so it waits for this step
+//! services_ask WORDS   what the Services menu hands over when a person selects WORDS in another program and chooses Ask the agent in Cursio: they are read as
+//!                     the system's answer reads them (`deeplink::selection`) and go the road that the system's hand-over goes, so a Thread of its own opens with them on its line
+//!                     (`\n` and `\t` are escapes of WORDS; no words at all is a selection of blanks, which the window refuses in a sentence)
+//! services_attach PATH...   the same for the files that a person picks and sends with Attach to a Cursio Thread: a Thread of its own opens, and they go along with its next message
 //! settingslibrary name fix   type into the form of Settings -> Library (`name`, `first` or `second` is the field)
 //! themeeditor background #102030   type into a field of the sheet that edits a colour scheme (`name`, or the word of a well: `background`, `text`,
 //!                     `accent`, `cursor`, `selection`, or of one of the sixteen colours of the terminal: `red`, `bright_red`, as the file of a look says them),
@@ -951,6 +955,12 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     if !answer_path_prompt(paths) {
                         eprintln!("cursio: answer_paths: no dialog for paths is waiting");
                     }
+                }
+                // What the Services menu hands over from another program: selected words, or picked files.
+                "services_ask" => crate::open_paths::hand_over_links([crate::deeplink::selection(&unescape(rest))]),
+                "services_attach" => {
+                    let urls: Vec<String> = split_words(rest).into_iter().map(|path| format!("file://{path}")).collect();
+                    crate::open_paths::hand_over_links([crate::deeplink::files(&urls)]);
                 }
                 // Where the person would keep the file in the dialog for a new file (Export Thread...): the path, or none for Cancel.
                 "answer_save" => {

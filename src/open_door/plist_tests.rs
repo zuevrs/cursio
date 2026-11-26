@@ -50,16 +50,38 @@ fn the_check_of_the_plist_sees_a_tag_that_is_not_closed() {
     assert!(balanced("</dict>").is_err());
 }
 
+/// The three entries of the Services menu, as the plist writes them: Finder's Open in Cursio for a folder, Ask the agent in Cursio for words that were selected anywhere, and
+/// Attach to a Cursio Thread for files (b2582). Each is (what the menu says, the message the app answers, the line that tells what is sent to it).
+const SERVICE_ENTRIES: [(&str, &str, &str); 3] = [
+    ("Open in Cursio", "openInCursio", "<key>NSSendFileTypes</key><array><string>public.folder</string></array>"),
+    (
+        "Ask the agent in Cursio",
+        "askInCursio",
+        "<key>NSSendTypes</key><array><string>public.utf8-plain-text</string><string>NSStringPboardType</string></array>",
+    ),
+    ("Attach to a Cursio Thread", "attachToCursio", "<key>NSSendFileTypes</key><array><string>public.data</string></array>"),
+];
+
+#[cfg(target_os = "macos")]
 #[test]
-fn the_plist_offers_open_in_cursio_for_folders_to_finders_services() {
+fn the_plist_names_the_old_type_of_text_that_the_answer_for_words_reads() {
+    assert!(flat(&plist()).contains(&format!("<string>{}</string>", crate::open_door::OLD_TEXT_TYPE)));
+}
+
+#[test]
+fn the_plist_offers_open_in_cursio_for_folders_and_the_two_services_for_words_and_files() {
     let plist = flat(&plist());
-    let service = "<key>NSServices</key><array><dict>\
-                   <key>NSMenuItem</key><dict><key>default</key><string>Open in Cursio</string></dict>\
-                   <key>NSMessage</key><string>openInCursio</string>\
-                   <key>NSPortName</key><string>Cursio</string>\
-                   <key>NSSendFileTypes</key><array><string>public.folder</string></array>\
-                   </dict></array>";
-    assert!(plist.contains(service), "the entry of the service is not in the plist as it is pinned: {plist}");
+    // Mended to the new fact (b2582): the array held the one entry of Open in Cursio and holds three now, each pinned whole and in this order.
+    let mut services = String::from("<key>NSServices</key><array>");
+    for (menu, message, sends) in SERVICE_ENTRIES {
+        services.push_str(&format!(
+            "<dict><key>NSMenuItem</key><dict><key>default</key><string>{menu}</string></dict>\
+             <key>NSMessage</key><string>{message}</string>\
+             <key>NSPortName</key><string>Cursio</string>{sends}</dict>"
+        ));
+    }
+    services.push_str("</array>");
+    assert!(plist.contains(&services), "the entries of the services are not in the plist as they are pinned: {plist}");
 }
 
 #[test]
@@ -68,7 +90,9 @@ fn the_service_is_answered_under_the_name_that_the_plist_gives() {
     let plist = flat(&plist());
     assert!(plist.contains("<key>CFBundleName</key><string>Cursio</string>"), "{plist}");
     assert!(plist.contains("<key>NSPortName</key><string>Cursio</string>"), "{plist}");
-    assert!(SERVICES.contains("method(openInCursio:userData:error:)"), "services.rs does not answer the message that the plist names");
+    for (_, message, _) in SERVICE_ENTRIES {
+        assert!(SERVICES.contains(&format!("method({message}:userData:error:)")), "services.rs does not answer the message `{message}` that the plist names");
+    }
 }
 
 #[test]

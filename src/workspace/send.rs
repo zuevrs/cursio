@@ -429,20 +429,44 @@ impl Workspace {
     /// tell a conversation, so the words wait for it (a minute and a half at the most, then the foot line says the thread did not start).
     pub(super) fn put_on_line_when_up(&mut self, pane: PaneId, text: String, window: &mut Window, cx: &mut Context<Self>) {
         let text = if text.ends_with('\n') { text } else { format!("{text} ") };
+        self.when_thread_up(
+            pane,
+            "The Thread did not start: select the text and ask again",
+            move |this, chat, window, cx| {
+                chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
+                this.say_for(pane, Send::Ask(String::new()).said().to_string(), false, SETTLED, cx);
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Does `then` with the Thread in `pane`, which was only just started, once it is up (the wait of `put_on_line_when_up`): it is done once, and where the Thread does not start in time or
+    /// is over, `not_started` is said in the corner of the pane instead.
+    pub(super) fn when_thread_up(
+        &mut self,
+        pane: PaneId,
+        not_started: &'static str,
+        then: impl FnOnce(&mut Self, &Entity<ChatView>, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn_in(window, async move |this, cx| {
             let began = Instant::now();
+            let mut then = Some(then);
             loop {
                 let waited = began.elapsed();
                 let step = this.update_in(cx, |this, window, cx| {
                     let Some(found) = this.panes.get(&pane) else { return Waited::Done };
                     let over = found.terminal.read(cx).chat().is_some_and(|log| log.over);
                     if let Some(chat) = found.chat.clone().filter(|_| !over) {
-                        chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
-                        this.say_for(pane, Send::Ask(String::new()).said().to_string(), false, SETTLED, cx);
+                        if let Some(then) = then.take() {
+                            then(this, &chat, window, cx);
+                        }
                         return Waited::Done;
                     }
                     if over || waited >= THREAD_UP_WITHIN {
-                        this.say_for(pane, "The Thread did not start: select the text and ask again".to_string(), true, TROUBLED, cx);
+                        this.say_for(pane, not_started.to_string(), true, TROUBLED, cx);
                         return Waited::Done;
                     }
                     Waited::On

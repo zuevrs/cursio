@@ -1184,6 +1184,9 @@ mod open_link_window_tests;
 // The folder and the agent of a link, in the window (b2578).
 #[cfg(all(test, feature = "offscreen"))]
 mod link_open_window_tests;
+// What the window does for the words and the files that another program's Services menu hands over (`b2582`, `Ask the agent in Cursio`, `Attach to a Cursio Thread`).
+#[cfg(all(test, feature = "offscreen"))]
+mod open_services_window_tests;
 // What the person said of the + menu (`[agent_menu]`): the order of the agents in its list and the ones that are left out of it.
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_menu_tests;

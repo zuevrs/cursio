@@ -219,6 +219,18 @@ cat > "$app/Contents/Info.plist" <<PLIST
             <key>NSPortName</key><string>Cursio</string>
             <key>NSSendFileTypes</key><array><string>public.folder</string></array>
         </dict>
+        <dict>
+            <key>NSMenuItem</key><dict><key>default</key><string>Ask the agent in Cursio</string></dict>
+            <key>NSMessage</key><string>askInCursio</string>
+            <key>NSPortName</key><string>Cursio</string>
+            <key>NSSendTypes</key><array><string>public.utf8-plain-text</string><string>NSStringPboardType</string></array>
+        </dict>
+        <dict>
+            <key>NSMenuItem</key><dict><key>default</key><string>Attach to a Cursio Thread</string></dict>
+            <key>NSMessage</key><string>attachToCursio</string>
+            <key>NSPortName</key><string>Cursio</string>
+            <key>NSSendFileTypes</key><array><string>public.data</string></array>
+        </dict>
     </array>
 </dict>
 </plist>

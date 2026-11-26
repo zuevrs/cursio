@@ -59,6 +59,11 @@ pub const MOST_QUESTION: usize = 16 * 1024;
 /// The most bytes of an answer that are read: what a window says is a line of words, and a door that goes on past this is not a window's.
 const MOST_ANSWER: u64 = 64 * 1024;
 
+/// The old name of the type of plain text on a pasteboard, which the Services entry for words names in `Info.plist` beside the system's own (`public.utf8-plain-text`), so that a program that
+/// still gives its selection under the old name is offered the entry. `services::text_on` asks for both, and `plist_tests` keeps the plist's two names in step with it.
+#[cfg(target_os = "macos")]
+pub const OLD_TEXT_TYPE: &str = "NSStringPboardType";
+
 /// Where the window listens: the file `window.sock` in the data folder (`CURSIO_HOME` moves it). `railstatus::serve` listens there, and a
 /// test of that holds the two paths together.
 pub fn door_path() -> PathBuf {

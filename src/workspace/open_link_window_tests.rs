@@ -12,7 +12,7 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     let time = Duration::from_millis(600);
@@ -24,7 +24,7 @@ fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 
 /// A window with one tab of one stand-in pane, in a folder that is there, and an agent that a new Thread may start (the only one there is, the default; it is `sh`
 /// under a made-up name and nothing is started: the session is closed).
-fn open(cx: &mut TestAppContext) -> Scene {
+pub(super) fn open(cx: &mut TestAppContext) -> Scene {
     let (guard, handle, view) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         ws.config.builtin_agents = Some(false);
@@ -40,17 +40,17 @@ fn open(cx: &mut TestAppContext) -> Scene {
     (guard, handle, view)
 }
 
-fn give(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, handed: Handed) {
+pub(super) fn give(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, handed: Handed) {
     cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.open_link(handed, window, cx))).expect("the window is open");
     settle(cx, handle);
 }
 
-fn tabs(cx: &mut TestAppContext, view: &Entity<Workspace>) -> usize {
+pub(super) fn tabs(cx: &mut TestAppContext, view: &Entity<Workspace>) -> usize {
     cx.update(|cx| view.read(cx).tabs.len())
 }
 
 /// What the corner of a pane says, and whether it is a trouble.
-fn note_of(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) -> Option<(String, bool)> {
+pub(super) fn note_of(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) -> Option<(String, bool)> {
     cx.update(|cx| view.read(cx).panes[&pane].note.as_ref().map(|note| (note.text.clone(), note.bad)))
 }
 
