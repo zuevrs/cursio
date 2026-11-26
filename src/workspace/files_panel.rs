@@ -374,12 +374,16 @@ impl Workspace {
 
     /// The project root whose sessions the list shows: for a local pane in a copy, the main project root.
     pub(super) fn sessions_root(&self) -> Option<PathBuf> {
+        // A local pane that is in a project names it itself, with or without a tree of files: the tree is followed only while a panel is open, and the past rows of the list are drawn
+        // (and walked with the keys) in a window where none ever was (`earlier_root` reads the same).
+        if self.machine.is_none()
+            && let Some(found) = self.focused_pane().and_then(|pane| pane.project.as_ref())
+        {
+            return Some(found.root.clone());
+        }
         let tree_root = self.files.tree.as_ref()?.root();
         if self.machine.is_some() {
             return Some(tree_root.to_path_buf());
-        }
-        if let Some(found) = self.focused_pane().and_then(|pane| pane.project.as_ref()) {
-            return Some(found.root.clone());
         }
         let home = crate::procinfo::home();
         Some(projects::main_project_of(tree_root, home.as_deref()))
