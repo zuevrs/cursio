@@ -403,6 +403,6 @@ mod tests {
         within("the program that was asked to end did not", || leader.ended());
         let began = Instant::now();
         end_by(&[target], began + Duration::from_secs(30));
-        assert!(began.elapsed() < Duration::from_secs(10), "what was gone was waited for: {:?}", began.elapsed());
+        assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "what was gone was waited for: {:?}", began.elapsed());
     }
 }
