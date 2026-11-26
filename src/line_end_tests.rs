@@ -202,6 +202,7 @@ const ATTRIBUTE_ALONE: &[(&str, &str)] = &[
     ("src/acp/tests/mod.rs", "npx_first_start"),
     ("src/acp/tests/mod.rs", "kept_images_order"),
     ("src/acp/tests/mod.rs", "adapter_group"),
+    ("src/acp/tests/mod.rs", "agent_commands"),
     ("src/acp/tests/mod.rs", "hostile_third_scribe"),
     ("src/acp/tests/mod.rs", "adapter_job"),
     ("src/acp/tests/mod.rs", "gemini_grok_standins"),
