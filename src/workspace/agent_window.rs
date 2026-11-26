@@ -472,6 +472,13 @@ impl Workspace {
         true
     }
 
+    /// Draws the windows that hold an agent each again: news that is about no pane (the workflow runs changed) is no one window's, and each of them shows what it says.
+    pub(in crate::workspace) fn notify_agent_windows(&self, cx: &mut Context<Self>) {
+        for seat in &self.moved {
+            let _ = seat.workspace.update(cx, |_, cx| cx.notify());
+        }
+    }
+
     /// The news of a pane that is in a window of its own is for that window, which has the pane: told there, and no longer this window's. Whether it was.
     pub(in crate::workspace) fn tell_agent_window(&mut self, news: &News, cx: &mut Context<Self>) -> bool {
         let pane = match news {

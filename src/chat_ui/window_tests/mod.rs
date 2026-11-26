@@ -881,3 +881,5 @@ mod field_kept_while_loading;
 mod screen_reader_rows;
 // The spell check of the field: the lines under the words that the dictionary calls wrong, the word that is being typed, and a chosen word of the menu that reaches the field.
 mod spell_check;
+// The run that an agent keeps with `cursio workflow` (b2778), in the card of the agents over the field of its Thread: its chip, its row with the phases, Continue and Stop.
+mod family_run;

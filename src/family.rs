@@ -6,7 +6,8 @@
 
 use crate::rail::Look;
 use crate::waiting::{Choice, Risk};
-use crate::wire::FeedKind;
+use crate::wire::{FeedKind, WorkflowRun};
+use crate::workflow_run::{State as RunState, Step as RunStep};
 
 /// A pane that no listed pane began, and the listed panes that stand under it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -402,6 +403,8 @@ pub struct Bar {
     pub starting: Vec<(u32, Option<String>)>,
     /// The door that each helper that has one is offered (`Bar::with_doors`), by pane.
     pub doors: Vec<(u32, Door)>,
+    /// The workflow runs that the agent of this chat keeps (`cursio workflow`), newest first, as the server told them (`Bar::with_runs`).
+    pub runs: Vec<WorkflowRun>,
 }
 
 impl Bar {
@@ -409,7 +412,7 @@ impl Bar {
     /// order they were given in.
     pub fn new(mut kids: Vec<Kin>, refused: Option<String>) -> Bar {
         kids.sort_by_key(|kin| kin.look.urgency());
-        Bar { kids, refused, cost: Cost::default(), starting: Vec::new(), doors: Vec::new() }
+        Bar { kids, refused, cost: Cost::default(), starting: Vec::new(), doors: Vec::new(), runs: Vec::new() }
     }
 
     /// The same bar with the door of each helper that has one, as `(pane, door)`.
@@ -421,6 +424,24 @@ impl Bar {
     /// The door the row of `pane` offers, if it has one.
     pub fn door_of(&self, pane: u32) -> Option<Door> {
         self.doors.iter().find(|(helper, _)| *helper == pane).map(|(_, door)| *door)
+    }
+
+    /// The same bar with the runs of the agent of this chat, newest first. What is in them is the agent's own words (the run's name, its phases, the names of its helpers and what
+    /// it said when it ended), shown to the person as the words of a pane are: a key in them is taken out.
+    pub fn with_runs(mut self, runs: Vec<WorkflowRun>) -> Bar {
+        self.runs = runs.into_iter().map(redacted_run).collect();
+        self
+    }
+
+    /// The run that is not over: at work, or cut by a restart and waiting for the agent to take it up. An agent keeps one at a time, so it is the first of the list.
+    pub fn open_run(&self) -> Option<&WorkflowRun> {
+        self.runs.iter().find(|run| run.state.is_open())
+    }
+
+    /// The run the card shows: the open one; where none is open, the newest that ended, but only while the card is there for the helpers or for a refusal anyway
+    /// (a run that is over does not bring a card of its own).
+    pub fn shown_run(&self) -> Option<&WorkflowRun> {
+        self.open_run().or_else(|| self.runs.first().filter(|_| !self.kids.is_empty() || self.refused.is_some()))
     }
 
     /// The same bar with what the family cost.
@@ -447,7 +468,7 @@ impl Bar {
 
     /// Whether there is nothing to show over the field.
     pub fn is_empty(&self) -> bool {
-        self.kids.is_empty() && self.refused.is_none()
+        self.kids.is_empty() && self.refused.is_none() && self.open_run().is_none()
     }
 
     /// How each pane stands as its row says it, with no line of the feed to ask: a helper whose Thread is on its way up (`Event::Starting`) is at work, as
@@ -457,10 +478,14 @@ impl Bar {
     }
 
     /// The head of the roster: how many the chat started and how they stand (`2 working, 1 needs you`); with none started, the refusal is
-    /// the head. A roster of panes that none of which works, asks, failed or finished says only how many. A helper that is starting counts as at work.
+    /// the head, and with no refusal either, the run (`run_head`). A roster of panes that none of which works, asks, failed or finished says only how many. A helper that is
+    /// starting counts as at work.
     pub fn head(&self) -> String {
         if self.kids.is_empty() {
-            return self.refused.clone().unwrap_or_default();
+            return match &self.refused {
+                Some(note) => note.clone(),
+                None => self.shown_run().map(run_head).unwrap_or_default(),
+            };
         }
         let looks = self.standing();
         if let Some(words) = self.over_words() {
@@ -520,6 +545,59 @@ impl Bar {
 /// What the window says after `Close done` closed `count` helpers: how many, and where to find them (the Board keeps each, with Bring back).
 pub fn closed_words(count: usize) -> String {
     tr_n!(count, "Closed {n} agent. Bring them back on the Board.", "Closed {n} agents. Bring them back on the Board.")
+}
+
+/// A run with a key taken out of every word of the agent's own that it holds.
+fn redacted_run(mut run: WorkflowRun) -> WorkflowRun {
+    run.title = crate::report::redact(&run.title);
+    run.said = run.said.map(|said| crate::report::redact(&said));
+    for phase in &mut run.phases {
+        phase.title = crate::report::redact(&phase.title);
+    }
+    for call in &mut run.calls {
+        call.name = crate::report::redact(&call.name);
+        call.said = call.said.take().map(|said| crate::report::redact(&said));
+    }
+    run
+}
+
+/// How a workflow run stands, in a word (the state of its row in the card of the agents).
+pub fn run_state_words(state: RunState) -> String {
+    let words = match state {
+        RunState::Running => tr!("Running"),
+        RunState::Interrupted => tr!("Interrupted"),
+        RunState::Done => tr!("Done"),
+        RunState::Failed => tr!("Failed"),
+        RunState::Stopped => tr!("Stopped"),
+    };
+    words.to_string()
+}
+
+/// The look of a workflow run, which is the look of an agent that stands the same way: at work, waiting for the person to take it up again, done, failed, or with
+/// nothing to say (what the person stopped).
+pub fn run_look(state: RunState) -> Look {
+    match state {
+        RunState::Running => Look::Working,
+        RunState::Interrupted => Look::Waiting,
+        RunState::Done => Look::Done,
+        RunState::Failed => Look::Error,
+        RunState::Stopped => Look::Idle,
+    }
+}
+
+/// What the head of the card says of a run where there are no helpers to count: its name and how it stands, `Release 0.2 · Interrupted`.
+pub fn run_head(run: &WorkflowRun) -> String {
+    format!("{} \u{b7} {}", run.title, run_state_words(run.state))
+}
+
+/// What the second line of a run's row says: the phase that it is at (`Build 2 of 3`) and how many helpers it started (`3 helpers started`), the two with a dot between them.
+/// None where it has neither (a run that named no phase and started no helper).
+pub fn run_says(run: &WorkflowRun) -> Option<String> {
+    let at = run.phases.iter().position(|phase| phase.step == RunStep::Running);
+    let phase = at.map(|at| tr_f!("{phase} {n} of {of}", phase = run.phases[at].title, n = at + 1, of = run.phases.len()));
+    let helpers = (!run.calls.is_empty()).then(|| tr_n!(run.calls.len(), "{n} helper started", "{n} helpers started"));
+    let parts: Vec<String> = phase.into_iter().chain(helpers).collect();
+    (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
 }
 
 /// How many letters of a question the folded head says before it cuts it with an ellipsis: the head is one line of a card of 300 points and more, and
@@ -769,6 +847,8 @@ mod starting_tests;
 mod language_tests;
 #[cfg(test)]
 mod door_tests;
+#[cfg(test)]
+mod run_tests;
 
 #[cfg(test)]
 mod tests {

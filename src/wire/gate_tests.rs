@@ -45,6 +45,8 @@ fn later() -> Vec<(Request, &'static str)> {
         (Request::Away { away: true }, "away"),
         // b1704: `cursio read PANE --at 10m` asks a server that said `read_at`, which is the one that keeps a tape.
         (Request::ReadAt { pane: 1, ago_ms: 600_000 }, "read_at"),
+        // b2778: `cursio workflow` and the window that says `Watch` send it only to a server that said `workflow`, which an older one would hang up on.
+        (Request::Workflow { verb: WorkflowVerb::Watch, pane: None }, "workflow"),
     ]);
     later
 }

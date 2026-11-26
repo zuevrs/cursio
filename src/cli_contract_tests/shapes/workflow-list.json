@@ -1,0 +1,28 @@
+[
+  {
+    "began": "number",
+    "ended": "null|number",
+    "helpers": [
+      {
+        "agent": "null|string",
+        "name": "string",
+        "pane": "null|number",
+        "phase": "null|string",
+        "said": "null|string",
+        "state": "string"
+      }
+    ],
+    "id": "number",
+    "pane": "null|number",
+    "phase": "null|string",
+    "phases": [
+      {
+        "state": "string",
+        "title": "string"
+      }
+    ],
+    "said": "null|string",
+    "state": "string",
+    "title": "string"
+  }
+]

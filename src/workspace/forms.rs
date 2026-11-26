@@ -208,6 +208,11 @@ impl Workspace {
                 // `Close done` and `Review` in the head of the roster: the helpers that are done close as each would by hand, and the Board opens over this tab.
                 ChatEvent::FamilyCloseDone(panes) => this.close_done_helpers(id, panes, window, cx),
                 ChatEvent::FamilyReview => this.review_family(id, window, cx),
+                // `Stop` on the row of a workflow run: the record that the server keeps says that the person stopped it (a window's own hand names the run it means). The helpers that the run started
+                // are not stopped by it, each has its own row. The server tells every window the runs as they stand then, and the row is drawn again.
+                ChatEvent::WorkflowStop(run) => {
+                    this.session.request(&crate::wire::Request::Workflow { verb: crate::wire::WorkflowVerb::Stop { id: Some(*run) }, pane: None });
+                }
                 ChatEvent::FamilyAnswer(pane, words) => this.reply_to(*pane, words, cx),
                 // An offer of that pane's ask, pressed: the Board's press, so that it is the same one wherever it is made.
                 ChatEvent::FamilyChoose(pane, press) => this.family_choose(*pane, press, window, cx),

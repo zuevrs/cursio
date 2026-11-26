@@ -784,6 +784,119 @@ pub enum Request {
     /// with `Text`; `Error` for a pane that is not there, one with no tape, and a time that the tape does not reach (it says how far back it goes). Only a server that said `read_at` in
     /// `Welcome::reads` can read it.
     ReadAt { pane: u32, ago_ms: u64 },
+    /// A workflow run (`workflow_run`, b2778): an agent says where its job stands (`cursio workflow start|phase|done|fail|stop|resume`), a person or a command asks how runs stand
+    /// (`status`, `list`), and a window says that it shows the runs (`Watch`): from then on, and until the connection ends, the server tells it the runs again whenever they change
+    /// (`Reply::Workflow` with no `id`). `pane` is the pane that the command runs in, whose agent works the run; none is a person's own hand (a window, a command outside any pane),
+    /// which names the run it means and may end or move any of them, and starts or takes up none. Answered with `Reply::Workflow` for the run the verb is about (or the list), `Error` for a refusal: the words of the refusal begin
+    /// `refused:` when a rule held the command back. Only a server that said `workflow` in `Welcome::reads` can read it.
+    Workflow { verb: WorkflowVerb, pane: Option<u32> },
+}
+
+/// What a `Request::Workflow` asks.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub enum WorkflowVerb {
+    /// The agent begins a run: its title and, when it has said them, its phases (the first is at work at once).
+    Start {
+        title: String,
+        #[serde(default)]
+        phases: Vec<String>,
+    },
+    /// The run goes to the phase `to`, or to the next that waits when `to` is none; `id` none is the agent's own run that works.
+    Phase {
+        #[serde(default)]
+        id: Option<u64>,
+        #[serde(default)]
+        to: Option<String>,
+    },
+    /// The run is done, with the words that the agent gives (`said`).
+    Done {
+        #[serde(default)]
+        id: Option<u64>,
+        #[serde(default)]
+        said: Option<String>,
+    },
+    /// The run failed, with the words that the agent gives.
+    Fail {
+        #[serde(default)]
+        id: Option<u64>,
+        #[serde(default)]
+        said: Option<String>,
+    },
+    /// The run is stopped: by its agent, or by the person (`pane` none).
+    Stop {
+        #[serde(default)]
+        id: Option<u64>,
+    },
+    /// The agent takes up a run that a restart interrupted, or that was stopped or failed.
+    Resume {
+        #[serde(default)]
+        id: Option<u64>,
+    },
+    /// How one run stands: the one named, else the newest of the agent (of any, for a person).
+    Status {
+        #[serde(default)]
+        id: Option<u64>,
+    },
+    /// The newest runs: the agent's own, or all of them for a person.
+    List,
+    /// A window says that it shows the runs: it is told them now and whenever they change.
+    Watch,
+}
+
+/// One phase of a run, as it is told.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct WorkflowPhase {
+    pub title: String,
+    #[serde(default)]
+    pub step: crate::workflow_run::Step,
+}
+
+/// A helper that a run's agent started while the run worked, as it is told.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct WorkflowCall {
+    /// Its pane in this server now: none once it is over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane: Option<u32>,
+    #[serde(default)]
+    pub name: String,
+    /// The agent's name as the rail says it, or what it called itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// The phase that was at work when it began: an index into `WorkflowRun::phases`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<u32>,
+    /// How it ended; none while it works.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub how: Option<crate::lineage::End>,
+    /// Its last words, in one line with the secrets taken out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
+}
+
+/// A workflow run, as a window or a command is told it (`Reply::Workflow`): the record of `workflow_run` and where its agent and its helpers are in this server now.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct WorkflowRun {
+    #[serde(default)]
+    pub id: u64,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub state: crate::workflow_run::State,
+    /// The pane of the agent that works the run, in this server now: none where the agent is in no pane (a run that waits to be taken up again, or the agent was closed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane: Option<u32>,
+    #[serde(default)]
+    pub phases: Vec<WorkflowPhase>,
+    #[serde(default)]
+    pub calls: Vec<WorkflowCall>,
+    /// When it began and, once it is over, when it ended: seconds of the server's clock (`scrollsave::now`).
+    #[serde(default)]
+    pub began: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<u64>,
+    /// The words it ended with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
 }
 
 /// A request from the command line or a tool to start several programs at once as one tab.
@@ -858,6 +971,7 @@ impl Request {
             Request::Away { .. } => Some(READS_AWAY),
             Request::PluginPrompts | Request::PluginPromptAnswer { .. } => Some(READS_PLUGIN_PROMPTS),
             Request::ReadAt { .. } => Some(READS_READ_AT),
+            Request::Workflow { .. } => Some(READS_WORKFLOW),
             _ => None,
         }
     }
@@ -879,6 +993,8 @@ pub const READS_AWAY: &str = "away";
 pub const READS_PLUGIN_PROMPTS: &str = "plugin_prompts";
 /// A server that says this reads `Request::ReadAt` (`cursio read PANE --at 10m`, the screen of an agent's pane as it stood, from its tape).
 pub const READS_READ_AT: &str = "read_at";
+/// A server that says this reads `Request::Workflow` (`cursio workflow`, b2778) and tells the windows that said `Watch` the workflow runs.
+pub const READS_WORKFLOW: &str = "workflow";
 
 /// All of them: what a server of this build says.
 pub fn reads() -> Vec<String> {
@@ -891,6 +1007,7 @@ pub fn reads() -> Vec<String> {
         READS_AWAY.to_string(),
         READS_PLUGIN_PROMPTS.to_string(),
         READS_READ_AT.to_string(),
+        READS_WORKFLOW.to_string(),
     ]
 }
 
@@ -1528,6 +1645,17 @@ pub enum Reply {
     PluginPromptClosed {
         #[serde(default)]
         prompt: u64,
+    },
+    /// Workflow runs (`Request::Workflow`, b2778). As the answer to a command it carries the run that the command is about (`id`) or the list; with no `id` it is the news that a
+    /// window which said `Watch` is told whenever the runs change, and it holds every run that is open and the ones that ended in the last day, newest first. `now` is the server's
+    /// clock when it was told (`scrollsave::now`), so that a window on another computer does not trust the two clocks to agree.
+    Workflow {
+        #[serde(default)]
+        runs: Vec<WorkflowRun>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<u64>,
+        #[serde(default)]
+        now: u64,
     },
 }
 
@@ -2798,3 +2926,7 @@ mod turn_hold_tests;
 /// The words that say who else is attached to the server (`Request::Away`, `Reply::Attached`; b3716).
 #[cfg(test)]
 mod away_tests;
+
+/// The workflow runs (`Request::Workflow`, `Reply::Workflow`; b2778): every verb read back as it was written, and what a peer leaves out.
+#[cfg(test)]
+mod workflow_tests;

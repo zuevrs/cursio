@@ -176,9 +176,12 @@ fn a_verb_whose_usage_says_it_takes_a_computer_is_handed_over_or_works_panes_and
 ///
 /// Mended in build137 (t2) to the new fact: `run` was added to the commands that work panes. It takes `--machine` as every one of them does, and on another
 /// computer it starts the pane through that computer's server and reads it back through the same connection (the pane's number is that server's).
-const PANE_VERBS_LOOKED_AT: [&str; 21] = [
+///
+/// Mended in b2778 to the new fact: `workflow` was added to the commands that work panes. It takes `--machine` as every one of them does (`control::run` reads it first, so a
+/// computer that is not one of the config ends 2 before the verb is looked at), and on another computer it asks that computer's server, whose runs and panes they are.
+const PANE_VERBS_LOOKED_AT: [&str; 22] = [
     "ps", "list", "whoami", "spawn", "read", "send", "keys", "answer", "wait", "name", "close", "kill", "tab", "agent", "machine", "skill",
-    "restart", "open", "-e", "notify", "run",
+    "restart", "open", "-e", "notify", "run", "workflow",
 ];
 
 /// The one of them that connects nowhere: it prints the Skill and has no computer to be about.

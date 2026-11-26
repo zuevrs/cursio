@@ -97,17 +97,23 @@ pub(super) struct AgentsFacts {
     /// Whether the last start of an agent was refused by the caps (`family::Bar::refused`): the note of it is the head of the card of the agents, and it
     /// is the chip alone (`Agents`, with the dot of what went wrong) where none was started, so that a refusal is not lost with the bar that said it.
     pub refused: bool,
+    /// Whether the agent of the Thread keeps a workflow run that is not over (`cursio workflow`): the card behind the chip has its row, so the chip stays where no helper was started.
+    pub run: bool,
+    /// Whether that run is cut by a restart and waits to be taken up again (`Continue` on its row): the dot of the chip waits with it, as it does for a helper that asks.
+    pub run_waits: bool,
 }
 
 /// The ONE dot of the chip of the agents: the state of the helper that most wants a look. What asks comes first (it is what the card opens by itself for, and
-/// `mark::Status` puts it first too), then what failed (a refused start is that too), then what is at work, then, where every one is over, `Done`. None where
-/// there is nothing to say at all.
+/// `mark::Status` puts it first too), then what failed (a refused start is that too), then a run that waits to be taken up again, then what is at work (a run that
+/// works too), then, where every one is over, `Done`. None where there is nothing to say at all.
 pub(super) fn agents_dot(agents: &AgentsFacts) -> Option<Dot> {
     if agents.asks {
         Some(Dot::Waiting)
     } else if agents.failed || agents.refused {
         Some(Dot::Danger)
-    } else if agents.running > 0 {
+    } else if agents.run_waits {
+        Some(Dot::Waiting)
+    } else if agents.running > 0 || agents.run {
         Some(Dot::Working)
     } else if agents.started > 0 {
         Some(Dot::Done)
@@ -283,9 +289,16 @@ pub(super) fn chips(facts: &Facts) -> Vec<Chip> {
     } else if facts.goal {
         put(Kind::Plan, tr!("Goal").to_string(), None, false);
     }
-    if facts.agents.started > 0 || facts.agents.refused {
-        // The count is every helper that was started, the ones that are over too, and the dot is the state of the one that most wants a look (`agents_dot`).
-        let text = if facts.agents.started > 0 { tr_f!("Agents {}", facts.agents.started) } else { tr!("Agents").to_string() };
+    if facts.agents.started > 0 || facts.agents.refused || facts.agents.run {
+        // The count is every helper that was started, the ones that are over too, and the dot is the state of the one that most wants a look (`agents_dot`). With none started the
+        // chip is the refusal's (`Agents`) or the run's (`Workflow`): the card behind it is the same.
+        let text = if facts.agents.started > 0 {
+            tr_f!("Agents {}", facts.agents.started)
+        } else if facts.agents.run && !facts.agents.refused {
+            tr!("Workflow").to_string()
+        } else {
+            tr!("Agents").to_string()
+        };
         put(Kind::Agents, text, agents_dot(&facts.agents), false);
     }
     if let Some(dot) = facts.side {
@@ -595,6 +608,31 @@ mod tests {
         let chip = |dot: Dot| Chip { kind: Kind::Agents, text: "Agents 4".into(), dot: Some(dot), lead: false }.width();
         assert_eq!(chip(Dot::Working), chip(Dot::Waiting));
         assert_eq!(chip(Dot::Done), chip(Dot::Danger));
+    }
+
+    #[test]
+    fn a_workflow_run_keeps_the_chip_of_the_agents_where_no_helper_was_started_and_gives_its_dot() {
+        let only = |agents: AgentsFacts| chips(&Facts { agents, ..Facts::default() });
+        let works = only(AgentsFacts { run: true, ..AgentsFacts::default() });
+        assert_eq!(works.iter().map(|chip| (chip.kind, chip.dot)).collect::<Vec<_>>(), [(Kind::Agents, Some(Dot::Working))], "a run that works is a chip with the dot of work");
+        let cut = only(AgentsFacts { run: true, run_waits: true, ..AgentsFacts::default() });
+        assert_eq!(cut[0].dot, Some(Dot::Waiting), "a run that waits to be taken up again is a dot that waits");
+        let refusal = only(AgentsFacts { refused: true, ..AgentsFacts::default() });
+        assert_ne!(works[0].text, refusal[0].text, "the chip of a run says it is not the chip of a refused start, though the card behind it is the same");
+        assert!(only(AgentsFacts::default()).is_empty(), "with no run, no helper and no refusal there is no chip, as it was");
+        // With helpers the count is theirs, as it was, and the run only changes what the dot says.
+        let helpers = only(AgentsFacts { started: 2, ..AgentsFacts::default() });
+        let both = only(AgentsFacts { started: 2, run: true, ..AgentsFacts::default() });
+        assert_eq!(both[0].text, helpers[0].text, "the number of the chip is the helpers'");
+        assert_eq!((helpers[0].dot, both[0].dot), (Some(Dot::Done), Some(Dot::Working)), "helpers that are over and a run that works: the dot is of work");
+        // What asks and what failed stay before a run that waits, and a run that waits before the work of the helpers.
+        let at = |agents: AgentsFacts| agents_dot(&AgentsFacts { started: 4, run: true, run_waits: true, ..agents });
+        assert_eq!(at(AgentsFacts { asks: true, ..AgentsFacts::default() }), Some(Dot::Waiting));
+        assert_eq!(at(AgentsFacts { failed: true, ..AgentsFacts::default() }), Some(Dot::Danger), "a helper that failed is what to look at first");
+        assert_eq!(at(AgentsFacts { running: 2, ..AgentsFacts::default() }), Some(Dot::Waiting), "a run that waits for the person comes before helpers at work");
+        // A refusal and a run: the chip is the refusal's, which is the head of the card.
+        let refused = only(AgentsFacts { refused: true, run: true, ..AgentsFacts::default() });
+        assert_eq!((refused[0].text.as_str(), refused[0].dot), (refusal[0].text.as_str(), Some(Dot::Danger)));
     }
 
     #[test]

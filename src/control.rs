@@ -72,6 +72,24 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               pane is not the one in view, and only if the person left notifications on. A pane may ask 5 times in a
                               minute: the next is dropped and says so (exit 5, a line that begins `refused:`). With no window open
                               (a session server that runs alone) it says so on standard error and exits 3. Not an MCP tool
+       cursio workflow start TITLE [--phase NAME]... [--pane N] [--json]
+                              keep where a run of several steps stands, in the session server, so that it outlives a restart of Cursio.
+                              Prints the number of the run (--json: the run). The first phase is at work at once. The helpers that this
+                              agent starts while the run works are listed under it, each in the phase that was at work, and the Thread of
+                              this agent shows the run in its Agents card. One run at a time for an agent: a second start is refused (exit 5,
+                              a line that begins `refused:`). The agent is the one in the pane this runs in (--pane names another pane)
+       cursio workflow phase [NAME] [--id N] [--pane N]
+                              move the run on to its next phase, or to the phase NAME (one that the run has not got is added)
+       cursio workflow done|fail [SAID...] [--id N] [--pane N]
+                              end the run, with what it came to in a few words
+       cursio workflow stop|resume [ID] [--pane N]
+                              stop a run (a person may, from a terminal that is no agent's: the Stop of the Agents card does), or take up
+                              again one that a restart interrupted, or that was stopped or failed: only by the agent that worked it,
+                              found by its session, in whatever pane it is now
+       cursio workflow status [ID] [--pane N] [--json]
+                              where a run stands: its phases, and each helper of it with how it stands
+       cursio workflow list [--pane N] [--json]
+                              the runs, the newest first: an agent's own, and the ones that wait to be taken up again
        cursio tab new [--name N] [--cwd DIR] [--layout top|row|col|grid] [--ratio PCT] [--idem KEY] [--focus] [--same-folder] [--json] -- COMMAND... [-- COMMAND...]...
                               open one tab with a pane for each command, behind the front tab; the window says so with a note and a Go
                               button. With --focus the tab comes to the front only when the person turned on `agents_may_focus` in
@@ -174,6 +192,7 @@ Cursio is a terminal cockpit and session server for coding agents. Any outer cod
 - `cursio agent explain [<pane>] [--json]`: Inspect the exact signals contributing to `<pane>`'s current agent state (last hook event & age, screen prompt/spinner match, active ACP turn/ask, child process tree PIDs, output silence duration; for a Thread also `thread_stage`: the stage of its start it is in (`hello`, `ready`, `composer_ready` ...) and how long ago it came).
 - `cursio close --subtree <pane>` (or `cursio kill --subtree <pane>`): Cleanly terminate `<pane>` and all descendant subagent panes in its subtree.
 - `cursio run [--timeout <secs>] [--cwd <dir>] [--same-folder] [--json] [--] <command...>` (the tool `run`): Run a command in a pane of its own, wait for it to end, and print what it wrote (what the pane showed, its last 64 KB; a note on standard error says when the start is left out). It ends with the command's own code, or `124` after `--timeout` (the command is ended and its pane closed). `--json` prints one line with the keys `exit`, `output`, `truncated` and `timed_out`. It is judged as `spawn --run` is: a command that asks for more power than its Manager has is refused (exit `5`).
+- `cursio workflow start <title> [--phase <name>]... [--pane <pane>] [--json]`, then `phase [<name>]`, `done|fail [<said>...]`, `stop|resume [<id>]`, `status [<id>] [--json]` and `list [--json]`: Keep where a long piece of work with several steps stands, so that it survives a restart of Cursio and the person sees it in your Thread. `start` makes a run (a title and the names of its phases; it prints the run's number; one run at a time for you, a second start is refused with exit `5`); say `phase` when you go on to the next phase, and `done` or `fail` (with a few words of what it came to) when it is over. The helpers you start while it works are listed under it by themselves, each in the phase that was at work. After a restart your run is `interrupted`: `cursio workflow resume` takes it up again in the same session (the person's Continue button asks you to). A run that the person stopped is theirs: do not take it up again unless they ask. A refusal (exit `5`, `refused:`) is a rule, not a fault: do not retry around it. It is a verb of the command line and not an MCP tool.
 
 ## 5. Browser Automation (`browser`)
 - `cursio browser open <url>` / `cursio browser snapshot` / `cursio browser click <ref>` / `cursio browser type <ref> <text>` / `cursio browser shot [<path>]`: Drive Cursio's built-in headless/attached agent browser.
@@ -1809,7 +1828,7 @@ pub fn whoami_text(value: &Value) -> String {
 /// fails for a command that is added here and has not been looked at there.
 pub(crate) const PANE_VERBS: &[&str] = &[
     "ps", "list", "whoami", "spawn", "read", "send", "keys", "answer", "wait", "name", "close", "kill", "tab", "agent", "machine", "skill",
-    "restart", "open", "-e", "notify", "run",
+    "restart", "open", "-e", "notify", "run", "workflow",
 ];
 
 /// Whether `command` is one of those that work panes.
@@ -1856,6 +1875,7 @@ pub fn run(command: &str, rest: &[String]) -> Option<i32> {
         "open" => open::open(rest),
         "-e" => open::run_in_tab(rest),
         "run" => run_verb::run_command(rest),
+        "workflow" => workflow_verb::workflow(rest),
         _ => return None,
     };
     Some(exit_of(result))
@@ -4281,6 +4301,9 @@ pub use open::{is_link_word, is_path_word, typed_alone};
 
 /// `cursio run`: a command in a pane of its own, waited for, with what it wrote and the code it ended with (build137, t2).
 mod run_verb;
+
+/// `cursio workflow`: where a run of several steps stands, kept by the session server across a restart (b2778).
+mod workflow_verb;
 
 /// `cursio machine list`: the Computers of the config by name and kind, and what asking each of them says (build145, t7).
 pub(crate) mod machine_list;

@@ -21,6 +21,8 @@ use crate::design;
 use crate::family::{self, Bar, Event, FeedSource, Kin, Offers};
 use crate::mark::Status;
 use crate::rail::Look;
+use crate::wire::WorkflowRun;
+use crate::workflow_run::{State as RunState, Step};
 
 /// How tall the list is at most before it scrolls inside itself: six rows fit when one of them asks (a head over it of one line makes the
 /// bar about 270 points). Twelve panes, which were two lists of 230 and 168 points under two heads, are this one.
@@ -42,6 +44,10 @@ pub(super) struct FamilyCounts {
     pub refused: bool,
     /// How many panes are open at all, done or not: the number that the chip says (`Agents 3`).
     pub open: usize,
+    /// Whether the agent of this chat keeps a workflow run that is not over (`cursio workflow`): at work, or cut by a restart.
+    pub run: bool,
+    /// Whether that run is cut by a restart and waits for the agent to take it up again, which the person asks for with `Continue`: the chip's dot waits with it.
+    pub run_waits: bool,
 }
 
 /// What the window gives a chat to ask whether a pane is in the window still, and so can be opened (`Workspace::pane_can_be_shown`): the chat knows no panes.
@@ -139,7 +145,16 @@ impl ChatView {
         let looks = bar.standing();
         let running = looks.iter().filter(|look| matches!(look, Look::Working | Look::Waiting)).count();
         let asking = bar.kids.iter().filter(|kin| kin.look == Look::Waiting).map(|kin| (kin.pane, kin.said.clone().unwrap_or_default())).collect();
-        FamilyCounts { running, asking, failed: looks.contains(&Look::Error), refused: bar.refused.is_some(), open: bar.kids.len() }
+        let run = bar.open_run();
+        FamilyCounts {
+            running,
+            asking,
+            failed: looks.contains(&Look::Error),
+            refused: bar.refused.is_some(),
+            open: bar.kids.len(),
+            run: run.is_some(),
+            run_waits: run.is_some_and(|run| run.state == RunState::Interrupted),
+        }
     }
 
     /// What each of the panes that this chat started is called while it is at work, in the words of its row (`Kin::name`: the name of its tab, else what the agent is): what the
@@ -184,6 +199,21 @@ impl ChatView {
         cx.notify();
     }
 
+    /// `Continue` on the row of a run that a restart cut: the agent of this Thread is told, as the person's own message, to take the run up again with `cursio workflow resume` and go on
+    /// from the phase that was at work. A run is a record that the agent keeps and Cursio runs nothing of it, so what happens next is the agent's: it reads the record and says what is left.
+    /// A run that is not cut any more (the agent took it up already) is told to nobody.
+    pub(super) fn workflow_continue(&mut self, id: u64, cx: &mut Context<Self>) {
+        let bar = self.family.source.as_ref().map(|source| source(cx)).unwrap_or_default();
+        let Some(run) = bar.runs.iter().find(|run| run.id == id && run.state == RunState::Interrupted) else { return };
+        let text = tr_f!(
+            "Go on with the workflow run {id}, {title}: run `cursio workflow resume {id}` to take it up again, then continue from the phase that was at work.",
+            id = id,
+            title = run.title
+        );
+        self.tell(&chat::Input::Say { text, files: Vec::new() }, cx);
+        cx.notify();
+    }
+
     /// What was written in the answer to a pane goes to the window to be typed into that pane, and the field is empty again.
     fn family_answer(&mut self, pane: u32, window: &mut Window, cx: &mut Context<Self>) {
         let Some(field) = self.family.fields.get(&pane).cloned() else {
@@ -225,7 +255,10 @@ impl ChatView {
                 out.push(format!("family bar cost tip: {title} | {hint}"));
             }
         }
-        out.push(format!("family bar list: {}", if !self.family.shut && !bar.kids.is_empty() { "open" } else { "shut" }));
+        out.push(format!("family bar list: {}", if !self.family.shut && (!bar.kids.is_empty() || bar.shown_run().is_some()) { "open" } else { "shut" }));
+        if let Some(run) = bar.shown_run() {
+            out.push(run_line(run));
+        }
         if let Some(note) = bar.refused.as_ref().filter(|_| !bar.kids.is_empty()) {
             out.push(format!("family bar row: {}", Event::Refused(note.clone()).words()));
         }
@@ -267,7 +300,10 @@ impl ChatView {
         for kin in bar.kids.iter().filter(|kin| kin.look == Look::Waiting && kin.offers.is_none()) {
             self.family.fields.entry(kin.pane).or_insert_with(|| cx.new(|cx| Field::new(tr!("Answer\u{2026}"), theme, 12.5, window, cx)));
         }
-        let open = !self.family.shut && !bar.kids.is_empty();
+        // The list is there for the panes and for the run that the agent keeps; the buttons of the run's row are drawn again as the run has them now (`Continue` only while it is cut,
+        // `Stop` only while it is not over), so the names of the last frame go before it, and a list that is shut draws none.
+        forget_named("chat-family-run");
+        let open = !self.family.shut && (!bar.kids.is_empty() || bar.shown_run().is_some());
         if !open {
             for kin in &bar.kids {
                 names(kin.pane).iter().for_each(|name| forget_named(name));
@@ -320,6 +356,7 @@ impl ChatView {
             let measure = agent_row::width_mark(&seen, move |cx| {
                 again.update(cx, |_, cx| cx.notify()).ok();
             });
+            let run = bar.shown_run().map(|run| run_block(run, room, theme, &view));
             let list = div()
                 .id("chat-family-list")
                 .relative()
@@ -332,6 +369,7 @@ impl ChatView {
                 .px(px(anatomy::PAD))
                 .pb(px(anatomy::GAP))
                 .child(measure)
+                .children(run)
                 .children(refusal)
                 .children(bar.kids.iter().map(|kin| {
                     let answer = answers.iter().find(|(pane, ..)| *pane == kin.pane).map(|(_, field, focused)| (field.clone(), *focused));
@@ -382,9 +420,11 @@ impl ChatView {
 fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, buttons: Vec<AnyElement>) -> AnyElement {
     let shut = view.clone();
     let dim = dim(theme);
-    let refused_only = bar.kids.is_empty();
+    // With no pane started the head is the refusal, or, where a run stands and nothing was refused, the run; it has no list to shut only where it is the refusal alone.
+    let refused_only = bar.kids.is_empty() && bar.shown_run().is_none();
+    let refusal_head = bar.kids.is_empty() && bar.refused.is_some();
     let failed = bar.kids.iter().any(|kin| kin.look == Look::Error);
-    let ink = if refused_only || (failed && bar.asking() == 0) {
+    let ink = if refusal_head || (failed && bar.asking() == 0) {
         legible(theme.danger, theme)
     } else if bar.asking() > 0 {
         legible(theme.waiting, theme)
@@ -403,7 +443,7 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, but
         .gap(px(anatomy::GAP))
         .px(px(anatomy::PAD))
         .py(px(anatomy::GAP))
-        .when_some(bar.refused.as_ref().filter(|_| refused_only).and_then(|note| Some((note.clone(), family::refusal_hint(note)?))), |this, (note, means)| {
+        .when_some(bar.refused.as_ref().filter(|_| refusal_head).and_then(|note| Some((note.clone(), family::refusal_hint(note)?))), |this, (note, means)| {
             this.tooltip(widgets::tip_with(note, means, theme))
         })
         .cursor_pointer()
@@ -566,6 +606,92 @@ fn refusal_line(refusal: &Event, theme: Theme) -> AnyElement {
         .when_some(family::refusal_hint(&words), |this, means| this.tooltip(widgets::tip_with(words.clone(), means, theme)))
         .child(SharedString::from(words))
         .into_any_element()
+}
+
+/// What the word `Continue` takes of the room at the end of the run's row, for the words of the row to be fitted to what is left: about three buttons of a row.
+const CONTINUE_ROOM: f32 = 3.0 * agent_row::BUTTON;
+
+/// The line of the dump that a script reads for the run (English on purpose, as the lines of the dump beside it): its number, its name, how it stands, its phases each with how it
+/// stands, and how many helpers it started.
+fn run_line(run: &WorkflowRun) -> String {
+    let phases: Vec<String> = run.phases.iter().map(|phase| format!("{} {}", phase.title, phase.step.word())).collect();
+    format!("family bar run: {} | {} | {} | phases: {} | helpers: {}", run.id, run.title, run.state.word(), phases.join(", "), run.calls.len())
+}
+
+/// The run that the agent of this Thread keeps (`cursio workflow`), the first thing in the list: a row like a helper's in all but its mark (a list of steps, for it is a record
+/// of work and no agent), with the run's name, how it stands in a word after its dot, the phase it is at and how many helpers it started under the name, and the buttons that fit:
+/// `Continue` where a restart cut it, `Stop` while it is not over. Under the row the phases stand in a line, each with the dot of how it stands. Cursio runs nothing of a run: `Stop`
+/// says in the record that the person stopped it, and the helpers it started go on until each is stopped by its own row.
+fn run_block(run: &WorkflowRun, room: f32, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    let id = run.id;
+    let look = family::run_look(run.state);
+    let (go, stop) = (view.clone(), view.clone());
+    let go_on = (run.state == RunState::Interrupted).then(|| {
+        word_button("chat-family-run-continue", id as u32, tr!("Continue"), theme.text, theme, move |_, cx| {
+            go.update(cx, |this, cx| this.workflow_continue(id, cx)).ok();
+        })
+    });
+    let stop = run.state.is_open().then(|| {
+        named(
+            agent_row::action_button(("chat-family-run-stop", id as usize), crate::controls::stop_mark, tr!("Stop"), Some(legible(theme.danger, theme)), theme).on_click(
+                move |_: &ClickEvent, _, cx| {
+                    stop.update(cx, |_, cx| cx.emit(ChatEvent::WorkflowStop(id))).ok();
+                },
+            ),
+            move || format!("chat-family-run-stop-{id}"),
+        )
+        .into_any_element()
+    });
+    let mut row = agent_row::Row::standing(run.title.clone(), look, false);
+    row.word = Some(family::run_state_words(run.state));
+    row.says = family::run_says(run);
+    // What the dot and the word say is how the run stands in full, as a helper's row has it: one that is done is `done`, in the ink that reads as text.
+    row.status = Status::of(look, look == Look::Done);
+    row.dot = true;
+    let buttons = agent_row::BUTTON * usize::from(stop.is_some()) as f32 + if go_on.is_some() { CONTINUE_ROOM } else { 0.0 };
+    let words_room = room - agent_row::MARK - 2.0 * anatomy::GAP - buttons - agent_row::DOT_ROOM;
+    let mark = div().w(px(agent_row::MARK)).flex_none().flex().items_center().justify_center().child(glyph(assets::LIST_ORDERED, controls::ICON, dim(theme)));
+    let line = agent_row::draw(
+        &row,
+        words_room,
+        theme,
+        agent_row::Parts {
+            mark: mark.into_any_element(),
+            tail: None,
+            actions: go_on.into_iter().chain(stop).collect(),
+            names: agent_row::Names { word: Some(format!("chat-family-run-word-{id}")), age: None, says: Some(format!("chat-family-run-says-{id}")), place: None },
+        },
+    )
+    .id(("chat-family-run-line", id as usize))
+    .w_full();
+    let phases = (!run.phases.is_empty()).then(|| phase_strip(run, theme));
+    named(div().w_full().flex().flex_col().gap(px(anatomy::ROW_GAP)).child(line).children(phases), move || format!("chat-family-run-{id}")).into_any_element()
+}
+
+/// The phases of a run in one line, each with the dot of how it stands and its name: what is done in the quiet ink with the dot of done, the phase at work (or the one that a restart
+/// cut) in the plain ink with the dot of how the run stands, and what is to come quiet with the faint dot. Under the name of the run, past the mark of its row, and it wraps where
+/// the card is narrow.
+fn phase_strip(run: &WorkflowRun, theme: Theme) -> AnyElement {
+    let (quiet, at_work) = (dim(theme), crate::rail_ui::tone(family::run_look(run.state), &theme));
+    let steps = run.phases.iter().map(|phase| {
+        let (dot, ink, weight) = match phase.step {
+            Step::Done => (crate::rail_ui::tone(Look::Done, &theme), quiet, FontWeight::NORMAL),
+            Step::Running => (at_work, theme.text, FontWeight::MEDIUM),
+            Step::Waiting => (theme.text_faint, quiet, FontWeight::NORMAL),
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap(px(agent_row::DOT_ROOM - agent_row::STATE_DOT))
+            .child(widgets::dot(dot, agent_row::STATE_DOT))
+            .child(div().text_size(px(anatomy::SUB)).line_height(px(anatomy::SUB_LINE)).font_weight(weight).text_color(ink).child(SharedString::from(phase.title.clone())))
+    });
+    let id = run.id;
+    named(
+        div().w_full().min_w_0().pl(px(agent_row::MARK + anatomy::GAP)).flex().flex_wrap().items_center().gap_x(px(anatomy::GAP)).gap_y(px(anatomy::ROW_GAP)).children(steps),
+        move || format!("chat-family-run-phases-{id}"),
+    )
+    .into_any_element()
 }
 
 /// A word with no box: Send, in the one recipe that a card has for what is quiet, which is the library's ghost button

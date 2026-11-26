@@ -98,8 +98,10 @@ impl Workspace {
         let started = self.started_by(chat);
         // A start of this chat that the caps refused is said over the roster, also when it has started nothing yet.
         let refused = asked::refusal_of(chat).map(|message| family::refusal_note(&message));
+        // The run that the agent of this chat keeps (`cursio workflow`) is part of the same card, with the panes it started or with none.
+        let runs = self.session.workflow_runs_of(chat);
         if started.is_empty() {
-            return family::Bar::new(Vec::new(), refused);
+            return family::Bar::new(Vec::new(), refused).with_runs(runs);
         }
         let agents = self.agents(cx);
         let kids: Vec<family::Kin> = started
@@ -136,7 +138,7 @@ impl Workspace {
             .collect();
         let starting = self.starting_helpers(&kids, cx);
         let doors: Vec<(u32, family::Door)> = kids.iter().filter_map(|kin| Some((kin.pane, self.helper_door(kin.pane)?))).collect();
-        family::Bar::new(kids, refused).with_cost(self.family_cost(&[chat], &agents, cx)).with_starting(starting).with_doors(doors)
+        family::Bar::new(kids, refused).with_cost(self.family_cost(&[chat], &agents, cx)).with_starting(starting).with_doors(doors).with_runs(runs)
     }
 
     /// The panes of this window that the pane `chat` began, and the panes those began in turn, in the order they were started in (the panes are kept in a map that has no order, so

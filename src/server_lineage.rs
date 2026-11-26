@@ -210,7 +210,7 @@ impl Server {
     }
 
     /// What a pane that is the lead of others is, as the helpers it starts remember it.
-    fn lead_of(&self, parent: u32) -> Lead {
+    pub(super) fn lead_of(&self, parent: u32) -> Lead {
         let Some(pane) = self.pane(parent) else { return Lead { pane: parent, ..Lead::default() } };
         let inner = lock(&pane.inner);
         let status = inner.status.as_ref();
@@ -507,6 +507,11 @@ impl Server {
             kept.dirty |= changed;
         }
         found
+    }
+
+    /// A copy of what the memory holds, for what reads it away from the panes' locks (`server_workflow`: how the helpers of a run stand).
+    pub(super) fn lineage_copy(&self) -> Lineage {
+        lock(&self.memory.kept).lineage.clone()
     }
 
     /// What the memory holds, for a test to read.

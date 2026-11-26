@@ -193,6 +193,9 @@ pub enum News {
     PluginPrompt { prompt: u64, plugin: String, spec: crate::plugin_proto::prompt::PromptSpec },
     /// Question `prompt` is over for this window: another window answered it, it timed out or its plugin ended (`Reply::PluginPromptClosed`).
     PluginPromptClosed(u64),
+    /// The workflow runs changed (`Reply::Workflow` with no `id`, told to a window that said `Watch`): what the card of the agents shows of the run of its agent is drawn again
+    /// (`Session::workflow_runs_of` has what the server said).
+    Workflow,
 }
 
 /// Whether an error from the server is about a plugin: the host starts its errors with a small word that says why, and the rest
@@ -859,6 +862,10 @@ struct Shared {
     away: Mutex<Option<bool>>,
     /// Whether this window said that it draws the questions of plugins (`Request::PluginPrompts`): a new connection to the server says it again, for the server forgets a window with its connection.
     prompts: AtomicBool,
+    /// The workflow runs that the server last told this window (`Reply::Workflow` with no `id`), newest first: what the card of the agents of each chat shows of the run of its agent.
+    workflows: Mutex<Vec<crate::wire::WorkflowRun>>,
+    /// Whether this window said that it shows the workflow runs (`Request::Workflow` with `Watch`): said again on every connection (`resume`), for the server forgets a window with its connection.
+    watching: AtomicBool,
     /// The presses of Bring back that the server has not answered, oldest first, each with the Manager, the helper's entry and when it was
     /// sent: the server answers a start in the order of the starts, and a window starts nothing else with `Launch`.
     backs: Mutex<std::collections::VecDeque<(u32, u64, Instant)>>,
@@ -1123,6 +1130,8 @@ impl Session {
             plugin_places: Mutex::new(std::collections::BTreeMap::new()),
             away: Mutex::new(None),
             prompts: AtomicBool::new(false),
+            workflows: Mutex::new(Vec::new()),
+            watching: AtomicBool::new(false),
             backs: Mutex::new(std::collections::VecDeque::new()),
             received: AtomicU64::new(0),
         });
@@ -1321,6 +1330,10 @@ impl Session {
         if matches!(request, Request::PluginPrompts) {
             self.shared.prompts.store(true, Ordering::Release);
         }
+        // So does a window that shows the workflow runs (`Watch`).
+        if matches!(request, Request::Workflow { verb: crate::wire::WorkflowVerb::Watch, .. }) {
+            self.shared.watching.store(true, Ordering::Release);
+        }
         // A plugin request is for a server that said it hosts plugins; an older one would hang up on it (see `speaks_plugins`).
         if request.is_plugin() && !self.speaks_plugins() {
             return;
@@ -1440,6 +1453,8 @@ impl Session {
                 plugin_places: Mutex::new(std::collections::BTreeMap::new()),
                 away: Mutex::new(None),
                 prompts: AtomicBool::new(false),
+                workflows: Mutex::new(Vec::new()),
+                watching: AtomicBool::new(false),
                 backs: Mutex::new(std::collections::VecDeque::new()),
                 received: AtomicU64::new(0),
             }),
@@ -1586,6 +1601,12 @@ impl Session {
     #[cfg(test)]
     pub fn draws_prompts(&self) -> bool {
         self.shared.prompts.load(Ordering::Acquire)
+    }
+
+    /// The workflow runs whose agent is in `pane` now, newest first, as the server last told them to this window (`Request::Workflow` with `Watch`): what the card of the agents of
+    /// that pane's Thread shows. None for a pane whose agent keeps no run, and for a server that does not tell them.
+    pub fn workflow_runs_of(&self, pane: u32) -> Vec<crate::wire::WorkflowRun> {
+        lock(&self.shared.workflows).iter().filter(|run| run.pane == Some(pane)).cloned().collect()
     }
 
     /// The build of the server this window met, as its welcome said (`Reply::Welcome::build`; `crate::BUILD` is the one of this window). An update leaves the server and its panes
@@ -2423,6 +2444,13 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     if plugins && shared.prompts.load(Ordering::Acquire) && lock(&shared.reads).iter().any(|word| word == wire::READS_PLUGIN_PROMPTS) {
         let _ = writer.send(wire::control(&Request::PluginPrompts));
     }
+    // A window that shows the workflow runs says so again on the new connection, as the server forgot it with the old one: the answer is the runs as they stand, which is what
+    // this window needs to hear after a break. A server that does not read it cannot tell the runs, so what was kept of an earlier one goes (below, once the link is let go).
+    let serves_runs = lock(&shared.reads).iter().any(|word| word == wire::READS_WORKFLOW);
+    let watching = shared.watching.load(Ordering::Acquire);
+    if watching && serves_runs {
+        let _ = writer.send(wire::control(&Request::Workflow { verb: crate::wire::WorkflowVerb::Watch, pane: None }));
+    }
     // Panes may have been started, from the command line, while nobody was
     // listening: this is how the window comes to hear of them.
     if same {
@@ -2430,6 +2458,9 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
         let _ = writer.send(wire::control(&Request::List));
     }
     drop(link);
+    if watching && !serves_runs && !std::mem::take(&mut *lock(&shared.workflows)).is_empty() {
+        bring_news(shared, News::Workflow);
+    }
     // A pane of the server that is gone is no pane of this one, and the window knows this one now: at the next mend it would be asked for
     // by its number, which may be another pane there (a new server numbers its own from the first), and said to be back.
     if !lost.is_empty() {
@@ -2712,6 +2743,13 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             }
             Outgoing::Reply(Reply::PluginPrompt { prompt, plugin, spec }) => bring_news(shared, News::PluginPrompt { prompt, plugin, spec }),
             Outgoing::Reply(Reply::PluginPromptClosed { prompt }) => bring_news(shared, News::PluginPromptClosed(prompt)),
+            // The runs of the agents, as the server tells them whenever they change: kept for the cards of the agents, which are drawn again. The answer to a command that a window
+            // gave (it names the run) is for that command alone: the news that the change brings follows it.
+            Outgoing::Reply(Reply::Workflow { runs, id: None, .. }) => {
+                *lock(&shared.workflows) = runs;
+                bring_news(shared, News::Workflow);
+            }
+            Outgoing::Reply(Reply::Workflow { .. }) => {}
             Outgoing::Reply(Reply::PluginPlace { plugin, place, chip }) => {
                 // Kept while nothing listens, as the panels are: the server says what every place holds to a window that joins, at once.
                 let news_guard = lock(&shared.news);
@@ -3933,6 +3971,97 @@ mod tests {
         session.sever();
         let heard = server.heard_within(Duration::from_secs(3));
         assert!(heard.iter().any(|one| matches!(one, Heard::Request(number, Request::PluginPrompts) if *number > 0)), "{heard:?}");
+    }
+
+    fn a_run(id: u64, pane: u32) -> crate::wire::WorkflowRun {
+        crate::wire::WorkflowRun { id, title: format!("run {id}"), pane: Some(pane), ..Default::default() }
+    }
+
+    fn run_ids(runs: Vec<crate::wire::WorkflowRun>) -> Vec<u64> {
+        runs.iter().map(|run| run.id).collect()
+    }
+
+    /// Whether the news that the runs changed comes within `wait`, passing what else the window is told meanwhile (a mended link says more than that).
+    fn runs_told_within(news: &mut UnboundedReceiver<News>, wait: Duration) -> bool {
+        let until = Instant::now() + crate::testkit::slack_for(wait);
+        while Instant::now() < until {
+            match news.try_recv() {
+                Ok(News::Workflow) => return true,
+                Ok(_) => {}
+                Err(_) => std::thread::sleep(Duration::from_millis(5)),
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn the_runs_that_the_server_tells_a_watching_window_are_kept_for_the_agent_of_each_pane_and_asked_again_on_every_connection() {
+        let server = fake(10);
+        let session = server.session(Duration::from_secs(2));
+        let watch = Request::Workflow { verb: crate::wire::WorkflowVerb::Watch, pane: None };
+        assert!(session.workflow_runs_of(3).is_empty(), "nothing is known before the server says it");
+        session.request(&watch);
+        let heard = server.heard_within(Duration::from_millis(600));
+        assert!(heard.contains(&Heard::Request(0, watch.clone())), "{heard:?}");
+
+        // What the server tells is kept by the pane of the agent that works each run, and the window is told that it changed.
+        let mut news = session.news();
+        server.say(&Reply::Workflow { runs: vec![a_run(2, 3), a_run(1, 4)], id: None, now: 50 });
+        assert!(runs_told_within(&mut news, Duration::from_secs(3)), "the window is told that the runs changed");
+        assert_eq!(run_ids(session.workflow_runs_of(3)), vec![2]);
+        assert_eq!(run_ids(session.workflow_runs_of(4)), vec![1]);
+        assert!(session.workflow_runs_of(9).is_empty());
+
+        // The answer to a command names its run and changes nothing here: the news that the change brings does.
+        server.say(&Reply::Workflow { runs: vec![a_run(7, 3)], id: Some(7), now: 51 });
+        assert!(!runs_told_within(&mut news, Duration::from_millis(300)), "the answer to a command is no news of the list");
+        assert_eq!(run_ids(session.workflow_runs_of(3)), vec![2], "and it is not a part of the list");
+        server.say(&Reply::Workflow { runs: vec![a_run(2, 3)], id: None, now: 52 });
+        assert!(runs_told_within(&mut news, Duration::from_secs(3)));
+        assert_eq!(run_ids(session.workflow_runs_of(3)), vec![2]);
+        assert!(session.workflow_runs_of(4).is_empty(), "the list is what the server said last, not a sum of what it said");
+
+        // The connection is cut and made again: the server forgot the window with the old one, so the window says it again by itself.
+        session.sever();
+        let heard = server.heard_within(Duration::from_secs(3));
+        assert!(heard.iter().any(|one| matches!(one, Heard::Request(number, Request::Workflow { verb: crate::wire::WorkflowVerb::Watch, .. }) if *number > 0)), "{heard:?}");
+    }
+
+    #[test]
+    fn a_window_sends_no_watch_of_the_runs_to_a_server_that_does_not_read_it_and_says_it_to_the_one_that_comes_later() {
+        let server = fake(11);
+        // A server of a build before the words of the later requests, which would hang up on what it cannot read.
+        server.park.store(false, Ordering::SeqCst);
+        let session = server.session(Duration::from_secs(2));
+        assert!(!session.serves(wire::READS_WORKFLOW));
+        session.request(&Request::Workflow { verb: crate::wire::WorkflowVerb::Watch, pane: None });
+        session.request(&Request::List);
+        let heard = server.heard_within(Duration::from_millis(600));
+        assert!(heard.contains(&Heard::Request(0, Request::List)), "{heard:?}");
+        assert!(!heard.iter().any(|one| matches!(one, Heard::Request(_, Request::Workflow { .. }))), "an older server would hang up on what it cannot read: {heard:?}");
+
+        // A server of this build comes up where it was: the first connection to it says it.
+        server.park.store(true, Ordering::SeqCst);
+        session.sever();
+        let heard = server.heard_within(Duration::from_secs(3));
+        assert!(heard.iter().any(|one| matches!(one, Heard::Request(number, Request::Workflow { verb: crate::wire::WorkflowVerb::Watch, .. }) if *number > 0)), "{heard:?}");
+    }
+
+    #[test]
+    fn the_runs_that_a_server_told_are_forgotten_when_the_window_meets_one_that_cannot_tell_them() {
+        let server = fake(12);
+        let session = server.session(Duration::from_secs(2));
+        session.request(&Request::Workflow { verb: crate::wire::WorkflowVerb::Watch, pane: None });
+        let mut news = session.news();
+        server.say(&Reply::Workflow { runs: vec![a_run(2, 3)], id: None, now: 50 });
+        assert!(runs_told_within(&mut news, Duration::from_secs(3)));
+        assert_eq!(run_ids(session.workflow_runs_of(3)), vec![2]);
+
+        // The link comes back to a server of an older build: its runs, if it has any, are not told, and what stood is not left to be taken for them.
+        server.park.store(false, Ordering::SeqCst);
+        session.sever();
+        assert!(runs_told_within(&mut news, Duration::from_secs(5)), "the cards are drawn again without the runs");
+        assert!(session.workflow_runs_of(3).is_empty());
     }
 
     /// What `plugins_first_gui.sh` found on r163 (b709): the server tells a window that joins what every panel of a plugin holds at once, which is before the

@@ -1867,6 +1867,8 @@ pub struct Server {
     plugin_surfaces: Mutex<PluginSurfaces>,
     /// The windows that draw the questions of plugins, and the question that is open (`server_plugin_prompts`).
     prompt_book: Mutex<plugin_prompts::PromptBook>,
+    /// The workflow runs that agents keep and the windows that watch them (`server_workflow`, b2778).
+    workflows: server_workflow::Workflows,
     /// Number of the next tab group opened via `OpenTab`.
     next_tab: AtomicU32,
     /// Active tab groups (`OpenTab`), kept until their last pane ends so late-joining windows build one tab per group.
@@ -2161,6 +2163,7 @@ impl Server {
             last_focused_pane: AtomicU32::new(0),
             plugin_surfaces: Mutex::new(PluginSurfaces::default()),
             prompt_book: Mutex::new(plugin_prompts::PromptBook::default()),
+            workflows: server_workflow::Workflows::default(),
             next_tab: AtomicU32::new(1),
             tabs: Mutex::new(Vec::new()),
             pending_replacements: Mutex::new(HashMap::new()),
@@ -4536,6 +4539,7 @@ impl Server {
     pub fn flush_all_atomic(&self, state_dir: &std::path::Path) -> std::io::Result<()> {
         let _ = self.lineage_flush();
         let _ = self.notes_flush();
+        let _ = self.workflows_flush();
         let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
         let lines = config::Config::load().0.terminal.scrollback_saved;
         if lines > 0 {
@@ -4575,6 +4579,7 @@ impl Server {
         }
         // The helpers that work as the server goes are lost with it, and the programs that are hung up next do not say otherwise.
         self.lineage_shutdown();
+        self.workflows_shutdown();
         if self.standalone {
             let _ = self.flush_all_atomic(&config::data_dir());
             pane_tape::sweep(&config::data_dir());
@@ -5661,6 +5666,8 @@ impl Server {
             // A window says that it draws the questions of plugins, and, later, what the person answered to one (`server_plugin_prompts`): neither is answered with a reply of its own.
             Request::PluginPrompts => self.plugin_prompts_declared(client),
             Request::PluginPromptAnswer { prompt, answer } => self.plugin_prompt_answered(client, prompt, answer),
+            // A command about a workflow run, or a window that says it shows the runs (`server_workflow`): answered by `workflow_request` itself.
+            Request::Workflow { verb, pane } => self.workflow_request(client, verb, pane),
             Request::PluginFence { plugin, lang, code, id } => {
                 // The answer finds its way back by a number of the server's own, so that two windows that give the same `id` do
                 // not meet; every way that the host cannot answer is said by it, and a host that is not running is said here.
@@ -6067,6 +6074,7 @@ impl Server {
         self.clear_client_waits(client.id);
         self.forget_surfaces_of(client.id);
         self.forget_prompts_of(client.id);
+        self.forget_workflows_of(client.id);
         lock(&self.clients).retain(|other| other.id != client.id);
         self.forget_presence(&client);
         let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
@@ -6591,6 +6599,8 @@ fn start_saving(server: &Arc<Server>) {
                 let _ = server.lineage_flush();
                 // So are the lines that the helpers of a Manager gave to the notes of its Project.
                 let _ = server.notes_flush();
+                // The runs that agents work: their helpers are found, a run whose agent is gone is interrupted, the windows are told, the file is written.
+                server.workflow_tick();
             }
         })
         .ok();
@@ -6941,6 +6951,8 @@ pub fn run_daemon() -> std::io::Result<()> {
     let server = Server::new(true);
     // Who started whom is read before any pane is: a helper that was open when the last server went is Lost, and a Manager is known again.
     server.remember_in(&dir);
+    // The workflow runs of the last server: a run that worked then is interrupted now, and waits for its agent to take it up again.
+    server.workflows_in(&dir);
     let _ = server.plugin_host();
     install_shutdown_signals(&server);
     start_watching(&server);
@@ -7775,6 +7787,15 @@ mod plugin_prompts;
 #[path = "server_plugin_prompts_tests.rs"]
 mod plugin_prompts_tests;
 
+/// What the server keeps of the workflow runs that agents work (`workflows.json`, b2778): the commands, the helpers found for each run, the file and the windows told.
+#[path = "server_workflow.rs"]
+mod server_workflow;
+
+/// That memory at the server's doors: a run's commands and the rules that refuse them, the helpers found for a run, a restart over the same folder, and the windows that watch.
+#[cfg(test)]
+#[path = "server_workflow_tests.rs"]
+mod server_workflow_tests;
+
 /// That the most columns and rows of a pane are one pair of numbers, the server's, which the window reads (b3850).
 #[cfg(test)]
 #[path = "server_size_one_bound_tests.rs"]
@@ -7996,6 +8017,7 @@ fn answers(request: &Request, reply: &Reply) -> bool {
             )
             | (Request::Adopt { .. }, Reply::Refused { .. })
             | (Request::Restart { .. }, Reply::Restarted { .. })
+            | (Request::Workflow { .. }, Reply::Workflow { .. })
     )
 }
 

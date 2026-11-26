@@ -456,6 +456,8 @@ impl Workspace {
         self.start_asking_for_runs(window, cx);
         self.plugins_ask();
         self.plugin_prompts_declare();
+        // This window shows the workflow runs on the card of the agents (`cursio workflow`); a server that does not know them is not told, and the session says it again on every connection.
+        self.session.request(&crate::wire::Request::Workflow { verb: crate::wire::WorkflowVerb::Watch, pane: None });
         self.luau_listen(window, cx);
         self.start_update_check(cx);
         self.start_clean_merged(cx);
@@ -546,6 +548,11 @@ impl Workspace {
             News::Attached { others, away, away_for } => self.attached_told(others, away, away_for, cx),
             News::PluginPrompt { prompt, plugin, spec } => self.plugin_prompt_told(prompt, plugin, spec, window, cx),
             News::PluginPromptClosed(prompt) => self.plugin_prompt_closed(prompt, window, cx),
+            // The runs that agents keep changed: the card of the agents of each Thread is drawn again, in this window and in the windows that hold an agent each.
+            News::Workflow => {
+                cx.notify();
+                self.notify_agent_windows(cx);
+            }
             News::TabOpened { name, panes, layout, ratio, focus, .. } => {
                 self.adopt_tab(name, &panes, layout.as_deref(), ratio, focus, window, cx);
             }
