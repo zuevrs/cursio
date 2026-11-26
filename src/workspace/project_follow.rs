@@ -523,10 +523,10 @@ impl Workspace {
 /// What is wrong with a folder that was asked to be opened, in words that go after its name; none when it can be opened.
 pub(super) fn folder_trouble(path: &Path) -> Option<&'static str> {
     match std::fs::metadata(path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some("is not there any more"),
-        Err(_) => Some("cannot be read"),
-        Ok(meta) if !meta.is_dir() => Some("is not a folder"),
-        Ok(_) if std::fs::read_dir(path).is_err() => Some("cannot be read"),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(tr!("is not there any more")),
+        Err(_) => Some(tr!("cannot be read")),
+        Ok(meta) if !meta.is_dir() => Some(tr!("is not a folder")),
+        Ok(_) if std::fs::read_dir(path).is_err() => Some(tr!("cannot be read")),
         Ok(_) => None,
     }
 }

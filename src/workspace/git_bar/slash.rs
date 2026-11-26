@@ -46,7 +46,7 @@ fn status_of(value: &Value) -> Option<gitops::Status> {
 }
 
 fn unreadable() -> gitops::Error {
-    gitops::Error::Failed { code: None, output: "what git said of the files could not be read".to_string() }
+    gitops::Error::Failed { code: None, output: tr!("what git said of the files could not be read").to_string() }
 }
 
 /// How many files, in words.

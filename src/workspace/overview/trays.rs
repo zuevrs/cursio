@@ -59,7 +59,7 @@ const TRAY_PAD: f32 = anatomy::PAD;
 const TRAY_CORNER: f32 = anatomy::CORNER;
 const HEAD_H: f32 = 28.0;
 /// What the head of a lane that has no card says after its word.
-const FOLDED_WORD: &str = "nothing";
+const FOLDED_WORD: &str = tr_const!("nothing");
 
 /// What a lane that holds no card says, as one line: its word and `nothing` after it (`Needs you \u{b7} nothing`), for a script that reads what the
 /// head draws.
@@ -175,8 +175,8 @@ fn foot_kind(act: Act, primary: bool) -> widgets::Kind {
 /// waits or runs says so; one that is idle or done has no sentence of its own for it, which would be the same under every shell.
 fn quiet_foot(column: Column) -> Option<&'static str> {
     match column {
-        Column::NeedsInput => Some("waiting"),
-        Column::Working => Some("running"),
+        Column::NeedsInput => Some(tr!("waiting")),
+        Column::Working => Some(tr!("running")),
         Column::ReviewReady | Column::IdleDone => None,
     }
 }
@@ -1119,7 +1119,7 @@ impl Workspace {
         let theme = self.theme;
         let slug = column_slug(column);
         let word = div().flex_none().text_size(px(13.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(column.label());
-        let nothing = div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(format!("\u{b7} {FOLDED_WORD}")));
+        let nothing = div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(format!("\u{b7} {}", tr!(FOLDED_WORD))));
         div()
             .h(px(HEAD_H - design::XS))
             .flex_none()
