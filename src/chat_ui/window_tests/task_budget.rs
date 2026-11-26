@@ -39,7 +39,13 @@ fn budget(cx: &mut TestAppContext, view: &Entity<ChatView>, dollars: Option<u32>
 
 /// The agent says the session has now cost `spent`.
 fn costs(cx: &mut TestAppContext, terminal: &Entity<Terminal>, spent: f64) {
-    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Usage { used: 13_000, size: 200_000, cost: Some(Cost { amount: spent, currency: "USD".into() }) }], cx)));
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[Event::Usage { used: 13_000, size: 200_000, cost: Some(Cost { amount: spent, currency: "USD".into() }) }], cx);
+            // `hears` stands for what the pane read, and the pane tells the window that it changed after it has read: the Thread looks at the news then (`sync`).
+            cx.notify();
+        })
+    });
 }
 
 fn redrawn(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) -> Seen {

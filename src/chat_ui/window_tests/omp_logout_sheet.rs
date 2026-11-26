@@ -126,7 +126,8 @@ fn an_omp_with_no_account_says_so_as_an_empty_list_and_is_not_a_failure(cx: &mut
     typed(cx, handle, &view, "/logout");
     omp_says(cx, &terminal, Vec::new(), None);
     let said = report(cx, handle, &view);
-    assert!(said.contains("| ready |") && !said.contains("failed"), "{said}");
+    // A list that is read and has no row says `empty:` and its words, as every list of the picker does (`view.rs`: `Load::Ready` with no rows), not `ready`.
+    assert!(said.contains("| empty: omp has no account to sign out of |") && !said.contains("failed"), "{said}");
 }
 
 #[gpui_kit::test]

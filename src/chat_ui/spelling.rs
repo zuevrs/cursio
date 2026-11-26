@@ -166,14 +166,17 @@ fn context_around(text: &str, word: &Range<usize>) -> Range<usize> {
 
 /// What the menu of the field holds now: the guesses for the word under the cursor, or the word that is selected, and the field's own lines.
 pub(super) fn lines(input: &TextareaState, speller: &dyn Speller) -> Vec<Line> {
-    let editable = input.is_editable();
-    let text = input.value();
-    let selected = input.selected_range();
-    let word = if selected.is_empty() { word_at(&text, input.cursor()) } else { word_selected(&text, &selected) };
+    lines_of(input.is_editable(), input.is_copyable(), &input.value(), input.selected_range(), input.cursor(), speller)
+}
+
+/// `lines` for what the field says of itself: whether the person may type in it, whether anything that can be copied is selected, its text, the selection and the cursor. A field that
+/// cannot be typed in is offered nothing to change, so it has no guesses and its Cut and Paste are greyed.
+pub(super) fn lines_of(editable: bool, copyable: bool, text: &str, selected: Range<usize>, cursor: usize, speller: &dyn Speller) -> Vec<Line> {
+    let word = if selected.is_empty() { word_at(text, cursor) } else { word_selected(text, &selected) };
     let mut lines = Vec::new();
     if let Some(range) = word.filter(|_| editable) {
         let was = text[range.clone()].to_string();
-        let around = context_around(&text, &range);
+        let around = context_around(text, &range);
         if let Some(guesses) = speller.guesses(&text[around.clone()], range.start - around.start..range.end - around.start) {
             let mut guesses = guesses.into_iter().filter(|guess| *guess != was && !guess.trim().is_empty()).take(MOST_GUESSES).peekable();
             if guesses.peek().is_none() {
@@ -184,8 +187,8 @@ pub(super) fn lines(input: &TextareaState, speller: &dyn Speller) -> Vec<Line> {
         }
     }
     lines.extend([
-        Line::Cut { off: !(editable && input.is_copyable()) },
-        Line::Copy { off: !input.is_copyable() },
+        Line::Cut { off: !(editable && copyable) },
+        Line::Copy { off: !copyable },
         Line::Paste { off: !editable },
         Line::Rule,
         Line::SelectAll,

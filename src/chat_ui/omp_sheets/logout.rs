@@ -78,8 +78,8 @@ fn row(account: &LogoutAccount) -> Item {
         id: id_of(account),
         label: label_of(account),
         facts: vec![provider_of(account)],
-        // The id of the provider is what omp calls it in its settings and its errors, so the row is found by that too.
-        also: account.provider.clone(),
+        // The id of the provider is what omp calls it in its settings and its errors, and its name is the column beside the label, so the row is found by both.
+        also: format!("{} {}", account.provider, provider_of(account)),
         ..Item::default()
     }
 }

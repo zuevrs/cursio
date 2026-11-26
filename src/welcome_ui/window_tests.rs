@@ -590,7 +590,10 @@ fn what_exactly_says_of_each_agent_what_continue_wrote_for_it(cx: &mut TestAppCo
             .ok()
             .and_then(|who| places.folders.skills_dir(who))
             .map(|dir| dir.join("cursio/SKILL.md").exists());
-        assert_eq!(skill.unwrap_or(false), gets.skill, "{agent:?}: the skill");
+        // Mended to the new fact (b3968): OpenCode reads Claude Code's folder of skills as well, so while Claude Code's link of the skill stands, OpenCode's own link is left out and the card still says
+        // it has the skill (Claude Code's link stands for it).
+        let covered = agent == Agent::OpenCode && plan::plan(&rows, true).gets().iter().any(|other| other.agent == Agent::Claude && other.skill);
+        assert_eq!(skill.unwrap_or(false) || covered, gets.skill, "{agent:?}: the skill");
         // Hooks are written for an agent that has them, in its own folder: the extensions of pi and OpenCode are written only where the
         // real ones are, which a home of a test's own never is.
         if gets.watching == Watching::Writes && !matches!(agent, Agent::Pi | Agent::OpenCode) {

@@ -119,17 +119,16 @@ fn a_selected_word_gets_its_guesses_and_a_longer_selection_does_not(cx: &mut Tes
 }
 
 /// A field that cannot be typed in has no guesses, and Cut and Paste are greyed as the kit greys them.
-#[gpui_kit::test]
-fn a_field_that_cannot_be_typed_in_has_no_guesses(cx: &mut TestAppContext) {
-    let _speller = spelling::use_in_test(Rc::new(Fake));
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
-    holds(cx, handle, &view, "I recieve teh files", 11..11);
-    cx.update(|cx| view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_disabled(true, cx))));
+#[test]
+fn a_field_that_cannot_be_typed_in_has_no_guesses() {
+    // The composer of a Thread is never shut by the window, so this is the rule alone, with what a shut field tells of itself (`is_editable` false): the same text and the same cursor that
+    // give five guesses above give none, and Cut and Paste are greyed.
     assert_eq!(
-        menu_lines(cx, &view),
+        spelling::lines_of(false, false, "I recieve teh files", 11..11, 11, &Fake),
         vec![Line::Cut { off: true }, Line::Copy { off: true }, Line::Paste { off: true }, Line::Rule, Line::SelectAll],
         "nothing can be changed, so nothing is offered to change"
     );
+    assert_eq!(spelling::lines_of(true, false, "I recieve teh files", 11..11, 11, &Fake).len(), 5 + 1 + 5, "and a field that can be typed in has its guesses, a line, and its own five lines");
 }
 
 /// A press on a guess writes it over the word, puts the cursor after it, and does nothing when the word is no longer where the menu saw it or when the line was the greyed one.

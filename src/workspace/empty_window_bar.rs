@@ -32,8 +32,8 @@ impl Workspace {
         self.chrome_frame(window, cx)
     }
 
-    /// The bar of the window with no tab, `bar_h` high, from the traffic lights to the right edge: Sessions, the plus, the free part to take the window by, and the
-    /// search. It is the same row that the bar of a window with tabs has (`render_bar`: its room at the left, its gap, its buttons), with the buttons that have a door
+    /// The bar of the window with no tab, `bar_h` high, from the traffic lights to the right edge: Sessions, the free part to take the window by, the search, and the
+    /// plus. It is the same row that the bar of a window with tabs has (`render_bar`: its room at the left, its gap, its buttons), with the buttons that have a door
     /// here, and a button that the person hid (`chrome_buttons`) is hidden here too.
     pub(super) fn empty_bar(&self, bar_h: f32, window: &Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
@@ -91,7 +91,6 @@ impl Workspace {
                 this.child(crate::caption::drags_the_window(div().absolute().top_0().left_0().w(px(pad_left - 8.0)).h_full()))
             })
             .children(sessions)
-            .children(plus)
             .child(probe::named(
                 div()
                     .id("empty-bar-free")
@@ -102,7 +101,9 @@ impl Workspace {
                     .on_mouse_down(MouseButton::Right, self.customize_on_right_press(cx)),
                 || "empty-bar-free".to_string(),
             ))
+            // The plus is the last button of the bar, after the search, as it is in the window with tabs (b3931, his A1099c: his picture of Rex Beta's bar has the search, then the plus).
             .children(search)
+            .children(plus)
     }
 
     /// The quiet button that brings the tab that was closed back, under the two that make a new one, with the key of the line of the same name. A window that
