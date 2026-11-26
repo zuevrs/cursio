@@ -655,6 +655,8 @@ mod dead_end_ways;
 // The right button on a Thread where no row, card or field takes it asks the window for the menu of the pane, once, and a message, a block of code, a link and the field keep theirs (his A998f, fix476).
 mod thread_pane_menu;
 // A line of the strip let go on another moves where the first words of the Thread stand as a row of the conversation (b2280).
+// An old Claude Thread has its field free and no card over it: the dim clause while it loads, the message that goes, the one quiet line of the cache where a turn lived here.
+mod cold_thread_field_free;
 // What a view holds of the settings that the window gives every open Thread, for the test of the side card's view (b2958).
 mod settings_held;
 // The backgrounds of an empty Thread besides the field of glyphs, in a window: under the room, still without motion, dissolved by the first message, kept when the pane cannot move, the dots that follow the pointer (b2636).
