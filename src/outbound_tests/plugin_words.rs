@@ -5,14 +5,25 @@
 //! other pins of this audit read the workflows: a line of them that moves is a new fact for the owner to look at, not a quiet edit.
 
 
+/// The text of a place: a file, or for a folder the files of it in the order of their names, read as one text.
 fn read(rel: &str) -> String {
-    std::fs::read_to_string(crate::testkit::tree::root().join(rel)).unwrap_or_else(|why| panic!("{rel} was not read: {why}")).replace('\u{2019}', "'")
+    let path = crate::testkit::tree::root().join(rel);
+    let text = if path.is_dir() {
+        let mut files: Vec<_> = std::fs::read_dir(&path).unwrap_or_else(|why| panic!("{rel} was not read: {why}")).map(|entry| entry.expect("an entry of the folder").path()).collect();
+        files.sort();
+        files.iter().map(|file| std::fs::read_to_string(file).unwrap_or_else(|why| panic!("{} was not read: {why}", file.display()))).collect::<Vec<_>>().join("\n")
+    } else {
+        std::fs::read_to_string(&path).unwrap_or_else(|why| panic!("{rel} was not read: {why}"))
+    };
+    text.replace('\u{2019}', "'")
 }
 
 /// Where the sentence stood: the page of Settings and its card, the help of `cursio plugin`, the guide that agents read, the two
 /// other texts that agents read (the help of the `cursio` tool in `control.rs` and the built-in skill in `library.rs`) and `SECURITY.md`.
+/// Mended to the new fact (b2606): the guide is put together from the parts in `src/plugin_scaffold_guide/` (one for each language and the parts they share), no longer written
+/// inside `plugin_scaffold.rs`, so its place is that folder, with every part read as the one text that the guide is.
 const PLACES: &[&str] =
-    &["src/settings_ui/plugins_page.rs", "src/plugin_cmd.rs", "src/plugin_scaffold.rs", "src/control.rs", "src/library.rs", "SECURITY.md"];
+    &["src/settings_ui/plugins_page.rs", "src/plugin_cmd.rs", "src/plugin_scaffold_guide", "src/control.rs", "src/library.rs", "SECURITY.md"];
 
 /// The old words, each as it stood: they say that an agent cannot, as if nothing but a person could.
 const OLD: &[&str] = &[

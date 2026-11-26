@@ -2,7 +2,11 @@
 //!
 //! An approval pins the program as well as the manifest (fix108 `o2`): the person turned on `run = ["sh", "run.sh"]` AND the `run.sh` that
 //! was there, so a `run.sh` that is edited, or a binary that a build writes anew, is `Needs approval` as a changed `plugin.toml` is. Only the
-//! files that the words of `run` name are pinned, not what they load (a script that `source`s another one, a program's own libraries).
+//! files that the words of `run` name are pinned, not what they load (a script that `source`s another one, a program's own libraries), with ONE
+//! exception: a Python or a Node program is its script files, and `cursio plugin new --python` and `--node` copy the SDK in as a file BESIDE the program
+//! (`src/main.py` loads `src/cursio_plugin.py`), so the script files of the language that stand in the folder of a named script, and in the folders below it,
+//! are pinned with it (`pin`, `script_files`): an edit of the SDK's copy, or of any module, is `Needs approval` as an edit of the program is. What a script loads
+//! from `node_modules`, a virtual environment or a folder that is not its own is not pinned.
 //!
 //! The digest is asked for every two seconds for every plugin (`discover_one` runs at each look of the host), and a built program is
 //! megabytes, so a file that has been left alone is not read again: what was read is kept with the file's stamp (device, inode, size,
@@ -10,7 +14,7 @@
 //! again is read again whatever its times say. A file that changed less than two seconds ago is never kept, so that a write that comes
 //! in the same tick as the read cannot hide behind the stamp of the read.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io::Read;
 use crate::os_fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
@@ -92,10 +96,120 @@ pub fn named_files(run: &[String], dir: &Path) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
+/// The script languages whose files that stand together are one program: a Python program is its `.py` files, a Node one its `.mjs`, `.cjs` and `.js` files
+/// (and the TypeScript files that a runtime of it reads).
+const SCRIPT_FAMILIES: [&[&str]; 2] = [&["py"], &["mjs", "cjs", "js", "mts", "cts", "ts"]];
+
+/// The folders that hold no script of the program: what a package manager or an interpreter puts there, and the folders that begin with a dot (a repository, a cache).
+const NOT_THE_PROGRAMS: [&str; 5] = ["node_modules", "__pycache__", "site-packages", "venv", "target"];
+
+/// What the script files of a program may be: the files, their bytes together, and the entries of the folders looked at to find them. A program is a few files; a folder over a cap
+/// is not pinned in part (the part that was not looked at could be what runs), so `pin` says why in words and the discovery makes the manifest invalid with them.
+#[derive(Clone, Copy, Debug)]
+struct Caps {
+    files: usize,
+    bytes: u64,
+    entries: usize,
+}
+
+const SCRIPT_CAPS: Caps = Caps { files: 512, bytes: 16 << 20, entries: 8192 };
+
+/// The extensions of the family that a file belongs to: the one of its ending in any case of letters, if it has one.
+fn family_of(path: &Path) -> Option<&'static [&'static str]> {
+    let ending = path.extension()?.to_str()?.to_ascii_lowercase();
+    SCRIPT_FAMILIES.iter().copied().find(|family| family.contains(&ending.as_str()))
+}
+
+/// The script files that stand with the scripts that `run` names: for each named file that is a script of a family, the files of that family in its folder and below it, each with the name
+/// it has below `dir` (with `/`) and where it is, in the order of the names, and without the named file itself (it is pinned as `named_files` pins it). A link to a file is a file and one to
+/// a folder is looked into once, as `luau_files` does. The words that say why the folder holds too much.
+fn script_files(run: &[String], dir: &Path, caps: Caps) -> Result<Vec<(String, PathBuf)>, String> {
+    let named = named_files(run, dir);
+    let mut roots: Vec<(PathBuf, &'static [&'static str])> = Vec::new();
+    for (word, path) in &named {
+        let (Some(family), Some(root)) = (family_of(path), dir.join(word).parent().map(Path::to_path_buf)) else { continue };
+        if !roots.iter().any(|(seen, kind)| *seen == root && *kind == family) {
+            roots.push((root, family));
+        }
+    }
+    let skip: HashSet<&Path> = named.iter().map(|(_, path)| path.as_path()).collect();
+    let mut found: BTreeMap<String, PathBuf> = BTreeMap::new();
+    let (mut bytes, mut looked_at) = (0u64, 0usize);
+    for (root, family) in roots {
+        // The folders that were looked into, by where they really are: a link that leads back is no loop.
+        let mut led_into: HashSet<PathBuf> = HashSet::new();
+        let mut pending: Vec<PathBuf> = vec![root];
+        while let Some(folder) = pending.pop() {
+            if !std::fs::canonicalize(&folder).is_ok_and(|real| led_into.insert(real)) {
+                continue;
+            }
+            let unread = |err: std::io::Error| format!("a script plugin's folder cannot be read ({})", crate::io_words::why(&err));
+            let mut entries = std::fs::read_dir(&folder).map_err(unread)?.collect::<Result<Vec<_>, _>>().map_err(unread)?;
+            entries.sort_by_key(|entry| entry.file_name());
+            for entry in entries {
+                looked_at += 1;
+                if looked_at > caps.entries {
+                    return Err(format!("a script plugin's folder holds more than {} files and folders (a plugin is a few files)", caps.entries));
+                }
+                let name = entry.file_name();
+                let path = entry.path();
+                let Ok(kind) = entry.file_type() else { continue };
+                // What the entry is once a link is followed: a link that leads nowhere is neither.
+                let meta = if kind.is_symlink() { std::fs::metadata(&path).ok() } else { entry.metadata().ok() };
+                let Some(meta) = meta else { continue };
+                if meta.is_dir() {
+                    let lower = name.to_string_lossy().to_ascii_lowercase();
+                    if !lower.starts_with('.') && !NOT_THE_PROGRAMS.contains(&lower.as_str()) {
+                        pending.push(path);
+                    }
+                } else if meta.is_file() && family_of(&path).is_some_and(|kind| kind == family) && !skip.contains(path.as_path()) {
+                    bytes = bytes.saturating_add(meta.len());
+                    if bytes > caps.bytes {
+                        return Err(format!("a script plugin's script files weigh at most {} MiB together, and its folder has more", caps.bytes >> 20));
+                    }
+                    let rel = path.strip_prefix(dir).unwrap_or(&path).components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+                    found.insert(rel, path);
+                    if found.len() > caps.files {
+                        return Err(format!("a script plugin holds at most {} script files beside its program, and its folder has more", caps.files));
+                    }
+                }
+            }
+        }
+    }
+    Ok(found.into_iter().collect())
+}
+
+/// What an approval pins of the program that `run` names: one digest of the files that it names (`digest_at`), joined, for a Python or a Node program, by the script files that
+/// stand with them (`script_files`). A program with no such files has the digest of its named files and no other, as it always had, so an approval that was given before is
+/// still the approval. `None` when `run` names no file that is there; the words that say why where the folder holds more script files than a program is.
+pub fn pin(run: &[String], dir: &Path) -> Result<Option<String>, String> {
+    pin_at(run, dir, SystemTime::now(), MAX_READ, SCRIPT_CAPS)
+}
+
+fn pin_at(run: &[String], dir: &Path, now: SystemTime, max_read: u64, caps: Caps) -> Result<Option<String>, String> {
+    let Some(named) = digest_at(run, dir, now, max_read) else {
+        return Ok(None);
+    };
+    let beside = script_files(run, dir, caps)?;
+    if beside.is_empty() {
+        return Ok(Some(named));
+    }
+    // A version of the way it is written, so that a later way is another digest and not a half-read one.
+    let mut lines = format!("run-files scripts 1\n{named}\n");
+    for (rel, path) in &beside {
+        lines.push_str(rel);
+        lines.push('\0');
+        lines.push_str(&file_digest(path, now, max_read));
+        lines.push('\n');
+    }
+    Ok(Some(crate::sha256::hex(lines.as_bytes())))
+}
+
 /// One digest of what the files that `run` names hold, or `None` when it names none that is there. The word goes into it with the file's
-/// own digest, so that the same bytes under another name are another program.
+/// own digest, so that the same bytes under another name are another program. What the tests of a plain program read: `pin` is the one that an approval takes.
+#[cfg(test)]
 pub fn digest(run: &[String], dir: &Path) -> Option<String> {
-    digest_at(run, dir, SystemTime::now(), MAX_READ)
+    pin(run, dir).ok().flatten()
 }
 
 fn digest_at(run: &[String], dir: &Path, now: SystemTime, max_read: u64) -> Option<String> {
@@ -340,3 +454,8 @@ mod tests {
         assert_ne!(bytes_digest(b"one"), bytes_digest(b"two"));
     }
 }
+
+// What an approval pins of a script plugin: the program, and the script files of its language that stand with it.
+#[cfg(test)]
+#[path = "script_pin_tests.rs"]
+mod script_pin_tests;

@@ -875,8 +875,9 @@ pub struct DiscoveredPlugin {
     pub id: String,
     pub dir: PathBuf,
     pub manifest_sha256: Option<String>,
-    /// One digest of the files that the manifest's `run` line names inside the folder (`run_files::digest`), which an approval pins beside
-    /// the manifest's hash. None when the manifest is not valid, or names no file that is there: an interpreter, a program not yet built.
+    /// One digest of the files that the manifest's `run` line names inside the folder (`run_files::pin`), and, for a Python or a Node program, of the script
+    /// files that stand with them, which an approval pins beside the manifest's hash. None when the manifest is not valid, or names no file that is
+    /// there: an interpreter, a program not yet built.
     /// For a plugin of kind `luau` it is the digest of every `.luau` file of the folder (`luau_files::pin`, b2707): the code is what the approval pins.
     pub run_sha256: Option<String>,
     pub manifest: Result<PluginManifest, String>,
@@ -972,7 +973,15 @@ pub fn discover_one(folder_name: &str, dir: &Path) -> DiscoveredPlugin {
             }
         }
     } else {
-        parsed.as_ref().ok().and_then(|manifest| run_files::digest(&manifest.run, dir))
+        // A script program whose folder holds more script files than a program is cannot be pinned whole, so it is invalid in the words that say so, as a Luau folder is.
+        match parsed.as_ref().ok().map(|manifest| run_files::pin(&manifest.run, dir)) {
+            Some(Ok(digest)) => digest,
+            Some(Err(why)) => {
+                parsed = Err(why);
+                None
+            }
+            None => None,
+        }
     };
     DiscoveredPlugin {
         id: folder_name.to_string(),
@@ -4910,13 +4919,7 @@ fn apply_effects(
                         );
                     }
                     Err(err) => {
-                        follow_up.extend(engine.fail_plugin(
-                            &id,
-                            run_id,
-                            format!("failed to start `{}`: {}", program.display(), crate::io_words::why(&err)),
-                            false,
-                            now,
-                        ));
+                        follow_up.extend(engine.fail_plugin(&id, run_id, run_names::start_failure(&program, &err), false, now));
                     }
                 }
             }
@@ -5148,6 +5151,13 @@ mod prompt_tests;
 // The same through a real program: a stand-in plugin of `sh`, the supervisor and its pipes, and the clock that ends a question that no one answers (b2918).
 #[cfg(all(test, unix))]
 mod prompt_live_tests;
+// A plugin that is a script (Python or Node): what its approval pins, the SDK stamp of the copy that it carries, the words of an interpreter that is not there, and the host starting a starter.
+#[cfg(test)]
+mod script_approval_tests;
+#[cfg(test)]
+mod script_plugin_tests;
+#[cfg(test)]
+mod script_live_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -293,6 +293,22 @@ pub fn build_words(build: Option<&[String]>, plugin_dir: &Path) -> Option<String
     Some(crate::plugin_proto::shown(&words, crate::plugin_proto::SHOWN_AT_MOST))
 }
 
+/// What a plugin that has nothing to build is told: it has no `build` line and no `Cargo.toml`, as a Python or a Node plugin has none (its script is run as it is, `plugin_scaffold::Language`), or
+/// as a program that is a file of its own. `cargo build` in such a folder would only fail, so none is run and nothing is written.
+pub const NOTHING_TO_BUILD: &str = "nothing to build";
+
+/// The outcome of a build that has nothing to build: it ended well in no time, and the words say that a reload is all that an edit of the plugin needs.
+fn nothing_to_build(id: &str, data_dir: &Path) -> BuildOutcome {
+    let when = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    BuildOutcome {
+        exit_code: 0,
+        timed_out: false,
+        status: BuildStatus { ok: true, when: Some(when), message: Some(NOTHING_TO_BUILD.into()), binary: None, seconds: None, error: None, state: Some("ok".into()) },
+        stdout_summary: format!("{id}: {NOTHING_TO_BUILD}: it runs as it is, so after an edit `cursio plugin reload {id}` is all that it needs\n"),
+        log_path: build_log_path(data_dir, id),
+    }
+}
+
 /// What a build that did not start says (fix132 r4, F18: it was `failed to start build `cargo` in DIR: No such file or directory (os error 2)`).
 /// A plugin is a Rust program, so the program that is not there is nearly always `cargo` (or the `rustc` it runs): that is said as what to get,
 /// not as an errno. Another program that a plugin's own `build` line names is told by `io_words::not_started`, and a folder that is gone says so
@@ -366,6 +382,9 @@ pub fn build_plugin_dir(
     run_argv: Option<&[String]>,
     budgets: &Budgets,
 ) -> Result<BuildOutcome, String> {
+    if build_words(build_argv, plugin_dir).is_none() {
+        return Ok(nothing_to_build(id, data_dir));
+    }
     let default_argv: Vec<String> = DEFAULT_BUILD.iter().map(|word| word.to_string()).collect();
     let argv: &[String] = match build_argv {
         Some(a) if !a.is_empty() => a,
@@ -675,6 +694,10 @@ impl DevWatcher {
 
 /// Formats the output of one `cursio plugin dev` rebuild (`built in 4.1s` or compiler errors).
 pub fn format_dev_output(outcome: &BuildOutcome, reloaded: bool) -> String {
+    if outcome.status.ok && outcome.status.message.as_deref() == Some(NOTHING_TO_BUILD) {
+        // A plugin with nothing to build is only reloaded: there was no build to take time.
+        return if reloaded { "changed (reloaded)\n".to_string() } else { "changed\n".to_string() };
+    }
     if outcome.status.ok {
         let secs = outcome.status.seconds.unwrap_or(0.0);
         if reloaded {
@@ -789,7 +812,8 @@ extern "C" fn handle_dev_sigint(_sig: libc::c_int) {
 
 /// Runs `cursio plugin dev <id>`: watches `src/`, `Cargo.toml`, and `plugin.toml` with a 300 ms
 /// debounce, rebuilds on change, reloads when the plugin is enabled and approved, prints one line
-/// per build (`built in 4.1s` or the compiler errors), and exits cleanly on Ctrl-C.
+/// per build (`built in 4.1s` or the compiler errors), and exits cleanly on Ctrl-C. A plugin that has
+/// nothing to build (a Python or a Node script) is only reloaded, and the line says `changed`.
 pub fn run_dev_loop(
     id: &str,
     plugin_dir: &Path,
@@ -893,6 +917,10 @@ mod drain_tests;
 // The stand-in build of `tests` that is a script on a Unix, as a batch file on Windows.
 #[cfg(all(test, windows))]
 mod standin_batch_tests;
+
+// A plugin that has nothing to build (a Python or a Node script): the build says so and writes nothing, and the watch only reloads.
+#[cfg(test)]
+mod script_build_tests;
 
 #[cfg(test)]
 mod tests {

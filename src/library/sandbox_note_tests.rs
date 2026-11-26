@@ -40,6 +40,11 @@ fn what_the_skill_said_before_is_among_the_texts_that_are_brought_up_to_this_one
         .replace(
             "A helper that is there keeps its context and gets the next task: `agent_prompt` to ITS pane, also for what the person says of it (\"let it ...\"), never a new `agent_start`; a new helper is for separate work that has to run beside it. Several helpers: `agent_start` each with its `prompt` (its first turn) or",
             "Several helpers: `agent_start` each with its `prompt` (its first turn: the fastest way to give work, no second call) or",
+        )
+        // Mended to the new fact (b2606): the line about plugins now says Rust, Python or Node and sends an agent to `cursio plugin --skill`, so the text from before has the line as it was (the third replace).
+        .replace(
+            "A Cursio plugin is Rust, Python or Node: `cursio plugin new NAME`; `cursio plugin --skill` has the guide.",
+            "Cursio plugins are small Rust programs: `cursio plugin new NAME`; `cursio --skill` has the whole guide.",
         );
     assert_ne!(before, builtin_cursio_skill_md_with(false));
     assert_eq!(older_skill_text(&before), Some(false), "the text from before the clause is not in older_skill_texts.txt");

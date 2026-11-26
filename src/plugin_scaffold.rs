@@ -1,14 +1,94 @@
-//! `cursio plugin new`: scaffolds a self-contained Rust plugin crate in
-//! `~/.config/cursio/plugins/<id>/` with the single-file SDK (`src/cursio_plugin.rs`),
-//! fast-compile `Cargo.toml`, pre-resolved `Cargo.lock`, starter `src/main.rs`,
-//! `plugin.toml`, `.gitignore`, and `README.md`.
+//! `cursio plugin new`: scaffolds a self-contained plugin in `~/.config/cursio/plugins/<id>/` in the language that was asked for (`Language`).
+//!
+//! A Rust plugin is a crate with the single-file SDK (`src/cursio_plugin.rs`), fast-compile `Cargo.toml`, pre-resolved `Cargo.lock`, starter `src/main.rs`,
+//! `plugin.toml`, `.gitignore`, and `README.md`. A Python or a Node plugin is a script: `plugin.toml`, the SDK as one file (`src/cursio_plugin.py`, `.mjs`), a starter
+//! (`src/main.py`, `.mjs`), `.gitignore` and `README.md`, with no `build` line, because a person who has no compiler can write one and the host starts what `run` names.
+//! The three SDKs have the same host calls and events and the same stamp on their first line (`plugin_sdk_scripts` holds the probes that the tests drive them with);
+//! the guide that `cursio plugin --skill` prints and the README of each plugin are put together from the parts in `plugin_scaffold_guide/`.
 
 use crate::plugin_host::is_valid_plugin_id;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// Raw source of `extensions/cursio_plugin.rs` embedded into the `cursio` binary.
 pub const RAW_SDK_RS: &str = include_str!("../extensions/cursio_plugin.rs");
+
+/// Raw source of `extensions/cursio_plugin.py`, the Python SDK, embedded into the `cursio` binary. It has the Rust SDK's host calls and the same stamp.
+pub const RAW_SDK_PY: &str = include_str!("../extensions/cursio_plugin.py");
+
+/// Raw source of `extensions/cursio_plugin.mjs`, the Node SDK, embedded into the `cursio` binary. It has the Rust SDK's host calls (in camelCase) and the same stamp.
+pub const RAW_SDK_MJS: &str = include_str!("../extensions/cursio_plugin.mjs");
+
+/// The starter programs of a Python and a Node plugin: what the Rust starter does, with the SDK of the language.
+pub const STARTER_PY: &str = include_str!("../extensions/plugin_starters/main.py");
+pub const STARTER_MJS: &str = include_str!("../extensions/plugin_starters/main.mjs");
+
+/// What a plugin is written in: the template that `cursio plugin new` copies and the file of the SDK that goes with it. A plugin is a program that speaks one protocol, so the
+/// language is a choice about the person's machine: Python and Node need no compiler and have nothing to build, Rust makes the smallest program.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Language {
+    #[default]
+    Rust,
+    Python,
+    Node,
+}
+
+impl Language {
+    /// Every language there is a template for, the one that `plugin new` takes when none is asked for first.
+    pub const ALL: [Language; 3] = [Language::Rust, Language::Python, Language::Node];
+
+    /// The flag of `cursio plugin new` that asks for it.
+    pub fn flag(self) -> &'static str {
+        match self {
+            Language::Rust => "--rust",
+            Language::Python => "--python",
+            Language::Node => "--node",
+        }
+    }
+
+    /// Whether a plugin of this language is built before it runs: a Rust program is, and a script is run as it stands.
+    pub fn builds(self) -> bool {
+        self == Language::Rust
+    }
+
+    /// What a person calls it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Language::Rust => "Rust",
+            Language::Python => "Python",
+            Language::Node => "Node",
+        }
+    }
+
+    /// Where the plugin keeps its copy of the SDK, below its folder (`needs` reads the stamp on its first line).
+    pub fn sdk_file(self) -> &'static str {
+        match self {
+            Language::Rust => "src/cursio_plugin.rs",
+            Language::Python => "src/cursio_plugin.py",
+            Language::Node => "src/cursio_plugin.mjs",
+        }
+    }
+
+    /// Where the plugin's own program is, below its folder.
+    pub fn main_file(self) -> &'static str {
+        match self {
+            Language::Rust => "src/main.rs",
+            Language::Python => "src/main.py",
+            Language::Node => "src/main.mjs",
+        }
+    }
+
+    /// The `run` line of the manifest. A Rust plugin runs the program that its build makes; a script is run by its interpreter, which a Windows calls `python`
+    /// (the Store's `python3` there is a stub that opens the Store), and `-B` keeps Python from writing a `__pycache__` into the folder that `plugin dev` watches.
+    fn run_line(self, id: &str, windows: bool) -> String {
+        match self {
+            Language::Rust => format!("run = [\"target/release/{id}\"]\n"),
+            Language::Python => format!("run = [\"{}\", \"-B\", \"{}\"]\n", if windows { "python" } else { "python3" }, self.main_file()),
+            Language::Node => format!("run = [\"node\", \"{}\"]\n", self.main_file()),
+        }
+    }
+}
 
 /// The edition of the crate that the scaffold writes. The SDK is a file of Cursio's own crate, which is built in edition 2024, and it holds a
 /// let chain, which edition 2021 refuses: until 2026-10-29 the scaffold wrote 2021 and no plugin that `cursio plugin new` made ever built
@@ -20,17 +100,42 @@ pub const SCAFFOLD_EDITION: &str = "2024";
 /// an error about `let` expressions that does not say what to do.
 pub const SCAFFOLD_RUST_VERSION: &str = "1.88";
 
-/// Returns `src/cursio_plugin.rs` with the first line stamped by the `cursio` build that wrote it: the number of the SDK that is embedded here (the one on
-/// its own first line, which says which methods the copy has), and the build.
-pub fn stamped_sdk_rs() -> String {
+/// `raw`, the source of an SDK, with its first line stamped by the `cursio` build that writes it: the number of the SDK that is embedded here (the one on its own first
+/// line, which says which methods the copy has), and the build. `comment` is the line comment of the language (`//`, and `#` in Python), which the stamp begins with.
+fn stamp_sdk_source(raw: &str, comment: &str) -> String {
     let version = env!("CARGO_PKG_VERSION");
     let build = option_env!("CURSIO_BUILD").unwrap_or("dev");
-    let stamped = RAW_SDK_RS.split_once('\n').and_then(|(first, rest)| Some((first.strip_prefix("// cursio-plugin-sdk:")?, rest)));
+    let prefix = format!("{comment} cursio-plugin-sdk:");
+    let stamped = raw.split_once('\n').and_then(|(first, rest)| Some((first.strip_prefix(prefix.as_str())?, rest)));
     let (number, rest) = match stamped {
         Some((stamp, rest)) => (stamp.split_whitespace().next().unwrap_or("1"), rest),
-        None => ("1", RAW_SDK_RS),
+        None => ("1", raw),
     };
-    format!("// cursio-plugin-sdk: {number} (cursio {version}, build {build})\n{rest}")
+    format!("{prefix} {number} (cursio {version}, build {build})\n{rest}")
+}
+
+/// Returns `src/cursio_plugin.rs` with the first line stamped by the `cursio` build that wrote it.
+pub fn stamped_sdk_rs() -> String {
+    stamp_sdk_source(RAW_SDK_RS, "//")
+}
+
+/// Returns `src/cursio_plugin.py` with the first line stamped by the `cursio` build that wrote it.
+pub fn stamped_sdk_py() -> String {
+    stamp_sdk_source(RAW_SDK_PY, "#")
+}
+
+/// Returns `src/cursio_plugin.mjs` with the first line stamped by the `cursio` build that wrote it.
+pub fn stamped_sdk_mjs() -> String {
+    stamp_sdk_source(RAW_SDK_MJS, "//")
+}
+
+/// The copy of the SDK of `language` as a plugin made now carries it.
+pub fn stamped_sdk(language: Language) -> String {
+    match language {
+        Language::Rust => stamped_sdk_rs(),
+        Language::Python => stamped_sdk_py(),
+        Language::Node => stamped_sdk_mjs(),
+    }
 }
 
 /// Converts a kebab-case or snake_case plugin id (`open-prs`, `test_plug`) into a human-readable title (`Open Prs`, `Test Plug`).
@@ -71,19 +176,26 @@ fn toml_basic(text: &str) -> String {
     out
 }
 
-/// Renders the starter `plugin.toml` manifest for plugin `id`.
+/// Renders the starter `plugin.toml` manifest for the Rust plugin `id`, by the name it had when Rust was the only template (what the tests of the Rust scaffold call).
+#[cfg(test)]
 pub fn render_plugin_toml(id: &str, description: &str) -> String {
+    render_plugin_toml_for(id, description, Language::Rust)
+}
+
+/// Renders the starter `plugin.toml` manifest for plugin `id` in `language`: the `run` line is the program that the language's template makes or is, and only a Rust plugin has a
+/// `build` line (the host builds a plugin that has one, or a `Cargo.toml`, before it starts it, and a script has neither).
+pub fn render_plugin_toml_for(id: &str, description: &str, language: Language) -> String {
     let name = title_from_id(id);
     let escaped_desc = toml_basic(description);
+    let run = language.run_line(id, cfg!(windows));
+    let build = if language == Language::Rust { "build = [\"cargo\", \"build\", \"--release\"]\n" } else { "" };
     format!(
         r#"id = "{id}"
 name = "{name}"
 version = "0.1.0"
 description = "{escaped_desc}"
 protocol = 1
-run = ["target/release/{id}"]
-build = ["cargo", "build", "--release"]
-
+{run}{build}
 [[commands]]
 id = "status"
 title = "{name}: Agent Status"
@@ -351,180 +463,140 @@ fn main() {{
     )
 }
 
-/// Long one-page plugin authoring guide written to `<plugin>/README.md` and printed by
-/// `cursio plugin --skill`.
-pub fn plugin_authoring_guide_md() -> &'static str {
-    r#"# Writing a Cursio Plugin (Rust)
+/// The parts of the guide, in `plugin_scaffold_guide/`. A part that is one language's own has its name in its file's (`loop_python.md`); the rest is every language's, with the two places
+/// that differ (`@STAMP@` in the schema, the `run` and `build` lines that stand between its two halves) written by `compose_guide`.
+const INTRO_ALL: &str = include_str!("plugin_scaffold_guide/intro_all.md");
+const INTRO_RUST: &str = include_str!("plugin_scaffold_guide/intro_rust.md");
+const INTRO_PYTHON: &str = include_str!("plugin_scaffold_guide/intro_python.md");
+const INTRO_NODE: &str = include_str!("plugin_scaffold_guide/intro_node.md");
+const PICK: &str = include_str!("plugin_scaffold_guide/pick.md");
+const LOOP_RUST: &str = include_str!("plugin_scaffold_guide/loop_rust.md");
+const LOOP_PYTHON: &str = include_str!("plugin_scaffold_guide/loop_python.md");
+const LOOP_NODE: &str = include_str!("plugin_scaffold_guide/loop_node.md");
+const LOOP_TAIL: &str = include_str!("plugin_scaffold_guide/loop_tail.md");
+const SCHEMA_A: &str = include_str!("plugin_scaffold_guide/schema_a.md");
+const SCHEMA_B: &str = include_str!("plugin_scaffold_guide/schema_b.md");
+const SDK_RUST: &str = include_str!("plugin_scaffold_guide/sdk_rust.md");
+const SDK_PYTHON: &str = include_str!("plugin_scaffold_guide/sdk_python.md");
+const SDK_NODE: &str = include_str!("plugin_scaffold_guide/sdk_node.md");
+const ASKING: &str = include_str!("plugin_scaffold_guide/asking.md");
+const LIMITS: &str = include_str!("plugin_scaffold_guide/limits.md");
+const LIMITS_PYTHON: &str = include_str!("plugin_scaffold_guide/limits_python.md");
+const LIMITS_NODE: &str = include_str!("plugin_scaffold_guide/limits_node.md");
 
-A Cursio plugin is a small standalone Rust binary in `~/.config/cursio/plugins/<id>/` that the
-session server starts beside itself and talks to over `stdin` and `stdout` using newline-delimited
-JSON-RPC 2.0. The single-file SDK in `src/cursio_plugin.rs` hides the wire protocol and gives you
-typed callbacks, host calls, and declarative `tsp` surface builders.
-
-## The Authoring Loop
-
-1. **Scaffold once**:
-   ```sh
-   cursio plugin new <id> --description "What this plugin does"
-   ```
-   This creates `~/.config/cursio/plugins/<id>/` with `plugin.toml`, `Cargo.toml`, `Cargo.lock`,
-   `src/cursio_plugin.rs`, and `src/main.rs`. The plugin starts **Off**.
-2. **Edit `plugin.toml` and `src/main.rs`**:
-   Keep `serde` and `serde_json` as the only dependencies so builds stay fast and offline.
-   The scaffold is Rust edition 2024 with `rust-version = "1.88"`: it needs Rust 1.88 or newer, and
-   an older Cargo refuses it (`rustup update` brings a newer one).
-3. **Build and inspect compiler errors**:
-   ```sh
-   cursio plugin build <id>
-   ```
-   Prints at most the first 40 lines of compiler errors (`file:line:col`) and writes the full output
-   to `<data_dir>/plugins/<id>/build.log`.
-4. **Reload or watch**:
-   - If the plugin is already enabled: `cursio plugin reload <id>`
-   - Or run `cursio plugin dev <id>` to watch `src/`, `Cargo.toml`, and `plugin.toml`, rebuild on
-     every save, and reload automatically when enabled.
-   - Read runtime logs with `cursio plugin logs <id>`. `cursio plugin doctor` says why a plugin is not
-     running: after a failed build it names the `build.log` and says to fix the source and run
-     `cursio plugin build <id>` again; a build that could not even start (no Rust) says what was missing.
-   - A plugin that the person turned on stops with **Needs approval** when its `plugin.toml` or the
-     program that `run` names changes, and a build changes the program. `reload` says so; ask the
-     person to turn it on again (step 5).
-5. **Ask the person to turn it on**:
-   Cursio's own commands keep an agent from turning a plugin on: `cursio plugin enable <id>`
-   refuses inside an agent pane (`$CURSIO_PANE`) and asks for a terminal, and the person turns it
-   on in **Settings -> Plugins** in the Cursio window or by running that command in their own
-   terminal outside any agent pane. You must not look for another way round it. Tell the user
-   how to enable it and remind them: *turn on only plugins you wrote or trust*.
-
-## `plugin.toml` Schema
-
-```toml
-id = "my-plugin"
-name = "My Plugin"
-version = "0.1.0"
-description = "Short summary shown in Settings -> Plugins"
-protocol = 1
-run = ["target/release/my-plugin"]
-build = ["cargo", "build", "--release"]
-# Optional: plain words for what the plugin uses; the Turn on card shows them as "Declares: ..." (declared, not enforced), but "places", which Cursio keeps (below).
-capabilities = ["panes.read", "ui.rail"]
-# Optional: the lowest Cursio build it runs on; Turn on refuses an older Cursio and says which one is needed.
-engines = { cursio = "0.1.0-alpha.1" }
-# Optional: the plugin is asked at the end of an agent's turn (`turn.check`) and may HOLD Done with a reason; it can never allow anything.
-checks_turns = true
-
-[[commands]]
-id = "sync"
-title = "My Plugin: Sync"
-keywords = ["sync"]
-description = "Optional palette subtitle"
-
-[[rail]]
-id = "status"
-title = "Status"
-
-[[panels]]
-id = "overview"
-title = "Overview"
-
-[[settings]]
-key = "repo"
-kind = "text" # "switch" | "number" | "text" | "choice"
-title = "Repository"
-default = "owner/repo"
-```
-
-`capabilities` is optional: up to 24 plain words (lower case, digits, `.`, `-`, `_`, from a letter) for what the plugin uses. The Turn on card
-shows them as `Declares: ...` and says they are declared, not enforced: Cursio checks none of them, so do not rely on them for safety, but one.
-
-`places` is the word that Cursio keeps. A plugin that fills a place of the window (the chip by a pane's title with `ui.place.set`, the ground behind an empty Thread with `[[backgrounds]]`)
-must have written `capabilities = ["places"]`: without it `ui.place.set` is refused with `permission_denied` (taking a chip away too) and its scenes are left out. The Turn on card shows it as
-`Places: ...` and says it is declared, enforced, and Settings -> Places lists every place with the shape of its data and its limits. A plugin that adds the word is turned on again.
-
-`engines` is optional too, and goes above the first table: `engines.cursio` is the lowest Cursio build the plugin runs on (a version such as `0.1.0-alpha.1`). Turn on refuses an older Cursio and says which
-one is needed. The first line of `src/cursio_plugin.rs` is the stamp of the SDK (`// cursio-plugin-sdk: 1`, or `1.2` with a minor): a stamp that is not a number,
-or one newer than the SDK this Cursio has, is refused at Turn on in words.
-
-`checks_turns = true` is optional and goes above the first table: the host asks the plugin `turn.check` (`{ pane, ts, agent, cwd, summary, changed }`: the agent's
-last words, at most 2,000 characters, and the files the turn changed, at most 200) when an agent's turn ends, together with every other plugin that checks, and
-the plugin answers `{ "verdict": "pass" | "hold" | "ask", "reason": "at most 200 characters" }` within two seconds. `hold` keeps the turn from being Done: the pane says
-`Needs you`, `Held by <plugin>: <reason>`, and only the person's `Done anyway` lets it go; `ask` is a hold that also asks `Done?` in the Thread, with `Done anyway` and
-`Tell the agent`. Any other answer, a late one, a crash and a plugin that is off are a `pass` and show nothing. A plugin can never allow an agent's permission ask,
-mark a turn done or release a hold, and one that held three turn ends of a pane in a row is no longer asked about that pane. The Turn on card says `Checks a turn at
-its end: can hold Done, never allow`, and a plugin that adds the key is turned on again.
-
-## SDK Quick Reference (`src/cursio_plugin.rs`)
-
-Implement `cursio_plugin::Plugin` and pass your struct to `cursio_plugin::run(...)`:
-
-- **`init(&mut self, ctx: &mut Ctx, init: Init) -> Result<InitReply, Error>`**:
-  Subscribe to workspace events (`"pane_started"`, `"pane_exited"`, `"agent_state"`,
-  `"subagent_wake"`, `"command_started"`, `"command_finished"`, `"cwd_changed"`) and return initial
-  rail chips, dynamic commands, or panels.
-- **`command(&mut self, ctx: &mut Ctx, id: &str, pane: Option<u32>) -> Result<(), Error>`**:
-  Handle a palette command or rail chip click.
-- **`event(&mut self, ctx: &mut Ctx, event: Event)`**:
-  React to subscribed workspace events.
-- **Host calls on `Ctx`**:
-  - `ctx.host_info()`, `ctx.settings()`
-  - `ctx.panes_list()`, `ctx.panes_focused()`, `ctx.panes_read(pane, lines)`,
-    `ctx.panes_send(pane, text, enter)`, `ctx.panes_keys(pane, keys)`,
-    `ctx.panes_spawn(SpawnOpts::new())`, `ctx.panes_close(pane, subtree)`
-  - `ctx.agents_start(AgentStartOpts::new(agent, prompt))`, `ctx.agents_prompt(pane, text)`,
-    `ctx.agents_wait(opts)`, `ctx.agents_answer(pane, option, label)`, `ctx.agents_roster()`,
-    `ctx.agents_explain(pane)`, `ctx.agents_deny(pane)` (the one answer a plugin may give at a
-    helper's permission ask: the agent's own No)
-  - `ctx.kv_get(key)`, `ctx.kv_get_str(key)`, `ctx.kv_get_i64(key)`, `ctx.kv_set(key, val)`,
-    `ctx.kv_delete(key)` (stored in `<data_dir>/plugins/<id>/kv.json`, 256 KiB cap)
-  - `ctx.info(msg)`, `ctx.warn(msg)`, `ctx.error(msg)` (written to `<data_dir>/plugins/<id>/log.txt`)
-  - `ctx.toast(Tone::Info, title, sub)`, `ctx.rail_set(chip)`, `ctx.rail_clear(id)`,
-    `ctx.panel_set(id, title, Doc::new(root))`, `ctx.open(path_or_url)`
-  - `ctx.call_raw("ui.input", json!({ "title": "Branch name" }))` and `ctx.call_raw("ui.pick", json!({ "title": "Which one?", "items": [..] }))` ask the person a question
-    (see **Asking the person** below)
-- **Declarative surfaces (`Doc` & `Node`)**:
-  Build panels out of Cursio's native `tsp` blocks: `Node::col`, `Node::row`, `Node::card`,
-  `Node::section`, `Node::text`, `Node::md`, `Node::code`, `Node::diff`, `Node::kv`, `Node::badge`,
-  `Node::list`, `Node::item`, `Node::tabs`, `Node::input`, `Node::status`, `Node::spinner`,
-  `Node::progress`, `Node::rule`, `Node::spacer`.
-
-## Asking the person
-
-A command that needs an argument, or a task that must know which of several, can ask the person while it runs. The question is drawn in the one search of the Cursio window, one at a time, and the call
-waits for the answer (your `command` callback is blocked in it, and the events meant for you wait behind it):
-
-- `ui.input { title, placeholder?, value?, confirm?, timeout? }` answers `{ value }`: one line of text. `title` is the question; `value` is what the line holds to begin with; `confirm` is what Enter does, in a word or two.
-- `ui.pick { title, items, multiple?, allow_other?, placeholder?, value?, confirm?, timeout? }` answers `{ ids, text? }`. `items` are at most 2,000, each a plain string or
-  `{ id, title?, subtitle?, icon?, detail?, selected? }` (an id is yours and each is used once). With `multiple` the person ticks rows and finishes; with `allow_other` the words that they type in place of a row
-  come back as `text`. You are never given an id that you did not offer.
-- `timeout` is in seconds: 300 when you give none, at most 3600. While the person is asked, your own 2-second budgets stop.
-- A command that the person runs (a button, a row of the search) is told as done once your question is open, so nothing waits for the person. A tool (an agent's call) and a `[[cli]]` command have a caller that waits
-  only as long as its own limit (a tool: its `timeout_ms` and two seconds; a CLI command: five seconds): a question asked inside one that is not answered by then is still open for the person, but the caller has
-  been told that it timed out. Ask in a command, not in a call that must answer quickly.
-- When there is no answer the call is an error whose code is one of `cancelled` (the person closed it), `timeout`, `no_client` (no window is attached: an Automation that runs with no window gets this, so
-  have a way out), `unsupported` (no window here can draw a question), `busy` (a question is open already: one at a time, of all plugins) and `failed`. Treat all six as "no answer", never as a yes.
-- A question changes nothing by itself and is never an approval: it asks for words, and what you do with them is yours.
-
-## Limits & Rules
-
-- **Budgets**: each `init` or `command` call has a **2 s** timeout; each JSON line is at most
-  **256 KiB**; resident memory is capped at **64 MiB**; events are rate-limited to **20/s** (`agent_state`
-  bursts coalesce over 250 ms); **3 failures within 60 s** trip the circuit breaker to `Failed`.
-- **Scrubbed environment**: plugins run with a clean environment. Secret keys (`ANTHROPIC_API_KEY`,
-  `OPENAI_API_KEY`, `GITHUB_TOKEN`, etc.) are stripped unless the user explicitly lists them in
-  `[plugin.<id>] env = ["GITHUB_TOKEN"]` in `~/.config/cursio/config.toml`.
-- **Ownership & safety**: a plugin may only send keys to or close panes it spawned itself. Never
-  start other coding agents (`agents_start`) unless the user explicitly asked for it in words, and
-  never open pseudo-terminals (`pty`) inside a plugin.
-"#
+/// The sentence of the schema that says where the stamp of the SDK is and what it looks like: one language's, or all three's.
+fn stamp_sentence(language: Option<Language>) -> String {
+    match language {
+        None => "The first line of the SDK's copy (`src/cursio_plugin.rs`, `.py` or `.mjs`) is the stamp of the SDK (`// cursio-plugin-sdk: 1`, `# cursio-plugin-sdk: 1` in Python, or `1.2` with a minor)".to_string(),
+        Some(Language::Python) => "The first line of `src/cursio_plugin.py` is the stamp of the SDK (`# cursio-plugin-sdk: 1`, or `1.2` with a minor)".to_string(),
+        Some(language) => format!("The first line of `{}` is the stamp of the SDK (`// cursio-plugin-sdk: 1`, or `1.2` with a minor)", language.sdk_file()),
+    }
 }
 
-/// Scaffolds a new Rust plugin at `plugins_dir/<id>`.
+/// The `run` and `build` lines that the schema's example shows: the language's, or for the whole guide the Rust ones and a comment that says the other two.
+fn schema_run_lines(language: Option<Language>) -> String {
+    match language {
+        None => format!(
+            "{}{}# Python: run = [\"python3\", \"-B\", \"src/main.py\"], Node: run = [\"node\", \"src/main.mjs\"]; neither has a build line.\n",
+            Language::Rust.run_line("my-plugin", false),
+            "build = [\"cargo\", \"build\", \"--release\"]\n"
+        ),
+        Some(Language::Rust) => format!("{}build = [\"cargo\", \"build\", \"--release\"]\n", Language::Rust.run_line("my-plugin", false)),
+        Some(language) => language.run_line("my-plugin", false),
+    }
+}
+
+/// The text of one guide: the whole one that `cursio plugin --skill` prints (every language, and how to pick), or the README of a plugin of one language, which has that language's
+/// loop, schema lines, SDK and limits and none of the others'.
+fn compose_guide(language: Option<Language>) -> String {
+    let in_play: Vec<Language> = language.map_or_else(|| Language::ALL.to_vec(), |one| vec![one]);
+    let steps_of = |one: Language| match one {
+        Language::Rust => LOOP_RUST,
+        Language::Python => LOOP_PYTHON,
+        Language::Node => LOOP_NODE,
+    };
+    let mut out = String::with_capacity(32 * 1024);
+    out.push_str(match language {
+        None => INTRO_ALL,
+        Some(Language::Rust) => INTRO_RUST,
+        Some(Language::Python) => INTRO_PYTHON,
+        Some(Language::Node) => INTRO_NODE,
+    });
+    if language.is_none() {
+        out.push_str(PICK);
+    }
+    match language {
+        Some(one) => out.push_str(steps_of(one)),
+        None => {
+            out.push_str("## The Authoring Loop\n\nSteps 1 to 3 are the language's own, and steps 4 and 5 are the same for all three.\n\n");
+            for one in &in_play {
+                out.push_str(&format!("### {}\n\n", one.name()));
+                out.push_str(steps_of(*one).trim_start_matches("## The Authoring Loop\n\n"));
+                out.push('\n');
+            }
+            out.push_str("### Then, in every language\n\n");
+        }
+    }
+    out.push_str(LOOP_TAIL);
+    out.push_str(SCHEMA_A);
+    out.push_str(&schema_run_lines(language));
+    out.push_str(&SCHEMA_B.replace("@STAMP@", &stamp_sentence(language)));
+    for one in &in_play {
+        out.push_str(match one {
+            Language::Rust => SDK_RUST,
+            Language::Python => SDK_PYTHON,
+            Language::Node => SDK_NODE,
+        });
+    }
+    out.push_str(ASKING);
+    out.push_str(LIMITS);
+    for one in &in_play {
+        out.push_str(match one {
+            Language::Rust => "",
+            Language::Python => LIMITS_PYTHON,
+            Language::Node => LIMITS_NODE,
+        });
+    }
+    out
+}
+
+/// The guides, put together once: the whole one, then the README of each language in the order of `Language::ALL`.
+fn guides() -> &'static [String; 4] {
+    static GUIDES: OnceLock<[String; 4]> = OnceLock::new();
+    GUIDES.get_or_init(|| [compose_guide(None), compose_guide(Some(Language::Rust)), compose_guide(Some(Language::Python)), compose_guide(Some(Language::Node))])
+}
+
+/// The one-page plugin authoring guide that `cursio plugin --skill` prints: how to pick a language, and the loop, the schema, the SDK and the limits of each of the three.
+pub fn plugin_authoring_guide_md() -> &'static str {
+    &guides()[0]
+}
+
+/// The README that a plugin of `language` is scaffolded with: the guide for that language alone.
+pub fn plugin_readme_md(language: Language) -> &'static str {
+    &guides()[1 + language as usize]
+}
+
+/// Scaffolds a new Rust plugin at `plugins_dir/<id>`, by the name it had when Rust was the only template (what the tests of the Rust scaffold call).
 ///
 /// Refuses invalid plugin identifiers and refuses to overwrite an existing folder.
+#[cfg(test)]
 pub fn scaffold_plugin(
     plugins_dir: &Path,
     id: &str,
     description: Option<&str>,
+) -> Result<PathBuf, String> {
+    scaffold_plugin_in(plugins_dir, id, description, Language::Rust)
+}
+
+/// Scaffolds a new plugin in `language` at `plugins_dir/<id>`: the files of its template, with the SDK stamped by this build and a README that is the guide for the language.
+///
+/// Refuses invalid plugin identifiers and refuses to overwrite an existing folder. The id is the name of the crate and of its program in Rust, so a Rust plugin has the extra rules of
+/// Cargo's names; a script's folder has no such name, and its id is only the folder's.
+pub fn scaffold_plugin_in(
+    plugins_dir: &Path,
+    id: &str,
+    description: Option<&str>,
+    language: Language,
 ) -> Result<PathBuf, String> {
     if !is_valid_plugin_id(id) {
         return Err(format!(
@@ -537,12 +609,12 @@ pub fn scaffold_plugin(
         return Err(format!("plugin id `{id}` is a name that Windows keeps for a device, so no folder can be called that there"));
     }
     // The id is the name of the crate (`name = "ID"` in `Cargo.toml`), and Cargo refuses a package name that begins with a digit (`2fa`): a plugin made so is one that nothing can build.
-    if id.chars().next().is_some_and(|first| first.is_ascii_digit()) {
+    if language == Language::Rust && id.chars().next().is_some_and(|first| first.is_ascii_digit()) {
         return Err(format!("plugin id `{id}` begins with a digit, and it is the name of the Rust crate, which Cargo does not take so: begin it with a letter"));
     }
     // The crate makes a program of the same name (`target/release/ID`), and Cargo refuses the manifest of a crate whose program is called by the name of a folder that it keeps in
     // `target/release` (`the binary target name `deps` is forbidden, it conflicts with cargo's build directory names`): a plugin made so is one that nothing can build either.
-    if matches!(id, "build" | "deps" | "examples" | "incremental") {
+    if language == Language::Rust && matches!(id, "build" | "deps" | "examples" | "incremental") {
         return Err(format!("plugin id `{id}` is the name of a folder that Cargo keeps in `target`, and it is the name of the program that the crate makes, which Cargo does not take so: choose another id"));
     }
     let dir = plugins_dir.join(id);
@@ -575,21 +647,30 @@ pub fn scaffold_plugin(
         .filter(|s| !s.is_empty())
         .unwrap_or("A Cursio plugin");
 
-    let files: [(&str, String); 7] = [
-        ("plugin.toml", render_plugin_toml(id, desc)),
-        ("Cargo.toml", render_cargo_toml(id)),
-        ("Cargo.lock", render_cargo_lock(id)),
-        (".gitignore", "target/\n".to_string()),
-        ("README.md", plugin_authoring_guide_md().to_string()),
-        ("src/cursio_plugin.rs", stamped_sdk_rs()),
-        ("src/main.rs", render_main_rs(id)),
-    ];
+    let files: Vec<(&str, String)> = match language {
+        Language::Rust => vec![
+            ("plugin.toml", render_plugin_toml_for(id, desc, language)),
+            ("Cargo.toml", render_cargo_toml(id)),
+            ("Cargo.lock", render_cargo_lock(id)),
+            (".gitignore", "target/\n".to_string()),
+            ("README.md", plugin_readme_md(language).to_string()),
+            (language.sdk_file(), stamped_sdk(language)),
+            (language.main_file(), render_main_rs(id)),
+        ],
+        Language::Python | Language::Node => vec![
+            ("plugin.toml", render_plugin_toml_for(id, desc, language)),
+            (".gitignore", if language == Language::Python { "__pycache__/\n" } else { "node_modules/\n" }.to_string()),
+            ("README.md", plugin_readme_md(language).to_string()),
+            (language.sdk_file(), stamped_sdk(language)),
+            (language.main_file(), if language == Language::Python { STARTER_PY } else { STARTER_MJS }.to_string()),
+        ],
+    };
     write_crate(&dir, &files)?;
 
     Ok(dir)
 }
 
-/// Writes the files of a crate below `dir`, the folder that this call made, and where one cannot be written takes `dir` away again with what was written into it: a folder with
+/// Writes the files of a plugin below `dir`, the folder that this call made, and where one cannot be written takes `dir` away again with what was written into it: a folder with
 /// a `plugin.toml` in it and no crate is a plugin that is listed and cannot be built, and `plugin new` would then refuse its id as one that is made already.
 fn write_crate(dir: &Path, files: &[(&str, String)]) -> Result<(), String> {
     let written = files.iter().try_for_each(|(rel, content)| {
@@ -746,4 +827,9 @@ mod stopped_tests;
 #[cfg(test)]
 #[path = "plugin_scaffold_crate_name_tests.rs"]
 mod crate_name_tests;
+
+// The template of each language: its files, its manifest, and the copy of the SDK that it carries.
+#[cfg(test)]
+#[path = "plugin_scaffold_languages_tests.rs"]
+mod languages_tests;
 

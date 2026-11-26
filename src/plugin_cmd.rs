@@ -7,6 +7,7 @@ use crate::control::{self, Args};
 use crate::plugin_host::{self, ApprovalStore, Budgets, Engine};
 use crate::plugin_install::UpdateOutcome;
 use crate::plugin_proto::{BuildStatus, PluginStatus, PluginSummary};
+use crate::plugin_scaffold::Language;
 use crate::server::Line;
 use crate::wire::{Reply, Request};
 use std::io::{IsTerminal, Write};
@@ -28,12 +29,12 @@ usage: cursio plugin list [--json]
            what is wrong with each plugin that is not running
        cursio plugin check DIR [--call NAME [--with JSON]] [--json]
            load the plugin in a folder and draw it once, changing nothing of yours (Luau code is run, a program is not); ends with 1 when anything is wrong
-       cursio plugin new ID [--rust] [--description TEXT]
-           scaffold a new Rust plugin in ~/.config/cursio/plugins/ID (--rust is the only template)
+       cursio plugin new ID [--rust | --python | --node] [--description TEXT]
+           scaffold a new plugin in ~/.config/cursio/plugins/ID: a Rust program (the default, built with cargo), or a Python 3.8+ or a Node 18+ script (run as it is, nothing to build)
        cursio plugin build ID [--release] [--json]
-           build a plugin in a scrubbed environment and print compiler diagnostics
+           build a plugin in a scrubbed environment and print compiler diagnostics (a script has nothing to build and says so)
        cursio plugin dev ID
-           watch src/, Cargo.toml and plugin.toml, rebuild on change and reload when on
+           watch src/, Cargo.toml and plugin.toml, rebuild on change and reload when on (a script is only reloaded)
        cursio plugin install SOURCE [--ref REF] [--build]
            install a plugin from a git URL, owner/repo, folder, or catalog name (always OFF)
        cursio plugin update ID | --all
@@ -822,22 +823,36 @@ fn new_plugin(rest: &[String]) -> Result<i32, String> {
     }
     for word in rest {
         if matches!(word.as_str(), "--ts" | "--js" | "--wasm") {
-            return Err("Cursio plugins are Rust programs (`--rust` is the only template)".to_string());
+            return Err("Cursio plugins are Rust, Python or Node programs (`--rust`, `--python` or `--node`; there is no template for TypeScript, JavaScript or WebAssembly)".to_string());
         }
     }
-    let args = Args::read(rest, &["--rust"], &["--description"])?;
+    let args = Args::read(rest, &["--rust", "--python", "--node"], &["--description"])?;
+    let asked: Vec<Language> = Language::ALL.into_iter().filter(|language| args.flag(&[language.flag()])).collect();
+    if asked.len() > 1 {
+        return Err("a plugin is in one language: `--rust`, `--python` or `--node`, not more than one".to_string());
+    }
+    let language = asked.first().copied().unwrap_or_default();
     let [id] = args.words.as_slice() else {
-        return Err("which plugin? `cursio plugin new ID [--rust] [--description TEXT]`".to_string());
+        return Err("which plugin? `cursio plugin new ID [--rust | --python | --node] [--description TEXT]`".to_string());
     };
-    let dir = crate::plugin_scaffold::scaffold_plugin(
+    let dir = crate::plugin_scaffold::scaffold_plugin_in(
         &config::plugins_dir(),
         id,
         args.option(&["--description"]),
+        language,
     )?;
-    println!(
-        "{id}: scaffolded in {} (off; build with `cursio plugin build {id}`, enable with `cursio plugin enable {id}` in your terminal)",
-        dir.display()
-    );
+    if language.builds() {
+        println!(
+            "{id}: scaffolded in {} (off; build with `cursio plugin build {id}`, enable with `cursio plugin enable {id}` in your terminal)",
+            dir.display()
+        );
+    } else {
+        println!(
+            "{id}: scaffolded in {} (off; nothing to build: edit `{}`, then enable with `cursio plugin enable {id}` in your terminal)",
+            dir.display(),
+            language.main_file()
+        );
+    }
     Ok(0)
 }
 
@@ -1481,6 +1496,12 @@ mod tests {
 #[cfg(test)]
 #[path = "plugin_sdk_tests.rs"]
 mod plugin_sdk_tests;
+#[cfg(test)]
+#[path = "plugin_sdk_scripts_tests.rs"]
+mod plugin_sdk_scripts_tests;
+#[cfg(test)]
+#[path = "plugin_cmd_languages_tests.rs"]
+mod plugin_cmd_languages_tests;
 
 #[cfg(test)]
 #[path = "plugin_turn_on_tests.rs"]
