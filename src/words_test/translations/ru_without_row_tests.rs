@@ -15,13 +15,13 @@ use super::*;
 /// tail red: the work that had asked for texts before the meter existed brings 2 more of Thread and 99 more of Other window files (a pack that wrapped bare English in `tr!` and
 /// wrote no row yet), and the areas that fell since the meter was written (Workspace, Palette, Rail) are set to what they are now. The pack that lands last lowers a row to what is left.
 const RU_WITHOUT_ROW: [(&str, usize); 7] = [
-    ("Workspace", 779),
-    ("Settings", 6),
-    ("Thread", 1141),
-    ("Other window files", 679),
-    ("Palette", 580),
-    ("Rail, Manager, Board", 172),
-    ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 218),
+    ("Workspace", 464),
+    ("Settings", 428),
+    ("Thread", 1087),
+    ("Other window files", 231),
+    ("Palette", 568),
+    ("Rail, Manager, Board", 0),
+    ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 205),
 ];
 
 /// The file of a place that `asked()` gives (`src/palette.rs:120`).
