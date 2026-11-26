@@ -376,10 +376,11 @@ impl ChatView {
     }
 }
 
-/// The head: how many panes the chat started and how they stand, and the chevron that opens or shuts the list. It has no sign before its words: the card is
-/// the open state of the tab `Agents N`, which says what it holds, and a helper is no git branch. With no pane started and a start refused, it is the refusal.
+/// The head: how many panes the chat started and how they stand, and the chevron that folds the list under it or opens it again. It has no sign before its words: the card
+/// is the open state of the tab `Agents N` and the tab stands aside while the card is up (`ChatView::foot`), so the head is the card's name, and a press on it shuts the card, as the
+/// head of the roster does. A helper is no git branch. With no pane started and a start refused, it is the refusal.
 fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, buttons: Vec<AnyElement>) -> AnyElement {
-    let toggle = view.clone();
+    let shut = view.clone();
     let dim = dim(theme);
     let refused_only = bar.kids.is_empty();
     let failed = bar.kids.iter().any(|kin| kin.look == Look::Error);
@@ -405,10 +406,13 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, but
         .when_some(bar.refused.as_ref().filter(|_| refused_only).and_then(|note| Some((note.clone(), family::refusal_hint(note)?))), |this, (note, means)| {
             this.tooltip(widgets::tip_with(note, means, theme))
         })
-        .when(!refused_only, |this| {
-            this.cursor_pointer().hover(|style| style.bg(theme.pill_hover)).on_click(move |_: &ClickEvent, _, cx| {
-                toggle.update(cx, |this, cx| this.toggle_family(cx)).ok();
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.pill_hover))
+        .on_click(move |_: &ClickEvent, _, cx| {
+            shut.update(cx, |this, cx| {
+                this.foot_close(cx);
             })
+            .ok();
         })
         .child(named(
             div()
@@ -424,8 +428,27 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, but
         .child(div().flex_1())
         .children(buttons)
         .children(bar.cost.words().filter(|_| !refused_only).map(|words| cost_chip(&bar.cost, words, dim, theme)))
-        .when(!refused_only, |this| this.child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_UP }, 12.0, theme.text_faint)));
+        .when(!refused_only, |this| this.child(fold_of(open, theme, view)));
     named(head, || "chat-family-pill".to_string()).into_any_element()
+}
+
+/// The chevron at the head's right end: it folds the list to the head alone and opens it again. A press on it is not one on the head, which shuts the card; its box is 20 points
+/// across (the glyph is 12) and takes no more room than the glyph did.
+fn fold_of(open: bool, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    let fold = view.clone();
+    let chevron = div()
+        .id("chat-family-fold")
+        .flex_none()
+        .p(px(4.0))
+        .m(px(-4.0))
+        .rounded(px(design::R_SMALL))
+        .cursor_pointer()
+        .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_UP }, 12.0, theme.text_faint))
+        .on_click(move |_: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            fold.update(cx, |this, cx| this.toggle_family(cx)).ok();
+        });
+    named(chevron, || "chat-family-fold".to_string()).into_any_element()
 }
 
 /// The list's width, in points, from which the head has room for `Stop all` beside the words that say how many panes were started and how they stand: in

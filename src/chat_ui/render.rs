@@ -1079,7 +1079,7 @@ impl ChatView {
         let band = if over.docked && band.is_some() { self.states.update(cx, |states, cx| states.band(true, band_height, cx)) } else { band };
         // The list of what can be named stands 8 points over what is highest over the card, which is the strip: all of it is over the card, so the list clears the
         // strip and not only the card, and so do the strips that stand over the field in the flow (below).
-        let lift = if over.line.is_some() { foot_chips::STRIP } else { 0.0 };
+        let lift = if over.line.is_some() || over.reserved { foot_chips::STRIP } else { 0.0 };
         // The way back to the latest stands S2 over the strip: the scroller lifts it one rem (16) and its renderer adds the rest.
         strip_reach.set((lift - 16.0).max(0.0));
         // Where the field stands: in the middle of the pane, or at the foot, where a list of offers that would reach over the head puts it.
