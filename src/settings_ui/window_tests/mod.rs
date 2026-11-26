@@ -499,8 +499,6 @@ mod account_rename_remove;
 mod limits_left_row;
 // The row `Warn when a limit is near` of the Notifications page: the earlier line of a limit, once for each window of a plan.
 mod limit_near_row;
-// The row `Ask before an old Thread` under More on the Agents page: the question before a cold resume of a Claude Code Thread.
-mod ask_cold_row;
 // Gemini CLI at the one version where its hooks were seen not to run over ACP: `Needs an update`, the card's words under the row and no button.
 mod agents_outdated_gemini;
 // The Diagnostics page: its row in the list, what it says before the look at the computer and after it, the copy of the report, the folder of the logs and the plugins (b2609).
@@ -585,7 +583,7 @@ mod keyboard_reserved;
 mod keyboard_commands;
 // The row `Show limits in the tab list` of the Usage and limits page (b2837): under `Show what is left`, one switch for the line of limits at the foot of the list, found by what it is about.
 mod limits_in_list_row;
-// The row `Offer to compact a quiet Thread` of the Agents page, behind More, after `Ask before an old Thread` (b2837): off until it is turned off, found by what it is about, and what a press picks.
+// The row `Offer to compact a quiet Thread` of the Agents page, behind More (b2837): off until it is turned off, found by what it is about, and what a press picks.
 mod offer_compact_row;
 // The Accounts page (b2756): each agent's accounts in the order the rotation tries them, a bar for each window an account was told, and `Sign in again` that moves nothing.
 mod accounts_page;

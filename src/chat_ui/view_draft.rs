@@ -714,8 +714,6 @@ impl ChatView {
         self.adopt_pending_words(cx);
         // What the Task has cost is looked at here too: an agent that was at work when the budget ran out is stopped in the moment its cost is told (`budget_guard.rs`).
         self.budget_look(cx);
-        // The question before a cold resume is decided here, before what waited can go (`cold_ask.rs`), from what the frames last told: the window is not asked from here.
-        self.cold_look(false, cx);
         self.flush_held(cx);
         // The offer of `Continue where it stopped` is for the Thread as it came back, and is put down once a turn runs or a message is said in it.
         self.settle_continue_offer(cx);
@@ -1086,8 +1084,8 @@ impl ChatView {
     /// `send`, as the key that asked does it. Command and Return, while a turn is at work and the agent takes a message into it, sends the
     /// message in at once as `Send now` on a message that waits does; in every other state it is what Return is (`send_ways`).
     pub(super) fn send_with(&mut self, key: send_ways::SendKey, window: &mut Window, cx: &mut Context<Self>) {
-        // The question before a cold resume, or the spent budget of the Task, stands over the field: nothing is said until it is answered, and what was written stays in the field
-        // (`cold_ask.rs`, `budget_guard.rs`: the cost is read again here, for another Thread of the Task may have spent it since).
+        // The spent budget of the Task stands over the field: nothing is said until it is answered, and what was written stays in the field
+        // (`budget_guard.rs`: the cost is read again here, for another Thread of the Task may have spent it since).
         self.budget_look_again(cx);
         if self.words_wait() {
             return;
@@ -1397,7 +1395,7 @@ impl ChatView {
     /// Says something to the agent. Whether it was sent: when it was not (the link to the session server is down or being mended,
     /// or a sign-in goes on: see `Terminal::send_chat`) the chat says so in a note, and whoever meant to say it keeps what it had.
     pub(super) fn tell(&mut self, input: &chat::Input, cx: &mut Context<Self>) -> bool {
-        // The question before a cold resume stands over the field: no line of the person reaches the agent until it is answered, by whichever road it was sent. `send` has asked already and
+        // The spent budget of the Task stands over the field: no line of the person reaches the agent until it is answered, by whichever road it was sent. `send` has asked already and
         // `flush_held` asks again before the held lines go, so `Say again`, an offer or a slash line wait here as Return does (b2956); the sender keeps what it had.
         if self.words_wait() && matches!(input, chat::Input::Say { .. } | chat::Input::SendNow { .. }) {
             return false;

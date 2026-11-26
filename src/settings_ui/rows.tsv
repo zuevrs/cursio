@@ -258,7 +258,6 @@ agents	agents	Pin the message at the top
 agents	agents	Pin the to-dos at the top
 agents	agents	Show the windows the agent looks at
 agents	agents	Carry on agents after a restart
-agents	agents	Ask before an old Thread
 agents	agents	Draw visuals in replies
 agents	agents	Show tips in a new Thread
 agents	agents	Folder for a Thread with no project

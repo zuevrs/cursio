@@ -743,8 +743,6 @@ pub struct States {
     /// this wait, so that the Sessions list read again while the Thread loads does not take the line away.
     age_source: Option<AgeSource>,
     cold: std::cell::Cell<Option<bool>>,
-    /// How long the session had been quiet when `cold` was decided: what the question before a cold resume says (`chat_ui/cold_ask.rs`).
-    cold_age: std::cell::Cell<Option<std::time::Duration>>,
     /// What the files of the agent said of the session that did not open, for the button that goes on from a summary of it (`find_summary`).
     carry: Carry,
 }
@@ -931,7 +929,6 @@ impl States {
             on_holder: None,
             age_source: None,
             cold: std::cell::Cell::new(None),
-            cold_age: std::cell::Cell::new(None),
             carry: Carry::Unasked,
         };
         states.find_out(cx);
@@ -958,31 +955,14 @@ impl States {
     /// from the first age that is known and is not decided again for this wait; an age that is not known (no source, a session the list does not have) is no
     /// line and is asked again in the next frame.
     fn cold_resume_now(&self, who: &str, cx: &App) -> bool {
-        self.cold_found(who, cx).unwrap_or(false)
-    }
-
-    /// `cold_resume_now`, with the answer none while it is not known (no source, an agent that is no one's, a session that the list does not have), so that the question before a cold resume
-    /// (`chat_ui/cold_ask.rs`) waits for it and the line of the loading Thread says nothing, as it did. Decided once, with the age it was decided from.
-    pub(crate) fn cold_found(&self, who: &str, cx: &App) -> Option<bool> {
         if let Some(decided) = self.cold.get() {
-            return Some(decided);
+            return decided;
         }
-        let (source, product) = (self.age_source.as_ref()?, Product::named(who)?);
-        let age = self.terminal.read(cx).session().and_then(|session| source(cx, session))?;
+        let (Some(source), Some(product)) = (self.age_source.as_ref(), Product::named(who)) else { return false };
+        let Some(age) = self.terminal.read(cx).session().and_then(|session| source(cx, session)) else { return false };
         let decided = cold::cold_resume(Some(age), product);
         self.cold.set(Some(decided));
-        self.cold_age.set(Some(age));
-        Some(decided)
-    }
-
-    /// What `cold_found` decided, with no asking: none until a frame has decided it. For a look that must not read the window (`chat_ui/cold_ask.rs`, `cold_look`).
-    pub(crate) fn cold_kept(&self) -> Option<bool> {
-        self.cold.get()
-    }
-
-    /// How long the session had been quiet when it was found cold or not; none until it was found.
-    pub(crate) fn cold_quiet(&self) -> Option<std::time::Duration> {
-        self.cold_age.get()
+        decided
     }
 
     /// The handle that the band of an ended Thread is tracked by (see `focus`).

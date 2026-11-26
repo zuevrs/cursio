@@ -6,12 +6,17 @@
 //! Thread`), the agent compacts when it is told `/compact` (`chat_offer::Talk::compacts`), it is up and nothing is at work in the Thread, no question of the agent's stands over the field, the Thread has
 //! been quiet for as long as a cache is kept (`cache_hint::lifetime`: five minutes unless it was seen to be kept longer) since a turn that was lived here, and its context holds half of the window
 //! or more (never under `FROM_TOKENS`; `LARGE_TOKENS` where the agent does not say how big its window is). A Thread that was gone back to and never answered here has no moment to count from and is
-//! offered nothing: the question before a cold resume (`cold_ask.rs`) is what it has. It is offered ONCE for each quiet: `Compact` and `Not now` both answer it, and the next turn that ends begins
+//! offered nothing. It is offered ONCE for each quiet: `Compact` and `Not now` both answer it, and the next turn that ends begins
 //! another. While the card stands the plain line of the cache (`cache_hint.rs`) is not drawn: the card says the same and more.
 
 use super::*;
-use super::cold_ask::{DOT, WORDS_LEAST};
 use std::time::{Duration, SystemTime};
+
+/// How large the dot at the start of the title is: a dot of a state, under eight points (as the card of a switch of agent has it).
+pub(super) const DOT: f32 = 6.0;
+
+/// The card's own width of words before it gives its buttons the second line: under this the title would be cut to nothing.
+pub(super) const WORDS_LEAST: f32 = 200.0;
 
 /// Where the window says whether it offers (`offer_compact`): none is no offer, as for a Thread that is not in a window.
 pub type Source = std::rc::Rc<dyn Fn(&App) -> bool>;
@@ -23,9 +28,10 @@ pub(super) const FROM_PERCENT: u64 = 50;
 /// What a context holds at least where the agent does not say how big its window is.
 pub(super) const LARGE_TOKENS: u64 = 100_000;
 
-/// What the card asks, and its button. `Not now` is the cold card's word (`cold_ask::LEAVE`).
+/// What the card asks, and its two buttons.
 pub(super) const TITLE: &str = tr_const!("Compact this Thread?");
 pub(super) const COMPACT: &str = tr_const!("Compact");
+const LEAVE: &str = tr_const!("Not now");
 
 /// What the Thread keeps of the offer: where the window says whether it offers, and the end of the turn after which it was answered (the quiet that `Compact` or `Not now` answered).
 #[derive(Default)]
@@ -159,7 +165,7 @@ impl ChatView {
         );
         let words = div().flex_1().min_w(px(WORDS_LEAST)).flex().flex_col().gap(px(S1)).child(title).child(body);
         let leave = named(
-            widgets::button("chat-compact-offer-not-now", SharedString::from(tr!(cold_ask::LEAVE)), widgets::Kind::Secondary, theme)
+            widgets::button("chat-compact-offer-not-now", SharedString::from(tr!(LEAVE)), widgets::Kind::Secondary, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.compact_not_now(cx))),
             || "chat-compact-offer-not-now".to_string(),
         );
