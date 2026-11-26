@@ -647,7 +647,10 @@ impl ChatView {
             }
             Offer::Folder(path) => self.read_context(context::Want::Folder(path.clone()), cx),
             Offer::Context(chat_offer::Context::Diff) => self.read_context(context::Want::Diff { branch: false }, cx),
-            Offer::Context(chat_offer::Context::BranchDiff) => self.read_context(context::Want::Diff { branch: true }, cx),
+            Offer::Context(chat_offer::Context::BranchDiff) => {
+                let want = self.picked_base(cx).map_or(context::Want::Diff { branch: true }, context::Want::DiffAgainst);
+                self.read_context(want, cx)
+            }
             Offer::Context(chat_offer::Context::Terminal) => self.read_terminal(cx),
             Offer::Url(url) => self.read_context(context::Want::Url(url.clone()), cx),
             Offer::Symbol(symbol) => self.read_context(context::Want::Symbol(symbol.clone()), cx),

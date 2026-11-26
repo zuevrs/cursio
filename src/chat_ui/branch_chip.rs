@@ -50,6 +50,9 @@ pub type HalfwaySource = Rc<dyn Fn(&App) -> Option<String>>;
 /// How the window says that a switch of branch is running in the folder of this pane now (b3413): the chip that says the branch pulses while it does.
 pub type SwitchingSource = Rc<dyn Fn(&App) -> bool>;
 
+/// How the window says which branch a person picked as the base of the branch of this Thread's folder in the branch view: none where nothing was picked, and the usual base stands.
+pub type BaseSource = Rc<dyn Fn(&App) -> Option<String>>;
+
 /// What the pills keep for the chip: where to ask, and where the chip was last drawn; and where to ask whether a switch stopped halfway.
 #[derive(Default)]
 pub(super) struct BranchHold {
@@ -60,6 +63,7 @@ pub(super) struct BranchHold {
     halfway: Option<HalfwaySource>,
     place: Option<WhereSource>,
     switching: Option<SwitchingSource>,
+    base: Option<BaseSource>,
 }
 
 /// The colour of the dot for a tone. `waiting` and `done` are the tokens for dots; a failing check is the red that the chip in the head
@@ -223,6 +227,16 @@ impl ChatView {
     /// The window tells how to ask whether a switch of branch is running in this Thread's folder. Without it the chip never pulses.
     pub fn set_switching_source(&mut self, source: SwitchingSource) {
         self.pills.branch.switching = Some(source);
+    }
+
+    /// The window tells how to ask which branch the person picked as the base in the branch view of this Thread's folder. Without it the changes of the branch are read against the usual base.
+    pub fn set_base_source(&mut self, source: BaseSource) {
+        self.pills.branch.base = Some(source);
+    }
+
+    /// The branch that the person picked as the base in the branch view, where one was picked: what the changes of the branch are read against, as that view reads them.
+    pub(super) fn picked_base(&self, cx: &App) -> Option<String> {
+        self.pills.branch.base.as_ref().and_then(|source| source(cx))
     }
 
     /// Whether a switch of branch is running in this Thread's folder now.

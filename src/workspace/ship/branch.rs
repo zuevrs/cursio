@@ -515,6 +515,12 @@ impl Workspace {
         card::branch_view::chip(folder.pr.as_ref(), folder.graph.as_ref())
     }
 
+    /// The base that a person picked in the branch view of the folder that a pane's Thread is in, where one was picked (`Ship::picked_base`): the changes that the Thread's `@branch` reads are
+    /// read against it, as the view reads them.
+    pub(in crate::workspace) fn branch_base_of(&self, id: PaneId) -> Option<String> {
+        self.files.card.ship.picked_base(&self.branch_folder_of(id)?)
+    }
+
     /// Where the folder of a pane stands now, as the window follows it (`project_follow`, also for a pane on another Computer): the branch it is on, or the first letters of
     /// the commit where it is on none, and whether it is a linked worktree of its project. None for a pane the window does not know; a folder that is no git repository
     /// has no branch and is no worktree.
