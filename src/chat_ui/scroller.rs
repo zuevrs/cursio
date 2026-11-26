@@ -195,6 +195,8 @@ pub struct MessageScrollerState {
     settling: Vec<(Range<usize>, Instant)>,
     /// What the scrollbar knows of the heights of the rows that were drawn (`hints`): shared with the mark that reads the list after each frame and with the handle that the scrollbar reads.
     hints: Rc<RefCell<Hints>>,
+    /// How many times a hand has moved the list, and when it did last (`Touch`).
+    touch: Touch,
 }
 
 impl MessageScrollerState {
@@ -214,7 +216,7 @@ impl MessageScrollerState {
         });
 
         let hints = Rc::new(RefCell::new(Hints::new(item_count)));
-        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0, blank: 0.0, pager: Pager::default(), jumps: Jumps::default(), settling: Vec::new(), hints }
+        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0, blank: 0.0, pager: Pager::default(), jumps: Jumps::default(), settling: Vec::new(), hints, touch: Touch::default() }
     }
 
     /// How many times the rows were changed. A row number read at one generation is good at that generation only.
@@ -248,6 +250,19 @@ impl MessageScrollerState {
     pub fn extent(&self) -> (f32, f32) {
         let height = f32::from(self.list_state.viewport_bounds().size.height);
         (height, height + f32::from(self.list_state.max_offset_for_scrollbar().y))
+    }
+
+    /// How far the end of the list is below its box, in points, with the padding and the blank under the last row counted: nothing where the rows fit in the box. It is
+    /// the measure that gives the end back to a hand that comes down to it (`RETAKE`), and the one that the way back to the latest asks of a reader who is up in the
+    /// Thread (`Page::pill`), so a frame in which the last row is not drawn (it is the last row of an answer that is being written, and is laid out for its overdraw
+    /// only) says the same of the list as a frame in which it is.
+    pub fn below(&self) -> f32 {
+        self.room().down
+    }
+
+    /// How many times a hand has moved the list, and when it did last: none before the first (`Touch`).
+    pub fn hand(&self) -> (u32, Option<Instant>) {
+        self.touch.0.get()
     }
 
     /// How tall the box of the list was laid out, and how tall the content is that its scrollbar measures (`Thumb`: the rows without the blank under their end, and the
@@ -420,6 +435,7 @@ impl MessageScrollerState {
     /// the end, as a hand's wheel does). It asks for no frame: the one that is being drawn, or the one that asked for it, takes the list from here.
     pub fn scroll_by(&self, distance: f32) {
         self.jumps.gave(distance);
+        self.touch.moved(distance);
         self.list_state.scroll_by(px(distance));
     }
 
@@ -630,8 +646,25 @@ impl MessageScrollerState {
 }
 
 /// How near the end a hand that goes down is let to come before the list takes the end again and follows it: the library asks for one point, and a
-/// hand that turns the wheel does not stop on one (`Padded::set_offset`).
+/// hand that turns the wheel does not stop on one (`Padded::set_offset`). It is also how near the end the way back to the latest counts the reader as being at it
+/// (`MessageScrollerState::below`, `Page::pill`): the list and the button read the one measure, so that the button is not there where the list would follow the end.
 pub(super) const RETAKE: f32 = 4.0;
+
+/// How many times the reader's hand has moved the list, and when it did last: a turn of the wheel, a drag of the scroll bar, a page key, a glide that a key or a
+/// button began. What the window itself does to the list (a row that grows, a box that changes, a page that puts its message at its line) is none of these. The way
+/// back to the latest asks whether a hand has moved the list since a page began (`Page::pill`), and its record keeps how long ago it did (`pill_flips`).
+#[derive(Clone, Default)]
+pub(super) struct Touch(Rc<Cell<(u32, Option<Instant>)>>);
+
+impl Touch {
+    /// A hand moved the list by `by` points: nothing is counted for a hand that moved it by nothing (a wheel turned at the end of the rows).
+    fn moved(&self, by: f32) {
+        if by != 0.0 {
+            let (count, _) = self.0.get();
+            self.0.set((count.wrapping_add(1), Some(crate::widgets::now())));
+        }
+    }
+}
 
 /// The list as the wheel handler (`ScrollBounce`) sees it: the range of the scroll is the range of the LIST, with its padding in it. Everything else is the list's.
 #[derive(Clone)]
@@ -641,6 +674,8 @@ struct Padded {
     padding: Pixels,
     /// Where what the hand gives is counted (`scroll_jumps`).
     hand: Hand,
+    /// Where it is counted that a hand moved the list (`Touch`).
+    touch: Touch,
 }
 
 impl Padded {
@@ -679,7 +714,9 @@ impl ScrollbarHandle for Padded {
         let to = -offset.y;
         let from = -self.list.scroll_px_offset_for_scrollbar().y;
         let taken = end > px(0.) && to > from && to < end && end - to <= px(RETAKE);
-        self.hand.give(f32::from((if taken { end } else { to }) - from));
+        let given = f32::from((if taken { end } else { to }) - from);
+        self.hand.give(given);
+        self.touch.moved(given);
         self.list.set_offset_from_scrollbar(if taken { point(px(0.), -end) } else { offset });
     }
 
@@ -718,6 +755,8 @@ struct Thumb {
     hand: Hand,
     /// The heights of the rows that were drawn.
     hints: Rc<RefCell<Hints>>,
+    /// Where it is counted that a hand moved the list (`Touch`).
+    touch: Touch,
 }
 
 impl Thumb {
@@ -746,13 +785,16 @@ impl ScrollbarHandle for Thumb {
             Some(spot) => {
                 let (_, _, from) = self.numbers();
                 self.hand.give(to - from);
+                self.touch.moved(to - from);
                 match spot {
                     Spot::End => self.list.set_offset_from_scrollbar(point(px(0.), px(-hints::BEYOND))),
                     Spot::Row { item, inset } => self.list.scroll_to(ListOffset { item_ix: item, offset_in_item: px(inset) }),
                 }
             }
             None => {
-                self.hand.give(f32::from(self.list.scroll_px_offset_for_scrollbar().y - offset.y));
+                let given = f32::from(self.list.scroll_px_offset_for_scrollbar().y - offset.y);
+                self.hand.give(given);
+                self.touch.moved(given);
                 self.list.set_offset_from_scrollbar(offset);
             }
         }
@@ -981,9 +1023,9 @@ impl RenderOnce for MessageScroller {
             window.request_animation_frame();
         }
         let glide_state = self.state.clone();
-        let (list_state, scrolled_up, reflow, hand, hints) = {
+        let (list_state, scrolled_up, reflow, hand, hints, touch) = {
             let state = self.state.read(cx);
-            (state.list_state.clone(), state.is_scrolled_up(), state.reflow.clone(), state.jumps.hand(), state.hints.clone())
+            (state.list_state.clone(), state.is_scrolled_up(), state.reflow.clone(), state.jumps.hand(), state.hints.clone(), state.touch.clone())
         };
         let show_jump_button = self.jump_button && scrolled_up;
         let jump_button_visibility = if self.jump_button {
@@ -1052,7 +1094,7 @@ impl RenderOnce for MessageScroller {
         .pt(self.padding.0)
         .pb(self.padding.1);
 
-        let padded = Padded { list: list_state.clone(), padding: self.padding.0 + self.padding.1, hand: hand.clone() };
+        let padded = Padded { list: list_state.clone(), padding: self.padding.0 + self.padding.1, hand: hand.clone(), touch: touch.clone() };
         // The band is on where motion is wanted; a run of the tests that measures the hand alone holds it still (`band_still`).
         let band_on = crate::widgets::moves();
         #[cfg(test)]
@@ -1085,7 +1127,7 @@ impl RenderOnce for MessageScroller {
             // ancestor scroller, and draws the rows out past an end for a pad that goes on past it, over the range that `Padded` gives it, padding and all. Where
             // motion is not wanted it only stops at the ends.
             .child(ScrollBounce::new((root_id.clone(), "bounce"), &padded, rows).enabled(band_on).motion(band()))
-            .vertical_scrollbar(&Thumb { list: list_state.clone(), blank, hand, hints });
+            .vertical_scrollbar(&Thumb { list: list_state.clone(), blank, hand, hints, touch });
 
         div()
             .id(root_id.clone())

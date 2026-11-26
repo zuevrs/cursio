@@ -403,6 +403,7 @@ mod scroll_walks;
 mod scroll_way_back;
 mod scroll_buttons;
 mod latest_pill_press;
+mod pill_while_scrolling;
 mod scroll_changes;
 mod omp_plan_held;
 mod switch_way_held;

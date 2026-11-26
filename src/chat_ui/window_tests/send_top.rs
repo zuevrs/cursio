@@ -579,7 +579,7 @@ fn an_answer_that_is_longer_than_the_room_is_followed_to_its_end(cx: &mut TestAp
         "the message went up with the rows as the answer grew, out of the box or on its way there"
     );
     assert!(!seen.holds(cx), "no page holds any more");
-    assert!(cx.update(|cx| !seen.view.read(cx).pill_allowed() || !seen.view.read(cx).list.read(cx).is_scrolled_up()), "and no way back to the latest is offered: the reader is at the end");
+    assert!(cx.update(|cx| !seen.view.read(cx).pill_allowed(cx) || !seen.view.read(cx).list.read(cx).is_scrolled_up()), "and no way back to the latest is offered: the reader is at the end");
 }
 
 #[gpui_kit::test]
