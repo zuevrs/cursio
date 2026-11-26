@@ -248,6 +248,7 @@ impl Workspace {
             notes: 0,
             not_agents: HashSet::new(),
             mark_menu: None,
+            unread: Default::default(),
             pane_naming: None,
             mark_focus: cx.focus_handle(),
             standings: HashMap::new(),
@@ -786,6 +787,8 @@ impl Workspace {
             && let Some(pane) = self.panes.get_mut(&id) {
                 pane.attention = true;
             }
+        // A pane that the person marked as unread before the window came up rings again (`unread_marks.rs`).
+        self.restore_unread(id);
         id
     }
 
@@ -1271,8 +1274,9 @@ impl Workspace {
         let Some(tab) = self.tabs.get(self.active) else {
             return false;
         };
-        // Whatever rang is in front of the user now.
-        if notify::window_active(window) && self.in_front
+        // Whatever rang is in front of the user now, but for a pane that was marked as unread while it was in front: it is left alone until it has been left (`unread_marks.rs`).
+        let looked_at = self.unread.looks_at(tab.focused);
+        if looked_at && notify::window_active(window) && self.in_front
             && let Some(pane) = self.panes.get_mut(&tab.focused) {
                 pane.attention = false;
             }
@@ -1285,13 +1289,16 @@ impl Workspace {
                 .get(id)
                 .is_some_and(|pane| pane.holds_keyboard(window, cx))
         });
-        match focused {
+        let moved = match focused {
             Some(id) if self.tabs[self.active].focused != id => {
                 self.tabs[self.active].focused = id;
                 true
             }
             _ => false,
-        }
+        };
+        // The marks of the panes that do not ring any more go: the file keeps what rings (`unread_marks.rs`).
+        self.follow_unread();
+        moved
     }
 
     pub(super) fn note_focus(&mut self, id: PaneId, cx: &mut Context<Self>) {

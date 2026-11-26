@@ -280,6 +280,7 @@ const LEFT_OUT_KEYS: &[(&str, &str)] = &[
     ("GoToRecentPaneInTab", "ctrl-cmd-shift-r"),
     ("FocusBackInWindow", "ctrl-cmd-b"),
     ("FocusBackInTab", "ctrl-cmd-shift-b"),
+    ("MarkAsUnread", "cmd-alt-u"),
 ];
 
 #[gpui_kit::test]

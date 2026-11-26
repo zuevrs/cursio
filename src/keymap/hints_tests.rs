@@ -130,6 +130,7 @@ const OLD: &[(Command, &str)] = &[
     (Command::HardReload, "⇧⌘R"),
     (Command::Redo, "⇧⌘Z"),
     (Command::ToggleActivity, "⌥⌘I"),
+    (Command::MarkAsUnread, "⌥⌘U"),
 ];
 
 #[test]

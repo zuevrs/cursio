@@ -187,6 +187,7 @@ const A_TASK_RUN: &str = "types the project's command into a new tab of a task's
 const THE_FOOT_FILTER: &str = "puts the keyboard in the filter at the foot of the tab list, a field of the window's own that no part of the model reads";
 const READS_THE_DISK_AGAIN: &str = "lets go of what was read of the earlier sessions and reads the person's own disk again, which is no part of the model";
 const THE_REPORT: &str = "looks at the computer (the session server, the agents' files and the log) in the background and puts a report on the clipboard: the walk asks no server and writes no clipboard";
+const A_RING_THAT_A_FILE_KEEPS: &str = "rings the pane that has the keyboard as an unread one and writes the mark to a file of the person's own: what rings is the window's drawing and the file is no part of the model, which arranges tabs and panes";
 const A_MUTE: &str = "mutes the tab in front or lets it speak again: what a muted tab holds back is told to the system (a banner, a sound, the Dock's number), which the walk has no ears for, and no check of it reads the arrangement";
 
 /// Every command, and whether the walk draws it. No `_` arm: a new `Command` is placed here before it compiles.
@@ -348,6 +349,8 @@ fn part_of(command: Command) -> Part {
         FocusFilter => Part::Out(THE_FOOT_FILTER),
         RefreshSessions => Part::Out(READS_THE_DISK_AGAIN),
         CopyDebugInfo => Part::Out(THE_REPORT),
+        // The key and the line that ring the pane in front as an unread one, and keep the mark over a restart (his b4146).
+        MarkAsUnread => Part::Out(A_RING_THAT_A_FILE_KEEPS),
         // The key and the line of the palette that let the update that waits go on once no agent is at work (b3538).
         InstallUpdateWhenIdle => Part::Out(NEEDS_AN_UPDATE),
         // The line of an agent's row and of the palette that take the agent in front out into a window of its own.

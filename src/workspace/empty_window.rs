@@ -145,6 +145,7 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("GlanceAtBar", "no list of tabs, strip of tabs or top buttons that hide is drawn in this window, so there is nothing to bring"),
     ("GlanceAtHeads", "there is no pane in this window, so there is no head to draw whole"),
     ("OpenBranchPicker", "the list of branches is the Changes panel's, and the panel is not drawn in this window"),
+    ("MarkAsUnread", "there is no pane to mark as unread: no tab is open (b4146)"),
 ];
 
 impl Workspace {

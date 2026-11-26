@@ -176,6 +176,10 @@ pub(super) enum TabDo {
     MoveToWindow,
     /// Close the helpers of the Manager in the tab that are done, as the roster's `Close done` does (`close_done_helpers`): a line only a tab that has a Manager with one done has.
     CloseDone,
+    /// Mark the pane that has the keyboard in the tab as unread, so that the tab rings for it (`unread_marks.rs`, b4146): a line of every tab whose pane can be marked.
+    MarkUnread,
+    /// Put out the ring of every pane of the tab (`unread_marks.rs`): the line of a tab while one of its panes rings.
+    MarkRead,
 }
 
 /// What the window keeps of the sidebar.
@@ -476,15 +480,18 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
         TabDo::MoveBack => assets::ARROW_LEFT,
         TabDo::MoveForward => assets::ARROW_RIGHT,
         TabDo::MoveToWindow => assets::MAXIMIZE,
+        TabDo::MarkUnread => assets::BELL_DOT,
+        TabDo::MarkRead => assets::BELL,
     }
 }
 
-/// The keys that do the same as a line of the menu of a tab, for the two lines that have a key of their own: the one that closes this tab
-/// and the one that renames it. A PC says the keys that the window binds there (`keymap::live::keys_or`), which are not the Mac's.
+/// The keys that do the same as a line of the menu of a tab, for the three lines that have a key of their own: the one that closes this tab,
+/// the one that renames it and the one that marks it as unread. A PC says the keys that the window binds there (`keymap::live::keys_or`), which are not the Mac's.
 fn tab_menu_keys(what: TabDo) -> Option<&'static str> {
     match what {
         TabDo::Close => keys_or("close-tab", "\u{2325}\u{2318}W"),
         TabDo::Rename => keys_or("rename-tab", "\u{21e7}\u{2318}R"),
+        TabDo::MarkUnread => keys_or("mark-as-unread", "\u{2325}\u{2318}U"),
         _ => None,
     }
 }
@@ -3051,7 +3058,8 @@ impl Workspace {
         // The lines that move the tab are up and down where the tabs are in the list, left and right along the strip; a tab with no place to go that way has the line, and it is not pressed.
         let by_list = self.listed_tabs(window, cx).is_some();
         let (back, forward) = self.tab_can_move(ix, by_list, cx);
-        let items = with_merge_line(tab_menu_lines(items, by_list, back, forward), self.can_merge_into_front(ix));
+        let unread = self.tab_unread_line(ix, cx);
+        let items = with_merge_line(unread_marks::with_unread_line(tab_menu_lines(items, by_list, back, forward), unread), self.can_merge_into_front(ix));
         let items = with_window_line(items, self.can_move_to_window(self.tabs[ix].focused, cx));
         let items = with_done_line(items, self.done_helpers_of_tab(ix, cx).iter().map(|(_, done)| done.len()).sum());
         // The colour of the tab is the mark of the pane in front of it: what is chosen now, and the line that the row of colours follows.
@@ -3527,6 +3535,8 @@ impl Workspace {
                     self.close_done_helpers(manager, &done, window, cx);
                 }
             }
+            TabDo::MarkUnread => self.mark_tab_unread(ix, cx),
+            TabDo::MarkRead => self.mark_tab_read(ix, cx),
         }
         cx.notify();
     }
