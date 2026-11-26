@@ -125,6 +125,47 @@ elif [ -n "${CURSIO_RELEASE_REPO:-}" ]; then
     echo "note: no program for Windows in the app (CURSIO_WINDOWS_EXE names the cursio.exe that a Windows computer built of this commit)"
 fi
 rmdir "$app/Contents/Resources/remote" 2>/dev/null || true
+# The plugins that come with the app. plugins/SHIPPED names them, one folder of plugins/ a line, and of each folder only its manifest, its Luau files and its
+# pictures go in (a tools/ folder, which holds the scripts that make the pictures, stays in the repository). The other folders of plugins/ are not in the
+# app, and neither is plugins/index.toml, which lists them: the app has an index.toml of its own, with the plugins it carries and no others. The program
+# reads this folder as a second place for plugins, one that it never writes to (src/plugin_included.rs). CURSIO_SHIPPED_PLUGINS=0 leaves it out.
+if [ "${CURSIO_SHIPPED_PLUGINS:-1}" != "0" ]; then
+    shipped="$app/Contents/Resources/plugins"
+    names=$(sed -e 's/[[:space:]]*$//' -e '/^#/d' -e '/^$/d' plugins/SHIPPED)
+    mkdir -p "$shipped"
+    printf '# The plugins that come with this app\n\n' > "$shipped/index.toml"
+    for name in $names; do
+        case "$name" in
+            */*|.*)
+                echo "bundle.sh: plugins/SHIPPED names '$name', which is not a folder of plugins/" >&2
+                exit 1
+                ;;
+        esac
+        src="plugins/$name"
+        if [ ! -f "$src/plugin.toml" ]; then
+            echo "bundle.sh: plugins/SHIPPED names $name, and $src/plugin.toml is not there" >&2
+            exit 1
+        fi
+        mkdir -p "$shipped/$name"
+        cp "$src/plugin.toml" "$shipped/$name/plugin.toml"
+        (cd "$src" && find . -path ./tools -prune -o -name '*.luau' -type f -print) | while IFS= read -r file; do
+            mkdir -p "$shipped/$name/$(dirname "$file")"
+            cp "$src/$file" "$shipped/$name/$file"
+        done
+        if [ -d "$src/img" ]; then
+            cp -R "$src/img" "$shipped/$name/img"
+        fi
+        title=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$src/plugin.toml" | head -1)
+        about=$(sed -n 's/^description = "\(.*\)"$/\1/p' "$src/plugin.toml" | head -1)
+        printf '[[plugin]]\nid = "%s"\nname = "%s"\ndescription = "%s"\nsource = "plugins/%s"\n\n' "$name" "$title" "$about" "$name" >> "$shipped/index.toml"
+    done
+    for name in $names; do
+        if [ ! -f "$shipped/$name/plugin.toml" ]; then
+            echo "bundle.sh: the plugin $name is not in the app after the copy" >&2
+            exit 1
+        fi
+    done
+fi
 # The new form of the icon, which macOS 26 draws in the Mac's own look: icon/put_icon.sh says how it is made, and what is taken when
 # there is no actool here. It sets icon_name, the line of Info.plist below that names the icon, and leaves it empty when the old form
 # of the icon (the .icns above) is all there is.
