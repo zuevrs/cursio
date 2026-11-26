@@ -103,15 +103,17 @@ fn two_rows_of_one_title_are_told_apart_by_the_name_and_the_logo_their_project_w
 /// why the folder's name is the right word there before it is let in.
 const KEPT: &[(&str, usize, &str)] = &[
     ("config/project.rs", 1, "what a project is called when it was given no name: the name of its folder is the default of `Config::project_name`"),
+    ("manager_notes.rs", 2, "the file of a project's notes is named by its folder and a hash of its path, and the notes the agent reads say whose they are: the server writes them and has no window to ask a label of"),
     ("palette.rs", 1, "`Sources::project_name`: a project the window gave no label to (the one that was never named) is its folder's name"),
     ("sidebar.rs", 1, "`sections_in`: the list's model with no window round it names a group by its folder; the window asks `sections_named` with the labels"),
+    ("project/notes.rs", 2, "`cursio project notes` is a command line: it says which project it read or added to by the name of its folder, as the other commands of `cursio project` do"),
     ("settings_ui.rs", 0, "none: the Settings pages say what a project is called with `Config::project_label`"),
     ("settings_ui/your_projects.rs", 1, "the line a script reads says the folder's name beside what the project is drawn as"),
     ("welcome/folders.rs", 1, "the page of the first start lists the folders that agents worked in before Cursio had any settings to give them a name"),
     ("workspace.rs", 0, "none: the title of the window says the label of the project"),
     ("workspace/card/session_groups.rs", 3, "the model of the groups of the Sessions has no window round it and names a folder and a project by their folders; `Workspace::earlier_layout` puts the label of the project over the name of a group of a project where the rows are made, and a group of a folder says the folder's own name"),
     ("workspace/page_pickers.rs", 1, "the list of folders of the chip of the start folder says folders, by their own names and where they are, not projects"),
-    ("workspace/palette.rs", 1, "the search of the palette finds a tab by the name of its project's folder as well as by the name that was given (the row says the label)"),
+    ("workspace/palette.rs", 2, "the search of the palette finds a tab, and each pane of a tab that has several, by the name of its project's folder as well as by the name that was given (the row says the label)"),
     ("workspace/project_follow.rs", 1, "the projects of a Computer are folders over there, which no table of this Mac names"),
     ("workspace/sidebar_computers.rs", 1, "the tabs of another Computer are listed by the folders of that Computer, which no table of this Mac names"),
     ("workspace/strip_scope.rs", 2, "a row of the menu of the scope that the facts do not list, and the search of the menu, which also finds a project by the name of its folder"),
