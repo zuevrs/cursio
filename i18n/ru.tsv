@@ -1797,7 +1797,6 @@ Find in this page	Найти на этой странице
 Copied the remote URL	URL удалённого репозитория скопирован
 # src/workspace/card/session_bulk.rs
 Archived {n} session, not deleted: Show archived in the funnel lists it again.	Заархивирована {n} сессия, не удалена: «Показать архивные» в фильтре покажет её снова.	Заархивировано {n} сессии, не удалены: «Показать архивные» в фильтре покажет их снова.	Заархивировано {n} сессий, не удалены: «Показать архивные» в фильтре покажет их снова.
-Archived {n} session, not deleted: it is under Archived at the foot of the list.	Заархивирована {n} сессия, не удалена: она в разделе «Архивные» внизу списка.	Заархивировано {n} сессии, не удалены: они в разделе «Архивные» внизу списка.	Заархивировано {n} сессий, не удалены: они в разделе «Архивные» внизу списка.
 Marked {n} session as read	Отмечено как прочитанное: {n} сессия	Отмечено как прочитанное: {n} сессии	Отмечено как прочитанное: {n} сессий
 # src/workspace/card/session_facts.rs
 In {folder}	В {folder}
@@ -1848,7 +1847,6 @@ No pull request	Нет пулл-реквеста
 Copy branch	Копировать ветку
 Copy pull request link	Копировать ссылку на пулл-реквест
 # src/workspace/card/session_rows.rs
-Archived, not deleted: it is under Archived at the foot of the list.	Заархивировано, не удалено: она в разделе «Архивные» внизу списка.
 Archived, not deleted: Show archived in the funnel lists it again.	Заархивировано, не удалено: «Показать архивные» в фильтре покажет её снова.
 Show {count} more	Показать ещё {count}
 This pane has no session yet to put away	В этой панели ещё нет сессии, которую можно архивировать
@@ -1866,7 +1864,6 @@ Pull request link copied	Ссылка на пулл-реквест скопир�
 # src/workspace/card/session_select.rs
 {count} chosen	Выбрано: {count}
 {n} session archived, not deleted: Show archived in the funnel lists it again.	Заархивирована {n} сессия, не удалена: «Показать архивные» в фильтре покажет её снова.	Заархивировано {n} сессии, не удалены: «Показать архивные» в фильтре покажет их снова.	Заархивировано {n} сессий, не удалены: «Показать архивные» в фильтре покажет их снова.
-{n} session archived, not deleted: it is under Archived at the foot of the list.	Заархивирована {n} сессия, не удалена: она в разделе «Архивные» внизу списка.	Заархивировано {n} сессии, не удалены: они в разделе «Архивные» внизу списка.	Заархивировано {n} сессий, не удалены: они в разделе «Архивные» внизу списка.
 Unarchive	Вернуть из архива
 Let go of them	Снять выбор
 # src/workspace/card/session_show.rs
