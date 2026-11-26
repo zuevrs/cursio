@@ -66,7 +66,7 @@ fn a_thread_whose_undo_is_off_has_no_chip_for_it_and_its_row_is_what_it_was_with
         for ((width, on), off) in widths.iter().zip(&working).zip(&said_off) {
             let when = format!("{case}, {width} wide");
             assert!(where_it_stood(off).is_empty(), "{when}: nothing is drawn for the word, in the row, behind `+N`, in a card or under the field: {:?}", where_it_stood(off));
-            // The foot (the strip under the field is part of it: `chat-footer-*`) has the same names, so the same chips, the same `+N` and the same line.
+            // The foot (the chips of what the Thread was given, and the strip under the row where it is left, are part of it: `chat-footer-*`) has the same names, so the same chips, the same `+N` and the same line.
             let (names_on, names_off): (Vec<&String>, Vec<&String>) = (on.keys().filter(|name| is_of_the_foot(name)).collect(), off.keys().filter(|name| is_of_the_foot(name)).collect());
             assert_eq!(names_off, names_on, "{when}: the foot has the same chips, the same `+N` and the same line as without the word");
             if case == "at rest" {

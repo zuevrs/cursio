@@ -198,7 +198,8 @@ fn each_kind_of_note_is_a_word_of_the_footer_or_one_short_line_with_the_rest_beh
                 assert!(rows.is_empty() && drawn.is_empty(), "{kind}: a word of the footer has no row: {rows:?} {drawn:?}");
                 let slug = format!("{key:?}").to_lowercase();
                 assert!(lines.iter().any(|line| *line == format!("quiet {slug}: {word}")), "{kind}: the word is `{word}`: {lines:?}");
-                // The words of the footer are chips of the strip under the field (the word of undo was the last chip of the row over it, fix186 t4, until fix227).
+                // The words of the footer are chips of the foot row under the field (his A1109: they stood in a strip under that row; the word of undo was the last chip of the row over the field, fix186 t4,
+                // until fix227).
                 let name = super::super::view_strips::quiet_name(key);
                 let chip = boxes.get(&name).unwrap_or_else(|| panic!("{kind}: the footer draws the word: {:?}", boxes.keys().collect::<Vec<_>>()));
                 assert!(chip.1 > 0.0 && chip.0 + chip.2 <= 360.0 + 0.5, "{kind}: the word is inside the pane: {chip:?}");

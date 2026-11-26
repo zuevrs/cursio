@@ -1447,7 +1447,8 @@ fn a_thread_whose_agent_ended_has_its_band_over_its_field_and_the_list_above_giv
     // The list above gives way by the band and the room between the two; the row under the field and the head of the pane stay where they were.
     let (then, now) = (before["chat-transcript"], after["chat-transcript"]);
     assert!((then.3 - now.3 - (band.3 + 8.0)).abs() <= 1.0, "the list is {} shorter, the band is {} high and the room is 8: {then:?} then {now:?}", then.3 - now.3, band.3);
-    if let (Some(then), Some(now)) = (before.get("chat-footer-bar"), after.get("chat-footer-bar")) {
+    // Mended to the new fact (his A1109: the foot row is the one row under the field, and no strip hangs under it): the row under the field that stays is the foot line.
+    if let (Some(then), Some(now)) = (before.get("chat-foot-line"), after.get("chat-foot-line")) {
         assert!(same_box(*then, *now), "{then:?} then {now:?}");
     }
     // One line and two buttons, no pill that says the same: the old pill is the band now.

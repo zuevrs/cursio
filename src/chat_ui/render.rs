@@ -1281,7 +1281,7 @@ impl ChatView {
                             .when(middle, |this| this.child(self.anchor_mark())),
                     ),
                 )
-                // Under the card, with no card of its own: where the session is, what it is given, how full its context is.
+                // Under the card, with no card of its own: the computer of a Thread whose link is not up, and the line of the subscription. What the Thread was given stands in the foot row above.
                 .children(footer),
         )
         // How tall the composer is, for the window to put a note over it (`field_room`).
