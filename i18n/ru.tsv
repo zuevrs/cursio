@@ -3744,3 +3744,30 @@ Checks passed on pull request {number}	Проверки пулл-реквест�
 Keep {old}	Оставить {old}
 Use {new}	Использовать {new}
 {action} gives up {old}.	У «{action}» не останется {old}.
+Focus filter	Перейти к фильтру
+focus filter narrow tabs list sidebar foot funnel type words keyboard field	фокус фильтр сузить вкладки список боковая панель низ воронка ввод слова клавиатура поле
+Refresh sessions	Обновить сессии
+refresh sessions session reload rescan read again list earlier past previous	обновить сессии сессия перезагрузить перечитать заново список прежние прошлые предыдущие
+Set update channel...	Выбрать канал обновлений...
+set update channel stable preview beta pre-release release version cursio	выбрать канал обновлений стабильный предпросмотр бета пререлиз релиз версия
+Set update automation...	Настроить автоматизацию обновлений...
+set update automation automatic automatically auto download install look check manual cursio	настроить автоматизация обновлений автоматически авто загрузка скачать установить проверять проверка вручную
+Copy debug info	Скопировать отладочные сведения
+copy debug info diagnostics report issue clipboard paste doctor health hooks plugins cursio	скопировать отладка сведения диагностика отчёт проблема буфер обмена вставить доктор состояние хуки плагины
+Select Update Channel...	Выбрать канал обновлений...
+Channel	Канал
+Update channel	Канал обновлений
+Select Update Automation...	Выбрать автоматизацию обновлений...
+Updates	Обновления
+Update automation	Автоматизация обновлений
+Stable	Стабильный
+Look for updates	Проверять обновления
+Download updates	Скачивать обновления
+stable release latest default	стабильный релиз последний по умолчанию
+preview beta pre-release prerelease early next	предпросмотр бета пререлиз ранний следующий
+off never none manual stop disable	выкл никогда нет вручную стоп отключить
+look check tell notify only manual	проверять проверка сообщить уведомить только вручную
+download fetch background ready	загрузка скачать фон готово
+install restart relaunch itself hands free	установить перезапуск сам без рук
+Reading the sessions again	Сессии читаются заново
+Copied the debug info	Отладочные сведения скопированы

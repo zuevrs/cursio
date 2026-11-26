@@ -184,6 +184,9 @@ const NEEDS_TWO_AGENTS: &str = "needs two tabs that have an agent in them; the p
 const A_WINDOW_OF_ITS_OWN: &str = "takes the agent in front out into a second window, which the walk's one window does not have, and needs an agent that runs, which its stand-in panes are not";
 const A_GLANCE: &str = "shows what the window keeps away at rest for a few seconds, and a clock and a timer of the window's own end it: the walk's window hides nothing at the top, and a drawing that comes and goes is no part of the model";
 const A_TASK_RUN: &str = "types the project's command into a new tab of a task's Worktree, which is a real program with a port; the walk has no task and starts no program";
+const THE_FOOT_FILTER: &str = "puts the keyboard in the filter at the foot of the tab list, a field of the window's own that no part of the model reads";
+const READS_THE_DISK_AGAIN: &str = "lets go of what was read of the earlier sessions and reads the person's own disk again, which is no part of the model";
+const THE_REPORT: &str = "looks at the computer (the session server, the agents' files and the log) in the background and puts a report on the clipboard: the walk asks no server and writes no clipboard";
 const A_MUTE: &str = "mutes the tab in front or lets it speak again: what a muted tab holds back is told to the system (a banner, a sound, the Dock's number), which the walk has no ears for, and no check of it reads the arrangement";
 
 /// Every command, and whether the walk draws it. No `_` arm: a new `Command` is placed here before it compiles.
@@ -290,7 +293,7 @@ fn part_of(command: Command) -> Part {
         // The eye of the list is the window's own memory too (`SidebarState::activity`): the walk takes it in.
         ToggleActivity => Part::In(2),
         // Lists of the palette that read the disk.
-        GoToSession | History | FindFile | Projects | ChangeTheme | ChangeLightTheme | ChangeDarkTheme | InsertPrompt | InsertRecentPath | GoToRecentDirectory | OpenScreenLink | NewChatWith | NewThreadOnComputer | RunSchedule | ChangeKeybinding | JoinSession | SearchInFiles | GoToDirectory | ChangeLineHeight | ChangeFontWeight | ChangeSoundVolume | ChangeNoticePosition | ChangeFontStyle | ShowKeyboardShortcuts => Part::Out(PALETTE),
+        GoToSession | History | FindFile | Projects | ChangeTheme | ChangeLightTheme | ChangeDarkTheme | InsertPrompt | InsertRecentPath | GoToRecentDirectory | OpenScreenLink | NewChatWith | NewThreadOnComputer | RunSchedule | ChangeKeybinding | JoinSession | SearchInFiles | GoToDirectory | ChangeLineHeight | ChangeFontWeight | ChangeSoundVolume | ChangeNoticePosition | ChangeFontStyle | SetUpdateChannel | SetUpdateAutomation | ShowKeyboardShortcuts => Part::Out(PALETTE),
         // The lines that a search of the files found.
         NextSearchResult | PreviousSearchResult => Part::Out(NEEDS_FOUND_LINES),
         // The pictures of a Thread, in a sheet.
@@ -341,6 +344,10 @@ fn part_of(command: Command) -> Part {
         ArchiveSession | UnarchiveSession => Part::Out(NEEDS_A_SESSION),
         // The row of the palette that puts an archive away again straight after an undo of it (b3604).
         Redo => Part::Out(NEEDS_AN_UNDO),
+        // The keyboard to the filter at the foot of the list, the sessions read again and the report of Diagnostics on the clipboard (his b4163): none of them moves anything that the model arranges.
+        FocusFilter => Part::Out(THE_FOOT_FILTER),
+        RefreshSessions => Part::Out(READS_THE_DISK_AGAIN),
+        CopyDebugInfo => Part::Out(THE_REPORT),
         // The key and the line of the palette that let the update that waits go on once no agent is at work (b3538).
         InstallUpdateWhenIdle => Part::Out(NEEDS_AN_UPDATE),
         // The line of an agent's row and of the palette that take the agent in front out into a window of its own.

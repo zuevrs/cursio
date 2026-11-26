@@ -261,7 +261,15 @@ impl Workspace {
             // The link to the file that is looked at, on the page of the host of the remote (`card/preview/remote_link.rs`).
             Command::CopyRemoteLink => self.preview_copy_remote(cx),
             Command::ChangeLineHeight => self.ask_line_height(window, cx),
-            Command::ChangeFontWeight | Command::ChangeSoundVolume | Command::ChangeNoticePosition | Command::ChangeFontStyle => self.open_values(command, window, cx),
+            Command::ChangeFontWeight
+            | Command::ChangeSoundVolume
+            | Command::ChangeNoticePosition
+            | Command::ChangeFontStyle
+            | Command::SetUpdateChannel
+            | Command::SetUpdateAutomation => self.open_values(command, window, cx),
+            Command::FocusFilter => self.focus_filter(window, cx),
+            Command::RefreshSessions => self.refresh_sessions(cx),
+            Command::CopyDebugInfo => self.copy_debug_info(cx),
             Command::Commit => self.ship_goto_message(window, cx),
             Command::Push => {
                 self.card_open(card::View::Changes, window, cx);

@@ -132,6 +132,19 @@ impl Workspace {
         self.sidebar.foot.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window))
     }
 
+    /// Whether this window has a filter at the foot of its tab list to put the keyboard in: the tabs are in the list, and the list is neither put away nor hiding (`tabs_hide`). The palette's
+    /// `Focus filter` is offered where this is so.
+    pub(super) fn filter_is_here(&self) -> bool {
+        self.vertical() && !self.sidebar.away && !self.tabs_hide_on()
+    }
+
+    /// `Focus filter` of the palette (his b4163): the keyboard goes to the filter of the foot, which opens as it opens for a press on the foot, with the next frame (`foot_tend`).
+    pub(super) fn focus_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.filter_is_here() {
+            self.foot_focus(window, cx);
+        }
+    }
+
     /// What was typed is taken back and the keyboard is the pane's again.
     pub(super) fn foot_clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(field) = self.sidebar.foot.clone() {

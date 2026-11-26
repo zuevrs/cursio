@@ -148,6 +148,12 @@ mod whats_new_notes;
 mod whats_new;
 // The question about a default key that moved: one card for each move, one at a time (his b4153).
 mod moved_keys;
+// Two lines of the palette in this window's own words, `Refresh sessions` and `Copy debug info`, and the ladder of steps that `Set update automation...` lists (his b4163).
+mod palette_words;
+mod update_levels;
+// The ladder of the update steps: where the switches stand on it, what a pick writes, what is read back (his b4163).
+#[cfg(test)]
+mod update_levels_tests;
 mod split_motion;
 mod pane_ring;
 mod pr_loop;

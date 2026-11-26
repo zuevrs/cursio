@@ -4,7 +4,7 @@
 //! nothing else: the page, the tick and the pick are the same for every list.
 
 use super::*;
-use crate::config::{BoldItalic, FontWeight, NoticePosition, SoundVolume};
+use crate::config::{BoldItalic, FontWeight, NoticePosition, SoundVolume, UpdateChannel};
 use crate::palette::{Command, Entry, Palette};
 
 /// One value of a list.
@@ -68,6 +68,16 @@ pub(super) fn values_of(command: Command, config: &Config) -> Option<Vec<Value>>
             ];
             Some(words.into_iter().map(|(label, value, words)| Value { label: label.to_string(), pick: Pick::FontBoldItalic(value), on: faces == value, words }).collect())
         }
+        Command::SetUpdateChannel => {
+            let channel = config.update_channel();
+            let words = [
+                (tr!("Stable"), UpdateChannel::Stable, tr_const!("stable release latest default")),
+                (tr!("Preview"), UpdateChannel::Preview, tr_const!("preview beta pre-release prerelease early next")),
+            ];
+            Some(words.into_iter().map(|(label, value, words)| Value { label: label.to_string(), pick: Pick::UpdateChannel(value), on: channel == value, words }).collect())
+        }
+        // The three switches of the updates are one ladder of steps (`update_levels.rs`).
+        Command::SetUpdateAutomation => Some(super::update_levels::values(config)),
         _ => None,
     }
 }
