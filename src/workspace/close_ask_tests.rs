@@ -14,6 +14,8 @@ use std::time::Duration;
 
 // A pane that the card asks about ends by itself while the card is up.
 mod pane_gone;
+// The card for a tab that is not in front: what came since the person looked (b4154).
+mod reasons;
 
 // Numbers that no other test gives a pane.
 const FIRST: PaneId = 9900;
@@ -144,13 +146,15 @@ fn the_card_names_every_busy_agent_of_the_tab_what_waits_first_and_one_that_ende
     assert_eq!(drawn(cx, scene.handle, "close-ask-row-").len(), 3, "a row for each");
 }
 
+// Mended to the new fact (b4154): in a tab that is not in front an agent that ended while nobody looked is a reason to ask alone (`close_reasons.rs`); in the tab in front it still closes at once (`reasons.rs`).
 #[gpui_kit::test]
-fn a_finished_agent_that_was_not_looked_at_is_no_reason_to_ask_alone(cx: &mut TestAppContext) {
+fn a_finished_agent_that_was_not_looked_at_asks_alone_in_a_tab_that_is_not_in_front(cx: &mut TestAppContext) {
     let scene = open(cx, &[&[FIRST], &[FIRST + 1], &[FIRST + 2]]);
     set(cx, &scene, FIRST + 1, AgentState::Done, true);
     close_tab(cx, &scene, 1, false);
-    assert_eq!(tabs(cx, &scene), 2, "it closes at once");
-    assert!(!is_open(cx, &scene));
+    assert_eq!(tabs(cx, &scene), 3, "it asks");
+    assert!(is_open(cx, &scene));
+    assert_eq!(named(cx, &scene), vec![(FIRST + 1, Stand::Unseen)]);
 }
 
 #[gpui_kit::test]
