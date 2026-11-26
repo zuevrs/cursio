@@ -147,12 +147,12 @@ pub enum Command {
     /// The commands that were run in the shell before, to put one on the line
     /// again.
     History,
-    /// The panel at the right of the panes (the files of the project, and what has changed in them), shown or put away.
+    /// The work panel at the right of the panes, shown or put away: a shut one opens on its Files tab (the tree of the project), an open one is put away from whichever tab it shows.
     Files,
     /// The sessions of the project, the ones it had before, to go back to: the past rows of the list of tabs, shown (his A1089a), or (where the list is put away, or the tabs run along the
     /// top) its drawer or the card that hangs from the strip's clock (`workspace/sessions_door.rs`), with the keyboard in the field that filters them. The panel at the right is left as it is.
     Sessions,
-    /// The panel at the right of the panes, at what has changed in the project. The panel at the left is left as it is.
+    /// The work panel at the right of the panes, on its Changes tab (what has changed in the project): a shut one opens on it. The Sessions are left as they are.
     Changes,
     /// A file of the project by a few letters of its name, to put its name
     /// on the line of the pane.
@@ -645,7 +645,7 @@ pub enum Command {
     /// while a shell stands at its prompt in the pane that has the keyboard (`go_to_directory.rs`). Shift-Command-G opens the same list where no find is open, as it is Find previous's otherwise;
     /// the row has no key of its own.
     GoToDirectory,
-    /// The panel of the files and the changes fills the whole window, over the panes and the panel of the sessions (b3556, Cursor's `enterEditorPanelFullscreen`), and the same row puts it back
+    /// The work panel (the Files and Changes tabs) fills the whole window, over the panes (b3556, Cursor's `enterEditorPanelFullscreen`), and the same row puts it back
     /// (`files_fill.rs`): the panes stay where they are laid out, so no program in a pane is told another size. Shift-Command-M, as in Rex Beta and Cursor.
     FilesFill,
     /// The link of the pane in front goes on the clipboard (b3588, Cursor's `copyAgentDeeplink`): `cursio://thread?agent=KEY&session=ID`, which goes back to the Thread (`deeplink.rs`). Listed
