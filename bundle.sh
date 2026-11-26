@@ -105,6 +105,25 @@ if [ "${CURSIO_LINUX:-1}" != "0" ]; then
         fi
     done
 fi
+# The program "Install there" puts on a Windows PC, in the same folder: the part of Cursio that has no window, built for Windows. A Mac cannot link it (the
+# linker of Windows is part of Visual Studio), so it is the file that a Windows computer made of this very commit,
+#
+#   cargo build --locked --release --no-default-features        (target\release\cursio.exe)
+#
+# and CURSIO_WINDOWS_EXE names it. It costs its size in the app and in the dmg. The file is looked at before it is put in: one that does not begin with the two
+# letters of a Windows program (a Mac's or a Linux's program, a page of an error that a download kept) would be sent to every PC that is set up from this app.
+# Without the variable the app is made without it, as it is without the programs for Linux, and a release says so; a PC is then told which file it needs.
+if [ -n "${CURSIO_WINDOWS_EXE:-}" ]; then
+    if [ ! -f "$CURSIO_WINDOWS_EXE" ] || [ "$(head -c 2 "$CURSIO_WINDOWS_EXE" | od -An -c | tr -d ' ')" != "MZ" ]; then
+        echo "bundle.sh: CURSIO_WINDOWS_EXE is not the program of a Windows computer (a file that begins with MZ): $CURSIO_WINDOWS_EXE" >&2
+        exit 1
+    fi
+    mkdir -p "$app/Contents/Resources/remote"
+    cp "$CURSIO_WINDOWS_EXE" "$app/Contents/Resources/remote/cursio-windows-x86_64.exe"
+    echo "the program for Windows is in the app: $(wc -c < "$app/Contents/Resources/remote/cursio-windows-x86_64.exe" | tr -d ' ') bytes"
+elif [ -n "${CURSIO_RELEASE_REPO:-}" ]; then
+    echo "note: no program for Windows in the app (CURSIO_WINDOWS_EXE names the cursio.exe that a Windows computer built of this commit)"
+fi
 rmdir "$app/Contents/Resources/remote" 2>/dev/null || true
 # The new form of the icon, which macOS 26 draws in the Mac's own look: icon/put_icon.sh says how it is made, and what is taken when
 # there is no actool here. It sets icon_name, the line of Info.plist below that names the icon, and leaves it empty when the old form

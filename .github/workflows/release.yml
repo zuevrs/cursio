@@ -87,6 +87,8 @@ jobs:
       # and the app that is bundled would be the one made without it.
       CURSIO_RELEASE_REPO: ${{ github.repository }}
       # CURSIO_LINUX: "0" # take the first # away to make the app without the programs for Linux computers (see "Look at what was made")
+      # CURSIO_WINDOWS_EXE: the cursio.exe that a Windows computer built of this commit (`cargo build --locked --release --no-default-features`); bundle.sh puts it
+      # in the app as the program that "Install there" sends to a Windows PC, and "Look at what was made" asks for it when this is set (docs/RELEASE.md).
       # Which of the six exist, as the words true and false in the order of the list at the top: a secret itself is never put where a log could show it.
       SECRETS_SET: ${{ format('{0} {1} {2} {3} {4} {5}', secrets.MACOS_CERT_P12_BASE64 != '', secrets.MACOS_CERT_PASSWORD != '', secrets.MACOS_SIGN_IDENTITY != '', secrets.NOTARY_KEY_P8_BASE64 != '', secrets.NOTARY_KEY_ID != '', secrets.NOTARY_ISSUER_ID != '') }}
       # Sign and notarize: all six exist, this is not a pull request, and CI_RUNS_ON is not set (a run on our own Mac never signs, whatever its
@@ -207,7 +209,7 @@ jobs:
           # the program that is signed and shipped next, the programs for Linux computers too, and ends the run on a mention.
           bash release/check_home.sh "$app"
           # The programs for Linux computers. A draft is not made without them unless CURSIO_LINUX is 0 on purpose.
-          linux=$(ls "$app/Contents/Resources/remote" 2>/dev/null | sort | tr '\n' ' ' || true)
+          linux=$(ls "$app/Contents/Resources/remote" 2>/dev/null | grep '^cursio-linux-' | sort | tr '\n' ' ' || true)
           if [ "${CURSIO_LINUX:-1}" != 0 ] && [ "$linux" != "cursio-linux-aarch64 cursio-linux-x86_64 " ]; then
             if [ "$MODE" = draft ]; then
               echo "::error::the app has not both programs for Linux computers (it has: ${linux:-none}). Read the log of bundle.sh above, or set CURSIO_LINUX to 0 in this file to leave them out."
@@ -215,11 +217,19 @@ jobs:
             fi
             echo "::warning::the app has not both programs for Linux computers (it has: ${linux:-none}): a draft release would stop here"
           fi
+          # The program for Windows computers is in the app when CURSIO_WINDOWS_EXE named one (bundle.sh stops on a file that is not a Windows program).
+          windows=no
+          [ -f "$app/Contents/Resources/remote/cursio-windows-x86_64.exe" ] && windows=yes
+          if [ -n "${CURSIO_WINDOWS_EXE:-}" ] && [ "$windows" != yes ]; then
+            echo "::error::CURSIO_WINDOWS_EXE names the program for Windows computers and the app has not got it. Read the log of bundle.sh above."
+            exit 1
+          fi
           {
             echo "### The app"
             echo "- size: $(du -sk "$app" | cut -f1) KiB, program $(stat -f %z "$exe") bytes, for $arch Macs"
             echo "- $(otool -l "$exe" | awk '/LC_BUILD_VERSION/{f=1} f&&$1=="minos"{m=$2} f&&$1=="sdk"{s=$2; f=0} END{printf "minos %s, sdk %s", m, s}')"
             echo "- programs for Linux computers inside: ${linux:-none}"
+            echo "- program for Windows computers inside: $windows"
             echo "- icon: $([ -f "$app/Contents/Resources/Assets.car" ] && echo 'new form (Assets.car)' || echo 'old form only')"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -270,7 +280,7 @@ jobs:
           set -euo pipefail
           app=target/Cursio.app
           sign() { codesign --force --options runtime --timestamp --entitlements release/Cursio.entitlements --sign "$IDENTITY" --keychain "$KEYCHAIN" "$@"; }
-          # Inside out: the program first, then the bundle that seals it. What is under Resources/remote is for Linux: to macOS it is data.
+          # Inside out: the program first, then the bundle that seals it. What is under Resources/remote is for Linux and Windows: to macOS it is data.
           sign "$app/Contents/MacOS/cursio"
           sign "$app"
           codesign --verify --deep --strict --verbose=2 "$app"

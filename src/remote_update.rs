@@ -394,6 +394,12 @@ pub fn home_dir_of(machine: &crate::config::MachineConfig) -> &'static str {
     }
 }
 
+/// Whether a Computer is a Windows one, as its `command` says (`remote_windows::is_windows_command`): it is asked and updated in PowerShell, and a line of
+/// `sh` (`remote::install`) is no way to put Cursio on it.
+pub fn is_windows_computer(machine: &crate::config::MachineConfig) -> bool {
+    machine.command.as_deref().is_some_and(crate::remote_windows::is_windows_command)
+}
+
 /// What is said of an update that was asked of a Computer that runs a program of its own, and what `--json` has in `message`: nothing was
 /// sent and nothing was changed, so the Computer is not up to date and is not said to be.
 pub fn own_program_words(name: &str, command: &str) -> String {
@@ -572,7 +578,8 @@ pub fn program_for(host: &str, theirs: &Platform, ours: &Platform, exe: &Path, d
     }
     let wanted = theirs.file();
     // A Windows computer is sent the build made for it, `cursio-windows-x86_64.exe`, from the places that the builds for other kinds are looked for in:
-    // no build of Windows comes with a copy of Cursio for a Mac or a Linux, and a person puts one there (or sets `CURSIO_HELPERS` to its folder).
+    // the app of a Mac has it in its `remote` folder when it was bundled with one (`CURSIO_WINDOWS_EXE`), and a copy that was built with cargo has
+    // none, so a person puts one there (or sets `CURSIO_HELPERS` to its folder).
     if theirs.os.eq_ignore_ascii_case("windows") {
         let name = format!("{wanted}.exe");
         return dirs.iter().map(|dir| dir.join(&name)).find(|path| path.is_file()).ok_or_else(|| {
