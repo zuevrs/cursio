@@ -1010,7 +1010,7 @@ impl ChatView {
         }
     }
 
-    /// Asks where to keep what a card shows, and keeps it there. Where it is asked from is the folder of the conversation, or home.
+    /// Asks where to keep what a card shows (a script answers the dialog with `answer_save`), and keeps it there. Where it is asked from is the folder of the conversation, or home.
     pub(super) fn save_visual(&mut self, name: String, bytes: Vec<u8>, cx: &mut Context<Self>) {
         let dir = self.agent_root(cx).filter(|dir| dir.is_dir()).or_else(|| crate::os_paths::home_var().map(PathBuf::from)).unwrap_or_else(std::env::temp_dir);
         let asked = cx.prompt_for_new_path(&dir, Some(&name));

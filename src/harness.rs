@@ -68,6 +68,9 @@
 //!                     message's attachments) with these paths, as the person would choose them; with none, the dialog is cancelled.
 //!                     A scripted run never opens a native dialog, so the dialog waits for this step (a script says it after the click
 //!                     that asked, then waits for what the answer does)
+//! answer_save [PATH]   answer the oldest dialog for a new file that the app asked for (Export Thread..., Save on a card that shows a picture
+//!                     or a table) with where to keep it: a folder keeps the name that the app suggested, any other path is the file itself;
+//!                     with none, the dialog is cancelled. A scripted run never opens the system's panel for it either, so it waits for this step
 //! settingslibrary name fix   type into the form of Settings -> Library (`name`, `first` or `second` is the field)
 //! themeeditor background #102030   type into a field of the sheet that edits a colour scheme (`name`, or the word of a well: `background`, `text`,
 //!                     `accent`, `cursor`, `selection`, or of one of the sixteen colours of the terminal: `red`, `bright_red`, as the file of a look says them),
@@ -380,6 +383,40 @@ fn answer_path_prompt(paths: Vec<std::path::PathBuf>) -> bool {
     waiting.is_some_and(|asked| asked.send(Ok((!paths.is_empty()).then_some(paths))).is_ok())
 }
 
+/// A dialog for a new file that a scripted run asked for, and the name that the app suggested in it, which an answer that is a folder keeps.
+struct SaveAsked {
+    answer: futures::channel::oneshot::Sender<gpui_kit::Result<Option<std::path::PathBuf>>>,
+    suggested: Option<String>,
+}
+
+/// What the dialogs for a new file that a scripted run asked for wait on, the oldest first: each is answered by a step `answer_save`.
+static SAVE_PROMPTS: std::sync::Mutex<std::collections::VecDeque<SaveAsked>> = std::sync::Mutex::new(std::collections::VecDeque::new());
+
+/// The dialog for a new file that the app asks for in a scripted run: it joins the queue of the step `answer_save`, and the system's panel is never opened.
+fn ask_for_a_new_path(suggested: Option<&str>) -> futures::channel::oneshot::Receiver<gpui_kit::Result<Option<std::path::PathBuf>>> {
+    let (answer, asked) = futures::channel::oneshot::channel();
+    SAVE_PROMPTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push_back(SaveAsked { answer, suggested: suggested.map(str::to_string) });
+    asked
+}
+
+/// Where the file goes for the path that a script gave the dialog: a folder keeps the name that the app suggested, as a person does who picks a folder in the panel and leaves the
+/// name, and any other path is the file's own.
+fn saved_at(chosen: &std::path::Path, suggested: Option<&str>) -> std::path::PathBuf {
+    match suggested {
+        Some(name) if chosen.is_dir() => chosen.join(name),
+        _ => chosen.to_path_buf(),
+    }
+}
+
+/// The oldest dialog for a new file that is waiting is answered with where to keep it; with none, as if the person had pressed Cancel. Whether there was one waiting is the answer.
+fn answer_save_prompt(chosen: Option<std::path::PathBuf>) -> bool {
+    let waiting = SAVE_PROMPTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).pop_front();
+    waiting.is_some_and(|asked| {
+        let at = chosen.map(|chosen| saved_at(&chosen, asked.suggested.as_deref()));
+        asked.answer.send(Ok(at)).is_ok()
+    })
+}
+
 #[derive(Default)]
 struct ScriptedClipboard {
     clipboard: std::sync::Mutex<Option<gpui_kit::ClipboardItem>>,
@@ -557,12 +594,13 @@ impl gpui_kit::Platform for ScriptedPlatform {
         answer
     }
 
+    // The panel for a new file would stay on the screen as well: it waits for the step `answer_save`.
     fn prompt_for_new_path(
         &self,
-        directory: &std::path::Path,
+        _directory: &std::path::Path,
         suggested_name: Option<&str>,
     ) -> futures::channel::oneshot::Receiver<gpui_kit::Result<Option<std::path::PathBuf>>> {
-        self.inner.prompt_for_new_path(directory, suggested_name)
+        ask_for_a_new_path(suggested_name)
     }
 
     fn can_select_mixed_files_and_dirs(&self) -> bool {
@@ -911,6 +949,13 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let paths: Vec<std::path::PathBuf> = split_words(rest).into_iter().map(std::path::PathBuf::from).collect();
                     if !answer_path_prompt(paths) {
                         eprintln!("cursio: answer_paths: no dialog for paths is waiting");
+                    }
+                }
+                // Where the person would keep the file in the dialog for a new file (Export Thread...): the path, or none for Cancel.
+                "answer_save" => {
+                    let chosen = split_words(rest).into_iter().next().map(std::path::PathBuf::from);
+                    if !answer_save_prompt(chosen) {
+                        eprintln!("cursio: answer_save: no dialog for a new file is waiting");
                     }
                 }
                 "key" => match keystroke_of_words(rest.trim(), cx) {
@@ -4003,3 +4048,5 @@ mod pc_keys_tests;
 mod swipe_step_tests;
 #[cfg(test)]
 mod tap_tests;
+#[cfg(test)]
+mod save_prompt_tests;
