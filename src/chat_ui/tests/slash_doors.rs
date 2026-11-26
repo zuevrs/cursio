@@ -30,7 +30,8 @@ fn the_names_of_the_doors_are_known_whatever_their_case_and_nothing_else_is() {
     for name in ["", "cop", "copy ", "copyall", "/copy", "clipboard", "skill", "skills ", "hel", "helps", "/help", "?"] {
         assert_eq!(Door::named(name), None, "{name:?}");
     }
-    assert_eq!(Door::ALL.map(Door::name), ["copy", "skills", "help"], "the order of the menu");
+    // Mended to the new fact (b2399): `/exit` and `/quit` are doors too, after the three that were.
+    assert_eq!(Door::ALL.map(Door::name), ["copy", "skills", "help", "exit", "quit"], "the order of the menu");
 }
 
 #[test]
@@ -45,7 +46,8 @@ fn a_message_is_a_door_only_as_the_bare_name_and_a_command_or_a_skill_of_the_age
     }
     let theirs = Talk { commands: vec![command("copy")], ..claude() };
     assert_eq!(slash_doors::typed(&theirs, &[], "/copy"), None, "an agent that has a /copy of its own is not taken from");
-    assert_eq!(slash_doors::open_in(&theirs, &[]), [Door::Skills, Door::Help], "and keeps only that name");
+    // Mended to the new fact (b2399): the two doors that close the Thread are open too.
+    assert_eq!(slash_doors::open_in(&theirs, &[]), [Door::Skills, Door::Help, Door::Exit, Door::Quit], "and keeps only that name");
     assert_eq!(slash_doors::typed(&claude(), &[skill("Copy")], "/copy"), None, "a skill of that name is the agent's too");
     // Codex tells `skills` among its commands: its own `/skills` lists them.
     let codex = Talk { commands: vec![command("Skills")], ..claude() };
@@ -55,8 +57,8 @@ fn a_message_is_a_door_only_as_the_bare_name_and_a_command_or_a_skill_of_the_age
     let helps = Talk { commands: vec![command("help")], ..claude() };
     assert_eq!(slash_doors::typed(&helps, &[], "/help"), None);
     assert_eq!(slash_doors::typed(&claude(), &[skill("help")], "/help"), None, "a skill of that name too");
-    assert_eq!(slash_doors::open_in(&helps, &[]), [Door::Copy, Door::Skills]);
-    assert_eq!(slash_doors::open_in(&claude(), &[]), [Door::Copy, Door::Skills, Door::Help]);
+    assert_eq!(slash_doors::open_in(&helps, &[]), [Door::Copy, Door::Skills, Door::Exit, Door::Quit]);
+    assert_eq!(slash_doors::open_in(&claude(), &[]), [Door::Copy, Door::Skills, Door::Help, Door::Exit, Door::Quit]);
 }
 
 #[test]

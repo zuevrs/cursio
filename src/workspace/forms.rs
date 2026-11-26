@@ -284,6 +284,8 @@ impl Workspace {
                 // The button of the line over the field that says the folder is on another branch than the Thread: the folder goes back to the Thread's branch, with what the person chose
                 // for the changes that stand in the way (`git_bar/checkout.rs`).
                 ChatEvent::Checkout { branch, way } => this.git_checkout(id, branch.clone(), *way, cx),
+                // `/exit` or `/quit` in the Thread: closed as a press on its x closes it (a busy agent and a pinned tab ask first).
+                ChatEvent::CloseThread => this.request_close_pane(id, false, window, cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

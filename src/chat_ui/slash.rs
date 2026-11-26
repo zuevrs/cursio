@@ -195,6 +195,7 @@ impl ChatView {
             Door::Copy => self.copy_last_answer(cx),
             Door::Skills => self.open_skills(cx),
             Door::Help => self.put_help(cx),
+            Door::Exit | Door::Quit => cx.emit(ChatEvent::CloseThread),
         }
     }
 
