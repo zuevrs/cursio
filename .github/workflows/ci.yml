@@ -103,8 +103,15 @@ jobs:
       # A test that fails in the whole run and passes alone is one that the load of the runner broke: it is run again alone and does not make
       # the job red; one that fails alone too does (release/runner/retest_alone.sh, the local gate's own rule). --no-fail-fast keeps every
       # target of cargo in the run, so that none is left unrun behind a failure that passes alone.
+      # The crate itself is built at opt-level 0 and its dependencies keep the optimised build, as the local gate builds its tests (which measured
+      # 15 minutes of compiling at opt-level 3 against 4 at opt-level 0). On GitHub's Linux runner (two cores, 7 GB) the opt-level 3 build of the
+      # tests stood 48 minutes, and the runner "lost communication with the server" (the run of the tag v0.1.0-alpha.5): the run was starved, no test
+      # had failed. RUST_MIN_STACK is for the one test, a column as deep as the protocol allows, that needs more than the 2 MiB of a test thread
+      # at opt-level 0. A bigger runner (CI_RUNS_ON) is the other cure, and it costs minutes.
       - name: Tests
-        run: bash release/runner/retest_alone.sh cargo test --locked --release --no-default-features --no-fail-fast
+        env:
+          RUST_MIN_STACK: "67108864"
+        run: bash release/runner/retest_alone.sh cargo test --locked --release --no-default-features --no-fail-fast --config profile.release.package.cursio.opt-level=0
       # What the local gate does for the Linux computers: GitHub's Linux runner builds that target natively and needs neither step.
       - name: Linux target (our own Mac)
         if: runner.environment == 'self-hosted'

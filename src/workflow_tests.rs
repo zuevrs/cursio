@@ -11,6 +11,9 @@ use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::process::Command;
 
+// Two mends of the Linux job and the dependency check, in a file of their own (b3698, b2016).
+mod ci_jobs_tests;
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
 }
