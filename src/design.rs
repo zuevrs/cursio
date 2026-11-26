@@ -990,7 +990,8 @@ pub mod motion {
         pub const OUT_QUINT: Self = Self(0.16, 1.0, 0.3, 1.0);
         #[cfg(test)]
         pub const IN_OUT_STRONG: Self = Self(0.77, 0.0, 0.175, 1.0);
-        /// What rolls: a line that gives way to the next.
+        /// Cursor's `springSmooth`: quick at first and settling at once. No move reads it now, and the test of the curves of the table does.
+        #[cfg(test)]
         pub const SPRING_SMOOTH: Self = Self(0.22, 1.0, 0.36, 1.0);
         #[cfg(test)]
         pub const SPRING_STANDARD: Self = Self(0.2, 0.0, 0.0, 1.0);
@@ -1039,10 +1040,11 @@ pub mod motion {
 
     pub const FOLLOW: Move = Move { time: FAST, curve: Curve::OUT_CUBIC };
     pub const FOLLOW_LONG: Move = Move { time: ms(120), curve: Curve::OUT_CUBIC };
-    pub const CHUNK_IN: Move = Move { time: ms(130), curve: Curve::LINEAR };
-    /// The words of the answer that is being written, from the moment the pace lets each step into view: 0 to 1 over 150 ms. LINEAR, as the
-    /// table's other text that comes (`CHUNK_IN`): with a step every 34 ms or more it leaves an even trail of words on the tail of the answer.
-    pub const WORD_IN: Move = Move { time: NORMAL, curve: Curve::LINEAR };
+    /// A chunk of streamed thought that has just arrived: clear to whole over 150 ms on the sharp curve (Cursor's `--ease-sharp`), the words that were already shown not at all.
+    pub const CHUNK_IN: Move = Move { time: NORMAL, curve: Curve::OUT_STRONG };
+    /// The words of the answer that is being written, from the moment the pace lets each step into view: 0 to 1 over 150 ms on the same curve as a chunk of thought (`CHUNK_IN`), the words
+    /// that were already in view not at all, and only the tail block of the answer fades.
+    pub const WORD_IN: Move = Move { time: NORMAL, curve: Curve::OUT_STRONG };
     pub const SHIMMER: Move = Move { time: ms(1000), curve: Curve::LINEAR };
     pub const MENU_IN: Move = Move { time: FAST, curve: Curve::OUT_QUINT };
     pub const TIP_IN: Move = Move { time: FAST, curve: Curve::LINEAR };
@@ -1080,7 +1082,7 @@ pub mod motion {
     /// What comes up beside the thing that asked for it (step 1 and 2): `MENU_IN`, 100 ms outQuint, two points, as `controls::mount` has it.
     #[cfg(test)]
     pub const POP_IN: Arrival = Arrival { motion: MENU_IN, rise: 2.0 };
-    /// A card docked above the field (a question, the offers list, the side card): 200 ms outStrong from eight points below, as the approval tray comes (`Move::ARRIVE`).
+    /// A card docked above the field (a question, the offers list, the side card): 150 ms outStrong from eight points below, as the approval tray comes (`Move::ARRIVE`).
     pub const TRAY_IN: Arrival = Arrival { motion: Move::ARRIVE, rise: 8.0 };
     /// What comes down over a scrim (step 3, the palette): 100 ms outStrong from four points below, as `controls::arrive` has it.
     #[cfg(test)]
@@ -1094,10 +1096,11 @@ pub mod motion {
         pub const TURN: Self = Self { time: FAST, curve: Self::OPEN.curve };
         /// The drawer of to-dos, 250 ms ease-in-out.
         pub const DRAWER: Self = Self { time: DRAWER, curve: Curve::EASE_IN_OUT };
-        /// What comes up from a little below (the line at the end of a turn, a question), 200 ms on the sharp curve (outStrong).
-        pub const ARRIVE: Self = Self { time: SLOW, curve: Curve::OUT_STRONG };
-        /// A line that gives way to the next, 300 ms springSmooth.
-        pub const ROLL: Self = Self { time: SLOWER, curve: Curve::SPRING_SMOOTH };
+        /// What comes up from a little below (the row of a person's message, a question that waits for an answer, the line of what the agent does now), 150 ms on the sharp
+        /// curve (outStrong), clear to whole as it comes up the eight points of `RISE`.
+        pub const ARRIVE: Self = Self { time: NORMAL, curve: Curve::OUT_STRONG };
+        /// A line that gives way to the next, 300 ms on the sharp curve (outStrong).
+        pub const ROLL: Self = Self { time: SLOWER, curve: Curve::OUT_STRONG };
         /// A row that comes into the conversation, and what answers a pointer: 100 ms outCubic.
         pub const COME: Self = Self { time: FAST, curve: Curve::OUT_CUBIC };
         /// What leaves, and what comes and goes over the conversation (a queued line that was sent, the pill that is the way to the latest):

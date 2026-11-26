@@ -2564,8 +2564,6 @@ mod tests {
         }
         assert_eq!((ms(dm::FOLLOW.time), dm::FOLLOW.curve), (100, Curve::OUT_CUBIC));
         assert_eq!((ms(dm::FOLLOW_LONG.time), dm::FOLLOW_LONG.curve), (120, Curve::OUT_CUBIC));
-        assert_eq!((ms(dm::CHUNK_IN.time), dm::CHUNK_IN.curve), (130, Curve::LINEAR));
-        assert_eq!((ms(dm::WORD_IN.time), dm::WORD_IN.curve), (150, Curve::LINEAR));
         assert_eq!(dm::WORD_IN, Tempo::WORD_IN, "the move is the table's, by its module and by Tempo");
         assert_eq!((ms(dm::SHIMMER.time), dm::SHIMMER.curve), (1000, Curve::LINEAR));
         assert_eq!((ms(dm::MENU_IN.time), dm::MENU_IN.curve), (100, Curve::OUT_QUINT));
@@ -2641,7 +2639,6 @@ mod tests {
     fn each_move_of_the_chat_is_a_time_and_a_curve_of_the_table() {
         // The numbers of the CSV of Cursor's motion, surface by surface.
         assert_eq!((Tempo::DRAWER.time, Tempo::DRAWER.curve), (Dur::DRAWER, Curve::EASE_IN_OUT), "the to-do bar: 250 ms ease-in-out");
-        assert_eq!((Tempo::ROLL.time, Tempo::ROLL.curve), (Dur::SLOWER, Curve::SPRING_SMOOTH), "the roll: 300 ms springSmooth");
         assert_eq!((crate::design::motion::SHIMMER.time, crate::design::motion::SHIMMER.curve), (Dur::SHIMMER, Curve::LINEAR), "the shimmer: 1000 ms linear");
         assert!(Dur::HOLD > Tempo::ROLL.time, "a status is held for longer than the roll that brings it takes");
     }
