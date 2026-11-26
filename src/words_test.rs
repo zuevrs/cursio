@@ -1532,7 +1532,9 @@ mod translations {
         // a plugin's failure is known by): 2104 to 1451 (the scanner of this file said so).
         // On the stack, where the panel at the left of the panes was already gone, 8 of those 653 texts stood in code that went with it and are not lowered a second time: 2093 to 1448 (the scanner of this file said so).
         // Lowered by 1 more where two packs of the stack each took one bare text of the Workspace into `tr_f!` (the Mute tab line and the notice of recent paths of another computer): 1448 to 1447.
-        ("Workspace", 1447),
+        // Raised by 2 where the three stacks of the morning met (the keys of the window, the laptop's polish and the Russian words): the context `Palette > Input` that two keys of the table name,
+        // and a line of the HUD, are English that the scanner of this file counts and that no layer asks for; the scanner said so on the sum: 1447 to 1449.
+        ("Workspace", 1449),
         // Lowered by 56 where the body of the sheet of an agent's settings and the open card of a row of the Agents page left (`agent_page_retire`): what they said in bare English is
         // gone, and what the page of an agent says in their place is asked for through `tr!`, `tr_f!` and `tr_n!`; the row is 1907 to 1851 (the scanner of this file said so).
         // Lowered by 276 where `settings_ui.rs` went behind the language layer (`i18n_settings_a`, group A of the slice: 265 texts by the codemod, 11 by hand): 1851 to 1575 (the scanner of this file said so).

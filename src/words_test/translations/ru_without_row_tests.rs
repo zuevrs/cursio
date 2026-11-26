@@ -19,8 +19,8 @@ use super::*;
 const RU_WITHOUT_ROW: [(&str, usize); 7] = [
     ("Workspace", 464),
     ("Settings", 426),
-    ("Thread", 1087),
-    ("Other window files", 330),
+    ("Thread", 1086),
+    ("Other window files", 329),
     ("Palette", 568),
     ("Rail, Manager, Board", 0),
     ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 205),
