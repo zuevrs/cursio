@@ -11,8 +11,6 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, InputEvent as _, MouseMoveEvent, TestAppContext};
 use std::time::UNIX_EPOCH;
 
-/// The sentence of the line, which the Undo does not change.
-
 /// The time (ms) the marks below are made at: later than every session of `sessions()`, so that an archived one stays archived until a
 /// test says its agent worked on it.
 const MADE_AT: u64 = 1_000_000_000;
