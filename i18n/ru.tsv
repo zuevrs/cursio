@@ -3598,3 +3598,10 @@ Who can open the key file could not be read	Не удалось прочитат
 Put the line that `cat ~/.ssh/id_ed25519.pub` prints on the Mac where {word} stands, before you press Enter.	Вместо {word} вставьте строку, которую на Mac печатает `cat ~/.ssh/id_ed25519.pub`, прежде чем нажать Enter.
 Set up this PC	Настройка этого ПК
 Check this PC step by step and copy what is missing, so that a Mac can open tabs and agents on it.	Проверьте этот ПК шаг за шагом и скопируйте то, чего не хватает, чтобы Mac мог открывать на нём вкладки и агентов.
+# src/workspace/forms.rs (a press of the switch that cannot switch says why)
+This pane's program has ended: there is no Thread or Terminal to show.	Программа этой панели завершилась: Треда и Терминала здесь уже нет.
+This pane's Computer is not answering: there is no Thread or Terminal to show yet.	Компьютер этой панели не отвечает: Треда и Терминала пока нет.
+{agent} has no Terminal of its own to show.	У {agent} нет своего Терминала, который можно показать.
+No agent in this pane has both a Thread and a Terminal to show.	В этой панели нет агента, у которого есть и Тред, и Терминал.
+{agent} has no way to show this Terminal as a Thread.	У {agent} нет способа показать этот Терминал как Тред.
+{agent} has no way to show this Thread in its Terminal.	У {agent} нет способа показать этот Тред в своём Терминале.

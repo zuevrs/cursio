@@ -549,9 +549,17 @@ impl Workspace {
             return;
         }
         let local = self.machine.is_none();
-        let press = press_of_switch(switch.as_ref().and_then(|switch| switch.goes_to(local)), self.flight_of(id, cx), requested, repeated);
+        let available = switch.as_ref().and_then(|switch| switch.goes_to(local));
+        let flight = self.flight_of(id, cx);
+        let press = press_of_switch(available, flight, requested, repeated);
         match press {
-            Press::Nothing => return,
+            // A press that is only the second click of a double click, or comes while a form opens, is no ask of the person's and stays quiet; one that has nothing to switch says so.
+            Press::Nothing => {
+                if let Some(why) = why_it_cannot_switch(switch.as_ref(), available, flight, repeated) {
+                    self.say_cannot_switch(id, why, local, cx);
+                }
+                return;
+            }
             Press::StillOpening => return self.say_for(id, tr!(STILL_OPENING).to_string(), false, SETTLED, cx),
             Press::Switch | Press::GoBack => {}
         }
@@ -576,8 +584,10 @@ impl Workspace {
         if press == Press::GoBack {
             return self.switch_back(id, window, cx);
         }
+        // A press takes the pane for a switch only where `press_of_switch` was given a form to go to, and that comes from the agent in the pane: the agent is there. Should it be gone
+        // all the same, the press says so, as one with no agent does above.
         let Some(switch) = switch else {
-            return;
+            return self.say_cannot_switch(id, CannotSwitch::NoAgent, local, cx);
         };
         // A session that nobody said is looked for by what the agent wrote, so that the other form goes back to it and does not
         // begin another conversation without a word.
@@ -591,8 +601,10 @@ impl Workspace {
             Form::Chat => self.chat_command_for(switch.product, recorded.as_deref(), session.as_deref()),
             Form::Terminal => self.terminal_line_for(switch.product, session.as_deref(), &picks, switch.cwd.as_deref()),
         };
+        // No line can be made for the other form (the session's id is none that the agent's card can type, or the card has no words for it): the pane stays as it is and says which
+        // agent cannot open this conversation in which form. Nothing was done to the agent, and the answer to a turn at work that was given is forgotten above, so the next press asks again.
         let Some(command) = command else {
-            return;
+            return self.say_for(id, no_line_words(switch.product, switch.from.other()), false, SETTLED, cx);
         };
         // What the pane wears now (its name, its tile) is kept for the one that takes its place, and the way back to this form is kept
         // with it, until the other form has drawn (`switch_cover`).
@@ -703,6 +715,22 @@ impl Workspace {
         {
             pane.terminal.update(cx, |terminal, _| terminal.begins_anew());
         }
+    }
+
+    /// Says in the pane `id`, in one quiet line, why a press of its switch has nothing to switch (`why_it_cannot_switch`).
+    fn say_cannot_switch(&mut self, id: PaneId, why: CannotSwitch, local: bool, cx: &mut Context<Self>) {
+        let words = match why {
+            CannotSwitch::NoScreen(product) => no_screen_words(product, local),
+            CannotSwitch::NoAgent => {
+                let terminal = self.panes.get(&id).map(|pane| pane.terminal.read(cx));
+                no_agent_words(
+                    terminal.is_some_and(|terminal| terminal.exited.is_some()),
+                    terminal.is_some_and(|terminal| terminal.lost || terminal.reconnecting),
+                    terminal.and_then(|terminal| terminal.chat()).map(|chat| chat.who.clone()).as_deref(),
+                )
+            }
+        };
+        self.say_for(id, words, false, SETTLED, cx);
     }
 
     /// Whether the agent's own screen in pane `id` is one that nobody has used, so that a Thread that finds no earlier session for it has lost nothing
@@ -1307,6 +1335,52 @@ fn no_screen_words(product: sessions::Product, local: bool) -> String {
     }
 }
 
+/// Why a press of the switch that `press_of_switch` took for nothing has nothing to switch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CannotSwitch {
+    /// No agent that has both a Thread and a Terminal is in the pane (or the pane is over, or its Computer is not answering).
+    NoAgent,
+    /// The agent is in the pane and has no Terminal where the pane runs (`Product::has_screen`).
+    NoScreen(sessions::Product),
+}
+
+/// Whether a press that did nothing owes the person a line, and which. It owes none to the second click of a double click or to a press that comes while a form opens (the card is
+/// there to be looked at, and `press_of_switch` has what such a press does), and none to a press that was drawn for another form than the one on offer: that press is out of date,
+/// and the pane is as it should be.
+fn why_it_cannot_switch(switch: Option<&Switch>, available: Option<Form>, flight: Option<Flight>, repeated: bool) -> Option<CannotSwitch> {
+    if repeated || flight.is_some() {
+        return None;
+    }
+    match switch {
+        None => Some(CannotSwitch::NoAgent),
+        Some(switch) if available.is_none() => Some(CannotSwitch::NoScreen(switch.product)),
+        Some(_) => None,
+    }
+}
+
+/// What the pane says when its switch is pressed and no agent is in it that has both a Thread and a Terminal: the agent by its name where the pane's Thread tells one that has no Terminal
+/// (a Copilot, any ACP server of the person's own), else why the pane has none. One quiet line, in the words of the window and not of the code.
+fn no_agent_words(exited: bool, lost: bool, thread_of: Option<&str>) -> String {
+    if exited {
+        tr!("This pane's program has ended: there is no Thread or Terminal to show.").to_string()
+    } else if lost {
+        tr!("This pane's Computer is not answering: there is no Thread or Terminal to show yet.").to_string()
+    } else if let Some(agent) = thread_of {
+        tr_f!("{agent} has no Terminal of its own to show.", agent = agent)
+    } else {
+        tr!("No agent in this pane has both a Thread and a Terminal to show.").to_string()
+    }
+}
+
+/// What the pane says when the other form of its agent cannot be started, because no line can be made for it: the agent by its name, and the form that it cannot show what is in the pane in.
+fn no_line_words(product: sessions::Product, to: Form) -> String {
+    let agent = product.name();
+    match to {
+        Form::Chat => tr_f!("{agent} has no way to show this Terminal as a Thread.", agent = agent),
+        Form::Terminal => tr_f!("{agent} has no way to show this Thread in its Terminal.", agent = agent),
+    }
+}
+
 /// What the pane says, in the voice of its other notes, when the switch is pressed while a form is opening that cannot be turned back.
 const STILL_OPENING: &str = tr_const!("Still opening. Give it a moment.");
 /// What the switch says of itself while that is so: it is dimmed, and its tip is the short form of the note.
@@ -1315,8 +1389,8 @@ pub(super) const STILL_OPENING_TIP: &str = tr_const!("Still opening");
 /// What a press of the switch does. `press_of_switch` is the one place that says it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Press {
-    /// Nothing: the agent has no other form, the press was drawn for another form than the one on offer, or it is the second click of a
-    /// double click, or comes before the card has come in.
+    /// Nothing is done: the agent has no other form, the press was drawn for another form than the one on offer, or it is the second click of a
+    /// double click, or comes before the card has come in. The first of these is said to the person in one line (`why_it_cannot_switch`); the rest stay quiet.
     Nothing,
     /// The agent is put in its other form (and asked once first, when it is at work).
     Switch,
@@ -1613,6 +1687,10 @@ mod thread_at_once_whole_tests;
 #[path = "thread_offer_tests.rs"]
 mod thread_offer_tests;
 
+// A press of the switch that cannot switch says why, in one quiet line: no agent in the pane, and no line to start the other form with (his A1132b).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_says_why_tests.rs"]
+mod switch_says_why_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
