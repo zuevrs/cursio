@@ -1715,6 +1715,11 @@ mod switch_says_why_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_refused_screen_tests.rs"]
 mod switch_refused_screen_tests;
+
+// Every agent that has a screen goes to it from its Thread and back, in the same session (his A1132b).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_back_every_agent_tests.rs"]
+mod switch_back_every_agent_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
