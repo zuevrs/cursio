@@ -1530,7 +1530,7 @@ mod translations {
         // a plugin's failure is known by): 2104 to 1451 (the scanner of this file said so).
         // On the stack, where the panel at the left of the panes was already gone, 8 of those 653 texts stood in code that went with it and are not lowered a second time: 2093 to 1448 (the scanner of this file said so).
         // Lowered by 1 more where two packs of the stack each took one bare text of the Workspace into `tr_f!` (the Mute tab line and the notice of recent paths of another computer): 1448 to 1447.
-        // Raised by 2 where the three stacks of the morning met (the keys of the window, the laptop's polish and the Russian words): the context `Palette > Input` that two keys of the table name,
+        // Raised by 2 where the three stacks of the morning met (the keys of the window, the small polish of the window and the Russian words): the context `Palette > Input` that two keys of the table name,
         // and a line of the HUD, are English that the scanner of this file counts and that no layer asks for; the scanner said so on the sum: 1447 to 1449.
         // Raised by 1 where the stack lands without the pack of the past rows (it took the group Earlier away, and the line of it that stays here is bare English): 1449 to 1450 (the scanner of this file said so).
         ("Workspace", 1450),
