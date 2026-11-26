@@ -166,6 +166,8 @@ pub enum Want {
     Thread(Box<super::thread_refs::Thread>, bool),
     /// A commit or a branch of the clone (`@git:`).
     Git(GitRef),
+    /// What the branch changed since it left the branch that a person picked as its base in the branch view, in place of the usual one: `@branch` read as that view reads it.
+    DiffAgainst(String),
 }
 
 impl Want {
@@ -177,6 +179,7 @@ impl Want {
             Want::Symbol(_) => Kind::Symbol,
             Want::Thread(..) => Kind::Thread,
             Want::Git(_) => Kind::Git,
+            Want::DiffAgainst(_) => Kind::Diff,
         }
     }
 
@@ -191,6 +194,7 @@ impl Want {
             Want::Thread(thread, _) => thread.id.clone(),
             // A commit by its whole hash, a branch by its name: told apart from the others of its kind.
             Want::Git(git) => git.rev.clone(),
+            Want::DiffAgainst(base) => format!("diff:branch:{base}"),
         }
     }
 }
@@ -1018,7 +1022,8 @@ pub fn scan_symbols(root: &Path, files: &[String]) -> Vec<Symbol> {
 /// What is to be read, read: away from the keys, where a program may be waited for.
 pub fn read(root: &Path, want: &Want, files: &[String]) -> Result<Snapshot, String> {
     match want {
-        Want::Diff { branch } => read_diff(root, *branch),
+        Want::Diff { branch } => read_diff(root, *branch, None),
+        Want::DiffAgainst(base) => read_diff(root, true, Some(base)),
         Want::Folder(path) => read_folder(root, path, files),
         Want::Url(url) => url_snapshot(url, &fetch(url)?),
         Want::Symbol(symbol) => {
@@ -1031,10 +1036,14 @@ pub fn read(root: &Path, want: &Want, files: &[String]) -> Result<Snapshot, Stri
     }
 }
 
-fn read_diff(root: &Path, branch: bool) -> Result<Snapshot, String> {
+/// The changes of the project as a block of words: the branch's, against the base that a person picked where there is one (`base`), and the usual one where not, or what is not committed.
+fn read_diff(root: &Path, branch: bool, base: Option<&str>) -> Result<Snapshot, String> {
     let name = root.file_name().and_then(|name| name.to_str()).unwrap_or("the project");
     let (about, patch) = if branch {
-        ("everything that this branch changed since it left the trunk", gitops::diff_all(root, None, Scope::BranchBase).map_err(|why| why.to_string())?)
+        match base {
+            Some(base) => (["everything that this branch changed since it left", base].join(" "), gitops::diff_against(root, None, base, gitops::context::USUAL).map_err(|why| why.to_string())?),
+            None => ("everything that this branch changed since it left the trunk".to_string(), gitops::diff_all(root, None, Scope::BranchBase).map_err(|why| why.to_string())?),
+        }
     } else {
         let staged = gitops::diff_all(root, None, Scope::Staged).map_err(|why| why.to_string())?;
         let loose = gitops::diff_all(root, None, Scope::Unstaged).map_err(|why| why.to_string())?;
@@ -1050,7 +1059,7 @@ fn read_diff(root: &Path, branch: bool) -> Result<Snapshot, String> {
             both.push_str("## Not staged\n\n");
             both.push_str(&loose);
         }
-        ("what changed and is not committed", both)
+        ("what changed and is not committed".to_string(), both)
     };
     if patch.trim().is_empty() {
         return Err("nothing has changed".to_string());
@@ -1474,18 +1483,21 @@ enum E {
         assert_eq!(scan_symbols(&dir, &files).iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["run"]);
     }
 
+    /// Runs `git` in `dir` with a name and an address of its own, for a test that commits: a runner has no account to guess them from, and a commit with none fails there.
+    fn git_in(dir: &std::path::Path, args: &[&str]) {
+        let ran = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .expect("git runs");
+        assert!(ran.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&ran.stderr));
+    }
+
     #[test]
     fn the_changes_are_what_is_staged_and_what_is_not_with_their_counts_and_nothing_once_it_is_committed() {
         let dir = crate::testkit::scratch::fresh("context-diff");
-        let git = |args: &[&str]| {
-            let ran = std::process::Command::new("git")
-                .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
-                .args(args)
-                .current_dir(&dir)
-                .output()
-                .expect("git runs");
-            assert!(ran.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&ran.stderr));
-        };
+        let git = |args: &[&str]| git_in(&dir, args);
         git(&["init", "-q"]);
         std::fs::write(dir.join("a.txt"), "one\ntwo\n").unwrap();
         std::fs::write(dir.join("b.txt"), "x\n").unwrap();
@@ -1502,6 +1514,37 @@ enum E {
         let loose = read.text.find("## Not staged").expect("the other half");
         assert!(staged < loose && read.text.contains("+y") && read.text.contains("-two"), "{}", read.text);
         assert!(read.text.starts_with("# Changes in cursio-context-diff-"), "{}", read.text);
+    }
+
+    #[test]
+    fn the_changes_of_the_branch_are_read_against_the_base_that_was_picked_in_the_branch_view_and_say_which() {
+        let dir = crate::testkit::scratch::fresh("context-base");
+        let git = |args: &[&str]| git_in(&dir, args);
+        // `develop` is made from `main` with `d.txt`; `feature` is made from `develop` with `f.txt` and is checked out: against `main` the branch changed both files, against `develop` one.
+        git(&["init", "-q"]);
+        git(&["symbolic-ref", "HEAD", "refs/heads/main"]);
+        std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "first"]);
+        git(&["switch", "-q", "-c", "develop"]);
+        std::fs::write(dir.join("d.txt"), "d\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "on develop"]);
+        git(&["switch", "-q", "-c", "feature"]);
+        std::fs::write(dir.join("f.txt"), "f\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "on feature"]);
+
+        let usual = read(&dir, &Want::Diff { branch: true }, &[]).unwrap();
+        assert!(usual.text.contains("+++ b/d.txt") && usual.text.contains("+++ b/f.txt"), "against the usual base the branch has both files: {}", usual.text);
+        assert!(!usual.text.contains("develop"), "and the words do not name a base that was not picked: {}", usual.text);
+
+        let picked = read(&dir, &Want::DiffAgainst("develop".into()), &[]).unwrap();
+        assert!(picked.text.contains("+++ b/f.txt") && !picked.text.contains("d.txt"), "against the base that was picked the branch has the one file, as the view lists it: {}", picked.text);
+        assert!(picked.text.contains("develop"), "and the words say which base they were read against: {}", picked.text);
+        assert_eq!(picked.kind, Kind::Diff);
+        assert_ne!(Want::DiffAgainst("develop".into()).words(), Want::Diff { branch: true }.words(), "a reading against another base is not the one that was asked for before");
+        assert!(read(&dir, &Want::DiffAgainst("no-such-branch".into()), &[]).is_err(), "a base that is no branch is told and not read as the usual one");
     }
 
     #[test]

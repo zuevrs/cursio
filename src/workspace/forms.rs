@@ -42,6 +42,8 @@ impl Workspace {
             let branch = workspace.clone();
             // Where that folder stands now: the branch it is on and whether it is a linked worktree, for the chain and for the line that says the folder moved to another branch.
             let place = workspace.clone();
+            // The base that was picked for that branch in the branch view, which the changes of the branch that go along with a message are read against.
+            let base = workspace.clone();
             // The agents that can be asked to review a turn of this Thread (`chat_ui::reviewer`): the window knows who is ready.
             let reviewers = workspace.clone();
             // What git says of that folder for the line over the field that offers the next step (a commit, a push, a pull request).
@@ -95,6 +97,7 @@ impl Workspace {
                 chat.set_next_agent_source(std::rc::Rc::new(move |cx: &gpui_kit::App| next.upgrade()?.read(cx).continue_choice_for(id, cx)));
                 chat.set_branch_source(std::rc::Rc::new(move |cx: &gpui_kit::App| branch.upgrade()?.read(cx).branch_chip_of(id)));
                 chat.set_where_source(std::rc::Rc::new(move |cx: &gpui_kit::App| place.upgrade()?.read(cx).where_of(id)));
+                chat.set_base_source(std::rc::Rc::new(move |cx: &gpui_kit::App| base.upgrade()?.read(cx).branch_base_of(id)));
                 chat.set_git_source(std::rc::Rc::new(move |cx: &gpui_kit::App, said: &[String]| {
                     git.upgrade().map(|workspace| workspace.read(cx).git_view_of(id, said)).unwrap_or_default()
                 }));
