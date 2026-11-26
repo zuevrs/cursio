@@ -65,6 +65,8 @@ mod places;
 mod agent_page_writes;
 // Where the page of a throwaway home looks for the folder of each agent that has hooks: one list, made from the cards, so a card that is added needs no member of its own.
 mod places_list;
+// The state word `Is set up` and the port button `Forward port` have rows of their own, apart from the button `Set up` and the `Forward` of the browser and the menus.
+mod two_words_two_rows;
 
 // The Reset of a row without a window (b3476): what a pick weighs, the keys a row's button takes out, and what the file comes to.
 mod reset_rows;

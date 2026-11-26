@@ -92,7 +92,7 @@ impl SettingsView {
         let can = agents_page::can_of(agent);
         agents_page::setup_words(can, &row.line.setup)?;
         let (word, mut says) = match &row.line.setup {
-            agents_page::Setup::On | agents_page::Setup::Nothing => (tr!("Set up"), Vec::new()),
+            agents_page::Setup::On | agents_page::Setup::Nothing => (tr!("Is set up"), Vec::new()),
             agents_page::Setup::Off => (tr!("Not set up"), Vec::new()),
             agents_page::Setup::Part(missing) => (tr!("Partly set up"), vec![(tr_f!("Missing: {what}", what = missing.join(", ")), theme.warn)]),
             agents_page::Setup::Left(why) => (tr!("Left alone"), vec![(with_a_capital(why), theme.warn)]),

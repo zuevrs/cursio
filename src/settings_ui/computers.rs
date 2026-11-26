@@ -1552,7 +1552,7 @@ impl SettingsView {
                     .child(self.text_box("forward-remote", &self.computers.port_there, false, window, cx).w(px(150.0)))
                     .child(self.text_box("forward-label", &self.computers.port_label, false, window, cx).flex_1())
                     .child(named(
-                        widgets::button(("add-forward", ix), tr!("Forward"), Kind::Secondary, theme)
+                        widgets::button(("add-forward", ix), tr!("Forward port"), Kind::Secondary, theme)
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.add_forward(&add_name, window, cx))),
                         move || format!("add-forward-{ix}"),
                     )),

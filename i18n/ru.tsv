@@ -3475,3 +3475,6 @@ ssh is waiting for your answer	ssh ждёт вашего ответа
 New tab on {name}	Новая вкладка на {name}
 # The line under the list of past sessions when the read stopped at its cap
 Newest {bound} shown	Показаны самые новые: {bound}
+# The word of a state that is no button, and the button that forwards a port: each had the words of a text that is another thing in another place
+Is set up	Настроен
+Forward port	Пробросить порт
