@@ -3023,8 +3023,6 @@ mod list_earlier_tests;
 #[path = "sessions_card_tests.rs"]
 mod sessions_card_tests;
 
-#[cfg(all(test, feature = "offscreen"))]
-
 // The list follows the person: the agent in front is marked and brought into view, and the ring is never walked out of the list.
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_follow_tests.rs"]
@@ -3068,9 +3066,6 @@ mod wake_chip_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_drop_tests.rs"]
 mod session_drop_tests;
-
-// The rows at work hold their places while the pointer is on the list, and settle when it leaves (`hold_still`, b2855).
-#[cfg(all(test, feature = "offscreen"))]
 
 // Command-Z within seven seconds of a press of Archive (b3724): the key takes the archive back, newest first, and a field that has the keyboard keeps its own.
 #[cfg(all(test, feature = "offscreen"))]
@@ -3141,9 +3136,6 @@ mod session_doing_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_hidden_tests.rs"]
 mod session_hidden_tests;
-
-// The loading row of an agent whose list is still being read has a bar where its words stood (b3707).
-#[cfg(all(test, feature = "offscreen"))]
 
 // Go to the next agent and the one before it, with a key (b3590).
 #[cfg(all(test, feature = "offscreen"))]
