@@ -1109,7 +1109,7 @@ impl ChatView {
                     )
                 })
         });
-        // The card has the corner of the field (`design::R_FIELD`, 18: nearly a capsule at its one row; the panels that stand over it keep the 14 of
+        // The card has the corner of the field (`design::R_FIELD`, 20: a capsule at its one row; the panels that stand over it keep the 14 of
         // a panel): all four of its corners are round, but where the strip stands on it (`foot_chips`), which has the round corners at the top: the card's are square
         // there, and the two are one block with no notch where they meet. It is the same corner whether the card is one row or stacked and however far it grows.
         // Where the band stands above the field the strip stands on the band, and the field is a card of its own under it with all its corners round.

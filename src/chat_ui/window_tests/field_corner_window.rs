@@ -28,8 +28,8 @@ fn corners_painted_at(window: &Window, field: (f32, f32, f32, f32)) -> Vec<(f32,
         .collect()
 }
 
-/// What is wrong with the corner of the field in this frame, said with where it was read; its share of the height is returned with it.
-fn read(window: &Window, field: (f32, f32, f32, f32), when: &str, faults: &mut Vec<String>) -> f32 {
+/// What is wrong with the corner of the field in this frame, said with where it was read.
+fn read(window: &Window, field: (f32, f32, f32, f32), when: &str, faults: &mut Vec<String>) {
     let corners = corners_painted_at(window, field);
     if corners.is_empty() {
         faults.push(format!("{when}: nothing is painted where the field is: {field:?}"));
@@ -42,7 +42,6 @@ fn read(window: &Window, field: (f32, f32, f32, f32), when: &str, faults: &mut V
     if design::R_FIELD * 2.0 > field.3 + 0.5 {
         faults.push(format!("{when}: the corner of {} is more than a capsule of the field's height {}", design::R_FIELD, field.3));
     }
-    design::R_FIELD / field.3
 }
 
 #[gpui_kit::test]
@@ -67,9 +66,7 @@ fn the_field_has_its_own_corner_at_the_usual_width_and_at_300_points_stacked_and
                 let one_row = drawn_in(window, cx, width);
                 let field = one_row["chat-field"];
                 assert_eq!(field.3, field::ONE_ROW, "{state}, {width} points: the empty field is the one row");
-                let share = read(window, field, &format!("{state}, {width} points, one row"), &mut faults);
-                // The share of the height at the usual height is the one that Cursor's silhouette reads 0.30 on: a corner of about 0.45 of the row.
-                assert!((0.42..=0.48).contains(&share), "{state}, {width} points: the corner is {share:.3} of the one row");
+                read(window, field, &format!("{state}, {width} points, one row"), &mut faults);
                 let stacked = drawn_with(&view, "one\ntwo", window, cx);
                 assert!(stacked["chat-field"].3 > field.3 + 20.0, "{state}, {width} points: two lines make the stacked card: {:?}", stacked["chat-field"]);
                 read(window, stacked["chat-field"], &format!("{state}, {width} points, stacked"), &mut faults);

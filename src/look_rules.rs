@@ -13,7 +13,7 @@
 //!
 //! The same reading holds the other two ladders. A list's row is the height `scale::ROWS` tells (32 points for a line, 36 for two,
 //! 4 less in Compact), and no list works one out for itself. A corner is `design::R_SMALL` (6), `R_CONTROL` (10), `R_PANEL` (14) or a
-//! pill (`rounded_full()`), the writing field's own `design::R_FIELD` (18) and a popup's `design::R_POPUP` (16) where the call names it so: every `.rounded(px(..))` is worked out
+//! pill (`rounded_full()`), the writing field's own `design::R_FIELD` (20) and a popup's `design::R_POPUP` (16) where the call names it so: every `.rounded(px(..))` is worked out
 //! from the names and numbers it is written with (a `const` is read where it is defined, a `let` before the call in its own function) and fails
 //! when it is worth another number.
 //!
@@ -455,11 +455,10 @@ fn the_unit_tests_of_a_file_are_not_its_program_wherever_they_stand() {
 /// `design::R_FULL` is).
 const CORNERS: &[f32] = &[0.0, 6.0, 10.0, 14.0];
 const PILL: f32 = 99.0;
-/// The one corner outside the ladder, the writing field's own (`design::R_FIELD`, his A964e: nearly a capsule at the field's one row, where a
-/// panel's 14 read 0.19 of the height and the reference window's field 0.30). It is known as that number only where the call names it by its own name, so a bare 18 anywhere else is
-/// still off the ladder, and the table of exceptions did not grow. `chat_ui::tests::field_corner` pins it to the design's number. It was 20 while the one row was 44; the share of the row
-/// is the same 0.45 at 18 on the row of 40.
-pub(crate) const FIELD_CORNER: f32 = 18.0;
+/// The one corner outside the ladder, the writing field's own (`design::R_FIELD`: a capsule at the field's one row of 40, where a panel's 14 read 0.19 of the height). It is known as that
+/// number only where the call names it by its own name, so a bare 20 anywhere else is still off the ladder, and the table of exceptions did not grow. `chat_ui::tests::field_corner`
+/// pins it to the design's number.
+pub(crate) const FIELD_CORNER: f32 = 20.0;
 /// The other corner outside the ladder, the Thread's own for the box of what the user said (`chat_ui::USER_RADIUS`, his A1044a-b: Cursor rounds the surface of its conversation at
 /// 12, its `--cursor-radius-xl`, and the Thread follows it where it is the conversation; every card keeps the 10 of `design::R_CONTROL`). It is known as that number only where the
 /// call names it by its own name, as the field's is, so a bare 12 anywhere else is still off the ladder and the table of exceptions did not grow.
@@ -771,7 +770,7 @@ fn a_corner_is_6_10_14_or_a_pill_and_the_table_of_exceptions_only_gets_shorter()
     if !off.is_empty() {
         wrong.push(format!(
             "a corner is 6 (design::R_SMALL: a chip, a key, a tile, what sits inside a card or a menu), 10 (R_CONTROL: a button, a field, a card, a menu), 14 \
-             (R_PANEL: a panel, a tray, a sheet), the writing field's own 18 (`design::R_FIELD`, named as that), a popup's 16 (`design::R_POPUP`, named as that) or a pill (`rounded_full()`: a bar, a dot, anything under 8 points \
+             (R_PANEL: a panel, a tray, a sheet), the writing field's own 20 (`design::R_FIELD`, named as that), a popup's 16 (`design::R_POPUP`, named as that) or a pill (`rounded_full()`: a bar, a dot, anything under 8 points \
              on its smaller side); a corner inside a box is the box's corner minus the padding, taken down to the ladder. Write one of those, or add `// look-allow: <reason>` \
              on or above the line:\n{}",
             off.join("\n")
@@ -896,10 +895,10 @@ fn the_fields_own_corner_is_known_only_by_the_name_it_goes_by_and_the_ladder_is_
     assert!(on_the_ladder(&[6.0, 10.0, 14.0, 0.0, 999.0], "px(r)"), "the rungs, the square corner and the pill are as they were");
     assert!(on_the_ladder(&[FIELD_CORNER], "px(design::R_FIELD)"), "the field's corner named as itself");
     assert!(on_the_ladder(&[FIELD_CORNER], "px(R_FIELD)"));
-    // Mended to the new fact (the field's corner is 18 and was 20, so that the share of the one row stays): the numbers of the lines below are the ones that are the field's now and the one that was.
-    assert!(!on_the_ladder(&[FIELD_CORNER], "px(18.0)"), "a bare 18 is off the ladder, wherever it stands");
-    assert!(!on_the_ladder(&[FIELD_CORNER], "px(radius)"), "and so is an 18 that goes by another name");
-    assert!(!on_the_ladder(&[14.0, 20.0], "px(design::R_FIELD)"), "the name does not pardon a number that is not the field's (20 was, until the one row was 40)");
+    // Mended to the new fact (the field's corner is 20, a capsule at the one row of 40, and was 18): the numbers of the lines below are the one that is the field's now and the one that was.
+    assert!(!on_the_ladder(&[FIELD_CORNER], "px(20.0)"), "a bare 20 is off the ladder, wherever it stands");
+    assert!(!on_the_ladder(&[FIELD_CORNER], "px(radius)"), "and so is a 20 that goes by another name");
+    assert!(!on_the_ladder(&[14.0, 18.0], "px(design::R_FIELD)"), "the name does not pardon a number that is not the field's (18 was, until the one row was a capsule)");
     assert!(!on_the_ladder(&[12.0], "px(R_FIELD - 8.0)"), "nor a sum that only has the name in it");
     assert!(!CORNERS.contains(&FIELD_CORNER), "the ladder itself did not grow a fifth rung");
 }
@@ -927,7 +926,7 @@ fn the_corner_of_a_popup_is_known_only_by_the_name_it_goes_by_and_the_ladder_is_
     assert!(!on_the_ladder(&[POPUP_CORNER], "px(16.0)"), "a bare 16 is off the ladder, wherever it stands");
     assert!(!on_the_ladder(&[POPUP_CORNER], "px(radius)"), "and so is a 16 that goes by another name");
     assert!(!on_the_ladder(&[POPUP_CORNER], "px(R_FIELD)"), "the field's name does not pardon it");
-    assert!(!on_the_ladder(&[FIELD_CORNER], "px(R_POPUP)"), "nor does the popup's name pardon the field's 18");
+    assert!(!on_the_ladder(&[FIELD_CORNER], "px(R_POPUP)"), "nor does the popup's name pardon the field's 20");
     assert!(!on_the_ladder(&[15.0], "px(R_POPUP - 1.0)"), "the name does not pardon a number that is not the popup's");
     assert!(!CORNERS.contains(&POPUP_CORNER) && POPUP_CORNER != FIELD_CORNER && POPUP_CORNER != USER_CORNER, "the ladder itself did not grow a rung");
 }

@@ -50,7 +50,7 @@ pub const HALF: f32 = 6.0;
 //   a chip, a key, a tile, and what sits inside a card or a menu (a row's own highlight, a field in a menu): `R_SMALL`, 6;
 //   what is clicked or typed in on its own, a card, a menu, a banner: `R_CONTROL`, 10;
 //   a panel, a tray that holds cards, a sheet, a window: `R_PANEL`, 14;
-//   and the writing field of a Thread, which has one of its own: `R_FIELD`, 18 (his A964e: the reference window's field is nearly a capsule at its one row, and no panel is).
+//   and the writing field of a Thread, which has one of its own: `R_FIELD`, 20 (a capsule at its one row of 40, as Cursor's composer is, and no panel is).
 //   and a popup that Cursio draws beside what asked for it, a popover or a list of offers: `R_POPUP`, 16 (his A1065a-b, `b3307`: Rex Beta's popups round at 16).
 // A corner inside a box is the corner of the box minus the padding between them, taken down to the ladder: a tray of 14 round a card of
 // 10, a card of 10 round a chip of 6. It never goes below `R_SMALL`: under that the shape is a pill.
@@ -63,11 +63,10 @@ pub const R_SMALL: f32 = 6.0;
 pub const R_CONTROL: f32 = 10.0;
 /// The corners of a panel, a card, the sheet that comes down over the window.
 pub const R_PANEL: f32 = 14.0;
-/// The corners of the writing field of a Thread, which are its own and no panel's: 18 points, 0.45 of the one row's 40 (`chat_ui::field::ONE_ROW`). A silhouette measure of a corner
-/// (how far along its edge a shape leaves the straight) reads this share as about 0.30 of the height, which is what the same measure reads on the reference window's follow-up input, while it reads
-/// the 14 of a panel at 0.19 (the 0.17 to 0.22 that the field had). The stacked card and the field that grows keep these 18: the corner is a size and not a share of the height.
-/// It was 20 while the one row was 44 (the same 0.45); the row is 40 now, and 20 on it would be 0.50, a capsule, so the share is kept and the size follows it.
-pub const R_FIELD: f32 = 18.0;
+/// The corners of the writing field of a Thread, which are its own and no panel's: 20 points, half of the one row's 40 (`chat_ui::field::ONE_ROW`), so the field at its one row is a capsule.
+/// Cursor's composer rounds all four corners of its input at `--prompt-input-border-radius`, 20px, and a circle fitted to the corner of the reference field reads 0.46 to 0.49 of its height, where
+/// the 14 of a panel reads 0.19. The stacked card and the field that grows keep these 20: the corner is a size and not a share of the height.
+pub const R_FIELD: f32 = 20.0;
 /// The corners of a popup that Cursio draws beside what asked for it: a popover, a menu of its own rows, the list of offers over a Thread's field. 16 points, Rex Beta's (his A1065a-b,
 /// `b3307`: its popovers round at 16, read from its code, where a menu here had a control's 10 and a sheet has a panel's 14). It is a rung of its own and not a panel's, so a card, a sheet, a tip
 /// and a pill keep theirs, and so does a menu that the component library draws (its corner is the library theme's one radius, `theme.radius`, which every control of the library shares).
