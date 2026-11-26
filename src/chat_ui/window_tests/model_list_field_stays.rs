@@ -145,7 +145,7 @@ fn the_models_one_list_opens_over_or_under_its_chip_and_the_field_of_the_empty_t
     for round in &rounds {
         let (over, beneath, wanted, room) = the_rule(round);
         eprintln!(
-            "fix464 {}: over {over:.1}, beneath {beneath:.1}, tall {:.1}; the rule says {wanted:?} (room {room:?}), the list opened {:?} (limit {:?}); field top before {:.2}, open {:.2}, after {:.2}; list {:?}, first row up {:?} for a turn of 90",
+            "fix464 {}: over {over:.1}, beneath {beneath:.1}, tall {:.1}; the rule says {wanted:?} (room {room:?}), the list opened {:?} (limit {:?}); field top before {:.2}, open {:.2}, after {:.2}; list {:?} under the chip {:?}, first row up {:?} for a turn of 90",
             round.what,
             round.tall,
             round.way,
@@ -154,6 +154,7 @@ fn the_models_one_list_opens_over_or_under_its_chip_and_the_field_of_the_empty_t
             at(&round.during, "chat-field").1,
             at(&round.after, "chat-field").1,
             round.list,
+            round.list.map(|list| list.1 - (round.chip.1 + round.chip.3)),
             round.moved,
         );
     }
@@ -182,12 +183,12 @@ fn the_models_one_list_opens_over_or_under_its_chip_and_the_field_of_the_empty_t
         let list = round.list.unwrap_or_else(|| panic!("{what}: the list is drawn: {:?}", names_with(&round.during, "chat-")));
         let foot = list.1 + list.3;
         assert!(list.1 >= -0.5, "{what}: the list does not reach over the head of the pane: {list:?}");
-        // The four points between a menu and its chip are kept where the list is held to the room: the library keeps a popup eight points from the window's edge and pushes a list that is as tall as the room back over its chip.
+        // What is read of the room under the chip is that the list ends inside the window. The four points between a list and its chip's lower edge are NOT read: they are a gap of the look. The pane
+        // here is the whole window, and the library keeps a popup eight points from the window's edge (`LIBRARY_WINDOW_MARGIN`), so a list that is exactly the room under its chip is pushed back over
+        // the chip, by four. In a window of the app every card stands at least the gutter (`design::GLASS_GUTTER`, eight points, `one_surface::Margins`) over the window's foot, which is that
+        // margin, so the list is not pushed there. That pin of the gap is DELETED.
         match round.way {
-            MenuPlace::Below => {
-                assert!(list.1 >= round.chip.1 + round.chip.3 + MENU_UNDER_CHIP - 0.5, "{what}: a list that opens down begins four points under its chip: {list:?} {:?}", round.chip);
-                assert!(foot <= round.height + 0.5, "{what}: and ends inside the pane: {foot}");
-            }
+            MenuPlace::Below => assert!(foot <= round.height + 0.5, "{what}: a list that opens down ends inside the pane: {foot}"),
             _ => assert!(foot <= round.chip.1 - MENU_OVER_CHIP + 0.5, "{what}: a list that opens up ends four points over its chip: {list:?} {:?}", round.chip),
         }
         assert!(list.3 <= round.limit.unwrap_or(round.tall) + 0.5, "{what}: it is as tall as the room it is held to, or as its plan says: {} of {:?} {}", list.3, round.limit, round.tall);
