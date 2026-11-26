@@ -1604,7 +1604,10 @@ mod translations {
         // and `tr_const!` (a `const` is asked for where it is said, a line that was two pieces is one sentence with its holes, a number with a format is made first); what stays bare is the names that a machine
         // reads (the variables of the environment, the thread names, the ids of the looks, the classes of Apple and the C strings of the calls), the key contexts of the tables of keys, the terminal's escape
         // bytes, the names of fonts and folders, the caps of a PC's keyboard, and the lines of the dumps and the logs that scripts and people read in English: 575 to 455 (the scanner of this file said so).
-        ("Other window files", 455),
+        // Raised by 1 with the system's list of shortcuts (b3789, `keymap/reserved/switches.rs`): the name of the dictionary that System Settings keeps its shortcuts in (`AppleSymbolicHotKeys`) is the system's own
+        // name and no text of the window, so no `tr!` can hold it, as with the names of b3508; the application that keeps it (`com.apple.symbolichotkeys`) and the words of an entry are lower case and read as no prose:
+        // 455 to 456 (the scanner of this file said so).
+        ("Other window files", 456),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the
