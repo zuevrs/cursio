@@ -636,6 +636,8 @@ mod theme_pair_tests;
 // `Change keybinding...`: the list of the commands whose keys can be changed, and the pick that asks for the recorder (`build104` t2).
 mod keybinding_pick;
 mod version_copy;
+// `Copy diagnostics` (b2577): what the window tells the diary, and the method that copies it.
+mod diagnostics_copy;
 // `Copy settings path` (`build132_rex_small_parity` t2, b649): the path of the settings file on the clipboard.
 mod settings_path;
 mod terminal_program;
@@ -643,6 +645,8 @@ mod terminal_program;
 mod keybinding_pick_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod version_copy_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod diagnostics_copy_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_path_tests;
 // What the list of tabs calls this Mac (`this_mac_name`, `build132_rex_small_parity` t2, b649).
@@ -3403,6 +3407,7 @@ impl Render for Workspace {
         }
         // The pane that has the keyboard now goes to the front of the panes that had it (`pane_trail.rs`).
         self.note_trail();
+        self.note_diary_seat(window, cx);
         self.report_attention(cx);
         // A zoomed pane has all the room; the others are not drawn, and go on running behind it.
         // A tab with less room across than a float can have (`float::model::NARROW`) takes its floats into the split for as long as it is that

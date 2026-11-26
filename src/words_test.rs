@@ -1635,7 +1635,10 @@ mod translations {
         // Raised by 1 with the system's list of shortcuts (b3789, `keymap/reserved/switches.rs`): the name of the dictionary that System Settings keeps its shortcuts in (`AppleSymbolicHotKeys`) is the system's own
         // name and no text of the window, so no `tr!` can hold it, as with the names of b3508; the application that keeps it (`com.apple.symbolichotkeys`) and the words of an entry are lower case and read as no prose:
         // 455 to 456 (the scanner of this file said so).
-        ("Other window files", 456),
+        // Raised by 16 with `Copy diagnostics` (b2577, `diary.rs`): the report that goes on the clipboard is a text for whoever is sent it (the build, the system, where the keyboard is and the last events), written in
+        // English as what `cursio project` answers to an agent is, and no text of the window; the window's own words (the item of the Help menu, the row of the palette and the line that says it was copied) are
+        // asked for through `tr!`: 456 to 472 (the scanner of this file said so).
+        ("Other window files", 472),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the

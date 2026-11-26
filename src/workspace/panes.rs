@@ -943,6 +943,7 @@ impl Workspace {
                 match event {
                     TerminalViewEvent::Focused => this.note_focus(id, cx),
                     TerminalViewEvent::Typed => {
+                        crate::diary::edit_reached();
                         if let Some(pane) = this.panes.get(&id) {
                             pane.terminal.update(cx, |terminal, cx| terminal.acknowledge(cx));
                         }

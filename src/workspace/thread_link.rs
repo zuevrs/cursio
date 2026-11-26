@@ -8,14 +8,18 @@ use crate::deeplink;
 use crate::sessions::{self, Product};
 
 impl Workspace {
+    /// The agent that is in the pane `id`, in either form of the pane: whose Thread it shows, or whose program it runs. None where it has none, or one that is not known.
+    pub(super) fn product_of_pane(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Product> {
+        let terminal = self.panes.get(&id)?.terminal.read(cx);
+        let said = terminal.status.as_ref().and_then(|status| status.agent.as_deref());
+        forms::switchable_form(false, false, terminal.chat().map(|log| log.who.as_str()), terminal.process.as_deref(), said).map(|(product, _)| product)
+    }
+
     /// The link of what the pane `id` is in: the agent in it and its session, in either form of the pane. None where the pane has no agent or the agent has said no session.
     pub(super) fn thread_link_of(&self, id: PaneId, cx: &gpui_kit::App) -> Option<String> {
         let pane = self.panes.get(&id)?;
-        let terminal = pane.terminal.read(cx);
-        let session = pane_view::pane_session_id(pane.shows_chat(), terminal)?;
-        let said = terminal.status.as_ref().and_then(|status| status.agent.as_deref());
-        let (product, _) = forms::switchable_form(false, false, terminal.chat().map(|log| log.who.as_str()), terminal.process.as_deref(), said)?;
-        deeplink::thread_link(product.key(), &session)
+        let session = pane_view::pane_session_id(pane.shows_chat(), pane.terminal.read(cx))?;
+        deeplink::thread_link(self.product_of_pane(id, cx)?.key(), &session)
     }
 
     /// `Copy link to this Thread`: the link of the pane that has the keyboard goes on the clipboard, and the pane says so; a pane with no link says why.

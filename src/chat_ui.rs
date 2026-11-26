@@ -2021,6 +2021,7 @@ impl ChatView {
                     this.entered(if *secondary { send_ways::SendKey::Command } else { send_ways::SendKey::Plain }, window, cx)
                 }
                 InputEvent::Change => {
+                    crate::diary::edit_reached();
                     let empty = this.composer.read(cx).value().trim().is_empty();
                     if empty != this.empty {
                         // A first letter put away what the agent predicted (it is not shown again for the same prediction, though the field is emptied again), and the field says

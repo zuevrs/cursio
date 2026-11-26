@@ -3392,3 +3392,8 @@ Mute tab	Заглушить вкладку
 Unmute tab	Снять заглушение вкладки
 mute tab unmute silence quiet banner sound bell dock notification notifications speak	заглушить вкладку снять заглушение тишина тихо баннер звук колокольчик док уведомление уведомления озвучка
 Reconnecting (try {tries})	Переподключение (попытка {tries})
+# src/workspace/diagnostics_copy.rs
+Copy Diagnostics	Скопировать диагностику
+Copy diagnostics	Скопировать диагностику
+Copied the diagnostics	Диагностика скопирована
+copy diagnostics diagnose what happened typing keys keyboard focus events log issue bug report paste clipboard cursio	скопировать диагностика диагноз что случилось печать клавиши нажатия клавиатура фокус события журнал проблема ошибка отчёт вставить буфер обмена cursio
