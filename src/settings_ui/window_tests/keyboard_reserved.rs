@@ -30,8 +30,12 @@ fn a_key_that_nothing_keeps_is_told_nothing_of(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_key_that_the_person_switched_off_in_system_settings_is_told_nothing_of_and_one_they_moved_is_told_where_it_stands(cx: &mut TestAppContext) {
-    // The preferences of a Mac whose owner turned off the file search window (65) and gave Command-Space (key code 49) to the language switch (61).
-    let _says = pretend::says(vec![Switch { number: 65, on: false, keys: None }, Switch { number: 61, on: true, keys: Some((49, 1_048_576)) }]);
+    // The preferences of a Mac whose owner turned off Spotlight (64) and the file search window (65) and gave Command-Space (key code 49) to the language switch (61).
+    let _says = pretend::says(vec![
+        Switch { number: 64, on: false, keys: None },
+        Switch { number: 65, on: false, keys: None },
+        Switch { number: 61, on: true, keys: Some((49, 1_048_576)) },
+    ]);
     let (_guard, handle, view) = open(cx, &Config::default());
     plus(cx, handle, &view, "find");
     hit(cx, handle, "alt-cmd-space");
