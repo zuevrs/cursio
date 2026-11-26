@@ -47,7 +47,7 @@ const LEFT_OUT: &[(&str, &str)] = &[
     ("HideOthers", "hides every other app: a Mac thing, and what Windows has of it (Win+D) is the system's to run and not Cursio's"),
     ("ShowAll", "brings back the apps that Hide Others put away, so it goes with Hide Others"),
     ("Undo", A_FIELD_EDIT),
-    ("Redo", A_FIELD_EDIT),
+    // The menu's Redo is not listed: the palette's `Command::Redo` (an archive put away again) has that name, so the name finds a row.
     ("Cut", A_FIELD_EDIT),
     ("Copy", A_FIELD_EDIT),
     ("Paste", A_FIELD_EDIT),
