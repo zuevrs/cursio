@@ -621,7 +621,7 @@ fn c4_turn_at_work(cx: &mut TestAppContext, product: Product, base: PaneId) -> V
 }
 
 /// Cell 5: The program has exited. A Thread whose program is over has a band with two buttons, `Open in Terminal` and `Resume Thread`: each goes to the right form at the
-/// session. A screen whose program has exited has no switch to offer and the press does nothing.
+/// session. A screen whose program has exited has no switch to offer; a press that comes all the same changes nothing and says in one line why (his A1133b: it used to say nothing).
 #[cfg(unix)]
 fn c5_program_exited(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let mut wrong = Vec::new();
@@ -653,7 +653,8 @@ fn c5_program_exited(cx: &mut TestAppContext, product: Product, base: PaneId) ->
             thread_is(&mut wrong, &how, &seen, &typed, Some(&spec.session));
         }
     }
-    // The screen whose program has exited offers nothing.
+    // The screen whose program has exited offers nothing. Mended to the new fact (his A1133b: a press that cannot go says why): a press that comes all the same (the key, the palette) leaves the pane
+    // as it is and says one line, in the words of the window; this cell held the old fact, that it said nothing.
     let ground = Ground::new("c5x", product, &[]);
     let spec = ground.spec();
     let pane = base + 2;
@@ -662,13 +663,17 @@ fn c5_program_exited(cx: &mut TestAppContext, product: Product, base: PaneId) ->
         screen_up(ws, pane, &s, cx);
         ws.panes[&pane].terminal.update(cx, |terminal, _| terminal.exited = Some(0));
     });
-    let offered = with(cx, scene.1, &scene.2, |ws, window, cx| {
+    let (offered, stays, said) = with(cx, scene.1, &scene.2, |ws, window, cx| {
         let offered = ws.form_to_switch_to(pane, cx);
         ws.switch_form_with(pane, None, false, window, cx);
         (offered, ws.tabs[0].focused == pane, note_of(ws, pane))
     });
-    if offered != (None, true, None) {
-        wrong.push(format!("a screen whose program exited: offers {:?}, stays {}, says {:?}", offered.0, offered.1, offered.2));
+    if offered.is_some() || !stays {
+        wrong.push(format!("a screen whose program exited: offers {offered:?}, stays {stays}"));
+    }
+    match said {
+        Some(line) => wrong.extend(voice_faults(&[line], None)),
+        None => wrong.push("a screen whose program exited: a press that goes nowhere says nothing of why".to_string()),
     }
     verdict(wrong)
 }
