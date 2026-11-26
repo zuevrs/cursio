@@ -164,6 +164,19 @@ pub fn antigravity(report: &Value) -> Verdict {
     }
 }
 
+/// The beginning of the line that its screen printed when a turn was refused on the person's account, SEEN on 1.5.18 on 2026-11-27, in full: `Eligibility check failed: Your current account is not
+/// eligible for Antigravity, because it is not currently available in your location.` The beginning is the program's own and the rest is the account's and the place's, so only the beginning
+/// is asked for. It came on the screen of a turn that the program had begun (its `PreInvocation` had said that it works); that its hooks said `Stop` after it was not seen, and where they
+/// do not, the hooks leave the pane at Work until the screen has been quiet for a while (`STALE_WORK` of the window).
+pub const REFUSED_ON_SCREEN: &str = "Eligibility check failed";
+
+/// Whether `screen` (the rows of the program's screen as text) carries the line that the program prints when it refuses a turn. A line that is longer than the pane is wide goes on in the
+/// row below, where a row ends in a line break, so the words are met without the white space between them: a narrow pane splits them as a wide one does not.
+pub fn refused_on_screen(screen: &str) -> bool {
+    let squeezed = |text: &str| text.chars().filter(|letter| !letter.is_whitespace()).collect::<String>();
+    squeezed(screen).contains(&squeezed(REFUSED_ON_SCREEN))
+}
+
 /// What a payload says went wrong: its `error` as one line of the words it gave, or that it stopped on an error when it gave none that can be read.
 fn failure(report: &Value) -> Option<String> {
     let first_line = |said: &str| said.lines().next().unwrap_or("").trim().to_string();

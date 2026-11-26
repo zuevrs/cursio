@@ -563,7 +563,7 @@ impl Workspace {
             Press::StillOpening => return self.say_for(id, tr!(STILL_OPENING).to_string(), false, SETTLED, cx),
             Press::Switch | Press::GoBack => {}
         }
-        if let Some(switch) = switch.as_ref().filter(|switch| switch.working)
+        if let Some(switch) = switch.as_ref().filter(|switch| switch.working && !self.turn_was_refused(id, switch, cx))
             && !self.switching.press(id, Instant::now(), repeated)
         {
             self.say_for(
@@ -731,6 +731,21 @@ impl Workspace {
             }
         };
         self.say_for(id, words, false, SETTLED, cx);
+    }
+
+    /// Whether the screen of pane `id` says, in the words of its agent's card, that the turn its hooks call at work was refused and went no further. An agent's hooks say Working when a turn
+    /// begins and may never say that it ended: a refusal on the person's account is printed on the screen and the prompt comes back, and a screen taken for at work asks at the press
+    /// before it lets the person go back to the Thread. A screen with a sign of work on it (`Pane::seen`), and one that printed within `REFUSED_QUIET`, is at work all the same: the line
+    /// of an earlier refusal may stand above a turn that began after it.
+    fn turn_was_refused(&self, id: PaneId, switch: &Switch, cx: &gpui_kit::App) -> bool {
+        if switch.from != Form::Terminal || switch.product != sessions::Product::Antigravity {
+            return false;
+        }
+        let Some(pane) = self.panes.get(&id).filter(|pane| pane.seen.is_none()) else {
+            return false;
+        };
+        let terminal = pane.terminal.read(cx);
+        terminal.silent_for() >= REFUSED_QUIET && crate::vendors::antigravity::refused_on_screen(&terminal.screen_text())
     }
 
     /// Whether the agent's own screen in pane `id` is one that nobody has used, so that a Thread that finds no earlier session for it has lost nothing
@@ -1381,6 +1396,10 @@ fn no_line_words(product: sessions::Product, to: Form) -> String {
     }
 }
 
+/// How long the screen of an agent whose hooks say it works must have printed nothing before a refusal printed on it ends that work (`Workspace::turn_was_refused`): a turn goes on printing,
+/// and this is more than the pause between two of its lines.
+const REFUSED_QUIET: Duration = Duration::from_secs(2);
+
 /// What the pane says, in the voice of its other notes, when the switch is pressed while a form is opening that cannot be turned back.
 const STILL_OPENING: &str = tr_const!("Still opening. Give it a moment.");
 /// What the switch says of itself while that is so: it is dimmed, and its tip is the short form of the note.
@@ -1691,6 +1710,11 @@ mod thread_offer_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_says_why_tests.rs"]
 mod switch_says_why_tests;
+
+// A screen whose turn was refused is not at work: the press goes back and does not ask first (his A1132b).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_refused_screen_tests.rs"]
+mod switch_refused_screen_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
