@@ -2229,8 +2229,9 @@ pub fn under_hit(excused: &[(&str, &str)]) -> Vec<String> {
     names
         .into_iter()
         .filter(|name| {
-            !excused.iter().any(|(pattern, _)| match pattern.strip_suffix('*') {
-                Some(prefix) => name.starts_with(prefix),
+            // A `*` stands for any letters: at the end for a family of names (`tools-agent-*`), or in the middle for the one kind of name that a family has (`page-*-label`).
+            !excused.iter().any(|(pattern, _)| match pattern.split_once('*') {
+                Some((prefix, suffix)) => name.len() >= prefix.len() + suffix.len() && name.starts_with(prefix) && name.ends_with(suffix),
                 None => *pattern == name.as_str(),
             })
         })
