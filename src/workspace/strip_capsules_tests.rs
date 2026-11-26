@@ -16,7 +16,7 @@ const BUTTONS: &str = "strip-capsule-buttons";
 /// Across the window: a place over the strip's row that is far from both ends.
 const ALONG: f32 = 500.0;
 
-/// What the capsule of the tabs holds: the tabs and the strip they scroll in. The plus is not one of them along the top: it is the first button of the right group (b3931), in the capsule of the buttons.
+/// What the capsule of the tabs holds: the tabs and the strip they scroll in. The plus is not one of them along the top: it is the last button of the right group (b3931), in the capsule of the buttons.
 const TABS_PIECES: [&str; 4] = ["tab-0", "tab-1", "tab-2", "tab-strip"];
 
 fn box_of(seen: &std::collections::BTreeMap<String, [f32; 4]>, name: &str) -> [f32; 4] {
@@ -48,7 +48,7 @@ fn a_strip_that_hides_has_the_chip_of_the_project_and_the_buttons_in_a_capsule_e
     for name in ["palette", "bar-more"] {
         assert!(inside(box_of(&seen, name), buttons), "{name} stands in the capsule of the buttons: {buttons:?}");
     }
-    // Up: the tabs come in a capsule, and the free end of the strip stays outside it. The plus comes with them, but as the first button of the capsule of the buttons (b3931).
+    // Up: the tabs come in a capsule, and the free end of the strip stays outside it. The plus comes with them, but as the last button of the group in the capsule of the buttons (b3931).
     point_at(cx, handle, ALONG, 2.0);
     frames(cx, handle);
     let seen = all_boxes(cx, handle);

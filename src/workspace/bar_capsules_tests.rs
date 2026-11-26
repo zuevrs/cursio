@@ -36,7 +36,8 @@ fn a_group_with_none_of_its_buttons_drawn_has_no_capsule_and_the_other_group_kee
     let scene = open(cx, 1100.0, false);
     scene.view.update(cx, |ws, cx| {
         // The eye of the tabs along the top (b3344) is a button of this group too, the first in it: it is hidden with the search and the Board, or the group has a button left.
-        ws.config.bar_buttons_hidden = Some(vec!["palette".to_string(), "bar-activity".to_string(), "bar-board".to_string()]);
+        // MENDED to the new fact (b3931, his A1099c, rule 8): the strip's plus is a button of this group too, the last in it, and it is hidden with the rest, or the group has a button left.
+        ws.config.bar_buttons_hidden = Some(vec!["palette".to_string(), "bar-activity".to_string(), "bar-board".to_string(), "new-tab".to_string()]);
         cx.notify();
     });
     spots(cx, scene.handle, "");

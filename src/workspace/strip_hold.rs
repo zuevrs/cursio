@@ -34,9 +34,11 @@ pub(super) struct Hold {
     held: Cell<Option<Held>>,
     /// The width the tabs were drawn at in the last frame (none while they hug their names): what a close holds.
     shown: Cell<Option<f32>>,
-    /// Where the free space after the tabs ended when it was last drawn, or the plus (the first button of the bar's right group, `strip_plus`) if that lies farther right, in the window's own points: the
-    /// strip's row is from the strip's start to there.
+    /// Where the free space after the tabs ended when it was last drawn, in the window's own points: the strip's row is from the strip's start to there, and the plus (`plus`) is in it too.
     pub right: Rc<Cell<f32>>,
+    /// Where the plus stood when it was last drawn, from its left edge to its right, in the window's own points: the last button of the bar's right group (`strip_plus`) is in the strip's row, and the
+    /// buttons of the group that stand before it are not.
+    pub plus: Rc<Cell<Option<(f32, f32)>>>,
 }
 
 impl Hold {
@@ -83,11 +85,13 @@ impl Workspace {
         }
     }
 
-    /// Whether `at`, a point of the window, is in the row of the strip: from the strip's start to the end of the free space after its tabs, or to the plus that stands after it, and as high as the strip.
+    /// Whether `at`, a point of the window, is in the row of the strip: from the strip's start to the end of the free space after its tabs, or on the plus that stands after it (the buttons between
+    /// the two are not in it), and as high as the strip.
     pub(super) fn in_strip_row(&self, at: gpui_kit::Point<gpui_kit::Pixels>) -> bool {
         let strip = self.tab_scroll.bounds();
         let right = self.strip_hold.right.get().max(f32::from(strip.origin.x + strip.size.width));
-        at.y >= strip.origin.y && at.y < strip.origin.y + strip.size.height && at.x >= strip.origin.x && f32::from(at.x) <= right
+        let on_plus = self.strip_hold.plus.get().is_some_and(|(from, to)| (from..=to).contains(&f32::from(at.x)));
+        at.y >= strip.origin.y && at.y < strip.origin.y + strip.size.height && ((at.x >= strip.origin.x && f32::from(at.x) <= right) || on_plus)
     }
 
     /// The strip's hover changed. A pointer that has gone out of the row of the strip (not only out of the strip's own box: the plus and the free space are in the row) ends the hold, and the

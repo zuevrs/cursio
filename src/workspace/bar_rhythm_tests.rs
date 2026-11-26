@@ -57,7 +57,9 @@ fn the_gaps_of_the_bar_are_the_tables(cx: &mut TestAppContext) {
             ("tab-0", "tab-1", rhythm::BETWEEN_TABS, "two tabs"),
             ("palette", "bar-board", rhythm::BETWEEN_BUTTONS, "two buttons of a group"),
             ("files", "bar-more", rhythm::BETWEEN_BUTTONS, "two buttons of a group"),
-            ("bar-board", "files", rhythm::BETWEEN_GROUPS, "the two groups of the right side"),
+            // MENDED to the new fact (b3931, his A1099c, rule 8): the strip's plus is the last button of the first group, as his picture of Rex Beta's bar has it, so the two groups of the right side meet
+            // between the plus and Files, where they met between the Board and Files.
+            ("new-tab", "files", rhythm::BETWEEN_GROUPS, "the two groups of the right side"),
         ] {
             if let Some(found) = gap(&drawn, left, right) {
                 seen += 1;
