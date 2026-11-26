@@ -35,6 +35,8 @@ mod paragraph;
 mod login;
 // The side questions of omp (`/btw`): what a window asks, what is sent to omp for it and what omp's records and frames are told as.
 mod btw;
+// Signing out of omp from the Thread: the accounts it has a login for, and how a sign-out that the window began went (`/logout`, b2394).
+mod logout;
 mod navigate;
 mod air_updates;
 mod air_later;
@@ -1495,6 +1497,8 @@ impl Engine {
             chat::Event::LoginProviders { .. } => {}
             // The side questions of omp are the panel's and no part of the conversation: omp keeps the topics, and a window that comes later asks for them (`Input::ReadBtw`).
             chat::Event::BtwTurn { .. } | chat::Event::BtwDelta { .. } | chat::Event::BtwHistory { .. } | chat::Event::BtwRefused { .. } => {}
+            // So are the accounts that omp can sign out of.
+            chat::Event::LogoutAccounts { .. } => {}
             // What a turn used of the prompt cache is told to the window that is there when the turn ends and is no part of the conversation: a window that comes later has lived
             // no turn to read it by, and is told the next at the end of the next turn (`chat_ui::cache_hint`).
             chat::Event::Cache { .. } => {}
@@ -1914,6 +1918,8 @@ impl Engine {
             }
             chat::Input::ReadLoginProviders => self.read_login_providers(out),
             chat::Input::SignIn { provider, name } => self.sign_in_to_provider(provider, name, out),
+            chat::Input::ReadLogoutAccounts => self.read_logout_accounts(out),
+            chat::Input::SignOut { provider, credential, label, name } => self.sign_out_of_account(provider, credential, label, name, out),
             chat::Input::GoToTurn { id } => self.go_to_turn(id, out),
             chat::Input::Attach { ask, files } => self.keep_answer_files(ask, &files, out),
             chat::Input::Sleep => self.sleep(out),

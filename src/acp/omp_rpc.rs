@@ -14,7 +14,7 @@
 //! `abort_and_restore_queue`) and the frames `btw_delta` and `btw_record`. The wire layer below knows them, so a line of a window that names
 //! one reaches omp, and a side question's frames are told to the window as updates of their own. The panel of a side question sends `btw`, `btw_cancel`
 //! and `get_btw_history` (`engine/btw.rs`: `Input::Btw`, `BtwCancel`, `ReadBtw`; their answers are `omp_btw_refused` and `omp_btw_history`, and the frames
-//! `btw_record` and `btw_delta` are told as `Event::BtwTurn` and `BtwDelta`); the picker of the accounts of `/logout` is a screen that is asked for before it is made.
+//! `btw_record` and `btw_delta` are told as `Event::BtwTurn` and `BtwDelta`). The window of `/logout` sends the other two, as told below.
 //!
 //! Audit of omp 19.1.0 (b3295; build153 and A5 made it for 18.16.0): the RPC mode of its program has 77 commands and 13 host UI methods (read from its types,
 //! `rpc-types.ts`, nothing run). The bridge speaks 55 of the commands (`RpcCommand::kind_name`) and does not speak the other 22, each of which has its verdict (NOT NEEDED or
@@ -33,6 +33,10 @@
 //! The shape of the parameters and of the answer of `navigate_tree` is read from omp's own source of the TUI's move (`navigateTree`), not from a frame of a real omp,
 //! and a real one is owed.
 //!
+//! `get_logout_accounts` and `logout` are sent by the window of `/logout` (`chat_ui::omp_sheets::logout`, b2394) and are among the 55 that the audit counts as spoken. `get_logout_accounts` takes one
+//! provider, so the window's question is the providers that omp has a key for first (the `authenticated` ones of `get_login_providers`) and then the accounts of each (`omp_logout.rs`), told as
+//! one list; `logout` is sent when an account is picked and its answer is a note of the Thread. The shapes are read from omp's own source (`rpc-mode.ts` of 19.1.0), and a real one is owed.
+//!
 //! `negotiate_protocol` and `get_messages_page` are spoken since b1524 (55 spoken and 22 not at 19.1.0; 46 and 14 of the published list). In protocol 1 omp sends no frame over
 //! 1 MiB, and the messages of a long session come back as a failure; the bridge asks for protocol 2 where omp's `ready` offers it, and a frame over 1 MiB then comes in pieces
 //! (`rpc_chunk`, up to 64 MiB) that the bridge puts together (`Pieces`), and reads as the frame it is. The messages of a session whose replay is still too long are read by pages
@@ -43,6 +47,7 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+use super::omp_logout::{LogoutRead, SigningOut, logout_done_update};
 
 /// Thinking effort level supported by `omp --mode rpc`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -4153,6 +4158,10 @@ pub struct OmpRpcBridge {
     stopped: bool,
     /// The sign-in that a window began and omp has not ended: the page that omp opens belongs to it, and no other is sent behind it (`login_still_waiting`).
     login: Option<SignIn>,
+    /// The reading of the accounts that the window of `/logout` asked for, while its answers are waited for (`omp_logout.rs`).
+    logout_read: Option<LogoutRead>,
+    /// The sign-outs that the window began and omp has not answered, by the id of the command: which provider and account, and the words the window used for them in the note that says how it went.
+    signing_out: HashMap<String, SigningOut>,
     /// The entry of the session's tree that the open being made is to stand at (`leaf` of a `session/load` into the session omp is in): it is moved to before the messages are read
     /// (`begin_switch`), so that what is read is the way that ends there.
     pending_leaf: Option<String>,
@@ -4345,6 +4354,8 @@ impl OmpRpcBridge {
             picking: None,
             stopped: false,
             login: None,
+            logout_read: None,
+            signing_out: HashMap::new(),
             pending_leaf: None,
             leaf_text: None,
             pending_promote: HashMap::new(),
@@ -4396,6 +4407,16 @@ impl OmpRpcBridge {
         let id = self.alloc_rpc_id(cmd.kind_name());
         out_rpc.push(cmd.into_frame(id.clone()).to_json_line());
         id
+    }
+
+    /// Tells the window of the accounts the list, once the reading that it asked for waits for no answer any more (`LogoutRead`).
+    fn logout_read_over(&mut self, to_engine: &mut Vec<Message>) {
+        if !self.logout_read.as_ref().is_some_and(LogoutRead::is_over) {
+            return;
+        }
+        if let Some(read) = self.logout_read.take() {
+            to_engine.push(session_update_notice(&self.session_id, read.update()));
+        }
     }
 
     /// Starts the tool servers that a session lists, and gives what the Thread is to be told of them: one quiet line for each server that did not start, in words, and said once for the
@@ -4873,6 +4894,24 @@ impl OmpRpcBridge {
                             } else {
                                 self.login = Some(SignIn { provider: provider.to_string(), name: name.to_string() });
                                 self.send_cmd(RpcCommand::Login { provider_id: provider.to_string() }, &mut to_rpc);
+                            }
+                        }
+                    }
+                    // The window of the accounts opened (`/logout`): omp is asked for the providers it has a key for, then for the accounts of each, and the window is told the list once, when the
+                    // last answer is in (`omp_logout_accounts`). A window that asks again takes the place of the reading before it.
+                    "omp/logout_accounts" => {
+                        let id = self.send_cmd(RpcCommand::GetLoginProviders, &mut to_rpc);
+                        self.logout_read = Some(LogoutRead::asking(id));
+                    }
+                    // An account was picked there: omp signs it out. The end is told as `omp_logout_done`, with the words that the window gave for the provider and the account.
+                    "omp/logout" => {
+                        let provider = params.get("providerId").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+                        let credential = params.get("credentialId").and_then(Value::as_u64);
+                        if let (Some(provider), Some(credential)) = (provider, credential) {
+                            let id = self.send_cmd(RpcCommand::Logout { provider_id: provider.to_string(), credential_id: credential }, &mut to_rpc);
+                            if self.signing_out.len() < MAX_PENDING_RPC {
+                                let words = |key: &str| params.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+                                self.signing_out.insert(id, SigningOut { provider: provider.to_string(), name: words("name"), label: words("label") });
                             }
                         }
                     }
@@ -5579,6 +5618,27 @@ impl OmpRpcBridge {
                     ));
                 }
             }
+            // The providers that the window of the accounts asked for (`omp/logout_accounts`): omp is asked for the accounts of each that it has a key for, and the window is told the list once
+            // the last answer is in. The question of the window of the sign-in has another id, and is answered below as it always was.
+            "get_login_providers" if self.logout_read.as_ref().is_some_and(|read| read.is_providers(resp.id.as_deref())) => {
+                let asked = match self.logout_read.as_mut() {
+                    Some(read) => read.providers_heard(resp.success, resp.data.as_ref(), resp.error.as_deref()),
+                    None => Vec::new(),
+                };
+                for (provider, name) in asked {
+                    let id = self.send_cmd(RpcCommand::GetLogoutAccounts { provider_id: provider.clone() }, to_rpc);
+                    if let Some(read) = self.logout_read.as_mut() {
+                        read.asked_of(id, provider, name);
+                    }
+                }
+                self.logout_read_over(to_engine);
+            }
+            "get_logout_accounts" if self.logout_read.as_ref().is_some_and(|read| read.is_accounts(resp.id.as_deref())) => {
+                if let (Some(read), Some(id)) = (self.logout_read.as_mut(), resp.id.as_deref()) {
+                    read.accounts_heard(id, resp.success, resp.data.as_ref(), resp.error.as_deref());
+                }
+                self.logout_read_over(to_engine);
+            }
             // omp's answer to the window of the providers: told whole, as one update; a refusal (an omp that has no such command) is told with its own reason.
             "get_login_providers" => {
                 let providers = resp.data.as_ref().filter(|_| resp.success).and_then(|data| data.get("providers")).cloned().unwrap_or_else(|| json!([]));
@@ -5600,8 +5660,17 @@ impl OmpRpcBridge {
                     to_engine.push(session_update_notice(&self.session_id, login_done_update(&done.provider, &done.name, error)));
                 }
             }
-            "logout" if resp.success => {
-                self.send_cmd(RpcCommand::GetAvailableModels, to_rpc);
+            // A sign-out that omp has done takes models away: the list that the window was told is read again. When it was the window's own, how it went is told too: what omp says the
+            // provider is still signed in through (`remainingSource`) or its reason where it failed.
+            "logout" => {
+                if resp.success {
+                    self.send_cmd(RpcCommand::GetAvailableModels, to_rpc);
+                }
+                if let Some(done) = resp.id.as_ref().and_then(|id| self.signing_out.remove(id)) {
+                    let remaining = resp.data.as_ref().filter(|_| resp.success).and_then(|data| data.get("remainingSource")).and_then(Value::as_str);
+                    let error = if resp.success { None } else { Some(resp.error.as_deref().unwrap_or("omp gave no reason")) };
+                    to_engine.push(session_update_notice(&self.session_id, logout_done_update(&done, remaining, error)));
+                }
             }
             "get_available_thinking_levels" => {
                 if let Some(levels) = resp.data.as_ref().and_then(|d| d.get("levels")).and_then(Value::as_array) {

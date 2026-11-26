@@ -40,6 +40,8 @@ mod omp_redirect;
 // What a start line of omp's own protocol is, in either of its two modes (`--mode rpc`, `--mode rpc-ui`): the one place that reads those words.
 pub(crate) mod omp_mode;
 pub mod omp_rpc;
+// The accounts that omp has a login for, as the window of `/logout` asks for them: the reading that waits for the answers of the bridge, and the updates it tells (b2394).
+mod omp_logout;
 mod omp_tree;
 mod options;
 // The places that the turns of the Threads of a computer take, so that no more than the person's limit of them work at once (`engine/room.rs`).
