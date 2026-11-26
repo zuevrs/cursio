@@ -2529,12 +2529,17 @@ impl SettingsView {
     }
 
     /// The Install button: Cursio is copied to the computer, which is then
-    /// asked again.
+    /// asked again. A Windows computer has no `sh` to run the line of `remote::install`: it is put Cursio on by the door that asks and updates it in
+    /// PowerShell (`update_machine`), which sends the program for Windows that the app carries in its `remote` folder.
     fn install_machine(&mut self, name: &str, cx: &mut Context<Self>) {
         if self.asking(name) {
             return;
         }
         let Some(machine) = self.machine_named(name) else { return };
+        if crate::remote_update::is_windows_computer(&machine) {
+            self.update_machine(name, false, cx);
+            return;
+        }
         let name = name.to_string();
         self.standing.insert(name.clone(), Standing::Installing);
         cx.notify();

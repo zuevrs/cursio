@@ -137,6 +137,41 @@ fn a_mac_sends_a_windows_computer_the_build_made_for_windows_when_one_is_where_t
 }
 
 #[test]
+fn install_there_is_for_the_door_that_asks_in_powershell_when_the_command_is_a_windows_program() {
+    for command in ["cursio.exe", "cursio.cmd", r"C:\x\mine.exe", r"%LOCALAPPDATA%\Programs\Cursio\cursio.cmd"] {
+        assert!(is_windows_computer(&machine(Some(command))), "{command}");
+        // The door of the update is the one that has the Windows scripts, and it is the one whose folder this is.
+        assert_eq!(home_dir_of(&machine(Some(command))), WINDOWS_DIR, "{command}");
+    }
+    for command in [None, Some("cursio"), Some("~/bin/cursio"), Some("/opt/it's/cursio"), Some("")] {
+        assert!(!is_windows_computer(&machine(command)), "{command:?}: a line of sh is how a computer with a shell is put Cursio on");
+    }
+}
+
+#[test]
+fn the_app_of_a_mac_sends_a_windows_computer_the_file_that_bundle_sh_puts_in_its_remote_folder() {
+    let scratch = crate::testkit::scratch::Scratch::new("windows-app");
+    let app = scratch.create().join("Cursio.app");
+    let remote = app.join("Contents/Resources/remote");
+    std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+    std::fs::create_dir_all(&remote).unwrap();
+    let exe = app.join("Contents/MacOS/cursio");
+    std::fs::write(&exe, b"the program of the app").unwrap();
+    std::fs::write(remote.join("cursio-linux-x86_64"), b"ELF").unwrap();
+    let (theirs, ours) = (Platform::parse("Windows amd64").unwrap(), Platform::parse("Darwin arm64").unwrap());
+    let dirs = crate::remote::helper_dirs(&exe);
+    // An app that was bundled with the programs for Linux alone has nothing for a Windows PC, and says which file it needs.
+    let said = program_for("me@pc", &theirs, &ours, &exe, &dirs).unwrap_err();
+    assert!(said.contains("cursio-windows-x86_64.exe") && said.contains("Nothing was sent"), "{said}");
+    std::fs::write(remote.join("cursio-windows-x86_64.exe"), b"MZ").unwrap();
+    let sent = program_for("me@pc", &theirs, &ours, &exe, &dirs).unwrap();
+    assert_eq!(std::fs::read(sent).unwrap(), b"MZ");
+    // The name that the window looks for and the name that the script that makes the app gives the file are written in two places: they are one.
+    let bundle = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/bundle.sh")).unwrap();
+    assert!(bundle.contains(&format!("{}.exe", theirs.file())), "bundle.sh does not name {}.exe", theirs.file());
+}
+
+#[test]
 fn a_computer_that_has_no_sh_is_told_that_it_is_asked_by_its_command() {
     let said = "'sh' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n";
     // A Windows computer whose entry has no `command` is asked in `sh`, as every computer is: the look of it ends there, in words that help.

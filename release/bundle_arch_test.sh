@@ -87,7 +87,7 @@ run() {
     mkdir -p "$target/release"
     cp "$standin/arm64" "$target/release/cursio"
     rc=0
-    said=$(env -u CURSIO_MAC_ARCH -u CURSIO_LINUX -u CURSIO_RELEASE_REPO -u CURSIO_NATIVE_BROWSER -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u CARGO_PROFILE_RELEASE_STRIP -u CARGO_HOME \
+    said=$(env -u CURSIO_MAC_ARCH -u CURSIO_LINUX -u CURSIO_WINDOWS_EXE -u CURSIO_RELEASE_REPO -u CURSIO_NATIVE_BROWSER -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u CARGO_PROFILE_RELEASE_STRIP -u CARGO_HOME \
         PATH="$tmp/bin:$PATH" CARGO_TARGET_DIR="$target" CALLS="$calls" ENVS="$envs" STANDIN="$standin" LIBS="$tmp/libs-$runs" \
         INSTALLED="x86_64-apple-darwin" CURSIO_DEV_KEYCHAIN="$tmp/no-keychain" CURSIO_LINUX=0 "$@" sh "$bundle" 2>&1) || rc=$?
     calls=$(cat "$calls")
@@ -214,6 +214,33 @@ expect "a release: cargo strips the two programs for Linux, and not the Mac's" "
 expect "a release: both programs for Linux are in the app" "$(ls "$target/Cursio.app/Contents/Resources/remote" | tr '\n' ' ')" "cursio-linux-aarch64 cursio-linux-x86_64 "
 run CURSIO_LINUX=1 INSTALLED="$linux_libs"
 expect "no release: no program for Linux is stripped by cargo" "$(printf '%s\n' "$envs" | tr '\n' ' ')" "RUSTFLAGS=unset STRIP=unset RUSTFLAGS=unset STRIP=unset RUSTFLAGS=unset STRIP=unset "
+
+# The program for Windows is the file that a Windows computer made: bundle.sh builds nothing for it (a Mac cannot link one), looks at its first two letters, and
+# puts it beside the programs for Linux as it is. Without it the app is made as before, and only a release says so.
+printf 'MZ the program of a Windows computer\n' > "$standin/windows.exe"
+printf 'a page that a download kept in place of the program\n' > "$standin/page.html"
+remote_of() { ls "$target/Cursio.app/Contents/Resources/remote" 2>/dev/null | tr '\n' ' '; }
+run CURSIO_WINDOWS_EXE="$standin/windows.exe"
+expect "CURSIO_WINDOWS_EXE: the app has the program for Windows in its remote folder and nothing else is built for it" "$rc $(remote_of)| $calls" "0 cursio-windows-x86_64.exe | build --release --features native-browser"
+expect "the program for Windows is put in as it is" "$(cmp -s "$standin/windows.exe" "$target/Cursio.app/Contents/Resources/remote/cursio-windows-x86_64.exe" && echo same || echo different)" same
+has "the build says that the program for Windows is in the app, with its size" "$said" "the program for Windows is in the app: $(wc -c < "$standin/windows.exe" | tr -d ' ') bytes"
+run CURSIO_WINDOWS_EXE="$standin/windows.exe" CURSIO_LINUX=1 INSTALLED="$linux_libs"
+expect "with the programs for Linux: all three are in the app" "$(remote_of)" "cursio-linux-aarch64 cursio-linux-x86_64 cursio-windows-x86_64.exe "
+run CURSIO_WINDOWS_EXE="$standin/page.html"
+expect "a file that is not the program of a Windows computer stops the build, and no app is made of it" "$rc $(test -e "$target/Cursio.app/Contents/Info.plist" && echo app || echo no-app)" "1 no-app"
+has "the words say what the file has to be" "$said" "begins with MZ"
+run CURSIO_WINDOWS_EXE="$tmp/there-is-no-such-file.exe"
+expect "a file that is not there stops the build as well" "$rc" 1
+run CURSIO_WINDOWS_EXE=
+expect "an empty CURSIO_WINDOWS_EXE says nothing: no remote folder is left in the app" "$rc $(remote_of)" "0 "
+run
+case "$said" in *Windows*) expect "a build that is not a release is silent about Windows" "$said" "no word of it" ;; *) expect "a build that is not a release is silent about Windows" yes yes ;; esac
+run CURSIO_RELEASE_REPO=owner/name
+has "a release without the program says so" "$said" "no program for Windows in the app"
+run CURSIO_RELEASE_REPO=owner/name CURSIO_WINDOWS_EXE="$standin/windows.exe"
+missing=silent
+case "$said" in *"no program for Windows"*) missing=said ;; esac
+expect "a release with the program has it in the app, and says nothing of its being missing" "$(remote_of)|$missing" "cursio-windows-x86_64.exe |silent"
 
 echo
 echo "$((total - bad)) of $total cases went as they should"

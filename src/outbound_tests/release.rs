@@ -312,7 +312,8 @@ fn cargo_is_run_with_the_lock_in_every_workflow() {
     assert_eq!(seen, 7, "the workflows run cargo seven times (clippy, test and the Linux target's clippy, clippy and test, the install of cargo-deny in ci.yml, build in release.yml): {seen}");
 }
 
-/// What is copied into the app, named one by one: the program, two icons and the two programs for Linux computers (`bundle.sh`), and the compiled
+/// What is copied into the app, named one by one: the program, two icons, the two programs for Linux computers and the one for Windows computers
+/// (`bundle.sh`; the last is the file that a Windows computer made, put in as it is), and the compiled
 /// icon (`icon/put_icon.sh`, which `bundle.sh` runs: the file that `actool` has just compiled, or the finished one that is kept in the tree).
 /// A copy of a folder or of a pattern would put a `.git`, a `.par` or a fixture in the dmg without a line that says so; this fails when one is added.
 #[test]
@@ -328,6 +329,8 @@ fn the_app_is_made_of_named_files_alone() {
         r#"cp icon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns""#,
         r#"cp icon/AppIconDark.icns "$app/Contents/Resources/AppIconDark.icns""#,
         r#"cp "$target/linux/$triple/release/cursio" "$app/Contents/Resources/remote/cursio-linux-$arch""#,
+        // The program for Windows computers is one more named file, since the app carries it for "Install there" (b2450): the pin is mended to that fact.
+        r#"cp "$CURSIO_WINDOWS_EXE" "$app/Contents/Resources/remote/cursio-windows-x86_64.exe""#,
     ]
     .iter()
     .map(|line| line.to_string())
