@@ -371,3 +371,25 @@ fn ssh_is_asked_through_the_window_only_when_it_says_it_is_openssh_8_4_or_later(
     assert!(!says("stand-in", "", 0), "a stand-in that says nothing of itself is not asked through");
     assert!(!asks_through_the_window(place.path().join("nothing-is-here").to_str().unwrap()));
 }
+
+#[test]
+fn what_ssh_asks_is_not_told_to_a_socket_in_a_folder_that_others_can_enter() {
+    let place = Scratch::for_socket_in(&std::env::temp_dir(), "ask-open", "open/ask.sock");
+    let folder = place.create().join("open");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = folder.join("ask.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    assert_eq!(ask_over(&path, "token", "me@box's password: ", None), None);
+    assert!(matches!(listener.accept(), Err(error) if error.kind() == io::ErrorKind::WouldBlock), "the program did not so much as connect");
+}
+
+#[test]
+fn the_socket_of_the_questions_is_made_by_peer_and_a_program_of_the_same_account_is_taken_in() {
+    let (hub, _place) = hub_in_scratch();
+    let ticket = hub.ticket("devbox").unwrap();
+    let stream = UnixStream::connect(&ticket.socket).unwrap();
+    assert!(crate::peer::same_user(&stream));
+    assert!(crate::peer::own_socket(&ticket.socket), "the socket and its folder are the account's alone");
+}
