@@ -1,12 +1,13 @@
 //! What a Thread holds of its reviews, and the doors into them: the window's way to list the agents that are ready, the button's menu, what a pick starts, the cards of the
 //! reviews that were done and what the buttons of a card do.
 
-use super::card::{Act, Shown};
+use super::card::{Act, Going, Shown};
 use super::offer::{Candidate, has_something, in_order};
 use super::run::Run;
-use super::verdicts::{Asked, TurnKey, Verdicts, end_row};
+use super::verdicts::{Asked, State, TurnKey, Verdicts, end_row};
 use super::{kept, menu};
 use super::*;
+use crate::chat_ui::side::Phase;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -81,14 +82,27 @@ impl ChatView {
         let idle = !chat_msgs::Now::of(log).busy;
         cards::turn_end(&log.items, log.history, idle, ix)?;
         let key = TurnKey::of(&log.items, ix)?;
-        let cards: Vec<_> = self.reviewer.verdicts.under(key).map(|card| (card.clone(), self.reviewer.open.contains(&card.id))).collect();
+        // A card that reads is told how long it has gone on (the card reads no clock: the window's own, which the tests move, says it) and whether the reviewer's pane is up.
+        let now = crate::widgets::now();
+        let cards: Vec<_> = self
+            .reviewer
+            .verdicts
+            .under(key)
+            .map(|card| {
+                let going = (card.state == State::Reading).then(|| match self.reviewer.runs.iter().find(|run| run.id == card.id) {
+                    Some(run) => Going { secs: now.saturating_duration_since(run.since).as_secs(), up: !matches!(run.phase, Phase::Starting) },
+                    None => Going { secs: 0, up: false },
+                });
+                (card.clone(), self.reviewer.open.contains(&card.id), going)
+            })
+            .collect();
         (!cards.is_empty()).then(|| Shown { main: log.who.clone(), cards })
     }
 
     /// The cards of the reviews under the row `ix`, and whether the card `id` shows all of its answer, for the tests.
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn review_cards_for_tests(&self, ix: usize, cx: &App) -> Option<(String, Vec<super::verdicts::Verdict>)> {
-        self.review_cards_at(ix, cx).map(|shown| (shown.main, shown.cards.into_iter().map(|(card, _)| card).collect()))
+        self.review_cards_at(ix, cx).map(|shown| (shown.main, shown.cards.into_iter().map(|(card, ..)| card).collect()))
     }
 
     /// Whether the card `id` shows all of its answer.

@@ -47,6 +47,8 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     // The status line of the card of a subagent (his A1061a, Cursor's `shimmer` of an active status) is a `Rolling` that sweeps its words while it rests: one more mover for each subagent at work.
     ("src/chat_ui/motion.rs", "shimmer 1", "-", "inside the rows of a Thread: the status of a subagent that an agent runs by itself, swept while it works, as the verb of a tool that runs is"),
     ("src/chat_ui/omp_settings/sheet.rs", "spinner 1", "-", "a setting of omp that is being saved: a write, not the agent's work"),
+    // A new row: the card of a review that is being read has the creature in its head, with the seconds since the press. A review has no live line of its own, so the card asks the rule for its own place (`Place::Review`), which always moves.
+    ("src/chat_ui/reviewer/card.rs", "-", "review 1", "the card of a review that an agent is reading draws the one mark that tells work, in its head: a review is no turn of the Thread in front and has no live line, so the card is its own place"),
     ("src/chat_ui/rich.rs", "spinner 2, shimmer 1", "-", "inside the rows of a Thread: the verb of a tool that runs, the step of a plan that is doing and the roster of helpers, named for the next look"),
     // MENDED to the new fact (b2489): the line of a batch that is still open says its present verb swept, as the verb of a call that runs is (`Running 69 commands`), so the file has a second shimmer.
     ("src/chat_ui/rows.rs", "shimmer 2", "-", "inside the rows of a Thread: the words of a thought that goes on and the action of the line of a batch that is open, named for the next look"),

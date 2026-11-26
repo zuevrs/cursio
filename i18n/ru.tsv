@@ -3605,3 +3605,7 @@ This pane's Computer is not answering: there is no Thread or Terminal to show ye
 No agent in this pane has both a Thread and a Terminal to show.	В этой панели нет агента, у которого есть и Тред, и Терминал.
 {agent} has no way to show this Terminal as a Thread.	У {agent} нет способа показать этот Терминал как Тред.
 {agent} has no way to show this Thread in its Terminal.	У {agent} нет способа показать этот Тред в своём Терминале.
+# The card of a review that reads (src/chat_ui/reviewer/card.rs): its name, the line that says the reviewer starts and the line that says what it reads
+Reviewing with {}	Проверка через {}
+Starting {who}…	Запускаем {who}…
+Reading what this turn changed	Читаем, что изменилось в этом ходе
