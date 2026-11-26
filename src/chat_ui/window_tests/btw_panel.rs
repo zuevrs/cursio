@@ -299,3 +299,18 @@ fn the_card_is_drawn_in_a_wide_pane_and_in_a_narrow_one(cx: &mut TestAppContext)
     let narrow = drawn(cx, handle, &view, 400.0, 600.0);
     assert!(narrow.contains_key("chat-btw-card") && narrow.contains_key("chat-btw-field"), "{:?}", names(&narrow));
 }
+
+#[gpui_kit::test]
+fn a_list_that_fits_in_the_card_is_not_scrolled_and_its_first_row_begins_under_the_head(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
+    hear(cx, &terminal, vec![turn("t0", 0, "an old question", "an old answer", Status::Complete), Event::BtwHistory { order: vec!["t0".into()], why: None }]);
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts in main.rs.", Status::Complete)]);
+    let under_the_head = |boxes: &Boxes, name: &str| {
+        let (head, row) = (boxes["chat-btw-head"], boxes[name]);
+        assert!(row.1 >= head.1 + head.3 - 0.5, "{name} begins under the head, and no scroll that has nowhere to go moved it up beneath it: {row:?} against {head:?}");
+    };
+    under_the_head(&drawn(cx, handle, &view, 860.0, 700.0), "btw-question-0");
+    press_named(cx, handle, "btw-earlier");
+    under_the_head(&drawn(cx, handle, &view, 860.0, 700.0), "btw-earlier-label");
+}
