@@ -29,8 +29,8 @@ impl Workspace {
         }
         let listing = Library::current().prompts();
         let nothing = match listing.problems.first() {
-            Some(problem) => format!("The prompts of the library could not be read: {problem}"),
-            None => "No prompts yet. Select text and run Save Selection as Prompt, or add one in Settings."
+            Some(problem) => tr_f!("The prompts of the library could not be read: {problem}", problem = problem),
+            None => tr!("No prompts yet. Select text and run Save Selection as Prompt, or add one in Settings.")
                 .to_string(),
         };
         let entries = listing.items.iter().map(|prompt| Entry::prompt(&prompt.name, &prompt.description, &prompt.asks())).collect();
@@ -58,9 +58,9 @@ impl Workspace {
             }
             return;
         };
-        let hint = format!(
+        let hint = tr_f!(
             "What goes in {{{{{variable}}}}} of \u{201c}{}\u{201d}? Type it and press Enter; Esc leaves the prompt.",
-            flow.name
+            flow.name, variable = variable
         );
         self.ask_line("prompt-variable", &flow, hint, String::new(), window, cx);
     }
@@ -98,8 +98,8 @@ impl Workspace {
         let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
         if is_multiline(text) && !self.keeps_pastes(id, cx) {
             self.say_here(
-                "This prompt has more than one line, and the program in this pane would run each line as it came. Put the keyboard in a \
-                 Thread, or in a program that takes a paste as one piece."
+                tr!("This prompt has more than one line, and the program in this pane would run each line as it came. Put the keyboard in a \
+                 Thread, or in a program that takes a paste as one piece.")
                     .to_string(),
                 true,
                 cx,
@@ -122,7 +122,7 @@ impl Workspace {
             self.close_palette(window, cx);
         }
         let suggestion = library::sanitize_name(&library::first_line(&text));
-        let hint = "Name the prompt: lowercase letters, digits and -. Enter keeps it in the library, Esc leaves it.".to_string();
+        let hint = tr!("Name the prompt: lowercase letters, digits and -. Enter keeps it in the library, Esc leaves it.").to_string();
         self.ask_line("prompt-name", &Flow { text, ..Flow::default() }, hint, suggestion, window, cx);
     }
 
@@ -130,10 +130,10 @@ impl Workspace {
         let mut prompt = Prompt::new(&name, "", &flow.text);
         prompt.description = library::first_line(&prompt.body);
         match Library::current().add_prompt(&prompt, false) {
-            Ok(()) => self.say_here(format!("Kept as the prompt {name}: Insert Prompt finds it."), false, cx),
+            Ok(()) => self.say_here(tr_f!("Kept as the prompt {name}: Insert Prompt finds it.", name = name), false, cx),
             // Asked again, with what is wrong said where the question was.
             Err(why) => {
-                let hint = format!("{why}. Name the prompt again, or press Esc to leave it.");
+                let hint = tr_f!("{why}. Name the prompt again, or press Esc to leave it.", why = why);
                 self.ask_line("prompt-name", &flow, hint, name, window, cx);
             }
         }

@@ -46,8 +46,8 @@ impl PromptMode {
     /// What the mode is called, with its mark: the words of the tooltip of the mark at the start of the line.
     pub fn badge(self) -> &'static str {
         match self {
-            PromptMode::Shell => "$ Shell",
-            PromptMode::Agent => "@ Agent",
+            PromptMode::Shell => tr!("$ Shell"),
+            PromptMode::Agent => tr!("@ Agent"),
         }
     }
 
@@ -62,8 +62,8 @@ impl PromptMode {
     /// What clicking the mark does, and what the keys of the line are: the second line of its tooltip.
     pub fn switch_hint(self) -> &'static str {
         match self {
-            PromptMode::Shell => "Ask the agent \u{b7} \u{2191}\u{2193} history \u{b7} @ a file",
-            PromptMode::Agent => "Run in the shell \u{b7} \u{2191}\u{2193} history \u{b7} @ a file",
+            PromptMode::Shell => tr!("Ask the agent \u{b7} \u{2191}\u{2193} history \u{b7} @ a file"),
+            PromptMode::Agent => tr!("Run in the shell \u{b7} \u{2191}\u{2193} history \u{b7} @ a file"),
         }
     }
 
@@ -71,7 +71,7 @@ impl PromptMode {
     /// (`Workspace::ask_agent_with`, nothing is sent), which is the act with the one name.
     pub fn action_label(self) -> &'static str {
         match self {
-            PromptMode::Shell => "Run",
+            PromptMode::Shell => tr!("Run"),
             PromptMode::Agent => super::card::ADD_TO_PROMPT,
         }
     }
@@ -88,8 +88,8 @@ impl PromptMode {
     /// What the empty line says: what it is for, in as few words as there are.
     pub fn placeholder(self) -> &'static str {
         match self {
-            PromptMode::Shell => "Run a command",
-            PromptMode::Agent => "Ask the agent",
+            PromptMode::Shell => tr!("Run a command"),
+            PromptMode::Agent => tr!("Ask the agent"),
         }
     }
 }

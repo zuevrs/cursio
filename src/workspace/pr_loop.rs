@@ -388,19 +388,19 @@ impl Reason {
     /// The line under the switches.
     pub(super) fn words(&self) -> String {
         match self {
-            Reason::Merged => "Merged".to_string(),
-            Reason::Closed => "Closed without merging".to_string(),
-            Reason::Cap => format!("Stopped: {MOST_TRIES} of {MOST_TRIES} tries used"),
-            Reason::Same(name) => format!("Stopped: the same check failed twice ({})", short(name)),
-            Reason::NoPush => "Stopped: the agent did not push a fix".to_string(),
-            Reason::AgentGone => "Stopped: the agent of this Thread is gone".to_string(),
-            Reason::Power => "Stopped: the agent can do more or less than when you turned this on".to_string(),
-            Reason::SendRefused(why) => format!("Stopped: the agent did not take it ({})", short(why)),
-            Reason::MergeRefused(why) => format!("Stopped: GitHub did not merge it ({})", short(why)),
-            Reason::AgentInTerminal => "Stopped: this Task's agent is in a Terminal pane, not a Thread".to_string(),
-            Reason::AgentLeft => "Stopped: the agent is not in its Pane any more".to_string(),
+            Reason::Merged => tr!("Merged").to_string(),
+            Reason::Closed => tr!("Closed without merging").to_string(),
+            Reason::Cap => tr_f!("Stopped: {most} of {most} tries used", most = MOST_TRIES),
+            Reason::Same(name) => tr_f!("Stopped: the same check failed twice ({})", short(name)),
+            Reason::NoPush => tr!("Stopped: the agent did not push a fix").to_string(),
+            Reason::AgentGone => tr!("Stopped: the agent of this Thread is gone").to_string(),
+            Reason::Power => tr!("Stopped: the agent can do more or less than when you turned this on").to_string(),
+            Reason::SendRefused(why) => tr_f!("Stopped: the agent did not take it ({})", short(why)),
+            Reason::MergeRefused(why) => tr_f!("Stopped: GitHub did not merge it ({})", short(why)),
+            Reason::AgentInTerminal => tr!("Stopped: this Task's agent is in a Terminal pane, not a Thread").to_string(),
+            Reason::AgentLeft => tr!("Stopped: the agent is not in its Pane any more").to_string(),
             // Said in a sentence of its own: the longer one that said how the power moved ran past the three rows of the panel's line, and its end was cut off.
-            Reason::PowerUnread => "Stopped: Cursio cannot tell what this agent may do".to_string(),
+            Reason::PowerUnread => tr!("Stopped: Cursio cannot tell what this agent may do").to_string(),
         }
     }
 
@@ -410,7 +410,7 @@ impl Reason {
     /// that gives the new agent the loop: the stop is kept because what the loop fixed at the switch was the first agent's power, not this one's (b969).
     pub(super) fn words_where(&self, an_agent_stands: bool) -> String {
         match self {
-            Reason::AgentLeft if an_agent_stands => "Stopped: another agent stands in its Pane now (turn the switch off and on to give it the loop)".to_string(),
+            Reason::AgentLeft if an_agent_stands => tr!("Stopped: another agent stands in its Pane now (turn the switch off and on to give it the loop)").to_string(),
             _ => self.words(),
         }
     }
@@ -445,21 +445,21 @@ impl Waiting {
     fn words(&self) -> String {
         match self {
             Waiting::Off => String::new(),
-            Waiting::Sending => "asking the agent".to_string(),
-            Waiting::Checks => "waiting for the checks".to_string(),
-            Waiting::NoChecks => "no check has passed yet, it will not merge on none".to_string(),
-            Waiting::Unclear => "GitHub did not say how a check stands".to_string(),
-            Waiting::Cancelled => "a check was cancelled, run it again on GitHub".to_string(),
-            Waiting::Red => "a check is failing".to_string(),
-            Waiting::Agent => "waiting for the agent to finish".to_string(),
-            Waiting::Typing => "waiting, you are typing in the Thread".to_string(),
-            Waiting::PaneTyping => "waiting, you are typing in the agent's Pane".to_string(),
-            Waiting::BoxUnread => "waiting, it cannot tell if you have words in this agent's box".to_string(),
-            Waiting::Fixed => "waiting for the checks to run again".to_string(),
-            Waiting::Holds(words) => format!("held back, {words}"),
-            Waiting::Comments => "a new review comment is open".to_string(),
-            Waiting::Quiet => "nothing to fix".to_string(),
-            Waiting::Reading => "reading what the checks and the reviewers said".to_string(),
+            Waiting::Sending => tr!("asking the agent").to_string(),
+            Waiting::Checks => tr!("waiting for the checks").to_string(),
+            Waiting::NoChecks => tr!("no check has passed yet, it will not merge on none").to_string(),
+            Waiting::Unclear => tr!("GitHub did not say how a check stands").to_string(),
+            Waiting::Cancelled => tr!("a check was cancelled, run it again on GitHub").to_string(),
+            Waiting::Red => tr!("a check is failing").to_string(),
+            Waiting::Agent => tr!("waiting for the agent to finish").to_string(),
+            Waiting::Typing => tr!("waiting, you are typing in the Thread").to_string(),
+            Waiting::PaneTyping => tr!("waiting, you are typing in the agent's Pane").to_string(),
+            Waiting::BoxUnread => tr!("waiting, it cannot tell if you have words in this agent's box").to_string(),
+            Waiting::Fixed => tr!("waiting for the checks to run again").to_string(),
+            Waiting::Holds(words) => tr_f!("held back, {words}", words = words),
+            Waiting::Comments => tr!("a new review comment is open").to_string(),
+            Waiting::Quiet => tr!("nothing to fix").to_string(),
+            Waiting::Reading => tr!("reading what the checks and the reviewers said").to_string(),
         }
     }
 }
@@ -663,14 +663,14 @@ pub(super) struct Line {
 /// The line for what the loop decided: `Looking after it: try 1 of 3, waiting for the checks`, `Stopped: the same check failed twice (build)`,
 /// `Merged`. None where both switches are off.
 pub(super) fn line(step: &Step, tries: &Tries) -> Option<Line> {
-    let tried = if tries.sent > 0 { format!("try {} of {MOST_TRIES}, ", tries.sent) } else { String::new() };
-    let looking = |what: &str, tone: BranchTone| Some(Line { words: format!("Looking after it: {tried}{what}"), tone });
+    let tried = if tries.sent > 0 { tr_f!("try {n} of {most}, ", n = tries.sent, most = MOST_TRIES) } else { String::new() };
+    let looking = |what: &str, tone: BranchTone| Some(Line { words: tr_f!("Looking after it: {tried}{what}", tried = tried, what = what), tone });
     match step {
         Step::Wait(Waiting::Off) => None,
         Step::Wait(Waiting::Quiet) => looking(&Waiting::Quiet.words(), BranchTone::Quiet),
         Step::Wait(why) => looking(&why.words(), BranchTone::Waiting),
-        Step::SendFix { .. } | Step::SendComments | Step::SendConflict => looking("asking the agent", BranchTone::Waiting),
-        Step::Merge => looking("merging", BranchTone::Waiting),
+        Step::SendFix { .. } | Step::SendComments | Step::SendConflict => looking(tr!("asking the agent"), BranchTone::Waiting),
+        Step::Merge => looking(tr!("merging"), BranchTone::Waiting),
         Step::Stop(reason) => Some(Line { words: reason.words(), tone: reason.tone() }),
     }
 }
@@ -688,16 +688,15 @@ pub(super) enum Asked {
 /// The note that the Thread keeps each time the loop sent something: nothing it does is hidden (`Cursio asked for the failing checks to be
 /// fixed: try 2 of 3`).
 pub(super) fn note(asked: Asked, tries: &Tries) -> String {
-    let what = match asked {
-        Asked::Checks => "the failing checks to be fixed",
-        Asked::Comments => "the review comments to be answered",
-        Asked::Conflict => "the branch to be brought up to date with its base",
-    };
-    format!("Cursio asked for {what}: try {} of {MOST_TRIES}", tries.sent)
+    match asked {
+        Asked::Checks => tr_f!("Cursio asked for the failing checks to be fixed: try {n} of {most}", n = tries.sent, most = MOST_TRIES),
+        Asked::Comments => tr_f!("Cursio asked for the review comments to be answered: try {n} of {most}", n = tries.sent, most = MOST_TRIES),
+        Asked::Conflict => tr_f!("Cursio asked for the branch to be brought up to date with its base: try {n} of {most}", n = tries.sent, most = MOST_TRIES),
+    }
 }
 
 /// The note for a merge.
-pub(super) const MERGED_NOTE: &str = "Cursio merged the pull request (squash)";
+pub(super) const MERGED_NOTE: &str = tr_const!("Cursio merged the pull request (squash)");
 
 /// What the hand way puts on the line of an agent ends with `Do not push.`, so that the person reads what the agent will do before it is
 /// sent. The loop has no person to read it first, and a fix that is not pushed is no fix to the checks: the report keeps all it says (the

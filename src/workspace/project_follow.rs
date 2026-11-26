@@ -350,9 +350,9 @@ impl Workspace {
             return;
         }
         let nothing = match &self.machine {
-            Some(machine) if self.far.is_none() => format!("{machine} is not in the config any more."),
-            Some(machine) => format!("No project of {machine} yet: open a pane in a folder with a git repository."),
-            None => "No project yet".to_string(),
+            Some(machine) if self.far.is_none() => tr_f!("{machine} is not in the config any more.", machine = machine),
+            Some(machine) => tr_f!("No project of {machine} yet: open a pane in a folder with a git repository.", machine = machine),
+            None => tr!("No project yet").to_string(),
         };
         let mut entries: Vec<Entry> = self.project_entries(cx).into_iter().map(|(entry, _)| entry).collect();
         // The way to a folder that is not in the list is its first row, kept there while nothing is typed and found by typing "open";
@@ -390,7 +390,7 @@ impl Workspace {
                 self.touch(cx);
             }
             let shown = projects::shown(&root, crate::procinfo::home().as_deref());
-            cx.emit(WorkspaceEvent::Tell(format!("{shown} is not there any more.")));
+            cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is not there any more.", shown = shown)));
             return;
         }
         if self.projects.recents.touch(&root) {
@@ -413,7 +413,7 @@ impl Workspace {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Open".into()),
+            prompt: Some(tr!("Open").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = asked.await
