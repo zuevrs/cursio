@@ -1208,8 +1208,6 @@ impl ChatView {
         let budget = self.budget_strip(asking.is_some(), cx).map(clear);
         let compact = self.compact_offer_strip(asking.is_some(), cx).map(clear).filter(|_| budget.is_none());
         let cache = self.cache_strip(asking.is_some(), cx).map(clear).filter(|_| compact.is_none() && budget.is_none());
-        // The question before a cold resume (`cold_ask.rs`, b2780): a Claude Thread that was quiet for hours was gone back to, and its first message reads it all again.
-        let cold = self.cold_ask_strip(asking.is_some(), cx).map(clear);
         // The one line that says a NEW Thread's plan is full before the first message, with the button of the agent that is ready (`limit_ahead.rs`, b2853): told, and the press is the person's.
         let ahead = self.limit_ahead_strip(asking.is_some(), cx).map(clear);
         // The banner of a queued message or the goal that the field is changing (`edit_session.rs`): the strip nearest the card.
@@ -1222,7 +1220,6 @@ impl ChatView {
                 .flex_col()
                 .children(asking.map(clear))
                 .children(budget)
-                .children(cold)
                 .children(continuing)
                 .children(leaving)
                 .children(tray)

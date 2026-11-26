@@ -1,14 +1,14 @@
 //! The budget of a Task, on the side of its Thread (b1721). A Task is a Worktree that Cursio made, and the setting `task_budget` says in dollars what the agents that work in it may cost
 //! (`task_budget.rs` has the rules and the file). A Thread in a Task looks at what the Task has cost at each program news (`sync`): what the Threads recorded in its folder and the Thread's own
 //! figure, whichever is more, read from the disk again only when the Thread's own figure changes. When that comes to the budget and what the person added to this Task, the agent that is at work is
-//! told to stop, ONCE, with a plain line in the Thread, and ONE card over the field says so with `Add`. While the card stands nothing is sent, by any road that the question before a cold resume
-//! holds back as well (`words_wait`): not the Return key, not what was said while the agent started. A stop, a setting and the answer to a question of the agent's go through.
+//! told to stop, ONCE, with a plain line in the Thread, and ONE card over the field says so with `Add`. While the card stands nothing is sent, by any road that
+//! `words_wait` holds back: not the Return key, not what was said while the agent started. A stop, a setting and the answer to a question of the agent's go through.
 //!
 //! `Add` gives the Task whole budgets, as many as it takes to have room again (`task_budget::to_add`), and keeps that for the folder of the Task, so that it holds when the Thread is opened again. A
 //! Thread whose agent does not say what its turns cost, or that is not in a Task, or whose window has no budget set, is not touched. The setting reaches a Thread by a push of the window
 //! (`set_task_budget`), because `sync` runs while the window is being updated and cannot ask it.
 
-use super::cold_ask::{DOT, WORDS_LEAST};
+use super::compact_offer::{DOT, WORDS_LEAST};
 use super::*;
 use crate::task_budget;
 use std::path::{Path, PathBuf};
@@ -74,9 +74,9 @@ impl ChatView {
         self.budget.stands
     }
 
-    /// Whether what the person says waits for an answer over the field: the question before a cold resume, or the spent budget.
+    /// Whether what the person says waits for an answer over the field: the spent budget.
     pub(super) fn words_wait(&self) -> bool {
-        self.cold_ask_stands() || self.budget_stands()
+        self.budget_stands()
     }
 
     /// Looks at what the Task has cost, at each `sync`, and when a press of Return is about to say something (`send_with`): the Task may have cost more through another Thread since this one looked. A Thread with no

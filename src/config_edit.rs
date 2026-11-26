@@ -738,8 +738,6 @@ pub enum Pick {
     LimitsLeft(bool),
     /// Whether a Thread says once that a window of its agent's plan is near its end (`limit_near`, b2780): written both ways, as the other switches are.
     LimitNear(bool),
-    /// Whether a Claude Code Thread that is gone back to after an hour or more asks before its first message (`ask_before_cold_resume`, b2780): written both ways, as the other switches are.
-    AskBeforeColdResume(bool),
     /// Whether the foot of the tab list says how much of each plan is used (`limits_in_list`, b2837): written both ways, as the other switches are.
     LimitsInList(bool),
     /// Whether a Thread that has been quiet for a while offers to compact its context (`offer_compact`, b2837): written both ways, as the other switches are.
@@ -1359,7 +1357,6 @@ impl Pick {
             Pick::DefaultProfile(name) => one("", "default_profile", Setting::Text(name.trim().to_string())),
             Pick::LimitsLeft(on) => one("", "limits_left", Setting::Bool(*on)),
             Pick::LimitNear(on) => one("", "limit_near", Setting::Bool(*on)),
-            Pick::AskBeforeColdResume(on) => one("", "ask_before_cold_resume", Setting::Bool(*on)),
             Pick::AskBeforeCloseRunning(on) => one("", "ask_before_close_running", Setting::Bool(*on)),
             Pick::AskBeforeUnpin(on) => one("", "ask_before_unpin", Setting::Bool(*on)),
             Pick::AskBeforeArchive(on) => one("", "ask_before_archive", Setting::Bool(*on)),

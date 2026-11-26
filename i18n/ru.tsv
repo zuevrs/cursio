@@ -1301,8 +1301,6 @@ Pin the message at the top	Закреплять сообщение вверху
 While you read an answer, a card at the top of the Thread shows the message it answers. Off: no card.	Пока вы читаете ответ, карточка вверху Треда показывает сообщение, на которое он отвечает. Если выключено, карточки нет.
 Pin the to-dos at the top	Закреплять список дел вверху
 The agent's list of to-dos stays at the top of the Thread, under the message, while you read. Off: the list is left out.	Список дел агента остаётся вверху Треда, под сообщением, пока вы читаете. Если выключено, списка нет.
-Ask before an old Thread	Спрашивать перед старым Тредом
-Claude Code asks first when you go back to a Thread that was quiet for an hour or more, as its next message costs more	Claude Code сначала спрашивает, когда вы возвращаетесь в Тред, молчавший час или дольше: его следующее сообщение стоит дороже
 Offer to compact a quiet Thread	Предлагать сжать молчащий Тред
 A Thread that has been quiet for a while and holds a lot offers to compact; nothing is sent until you press Compact	Тред, который давно молчит и вмещает много, предлагает сжаться; ничего не отправляется, пока вы не нажмёте кнопку сжатия
 Draw visuals in replies	Рисовать визуальное в ответах

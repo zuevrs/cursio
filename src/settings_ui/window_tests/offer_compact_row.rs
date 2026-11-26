@@ -1,5 +1,5 @@
 //! `Offer to compact a quiet Thread` (the row under `More` of the Agents page, `offer_compact`, b2837): whether a Thread that has been quiet for a while and holds a lot offers to compact. The row is
-//! behind the fold until it is not as it starts (turned off, the fold opens by itself, as for every row in it), stands after `Ask before an old Thread`, a press on it picks the key, and the page's
+//! behind the fold until it is not as it starts (turned off, the fold opens by itself, as for every row in it), a press on it picks the key, and the page's
 //! search finds it. Every window here has the list of agents that the test says (`catalogue_stand_in`), whatever this Mac has: nothing is read, written or run.
 
 use super::agent_list::{entries_named, found, home_of, scrolled_to, the_list};
@@ -20,8 +20,8 @@ fn the_row_is_behind_more_until_it_is_off_and_then_the_fold_opens_by_itself(cx: 
         assert!(!drawn(cx, handle).has("settings-offer-compact"), "the fold is closed while every row in it is as it starts");
         super::agents_calm::open_more(cx, handle, &view);
         let boxes = scrolled_to(cx, handle, &view, "settings-offer-compact");
-        assert!(boxes.has("settings-offer-compact") && boxes.has("ask-cold-resume"), "{:?}", boxes.0.keys().filter(|name| name.contains("cold") || name.contains("compact")).collect::<Vec<_>>());
-        assert!(boxes.at("ask-cold-resume").bottom() <= boxes.at("settings-offer-compact").y + 1.0, "after the row about the same quiet Thread");
+        // Mended to the new fact: the row it stood after, `Ask before an old Thread`, is out with the card of the cold resume. The pin of the order of the two rows is deleted with it (a pin of place).
+        assert!(boxes.has("settings-offer-compact"), "{:?}", boxes.0.keys().filter(|name| name.contains("compact")).collect::<Vec<_>>());
     }
     let (_guard, handle, _view) = the_page(cx, "offer_compact = false\n");
     assert!(drawn(cx, handle).has("settings-offer-compact"), "a row that is not as it starts is never behind a line to find");

@@ -5148,7 +5148,6 @@ impl SettingsView {
                     (tr!(catalogue_page::more::STICKY_TODOS), tr!(catalogue_page::more::STICKY_TODOS_ABOUT).to_string(), catalogue_page::more::STICKY_TODOS_WORDS, more),
                     (tr!(catalogue_page::more::COMPUTER_CARD), tr!(catalogue_page::more::COMPUTER_CARD_ABOUT).to_string(), catalogue_page::more::COMPUTER_CARD_WORDS, more),
                     (catalogue_page::more::RESUME_AGENTS, catalogue_page::more::RESUME_AGENTS_ABOUT.to_string(), catalogue_page::more::RESUME_AGENTS_WORDS, more),
-                    (catalogue_page::more::ASK_COLD, catalogue_page::more::ASK_COLD_ABOUT.to_string(), catalogue_page::more::ASK_COLD_WORDS, more),
                     (tr!(catalogue_page::more::OFFER_COMPACT), tr!(catalogue_page::more::OFFER_COMPACT_ABOUT).to_string(), catalogue_page::more::OFFER_COMPACT_WORDS, more),
                     (tr!(catalogue_page::more::DRAW_VISUALS), tr!(catalogue_page::more::DRAW_VISUALS_ABOUT).to_string(), catalogue_page::more::DRAW_VISUALS_WORDS, more),
                     (tr!(catalogue_page::more::SHOW_TIPS), tr!(catalogue_page::more::SHOW_TIPS_ABOUT).to_string(), catalogue_page::more::SHOW_TIPS_WORDS, more),

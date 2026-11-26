@@ -367,8 +367,6 @@ mod context_switch;
 mod model_change;
 // The card that says what a switch of agent ends, where the old agent left programs running (b2080): asked by the window before the switch, answered by two buttons.
 mod leaving;
-// The question before a cold resume of a Claude Code Thread (b2780): one card over the field, `Resume` and `Not now`, asked once.
-mod cold_ask;
 // The offer to compact a quiet Thread that holds a lot (b2837): one card over the field, `Compact` and `Not now`, once for each quiet.
 mod compact_offer;
 // The budget of a Task (b1721): the agent is stopped when the Task has cost what it may, and one card over the field says so with `Add`.
@@ -1199,9 +1197,6 @@ pub enum ChatEvent {
     /// the window opens the menu that a Terminal's right button opens, at the place given (`Workspace::open_pane_menu`). A message, a block of code, a picture, a link and a row keep
     /// their own menus, and the field keeps the system's.
     PaneMenu(gpui_kit::Point<gpui_kit::Pixels>),
-    /// `Not now` on the question before a cold resume (`cold_ask.rs`): the window closes this Thread's pane as a press on its own x does; `repeated` is the second press on the card, which
-    /// the window needs for a tab that it asks twice about.
-    NotNow { repeated: bool },
     /// `Continue all 3` on the strip of a Thread that a restart cut (`continue_where`, b2414): every Thread of the window that the restart cut and that is offered `Continue where it
     /// stopped` still is told its words, one after the other, two seconds apart (`Workspace::continue_all_cut`). Nothing is ever sent by itself: this is a press.
     ContinueAllCut,
@@ -1340,12 +1335,6 @@ pub struct ChatView {
     model_watch: model_change::Watch,
     /// The switch of agent that waits for the person's word while the card of `leaving.rs` stands (none the rest of the time).
     leaving: Option<leaving::Leaving>,
-    /// The question before a cold resume (`cold_ask.rs`): whether this Thread has looked at it (once, whatever came of it), the question while it stands, and where the window says whether it asks.
-    cold_looked: bool,
-    cold_ask: Option<cold_ask::ColdAsk>,
-    cold_source: Option<cold_ask::ColdSource>,
-    /// What the window last said to a look from a frame (`cold_source`): a look from `sync` reads this and never the window, which `sync` may be called from inside of (`cold_ask.rs`).
-    cold_wanted: Option<bool>,
     /// The offer to compact a quiet Thread (`compact_offer.rs`): where the window says whether it offers, and the quiet that was answered.
     compact: compact_offer::Memory,
     /// What a Task may cost and what this Thread's Task has cost (`budget_guard.rs`): the window pushes the number, and the Thread looks at the cost at each program news.
@@ -2152,10 +2141,6 @@ impl ChatView {
             stamps: HashMap::new(),
             model_watch: model_change::Watch::default(),
             leaving: None,
-            cold_looked: false,
-            cold_ask: None,
-            cold_source: None,
-            cold_wanted: None,
             compact: compact_offer::Memory::default(),
             budget: budget_guard::Memory::of(config_of_the_thread().task_budget()),
             resume_source: None,

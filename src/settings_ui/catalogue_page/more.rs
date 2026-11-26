@@ -128,10 +128,6 @@ pub(in crate::settings_ui) const LET_SLEEP_WORDS: &str = "sleep asleep idle quie
 pub(in crate::settings_ui) const RESUME_AGENTS: &str = tr_const!("Carry on agents after a restart");
 pub(in crate::settings_ui) const RESUME_AGENTS_ABOUT: &str = tr_const!("Starts each agent back in its session when Cursio reopens");
 pub(in crate::settings_ui) const RESUME_AGENTS_WORDS: &str = "resume restore restart session carry on continue reboot crash last";
-/// The row that asks before a cold resume (`ask_before_cold_resume`, b2780): its title, the line under it and the words that find it.
-pub(in crate::settings_ui) const ASK_COLD: &str = tr_const!("Ask before an old Thread");
-pub(in crate::settings_ui) const ASK_COLD_ABOUT: &str = tr_const!("Claude Code asks first when you go back to a Thread that was quiet for an hour or more, as its next message costs more");
-pub(in crate::settings_ui) const ASK_COLD_WORDS: &str = "ask question cold resume old idle quiet hour cache expired claude thread conversation cost expensive confirm";
 /// The row that offers to compact a Thread that went quiet (`offer_compact`, b2837): its title, the line under it and the words that find it.
 pub(in crate::settings_ui) const OFFER_COMPACT: &str = tr_const!("Offer to compact a quiet Thread");
 pub(in crate::settings_ui) const OFFER_COMPACT_ABOUT: &str = tr_const!("A Thread that has been quiet for a while and holds a lot offers to compact; nothing is sent until you press Compact");
@@ -201,7 +197,6 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.retry_failed_turns() != start.retry_failed_turns()
         || config.thread_sleep() != start.thread_sleep()
         || config.resume_agents() != start.resume_agents()
-        || config.ask_before_cold_resume != start.ask_before_cold_resume
         || config.offer_compact != start.offer_compact
         || config.draw_visuals != start.draw_visuals
         || config.show_tips != start.show_tips
@@ -359,9 +354,7 @@ impl SettingsView {
         inside.push(self.row(tr!(COMPUTER_CARD), tr!(COMPUTER_CARD_ABOUT), COMPUTER_CARD_WORDS, computer_card));
         let resume_agents = self.switch("resume-agents", config.resume_agents(), Pick::ResumeAgents, cx);
         inside.push(self.row(tr!(RESUME_AGENTS), tr!(RESUME_AGENTS_ABOUT), RESUME_AGENTS_WORDS, resume_agents));
-        let ask_cold = self.switch("ask-cold-resume", config.ask_before_cold_resume, Pick::AskBeforeColdResume, cx);
-        inside.push(self.row(tr!(ASK_COLD), tr!(ASK_COLD_ABOUT), ASK_COLD_WORDS, ask_cold));
-        // The next row is about the same quiet Thread: it offers to compact it once it is large (b2837).
+        // A Thread that has been quiet and holds a lot offers to compact (b2837).
         let offer_compact = self.switch("settings-offer-compact", config.offer_compact, Pick::OfferCompact, cx);
         inside.push(self.row(tr!(OFFER_COMPACT), tr!(OFFER_COMPACT_ABOUT), OFFER_COMPACT_WORDS, offer_compact));
         // What a reply draws of what an agent wrote as a visual: off, the block stays code.

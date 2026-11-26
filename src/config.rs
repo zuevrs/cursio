@@ -5147,10 +5147,6 @@ pub struct Config {
     /// Notifications). One plain line for each window of the limit: the next five hours are a window of their own. On unless the file says off: it is a line in a Thread that the person
     /// is looking at, and it makes no sound and no banner.
     pub limit_near: bool,
-    /// Whether a Claude Code Thread that is gone back to after its prompt cache went cold (its session was last written to an hour ago or more) asks before its first message, which would read
-    /// the whole conversation again: one card over the field with `Resume` and `Not now`, asked once for a Thread (b2780; the row `Ask before an old Thread` of Settings, Agents, under More).
-    /// On unless the file says off.
-    pub ask_before_cold_resume: bool,
     /// Whether closing a tab or a pane asks first where a program runs in front of its shell (a build, a server, an editor; a shell at its prompt, a Thread and a pane whose program ended
     /// are not one), as it always asked for an agent that works and for a pinned tab: the same press again, once the question could be read, closes it (the row `Ask before closing a
     /// running terminal` of Settings, General). Off unless the file says on: closing a program was never asked about.
@@ -5709,7 +5705,6 @@ impl Default for Config {
             default_profile: None,
             limits_left: false,
             limit_near: true,
-            ask_before_cold_resume: true,
             ask_before_close_running: false,
             ask_before_unpin: false,
             ask_before_archive: false,
@@ -6817,11 +6812,6 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # percent used, before the limit is hit. Once for each window: the next five hours are told again. Off: nothing is said until the
 # limit is hit (Settings, Notifications, "Warn when a limit is near").
 # limit_near = true
-
-# Whether a Claude Code Thread that you go back to after an hour or more asks first (Resume, or Not now, which closes it): its
-# first message reads the whole Thread again, which costs more of your plan than a message does. Asked once for a Thread.
-# Off: it resumes without asking (Settings, Agents, More, "Ask before an old Thread").
-# ask_before_cold_resume = true
 
 # Whether closing a tab or a pane asks first where a program runs in front of its shell (a build, a server, an editor): the same
 # press again, once the question could be read, closes it. A shell at its prompt, a Thread and a pane whose program ended close at once.
