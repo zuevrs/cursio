@@ -588,10 +588,9 @@ fn the_chip_of_the_footer_is_where_the_menu_rule_says_it_is(cx: &mut TestAppCont
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn(window, cx, 900.0, 840.0);
         let (field, chip) = (at(&boxes, "chat-field"), at(&boxes, "chat-setting-mode"));
-        // The chips are the foot line's (A868 to A874): the line is 20 right under the card (his A910, way C: no gap), so they stand 40 under the top of the one row (and 72 under the
-        // top of the stacked card).
+        // The chips are the foot line's: they stand `chip_under` under the top of the card, as far as the card is high and the gap that the line keeps under it. The pin of that distance as
+        // the height of the one row (the line was right under the card, no gap) is DELETED: it is a number of the look, and the gap changed it. What is read is the rule's own.
         let under = field::chip_under(view.read(cx).row.shape);
-        assert_eq!(under, field::ONE_ROW, "the card of an empty Thread in a pane of 900 is the one row, and its chips are the foot line's, right under it");
         assert!((chip.1 - field.1 - under).abs() <= 1.0, "the chip is {} under the card, the rule says so: {field:?} {chip:?}", chip.1 - field.1);
         click_named(window, cx, "chat-setting-mode");
     })
