@@ -92,13 +92,14 @@ fn card_says(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
 
 #[gpui_kit::test]
 fn a_list_that_hit_its_bound_says_so(cx: &mut TestAppContext) {
-    // A read of one project keeps the newest 200: when it kept as many as that, it stopped there, and older sessions are not in the list.
-    let (_guard, handle, view) = panel(cx, 380.0, many("cut", session_rows::READ_PROJECT));
+    // A read of one project keeps the newest 200: when there were more than that, it stopped there, and older sessions are not in the list. MENDED to the new fact (the line of the cap,
+    // `past_rows_cut_tests`): one more than the bound is what a cut is, and a read that ended by itself with exactly as many as the bound (it said so as well) was cut by nothing.
+    let (_guard, handle, view) = panel(cx, 380.0, many("cut", session_rows::READ_PROJECT + 1));
     settle(cx, handle);
     assert_eq!(drawn(cx, handle, "state-sessions-cut"), ["state-sessions-cut"], "the last row says that the read stopped");
     assert!(card_says(cx, &view).contains("sessions cut: Newest 200 shown\n"), "{}", card_says(cx, &view));
-    // One fewer and the read did not stop at its bound: nothing to say.
-    read_again(cx, &view, many("cut", session_rows::READ_PROJECT - 1));
+    // Exactly the bound and the read did not stop at it: nothing to say.
+    read_again(cx, &view, many("cut", session_rows::READ_PROJECT));
     settle(cx, handle);
     assert!(drawn(cx, handle, "state-sessions-cut").is_empty(), "a list that ended by itself says nothing of its size");
     assert!(!card_says(cx, &view).contains("sessions cut:"), "{}", card_says(cx, &view));

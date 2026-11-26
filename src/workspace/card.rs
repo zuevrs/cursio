@@ -475,11 +475,14 @@ impl Card {
         self.reading = None;
         self.hearing = None;
         self.limiting = None;
+        // A list that is set by hand was cut where it is longer than the cap, as a read says it (`card_read_earlier_within`); it is kept whole, for the tests that page through it.
+        let cut = list.len() > session_rows::read_cap(self.all_folders);
         self.earlier = Some(Earlier {
             id: NEXT_EARLIER_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             root: root.clone(),
             all: self.all_folders,
             list,
+            cut,
             trouble: None,
             at,
             digests: HashMap::new(),
@@ -520,6 +523,8 @@ pub(super) struct Earlier {
     /// Read for all folders, and not for the project.
     pub(super) all: bool,
     pub(super) list: Vec<sessions::Past>,
+    /// The read stopped at its cap with sessions behind it: the list is the newest of what there is, and says so (`cut_words`). Not while the read ended by itself, even if it ended at the cap.
+    pub(super) cut: bool,
     /// Why they could not be read, when they could not.
     pub(super) trouble: Option<String>,
     pub(super) at: Instant,
@@ -693,20 +698,34 @@ fn count_in(far: Option<&Arc<Far>>, root: &Path, changes: &[crate::disk::Change]
 }
 
 /// The sessions of a project that are over, where the project is: on this
-/// computer, or on the one that `far` is the way to (and why not, when not).
-fn earlier_in(far: Option<&Arc<Far>>, root: &Path, all: bool) -> Result<Vec<sessions::Past>, String> {
+/// computer, or on the one that `far` is the way to (and why not, when not), and whether
+/// there were more of them than the list keeps (`session_rows::read_cap`). What another
+/// computer tells is the newest of what it keeps, which is no cut of this cap.
+fn earlier_in(far: Option<&Arc<Far>>, root: &Path, all: bool) -> Result<(Vec<sessions::Past>, bool), String> {
     match far {
         None => Ok(match sessions::Homes::here() {
-            Some(homes) if all => sessions::earlier_everywhere(&homes, session_rows::READ_ALL, sessions::wall_now()),
-            Some(homes) => sessions::earlier_listed(root, &homes, session_rows::READ_PROJECT, sessions::wall_now()),
-            None => Vec::new(),
+            Some(homes) => {
+                let read = |most: usize| -> Vec<sessions::Past> {
+                    if all {
+                        sessions::earlier_everywhere(&homes, most, sessions::wall_now())
+                    } else {
+                        sessions::earlier_listed(root, &homes, most, sessions::wall_now())
+                    }
+                };
+                let cap = session_rows::read_cap(all);
+                let kept = read(cap);
+                // A read that kept as many as the cap ended there or was stopped there: one more is asked for, and only then, to tell the two apart.
+                let cut = kept.len() >= cap && read(cap + 1).len() > cap;
+                (kept, cut)
+            }
+            None => (Vec::new(), false),
         }),
         Some(far) => {
             let told = far
                 .ask(Question::Earlier { root: far::text_of(root), most: session_rows::READ_PROJECT })
                 .map_err(|why| far::explained(&why, far.host()))?;
             let now = sessions::wall_now();
-            Ok(told.earlier.iter().map(|session| session.past(now)).collect())
+            Ok((told.earlier.iter().map(|session| session.past(now)).collect(), false))
         }
     }
 }
@@ -1093,6 +1112,14 @@ fn cut_words(bound: usize) -> String {
     tr_f!("Newest {bound} shown", bound = bound)
 }
 
+/// How tall `cut_row` is: the past rows of the list count the line under them by it (`past_rows.rs`).
+const CUT_ROW_H: f32 = 26.0;
+
+/// `cut_words` as a line under the past rows of the list of tabs: no press and no mark, the faint ink of a note, in a box of a height that the list can count.
+fn cut_row(bound: usize, theme: Theme) -> gpui_kit::Div {
+    div().w_full().flex_none().h(px(CUT_ROW_H)).px(px(11.0)).flex().items_center().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(cut_words(bound)))
+}
+
 /// What the list of All folders says of the agents that are asked (build164 s8): each can say only what it was asked of, which is the folders
 /// that were opened here, so for them the list is not of all folders. `names` is not empty.
 fn scope_words(names: &[String]) -> String {
@@ -1422,9 +1449,9 @@ impl Workspace {
             let read = cx.background_executor().spawn(async move { earlier_in(far.as_ref(), &asked, all) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.files.card.reading = None;
-                let (list, trouble) = match read {
-                    Ok(list) => (list, None),
-                    Err(why) => (Vec::new(), Some(why)),
+                let (list, cut, trouble) = match read {
+                    Ok((list, cut)) => (list, cut, None),
+                    Err(why) => (Vec::new(), false, Some(why)),
                 };
                 // Another computer's clock is not ours: what was told is how long ago, so a
                 // session is the same one when it is the same to the minute.
@@ -1437,7 +1464,7 @@ impl Workspace {
                         .collect()
                 };
                 let same = this.files.card.earlier.as_ref().is_some_and(|earlier| {
-                    earlier.root == root && earlier.all == all && earlier.trouble == trouble && key(&earlier.list) == key(&list)
+                    earlier.root == root && earlier.all == all && earlier.trouble == trouble && earlier.cut == cut && key(&earlier.list) == key(&list)
                 });
                 // What was read of their files stays while the list is read again.
                 let digests = this
@@ -1449,7 +1476,7 @@ impl Workspace {
                     .map(|earlier| earlier.digests.clone())
                     .unwrap_or_default();
                 let id = NEXT_EARLIER_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                this.files.card.earlier = Some(Earlier { id, root, all, list, trouble, at: Instant::now(), digests });
+                this.files.card.earlier = Some(Earlier { id, root, all, list, cut, trouble, at: Instant::now(), digests });
                 if !same {
                     cx.notify();
                 }
@@ -2080,12 +2107,11 @@ impl Workspace {
         (named, title)
     }
 
-    /// How many sessions the read of the files kept when it stopped at its bound (the newest `READ_PROJECT`, or `READ_ALL` for All folders): the
-    /// list says so (`cut_words`). None while the read ended by itself, or is not there.
+    /// How many sessions the read of the files kept when it stopped at its bound with more behind it (the newest `READ_PROJECT`, or `READ_ALL` for All folders): the
+    /// list says so (`cut_words`). None while the read ended by itself, even where it ended at the bound, or is not there.
     fn read_cut(&self, root: &Path) -> Option<usize> {
         let earlier = self.files.card.earlier.as_ref().filter(|earlier| earlier.root == root && earlier.trouble.is_none())?;
-        let bound = if earlier.all { session_rows::READ_ALL } else { session_rows::READ_PROJECT };
-        (earlier.list.len() >= bound).then_some(bound)
+        earlier.cut.then(|| session_rows::read_cap(earlier.all))
     }
 
     /// The agents that the list of All folders cannot cover, by name: each that is asked says only what it was asked about. None for the list of a
