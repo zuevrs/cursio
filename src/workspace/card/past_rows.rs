@@ -282,7 +282,7 @@ impl Workspace {
             return div().mx(px(SIDE)).child(self.sessions_nofolder(cx)).into_any_element();
         };
         let scroll_top = crate::scale::design((-f32::from(self.sidebar.scroll.offset().y)).max(0.0));
-        let sight = Sight { scroll_top, viewport_h: view, fade };
+        let sight = Sight { scroll_top, viewport_h: view, fade, placed: above };
         // The rows tell the room they have from the width of the card, as the rows of the list do (`side_past`).
         let rect = Rect::new(if self.list_at_right() { -width } else { 0.0 }, 0.0, width - 4.0, view);
         let focus = self.card_stop_handle("sessions-list", cx);
