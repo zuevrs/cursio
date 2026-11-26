@@ -157,6 +157,7 @@ objc2-foundation = { version = "0.3", optional = true, default-features = false,
     "NSGeometry",
     "NSLocale",
     "NSObject",
+    "NSRange",
     "NSSet",
     "NSString",
 ] }

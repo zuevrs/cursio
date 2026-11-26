@@ -1070,3 +1070,5 @@ mod empty_ticks;
 mod hermes_fork;
 // Side questions of omp over its RPC (`btw`, `btw_cancel`, `get_btw_history` and the frames `btw_record` and `btw_delta`): what the bridge sends, what the engine tells the window, and the whole way with a stand-in omp (b2395).
 mod omp_btw;
+// What a tool of a server that answers with JSON on one line shows: the text set out over lines, and a text that is not JSON left as it was said (b1695).
+mod server_json;

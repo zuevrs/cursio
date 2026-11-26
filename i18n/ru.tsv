@@ -3454,3 +3454,8 @@ This Task has used its budget	Бюджет этой задачи израсхо�
 It has cost {spent} of its {allowed}. Nothing is sent until you add to the budget	Потрачено {spent} из {allowed}. Пока вы не добавите к бюджету, ничего не отправляется
 Add {amount}	Добавить {amount}
 Stopped: this Task cost {spent}, over its budget of {allowed}	Остановлено: задача обошлась в {spent}, бюджет — {allowed}
+# JSON that a tool of a server printed, folded into entries that open (src/chat_ui/json_tree.rs), and the lines of the right-click menu of the field (src/chat_ui/spelling.rs) (b1695)
+{n} key	{n} ключ	{n} ключа	{n} ключей
+{n} item	{n} элемент	{n} элемента	{n} элементов
+… and {count} more	… и ещё {count}
+No Guesses Found	Нет вариантов

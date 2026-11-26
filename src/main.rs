@@ -62,6 +62,8 @@ mod resize_look;
 mod forward;
 mod gitops;
 mod graphemes;
+// JSON that a tool printed, set out over lines and read as a tree: the engine spreads a result that is one line, the Thread folds it (`chat_ui/json_tree.rs`).
+mod json_fold;
 mod handoff;
 mod highlight;
 mod hint;
