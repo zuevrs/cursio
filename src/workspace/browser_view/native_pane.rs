@@ -351,6 +351,8 @@ impl Workspace {
             if self.browser.native.is_some() {
                 self.native_stop(cx);
             }
+            // A window that makes no pages of its own has no draw to bring the choice of an agent's page to.
+            self.browser.agent_first = false;
             return;
         }
         if self.browser.native.is_none() {
@@ -426,6 +428,14 @@ impl Workspace {
         });
         self.browser.native_failed = false;
         self.native_open_tab(None, window, cx);
+        // A page that an agent opened before this draw is what the pane shows, with the person's own blank tab behind it and the chip that goes back to it. The frame that follows puts the
+        // person's pages back where the agent's browser is not there (`native_reconcile`), so a connection that does not stand under way is begun here and not a frame late.
+        if std::mem::take(&mut self.browser.agent_first) {
+            self.native_agent_opened(cx);
+            if !matches!(self.browser.conn, Conn::Starting | Conn::Live(_)) {
+                self.browser_begin(false, cx);
+            }
+        }
         cx.notify();
     }
 
@@ -450,6 +460,15 @@ impl Workspace {
         self.native_begin(host, Events::new(wake), woken, Visited::default(), window, cx);
         let tab = self.browser.native.as_ref().map_or(0, |native| native.current);
         self.native_page_said(tab, model::Change::Url("https://example.com/".to_string()), cx);
+    }
+
+    /// A window test's way in for the frame that makes the pages for the first time (`native_follow`, where the system can): the test's own host, and the first tab blank, as a person
+    /// finds it.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(super) fn native_first_draw(&mut self, host: Rc<dyn Host>, window: &mut Window, cx: &mut Context<Self>) {
+        self.browser.native_seen = Some((self.config.browser_view, true));
+        let (wake, woken) = futures::channel::mpsc::unbounded::<()>();
+        self.native_begin(host, Events::new(wake), woken, Visited::default(), window, cx);
     }
 
     /// The history card stands over the page, as the `...` menu's History line puts it.
@@ -528,7 +547,11 @@ impl Workspace {
     /// The person's pages or the agent's are in front. Going to the person's puts their page back where the window reads it, and going to the agent's puts back what the
     /// pictures last said.
     fn native_show(&mut self, source: Source, cx: &mut Context<Self>) {
-        let Some(native) = self.browser.native.as_mut() else { return };
+        let Some(native) = self.browser.native.as_mut() else {
+            // No pane has made the person's pages yet: the choice waits for the draw that makes them (`native_begin`), so that a page that an agent opened first is what the pane shows.
+            self.browser.agent_first = source == Source::Agent;
+            return;
+        };
         if native.source == source {
             return;
         }
