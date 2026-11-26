@@ -58,10 +58,12 @@ fn the_row_that_lists_the_rest_says_show_n_more_in_the_list_and_keeps_the_panels
 
 /// A session that runs in another terminal and that no pane of this window holds is no past row while it runs, no group `Running` is drawn for it, and a script is told of none; it is an
 /// ordinary row again once it stops. The harness's count is of the rows that the list shows.
+/// MENDED to the new fact (his A1089a, rule 8): the test was written with no door asked, but what runs is read only while a hand has asked for the sessions (`running_now`: some readers
+/// start a program, so the list does not ask them by itself, as the panel did not while it was shut), so the flag is set here as the key, the palette or the clock of the strip set it.
 #[gpui_kit::test]
 fn a_session_that_runs_and_no_pane_holds_is_no_past_row_and_no_group_running_is_drawn(cx: &mut TestAppContext) {
     let list = sessions_of("run", 4);
-    let (_guard, handle, view) = column(cx, false, list.clone());
+    let (_guard, handle, view) = column(cx, true, list.clone());
     settle(cx, handle);
     assert_eq!(rows(cx, handle).len(), 4, "four sessions are rows");
     plant(cx, &view, vec![running_session(&list[1].id, "Second")]);
