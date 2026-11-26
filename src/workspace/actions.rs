@@ -613,6 +613,14 @@ impl Workspace {
         self.run_command(Command::NextAttention, window, cx);
     }
 
+    /// The key of the funnel of the tab list (b2515): it turns the filter over as the palette's row does, where the tabs stand in the list at the side; with the tabs along the top there is no
+    /// funnel and the key stays in the file, as the row of the palette is not offered there.
+    pub(super) fn on_toggle_activity_filter(&mut self, _: &ToggleActivityFilter, window: &mut Window, cx: &mut Context<Self>) {
+        if self.vertical() {
+            self.run_command(Command::ToggleActivity, window, cx);
+        }
+    }
+
     pub(super) fn on_next_tab(&mut self, _: &NextTab, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::NextTab, window, cx);
     }

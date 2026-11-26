@@ -51,6 +51,8 @@ actions!(
         // The agents of the window one by one in the order of the tabs (b3590).
         NextAgent,
         PreviousAgent,
+        // The funnel of the tab list: only what the agents do, or every tab (b2515).
+        ToggleActivityFilter,
         NextMachine,
         PreviousMachine,
         OpenSettings,

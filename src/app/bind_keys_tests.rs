@@ -166,8 +166,10 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // was, two places earlier.
     // Mended again to the new fact in b4151 (Control-J and Control-K move the highlight of the palette's lists): two lines more, `ctrl-j` and `ctrl-k` with no action in the context
     // `Palette > Input`, put after the field's last line of keys where `field_keys_as` binds them: 316 + 2 = 318 on the stack, and the last line is still the one that it always was, two places later.
+    // Mended again to the new fact in the key of the funnel of the tab list (b2515): two lines more, `alt-cmd-i` for Show only what the agents do in the Workspace and its quiet line in the Palette, each put
+    // beside Show the board's where the table binds them: 318 + 2 = 320 on the stack, and the line that closes the offer is two places later (line 310 of the file).
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 318);
+    assert_eq!(lines.len(), 320);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[308], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[310], "escape\tcursio::OfferClose\tOffering > Input");
 }

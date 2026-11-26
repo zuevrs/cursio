@@ -236,6 +236,7 @@ const LEFT_OUT_KEYS: &[(&str, &str)] = &[
     ("OpenRecentAgents", "ctrl-tab"),
     ("OpenLeastRecentAgents", "ctrl-shift-tab"),
     ("ShowAllTabs", "cmd-shift-\\"),
+    ("ToggleActivityFilter", "cmd-alt-i"),
     ("FocusNextPane", "cmd-]"),
     ("FocusPreviousPane", "cmd-["),
     ("EqualizePanes", "cmd-ctrl-="),
