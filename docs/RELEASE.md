@@ -118,6 +118,19 @@ A program with nothing under its line is clean. The strip does not take a path o
 
 `sh release/check_home.sh Cursio.app` is the first look in one command, for the program and for the two programs for Linux computers, with `$HOME` as the folder: it counts every mention and ends with 1 when a program has one. The step `Look at what was made` of `release.yml` runs it on the app that was just built, so a run whose program names the folder stops there and no draft is made; `sh release/check_home_test.sh` shows its cases with stand-in programs.
 
+## How big the app is
+
+The size pass (b1852), on the program of a trial bundle of 2026-11-25: the default release profile, which holds only `incremental`, and a program that is 98% of the app. Nothing was built for it: every number is of a copy of that program, and nothing of the build changed.
+
+- **The strip** (`strip -S -x`, which `bundle.sh` does to the program of a release since b1719): the program is 112,854,224 bytes and 88,324,288 after (-21.7%); the app is 112,680 KiB and 88,724 after. In the dmg it is far less, because symbols compress well: `gzip -9` of the program gives 38.9 MB and 35.3 after (-9.2%), and `xz -6`, which stands for the lzma of the default `ULMO` dmg, 25.1 MB and 23.1 after (-7.9%). The strip is for the disk, not for the download. The dmg itself was not made: a run that may not mount an image cannot.
+- **`panic = "abort"` is not a free win.** It is one setting for the whole program and every library in it, and things here catch a panic on purpose: the Thread turns a row that cannot be drawn into a placeholder (`chat_ui/undrawable.rs`), the thread that writes the layout lives on after a write that panicked (`config/layout_writer.rs`, also in the program for Linux computers, which is the same crate), `window_log::catch_quietly`, and in the libraries `async-task`, `async-executor`, `futures-util`, `rayon-core`, `mlua`, `objc2` and `gpui` (a look for `catch_unwind` in the sources of the 430 crates of the macOS build). With abort each of them ends the window, or the server that holds the panes.
+- **`lto = "fat"` with `codegen-units = 1`** changes nothing that a person sees; its size and its time are not measured. It is a build of the whole program on a quiet Mac, each build in a target folder of its own so that the default one stays as it is:
+
+      cargo build --locked --release --target-dir target/size_before
+      CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 cargo build --locked --release --target-dir target/size_lto
+
+  Then `wc -c` of the two programs, `strip -S -x` on a copy of each, and `gzip -9` and `xz -6` of those, as above. Only when the numbers are worth it does `[profile.release]` get a line (a test reads that table: `outbound_tests::release_strip`) or a profile of its own.
+
 ## E. A dmg for Macs with an Intel processor
 
 Every release, every tag and every draft is the arm64 one, with the checks that it always had. A second dmg, `Cursio-X.Y.Z-x86_64.dmg`, is made only when somebody asks for it, and it is no part of a draft or of the five files above:
