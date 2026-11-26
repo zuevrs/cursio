@@ -79,9 +79,10 @@ fn a_tab_where_nothing_came_has_no_reason_in_front_or_behind() {
 
 #[test]
 fn the_tab_in_front_is_asked_about_for_the_old_reasons_alone() {
-    assert_eq!(named(true, &[rang(1)]), vec![], "a shell that rang is looked at: no reason");
-    assert_eq!(named(true, &[marked(1)]), vec![], "a mark that the person put on the pane in front is none either");
-    assert_eq!(named(true, &[ended(1)]), vec![], "an agent that ended unseen is named only beside one that is busy");
+    let none = Vec::<(PaneId, Stand)>::new();
+    assert_eq!(named(true, &[rang(1)]), none, "a shell that rang is looked at: no reason");
+    assert_eq!(named(true, &[marked(1)]), none, "a mark that the person put on the pane in front is none either");
+    assert_eq!(named(true, &[ended(1)]), none, "an agent that ended unseen is named only beside one that is busy");
     assert_eq!(named(true, &[works(1)]), vec![(1, Stand::Working)], "an agent at work is asked about, as always");
     assert_eq!(named(true, &[waits(1)]), vec![(1, Stand::Waiting)]);
     assert_eq!(

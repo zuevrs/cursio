@@ -59,6 +59,7 @@ mod tests {
         let name = |n: usize| format!("junk-{n}.jsonl");
         let crowd = make(&folder, 1_003, written, slack_for(Duration::from_secs(120)), name).unwrap();
         assert_eq!(crowd.files, 1_003, "all of them, in a time that a quiet machine needs a tenth of");
+        assert!(crowd.took > Duration::ZERO, "and it says how long the making took");
         assert_eq!(names_in(&folder), (0..1_003).map(name).collect::<BTreeSet<_>>(), "every name, once");
         for n in [0, 1, 500, 1_002] {
             let at = std::fs::metadata(folder.join(name(n))).unwrap().modified().unwrap();

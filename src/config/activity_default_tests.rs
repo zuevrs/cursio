@@ -24,7 +24,7 @@ const OLD: (EyeGroup, bool) = (EyeGroup::Session, false);
 #[test]
 fn the_two_words_that_a_persons_own_window_has_until_the_file_says_are_these() {
     assert_eq!(EyeGroup::UNTIL_SAID, EyeGroup::NeedsYou, "what needs the person first");
-    assert!(EACH_PROCESS_UNTIL_SAID, "every process of a tab has its line");
+    const { assert!(EACH_PROCESS_UNTIL_SAID, "every process of a tab has its line") };
     // What each is by itself is the old way, which a window that a script drives has.
     assert_eq!(EyeGroup::default(), EyeGroup::Session);
     let _script = OwnWindow::scripted();
