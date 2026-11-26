@@ -199,8 +199,7 @@ fn a_topic_the_log_does_not_have_is_not_one_a_question_goes_on_from() {
 fn a_new_question_puts_away_the_list_of_earlier_ones_and_what_failed() {
     let mut log = Log::default();
     told(&mut log, "t1", 1, vec![turn(0, "first", "one", Status::Complete)]);
-    let mut ui = Ui::default();
-    ui.earlier = true;
+    let mut ui = Ui { earlier: true, ..Ui::default() };
     ui.show("t1");
     assert!(!ui.earlier, "choosing a topic closes the list");
     ui.earlier = true;

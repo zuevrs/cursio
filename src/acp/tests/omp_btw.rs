@@ -323,7 +323,7 @@ fn a_question_goes_the_whole_way_and_comes_back_as_a_topic_that_is_gone_on_from_
     // A question that goes on from the topic names it, and the topic then has both.
     wired.talk.says(chat::Input::Btw { question: "and then?".into(), topic: Some(id.clone()) });
     wired.run();
-    assert_eq!(wired.omp.got.iter().filter(|frame| frame["type"] == "btw").next_back().map(|frame| frame["recordId"].clone()), Some(json!(id)));
+    assert_eq!(wired.omp.got.iter().rfind(|frame| frame["type"] == "btw").map(|frame| frame["recordId"].clone()), Some(json!(id)));
     let mut log = log;
     for event in wired.heard() {
         log.apply(event);

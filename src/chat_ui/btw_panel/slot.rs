@@ -78,7 +78,8 @@ impl ChatView {
         }
     }
 
-    /// Whether the panel is open.
+    /// Whether the panel is open, for the tests of the window.
+    #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn btw_is_open(&self) -> bool {
         self.btw.open.is_some()
     }
