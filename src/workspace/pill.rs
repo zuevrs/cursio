@@ -180,13 +180,13 @@ impl Pills {
 /// What the note says. `who` is what the pane that opened the tab is called; a program that is not a pane of this window is
 /// "A program". One tab is named, several are counted.
 pub(super) fn pill_words(who: Option<&str>, tabs: &[Opened]) -> String {
-    let who = who.map(|who| short(who, NAME_MOST)).filter(|who| !who.is_empty()).unwrap_or_else(|| "A program".to_string());
+    let who = who.map(|who| short(who, NAME_MOST)).filter(|who| !who.is_empty()).unwrap_or_else(|| tr!("A program").to_string());
     match tabs {
         [one] => match short(&one.name, NAME_MOST) {
-            name if name.is_empty() => format!("{who} opened a tab"),
-            name => format!("{who} opened {name}"),
+            name if name.is_empty() => tr_f!("{who} opened a tab", who = who),
+            name => tr_f!("{who} opened {name}", who = who, name = name),
         },
-        many => format!("{who} opened {} tabs", many.len()),
+        many => tr_n!(many.len(), "{who} opened {n} tab", "{who} opened {n} tabs", who = who),
     }
 }
 
@@ -354,7 +354,7 @@ fn note(
     pointed: impl Fn(&bool, &mut Window, &mut gpui_kit::App) + 'static,
 ) -> gpui_kit::AnyElement {
     let words = SharedString::from(pill_words(pill.who.as_deref(), &pill.tabs));
-    let button = probe::named(controls::chip("tab-pill-go", "Go", theme).on(Tone::Floating).bright(true).on_click(go), || "tab-pill-go".to_string());
+    let button = probe::named(controls::chip("tab-pill-go", tr!("Go"), theme).on(Tone::Floating).bright(true).on_click(go), || "tab-pill-go".to_string());
     let body = frame(&theme)
         .id("tab-pill")
         .max_w(px(WIDTH_MOST.min((area.w - 2.0 * design::MD).max(0.0))))

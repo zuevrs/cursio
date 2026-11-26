@@ -335,14 +335,14 @@ impl Workspace {
                 let why = Why::said(reason, SharedString::from(self.config.font.family.clone()));
                 let reload = Way::new(
                     "plugin-panel-reload",
-                    "Reload",
+                    tr!("Reload"),
                     cx.listener(move |this, _: &ClickEvent, window, cx| this.plugin_do(PluginDo::Reload(id.clone()), window, cx)),
                 );
-                StateBlock::failed(Room::Panel, format!("{name} stopped"), why, reload, &theme).into_any_element()
+                StateBlock::failed(Room::Panel, tr_f!("{name} stopped", name = name), why, reload, &theme).into_any_element()
             }
             _ => match self.plugin_state.panels.shown.get(&(plugin.clone(), panel.clone())) {
                 Some(held) => div().size_full().child(held.view.clone()).into_any_element(),
-                None => state_block(Phase::Loading, Room::Panel, format!("Waiting for {name}\u{2026}"), &theme).into_any_element(),
+                None => state_block(Phase::Loading, Room::Panel, tr_f!("Waiting for {name}\u{2026}", name = name), &theme).into_any_element(),
             },
         };
         let label = format!("plugin-panel-{plugin}-{panel}");

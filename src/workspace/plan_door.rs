@@ -16,9 +16,9 @@ impl Workspace {
         let Some((recorded, who, cwd)) = source else { return };
         // The line that started this Thread (the agent with the model, effort and mode it was given), and for a Thread that has none the plain start of its product.
         let command = recorded.or_else(|| self.switch_of(from, cx).and_then(|switch| switch.product.chat(None)));
-        let who = if who.is_empty() { "This agent".to_string() } else { who };
+        let who = if who.is_empty() { tr!("This agent").to_string() } else { who };
         let Some(command) = command else {
-            self.say_why(from, format!("{who} cannot be started again here"), true, cx);
+            self.say_why(from, tr_f!("{who} cannot be started again here", who = who), true, cx);
             return;
         };
         if !self.folder_is_there(cwd.as_deref(), cx) {

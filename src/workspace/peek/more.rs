@@ -14,11 +14,11 @@ use crate::gitops::context::{self, Expansion, Gap, MOST_LINES, Row, Shown, Wide,
 const ROW: f32 = 26.0;
 
 /// What is said where the rows would be, when a file is too long for them.
-const TOO_LONG: &str = "More lines are not shown around the change of a file of more than 5,000 lines.";
+const TOO_LONG: &str = tr_const!("More lines are not shown around the change of a file of more than 5,000 lines.");
 /// What is said when as many lines are open as there is room for.
-const FULL: &str = "That is as many lines as are opened around a change (600).";
+const FULL: &str = tr_const!("That is as many lines as are opened around a change (600).");
 /// What is said when what git printed cannot be taken for the lines of the file.
-const UNREADABLE: &str = "The lines around the change could not be read.";
+const UNREADABLE: &str = tr_const!("The lines around the change could not be read.");
 
 /// What a press of a row or of a key asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,8 +112,8 @@ impl More {
         let long = too_long(&gaps);
         let said = match &self.file {
             File::Refused(why) => Some(why.clone()),
-            _ if long => Some(TOO_LONG.to_string()),
-            File::Held(_) if self.open.is_full() => Some(FULL.to_string()),
+            _ if long => Some(tr!(TOO_LONG).to_string()),
+            File::Held(_) if self.open.is_full() => Some(tr!(FULL).to_string()),
             _ => None,
         };
         if long || matches!(self.file, File::Refused(_)) {
@@ -239,7 +239,7 @@ impl Workspace {
         let place = self.ship_target().ok().map(|(place, _)| place);
         let Some(peek) = self.files.card.peek.as_mut() else { return };
         let Some(place) = place else {
-            peek.more.file = File::Refused("There is no folder to read the lines from.".to_string());
+            peek.more.file = File::Refused(tr!("There is no folder to read the lines from.").to_string());
             cx.notify();
             return;
         };
@@ -272,7 +272,7 @@ impl Workspace {
         let text = match &said {
             Ok(value) => value.get("diff").and_then(|text| text.as_str()).unwrap_or_default(),
             Err(error) => {
-                peek.more.file = File::Refused(format!("The lines around the change could not be read: {error}."));
+                peek.more.file = File::Refused(tr_f!("The lines around the change could not be read: {error}.", error = error));
                 cx.notify();
                 return;
             }
@@ -290,8 +290,8 @@ impl Workspace {
                 peek.stale = true;
                 self.card_refresh_peek(true, cx);
             }
-            Err(Why::TooLong) => peek.more.file = File::Refused(TOO_LONG.to_string()),
-            Err(Why::Unreadable) => peek.more.file = File::Refused(UNREADABLE.to_string()),
+            Err(Why::TooLong) => peek.more.file = File::Refused(tr!(TOO_LONG).to_string()),
+            Err(Why::Unreadable) => peek.more.file = File::Refused(tr!(UNREADABLE).to_string()),
         }
         cx.notify();
     }
@@ -379,7 +379,7 @@ impl Workspace {
             .text_size(px(SECOND))
             .text_color(quiet)
             .hover(|style| style.bg(theme.pill_hover))
-            .tooltip(widgets::tip("Show more lines", Some("Shift-Z opens every stretch"), Some("Z".to_string()), theme))
+            .tooltip(widgets::tip(tr!("Show more lines"), Some(tr!("Shift-Z opens every stretch")), Some("Z".to_string()), theme))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.peek_more(main, cx)))
             .child(glyph(if first { assets::CHEVRONS_UP } else { assets::CHEVRONS_DOWN }, controls::ICON_SMALL, quiet))
             .child(div().min_w_0().truncate().child(SharedString::from(words)))

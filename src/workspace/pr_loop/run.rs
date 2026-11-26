@@ -262,7 +262,7 @@ impl Workspace {
         let Some(url) = looking.url.clone() else { return };
         if let Err(error) = store::save(&url, &looking.record) {
             let why = crate::io_words::why(&error);
-            self.say_here(format!("The loop could not keep its tries: {why}"), true, cx);
+            self.say_here(tr_f!("The loop could not keep its tries: {why}", why = why), true, cx);
         }
     }
 
@@ -730,7 +730,7 @@ impl Workspace {
         match result {
             Ok(()) => {
                 if let Some(pane) = pane.flatten() {
-                    self.loop_note(pane, MERGED_NOTE.to_string(), cx);
+                    self.loop_note(pane, tr!(MERGED_NOTE).to_string(), cx);
                 }
                 if let Some(looking) = self.loop_mut(root) {
                     looking.step = Some(Step::Stop(Reason::Merged));

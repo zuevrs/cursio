@@ -17,7 +17,7 @@ use std::collections::VecDeque;
 /// What the settings say when the server is from before plugins: it cannot be asked about them, and the way to a server that can
 /// is to end the old one.
 pub(crate) const OLDER_SERVER: &str =
-    "This Cursio server was started by an older app. Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again to use plugins.";
+    tr_const!("This Cursio server was started by an older app. Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again to use plugins.");
 
 /// What is put on the line of the agent for a new plugin: the person says what it is to do, and sends it. A line is left with a space
 /// after it, for what follows.
@@ -80,13 +80,13 @@ pub(crate) fn plain(text: &str) -> String {
 /// The words of the pill of a plugin's card, and how it stands.
 pub(crate) fn standing(status: &PluginStatus) -> (String, Mood) {
     match status {
-        PluginStatus::Running => ("Running".to_string(), Mood::Good),
-        PluginStatus::Off => ("Off".to_string(), Mood::Calm),
-        PluginStatus::Building => ("Building\u{2026}".to_string(), Mood::Busy),
-        PluginStatus::Failed(reason) => (reason_of("Failed", reason), Mood::Bad),
-        PluginStatus::NeedsApproval => ("Needs approval".to_string(), Mood::Warn),
-        PluginStatus::Invalid(reason) => (reason_of("Invalid", reason), Mood::Bad),
-        PluginStatus::SafeMode => ("Off (safe mode)".to_string(), Mood::Calm),
+        PluginStatus::Running => (tr!("Running").to_string(), Mood::Good),
+        PluginStatus::Off => (tr!("Off").to_string(), Mood::Calm),
+        PluginStatus::Building => (tr!("Building\u{2026}").to_string(), Mood::Busy),
+        PluginStatus::Failed(reason) => (reason_of(tr!("Failed"), reason), Mood::Bad),
+        PluginStatus::NeedsApproval => (tr!("Needs approval").to_string(), Mood::Warn),
+        PluginStatus::Invalid(reason) => (reason_of(tr!("Invalid"), reason), Mood::Bad),
+        PluginStatus::SafeMode => (tr!("Off (safe mode)").to_string(), Mood::Calm),
     }
 }
 
@@ -96,8 +96,8 @@ pub(crate) fn standing(status: &PluginStatus) -> (String, Mood) {
 pub(crate) fn card_says(status: &PluginStatus) -> Option<(String, Mood)> {
     match status {
         PluginStatus::Off => None,
-        PluginStatus::Failed(_) => Some(("Failed".to_string(), Mood::Bad)),
-        PluginStatus::Invalid(_) => Some(("Invalid".to_string(), Mood::Bad)),
+        PluginStatus::Failed(_) => Some((tr!("Failed").to_string(), Mood::Bad)),
+        PluginStatus::Invalid(_) => Some((tr!("Invalid").to_string(), Mood::Bad)),
         other => Some(standing(other)),
     }
 }
@@ -135,8 +135,12 @@ pub(crate) fn shown_name(plugin: &PluginSummary) -> &str {
 
 /// What the card that asks to remove a plugin says it does: it is stopped first if it runs, and what is deleted.
 pub(crate) fn removal_says(plugin: &PluginSummary) -> String {
-    let stops = if matches!(plugin.status, PluginStatus::Running | PluginStatus::Building) { "It is stopped first. " } else { "" };
-    format!("{stops}Its folder, its approval, its settings and the data and log it kept are deleted. This cannot be undone; to have it again, install it again.")
+    // A whole sentence for each case: the first is not a piece that another language may put in front of the second as it stands.
+    if matches!(plugin.status, PluginStatus::Running | PluginStatus::Building) {
+        tr!("It is stopped first. Its folder, its approval, its settings and the data and log it kept are deleted. This cannot be undone; to have it again, install it again.").to_string()
+    } else {
+        tr!("Its folder, its approval, its settings and the data and log it kept are deleted. This cannot be undone; to have it again, install it again.").to_string()
+    }
 }
 
 /// The plugin and the reason in the host's words for a removal that did not go through (`plugin host could not remove `demo`: cannot remove
@@ -152,27 +156,27 @@ pub(crate) fn removal_failure(message: &str) -> Option<(String, String)> {
 /// What a person is told when a command of a plugin did not run, in plain words: the server's message starts with a small word
 /// that says why (`refused`, `busy_typing`, `timeout`, `not_yours` ...), and that word is never shown.
 pub(crate) fn failure_words(plugin: &str, command: &str, message: &str) -> String {
-    let what = if command.is_empty() { "The command".to_string() } else { format!("\u{201c}{command}\u{201d}") };
+    let what = if command.is_empty() { tr!("The command").to_string() } else { format!("\u{201c}{command}\u{201d}") };
     let code = message.split_once(':').map_or("", |(code, _)| code.trim());
     let why = match code {
-        "refused" => format!("Cursio did not allow what {plugin} asked for."),
-        "busy_typing" => "You are typing in that pane. Try again when you stop.".to_string(),
-        "timeout" => format!("{plugin} did not answer in time."),
-        "not_yours" => format!("{plugin} may not touch that pane: it belongs to someone else."),
-        "cap_reached" => format!("{plugin} has done as much as it may for now. Try again in a minute."),
-        "unknown_method" | "bad_params" => format!("{plugin} asked in a way that Cursio does not understand."),
-        _ if message == "plugin stopped" => format!("{plugin} stopped while it was doing it."),
-        _ if message.starts_with("no plugin is called") => "That plugin is not there any more.".to_string(),
-        _ if message.contains("is not running") => format!("{plugin} is not running. Turn it on in Settings, Plugins."),
+        "refused" => tr_f!("Cursio did not allow what {plugin} asked for.", plugin = plugin),
+        "busy_typing" => tr!("You are typing in that pane. Try again when you stop.").to_string(),
+        "timeout" => tr_f!("{plugin} did not answer in time.", plugin = plugin),
+        "not_yours" => tr_f!("{plugin} may not touch that pane: it belongs to someone else.", plugin = plugin),
+        "cap_reached" => tr_f!("{plugin} has done as much as it may for now. Try again in a minute.", plugin = plugin),
+        "unknown_method" | "bad_params" => tr_f!("{plugin} asked in a way that Cursio does not understand.", plugin = plugin),
+        _ if message == "plugin stopped" => tr_f!("{plugin} stopped while it was doing it.", plugin = plugin),
+        _ if message.starts_with("no plugin is called") => tr!("That plugin is not there any more.").to_string(),
+        _ if message.contains("is not running") => tr_f!("{plugin} is not running. Turn it on in Settings, Plugins.", plugin = plugin),
         _ => {
             let said = message.split_once(": ").map_or(message, |(_, said)| said);
             let said = cut(said, 120);
             // The plugin's own words stand after a full stop of ours: a capital in front, as the sentences of the other reasons have (build240's sweep).
             let said = said.chars().next().map_or(String::new(), |first| first.to_uppercase().chain(said.chars().skip(1)).collect());
-            if said.is_empty() { format!("{plugin} could not do it.") } else { format!("{said}.").replace("..", ".") }
+            if said.is_empty() { tr_f!("{plugin} could not do it.", plugin = plugin) } else { format!("{said}.").replace("..", ".") }
         }
     };
-    format!("{what} did not run. {why}")
+    tr_f!("{what} did not run. {why}", what = what, why = why)
 }
 
 // ---- the chips -------------------------------------------------------------------------------------------------------------
@@ -186,7 +190,7 @@ pub(crate) const CHIP_SHORT: usize = 3;
 /// What the chip says that stands for the `more` plugin chips with no room on the strip, and what its tooltip says: a plug and a count,
 /// never "+1" (beside the new-tab "+" that read as "new tab, new tab 1").
 pub(crate) fn folded_words(more: usize) -> (String, String) {
-    (more.to_string(), format!("{more} more plugin {}", if more == 1 { "chip" } else { "chips" }))
+    (more.to_string(), tr_n!(more, "{n} more plugin chip", "{n} more plugin chips"))
 }
 
 /// A chip of a plugin, ready to be drawn: whose it is, what it says in full and cut, the few letters a round chip has room for, how
@@ -492,7 +496,7 @@ pub(crate) fn openers_for(plugins: &[PluginSummary], path: &str) -> Vec<OpenerVi
 /// listed carry one title (two plugins that both say `Table`), so that the lines can be told apart.
 pub(crate) fn open_with_label(opener: &OpenerView, all: &[OpenerView]) -> String {
     let alike = all.iter().filter(|other| other.title.eq_ignore_ascii_case(&opener.title)).count();
-    if alike > 1 { format!("Open with {} \u{b7} {}", opener.title, opener.plugin_name) } else { format!("Open with {}", opener.title) }
+    if alike > 1 { tr_f!("Open with {} \u{b7} {}", opener.title, opener.plugin_name) } else { tr_f!("Open with {}", opener.title) }
 }
 
 /// The lines of a file's menu for `openers`, to stand before "Copy path": each opens the file with that plugin
@@ -532,15 +536,15 @@ pub(crate) fn open_failure_words(plugin: &str, message: &str) -> String {
         _ => ("", message),
     };
     match code {
-        "timeout" => format!("{plugin} did not answer in time."),
-        "refused" => format!("Cursio did not allow what {plugin} asked for."),
-        "unknown_method" => format!("{plugin} does not know how to open files, though it says it does."),
-        _ if message == "plugin stopped" => format!("{plugin} stopped while it was opening the file."),
-        _ if message.starts_with("no plugin is called") => "That plugin is not there any more.".to_string(),
-        _ if message.contains("is not running") => format!("{plugin} is not running. Turn it on in Settings, Plugins."),
-        _ if message.contains("does not open that kind of file") || message.contains("has no way to open files") => format!("{plugin} does not open this file."),
-        _ if said.is_empty() => format!("{plugin} could not open it."),
-        _ => format!("{plugin} could not open it: {}.", cut(said, 120).trim_end_matches('.')),
+        "timeout" => tr_f!("{plugin} did not answer in time.", plugin = plugin),
+        "refused" => tr_f!("Cursio did not allow what {plugin} asked for.", plugin = plugin),
+        "unknown_method" => tr_f!("{plugin} does not know how to open files, though it says it does.", plugin = plugin),
+        _ if message == "plugin stopped" => tr_f!("{plugin} stopped while it was opening the file.", plugin = plugin),
+        _ if message.starts_with("no plugin is called") => tr!("That plugin is not there any more.").to_string(),
+        _ if message.contains("is not running") => tr_f!("{plugin} is not running. Turn it on in Settings, Plugins.", plugin = plugin),
+        _ if message.contains("does not open that kind of file") || message.contains("has no way to open files") => tr_f!("{plugin} does not open this file.", plugin = plugin),
+        _ if said.is_empty() => tr_f!("{plugin} could not open it.", plugin = plugin),
+        _ => tr_f!("{plugin} could not open it: {}.", cut(said, 120).trim_end_matches('.'), plugin = plugin),
     }
 }
 
@@ -891,7 +895,7 @@ impl Workspace {
             controls::icon_button(("pane-plugin", (u64::from(id) << 8) | at as u64), icon_of(&button.icon), theme)
                 .chrome()
                 .shown_with(group)
-                .tooltip(widgets::tip_with(button.title.clone(), format!("Plugin \u{b7} {}", button.plugin_name), theme))
+                .tooltip(widgets::tip_with(button.title.clone(), tr_f!("Plugin \u{b7} {}", button.plugin_name), theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     this.run_plugin_command_in(&plugin, &action, Some(id));
@@ -956,8 +960,8 @@ impl Workspace {
                     self.plugin_say(
                         (&id, &name),
                         Level::Error,
-                        "This session cannot remove a plugin",
-                        Some("It was started by an older Cursio. Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again."),
+                        tr!("This session cannot remove a plugin"),
+                        Some(tr!("It was started by an older Cursio. Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again.")),
                         Some(window),
                         cx,
                     );
@@ -984,7 +988,7 @@ impl Workspace {
             files::open(&path, files::Open::Show);
         } else {
             let name = self.plugins.iter().find(|plugin| plugin.id == id).map_or(id.to_string(), |plugin| shown_name(plugin).to_string());
-            self.plugin_say((id, &name), Level::Info, "No log to show yet", Some("It is written when the plugin has something to say."), None, cx);
+            self.plugin_say((id, &name), Level::Info, tr!("No log to show yet"), Some(tr!("It is written when the plugin has something to say.")), None, cx);
         }
     }
 
@@ -1128,7 +1132,7 @@ impl Workspace {
         // A removal that did not go through names its plugin itself: it is no command, and no command is waiting for it.
         if let Some((plugin, why)) = removal_failure(message) {
             let name = self.plugins.iter().find(|known| known.id == plugin).map_or(plugin.clone(), |known| shown_name(known).to_string());
-            let title = format!("{name} was not removed");
+            let title = tr_f!("{name} was not removed", name = name);
             self.plugin_say((&plugin, &name), Level::Error, &title, Some(&why), Some(window), cx);
             return;
         }
@@ -1149,7 +1153,7 @@ impl Workspace {
                     .or_else(|| known.composer_actions.iter().find(|spec| spec.id == command).map(|spec| spec.title.clone()))
             })
             .unwrap_or_else(|| command.clone());
-        let words = failure_words(if name.is_empty() { "The plugin" } else { &name }, &title, message);
+        let words = failure_words(if name.is_empty() { tr!("The plugin") } else { &name }, &title, message);
         self.plugin_say((&plugin, &name), Level::Error, &words, None, Some(window), cx);
     }
 
@@ -1280,7 +1284,7 @@ impl Workspace {
                     .on(Tone::Ground)
                     .tint(chip_ink(look, &theme))
                     .max_w(px(180.0))
-                    .tooltip(widgets::tip_with(chip.full.clone(), format!("Plugin \u{b7} {}", chip.plugin_name), theme))
+                    .tooltip(widgets::tip_with(chip.full.clone(), tr_f!("Plugin \u{b7} {}", chip.plugin_name), theme))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.chip_clicked(&plugin, command.as_deref(), window, cx);
                     })),
@@ -1296,7 +1300,7 @@ impl Workspace {
                 controls::chip("plugin-chips-more", count, theme)
                     .icon(assets::PLUG)
                     .on(Tone::Ground)
-                    .tooltip(widgets::tip_with(tip, "Settings, Plugins".to_string(), theme))
+                    .tooltip(widgets::tip_with(tip, tr!("Settings, Plugins").to_string(), theme))
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WorkspaceEvent::OpenPlugins))),
                 || "plugin-chips-more".to_string(),
             ));

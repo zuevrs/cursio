@@ -90,7 +90,7 @@ impl Workspace {
                     .map(|process| self.program_name(process));
                 let name = tabs::first_non_empty(
                     [told_by, status_agent, prog.as_deref(), tsp_active.then_some("omp")],
-                    "Agent",
+                    tr!("Agent"),
                 );
                 // An agent that says nothing is read from its screen: the line
                 // that says how to stop it is work, a question is a question.
@@ -172,8 +172,8 @@ impl Workspace {
                         .or_else(|| pane.project.as_ref().map(|found| self.config.project_label(&found.root)))
                         .or_else(|| terminal.folder().filter(|folder| !folder.trim().is_empty()))
                         // The row says where it is: parked, with the name or the folder it has.
-                        .map(|place| if tab.is_none() { format!("Parked \u{b7} {place}") } else { place })
-                        .or_else(|| tab.is_none().then(|| "Parked".to_string())),
+                        .map(|place| if tab.is_none() { tr_f!("Parked \u{b7} {place}", place = place) } else { place })
+                        .or_else(|| tab.is_none().then(|| tr!("Parked").to_string())),
                     look,
                     message: status
                         .and_then(|status| tabs::non_empty(status.message.as_deref()).map(str::to_string))
@@ -436,11 +436,11 @@ impl Workspace {
                             unseen: pane.attention,
                             limit: false,
                             said: if password {
-                                format!("Shell \u{b7} {}", crate::reason::told(rail::Look::Waiting.word(), Some(crate::reason::Reason::Password), 80))
+                                tr_f!("Shell \u{b7} {}", crate::reason::told(rail::Look::Waiting.word(), Some(crate::reason::Reason::Password), 80))
                             } else if pane.attention {
-                                "Shell \u{b7} wants you".to_string()
+                                tr!("Shell \u{b7} wants you").to_string()
                             } else {
-                                "Shell".to_string()
+                                tr!("Shell").to_string()
                             },
                         })
                     }
@@ -602,7 +602,7 @@ impl Workspace {
         match problem {
             Some(problem) => self.say_for(id, problem, true, TROUBLED, cx),
             None => {
-                let text = format!("Set up. {} says how it is from its next start", agent.title());
+                let text = tr_f!("Set up. {} says how it is from its next start", agent.title());
                 self.say_for(id, text, false, SETTLED, cx);
             }
         }
@@ -614,7 +614,7 @@ impl Workspace {
     /// says of that is said in the pane. Only a click gets here.
     fn set_up_over_there(&mut self, id: PaneId, agent: crate::welcome::Agent, name: String, cx: &mut Context<Self>) {
         let Some(machine) = self.config.machines.iter().find(|known| known.name == name).cloned() else {
-            let text = format!("{name} is not among the computers of the settings any more");
+            let text = tr_f!("{name} is not among the computers of the settings any more", name = name);
             self.say_for(id, text, true, TROUBLED, cx);
             return;
         };
@@ -626,7 +626,7 @@ impl Workspace {
                 this.standings.remove(&agent);
                 match told {
                     Ok(done) if done.code == 0 => {
-                        let text = format!("Set up on {name}. {} says how it is from its next start", agent.title());
+                        let text = tr_f!("Set up on {name}. {} says how it is from its next start", agent.title(), name = name);
                         this.say_for(id, text, false, SETTLED, cx);
                     }
                     Ok(done) => {
@@ -913,7 +913,7 @@ impl Workspace {
                 .as_ref()
                 .and_then(|menu| menu.question.clone())
                 .filter(|question| !question.is_empty())
-                .unwrap_or_else(|| "Question".to_string());
+                .unwrap_or_else(|| tr!("Question").to_string());
             let mut item = Item::new(key.clone(), Source::Tsp, Kind::Question, title, Route::Tsp { pane: key.clone() });
             item.ident = ask.id.clone().unwrap_or_default();
             let labels: Vec<String> = match menu {
@@ -977,9 +977,9 @@ impl Unsent {
     /// What a card says of it, in a line of its own.
     pub fn words(self) -> &'static str {
         match self {
-            Unsent::NoDialog => "Not sent: its question is not on the screen any more",
-            Unsent::Moved => "Not sent: its question has changed",
-            Unsent::NoKeys => "Not sent: that choice cannot be pressed from here",
+            Unsent::NoDialog => tr!("Not sent: its question is not on the screen any more"),
+            Unsent::Moved => tr!("Not sent: its question has changed"),
+            Unsent::NoKeys => tr!("Not sent: that choice cannot be pressed from here"),
         }
     }
 }

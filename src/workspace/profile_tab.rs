@@ -72,8 +72,8 @@ impl Workspace {
                 let entry = merged.entries.iter().find(|entry| vendors::by_name(&entry.name) == Some(card));
                 let (detail, grey) = match entry {
                     Some(entry) if entry.kind == EntryKind::Acp && catalogue::standing(entry, &dirs, &self.found).can_start() => (profile.summary(), false),
-                    Some(entry) if entry.kind == EntryKind::Acp => (format!("{name} is not installed here"), true),
-                    _ => (format!("{name} has no Thread here"), true),
+                    Some(entry) if entry.kind == EntryKind::Acp => (tr_f!("{name} is not installed here", name = name), true),
+                    _ => (tr_f!("{name} has no Thread here", name = name), true),
                 };
                 Some(ProfileLine { name: profile.name.clone(), detail, grey })
             })
@@ -83,13 +83,13 @@ impl Workspace {
     /// What a press on the profile `name` would start: the agent as the window knows it and the whole line that starts it (its Thread's line with the model,
     /// the effort and the mode on it), or why it cannot be started from here, in the words of a line of the window.
     pub(super) fn profile_start(&self, name: &str) -> Result<(catalogue::Entry, String), String> {
-        let profile = ProfileConfig::find(&self.config.profiles, name).ok_or_else(|| format!("no profile is called {name}"))?;
+        let profile = ProfileConfig::find(&self.config.profiles, name).ok_or_else(|| tr_f!("no profile is called {name}", name = name))?;
         if let Some(line) = self.profile_lines().into_iter().find(|line| line.name == profile.name && line.grey) {
             return Err(line.detail);
         }
-        let card = profile.card().ok_or_else(|| format!("profile {} names {}, which is no agent that Cursio knows", profile.name, profile.agent))?;
+        let card = profile.card().ok_or_else(|| tr_f!("profile {} names {}, which is no agent that Cursio knows", profile.name, profile.agent))?;
         let merged = catalogue::merged(&self.config);
-        let entry = merged.entries.iter().find(|entry| vendors::by_name(&entry.name) == Some(card)).cloned().ok_or_else(|| format!("{} is not in the list of agents", card.spec().display_name))?;
+        let entry = merged.entries.iter().find(|entry| vendors::by_name(&entry.name) == Some(card)).cloned().ok_or_else(|| tr_f!("{} is not in the list of agents", card.spec().display_name))?;
         let start = crate::agents::StartLine::Thread(entry.start_line());
         let (line, _) = crate::profiles::line_with(start, card, profile.model.as_deref(), profile.effort.as_deref(), profile.mode.as_deref())?;
         Ok((entry, line))

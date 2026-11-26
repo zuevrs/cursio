@@ -42,8 +42,8 @@ impl RowState {
     /// foot of a Thread (`words_running`: `Asked to stop`, `Still running`).
     pub(super) fn words(self) -> &'static str {
         match self {
-            RowState::Running => "Running",
-            RowState::Done => "Done",
+            RowState::Running => tr!("Running"),
+            RowState::Done => tr!("Done"),
             RowState::Stopping => crate::words_running::PROCESSES.asked,
             RowState::DidNotStop => crate::words_running::PROCESSES.still_running,
         }

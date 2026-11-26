@@ -22,7 +22,7 @@ pub(super) fn index_of(word: &str) -> Option<usize> {
 
 /// The name of a colour as the menu and the tips say it.
 pub(super) fn words_of(ix: usize) -> &'static str {
-    ["Red", "Orange", "Yellow", "Green", "Teal", "Blue", "Purple", "Pink"].get(ix).copied().unwrap_or("")
+    [tr!("Red"), tr!("Orange"), tr!("Yellow"), tr!("Green"), tr!("Teal"), tr!("Blue"), tr!("Purple"), tr!("Pink")].get(ix).copied().unwrap_or("")
 }
 
 /// The colour that pressing the row of the menu with the keyboard gives next: the first, then each in turn, and after the last none.
@@ -208,7 +208,7 @@ impl Workspace {
                     .text_size(px(11.5))
                     .text_color(if now.is_some() { theme.text_dim } else { theme.text_faint })
                     .hover_tone(&theme, Tone::Floating)
-                    .child("No colour")
+                    .child(tr!("No colour"))
                     .on_click(move |_, window, cx| {
                         cx.stop_propagation();
                         pick(None, window, cx);
@@ -227,7 +227,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().text_size(px(12.5)).text_color(theme.text).child("Colour"))
+                    .child(div().text_size(px(12.5)).text_color(theme.text).child(tr!("Colour")))
                     .child(none),
             )
             .child(div().flex().items_center().justify_between().children(swatches))

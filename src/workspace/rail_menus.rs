@@ -15,7 +15,7 @@ impl Workspace {
         let mark = self.panes.get(&id)?.mark;
         let agents = self.agents(cx);
         let agent = agents.iter().find(|agent| agent.key == (self.machine.clone(), id));
-        let title = agent.map_or_else(|| "This pane".to_string(), |agent| agent.title().to_string());
+        let title = agent.map_or_else(|| tr!("This pane").to_string(), |agent| agent.title().to_string());
         let kind = agent.map_or("shell".to_string(), |agent| agent.name.clone());
         // What it is told by without a picture of its own choosing.
         let own = own_face(agent, false);
@@ -99,7 +99,7 @@ impl Workspace {
                                 .text_size(px(11.0))
                                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                 .text_color(if chosen { theme.text } else { theme.text_dim })
-                                .child("Aa")
+                                .child(tr!("Aa"))
                                 .into_any_element(),
                         },
                     })
@@ -114,7 +114,7 @@ impl Workspace {
         });
 
         let reset = probe::named(
-            widgets::button("mark-reset", "Reset", widgets::Kind::Quiet, theme)
+            widgets::button("mark-reset", tr!("Reset"), widgets::Kind::Quiet, theme)
                 .when(mark.is_empty(), |this| this.opacity(0.4).cursor_default())
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
@@ -181,7 +181,7 @@ impl Workspace {
                                                 .text_size(px(11.5))
                                                 .line_height(px(16.0))
                                                 .text_color(theme.text_dim)
-                                                .child("How it is told apart in the tabs and the rail."),
+                                                .child(tr!("How it is told apart in the tabs and the rail.")),
                                         ),
                                 ),
                         )
@@ -190,7 +190,7 @@ impl Workspace {
                                 .flex()
                                 .flex_col()
                                 .gap(px(6.0))
-                                .child(label("Name", if tab_named { "its own".to_string() } else { "its title".to_string() }))
+                                .child(label(tr!("Name"), if tab_named { tr!("its own").to_string() } else { tr!("its title").to_string() }))
                                 .child(probe::named(
                                     div()
                                         .h(px(30.0))
@@ -211,8 +211,8 @@ impl Workspace {
                                 .flex_col()
                                 .gap(px(6.0))
                                 .child(label(
-                                    "Color",
-                                    mark.tint.and_then(|ix| mark::TINTS.get(ix)).map_or("its kind's own".to_string(), |(name, _)| (*name).to_string()),
+                                    tr!("Color"),
+                                    mark.tint.and_then(|ix| mark::TINTS.get(ix)).map_or(tr!("its kind's own").to_string(), |(name, _)| (*name).to_string()),
                                 ))
                                 .child(div().flex().items_center().justify_between().children(swatches)),
                         )
@@ -222,12 +222,12 @@ impl Workspace {
                                 .flex_col()
                                 .gap(px(6.0))
                                 .child(label(
-                                    "Picture",
+                                    tr!("Picture"),
                                     mark.glyph.and_then(|ix| mark::GLYPHS.get(ix)).map_or(
                                         match (&own, agent.is_some()) {
-                                            (widgets::Face::Logo(_), _) => "its logo",
-                                            (_, true) => "its initials",
-                                            _ => "the prompt",
+                                            (widgets::Face::Logo(_), _) => tr!("its logo"),
+                                            (_, true) => tr!("its initials"),
+                                            _ => tr!("the prompt"),
                                         }
                                         .to_string(),
                                         |(name, _)| (*name).to_string(),

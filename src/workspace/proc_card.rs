@@ -173,7 +173,7 @@ pub(super) fn row_element(row: &ProcRow, theme: Theme, id: impl Into<ElementId>,
         .px(px(design::SM))
         .rounded(px(design::R_SMALL))
         .child(body.build(&theme))
-        .when(row.helper, |el| el.tooltip(widgets::tip("Includes Cursio's helper", None, None, theme)))
+        .when(row.helper, |el| el.tooltip(widgets::tip(tr!("Includes Cursio's helper"), None, None, theme)))
 }
 
 /// The same, for the press that does what the question asked: filled with the colour of danger (the second press of what is hard to take back).
@@ -372,7 +372,7 @@ impl Workspace {
     fn confirm_row(&self, id: PaneId, row: &ProcRow, key: u64, cx: &Context<Self>) -> gpui_kit::AnyElement {
         let (theme, pid) = (self.theme, row.pid);
         let cancel = probe::named(
-            word_button(("pane-proc-cancel-btn", key), "Cancel", theme.text, theme).on_mouse_down(
+            word_button(("pane-proc-cancel-btn", key), tr!("Cancel"), theme.text, theme).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
@@ -415,14 +415,14 @@ impl Workspace {
                                 .text_size(px(12.5))
                                 .line_height(px(16.0))
                                 .text_color(theme.text)
-                                .child(SharedString::from(format!("Stop {}?", row.name))),
+                                .child(SharedString::from(tr_f!("Stop {}?", row.name))),
                         )
                         .child(
                             div()
                                 .text_size(px(11.0))
                                 .line_height(px(14.0))
                                 .text_color(theme.text_faint)
-                                .child("It ends its work in this pane"),
+                                .child(tr!("It ends its work in this pane")),
                         ),
                 )
                 .child(cancel)
@@ -472,7 +472,7 @@ impl Workspace {
     pub(super) fn stop_row(&mut self, id: PaneId, row: &ProcRow, force: bool, cx: &mut Context<Self>) {
         clear_asking();
         let shell_pid = panes::pane_shell_pid(&self.hud_key(id));
-        let outcome = if shell_pid > 0 { (REACH.get().stop)(shell_pid, &row.members, force) } else { Err("Pane shell PID is unknown".to_string()) };
+        let outcome = if shell_pid > 0 { (REACH.get().stop)(shell_pid, &row.members, force) } else { Err(tr!("Pane shell PID is unknown").to_string()) };
         match outcome {
             Ok(()) => {
                 let told = widgets::now();

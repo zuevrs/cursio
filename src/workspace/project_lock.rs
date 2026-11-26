@@ -10,15 +10,15 @@ use super::tab_ops::Held;
 
 /// The row of the project's menu: what pressing it does now.
 pub(super) fn row_words(locked: bool) -> &'static str {
-    if locked { "Unlock tabs" } else { "Lock tabs" }
+    if locked { tr!("Unlock tabs") } else { tr!("Lock tabs") }
 }
 
 /// What the window says when the lock of a project was set or taken off: the one line that tells what a lock is.
 pub(super) fn said_when(name: &str, locked: bool) -> String {
     if locked {
-        format!("Locked {name}: its tabs ask before they close")
+        tr_f!("Locked {name}: its tabs ask before they close", name = name)
     } else {
-        format!("Unlocked {name}: its tabs close as any tab does")
+        tr_f!("Unlocked {name}: its tabs close as any tab does", name = name)
     }
 }
 
@@ -27,21 +27,18 @@ pub(super) fn said_when(name: &str, locked: bool) -> String {
 pub(super) fn bulk_asks(locked: usize, total: usize) -> Option<String> {
     match (locked, total) {
         (0, _) => None,
-        (locked, total) if locked >= total => Some(format!("Close {total} locked {}? Do it again to confirm", plural(total))),
-        (locked, total) => Some(format!("Close {total} tabs, {locked} of them locked? Do it again to confirm")),
+        (locked, total) if locked >= total => Some(tr_n!(total, "Close {n} locked tab? Do it again to confirm", "Close {n} locked tabs? Do it again to confirm")),
+        // Two or more tabs here: some of them are locked, and the tabs are counted once, in the first number.
+        (locked, total) => Some(tr_n!(total, "Close {n} tab, {locked} of them locked? Do it again to confirm", "Close {n} tabs, {locked} of them locked? Do it again to confirm", locked = locked)),
     }
-}
-
-fn plural(count: usize) -> &'static str {
-    if count == 1 { "tab" } else { "tabs" }
 }
 
 /// What closing all the tabs of a project asks, once: how many it holds, and, for a locked project, that it is locked.
 pub(super) fn project_asks(count: usize, name: &str, locked: bool) -> String {
     if locked {
-        format!("Close the {count} tabs of {name}? They are locked. Do it again to confirm")
+        tr_n!(count, "Close the {n} tabs of {name}? They are locked. Do it again to confirm", "Close the {n} tabs of {name}? They are locked. Do it again to confirm", name = name)
     } else {
-        format!("Close the {count} tabs of {name}? Do it again to confirm")
+        tr_n!(count, "Close the {n} tabs of {name}? Do it again to confirm", "Close the {n} tabs of {name}? Do it again to confirm", name = name)
     }
 }
 
@@ -104,7 +101,7 @@ impl Workspace {
     /// project take it.
     pub(super) fn lock_front_project(&mut self, lock: bool, cx: &mut Context<Self>) {
         let Some(root) = self.tab_root_at(self.active) else {
-            self.say_here("This tab is not in a project: there is nothing to lock".to_string(), true, cx);
+            self.say_here(tr!("This tab is not in a project: there is nothing to lock").to_string(), true, cx);
             return;
         };
         let name = self.config.project_label(&root);
