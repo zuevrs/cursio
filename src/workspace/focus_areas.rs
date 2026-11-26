@@ -170,13 +170,13 @@ impl Workspace {
     pub(super) fn area_with_keyboard(&self, window: &Window, cx: &gpui_kit::App) -> Area {
         let stack = window.context_stack();
         // The past rows stand in the list of the tabs or in its drawer, and the body of the sessions in the card of the strip: F6 goes on from the list (from the panes where no list is
-        // drawn, `step`).
+        // drawn, `step`). The filter of the list's foot is the list's too: the key to the sessions puts the keyboard there, and F6 from it goes on as it does from a tab.
         let in_rows = stack.iter().any(|context| context.get("stop").is_some_and(|stop| &*stop == "sessions-list"));
         if in_rows || stack.iter().any(|context| context.contains("SessionsBody")) {
             Area::Rail
         } else if stack.iter().any(|context| context.contains("FilesPanel")) {
             Area::Files
-        } else if self.rail_has_keys(window, cx) {
+        } else if self.rail_has_keys(window, cx) || self.foot_has_keys(window, cx) {
             Area::Rail
         } else {
             Area::Panes
