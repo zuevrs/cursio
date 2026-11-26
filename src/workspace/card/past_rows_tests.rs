@@ -519,15 +519,21 @@ fn down_in_the_foots_filter_with_no_rows_leaves_the_keyboard_in_the_filter(cx: &
 
 /// A window whose tree of files was never made (neither panel was open since it began, so nothing followed the pane's folder) draws the rows from the project that the pane names, and the keys
 /// of the list reach them the same: Down in the foot's filter goes into the rows with no door asked, and Return goes back to the one it is on.
+/// MENDED in its setup, the code was right (his A1089a, rule 8): a stand-in pane has a folder that no project holds, and the first frame set the window to look at it in the background
+/// (`follow_projects`). That look landed at Down's own `run_until_parked`, after the test had named the project, and wrote `None` over it, so the list had no root and its stop went with
+/// its rows. The look is let land first, and the panes that name their project have no folder to be looked at again.
 #[gpui_kit::test]
 fn the_rows_are_walked_in_a_window_whose_tree_of_files_was_never_made(cx: &mut TestAppContext) {
     let (_guard, handle, view) = column(cx, false, sessions_of("notree", 3));
+    cx.run_until_parked();
     cx.update(|cx| {
         view.update(cx, |ws, cx| {
             ws.files.tree = None;
             ws.files.following = None;
             for pane in 1..=3 {
-                ws.panes.get_mut(&pane).expect("the pane").project = Some(crate::projects::Found::new(PathBuf::from(ROOT), Some("main".to_string())));
+                let pane = ws.panes.get_mut(&pane).expect("the pane");
+                pane.project = Some(crate::projects::Found::new(PathBuf::from(ROOT), Some("main".to_string())));
+                pane.terminal.update(cx, |terminal, _| terminal.cwd = None);
             }
             cx.notify();
         })
