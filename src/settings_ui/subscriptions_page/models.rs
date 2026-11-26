@@ -8,8 +8,8 @@ use std::time::SystemTime;
 
 /// The most models that the Used block names, one to a row; the others are one line, "and N more".
 pub(super) const MODELS_SHOWN: usize = 4;
-pub(super) const PAID_PER_USE: &str = "if paid per use";
-pub(super) const PAID_PER_USE_TITLE: &str = "If paid per use";
+pub(super) const PAID_PER_USE: &str = tr_const!("if paid per use");
+pub(super) const PAID_PER_USE_TITLE: &str = tr_const!("If paid per use");
 
 /// A model of the Models rows: what it is called, what it used, and what that comes to at list prices where there is a price for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,7 +27,7 @@ impl ModelRow {
     /// What a tooltip says under the name: the ids that the agents wrote, or what `other` is.
     pub(super) fn said_of(&self) -> String {
         if self.ids.is_empty() {
-            "Turns that did not say which model they ran on.".to_string()
+            tr!("Turns that did not say which model they ran on.").to_string()
         } else {
             self.ids.join(", ")
         }
@@ -99,7 +99,7 @@ pub(super) fn model_rows(models: &[sessions::ByModel]) -> Vec<ModelRow> {
 fn paid_per_use(headline: &str) -> String {
     let mut letters = headline.chars();
     let first = letters.next().map(|letter| letter.to_uppercase().collect::<String>()).unwrap_or_default();
-    format!("{first}{} {PAID_PER_USE}", letters.as_str())
+    format!("{first}{} {}", letters.as_str(), tr!(PAID_PER_USE))
 }
 
 /// What the tokens come to, as the money line says it, and what its tooltip says: about what it would cost if every token were paid per
@@ -127,10 +127,10 @@ pub(super) fn cost_per_use(spend: &sessions::Spend, rows: &[ModelRow], now: Syst
 /// agents are on when it is not this one.
 pub(super) fn tokens_tip(place: Option<&str>) -> (String, String) {
     (
-        "Tokens".to_string(),
-        format!(
+        tr!("Tokens").to_string(),
+        tr_f!(
             "Agents read and write in small pieces of text, about three quarters of a word each. This counts those pieces, for the agents in your projects on {}.",
-            place.unwrap_or("this computer")
+            place.unwrap_or(tr!("this computer"))
         ),
     )
 }
@@ -138,7 +138,7 @@ pub(super) fn tokens_tip(place: Option<&str>) -> (String, String) {
 /// The caption over the figure of all the days: `Last 7 days`.
 pub(super) fn last_days(days: usize) -> String {
     // words-allow: the length of the usage window (7 or 30 days), not how long ago anything was
-    format!("Last {days} days")
+    tr_f!("Last {days} days", days = days)
 }
 
 

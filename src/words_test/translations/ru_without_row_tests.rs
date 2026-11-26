@@ -19,7 +19,8 @@ use super::*;
 const RU_WITHOUT_ROW: [(&str, usize); 7] = [
     // 465 where the stack lands without the pack of the past rows (464 with it; the scanner of this file said so on both sums).
     ("Workspace", 465),
-    ("Settings", 426),
+    // 729 where the third slice of the Settings files (his A1033) asks for 303 more texts through `tr!` before their rows are written, as the last slice of Other window files did: the rows of this area are still to come.
+    ("Settings", 729),
     ("Thread", 1086),
     ("Other window files", 329),
     ("Palette", 568),

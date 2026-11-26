@@ -8,7 +8,7 @@ use crate::selection_look::{self, Keys, LeftOut};
 
 /// What the round row says under its title, and the words a search for it goes by: the page and its search read the same ones.
 pub(super) const SELECTION_ROUND: (&str, &str) = (
-    "Round where the outline of the selection turns",
+    tr_const!("Round where the outline of the selection turns"),
     "selection round rounded corners highlight selected text copy terminal pane square outline",
 );
 
@@ -38,8 +38,8 @@ impl Fields {
                 field
             })
         };
-        let bg = make("The look's own, or like #264f78", config.terminal.selection_bg);
-        let fg = make("The text's own, or like #ffffff", config.terminal.selection_fg);
+        let bg = make(tr!("The look's own, or like #264f78"), config.terminal.selection_bg);
+        let fg = make(tr!("The text's own, or like #ffffff"), config.terminal.selection_fg);
         Fields { bg, fg }
     }
 
@@ -64,11 +64,11 @@ impl SettingsView {
         let round = self.switch("selection-round", self.config.terminal.selection_round, Pick::SelectionRound, cx);
         let reverse = self.switch("selection-reverse", self.config.terminal.selection_reverse, Pick::SelectionReverse, cx);
         vec![
-            Item::Heading("Selection"),
-            self.row("Round selection corners", SELECTION_ROUND.0, SELECTION_ROUND.1, round),
+            Item::Heading(tr!("Selection")),
+            self.row(tr!("Round selection corners"), tr!(SELECTION_ROUND.0), SELECTION_ROUND.1, round),
             self.row(tr!("Reversed selection"), tr!(SELECTION_REVERSE_ABOUT), SELECTION_REVERSE_WORDS, reverse),
             Item::Block {
-                label: "Selection colours",
+                label: tr!("Selection colours"),
                 words: SELECTION_COLOURS_WORDS,
                 body: self.selection_block(window, cx).into_any_element(),
             },
@@ -99,7 +99,7 @@ impl SettingsView {
         let (typed_bg, typed_fg) = (self.selection.bg.read(cx).text().to_string(), self.selection.fg.read(cx).text().to_string());
         let note = |typed: &str, left_out: Option<LeftOut>| -> Option<SharedString> {
             match read_colour(typed) {
-                None => Some("Not a colour: write it as #rrggbb".into()),
+                None => Some(tr!("Not a colour: write it as #rrggbb").into()),
                 Some(_) => left_out.map(|left| SharedString::from(left.words())),
             }
         };
@@ -122,20 +122,20 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(self.block_title("Selection colours", "As #rrggbb; empty is the look's own"))
-            .child(div().flex().gap(px(controls::SM)).child(column("Fill", bg_field, bg_note)).child(column("Text", fg_field, fg_note)))
+            .child(self.block_title(tr!("Selection colours"), tr!("As #rrggbb; empty is the look's own")))
+            .child(div().flex().gap(px(controls::SM)).child(column(tr!("Fill"), bg_field, bg_note)).child(column(tr!("Text"), fg_field, fg_note)))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(controls::SM))
                     .child(named(
-                        widgets::button("selection-colours-use", "Use", Kind::Secondary, theme)
+                        widgets::button("selection-colours-use", tr!("Use"), Kind::Secondary, theme)
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_selection(window, cx))),
                         || "selection-colours-use".to_string(),
                     ))
                     .child(named(
-                        widgets::button("selection-colours-reset", "Reset", Kind::Quiet, theme)
+                        widgets::button("selection-colours-reset", tr!("Reset"), Kind::Quiet, theme)
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.reset_selection(window, cx))),
                         || "selection-colours-reset".to_string(),
                     )),

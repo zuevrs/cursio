@@ -8,7 +8,7 @@ use crate::links::apps;
 
 /// What the row of the setting says under its title, and the words a search for it goes by.
 pub(super) const APP_LINKS: (&str, &str) = (
-    "Ask first shows a card with the address; web links and files never ask",
+    tr_const!("Ask first shows a card with the address; web links and files never ask"),
     "links open apps applications programs scheme url address vscode slack mailto ssh ask first always never confirm card click command terminal pane hyperlink osc 8 safety trusted",
 );
 
@@ -21,8 +21,8 @@ pub(super) const TRUSTED_LINKS_WORDS: &str =
     "trusted links kinds schemes always open this kind apps applications vscode slack mailto ssh remove forget stop trusting list";
 
 /// What the empty card says, and what it says to do.
-pub(super) const NO_TRUSTED_LINKS: &str = "No trusted links";
-pub(super) const HOW_TO_TRUST: &str = "Choose Always open this kind on the card that a link asks with, and the kind is listed here.";
+pub(super) const NO_TRUSTED_LINKS: &str = tr_const!("No trusted links");
+pub(super) const HOW_TO_TRUST: &str = tr_const!("Choose Always open this kind on the card that a link asks with, and the kind is listed here.");
 
 /// What a row of the list says of a kind: how a link of it begins.
 pub(super) fn kind_words(scheme: &str) -> String {
@@ -37,8 +37,8 @@ impl SettingsView {
         let schemes = apps::trusted();
         let list = if schemes.is_empty() {
             self.list_card(vec![div().child(
-                controls::state_block(controls::Phase::Empty, controls::Room::Panel, NO_TRUSTED_LINKS, &theme)
-                    .hint(HOW_TO_TRUST)
+                controls::state_block(controls::Phase::Empty, controls::Room::Panel, tr!(NO_TRUSTED_LINKS), &theme)
+                    .hint(tr!(HOW_TO_TRUST))
                     .named("state-trusted-links-empty"),
             )])
         } else {
@@ -49,7 +49,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(self.block_title("Trusted links", "Kinds of link that open another program without asking"))
+            .child(self.block_title(tr!("Trusted links"), tr!("Kinds of link that open another program without asking")))
             .child(named(list, || "trusted-links".to_string()))
     }
 
@@ -79,7 +79,7 @@ impl SettingsView {
                         move || kind_name,
                     ))
                     .child(named(
-                        widgets::button(("trusted-link-remove", ix), "Remove", Kind::Quiet, theme)
+                        widgets::button(("trusted-link-remove", ix), tr!("Remove"), Kind::Quiet, theme)
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.forget_trusted_link(&forget, cx))),
                         move || remove_name,
                     ))

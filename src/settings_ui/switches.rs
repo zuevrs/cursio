@@ -46,14 +46,14 @@ pub struct Switch {
 }
 
 /// Banners are what the rows of what a notification says hang under: the page does not show them while they are off.
-const BANNERS: Needs = Needs { on: |config| config.notifications.enabled, words: "Banners are off" };
+const BANNERS: Needs = Needs { on: |config| config.notifications.enabled, words: tr_const!("Banners are off") };
 
 /// The switches of the two pages, the Terminal page first and each page in the order it draws them.
 pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "copy-on-select",
         page: Page::Terminal,
-        named: "copy on select",
+        named: tr_const!("copy on select"),
         words: "clipboard mouse selected text",
         on: |config| config.terminal.copy_on_select,
         pick: Pick::CopyOnSelect,
@@ -63,7 +63,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "copy-flash",
         page: Page::Terminal,
-        named: "flash of copied text",
+        named: tr_const!("flash of copied text"),
         words: "copy flash shine glow highlight animation motion",
         on: |config| config.terminal.copy_flash,
         pick: Pick::CopyFlash,
@@ -73,7 +73,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "tab-title-generated",
         page: Page::Terminal,
-        named: "generated titles",
+        named: tr_const!("generated titles"),
         words: "tab title names program folder heading ssh vim prefer",
         on: |config| config.terminal.tab_title == config::TabTitle::Generated,
         pick: |on| Pick::TabTitle(if on { config::TabTitle::Generated } else { config::TabTitle::Shell }),
@@ -83,7 +83,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "paste-confirm",
         page: Page::Terminal,
-        named: "paste confirmation",
+        named: tr_const!("paste confirmation"),
         words: "ask before pasting several lines multiline warning shell safety",
         on: |config| config.terminal.paste_confirm,
         pick: Pick::PasteConfirm,
@@ -93,7 +93,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "terminal-min-contrast",
         page: Page::Terminal,
-        named: "minimum contrast",
+        named: tr_const!("minimum contrast"),
         words: "readable colours colors dim dark illegible floor",
         on: |config| config.terminal.terminal_min_contrast,
         pick: Pick::TerminalMinContrast,
@@ -103,7 +103,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "force-palette",
         page: Page::Terminal,
-        named: "forced theme palette for text",
+        named: tr_const!("forced theme palette for text"),
         words: "force theme colors colours nearest ansi 16 truecolor 256 oklab contrast scheme",
         on: |config| config.terminal.force_palette,
         pick: Pick::ForcePalette,
@@ -113,7 +113,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "clipboard-osc52",
         page: Page::Terminal,
-        named: "copying to the clipboard by programs",
+        named: tr_const!("copying to the clipboard by programs"),
         words: "osc 52 osc52 tmux vim ssh remote write escape sequence",
         on: |config| config.clipboard_osc52 == config::ClipboardOsc52::Write,
         pick: |on| Pick::ClipboardOsc52(if on { config::ClipboardOsc52::Write } else { config::ClipboardOsc52::Off }),
@@ -123,7 +123,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "secure-keyboard-entry",
         page: Page::Terminal,
-        named: "secure keyboard entry",
+        named: tr_const!("secure keyboard entry"),
         words: "password privacy keylogger event tap",
         on: |config| config.secure_keyboard_entry,
         pick: Pick::SecureKeyboardEntry,
@@ -133,7 +133,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "auto-secure-input",
         page: Page::Terminal,
-        named: "protection of password prompts",
+        named: tr_const!("protection of password prompts"),
         words: "secure keyboard entry sudo ssh passphrase tmux",
         on: |config| config.auto_secure_input,
         pick: Pick::AutoSecureInput,
@@ -143,7 +143,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "visual-bell",
         page: Page::Terminal,
-        named: "visual bell",
+        named: tr_const!("visual bell"),
         words: "flash beep pane",
         on: |config| config.terminal.visual_bell,
         pick: Pick::VisualBell,
@@ -153,7 +153,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "smooth-scroll",
         page: Page::Terminal,
-        named: "smooth scrolling",
+        named: tr_const!("smooth scrolling"),
         words: "scroll pixels rows",
         on: |config| config.terminal.smooth_scroll,
         pick: Pick::SmoothScroll,
@@ -163,7 +163,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "overscroll",
         page: Page::Terminal,
-        named: "overscroll",
+        named: tr_const!("overscroll"),
         words: "pull bounce scroll edge",
         on: |config| config.terminal.overscroll,
         pick: Pick::Overscroll,
@@ -173,7 +173,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "remote-echo",
         page: Page::Terminal,
-        named: "echo at once on remote panes",
+        named: tr_const!("echo at once on remote panes"),
         words: "computers ssh typing latency",
         on: |config| config.terminal.remote_echo,
         pick: Pick::RemoteEcho,
@@ -183,7 +183,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "suggest",
         page: Page::Terminal,
-        named: "command suggestions",
+        named: tr_const!("command suggestions"),
         words: "autosuggest complete history inline grey rest of a command",
         on: |config| config.terminal.suggest,
         pick: Pick::Suggest,
@@ -193,7 +193,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "tab-menu",
         page: Page::Terminal,
-        named: "tab menu",
+        named: tr_const!("tab menu"),
         words: "complete completion list flags subcommands",
         on: |config| config.terminal.tab_menu,
         pick: Pick::TabMenu,
@@ -203,7 +203,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "history-at-once",
         page: Page::Terminal,
-        named: "saving each command at once",
+        named: tr_const!("saving each command at once"),
         words: "history zsh write file",
         on: |config| config.terminal.history_at_once,
         pick: Pick::HistoryAtOnce,
@@ -213,7 +213,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "shell-integration",
         page: Page::Terminal,
-        named: "shell integration",
+        named: tr_const!("shell integration"),
         words: "shells say where commands are prompts osc 133 marks",
         on: |config| config.terminal.shell_integration,
         pick: Pick::ShellIntegration,
@@ -223,7 +223,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "command-blocks",
         page: Page::Terminal,
-        named: "command marks",
+        named: tr_const!("command marks"),
         words: "mark each command blocks margin tick exit status",
         on: |config| config.terminal.command_blocks,
         pick: Pick::CommandBlocks,
@@ -233,7 +233,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "transient-prompts",
         page: Page::Terminal,
-        named: "folding of old prompts",
+        named: tr_const!("folding of old prompts"),
         words: "fold transient prompts collapse starship powerlevel10k",
         on: |config| config.terminal.transient_prompts,
         pick: Pick::TransientPrompts,
@@ -243,7 +243,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "lens-json",
         page: Page::Terminal,
-        named: "JSON formatting",
+        named: tr_const!("JSON formatting"),
         words: "output lens format pretty print raw object api response command block more",
         on: |config| config.terminal.lens_json,
         pick: Pick::LensJson,
@@ -253,7 +253,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "lens-stacktrace",
         page: Page::Terminal,
-        named: "folding of stack frames",
+        named: tr_const!("folding of stack frames"),
         words: "output lens stack trace stacktrace fold panic exception backtrace command block more",
         on: |config| config.terminal.lens_stacktrace,
         pick: Pick::LensStacktrace,
@@ -263,7 +263,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "lens-long",
         page: Page::Terminal,
-        named: "folding of long output",
+        named: tr_const!("folding of long output"),
         words: "output lens long flood lines screens fold unfold command block more",
         on: |config| config.terminal.lens_long,
         pick: Pick::LensLong,
@@ -273,7 +273,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "cursor-fade",
         page: Page::Terminal,
-        named: "cursor fade",
+        named: tr_const!("cursor fade"),
         words: "blink cursor",
         on: |config| config.terminal.cursor_fade,
         pick: Pick::CursorFade,
@@ -283,7 +283,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "cursor-trail",
         page: Page::Terminal,
-        named: "cursor trail",
+        named: tr_const!("cursor trail"),
         words: "cursor jump trail fade glow motion",
         on: |config| config.terminal.cursor_trail,
         pick: Pick::CursorTrail,
@@ -303,7 +303,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "font-ligatures",
         page: Page::Terminal,
-        named: "font ligatures",
+        named: tr_const!("font ligatures"),
         words: "ligature arrows programming code font",
         on: |config| crate::termfont::ligatures_on(&config.font),
         pick: Pick::FontLigatures,
@@ -313,7 +313,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "font-force-styles",
         page: Page::Terminal,
-        named: "forcing of bold and italic styles",
+        named: tr_const!("forcing of bold and italic styles"),
         words: "font force bold italic styles faux fake synthetic synthesize missing face oblique embolden lean slant",
         on: |config| config.font.force_styles,
         pick: Pick::FontForceStyles,
@@ -323,7 +323,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "scrollback-saved",
         page: Page::Terminal,
-        named: "history on disk",
+        named: tr_const!("history on disk"),
         words: "keep each pane history scrollback save restore restart",
         on: |config| config.terminal.scrollback_saved > 0,
         pick: Pick::ScrollbackSaved,
@@ -343,7 +343,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "recent-paths",
         page: Page::Terminal,
-        named: "recently used paths",
+        named: tr_const!("recently used paths"),
         words: "insert recent path paths folders files commands history list",
         on: |config| config.terminal.recent_paths,
         pick: Pick::RecentPaths,
@@ -353,7 +353,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "resize-anchors",
         page: Page::Terminal,
-        named: "last line anchoring while resizing",
+        named: tr_const!("last line anchoring while resizing"),
         words: "resize resizing anchor anchors bottom last line lower edge pane height divider drag history jump smooth",
         on: |config| config.terminal.resize_anchors_bottom,
         pick: Pick::ResizeAnchorsBottom,
@@ -363,7 +363,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "resize-slides",
         page: Page::Terminal,
-        named: "line sliding while resizing",
+        named: tr_const!("line sliding while resizing"),
         words: "resize resizing slide slides rows lines glide animate animation motion smooth jump divider drag height",
         on: |config| config.terminal.resize_slides_rows,
         pick: Pick::ResizeSlidesRows,
@@ -373,7 +373,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "match-program-background",
         page: Page::Terminal,
-        named: "matching of the program's background",
+        named: tr_const!("matching of the program's background"),
         words: "colour color editor vim neovim helix band padding pane head alternate screen",
         on: |config| config.terminal.match_program_background,
         pick: Pick::MatchProgramBackground,
@@ -383,7 +383,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "match-program-head",
         page: Page::Terminal,
-        named: "matching of the program's background by the head",
+        named: tr_const!("matching of the program's background by the head"),
         words: "colour color editor vim neovim helix head header title band padding pane follow own keep",
         on: |config| config.terminal.match_program_head,
         pick: Pick::MatchProgramHead,
@@ -446,7 +446,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "selection-round",
         page: Page::Terminal,
-        named: "round selection corners",
+        named: tr_const!("round selection corners"),
         words: "selection rounded highlight selected text square outline",
         on: |config| config.terminal.selection_round,
         pick: Pick::SelectionRound,
@@ -466,7 +466,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "autobalance-panes",
         page: Page::Terminal,
-        named: "keeping panes even",
+        named: tr_const!("keeping panes even"),
         words: "autobalance balance equalize same size split resize open close divider",
         on: |config| config.autobalance_panes,
         pick: Pick::AutobalancePanes,
@@ -476,7 +476,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "fade-window-inactive",
         page: Page::Terminal,
-        named: "fade when the window is in the back",
+        named: tr_const!("fade when the window is in the back"),
         words: "fade inactive background unfocused behind other app away dim panes",
         on: |config| config.fade_window_inactive,
         pick: Pick::FadeWindowInactive,
@@ -486,7 +486,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "focus-border-sheen",
         page: Page::Terminal,
-        named: "rim light on the line",
+        named: tr_const!("rim light on the line"),
         words: "rim light sheen gradient shine glow bright lighter edge line focus border highlight pane front corner",
         on: |config| config.focus_border_sheen,
         pick: Pick::FocusBorderSheen,
@@ -496,7 +496,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "pane-buttons-at-rest",
         page: Page::Terminal,
-        named: "pane buttons at rest",
+        named: tr_const!("pane buttons at rest"),
         words: "pane head header buttons tools rest faint dim visible always show hover clear split zoom close menu",
         on: |config| config.pane_buttons_at_rest,
         pick: Pick::PaneButtonsAtRest,
@@ -506,7 +506,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "focus-border",
         page: Page::Terminal,
-        named: "highlighting the pane in front",
+        named: tr_const!("highlighting the pane in front"),
         words: "highlight active pane outline line border keyboard front focus",
         on: |config| config.focus_border,
         pick: Pick::FocusBorder,
@@ -516,7 +516,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "focus-follows-mouse",
         page: Page::Terminal,
-        named: "focus follows mouse",
+        named: tr_const!("focus follows mouse"),
         words: "pointer hover cursor over pane keyboard click sloppy focus",
         on: |config| config.focus_follows_mouse,
         pick: Pick::FocusFollowsMouse,
@@ -526,7 +526,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "notifications",
         page: Page::Notifications,
-        named: "banners",
+        named: tr_const!("banners"),
         words: "notifications alerts banner",
         on: |config| config.notifications.enabled,
         pick: Pick::Notifications,
@@ -536,7 +536,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "dock-badge",
         page: Page::Notifications,
-        named: "dock badge",
+        named: tr_const!("dock badge"),
         words: "number icon count red asks waiting",
         on: |config| config.dock_badge(),
         pick: Pick::DockBadge,
@@ -546,7 +546,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "told-bell",
         page: Page::Notifications,
-        named: "notifications of the bell",
+        named: tr_const!("notifications of the bell"),
         words: "bell beep sound program rang",
         on: |config| config.notifications.bell,
         pick: Pick::NotifyBell,
@@ -556,7 +556,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "told-programs",
         page: Page::Notifications,
-        named: "messages from programs",
+        named: tr_const!("messages from programs"),
         words: "notices osc escape sequence notifications",
         on: |config| config.notifications.programs,
         pick: Pick::NotifyPrograms,
@@ -566,7 +566,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "notify-commands",
         page: Page::Notifications,
-        named: "exit code in banners",
+        named: tr_const!("exit code in banners"),
         words: "say how it ended command failed worked status",
         on: |config| config.terminal.notify_commands,
         pick: Pick::NotifyCommands,
@@ -576,7 +576,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "told-buttons",
         page: Page::Notifications,
-        named: "buttons on banners",
+        named: tr_const!("buttons on banners"),
         words: "allow deny open answer",
         on: |config| config.notifications.banner_buttons,
         pick: Pick::NotifyButtons,
@@ -586,7 +586,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "told-limit-reset",
         page: Page::Notifications,
-        named: "limit reset notifications",
+        named: tr_const!("limit reset notifications"),
         words: "tell me when a limit resets continue thread",
         on: |config| config.notifications.limit_reset,
         pick: Pick::NotifyLimitReset,
@@ -596,7 +596,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "told-focus-mute",
         page: Page::Notifications,
-        named: "quiet in a focus",
+        named: tr_const!("quiet in a focus"),
         words: "focus do not disturb dnd sleep work mute sound tone chime",
         on: |config| config.notifications.focus_mute,
         pick: Pick::NotifyFocusMute,
@@ -606,7 +606,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "settings-limit-go-on",
         page: Page::Notifications,
-        named: "go on when a limit resets",
+        named: tr_const!("go on when a limit resets"),
         words: "limit reset continue thread by itself automatically overnight",
         on: |config| config.limit_go_on,
         pick: Pick::LimitGoOn,
@@ -616,7 +616,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "settings-limit-near",
         page: Page::Notifications,
-        named: "warn when a limit is near",
+        named: tr_const!("warn when a limit is near"),
         words: "limit near almost close warn warning plan usage thread line",
         on: |config| config.limit_near,
         pick: Pick::LimitNear,
@@ -718,7 +718,7 @@ pub struct Fact {
 
 /// What the palette says it will do: `Enable` for a switch that is off, `Disable` for one that is on.
 pub fn title_of(named: &str, on: bool) -> String {
-    format!("{} {}", if on { "Disable" } else { "Enable" }, named)
+    format!("{} {}", if on { tr!("Disable") } else { tr!("Enable") }, named)
 }
 
 /// The commands of the switches that the palette makes, for these settings: one for each switch, by the state it is in. A switch that has a
@@ -742,7 +742,7 @@ pub fn facts_as(windows: bool, config: &Config) -> Vec<Fact> {
                 to: !on,
                 words: format!("set enable disable turn on off toggle switch setting {} {}", source.named(), source.words()),
                 page: source.page().title(),
-                blocked: source.needs().filter(|needs| !(needs.on)(config)).map(|needs| needs.words),
+                blocked: source.needs().filter(|needs| !(needs.on)(config)).map(|needs| tr!(needs.words)),
             }
         })
         .collect()
@@ -763,7 +763,7 @@ pub fn is_on(id: &str, config: &Config) -> Option<bool> {
 /// Why a press of the switch called `id` changes nothing now: the switch it hangs under is off (the page does not draw it then).
 pub fn blocked(id: &str, config: &Config) -> Option<&'static str> {
     let source = sources().find(|source| source.id() == id)?;
-    source.needs().filter(|needs| !(needs.on)(config)).map(|needs| needs.words)
+    source.needs().filter(|needs| !(needs.on)(config)).map(|needs| tr!(needs.words))
 }
 
 /// Every name that the table and the grid know, for the tests.

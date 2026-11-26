@@ -20,7 +20,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(self.block_title("Terminal command", "The program that a new Terminal pane runs in place of your login shell"))
+            .child(self.block_title(tr!("Terminal command"), tr!("The program that a new Terminal pane runs in place of your login shell")))
             .child(
                 div()
                     .flex()
@@ -28,12 +28,12 @@ impl SettingsView {
                     .gap(px(controls::SM))
                     .child(field)
                     .child(named(
-                        widgets::button("terminal-command-use", "Use", Kind::Secondary, theme)
+                        widgets::button("terminal-command-use", tr!("Use"), Kind::Secondary, theme)
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_terminal_command(window, cx))),
                         || "terminal-command-use".to_string(),
                     ))
                     .child(named(
-                        widgets::button("terminal-command-clear", "Reset", Kind::Quiet, theme)
+                        widgets::button("terminal-command-clear", tr!("Reset"), Kind::Quiet, theme)
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_terminal_command(window, cx))),
                         || "terminal-command-clear".to_string(),
                     )),
@@ -52,7 +52,7 @@ impl SettingsView {
     pub(super) fn terminal_command_words(&self) -> String {
         let text = self.config.terminal_command.trim();
         if text.is_empty() {
-            return "Empty: a new Terminal pane runs your login shell.".to_string();
+            return tr!("Empty: a new Terminal pane runs your login shell.").to_string();
         }
         let home = crate::procinfo::home();
         let home = home.as_deref().and_then(Path::to_str);
@@ -62,9 +62,9 @@ impl SettingsView {
                 let line = std::iter::once(program).chain(words.iter().skip(1).cloned()).collect::<Vec<_>>().join(" ");
                 let clean: String = line.chars().filter(|letter| !letter.is_control()).collect();
                 let head = crate::graphemes::head(&clean, 60);
-                format!("A new Terminal pane runs {}{}.", head, if head.len() < clean.len() { "\u{2026}" } else { "" })
+                tr_f!("A new Terminal pane runs {}{}.", head, if head.len() < clean.len() { "\u{2026}" } else { "" })
             }
-            Ok(None) => "Empty: a new Terminal pane runs your login shell.".to_string(),
+            Ok(None) => tr!("Empty: a new Terminal pane runs your login shell.").to_string(),
             Err(why) => format!("{}.", why.words()),
         }
     }

@@ -137,14 +137,14 @@ impl SettingsView {
         let back = named(
             controls::icon_button("settings-back", assets::ARROW_LEFT, theme)
                 .disabled(!self.visits.can_back())
-                .tip("Back", Some(back_keys()))
+                .tip(tr!("Back"), Some(back_keys()))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.visit_back(window, cx))),
             || "settings-back".to_string(),
         );
         let forward = named(
             controls::icon_button("settings-forward", assets::ARROW_RIGHT, theme)
                 .disabled(!self.visits.can_forward())
-                .tip("Forward", Some(forward_keys()))
+                .tip(tr!("Forward"), Some(forward_keys()))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.visit_forward(window, cx))),
             || "settings-forward".to_string(),
         );

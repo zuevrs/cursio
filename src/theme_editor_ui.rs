@@ -147,7 +147,7 @@ impl ThemeEditorView {
     pub fn new(base: Scheme, in_place: bool, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let others = edit::looks_there_are();
         let draft = Draft::new(&base, in_place, &others);
-        let name = cx.new(|cx| Field::new("Name of the scheme", theme, 13.0, window, cx));
+        let name = cx.new(|cx| Field::new(tr!("Name of the scheme"), theme, 13.0, window, cx));
         name.update(cx, |field, cx| field.preset(draft.name(), window, cx));
         let hex: Vec<Entity<Field>> = Well::ALL
             .iter()
@@ -423,7 +423,7 @@ impl ThemeEditorView {
     fn footer_line(&self) -> Div {
         let (said, tone) = match &self.refusal {
             Some(refusal) => (Some(refusal.clone()), self.theme.danger),
-            None if self.draft.hard_to_read() => (Some(SharedString::from(edit::HARD_TO_READ)), self.theme.warn),
+            None if self.draft.hard_to_read() => (Some(SharedString::from(tr!(edit::HARD_TO_READ))), self.theme.warn),
             None => (None, self.theme.warn),
         };
         div()
@@ -480,7 +480,7 @@ impl ThemeEditorView {
                     .flex()
                     .items_center()
                     .gap(px(controls::MD))
-                    .child(div().w(px(LABEL)).flex_none().text_size(px(12.5)).text_color(theme.text).child("Name"))
+                    .child(div().w(px(LABEL)).flex_none().text_size(px(12.5)).text_color(theme.text).child(tr!("Name")))
                     .child(field),
             )
             .child(self.note(trouble.map(|said| (said, true))))
@@ -692,7 +692,7 @@ impl ThemeEditorView {
                     .pb(px(controls::MD))
                     .text_size(px(12.0))
                     .text_color(self.theme.text_dim)
-                    .child("The window shows each colour as you type it. Revert puts back what the sheet began with, and closing puts the window back."),
+                    .child(tr!("The window shows each colour as you type it. Revert puts back what the sheet began with, and closing puts the window back.")),
             )
             .child(self.name_row(window, cx))
             .children(rows)
@@ -765,14 +765,14 @@ impl Render for ThemeEditorView {
                                             .text_size(px(11.5))
                                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                             .text_color(theme.text_dim)
-                                            .child("APPEARANCE"),
+                                            .child(tr!("APPEARANCE")),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(18.0))
                                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                             .text_color(theme.text)
-                                            .child(if self.draft.is_in_place() { "Edit this scheme" } else { "New scheme" }),
+                                            .child(if self.draft.is_in_place() { tr!("Edit this scheme") } else { tr!("New scheme") }),
                                     ),
                             )
                             .child(named(
@@ -795,18 +795,18 @@ impl Render for ThemeEditorView {
                             .justify_end()
                             .gap(px(10.0))
                             .child(named(
-                                widgets::button("theme-editor-revert", "Revert", Kind::Quiet, theme)
+                                widgets::button("theme-editor-revert", tr!("Revert"), Kind::Quiet, theme)
                                     .disabled(!changed)
                                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.revert(window, cx))),
                                 || "theme-editor-revert".to_string(),
                             ))
                             .child(named(
-                                widgets::button("theme-editor-close", "Close", Kind::Secondary, theme)
+                                widgets::button("theme-editor-close", tr!("Close"), Kind::Secondary, theme)
                                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ThemeEditorEvent::Close))),
                                 || "theme-editor-close".to_string(),
                             ))
                             .child(named(
-                                widgets::button("theme-editor-save", "Save", Kind::Primary, theme)
+                                widgets::button("theme-editor-save", tr!("Save"), Kind::Primary, theme)
                                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save(cx))),
                                 || "theme-editor-save".to_string(),
                             )),

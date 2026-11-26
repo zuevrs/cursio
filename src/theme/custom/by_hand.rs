@@ -35,7 +35,7 @@ const MOST_BYTES: u64 = 16 * 1024;
 const SELECTION_MIX: f32 = 0.28;
 
 /// The keys of a look's file, as a mistake names them.
-const KEYS_SAID: &str = "name, extends, family, background, foreground, cursor, selection, accent and ansi";
+const KEYS_SAID: &str = tr_const!("name, extends, family, background, foreground, cursor, selection, accent and ansi");
 
 /// The names of the sixteen colours of a terminal, in the order of their numbers.
 pub(super) const ANSI: [&str; 16] = [
@@ -88,7 +88,7 @@ pub(super) struct Found {
 
 fn slip(text: &str, at: usize, why: impl std::fmt::Display) -> Slip {
     let (line, column) = place_in(text, at);
-    (at, format!("line {line}, column {column}: {why}"))
+    (at, tr_f!("line {line}, column {column}: {why}", line = line, column = column, why = why))
 }
 
 /// A word of a person's file as a mistake shows it: in quotes, and cut whole at 30 letters.
@@ -106,13 +106,13 @@ fn put<T>(slot: &mut Option<T>, found: Result<T, Slip>, slips: &mut Vec<Slip>) {
 fn word_of<'a>(text: &str, key: &str, value: &'a Spanned<DeValue<'_>>) -> Result<&'a str, Slip> {
     match value.get_ref() {
         DeValue::String(word) => Ok(&**word),
-        _ => Err(slip(text, value.span().start, format!("{key} is a word in quotes"))),
+        _ => Err(slip(text, value.span().start, tr_f!("{key} is a word in quotes", key = key))),
     }
 }
 
 fn colour_of(text: &str, key: &str, value: &Spanned<DeValue<'_>>) -> Result<[u8; 3], Slip> {
     let word = word_of(text, key, value)?;
-    colour(word).ok_or_else(|| slip(text, value.span().start, format!("{} is no colour for {key}; write it as \"#rrggbb\"", shown(word))))
+    colour(word).ok_or_else(|| slip(text, value.span().start, tr_f!("{} is no colour for {key}; write it as \"#rrggbb\"", shown(word), key = key)))
 }
 
 fn name_of(text: &str, value: &Spanned<DeValue<'_>>) -> Result<String, Slip> {
@@ -127,7 +127,7 @@ fn name_of(text: &str, value: &Spanned<DeValue<'_>>) -> Result<String, Slip> {
 fn extends_of(text: &str, value: &Spanned<DeValue<'_>>) -> Result<(String, Place), Slip> {
     let id = word_of(text, "extends", value)?.trim().to_ascii_lowercase();
     if id.is_empty() {
-        return Err(slip(text, value.span().start, "extends names no look; leave the line out to start from Cursio Dark"));
+        return Err(slip(text, value.span().start, tr!("extends names no look; leave the line out to start from Cursio Dark")));
     }
     Ok((id, place_in(text, value.span().start)))
 }
@@ -136,7 +136,7 @@ fn family_of(text: &str, value: &Spanned<DeValue<'_>>) -> Result<bool, Slip> {
     match word_of(text, "family", value)?.trim().to_ascii_lowercase().as_str() {
         "light" => Ok(true),
         "dark" => Ok(false),
-        other => Err(slip(text, value.span().start, format!("family is light or dark, and not {}", shown(other)))),
+        other => Err(slip(text, value.span().start, tr_f!("family is light or dark, and not {}", shown(other)))),
     }
 }
 
@@ -150,18 +150,18 @@ fn ansi_of(text: &str, value: &Spanned<DeValue<'_>>, ansi: &mut [Option<[u8; 3]>
         DeValue::Array(items) => slips.push(slip(
             text,
             value.span().start,
-            format!("ansi has {} colours and wants 16; or name the ones to change under [ansi], as red and bright_red", items.len()),
+            tr_f!("ansi has {} colours and wants 16; or name the ones to change under [ansi], as red and bright_red", items.len()),
         )),
         DeValue::Table(names) => {
             for (name, item) in names.iter() {
                 let word: &str = name.get_ref();
                 match ANSI.iter().position(|known| *known == word) {
                     Some(at) => put(&mut ansi[at], colour_of(text, word, item), slips),
-                    None => slips.push(slip(text, name.span().start, format!("{} is no ansi colour; they are {}", shown(word), ANSI.join(", ")))),
+                    None => slips.push(slip(text, name.span().start, tr_f!("{} is no ansi colour; they are {}", shown(word), ANSI.join(", ")))),
                 }
             }
         }
-        _ => slips.push(slip(text, value.span().start, "ansi is a list of 16 colours, or a table that names the ones to change (red, bright_red ...)")),
+        _ => slips.push(slip(text, value.span().start, tr!("ansi is a list of 16 colours, or a table that names the ones to change (red, bright_red ...)"))),
     }
 }
 
@@ -182,7 +182,7 @@ pub(super) fn parse(text: &str) -> Result<Hand, String> {
             "selection" => put(&mut hand.selection, colour_of(text, word, value), &mut slips),
             "accent" => put(&mut hand.accent, colour_of(text, word, value), &mut slips),
             "ansi" => ansi_of(text, value, &mut hand.ansi, &mut slips),
-            other => slips.push(slip(text, key.span().start, format!("{} is not a key of a look; the keys are {KEYS_SAID}", shown(other)))),
+            other => slips.push(slip(text, key.span().start, tr_f!("{} is not a key of a look; the keys are {keys}", shown(other), keys = tr!(KEYS_SAID)))),
         }
     }
     slips.sort_by_key(|(at, _)| *at);
@@ -190,7 +190,7 @@ pub(super) fn parse(text: &str) -> Result<Hand, String> {
     match slips.into_iter().next() {
         None => Ok(hand),
         Some((_, first)) if more == 0 => Err(first),
-        Some((_, first)) => Err(format!("{first}; and {more} more below")),
+        Some((_, first)) => Err(tr_f!("{first}; and {more} more below", first = first, more = more)),
     }
 }
 
@@ -260,10 +260,10 @@ pub(super) fn reserved(id: &str) -> bool {
 /// One file read: the words in it, or what is wrong with them.
 fn read_one(stem: &str, path: &Path) -> Result<Hand, String> {
     if !import::hand_id_ok(stem) {
-        return Err(format!("{} is not a name for a look: use lower-case letters, digits and dashes, as midnight-blue.toml", shown(stem)));
+        return Err(tr_f!("{} is not a name for a look: use lower-case letters, digits and dashes, as midnight-blue.toml", shown(stem)));
     }
     if reserved(stem) {
-        return Err(format!("{stem} is the name of a look that Cursio has already; call the file something else"));
+        return Err(tr_f!("{stem} is the name of a look that Cursio has already; call the file something else", stem = stem));
     }
     let bytes = import::read_limited(path, MOST_BYTES)?;
     let text = String::from_utf8_lossy(&bytes);
@@ -315,30 +315,30 @@ impl Resolver<'_> {
             return Err(text.clone());
         }
         let parsed = self.parsed;
-        let hand = parsed.get(stem).ok_or_else(|| format!("{stem} is no look of the folder"))?;
+        let hand = parsed.get(stem).ok_or_else(|| tr_f!("{stem} is no look of the folder", stem = stem))?;
         let base = match &hand.extends {
             None => *builtin::default_for(if hand.light == Some(true) { Appearance::Light } else { Appearance::Dark }),
             Some((word, place)) => self.base(stem, word, *place, path)?,
         };
-        let id = import::register_hand_id(stem).ok_or_else(|| "there are more looks than Cursio keeps".to_string())?;
+        let id = import::register_hand_id(stem).ok_or_else(|| tr!("there are more looks than Cursio keeps").to_string())?;
         let name = super::interned_name(&hand.name.clone().unwrap_or_else(|| title_of(stem)));
         Ok(made_of(id, name, hand, &base))
     }
 
     /// The look that `stem` extends, as the word `word` that stands at `place` of its file says.
     fn base(&mut self, stem: &str, word: &str, (line, column): Place, path: &mut Vec<String>) -> Result<Scheme, String> {
-        let at = |why: String| format!("line {line}, column {column}: {why}");
+        let at = |why: String| tr_f!("line {line}, column {column}: {why}", line = line, column = column, why = why);
         if let Some(found) = builtin::find(word).copied().or_else(|| self.known.iter().find(|look| look.id == word).copied()) {
             return Ok(found);
         }
         if !self.parsed.contains_key(word) && !self.broken.contains_key(word) {
-            return Err(at(format!("extends {}, and no look has that id; they are those of the picker, as nord or dark", shown(word))));
+            return Err(at(tr_f!("extends {}, and no look has that id; they are those of the picker, as nord or dark", shown(word))));
         }
         path.push(stem.to_string());
         if path.iter().any(|on| on == word) {
             let round: Vec<String> = path.iter().skip_while(|on| *on != word).cloned().chain(std::iter::once(word.to_string())).collect();
             path.pop();
-            return Err(at(format!("extends goes round in a circle: {}", round.join(" -> "))));
+            return Err(at(tr_f!("extends goes round in a circle: {}", round.join(" -> "))));
         }
         let made = self.look(word, path);
         path.pop();
@@ -347,7 +347,7 @@ impl Resolver<'_> {
             // The look it stands on has a mistake: the way it was when it was last good is what this one stands on.
             Err(why) => match self.good.iter().find(|(kept, _)| kept == word) {
                 Some((_, kept)) => Ok(*kept),
-                None => Err(at(format!("extends {word}, whose file has a mistake: {why}"))),
+                None => Err(at(tr_f!("extends {word}, whose file has a mistake: {why}", word = word, why = why))),
             },
         }
     }

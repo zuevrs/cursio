@@ -32,7 +32,7 @@ pub const TRYING_ID: &str = "(editing)";
 pub const TRYING_NAME: &str = "Editing";
 
 /// What the one line over `Save` says when words are hard to read somewhere in the colours as they stand.
-pub const HARD_TO_READ: &str = "Some text is hard to read";
+pub const HARD_TO_READ: &str = tr_const!("Some text is hard to read");
 
 /// The most letters a name may have: the reader of a file cuts a longer one, and the sheet says so before it is cut.
 pub const MOST_LETTERS: usize = 60;
@@ -69,11 +69,11 @@ impl Well {
     /// What the row of the sheet calls it.
     pub fn label(self) -> &'static str {
         match self {
-            Well::Background => "Background",
-            Well::Text => "Text",
-            Well::Accent => "Accent",
-            Well::Cursor => "Cursor",
-            Well::Selection => "Selection",
+            Well::Background => tr!("Background"),
+            Well::Text => tr!("Text"),
+            Well::Accent => tr!("Accent"),
+            Well::Cursor => tr!("Cursor"),
+            Well::Selection => tr!("Selection"),
         }
     }
 
@@ -197,7 +197,7 @@ pub fn read_hex(text: &str) -> Option<Rgb> {
 }
 
 /// What is said under the well whose text is not a colour (yet). The same words whether the field is empty or half written.
-pub const NOT_A_COLOUR: &str = "Write it as #rrggbb, six digits";
+pub const NOT_A_COLOUR: &str = tr_const!("Write it as #rrggbb, six digits");
 
 /// What a name says about itself: its letters, as the picker will show them. Control characters are not letters, and the blanks at
 /// its ends and the second of two in a row are not either.
@@ -213,11 +213,11 @@ pub fn same_name(a: &str, b: &str) -> bool {
 
 /// A name for a look that starts from this one and is the person's own: `My Nord`, and `My Nord 2` when that is taken.
 pub fn first_name_over(of: &str, taken: &[(String, String)]) -> String {
-    let mut name = format!("My {of}");
+    let mut name = tr_f!("My {of}", of = of);
     let mut number = 1;
     while taken.iter().any(|(_, name_taken)| same_name(name_taken, &name)) {
         number += 1;
-        name = format!("My {of} {number}");
+        name = tr_f!("My {of} {number}", of = of, number = number);
     }
     name
 }
@@ -331,7 +331,7 @@ impl Draft {
 
     /// What is said under this colour when its text is not a colour (yet). The same words for a well and for a colour of the terminal.
     pub fn slot_trouble(&self, slot: Slot) -> Option<&'static str> {
-        read_hex(self.slot_text(slot)).is_none().then_some(NOT_A_COLOUR)
+        read_hex(self.slot_text(slot)).is_none().then_some(tr!(NOT_A_COLOUR))
     }
 
     /// The colours as they stand: the whole ones that were typed, and for a colour whose text is not whole the one it had before.
@@ -424,16 +424,16 @@ impl Draft {
     pub fn name_trouble(&self, others: &[(String, String)]) -> Option<String> {
         let name = clean_name(&self.name);
         if name.is_empty() {
-            return Some("Give the scheme a name".to_string());
+            return Some(tr!("Give the scheme a name").to_string());
         }
         if graphemes::head(&name, MOST_LETTERS).len() < name.len() {
-            return Some(format!("A name has at most {MOST_LETTERS} letters"));
+            return Some(tr_f!("A name has at most {MOST_LETTERS} letters", MOST_LETTERS = MOST_LETTERS));
         }
         let own = self.in_place;
         others
             .iter()
             .find(|(id, other)| Some(id.as_str()) != own && same_name(other, &name))
-            .map(|(_, other)| format!("There is already a scheme called {other}"))
+            .map(|(_, other)| tr_f!("There is already a scheme called {other}", other = other))
     }
 }
 

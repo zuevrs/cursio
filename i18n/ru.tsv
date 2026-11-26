@@ -3621,3 +3621,8 @@ Add one that ssh can reach, and its tabs and panes open in this window	Доба�
 Tabs and Tab position are one choice, seen two ways	Вкладки и положение вкладок — один выбор, показанный двумя способами
 Older build	Старая сборка
 Other build	Другая сборка
+# The words that src/settings_ui/teach_page/language_tests.rs reads, one row for each kind of text the third slice of the Settings files asks for: a counted noun, a sentence with holes, the key of a const
+{words} agent	{words} агента	{words} агентов	{words} агентов
+{words} level	{words} уровень	{words} уровня	{words} уровней
+Each agent may have up to {agents} at work, {level} down	Каждый агент может держать в работе до {agents}, на {level} вниз
+The file of the look {name} is already gone.	Файл оформления {name} уже удалён.

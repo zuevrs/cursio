@@ -17,11 +17,11 @@ mod models;
 mod used;
 
 /// The page's one sentence: what the page is, in the words of a person who has never met a limit.
-pub(super) const WHAT_IT_IS: &str = "What each agent says of its plan: how much of every window is used and when it resets. It is read from the agents\u{2019} own files on this computer; nothing is asked over the network, except that Codex and Antigravity are asked when you press their refresh signs.";
+pub(super) const WHAT_IT_IS: &str = tr_const!("What each agent says of its plan: how much of every window is used and when it resets. It is read from the agents\u{2019} own files on this computer; nothing is asked over the network, except that Codex and Antigravity are asked when you press their refresh signs.");
 /// What the page says while no agent has told: how an agent comes to tell.
-pub(super) const NOTHING_TOLD: &str = "No agent has told its plan yet. Codex tells it in its sessions, and Claude Code once \u{201c}Show Claude Code\u{2019}s limits\u{201d} is on (Tools, under More).";
+pub(super) const NOTHING_TOLD: &str = tr_const!("No agent has told its plan yet. Codex tells it in its sessions, and Claude Code once \u{201c}Show Claude Code\u{2019}s limits\u{201d} is on (Tools, under More).");
 /// What a search lists the Used card as, and the words that find it.
-pub(super) const USED_LABEL: &str = "Used";
+pub(super) const USED_LABEL: &str = tr_const!("Used");
 pub(super) const USED_WORDS: &str = "used tokens cost days week month chart models folders paid per use usage spend";
 /// The words that find the cards of the agents.
 const PLAN_WORDS: &str = "subscription plan limits window five hour week month resets usage percent used remaining refresh";
@@ -38,10 +38,10 @@ pub(super) const TASK_BUDGET: &str = tr_const!("Task budget");
 pub(super) const TASK_BUDGET_ABOUT: &str = tr_const!("Stops the agent of a Task when it has cost this much, for agents that say what they cost");
 pub(super) const TASK_BUDGET_WORDS: &str = "task budget cost spend spent limit dollars money price stop agent usage cap maximum";
 /// Said under the cards where the window in front is a Computer that is not this one: the plans are read from this computer's agents only.
-pub(super) const HERE_ONLY: &str = "Plan limits are only read on this computer.";
+pub(super) const HERE_ONLY: &str = tr_const!("Plan limits are only read on this computer.");
 
 /// Said in the Used card where the window in front is a Computer that cannot be reached just now.
-pub(super) const AWAY: &str = "That computer is not reached just now, so what its agents used is not told.";
+pub(super) const AWAY: &str = tr_const!("That computer is not reached just now, so what its agents used is not told.");
 
 /// The agents whose plans Cursio reads, in the order of their cards (`limits::Shown` holds these two, which a test pins).
 pub(super) const PLAN_AGENTS: [&str; 2] = ["Claude Code", "Codex"];
@@ -164,10 +164,10 @@ impl SettingsView {
 
     /// The items of the Subscriptions page: its sentence, a card for each agent that has told, and the Used card.
     pub(super) fn subscription_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let mut items = vec![Item::About(WHAT_IT_IS)];
+        let mut items = vec![Item::About(tr!(WHAT_IT_IS))];
         let told = told_agents();
         if told.is_empty() {
-            items.push(Item::About(NOTHING_TOLD));
+            items.push(Item::About(tr!(NOTHING_TOLD)));
         }
         let said_names: Vec<&str> = told.iter().map(|(name, _)| *name).collect();
         for (name, said) in told {
@@ -177,11 +177,11 @@ impl SettingsView {
             items.push(Item::Card { label: name, words: PLAN_WORDS, body: self.unasked_card(name).into_any_element() });
         }
         if self.subs.source.place.is_some() {
-            items.push(Item::About(HERE_ONLY));
+            items.push(Item::About(tr!(HERE_ONLY)));
         }
         // The one switch of the page: the bars of every place that says a plan follow it (`limits::showing_left`), so it stands under the cards it turns and before the Used block, which is tokens.
         let left = self.switch("settings-limits-left", self.config.limits_left, Pick::LimitsLeft, cx);
-        items.push(self.row(SHOW_LEFT, SHOW_LEFT_ABOUT, SHOW_LEFT_WORDS, left));
+        items.push(self.row(tr!(SHOW_LEFT), tr!(SHOW_LEFT_ABOUT), SHOW_LEFT_WORDS, left));
         // The second switch, under the first: the line at the foot of the tab list says the same bars (`workspace/list_limits.rs`), so the row that turns it on and off is on the page of the plans.
         let in_list = self.switch("settings-limits-in-list", self.config.limits_in_list, Pick::LimitsInList, cx);
         items.push(self.row(tr!(IN_LIST), tr!(IN_LIST_ABOUT), IN_LIST_WORDS, in_list));
@@ -196,7 +196,7 @@ impl SettingsView {
             cx,
         );
         items.push(self.row(tr!(TASK_BUDGET), tr!(TASK_BUDGET_ABOUT), TASK_BUDGET_WORDS, budget_stepper));
-        items.push(Item::Card { label: USED_LABEL, words: USED_WORDS, body: self.used_card(cx).into_any_element() });
+        items.push(Item::Card { label: tr!(USED_LABEL), words: USED_WORDS, body: self.used_card(cx).into_any_element() });
         items
     }
 
@@ -253,10 +253,10 @@ impl SettingsView {
         let said_names: Vec<&str> = told.iter().map(|(name, _)| *name).collect();
         let mut found: Vec<(&'static str, String, &'static str, Option<&'static str>)> =
             told.iter().map(|(name, _)| *name).chain(unasked_agents(&said_names)).map(|name| (name, String::new(), PLAN_WORDS, None)).collect();
-        found.push((SHOW_LEFT, SHOW_LEFT_ABOUT.to_string(), SHOW_LEFT_WORDS, None));
+        found.push((tr!(SHOW_LEFT), tr!(SHOW_LEFT_ABOUT).to_string(), SHOW_LEFT_WORDS, None));
         found.push((tr!(IN_LIST), tr!(IN_LIST_ABOUT).to_string(), IN_LIST_WORDS, None));
         found.push((tr!(TASK_BUDGET), tr!(TASK_BUDGET_ABOUT).to_string(), TASK_BUDGET_WORDS, None));
-        found.push((USED_LABEL, String::new(), USED_WORDS, None));
+        found.push((tr!(USED_LABEL), String::new(), USED_WORDS, None));
         found
     }
 
@@ -298,10 +298,10 @@ impl SettingsView {
         let theme = self.theme;
         let card = controls::settings_card(&theme).p(px(controls::MD));
         if self.subs.source.away {
-            return card.child(used::caption("Used", None, theme)).child(used::note("card-usage-away", AWAY.to_string(), theme));
+            return card.child(used::caption(tr!("Used"), None, theme)).child(used::note("card-usage-away", tr!(AWAY).to_string(), theme));
         }
         let Some(spent) = &self.subs.spent else {
-            return card.child(used::caption("Used", None, theme)).child(used::note("card-usage-reading", "Reading what the agents used.".to_string(), theme));
+            return card.child(used::caption(tr!("Used"), None, theme)).child(used::note("card-usage-reading", tr!("Reading what the agents used.").to_string(), theme));
         };
         let mut sections = used::sections(&self.subs, spent, &self.config, cx, theme);
         if let Some(why) = &spent.trouble {

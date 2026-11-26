@@ -12,14 +12,14 @@ use super::*;
 use crate::config_edit::Pick;
 
 /// The title of the choice.
-pub(super) const TITLE: &str = "Model for small jobs";
+pub(super) const TITLE: &str = tr_const!("Model for small jobs");
 /// What it is for, on the tooltip of the title.
-const WHAT: &str = "Writes the words of a commit and of a pull request";
+const WHAT: &str = tr_const!("Writes the words of a commit and of a pull request");
 /// The chip that is how it always was: the model that the Thread started with.
-pub(super) const SAME: &str = "Same as the Thread";
+pub(super) const SAME: &str = tr_const!("Same as the Thread");
 /// What the row says where there is nothing to choose from yet: ONE line, and the whole sentence is its tooltip.
-pub(super) const HOW_TO_STAR: &str = "Star a model in a Thread to choose it here";
-const HOW_TO_STAR_WHOLE: &str = "Star a model in a Thread's list of models to choose it here.";
+pub(super) const HOW_TO_STAR: &str = tr_const!("Star a model in a Thread to choose it here");
+const HOW_TO_STAR_WHOLE: &str = tr_const!("Star a model in a Thread's list of models to choose it here.");
 
 /// One chip of the choice.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,7 +50,7 @@ impl SettingsView {
         let set = self.config.small_job_model_of(key);
         let stars = self.config.stars_of(key);
         let chips = offers(stars, set).into_iter().map(|offer| {
-            let words = offer.value.as_deref().map_or_else(|| SAME.to_string(), |value| crate::small_jobs::chip_words(key, value));
+            let words = offer.value.as_deref().map_or_else(|| tr!(SAME).to_string(), |value| crate::small_jobs::chip_words(key, value));
             let slug = offer.value.as_deref().map_or_else(|| "same".to_string(), |value| probe::slug(value, || "model".to_string()));
             let pick = Pick::SmallJobModel(key, offer.value.clone());
             #[cfg(all(test, feature = "offscreen"))]
@@ -68,14 +68,14 @@ impl SettingsView {
             .items_center()
             .text_size(px(12.0))
             .text_color(theme.text_dim)
-            .tooltip(widgets::tip(TITLE, Some(WHAT), None, theme))
-            .child(TITLE);
+            .tooltip(widgets::tip(tr!(TITLE), Some(tr!(WHAT)), None, theme))
+            .child(tr!(TITLE));
         // A model that is set and not used is a fault and wraps; how to star one is a help text of ONE line (the card's own two shapes of a line).
         let note_name = format!("settings-small-job-note-{key}");
         let note = match set.and_then(|set| crate::small_jobs::not_used_words(key, name, set)) {
             Some(words) => Some(self.card_line(note_name, words, theme.warn, catalogue_page::card::Fit::Wraps)),
             None if stars.is_empty() && set.is_none() => {
-                Some(self.card_line(note_name, HOW_TO_STAR, theme.text_dim, catalogue_page::card::Fit::OneWith(HOW_TO_STAR_WHOLE)))
+                Some(self.card_line(note_name, tr!(HOW_TO_STAR), theme.text_dim, catalogue_page::card::Fit::OneWith(tr!(HOW_TO_STAR_WHOLE))))
             }
             None => None,
         };
