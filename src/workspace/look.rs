@@ -662,7 +662,7 @@ pub(super) fn theme_rows() -> Vec<Entry> {
                 choice: Choice::Scheme(mistake.id.unwrap_or("")),
                 title: mistake.stem.clone(),
                 detail: Some(said),
-                keywords: tr_f!("theme colour color scheme mistake {}", mistake.stem),
+                keywords: format!("theme colour color scheme mistake {}", mistake.stem),
                 urgent: false,
                 tint: None,
                 show: Show::Nothing,
