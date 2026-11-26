@@ -103,7 +103,8 @@ fn each_card_says_in_words_what_send_now_does_with_a_message_that_waits() {
     for ((agent, id), (key, way, words)) in found.iter().zip(VendorId::ALL).zip(SEND_NOW) {
         assert_eq!(agent["key"], key, "the table is in the order of the cards");
         assert_eq!(id.spec().key, key);
-        assert_eq!(agent["send_now"], json!({"way": way, "words": words}), "{key}");
+        // Mended to the new fact (b3884): the object has a third key, `press`, what a press does whichever the card, and `words` is what the card's own way does (what `Steer` does).
+        assert_eq!(agent["send_now"], json!({"way": way, "words": words, "press": PRESS}), "{key}");
     }
     // The same words for Codex and omp, and the ones that every other card has: only the cards of Claude Code and OpenCode carry the condition.
     let by = |key: &str| found.iter().find(|agent| agent["key"] == key).map(|agent| agent["send_now"]["words"].clone()).unwrap();
@@ -116,14 +117,29 @@ fn each_card_says_in_words_what_send_now_does_with_a_message_that_waits() {
     }
 }
 
+/// What a press of Send now does for every card while `queue_send_now` says nothing (b3884: the line said only what the card's own way is, which is what `Steer` does).
+const PRESS: &str = "stops the turn and sends the message";
+
 #[test]
-fn the_text_of_the_doctor_says_what_send_now_does_for_each_agent() {
+fn the_text_of_the_doctor_says_what_a_press_of_send_now_does_for_each_agent_and_what_steer_does() {
     let text = cards::text(&cards::document());
     let lines: Vec<&str> = text.lines().collect();
     // The second line of each agent's two.
-    for (at, (key, _, words)) in SEND_NOW.iter().enumerate() {
+    for (at, (key, way, words)) in SEND_NOW.iter().enumerate() {
         assert!(lines[at * 2].starts_with(key), "{key}: {}", lines[at * 2]);
-        assert!(lines[at * 2 + 1].ends_with(&format!("| send now: {words}")), "{key}: {}", lines[at * 2 + 1]);
+        let steer = if *way == "stops_and_sends" { "Steer does the same".to_string() } else { format!("Steer: {words}") };
+        assert!(lines[at * 2 + 1].ends_with(&format!("| send now: {PRESS} ({steer})")), "{key}: {}", lines[at * 2 + 1]);
+    }
+}
+
+#[test]
+fn the_press_that_the_card_says_is_what_the_setting_does_when_nothing_was_chosen() {
+    use crate::config::QueueSendNow;
+    // The press is the same for every card because it is `Interrupt`, which stops the turn and asks no card (`send_now_stopping` of the engine, pinned by
+    // `chat_ui::window_tests::queue_send_now` and the tests of `Input::SendNowStopping`); that it is what an empty file says is what makes it the press of a person who chose nothing.
+    assert_eq!(QueueSendNow::default(), QueueSendNow::Interrupt, "the document says what the press is with no choice made: it is the setting as it begins");
+    for agent in agents() {
+        assert_eq!(agent["send_now"]["press"], PRESS, "{}", agent["key"]);
     }
 }
 

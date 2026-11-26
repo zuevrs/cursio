@@ -23,6 +23,10 @@ use std::path::PathBuf;
 /// The version of the shape of the document: a key that goes, or changes what it means, is a new number.
 pub const SCHEMA: u32 = 1;
 
+/// What a press of Send now on a message that waits does with the setting as it begins (`queue_send_now = "interrupt"`, Stop and send): the turn is stopped and the message goes
+/// first, whichever agent it is, because the stop is Cursio's own and no card is asked. The card's way is only what the other choice, `Steer`, does.
+const SEND_NOW_PRESS: &str = "stops the turn and sends the message";
+
 /// The methods of `VendorAcpQuirks` that each card overrides, which is what "its quirks are on" means: the trait has a default for each
 /// method and no way to ask which ones a card replaced. `cards_tests` reads the source of every card and fails when a card overrides a
 /// method that is not named here, or the other way round, so this table cannot go stale unseen.
@@ -198,10 +202,10 @@ fn card(spec: &VendorSpec, adapters: &[crate::adapters::Adapter]) -> Value {
         "wake": wake_of(spec.wake),
         "side": side_of(spec),
         "acp_quirks": {"own": !quirks.is_empty(), "on": quirks},
-        // What Send now does with a message that waits, read from the card's own methods (`VendorSpec::send_now`): the way as a key and as
-        // words. Claude Code takes it into the turn only where the agent says it can (`_meta.steering.supported` in `initialize`), so the
-        // canary compares that answer of the real agent with this key.
-        "send_now": {"way": spec.send_now().key(), "words": spec.send_now().words()},
+        // What Send now does with a message that waits. A press does `press` for every agent while `queue_send_now` says nothing; the card's own
+        // way, read from its methods (`VendorSpec::send_now`) as a key and as words, is what `Steer` does. Claude Code takes it into the turn only where
+        // the agent says it can (`_meta.steering.supported` in `initialize`), so the canary compares that answer of the real agent with `way`.
+        "send_now": {"way": spec.send_now().key(), "words": spec.send_now().words(), "press": SEND_NOW_PRESS},
         "effort": {
             "top_word": look.word,
             "rainbow": look.rainbow,
@@ -255,10 +259,20 @@ pub fn text(document: &Value) -> String {
             quirks,
             agent["power"]["floor"].as_str().unwrap_or("-"),
             agent["hooks"]["kind"].as_str().unwrap_or("-"),
-            agent["send_now"]["words"].as_str().unwrap_or("-"),
+            send_now_line(&agent["send_now"]),
         ));
     }
     out
+}
+
+/// What a press of Send now does, and in brackets what `Steer` does where it is another thing: the press comes first because it is what a person who has chosen nothing gets.
+fn send_now_line(send_now: &Value) -> String {
+    let press = send_now["press"].as_str().unwrap_or("-");
+    if send_now["way"] == "stops_and_sends" {
+        format!("{press} (Steer does the same)")
+    } else {
+        format!("{press} (Steer: {})", send_now["words"].as_str().unwrap_or("-"))
+    }
 }
 
 /// How many runs of the person's rows and how many of the agent's there are, where a row that follows one of the same speaker is the same run.
