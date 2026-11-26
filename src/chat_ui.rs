@@ -1368,7 +1368,7 @@ pub struct ChatView {
     /// Whether the agent is on this computer, where the files are: a file is sent as where it is.
     local: bool,
     /// What the computer is called that the agent is on, as the settings name it, when it is not this one (the window says so with
-    /// `set_machine`): the strip under the field names it.
+    /// `set_machine`): the chain and the chip of the place in the foot row name it, and the strip under that row while its link is not up.
     machine: Option<String>,
     /// What this Mac is called where a Thread says where it runs (`set_this_mac`: the name from `this_mac_name`, as the list of tabs says it).
     this_mac: String,
@@ -1470,7 +1470,7 @@ pub struct ChatView {
     /// the thread is made: a thread that runs keeps the tools it began with.
     tools: Option<String>,
     /// What a plain thread at the Tools page's level has, in the same words: when `tools == plain_tools` and no other MCP server is active,
-    /// the strip under the composer hides the Tools chip.
+    /// the foot row under the composer has no Tools chip.
     plain_tools: Option<String>,
     /// What the pills over the field know of the changes of the conversation (see `cursor::Pills`).
     pills: cursor::Pills,
