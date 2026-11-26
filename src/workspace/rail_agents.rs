@@ -566,7 +566,7 @@ impl Workspace {
                 if entries.is_empty() {
                     // It could not say (an older Cursio, or no answer): nothing is offered for what is not known, and it is asked again later.
                     for agent in kinds {
-                        let cannot = crate::welcome::Standing::Trouble("it could not be asked".to_string());
+                        let cannot = crate::welcome::Standing::Trouble(tr!("it could not be asked").to_string());
                         this.standings.insert(agent, (now, cannot));
                     }
                 } else {
@@ -635,7 +635,7 @@ impl Workspace {
                             .flat_map(str::lines)
                             .map(str::trim)
                             .find(|line| !line.is_empty())
-                            .unwrap_or("it did not say why")
+                            .unwrap_or(tr!("it did not say why"))
                             .to_string();
                         this.say_for(id, said, true, TROUBLED, cx);
                     }

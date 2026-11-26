@@ -236,7 +236,7 @@ impl Workspace {
 fn found_program(script: &Script, folder: Option<&Path>) -> Result<Vec<String>, Outcome> {
     let mut words = script.argv.clone();
     let Some(program) = words.first().cloned() else {
-        return Err(Outcome::NotStarted("the line has no program in it".to_string()));
+        return Err(Outcome::NotStarted(tr!("the line has no program in it").to_string()));
     };
     match crate::terminal_command::resolve(&program, folder, &crate::agents::search_dirs()) {
         Ok(path) => {
@@ -253,12 +253,12 @@ pub(super) fn shown_folder(folder: Option<&Path>) -> String {
     match (folder, crate::procinfo::home()) {
         (Some(folder), Some(home)) => crate::agent_sheet::tilde_in(&home, folder),
         (Some(folder), None) => folder.display().to_string(),
-        (None, _) => "the folder this program started in".to_string(),
+        (None, _) => tr!("the folder this program started in").to_string(),
     }
 }
 
 /// The key and the place, as the sheet and a script say them: `⇧⌘U, in the background`.
 pub(super) fn keys_words(script: &Script) -> String {
     let keys: Vec<String> = script.keys.iter().map(|chord| chord.glyphs()).collect();
-    format!("{}, {}", keys.join(" or "), scripts::in_words(script.place))
+    format!("{}, {}", keys.join(format!(" {} ", tr!("or")).as_str()), scripts::in_words(script.place))
 }

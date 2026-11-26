@@ -196,9 +196,10 @@ impl Workspace {
                         Vec::new(),
                         match history::Kind::of(&shell) {
                             Some(kind) => tr_f!("{name} has kept no command of {} so far.", kind.name(), name = name),
-                            None => tr_f!("The commands are read from zsh, bash, fish and PowerShell. {name} has {}.", {
-                                if shell.is_empty() { "none that can be told" } else { shell.as_str() }
-                            }, name = name),
+                            None if shell.is_empty() => {
+                                tr_f!("The commands are read from zsh, bash, fish and PowerShell. {name} has none that can be told.", name = name)
+                            }
+                            None => tr_f!("The commands are read from zsh, bash, fish and PowerShell. {name} has {}.", shell.as_str(), name = name),
                         },
                     ),
                     Err(problem) => (Vec::new(), problem),
