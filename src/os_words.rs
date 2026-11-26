@@ -82,9 +82,10 @@ pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
         (true, "tray status bar menu list") => "tray notification area taskbar icon overflow close window keeps running background",
         // The first screen says that no agent was found on the computer it is on: a PC is no Mac.
         (true, "No agent found on this Mac") => "No agent found on this PC",
-        // The computer that the window is on has no name from its owner: a PC is no Mac, in a list and in a sentence (`this_computer`).
-        (true, "This Mac") => "This PC",
-        (true, "this Mac") => "this PC",
+        // The computer that the window is on has no name from its owner: a PC is no Mac, in a list and in a sentence (`this_computer`). The two words have a row of their own in Russian
+        // (`tr_const!` says that they are asked for), which the notices that name the computer through a hole are read with: a PC says them in Russian as a Mac does.
+        (true, "This Mac") => tr_const!("This PC"),
+        (true, "this Mac") => tr_const!("this PC"),
         // The block of the Computers page that names it.
         (true, "Name this Mac") => "Name this PC",
         (true, "Empty: it is called This Mac.") => "Empty: it is called This PC.",
