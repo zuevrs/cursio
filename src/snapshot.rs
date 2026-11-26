@@ -641,6 +641,16 @@ fn rows<T: EventListener>(term: &Term<T>, lines: usize, row: fn(&Term<T>, i32) -
 /// it while the alternate one is switched out; the terminal is put back as it
 /// was.
 pub fn snapshot<T: EventListener>(term: &mut Term<T>, title: Option<&str>) -> Vec<u8> {
+    snapshot_of(term, title, true)
+}
+
+/// The same without the history above the screen: what a picture of the screen alone needs (the tape of an agent's pane begins each of its
+/// segments with one).
+pub fn screen_snapshot<T: EventListener>(term: &mut Term<T>) -> Vec<u8> {
+    snapshot_of(term, None, false)
+}
+
+fn snapshot_of<T: EventListener>(term: &mut Term<T>, title: Option<&str>, history: bool) -> Vec<u8> {
     let mut out = b"\x1bc".to_vec();
 
     if term.mode().contains(TermMode::ALT_SCREEN) {
@@ -648,7 +658,7 @@ pub fn snapshot<T: EventListener>(term: &mut Term<T>, title: Option<&str>) -> Ve
         // Back to the primary screen; going the other way clears the
         // alternate one, so that is redrawn from what was just written.
         term.swap_alt();
-        let primary = paint(term, true);
+        let primary = paint(term, history);
         term.swap_alt();
         // A row that wrapped is drawn by letting it wrap, which a program that turned wrapping off has left this terminal not doing: it is on for the
         // drawing and off again after it.
@@ -666,7 +676,7 @@ pub fn snapshot<T: EventListener>(term: &mut Term<T>, title: Option<&str>) -> Ve
         out.extend_from_slice(b"\x1b[?1049h");
         out.extend(alternate);
     } else {
-        out.extend(paint(term, true));
+        out.extend(paint(term, history));
     }
 
     out.extend(modes(*term.mode(), term.cursor_style()));

@@ -59,6 +59,7 @@ fn the_switches() -> Vec<Switch> {
         boolean("shell_integration", Pick::ShellIntegration, |config| config.terminal.shell_integration),
         boolean("command_blocks", Pick::CommandBlocks, |config| config.terminal.command_blocks),
         boolean("recent_paths", Pick::RecentPaths, |config| config.terminal.recent_paths),
+        boolean("pane_tape", Pick::PaneTape, |config| config.terminal.pane_tape),
         boolean("resize_anchors_bottom", Pick::ResizeAnchorsBottom, |config| config.terminal.resize_anchors_bottom),
         boolean("resize_slides_rows", Pick::ResizeSlidesRows, |config| config.terminal.resize_slides_rows),
         boolean("transient_prompts", Pick::TransientPrompts, |config| config.terminal.transient_prompts),

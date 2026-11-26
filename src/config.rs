@@ -1474,6 +1474,10 @@ pub struct TerminalConfig {
     /// How many lines of each pane the session server keeps on disk (the history and the screen, with their styles), so
     /// that a pane that ended with the server is shown as it was in the pane that replaces it. 0 keeps nothing.
     pub scrollback_saved: usize,
+    /// Whether the session server keeps a tape of each pane that an agent is in: what the pane printed and the sizes it had, for the last hour
+    /// and at the most 64 MB for each pane, so that the screen as it stood some minutes ago can be built again (`pane_tape`). What is typed is never
+    /// kept. Off, nothing is kept and what was kept is taken away.
+    pub pane_tape: bool,
     /// Optional `[terminal] resume_agents` alias for top-level `resume_agents`.
     #[serde(default)]
     pub resume_agents: Option<bool>,
@@ -1745,6 +1749,7 @@ impl Default for TerminalConfig {
             transient_prompts: false,
             notify_commands: false,
             scrollback_saved: crate::scrollsave::DEFAULT_LINES,
+            pane_tape: true,
             resume_agents: None,
             scroll_speed: 1.0,
             smooth_scroll: false,
@@ -7047,6 +7052,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # seconds, and when the server ends; a pane you close leaves nothing. What was
 # printed is in it as it was, so 0 keeps nothing and takes away what was kept.
 # scrollback_saved = 5000
+# Whether the session server keeps a tape of each pane that an agent is in: what the pane printed and the sizes it had, for
+# the last hour and at the most 64 MB for each pane, in `tape/` in Cursio's folder, readable by you alone. `cursio read PANE
+# --at 10m` builds the screen of the pane as it stood ten minutes ago from it. What you type is never kept, and a pane you
+# close takes its tape with it. Off keeps nothing and takes away what was kept.
+# pane_tape = true
 # How far one turn of the mouse wheel scrolls a pane, as a factor: 1 is as it
 # always was, 2 is twice as far, 0.5 half as far (from 0.25 to 5). Option held
 # on the wheel scrolls five times as far again.
@@ -12103,6 +12113,9 @@ mod pane_sheet_tests;
 // `terminal.recent_paths`: whether Insert recent path... lists the paths of the commands that were run, read, written and carried by the template and the reference.
 #[cfg(test)]
 mod recent_paths_tests;
+// `terminal.pane_tape`: whether the session server keeps a tape of each pane that an agent is in, read, written and carried by the template and the reference.
+#[cfg(test)]
+mod pane_tape_tests;
 
 // `terminal.resize_anchors_bottom`, `resize_slides_rows` and `resize_rewrap`: what a pane does while its size is dragged, read, written and carried by the template and the reference.
 #[cfg(test)]

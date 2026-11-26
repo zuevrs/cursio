@@ -182,6 +182,7 @@ impl PaneInner {
     /// screen join the history that has all the rest.
     pub(super) fn parse_output(&mut self, bytes: &[u8]) {
         self.wake();
+        self.tape_heard(bytes);
         osc::advance(&mut self.parser, &mut self.term, &mut self.taps, Some(&self.events), bytes);
     }
 }

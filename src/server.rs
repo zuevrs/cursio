@@ -14,6 +14,7 @@ use crate::manager;
 use crate::menu;
 use crate::osc::{self, Heard};
 use crate::outside;
+use crate::pane_tape;
 use crate::procinfo;
 use crate::pty::{self, Size};
 use crate::scrollsave;
@@ -443,6 +444,8 @@ struct PaneInner {
     typed_line: typed_line::Line,
     #[cfg(test)]
     stop_clock: Option<Arc<Mutex<Instant>>>,
+    /// What the pane printed and the sizes it had, for the last hour, while an agent is in it (`pane_tape`, `server_tape.rs`).
+    tape: pane_tape::Tape,
     /// What the windows that look at the pane asked of its size, and whose ask the size is (build108, t4, b492: `server_sizes.rs`).
     asks: sizes::Asks,
 }
@@ -2683,6 +2686,7 @@ impl Server {
                 turn_started_at: Instant::now(),
                 stop_watch: crate::stop_watch::StopWatch::new(),
                 light: light::Light::new(),
+                tape: pane_tape::Tape::default(),
                 quiet: quiet::Quiet::default(),
                 done_held: None,
                 turn_check: Default::default(),
@@ -3104,6 +3108,7 @@ impl Server {
                 turn_started_at: Instant::now(),
                 stop_watch: crate::stop_watch::StopWatch::new(),
                 light: light::Light::new(),
+                tape: pane_tape::Tape::default(),
                 quiet: quiet::Quiet::default(),
                 done_held: None,
                 turn_check: Default::default(),
@@ -4292,6 +4297,11 @@ impl Server {
         if self.standalone {
             scrollsave::remove(&config::data_dir(), id);
         }
+        // Nor does it leave its tape: the folder goes with the pane's lock let go of, and a segment that is being written meanwhile removes its own file.
+        let tape_folder = lock(&pane.inner).tape.close();
+        if let Some(folder) = tape_folder {
+            let _ = std::fs::remove_dir_all(folder);
+        }
         let running = pane.pid != 0 && lock(&pane.inner).exited.is_none();
         if running {
             // What a Thread's agent started in groups of its own is read before the hang-up: its end leaves them with nobody to find them by.
@@ -4564,6 +4574,7 @@ impl Server {
         self.lineage_shutdown();
         if self.standalone {
             let _ = self.flush_all_atomic(&config::data_dir());
+            pane_tape::sweep(&config::data_dir());
         }
         let panes: Vec<Arc<Pane>> = lock(&self.panes).drain().map(|(_, pane)| pane).collect();
         // What each Thread's agent started in groups of its own is read before the hang-up, while the agent is there to read it from.
@@ -6081,6 +6092,9 @@ fn resize(pane: &Pane, inner: &mut PaneInner, size: Size) {
         inner.term.resize(GridSize(size.cols as usize, size.rows as usize));
     }
     inner.size = size;
+    if cells_changed {
+        inner.tape_resized();
+    }
     pty::set_size(&pane.master, size);
     // The first key that follows is written behind a key that no program makes anything of, as a shell that reads its keys through the console would else lose the first of a line (`frames::SIZE_TAKEN`).
     #[cfg(windows)]
@@ -6094,6 +6108,7 @@ fn resize(pane: &Pane, inner: &mut PaneInner, size: Size) {
         pane.write(tsp.resize(size));
         let painted = tsp.paint();
         if !painted.is_empty() {
+            inner.tape_heard(&painted);
             inner.parser.advance(&mut inner.term, &painted);
             if !inner.subscribers.is_empty() {
                 pane.broadcast_output(inner, &painted);
@@ -6518,7 +6533,8 @@ fn keep_scrollback_in(server: &Server, state_dir: &std::path::Path, lines: usize
 }
 
 /// Keeps the scrollback of each pane on disk while its program is quiet (see `scrollsave`), when the setting
-/// `scrollback_saved` is not 0; when it is, what was kept is taken away. Only for the standalone server: one inside a
+/// `scrollback_saved` is not 0; when it is, what was kept is taken away. The same thread keeps the tapes of the panes
+/// that an agent is in (`pane_tape`), by the setting `terminal.pane_tape`. Only for the standalone server: one inside a
 /// window is private to it, nothing of it outlives the window, and nothing of it is written.
 fn start_saving(server: &Arc<Server>) {
     if !server.standalone {
@@ -6529,8 +6545,11 @@ fn start_saving(server: &Arc<Server>) {
         .name("scrollback saves".into())
         .spawn(move || {
             let mut lines = scrollsave::DEFAULT_LINES;
+            let mut taping = true;
+            let mut loaded = config::Config::default();
             let mut asked: Option<Instant> = None;
             let mut cleared = false;
+            let mut tapes_cleared = false;
             let mut looked = Instant::now();
             let mut log_looked = Instant::now();
             loop {
@@ -6550,10 +6569,13 @@ fn start_saving(server: &Arc<Server>) {
                     if asked.is_none() {
                         let _ = crate::checkpoint::prune_shadows();
                     }
-                    lines = config::Config::load().0.terminal.scrollback_saved;
+                    loaded = config::Config::load().0;
+                    lines = loaded.terminal.scrollback_saved;
+                    taping = loaded.terminal.pane_tape;
                     asked = Some(Instant::now());
                 }
                 keep_scrollback_in(&server, &config::data_dir(), lines, &mut cleared);
+                tape::keep_tapes_in(&server, &config::data_dir(), taping, &loaded, &mut tapes_cleared);
                 // What changed in who started whom since the last second is written, with the disk waited for here and never under a pane.
                 let _ = server.lineage_flush();
                 // So are the lines that the helpers of a Manager gave to the notes of its Project.
@@ -6903,6 +6925,8 @@ pub fn run_daemon() -> std::io::Result<()> {
 
     #[cfg(windows)]
     note_pid(&dir);
+    // The tapes that a server left when it was killed are of panes that are gone: this one has none yet.
+    pane_tape::sweep(&dir);
     let server = Server::new(true);
     // Who started whom is read before any pane is: a helper that was open when the last server went is Lost, and a Manager is known again.
     server.remember_in(&dir);
@@ -6929,6 +6953,7 @@ pub fn run_daemon() -> std::io::Result<()> {
                     idle = if empty { idle + 1 } else { 0 };
                     if idle >= 5 {
                         let _ = server.flush_all_atomic(&config::data_dir());
+                        pane_tape::sweep(&config::data_dir());
                         let _ = std::fs::remove_file(config::socket_path());
                         #[cfg(windows)]
                         let _ = std::fs::remove_file(config::data_dir().join(PID_FILE));
@@ -6958,6 +6983,7 @@ pub fn run_daemon() -> std::io::Result<()> {
     // pid file are not taken away, for a socket that no longer is this one's may be another server's.
     if ended.is_err() {
         let _ = server.flush_all_atomic(&dir);
+        pane_tape::sweep(&dir);
     }
     ended
 }
@@ -7151,6 +7177,10 @@ mod idle_tests;
 #[path = "server_light.rs"]
 mod light;
 
+/// The tape of an agent's pane: which panes have one, what is put on it, and what the saving thread does about the tapes.
+#[path = "server_tape.rs"]
+mod tape;
+
 /// What a pane holds for its program to read, and the answers that are not made when it holds too much (b2684).
 #[path = "server_unread.rs"]
 mod unread;
@@ -7205,6 +7235,11 @@ mod resend_tests;
 #[cfg(test)]
 #[path = "server_scroll_setting_tests.rs"]
 mod scroll_setting_tests;
+
+/// The tape of an agent's pane as the server lives it: which panes are taped, and what a closed pane and a switched-off setting take away.
+#[cfg(test)]
+#[path = "server_tape_tests.rs"]
+mod tape_tests;
 
 /// A start that names a parent the server never gave (b177): the number is taken as this server's own pane, and the caps, the report and
 /// the idempotence key all follow it. Why `cursio agent start|spawn|tab new --machine` do not send the number of a pane of this computer.
@@ -9685,6 +9720,7 @@ sleep 6
                 turn_started_at: Instant::now(),
                 stop_watch: crate::stop_watch::StopWatch::new(),
                 light: light::Light::new(),
+                tape: pane_tape::Tape::default(),
                 quiet: quiet::Quiet::default(),
                 done_held: None,
                 turn_check: Default::default(),

@@ -28,6 +28,7 @@ cursor-glow	Cursor glow
 font-ligatures	Ligatures
 font-force-styles	Force bold and italic styles
 scrollback-saved	Keep each pane’s history on disk
+pane-tape	Keep a tape of each agent pane
 recent-paths	Show recently used paths
 resize-anchors	Anchor the last line while resizing
 resize-slides	Slide lines while resizing

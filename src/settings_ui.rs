@@ -5035,6 +5035,7 @@ impl SettingsView {
                     "scrollback history save disk persist restore restart crash lines private colours folder only you can read",
                     None,
                 ),
+                (tr!("Keep a tape of each agent pane"), tr!(terminal_page::PANE_TAPE.0).to_string(), terminal_page::PANE_TAPE.1, None),
                 (tr!("Show recently used paths"), tr!(terminal_page::RECENT_PATHS.0).to_string(), terminal_page::RECENT_PATHS.1, None),
                 (tr!("Terminal command"), String::new(), terminal_command_row::TERMINAL_COMMAND_WORDS, None),
             ],

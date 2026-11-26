@@ -61,6 +61,12 @@ pub(super) fn weight_words(fixed: bool) -> &'static str {
 /// text system, which the table of the search is made without, so both are held here and a word of either finds the row.
 pub(super) const WEIGHT_WORDS: &str = "font weight light medium regular thin heavy terminal fixed by the font";
 
+/// What the row of the tape of agent panes says under its title, and the words a search for it goes by.
+pub(super) const PANE_TAPE: (&str, &str) = (
+    tr_const!("Keeps the last hour of what an agent\u{2019}s pane printed, up to 64 MB each, so the screen of ten minutes ago can be read back; off deletes the tapes"),
+    "tape record replay agent panes output hour read at minutes ago screen past what happened history private only you can read",
+);
+
 /// What the row of the recently used paths says under its title, and the words a search for it goes by.
 pub(super) const RECENT_PATHS: (&str, &str) = (
     tr_const!("Insert recent path also lists the paths of the commands you ran, not only the folders of your panes"),
@@ -1126,6 +1132,7 @@ impl SettingsView {
         let tab_menu = self.switch("tab-menu", config.terminal.tab_menu, Pick::TabMenu, cx);
         let at_once = self.switch("history-at-once", config.terminal.history_at_once, Pick::HistoryAtOnce, cx);
         let kept = self.switch("scrollback-saved", config.terminal.scrollback_saved > 0, Pick::ScrollbackSaved, cx);
+        let taped = self.switch("pane-tape", config.terminal.pane_tape, Pick::PaneTape, cx);
         let recents = self.switch("recent-paths", config.terminal.recent_paths, Pick::RecentPaths, cx);
         // The four that the file alone had: what a pane's shell is made to say, what the pane makes of it, and what a program may put on the
         // clipboard. "On" for the clipboard is `write`, the one thing a program is let do.
@@ -1389,6 +1396,7 @@ impl SettingsView {
                 "scrollback history save disk persist restore restart crash lines private colours folder only you can read",
                 kept,
             ),
+            self.row(tr!("Keep a tape of each agent pane"), tr!(PANE_TAPE.0), PANE_TAPE.1, taped),
             // The record that the paths come from is the one that the commands of this page keep; the switch is about what is listed of it.
             self.row(tr!("Show recently used paths"), tr!(RECENT_PATHS.0), RECENT_PATHS.1, recents),
             // Agents are carried on where agents are set: this page is about what a pane keeps, and says where the rest is.
