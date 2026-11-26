@@ -128,6 +128,8 @@ You get one agent that starts and leads the others, and one screen that shows th
 4. ⇧⌘\\ shows the Board: a card for each tab that has an agent, in the lanes Needs you, Working, Review and Done. A Manager's card has its helpers under it.
 5. When a helper asks, answer on its card.
 
+The Manager keeps notes for the project. Cursio adds a line to them when a helper starts, finishes, fails or asks, and the Manager adds its own (`cursio project notes add`), so a Manager that comes back after a restart, or a new one, begins with `cursio project notes` and knows where the work was. They are one text file for each project in Cursio's data folder, `manager-notes`, for you alone to read, and yours to edit.
+
 A tab lies in Needs you when an agent asks or has failed, or the checks of its pull request fail or a review of it asks for changes. It lies in Review when an agent finished and its folder has changes, or its pull request is open and waits to be looked at. Done also holds a pull request that was merged or closed.
 
 A helper never starts with more power than its Manager: such a start is refused whole, with exit 5. An agent may answer a helper's question or refuse its ask, but allowing what a helper asks is yours. `[orchestration]` in the config limits how far a Manager may go ([REFERENCE.md](REFERENCE.md#a-manager-and-its-helpers)).

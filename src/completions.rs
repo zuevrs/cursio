@@ -165,7 +165,7 @@ pub const VERBS: &[Verb] = &[
     verb(
         "project",
         "the folders and files of the project that a pane is in, and the text of one",
-        &["root", "files", "read"],
+        &["root", "files", "read", "notes"],
         &["--pane", "--find", "--limit", "--from", "--to", "--json", "--machine", "--help"],
         More::Paths,
     ),

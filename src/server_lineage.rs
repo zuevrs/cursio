@@ -165,6 +165,12 @@ impl Server {
         read
     }
 
+    /// The folder that the file is kept in (`remember_in`), none for a server that keeps none: what else this server writes for a person's Projects
+    /// goes beside it (`server_manager_notes`), and a server that keeps no file writes none of it.
+    pub(super) fn kept_in(&self) -> Option<std::path::PathBuf> {
+        lock(&self.memory.kept).path.as_deref().and_then(std::path::Path::parent).map(std::path::Path::to_path_buf)
+    }
+
     /// Writes the file when something changed since the last write, whole or not at all (`atomic_file`). Called with no pane's lock held. A file that could not be read when the
     /// memory began is read again first: while it cannot be, nothing is written and the memory stays here for the next try; once it can, what it has and what this
     /// server learned are one memory (`Lineage::adopt`), and that is what is written. A memory that knows nothing of the file is never put over it.

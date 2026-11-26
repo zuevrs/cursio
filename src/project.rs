@@ -18,6 +18,7 @@ use std::path::{Component, Path, PathBuf};
 pub(crate) mod command_words;
 pub use command_words::{command_words, is_agent_machinery, is_cursio_helper};
 pub mod threads;
+mod notes;
 #[cfg(test)]
 mod command_words_tests;
 #[cfg(test)]
@@ -46,6 +47,9 @@ usage: cursio project [--pane PANE] [--json] [--machine NAME] VERB ...
   thread ID [--tail N]        the last rows of an earlier Thread of the project (what the person asked, what the agent
                               said, the files it changed), by the session id that a message which names it gives: the
                               last 12 rows, or N, 40 at most; not the Thread of the pane itself, and none of another project
+  notes [add TEXT...]         the notes that the Manager of the project keeps: what its helpers did (Cursio adds a line when
+                              one starts, finishes, fails or asks) and what the Manager wrote itself, kept across a restart;
+                              `add` puts one line of yours at the end (a helper may not: only a Manager or a person adds)
 
 --pane is a pane of the window (a number or a name from `cursio ps`): the project it is in; without it, this folder's.
 A path is from the project's root, and stays inside it: `..` and links that lead out are refused. A file that is not
@@ -1179,6 +1183,7 @@ fn run(rest: &[String]) -> Result<(Said, bool), String> {
             let text = threads::read(&root, own.as_deref(), id, number(&args, "--tail")?)?;
             Said { json: json!({"ok": true, "root": root, "session": id.trim(), "text": text}), text }
         }
+        "notes" => notes::said(&root, &args)?,
         "services" => {
             // The person's own `[[service]]` entries for this folder come first, and a wrong one is told, as `cursio schedule` tells a wrong schedule.
             let (config, _) = crate::config::Config::load();
@@ -1258,6 +1263,8 @@ pub fn command(rest: &[String]) -> i32 {
     }
 }
 
+#[cfg(test)]
+mod notes_tests;
 #[cfg(test)]
 mod windows_tests;
 #[cfg(test)]
