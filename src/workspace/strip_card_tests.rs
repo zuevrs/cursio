@@ -94,3 +94,38 @@ fn the_card_stays_while_the_pointer_is_on_it(cx: &mut TestAppContext) {
     wait(handle, 900, cx);
     assert!(probe::drawn_of("tab-card-2").is_some(), "the card went while the pointer was on it");
 }
+
+/// More tabs than the strip holds, scrolled into the middle of them: GPUI keeps the box of each chip where the strip laid it out and the scroll moves what is drawn, so the chip that the
+/// pointer rests on is not inside the box that was kept for it, and the card, which gave way to the chip beside, never came (found by `card_row_said_gui` at seven tabs in 1320 points).
+#[gpui_kit::test]
+fn the_card_of_a_chip_of_a_strip_that_is_scrolled_comes_for_the_chip_that_the_pointer_rests_on(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        ws.config.tabs = TabsLayout::Horizontal;
+        for n in 0..30 {
+            tab_of(&mut ws, &[FIRST + n], &format!("tab {n}"), window, cx);
+        }
+        ws.active = 29;
+        ws
+    });
+    render_frame(handle, cx);
+    cx.update(|cx| {
+        view.update(cx, |ws, cx| {
+            ws.tab_scroll.set_offset(gpui_kit::point(gpui_kit::px(-600.0), gpui_kit::px(0.0)));
+            cx.notify();
+        })
+    });
+    wait(handle, 600, cx);
+    wait(handle, 600, cx);
+    let (scrolled, strip) = view.read_with(cx, |ws, _| (f32::from(ws.tab_scroll.offset().x), ws.tab_scroll.bounds()));
+    assert!(scrolled <= -100.0, "the strip stands scrolled ({scrolled})");
+    // The chip that is drawn in the middle of what the strip shows.
+    let middle = f32::from(strip.center().x);
+    let name = (0..30)
+        .map(|n| format!("tab-{n}"))
+        .find(|name| probe::drawn_of(name).is_some_and(|(x, _, width, ..)| x <= middle && middle <= x + width))
+        .unwrap_or_else(|| panic!("no chip is drawn in the middle of the strip ({middle}); seen:\n{}", probe::all()));
+    let card = name.replacen("tab-", "tab-card-", 1);
+    rest_on(handle, &name, cx);
+    assert!(probe::drawn_of(&card).is_some(), "the strip is scrolled by {scrolled} and the pointer rests on {name}, and {card} is not up; seen:\n{}", probe::all());
+}
