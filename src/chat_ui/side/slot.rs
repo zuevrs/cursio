@@ -49,6 +49,8 @@ pub(in crate::chat_ui) struct Slot {
     room: Rc<Cell<(f32, f32)>>,
     /// What the hand made of the card, which the window shares between its Threads (`SideMemory`).
     memory: SideMemory,
+    /// The newest questions that were asked on the side and answered, kept for the card that is asked for again; they go with the Thread (`earlier`).
+    earlier: earlier::Earlier,
     /// Only for the view that draws the rows of a side, never a Thread's own: the Thread that the side is beside, for `Add to the Thread`.
     pub(super) beside: Option<add_to_thread::Beside>,
 }
@@ -143,6 +145,12 @@ impl ChatView {
         self.side.open.is_some()
     }
 
+    /// The questions that this Thread remembers of its side, oldest first, for the tests.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn side_remembers(&self) -> Vec<String> {
+        self.side.earlier.questions()
+    }
+
     /// Types, as the input method would, into the field of the card when the keyboard is there: what a script's `type` step has for the card,
     /// which is no field of the window's own list. Whether the card took the words (the Thread's field is then not touched).
     pub(crate) fn side_type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -174,7 +182,8 @@ impl ChatView {
         let Some(made) = maker(cx, Start { line: plan.line.clone(), cwd: Some(plan.folder.clone()) }) else { return false };
         let (theme, mono, parent, room, memory) = (self.theme, self.mono.clone(), self.terminal.clone(), self.side.room.clone(), self.side.memory.clone());
         let thread = cx.entity().downgrade();
-        let card = cx.new(|cx| SideCard::new(made, &plan, parent, thread, theme, mono, room, memory, window, cx));
+        let earlier = self.side.earlier.list();
+        let card = cx.new(|cx| SideCard::new(made, &plan, parent, thread, theme, mono, room, memory, window, cx).with_earlier(earlier));
         // The keyboard was in the card (its field, or its close button), and the card goes: the Thread's own field takes it back, or the next Return and the
         // window's keys reach nothing until the person clicks.
         let closed = cx.subscribe_in(&card, window, |this, _, _: &Closed, window, cx| {
@@ -203,9 +212,17 @@ impl ChatView {
             }
             return;
         }
-        // The new side is made before the old one goes, so that a side that cannot be started leaves the card that says why the last one failed.
+        // The new side is made before the old one goes, so that a side that cannot be started leaves the card that says why the last one failed. What the old one
+        // had answered is remembered first, for the card of the new one lists it; where the new one cannot be made the old card is still the side's and remembers it
+        // when it ends, so the memory is put back as it was.
         let old = self.side.open.take();
+        let kept = self.side.earlier.clone();
+        if let Some(old) = &old {
+            let done = old.card.read(cx).answered(cx);
+            self.side.earlier.remember(done);
+        }
         if !self.ask_on_the_side(window, cx) {
+            self.side.earlier = kept;
             self.side.open = old;
             if let Some(open) = &self.side.open {
                 open.card.update(cx, |card, cx| card.say(tr!(NOT_OPENED).to_string(), cx));
@@ -236,9 +253,12 @@ impl ChatView {
         self.unqueue(place, text, cx);
     }
 
-    /// The side ends: its program is told to stop, its card goes, and nothing of it is left in this Thread (it never put a row in it).
+    /// The side ends: its program is told to stop, its card goes, and nothing of it is left in this Thread (it never put a row in it) but what the Thread remembers
+    /// of the questions that were answered (`earlier`), for the card that is asked for next.
     pub(crate) fn end_side(&mut self, cx: &mut Context<Self>) {
         if let Some(open) = self.side.open.take() {
+            let done = open.card.read(cx).answered(cx);
+            self.side.earlier.remember(done);
             open.card.update(cx, |card, cx| card.end(cx));
             cx.notify();
         }

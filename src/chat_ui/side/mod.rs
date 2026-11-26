@@ -14,7 +14,8 @@
 //! Here: `offer` (whether a Thread may have a side now, and what starts it), `line` (that start line), `phase` (the states a side goes through, as
 //! data), `layout` (where the card stands over its pane, as data), `slot` (what a Thread holds of its side and the doors into it), `card` (the card
 //! itself), `grips` (the person's hand on it: the head carries the card, the edges size it), `body` (its rows), `add_to_thread` (the button under a finished
-//! answer that quotes it into the Thread's field) and `words` (what a failed side says: one plain sentence, the agent's own text behind `Details`).
+//! answer that quotes it into the Thread's field), `earlier` (the newest five questions that were asked and answered, which the Thread keeps for the card that
+//! is asked for again) and `words` (what a failed side says: one plain sentence, the agent's own text behind `Details`).
 
 use super::*;
 
@@ -24,6 +25,8 @@ mod body;
 mod card;
 // The copy of a session that a side of omp ran in goes when the side ends.
 mod copies;
+// What a Thread remembers of its side's earlier questions, listed in the card that is asked for again (b2432).
+mod earlier;
 // The person's hand on the card: its head carries it, its left and bottom edges and the corner size it (`build279_side_card_moves_and_resizes`).
 mod grips;
 // The card's place over its pane is pure arithmetic, which the tests of the Thread read (`chat_ui/tests/side.rs`).
@@ -69,3 +72,6 @@ mod grips_tests;
 // What the guide says of the side card is what the card does: its button, its chip and its Escape, by the words they wear.
 #[cfg(test)]
 mod guide_tests;
+// Which exchanges of a side's log are kept for the card that is asked for again, and how many (b2432).
+#[cfg(test)]
+mod earlier_tests;

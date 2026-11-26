@@ -47,9 +47,9 @@ pub(in crate::chat_ui) struct Kept;
 pub(in crate::chat_ui) struct SideCard {
     pub(super) theme: Theme,
     /// The program of the side and what it tells: held here, never in a tab.
-    terminal: Entity<Terminal>,
+    pub(super) terminal: Entity<Terminal>,
     /// The view whose rows are drawn here (`body`): over the side's terminal and not drawn as a Thread.
-    view: Entity<ChatView>,
+    pub(super) view: Entity<ChatView>,
     pub(super) field: Entity<TextareaState>,
     field_focus: FocusHandle,
     /// The stop of the Tab key that the close button is.
@@ -67,6 +67,10 @@ pub(in crate::chat_ui) struct SideCard {
     began: Instant,
     /// Whether the Thread that the card is beside is at work: the head says that the side may lack the newest words while it is (`STALE`). The card is drawn again only when this turns.
     parent_working: bool,
+    /// What the Thread remembered of its earlier questions on the side when this card was made, oldest first (`earlier`): listed in a block over the rows.
+    pub(super) earlier: Vec<earlier::Exchange>,
+    /// Which of those are open to their answer, by their place in the list.
+    pub(super) earlier_open: HashSet<usize>,
     /// The questions of the side's agent that were answered with no, by their number.
     refused: HashSet<u64>,
     /// What the card says of what was typed, when it was not sent, or of a door that is shut (`say`).
@@ -198,6 +202,8 @@ impl SideCard {
             copy_of: (plan.card.id == crate::vendors::VendorId::Omp).then(|| plan.session.clone()),
             began: Instant::now(),
             parent_working,
+            earlier: Vec::new(),
+            earlier_open: HashSet::new(),
             refused: HashSet::new(),
             said: None,
             waiting_since: None,
@@ -867,8 +873,9 @@ impl Render for SideCard {
             .size_full()
         };
         let grips = if sheet { Vec::new() } else { self.grips(cx) };
+        let earlier = self.earlier_block(cx);
         let frame = named(
-            frame.child(header).children(rows).children(spacer).children(live).children(state).children(note).children(field).child(sized).children(grips),
+            frame.child(header).children(earlier).children(rows).children(spacer).children(live).children(state).children(note).children(field).child(sized).children(grips),
             || "chat-side-card".to_string(),
         );
         // The root takes no mouse of its own: what is not the card is the Thread's, and goes on being touched. It listens to the drag of the card's head and edges
