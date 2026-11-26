@@ -1522,6 +1522,12 @@ mod pane_tools_tests;
 mod thread_unread;
 #[cfg(all(test, feature = "offscreen"))]
 mod thread_unread_tests;
+// Mark as unread on any tab or pane, Option-Command-U, and the marks that a file keeps over a restart (`unread_marks`, his b4146).
+mod unread_marks;
+#[cfg(test)]
+mod unread_marks_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod unread_marks_window_tests;
 
 // The panes of a tab as one surface cut by thin lines, the second look beside the cards (`pane_surface`, b3440): the drawing, and the tests of the arithmetic of it as the window lays it out.
 mod sheet_look;
@@ -2837,6 +2843,8 @@ pub struct Workspace {
     /// Programs the user said are no agents (until Cursio is opened again).
     not_agents: HashSet<String>,
     mark_menu: Option<MarkMenu>,
+    /// The panes that the person marked as unread, as the file keeps them, and the pane that was marked while in front (`unread_marks.rs`).
+    unread: unread_marks::State,
     /// The name of a pane being typed, while its card is open (`pane_names.rs`).
     pane_naming: Option<pane_names::PaneNaming>,
     /// Where the keyboard is while the menu to mark a pane is open, so that Esc closes it.
@@ -3692,6 +3700,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_open_sessions))
             .on_action(cx.listener(Self::on_open_notices))
             .on_action(cx.listener(Self::on_pin_tab))
+            .on_action(cx.listener(Self::on_mark_as_unread))
             .on_action(cx.listener(Self::on_reopen_closed_tab))
             .on_action(cx.listener(Self::on_new_thread))
             .on_action(cx.listener(Self::on_new_thread_on_computer))

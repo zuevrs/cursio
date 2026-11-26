@@ -71,12 +71,16 @@ fn the_menu_of_a_finished_agent_that_was_not_looked_at_says_mark_as_read_and_one
 }
 
 #[gpui_kit::test]
-fn an_agent_at_work_and_the_agent_in_front_have_no_line_to_mark_them_as_unread(cx: &mut TestAppContext) {
+fn an_agent_at_work_has_no_line_to_mark_it_as_unread_and_the_agent_in_front_has_it_once_its_work_was_read(cx: &mut TestAppContext) {
     let (_guard, handle, view) = two_agents(cx);
-    // The first agent is the one in front: looking at it clears what rings, so a mark that said it was not looked at would be gone with the next frame.
+    // MENDED to the new fact (his b4146): the agent in front has the line to mark it as unread once what it did was read. It had none while the next frame looked at the pane and put the
+    // ring out; a pane that is marked while it is in front is left alone until it has been left now (`unread_marks.rs`). While what it did rings, its line is still Mark as read.
     say(cx, &view, 1, crate::wire::AgentState::Done);
     let lines = head_menu(cx, handle, &view, 1);
-    assert!(!lines.iter().any(|name| name == "pane-menu-mark-unread"), "the agent in front: {lines:?}");
+    assert!(!lines.iter().any(|name| name == "pane-menu-mark-unread") && lines.iter().any(|name| name == "pane-menu-mark-read"), "the agent in front that is done: {lines:?}");
+    click(cx, handle, "pane-menu-", "pane-menu-mark-read");
+    let lines = head_menu(cx, handle, &view, 1);
+    assert!(lines.iter().any(|name| name == "pane-menu-mark-unread"), "the agent in front, once it was read: {lines:?}");
     put_the_menu_away(cx, handle, &view);
     // The second one is at work again: nothing has been said that could be read or not.
     say(cx, &view, 2, crate::wire::AgentState::Working);

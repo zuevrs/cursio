@@ -258,6 +258,8 @@ actions!(
         // Option-Shift-Tab in the field of the Thread: the keyboard goes back to the stop before the field, the chips over it and then the strip of the person's messages, whichever the agent is and
         // whether it lists modes or none (`chat_ui/key_steps.rs`; the row `chat-field-back`). Shift-Tab is the key of the agent's mode where it lists one (`CycleMode`).
         ChatFieldBack,
+        // Mark as Unread on the pane that has the keyboard, whatever it is: a Terminal, a Browser or a Thread (`palette::Command::MarkAsUnread`, `workspace/unread_marks.rs`). Its key is Option-Command-U (`keymap/table.rs`).
+        MarkAsUnread,
     ]
 );
 

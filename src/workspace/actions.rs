@@ -84,6 +84,8 @@ impl Workspace {
                     self.set_pinned(id, false, cx);
                 }
             }
+            // The pane that has the keyboard rings as an unread one, and the file keeps the mark (`unread_marks.rs`, his b4146).
+            Command::MarkAsUnread => self.mark_front_unread(cx),
             // The row mutes the tab in front, or lets it speak again when it is muted (b4152). `set_tab_muted` is the one function that the line of the tab's menu runs as well.
             Command::MuteTab => {
                 if let Some(tab) = self.tabs.get(self.active) {

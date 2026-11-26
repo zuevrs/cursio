@@ -403,6 +403,9 @@ pub static ROWS: &[Row] = &[
     row("focus-back-in-tab", tr_const!("Focus back in tab"), Group::Panes, || Box::new(FocusBackInTab), &[at(WORKSPACE, &["ctrl-cmd-shift-b"])]),
     // Cursor's key for the list of its keys: Control-Shift-/ (`keybindingHelp`), free here. It is not quiet: pressed while the palette is open, it puts the page of the keys in the palette's place.
     Row { quiet: false, ..row("show-keyboard-shortcuts", tr_const!("Show keyboard shortcuts"), Group::App, || Box::new(ShowKeyboardShortcuts), &[at(ANY, &["ctrl-shift-/"])]) },
+    // Mark as unread (`workspace/unread_marks.rs`, his b4146): the pane that has the keyboard, whatever it is, rings as an unread one. Option-Command-U was free in this table, and it sits with the
+    // other Option-Command letters of the tabs (Pin tab's P, New Terminal's T).
+    row("mark-as-unread", tr_const!("Mark as unread"), Group::Tabs, || Box::new(MarkAsUnread), &[at(WORKSPACE, &["alt-cmd-u"])]),
 ];
 
 /// The contexts that keep Tab for themselves: the window root binds Tab and Shift-Tab to move the focus, and a terminal needs them as plain keys,

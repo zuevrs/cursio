@@ -142,3 +142,4 @@ go-to-recent-pane-in-tab | Workspace: ctrl-cmd-shift-r | no key: its Mac chord h
 focus-back-in-window | Workspace: ctrl-cmd-b | no key: its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants
 focus-back-in-tab | Workspace: ctrl-cmd-shift-b | no key: its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants
 show-keyboard-shortcuts | any: ctrl-shift-/ | any: ctrl-shift-/
+mark-as-unread | Workspace: alt-cmd-u | Workspace: alt-shift-i

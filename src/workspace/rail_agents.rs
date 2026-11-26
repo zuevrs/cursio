@@ -120,7 +120,8 @@ impl Workspace {
                     (None, _) if terminal.tsp().is_running() => (rail::Look::Working, false),
                     (None, Some(Seen::Asking)) => (rail::Look::Waiting, true),
                     (None, Some(Seen::Working)) => (rail::Look::Working, true),
-                    (None, None) if pane.attention => (rail::Look::Waiting, true),
+                    // A pane that rings because the person marked it is not one that went quiet after working: it is read as one that said nothing, and the badge gives it the quiet dot (`unread_marks.rs`).
+                    (None, None) if pane.attention && !self.unread_by_hand(id) => (rail::Look::Waiting, true),
                     (None, None) => (rail::Look::Idle, false),
                 };
                 let silence = self.silence_of(process, terminal.status.is_some() || tsp_active, pane.seen.is_some());
@@ -239,6 +240,8 @@ impl Workspace {
         if crate::notify::window_active(window)
             && self.in_front
             && let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused)
+            // A pane that was marked as unread while it was in front is left alone until it has been left (`unread_marks.rs`).
+            && self.unread.looks_at(id)
             && let Some(pane) = self.panes.get_mut(&id)
             && pane.attention
         {
@@ -388,7 +391,10 @@ impl Workspace {
                 // told, and the pane asks for no one: the address in its head is what does.
                 if pane.browser.is_some() {
                     let globe = mark::browser_tile();
-                    return Some(Badge { pane: *id, face: globe.face, tint: globe.tint, look: rail::Look::Idle, unseen: false, limit: false, said: browser_view::BROWSER_NAME.to_string() });
+                    // A Browser pane that the person marked as unread rings as a quiet dot, as an agent does that finished while nobody was there (`unread_marks.rs`); nothing else rings it.
+                    let marked = self.unread_by_hand(*id);
+                    let look = if marked { rail::Look::Done } else { rail::Look::Idle };
+                    return Some(Badge { pane: *id, face: globe.face, tint: globe.tint, look, unseen: marked, limit: false, said: browser_view::BROWSER_NAME.to_string() });
                 }
                 match agents.iter().find(|agent| agent.key == (self.machine.clone(), *id)) {
                     Some(agent) => {
@@ -399,6 +405,13 @@ impl Workspace {
                             Some(crate::waiting::Standing::Asks(title)) => Some(title.as_str()),
                             _ => None,
                         };
+                        // A failure that was seen is over, as far as a tab goes.
+                        let look = match queued {
+                            rail::Look::Error if !pane.attention => rail::Look::Idle,
+                            look => look,
+                        };
+                        // An agent that was looked at and that the person marked as unread rings as one that finished while nobody was there: `Idle` has no dot (`unread_marks.rs`).
+                        let look = if look == rail::Look::Idle && self.unread_by_hand(*id) { rail::Look::Done } else { look };
                         Some(Badge {
                             pane: *id,
                             face: match pane.mark.glyph_path() {
@@ -407,11 +420,7 @@ impl Workspace {
                                 None => own_face(Some(agent), leaves.len() > 1),
                             },
                             tint: agent.tint(),
-                            // A failure that was seen is over, as far as a tab goes.
-                            look: match queued {
-                                rail::Look::Error if !pane.attention => rail::Look::Idle,
-                                look => look,
-                            },
+                            look,
                             unseen: pane.attention,
                             limit: rail::stopped_at_limit(queued, agent.message.as_deref()),
                             said: {
@@ -428,16 +437,26 @@ impl Workspace {
                     // password asks for the person as an agent does, and says what for (`reason.rs`).
                     None => {
                         let password = self.reason_of_pane(*id) == Some(crate::reason::Reason::Password);
+                        // What the person marked as unread is a quiet dot, as an agent's that finished while nobody was there; a bell that rang is a shell that wants them (`unread_marks.rs`).
+                        let marked = pane.attention && self.unread_by_hand(*id);
                         Some(Badge {
                             pane: *id,
                             face: widgets::Face::Glyph(pane.mark.glyph_path().unwrap_or(assets::PROMPT)),
                             tint: widgets::Tint { rgb: pane.mark.tint_rgb().unwrap_or(SHELL_GREY), chosen: !pane.mark.is_empty() },
-                            look: if pane.attention || password { rail::Look::Waiting } else { rail::Look::Idle },
+                            look: if password {
+                                rail::Look::Waiting
+                            } else if marked {
+                                rail::Look::Done
+                            } else if pane.attention {
+                                rail::Look::Waiting
+                            } else {
+                                rail::Look::Idle
+                            },
                             unseen: pane.attention,
                             limit: false,
                             said: if password {
                                 tr_f!("Shell \u{b7} {}", crate::reason::told(rail::Look::Waiting.word(), Some(crate::reason::Reason::Password), 80))
-                            } else if pane.attention {
+                            } else if pane.attention && !marked {
                                 tr!("Shell \u{b7} wants you").to_string()
                             } else {
                                 tr!("Shell").to_string()

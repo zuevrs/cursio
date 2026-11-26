@@ -777,6 +777,9 @@ pub enum Command {
     /// The report that the page Diagnostics copies for an issue goes on the clipboard, as that page's `Copy report` puts it there (`workspace/palette_words.rs`, his b4163): the version, the build and the
     /// system, then each part of the page in the doctor's words. It has no environment, no token and no key in it, and no word of any message. It has no key of its own.
     CopyDebugInfo,
+    /// The pane that has the keyboard rings as an unread one, whatever it is, a Terminal, a Browser or a Thread (`workspace/unread_marks.rs`, his b4146): the dot of its tab, the count of the Dock
+    /// and the jump key follow it, a look at the pane puts it out, and the mark is kept over a restart. Offered where the pane can be marked (`card/read_marks.rs`). Its key is Option-Command-U.
+    MarkAsUnread,
 }
 
 impl Command {
@@ -1051,6 +1054,7 @@ impl Command {
         Command::SetUpdateChannel,
         Command::SetUpdateAutomation,
         Command::CopyDebugInfo,
+        Command::MarkAsUnread,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1329,6 +1333,7 @@ impl Command {
             Command::SetUpdateChannel => tr_const!("Set update channel..."),
             Command::SetUpdateAutomation => tr_const!("Set update automation..."),
             Command::CopyDebugInfo => tr_const!("Copy debug info"),
+            Command::MarkAsUnread => tr_const!("Mark as unread"),
         }
     }
 
@@ -1663,6 +1668,7 @@ impl Command {
             Command::ShowKeyboardShortcuts => "show-keyboard-shortcuts",
             Command::HardReload => "hard-reload",
             Command::Redo => "redo-archive",
+            Command::MarkAsUnread => "mark-as-unread",
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
             Command::Quit => "quit",
@@ -2085,6 +2091,7 @@ impl Command {
             Command::SetUpdateChannel => tr_const!("set update channel stable preview beta pre-release release version cursio"),
             Command::SetUpdateAutomation => tr_const!("set update automation automatic automatically auto download install look check manual cursio"),
             Command::CopyDebugInfo => tr_const!("copy debug info diagnostics report issue clipboard paste doctor health hooks plugins cursio"),
+            Command::MarkAsUnread => tr_const!("mark as unread read unseen ring dot bell badge flag later come back tab pane terminal browser thread agent notification"),
         }
     }
 }

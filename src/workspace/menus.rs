@@ -138,8 +138,8 @@ pub(super) struct PaneFacts {
     /// "Restart shell": a Terminal's, in the lines of its screen; greyed with its reason where the pane is no shell, the server is older or the link
     /// is down (`Workspace::restart_not_now`).
     pub restart: Option<MenuLine>,
-    /// "Mark as read" for an agent that finished or failed while nobody looked, "Mark as unread" for one that was looked at (`Workspace::read_line`, b3705): the head's, first
-    /// in the lines that are of the session.
+    /// "Mark as read" for a pane that rings (an agent that finished or failed while nobody looked, or a pane that was marked), "Mark as unread" for one that was looked at
+    /// (`Workspace::read_line`, b3705, and for every pane that is no page: b4146): the head's, first in the lines that are of the session.
     pub read: Option<MenuLine>,
     /// The lines for the link or the path under the pointer where the menu was asked for (`link_lines_at`); none where it was not on one, and in the head's menu, which is not
     /// asked from a place on the screen.
@@ -303,7 +303,9 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
     if kind == PaneMenuKind::Head {
         let shown: Vec<String> = groups.iter().flatten().map(|line| line.key.clone()).collect();
         let mut pane_group: Vec<MenuLine> = break_out.into_iter().chain(window).collect();
-        let mut session_group: Vec<MenuLine> = read.into_iter().collect();
+        // A Thread whose last turn has work that was looked at has its own Mark as unread in the head's lines (`thread_unread.rs`); it rings the pane too (`line_do`), so the menu has the one line.
+        let thread_marks = head.iter().any(|line| matches!(line.what, LineDo::Head(HeaderMenuDo::MarkThreadUnread)));
+        let mut session_group: Vec<MenuLine> = read.into_iter().filter(|line| !(thread_marks && line.key == "mark-unread")).collect();
         for line in head.into_iter().filter(|line| !shown.contains(&line.key)).map(pictured) {
             if matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::CopyThreadMarkdown | HeaderMenuDo::ExportThread | HeaderMenuDo::ExportThreadMarkdown | HeaderMenuDo::MarkThreadUnread | HeaderMenuDo::OmpSettings)) {
                 session_group.push(line);
@@ -573,6 +575,8 @@ impl Workspace {
         groups.extend([
             split_lines().into_iter().chain(moves.zoom).chain(move_to).collect::<Vec<_>>(),
             moves.break_out.into_iter().collect(),
+            // Mark as read while the pane rings, as unread while it does not (b4146): the Browser pane has them as every pane has; a page of a new tab has none.
+            self.read_line(id, cx).into_iter().collect(),
             std::iter::once(close_line(in_tab == Some(1))).chain(in_tab.filter(|panes| *panes > 1).map(|_| close_others_line())).collect(),
         ]);
         PaneMenuLines { groups: groups.into_iter().filter(|group| !group.is_empty()).collect() }
@@ -740,6 +744,11 @@ impl Workspace {
     pub(super) fn line_do(&mut self, what: LineDo, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         match what {
             LineDo::Pane(what) => self.pane_menu_do(what, id, window, cx),
+            LineDo::Head(HeaderMenuDo::MarkThreadUnread) => {
+                self.header_menu_do(HeaderMenuDo::MarkThreadUnread, id, window, cx);
+                // The pane rings for it as it does for every pane that is marked as unread (`unread_marks.rs`): the Thread's line is the menu's one Mark as unread.
+                self.mark_pane_unread(id, cx);
+            }
             LineDo::Head(what) => self.header_menu_do(what, id, window, cx),
             LineDo::Carry(what) => self.carry_do(what, id, at, window, cx),
             LineDo::Manager(what) => self.manager_do(what, id, window, cx),

@@ -319,3 +319,5 @@ right	cursio::QueueRowEdit	QueueRows
 cmd-backspace	cursio::QueueRowRemove	QueueRows
 enter	cursio::QueueRowSend	QueueRows
 space	cursio::QueueRowSend	QueueRows
+alt-cmd-u	cursio::MarkAsUnread	Workspace
+alt-cmd-u	zed::NoAction	Palette

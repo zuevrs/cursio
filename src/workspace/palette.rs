@@ -838,6 +838,8 @@ impl Workspace {
                     Command::HandOffIssueHere => self.files.tree.is_some(),
                     // Only over a Thread that may be asked something beside (or already has the card open): the same question as the menu's.
                     Command::AskOnTheSide => front.is_some_and(|tab| self.side_thread_in(tab.focused, cx).is_some()),
+                    // The pane that has the keyboard, where it can be marked as unread: not a page, not one that rings, not an agent at work (`card/read_marks.rs`, his b4146).
+                    Command::MarkAsUnread => front.is_some_and(|tab| self.can_mark_unread(tab.focused, cx)),
                     // The pin and the project line that fit the tab in front; what needs another tab, or a closed one.
                     Command::PinTab => !front.is_some_and(|tab| tab.pinned),
                     Command::UnpinTab => front.is_some_and(|tab| tab.pinned),

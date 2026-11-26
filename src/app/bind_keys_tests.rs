@@ -170,8 +170,9 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // beside Show the board's where the table binds them: 318 + 2 = 320 on the stack, and the line that closes the offer is two places later (line 310 of the file).
     // Mended again to the new fact in b4180 (the key back from the field of a Thread): one line more, `alt-shift-tab` for Go back from the field in the context of the Thread, put after End's two where the
     // table binds it: 320 + 1 = 321 on the stack, and the line that closes the offer is one place later (line 311 of the file).
+    // Mended again to the new fact in Mark as unread (his b4146): two lines more, `alt-cmd-u` for it in the Workspace and its quiet line in the Palette, put at the end of the list (no other line has that chord): 321 + 2 = 323 on the stack.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 321);
+    assert_eq!(lines.len(), 323);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
     assert_eq!(lines[311], "escape\tcursio::OfferClose\tOffering > Input");
 }
