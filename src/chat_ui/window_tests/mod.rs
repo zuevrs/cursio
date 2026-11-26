@@ -849,3 +849,5 @@ mod ask_min_ticks;
 mod computer_card;
 // The panel of omp's own side question (`/btw`, b2395): what the card sends to omp and shows of its answers, and that the card of a side is what it was.
 mod btw_panel;
+// A Task that has cost its budget: the agent is stopped once, one card over the field says so, nothing is sent until `Add` gives the Task room, and what was added holds for the Task (b1721).
+mod task_budget;

@@ -3447,3 +3447,10 @@ Signed out {label} from {name}.	Вы вышли из {name}: {label}.
 Signed out of {name}.	Вы вышли из {name}.
 {name} is still signed in through {source}.	{name} всё ещё подключён через {source}.
 Signing out of {name} failed: {why}	Не удалось выйти из {name}: {why}
+# The budget of a Task (b1721): the row of the Subscriptions page and the card over the field of a Thread whose Task has used it (src/task_budget.rs, chat_ui/budget_guard.rs)
+Task budget	Бюджет задачи
+Stops the agent of a Task when it has cost this much, for agents that say what they cost	Останавливает агента задачи, когда она обошлась в такую сумму; считаются агенты, которые сообщают свою стоимость
+This Task has used its budget	Бюджет этой задачи израсходован
+It has cost {spent} of its {allowed}. Nothing is sent until you add to the budget	Потрачено {spent} из {allowed}. Пока вы не добавите к бюджету, ничего не отправляется
+Add {amount}	Добавить {amount}
+Stopped: this Task cost {spent}, over its budget of {allowed}	Остановлено: задача обошлась в {spent}, бюджет — {allowed}

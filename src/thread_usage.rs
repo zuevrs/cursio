@@ -438,6 +438,24 @@ fn same_root(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// What the Threads that were recorded in `dir` cost in the folder `root` and the folders inside it, in nanodollars, over the days that the file keeps. A record whose folder is spelled another
+/// way through a link than `root` is spelled is found by the real path of `root` as well. A session that said nothing of its cost adds nothing.
+pub fn cost_nanos_in_dir(dir: &Path, root: &Path, now: SystemTime) -> u64 {
+    let cutoff = now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs().saturating_sub(KEEP_WINDOW_SECS);
+    let real = crate::os_fs::canonical(root).ok();
+    load_in(dir)
+        .records
+        .iter()
+        .filter(|rec| rec.at >= cutoff)
+        .filter(|rec| rec.cwd.starts_with(root) || real.as_deref().is_some_and(|real| rec.cwd.starts_with(real)))
+        .fold(0u64, |sum, rec| sum.saturating_add(rec.cost_nanos))
+}
+
+/// `cost_nanos_in_dir` from where Thread usage is kept: nothing where no place is set.
+pub fn cost_nanos_in(root: &Path, now: SystemTime) -> u64 {
+    state_dir().map_or(0, |dir| cost_nanos_in_dir(&dir, root, now))
+}
+
 #[cfg(test)]
 mod epoch_tests;
 #[cfg(test)]
@@ -454,6 +472,8 @@ mod odd_folder_tests;
 mod sync_tests;
 #[cfg(test)]
 mod rows_tests;
+#[cfg(test)]
+mod task_cost_tests;
 
 #[cfg(test)]
 mod tests {

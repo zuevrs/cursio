@@ -5273,6 +5273,9 @@ pub struct Config {
     /// The most Threads that may work at once on this computer (`max_working_threads()` is the answer; the file's own word is kept so that no limit is not written
     /// out). A message that comes while that many work waits in its Thread's queue and goes when one stops (`acp/engine/room.rs`). `0`, or no key, is no limit.
     pub max_working_threads: Option<u32>,
+    /// What a Task may cost, in dollars, for the agents that say what their turns cost (`task_budget()` is the answer; the file's own word is kept so that no budget is not written out).
+    /// When a Task has cost that much its agent is stopped and its Thread sends nothing more until the person adds to the budget (`task_budget.rs`). `0`, or no key, is no budget.
+    pub task_budget: Option<u32>,
     /// Whether the Mac may go to sleep by itself while an agent works in the window (`keep_awake`: `off` unless the file says
     /// `while_working`). The window's own hold is `workspace/awake.rs`; Settings, General has the choice.
     pub keep_awake: KeepAwake,
@@ -5742,6 +5745,7 @@ impl Default for Config {
             hide_private: false,
             search_threads_mb: None,
             max_working_threads: None,
+            task_budget: None,
             keep_awake: KeepAwake::Off,
             projects: project::Projects::default(),
             keys: KeysConfig::default(),
@@ -5984,6 +5988,11 @@ impl Config {
     /// The most Threads that may work at once on this computer, when the person limits it: none where the file says nothing or says `0`.
     pub fn max_working_threads(&self) -> Option<u32> {
         self.max_working_threads.filter(|most| *most > 0)
+    }
+
+    /// What a Task may cost, in dollars, when the person sets a budget: none where the file says nothing or says `0`.
+    pub fn task_budget(&self) -> Option<u32> {
+        self.task_budget.filter(|dollars| *dollars > 0)
     }
 
     /// The person's own instructions as they are sent to an agent (`custom_instructions`): trimmed and cut at the most, and empty where there are none,
@@ -7765,6 +7774,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # work waits in its Thread's Queue and goes when one stops; Send now sends it at once. 0, or leaving this out, is no limit. Settings, Agents has the
 # same number.
 # max_working_threads = 0
+# What a Task may cost, in dollars, for the agents that say what their turns cost. When a Task has cost that much its agent is stopped, and its Thread sends nothing more until you
+# press Add, which gives the Task the same amount again. 0, or leaving this out, is no budget. Settings, Usage and limits has the same number.
+# task_budget = 0
 # Whether the Mac may go to sleep by itself while an agent works. "off" leaves it to macOS; "while_working" stops the Mac's idle sleep
 # for as long as any agent is working in the window and for 20 seconds after the last one stops. The display is not kept awake, and
 # closing the lid still puts the Mac to sleep. Settings, Appearance has the same choice.
@@ -11875,6 +11887,9 @@ mod capture_tests;
 // The key `max_working_threads`: how many Threads may work at once on this computer; no limit until a person sets one.
 #[cfg(test)]
 mod work_limit_tests;
+// The key `task_budget`: what a Task may cost, in dollars, before its agent is stopped; no budget until a person sets one.
+#[cfg(test)]
+mod task_budget_tests;
 // `send_with` and `send_while_working`: which key sends a message from a Thread's field, and what it does while the agent works.
 #[cfg(test)]
 mod send_keys_tests;

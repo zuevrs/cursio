@@ -371,6 +371,8 @@ mod leaving;
 mod cold_ask;
 // The offer to compact a quiet Thread that holds a lot (b2837): one card over the field, `Compact` and `Not now`, once for each quiet.
 mod compact_offer;
+// The budget of a Task (b1721): the agent is stopped when the Task has cost what it may, and one card over the field says so with `Add`.
+mod budget_guard;
 // `Resume at 18:40` on the limit line and what the line shows while it waits (b2064); the window's side is `workspace/limit_go_on/hand.rs`.
 mod resume_at;
 pub use resume_at::{ResumeState, Said};
@@ -1342,6 +1344,8 @@ pub struct ChatView {
     cold_wanted: Option<bool>,
     /// The offer to compact a quiet Thread (`compact_offer.rs`): where the window says whether it offers, and the quiet that was answered.
     compact: compact_offer::Memory,
+    /// What a Task may cost and what this Thread's Task has cost (`budget_guard.rs`): the window pushes the number, and the Thread looks at the cost at each program news.
+    budget: budget_guard::Memory,
     /// What the window says of the go-on by hand of the stop at a row, asked while the limit line draws (`resume_at.rs`): none where nothing gave it, which offers nothing.
     resume_source: Option<resume_at::Source>,
     /// The rows that came a moment ago, by their place: what each was when it came, and when. They fade in, once, and only where motion
@@ -2149,6 +2153,7 @@ impl ChatView {
             cold_source: None,
             cold_wanted: None,
             compact: compact_offer::Memory::default(),
+            budget: budget_guard::Memory::of(config_of_the_thread().task_budget()),
             resume_source: None,
             arrived: HashMap::new(),
             empty: true,

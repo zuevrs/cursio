@@ -194,6 +194,9 @@ mod wall_clock_bound_tests;
 mod term_hostile_window_tests;
 #[cfg(test)]
 mod term_cancelled_sequence_tests;
+// What a Task may cost before its agent is stopped (`task_budget` of the file): the rules and the file, read by the Thread and by the Subscriptions page.
+#[cfg(feature = "gui")]
+mod task_budget;
 mod thread_title;
 mod thread_usage;
 // What the agents used lately, for the Subscriptions page of the settings (`build280_subscriptions_place`).
