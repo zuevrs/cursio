@@ -9,7 +9,15 @@ use crate::config::{BoldItalic, FontWeight, NoticePosition, SoundVolume};
 use crate::palette::Command;
 use gpui_kit::TestAppContext;
 
-const LISTS: [Command; 4] = [Command::ChangeFontWeight, Command::ChangeSoundVolume, Command::ChangeNoticePosition, Command::ChangeFontStyle];
+// Mended to the new fact (his b4163): six lists, with `Set update channel...` and `Set update automation...` after the four.
+const LISTS: [Command; 6] = [
+    Command::ChangeFontWeight,
+    Command::ChangeSoundVolume,
+    Command::ChangeNoticePosition,
+    Command::ChangeFontStyle,
+    Command::SetUpdateChannel,
+    Command::SetUpdateAutomation,
+];
 
 #[test]
 fn each_list_has_one_value_in_use_and_each_pick_is_written_and_read_back_as_that_value() {

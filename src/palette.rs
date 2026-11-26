@@ -762,6 +762,21 @@ pub enum Command {
     /// The Help menu's Copy Diagnostics (b2577): a short text of what lately happened to the window, on the clipboard, for whoever looks into a fault (`diary.rs`). It has no key of its own: Windows has no
     /// menu bar, so this is its door there.
     CopyDiagnostics,
+    /// The keyboard goes to the filter at the foot of the tab list, which opens for it as it opens for a press on the foot (`workspace/foot_filter.rs`, his b4163). It is listed where that filter is drawn: the
+    /// tabs are in the list and the list is not put away or hiding. It has no key of its own.
+    FocusFilter,
+    /// Reads the sessions that are over again now, and not when they are due (`workspace/palette_words.rs`, his b4163): the list or the card that shows them is drawn from what is read. It is listed while the
+    /// sessions are shown, as rows of the tab list or as the card, and has no key of its own.
+    RefreshSessions,
+    /// Which releases the look for a newer Cursio reads, picked from a list: Stable or Preview, with the one in use ticked (`workspace/setting_lists.rs`, his b4163). It writes what the choice on Settings, About
+    /// writes, and has no key of its own.
+    SetUpdateChannel,
+    /// How far Cursio looks after its own updates, picked from a list: not at all, look only, look and download, or (where the build can) install by itself, with the one in use ticked
+    /// (`workspace/setting_lists.rs`, his b4163). It writes what the three switches of Settings, About write, and has no key of its own.
+    SetUpdateAutomation,
+    /// The report that the page Diagnostics copies for an issue goes on the clipboard, as that page's `Copy report` puts it there (`workspace/palette_words.rs`, his b4163): the version, the build and the
+    /// system, then each part of the page in the doctor's words. It has no environment, no token and no key in it, and no word of any message. It has no key of its own.
+    CopyDebugInfo,
 }
 
 impl Command {
@@ -1031,6 +1046,11 @@ impl Command {
         Command::HardReload,
         Command::Redo,
         Command::CopyDiagnostics,
+        Command::FocusFilter,
+        Command::RefreshSessions,
+        Command::SetUpdateChannel,
+        Command::SetUpdateAutomation,
+        Command::CopyDebugInfo,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1304,6 +1324,11 @@ impl Command {
             Command::HardReload => tr_const!("Hard reload"),
             Command::Redo => tr_const!("Redo"),
             Command::CopyDiagnostics => tr_const!("Copy diagnostics"),
+            Command::FocusFilter => tr_const!("Focus filter"),
+            Command::RefreshSessions => tr_const!("Refresh sessions"),
+            Command::SetUpdateChannel => tr_const!("Set update channel..."),
+            Command::SetUpdateAutomation => tr_const!("Set update automation..."),
+            Command::CopyDebugInfo => tr_const!("Copy debug info"),
         }
     }
 
@@ -1620,6 +1645,11 @@ impl Command {
             | Command::ChangeSoundVolume
             | Command::ChangeNoticePosition
             | Command::ChangeFontStyle
+            | Command::FocusFilter
+            | Command::RefreshSessions
+            | Command::SetUpdateChannel
+            | Command::SetUpdateAutomation
+            | Command::CopyDebugInfo
             | Command::MoveToWindow
             | Command::RestartShell => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
@@ -1733,6 +1763,8 @@ impl Command {
                 | Command::ChangeSoundVolume
                 | Command::ChangeNoticePosition
                 | Command::ChangeFontStyle
+                | Command::SetUpdateChannel
+                | Command::SetUpdateAutomation
                 | Command::ShowKeyboardShortcuts
                 | Command::NewThreadOnComputer
         )
@@ -1752,6 +1784,8 @@ impl Command {
                 Some(ValuesPage { placeholder: tr_const!("Select Notification Position..."), chip: tr_const!("Position"), setting: tr_const!("Notice position") })
             }
             Command::ChangeFontStyle => Some(ValuesPage { placeholder: tr_const!("Select Terminal Font Style..."), chip: tr_const!("Style"), setting: tr_const!("Bold and italic") }),
+            Command::SetUpdateChannel => Some(ValuesPage { placeholder: tr_const!("Select Update Channel..."), chip: tr_const!("Channel"), setting: tr_const!("Update channel") }),
+            Command::SetUpdateAutomation => Some(ValuesPage { placeholder: tr_const!("Select Update Automation..."), chip: tr_const!("Updates"), setting: tr_const!("Update automation") }),
             _ => None,
         }
     }
@@ -2046,6 +2080,11 @@ impl Command {
             Command::HardReload => tr_const!("hard reload refresh page browser cache bypass again server fresh shift"),
             Command::Redo => tr_const!("redo again repeat undo undone archive archived put away session sessions list fold back last"),
             Command::CopyDiagnostics => tr_const!("copy diagnostics diagnose what happened typing keys keyboard focus events log issue bug report paste clipboard cursio"),
+            Command::FocusFilter => tr_const!("focus filter narrow tabs list sidebar foot funnel type words keyboard field"),
+            Command::RefreshSessions => tr_const!("refresh sessions session reload rescan read again list earlier past previous"),
+            Command::SetUpdateChannel => tr_const!("set update channel stable preview beta pre-release release version cursio"),
+            Command::SetUpdateAutomation => tr_const!("set update automation automatic automatically auto download install look check manual cursio"),
+            Command::CopyDebugInfo => tr_const!("copy debug info diagnostics report issue clipboard paste doctor health hooks plugins cursio"),
         }
     }
 }
@@ -6336,8 +6375,11 @@ mod tests {
         // Twenty-seven with `New Thread on computer...` (b3539): it shows the computers that a Thread can be started on, to pick one, as `Recently used tabs, newest first` and `Recently used tabs, oldest first`
         // (b3647, b3648) show the open tabs by when they were in front.
         // Twenty-eight with `Open a link on the screen...` (b3628): it shows the links of the Terminal in front, to pick one to open.
-        assert_eq!(lists.len(), 28);
+        // Mended to the new fact (his b4163): thirty, with `Set update channel...` and `Set update automation...`, two more settings that are a choice from a few values.
+        assert_eq!(lists.len(), 30);
         for command in [
+            Command::SetUpdateChannel,
+            Command::SetUpdateAutomation,
             Command::GoToTab,
             Command::RecentTabs,
             Command::RecentTabsOldest,
@@ -7224,3 +7266,6 @@ mod value_commands_tests;
 // `Open a link on the screen...` (b3628): the command's words and key, and the rows of its list.
 #[cfg(test)]
 mod screen_links_tests;
+// The five lines in this window's own words, `Focus filter`, `Refresh sessions`, `Set update channel...`, `Set update automation...` and `Copy debug info` (his b4163).
+#[cfg(test)]
+mod five_commands_tests;

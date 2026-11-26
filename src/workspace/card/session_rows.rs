@@ -3059,6 +3059,10 @@ mod past_rows_door_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "past_rows_cut_tests.rs"]
 mod past_rows_cut_tests;
+// The palette lines of his b4163 in a window: the keyboard to the foot's filter, the sessions read again, the lists of the updates and the report of Diagnostics.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "palette_words_tests.rs"]
+mod palette_words_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_no_title_tests.rs"]

@@ -804,6 +804,10 @@ impl Workspace {
                     Command::Redo => self.files.card.archived_lately.can_redo(widgets::now()),
                     // The update that waits goes on once no agent is at work: only where the window installs an update itself and has one (`update_window.rs`, b3538).
                     Command::InstallUpdateWhenIdle => self.update_idle_offered(),
+                    // The filter at the foot of the tab list is where the keyboard goes: offered where that filter is drawn (`foot_filter.rs`).
+                    Command::FocusFilter => self.filter_is_here(),
+                    // The sessions are read again while some are shown, as rows of the list or as the card (`palette_words.rs`).
+                    Command::RefreshSessions => self.refresh_sessions_offered(),
                     // More lines are opened in a change that is open over the panes and has some to open.
                     Command::ShowMoreLines => self.peek_can_show_more(),
                     // The file that is open in the viewer, on this Mac, is the one that is shown at a revision.

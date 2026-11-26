@@ -870,6 +870,10 @@ pub enum Pick {
     ScratchThreads(bool),
     /// Whether the palette lists the panes of a tab that has several, a row for each (`palette_panes`, `workspace/palette.rs`).
     PalettePanes(bool),
+    /// The three switches of Settings, About that look after Cursio's own updates, set in one pick from the palette's `Set update automation...` (his b4163): `check` is `check_updates`, `download` is
+    /// `download_updates` and `install` is `install_updates`; a switch that is none is left as the file has it (the download and the install are the look's own, and the file's words for them are kept
+    /// while the look is off, as the page keeps them; a build that cannot install by itself has no row for the last).
+    UpdateAutomation { check: bool, download: Option<bool>, install: Option<bool> },
 }
 
 /// What the name or the logo of a project writes: the words, trimmed, in the table of the project; no words, or nothing but blanks, take the key out (the project is then as it was
@@ -1449,6 +1453,12 @@ impl Pick {
             Pick::ProjectLogo(folder, words) => about_change(folder, "logo", words.as_deref()),
             Pick::ProjectRemoved(folder, true) => vec![Change::SetForProject { folder: folder.clone(), table: "", key: "removed", value: Setting::Bool(true) }],
             Pick::ProjectRemoved(folder, false) => vec![Change::ResetForProject { folder: folder.clone(), table: "", key: "removed" }],
+            Pick::UpdateAutomation { check, download, install } => {
+                let mut changes = vec![Change::Set { table: "", key: "check_updates", value: Setting::Bool(*check) }];
+                changes.extend(download.map(|on| Change::Set { table: "", key: "download_updates", value: Setting::Bool(on) }));
+                changes.extend(install.map(|on| Change::Set { table: "", key: "install_updates", value: Setting::Bool(on) }));
+                changes
+            }
         }
     }
 
