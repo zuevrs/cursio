@@ -38,17 +38,17 @@ impl SettingsView {
                     .text_size(px(13.0))
                     .line_height(px(18.0))
                     .text_color(theme.text_dim)
-                    .child(schedules::NOTHING_RUNS),
+                    .child(tr!(schedules::NOTHING_RUNS)),
                 || "schedules-empty".to_string(),
             )
         } else {
-            div().flex_1().min_w_0().child(self.block_title("Your automations", ""))
+            div().flex_1().min_w_0().child(self.block_title(tr!("Your automations"), ""))
         };
         // The button ends where the switches of the rows do: the room of one row at the right of it, as the title has at the left.
         top.child(named(
             div().flex().items_center().gap(px(12.0)).child(left).child(named(
                 div().flex_none().pr(px(controls::MD)).child(named(
-                    widgets::button("schedule-new", "New automation", Kind::Primary, theme)
+                    widgets::button("schedule-new", tr!("New automation"), Kind::Primary, theme)
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_new(window, cx))),
                     || "schedule-new".to_string(),
                 )),
@@ -287,7 +287,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::XS))
-            .child(self.schedule_labelled("name", "Name", self.text_box("schedule-form-name", &form.name, refused, window, cx)).flex_none().w(px(FORM_NAME)))
+            .child(self.schedule_labelled("name", tr!("Name"), self.text_box("schedule-form-name", &form.name, refused, window, cx)).flex_none().w(px(FORM_NAME)))
             .children(self.schedule_said("schedule-form-name-note", Place::Name))
     }
 
@@ -295,7 +295,7 @@ impl SettingsView {
     /// the examples of commands under a command's field.
     fn schedule_what_group(&self, draft: &Draft, window: &Window, cx: &mut Context<Self>) -> Div {
         let form = &self.schedules.form;
-        let words = [("An agent", "schedule-form-starts-agent"), ("A command", "schedule-form-starts-command")];
+        let words = [(tr!("An agent"), "schedule-form-starts-agent"), (tr!("A command"), "schedule-form-starts-command")];
         let track = self.schedule_track(
             "schedule-form-starts",
             &words,
@@ -319,7 +319,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::XS))
-            .child(self.schedule_label("what", "What"))
+            .child(self.schedule_label("what", tr!("What")))
             .child(div().flex().items_center().child(track))
             .child(asked)
             .children(self.schedule_said("schedule-form-command-note", Place::Command))
@@ -334,13 +334,13 @@ impl SettingsView {
         if chips.is_empty() {
             let refused = form.said_at(Place::Agent).is_some();
             return group
-                .child(self.schedule_labelled("agent", "Agent", self.text_box("schedule-form-agent", &form.agent, refused, window, cx)).flex_none().w(px(FORM_NAME)))
+                .child(self.schedule_labelled("agent", tr!("Agent"), self.text_box("schedule-form-agent", &form.agent, refused, window, cx)).flex_none().w(px(FORM_NAME)))
                 .child(self.unknown_agent_line(draft))
                 .children(self.schedule_said("schedule-form-agent-refusal", Place::Agent));
         }
         let chosen = |chip: &AgentChip| schedule_agents::is_chosen(draft.agent_line(), chip);
         group
-            .child(self.schedule_label("agent", "Agent"))
+            .child(self.schedule_label("agent", tr!("Agent")))
             .child(div().flex().flex_wrap().items_center().gap(px(6.0)).children(chips.iter().enumerate().map(|(ix, chip)| self.schedule_agent_chip(ix, chip, chosen(chip), cx))))
             .children(self.schedule_said("schedule-form-agent-refusal", Place::Agent))
     }
@@ -389,19 +389,19 @@ impl SettingsView {
         let word = |text: &'static str| div().flex_none().text_size(px(12.5)).text_color(theme.text_dim).child(text);
         let days = div().flex_none().flex().flex_wrap().items_center().gap(px(4.0)).children(DAYS.iter().enumerate().map(|(ix, &(slug, label))| {
             let chosen = form.days & (1 << ix) != 0;
-            self.schedule_chip(("schedule-form-day", ix), label, chosen, format!("schedule-form-day-{slug}"), move |this, window, cx| this.schedule_toggle_day(ix, window, cx), cx)
+            self.schedule_chip(("schedule-form-day", ix), tr!(label), chosen, format!("schedule-form-day-{slug}"), move |this, window, cx| this.schedule_toggle_day(ix, window, cx), cx)
         }));
         let parts = div().flex().flex_wrap().items_center().gap(px(8.0)).child(div().flex_none().child(kind));
         let parts = match form.kind {
             WhenKind::Minutes => parts
                 .child(self.schedule_part("", "schedule-form-minutes", &form.minutes, MINUTES_WIDTH, wrong_at(Asked::Minutes), window, cx))
-                .child(word("minutes")),
+                .child(word(tr!("minutes"))),
             WhenKind::Hourly | WhenKind::Typed => parts,
-            WhenKind::Daily | WhenKind::Weekdays => parts.child(self.schedule_part("at", "schedule-form-time", &form.time, TIME_WIDTH, wrong_at(Asked::Time), window, cx)),
-            WhenKind::SomeDays => parts.child(days).child(self.schedule_part("at", "schedule-form-time", &form.time, TIME_WIDTH, wrong_at(Asked::Time), window, cx)),
+            WhenKind::Daily | WhenKind::Weekdays => parts.child(self.schedule_part(tr!("at"), "schedule-form-time", &form.time, TIME_WIDTH, wrong_at(Asked::Time), window, cx)),
+            WhenKind::SomeDays => parts.child(days).child(self.schedule_part(tr!("at"), "schedule-form-time", &form.time, TIME_WIDTH, wrong_at(Asked::Time), window, cx)),
             WhenKind::Once => parts
-                .child(self.schedule_part("on", "schedule-form-date", &form.date, DATE_WIDTH, wrong_at(Asked::Date), window, cx))
-                .child(self.schedule_part("at", "schedule-form-time", &form.time, TIME_WIDTH, wrong_at(Asked::Time), window, cx)),
+                .child(self.schedule_part(tr!("on"), "schedule-form-date", &form.date, DATE_WIDTH, wrong_at(Asked::Date), window, cx))
+                .child(self.schedule_part(tr!("at"), "schedule-form-time", &form.time, TIME_WIDTH, wrong_at(Asked::Time), window, cx)),
             WhenKind::FileChange => parts.child(self.schedule_part("", "schedule-form-glob", &form.glob, GLOB_WIDTH, wrong_at(Asked::Glob), window, cx)),
         };
         // Under the parts: one line, which keeps its height so that the form does not jump as one types.
@@ -415,7 +415,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::XS))
-            .child(self.schedule_label("when", "When"))
+            .child(self.schedule_label("when", tr!("When")))
             .child(parts)
             .child(self.schedule_line("schedule-form-when-check", said, color))
     }
@@ -452,7 +452,7 @@ impl SettingsView {
             })
             .collect();
         let choose = named(
-            widgets::button("schedule-form-project-choose", "Choose\u{2026}", Kind::Quiet, theme)
+            widgets::button("schedule-form-project-choose", tr!("Choose\u{2026}"), Kind::Quiet, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_choose_folder(window, cx))),
             || "schedule-form-project-choose".to_string(),
         );
@@ -461,7 +461,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::XS))
-            .child(self.schedule_label("where", "Where"))
+            .child(self.schedule_label("where", tr!("Where")))
             .child(div().flex().flex_wrap().items_center().gap(px(6.0)).children(chips).child(choose))
             .child(self.text_box("schedule-form-project", &form.project, false, window, cx))
     }
@@ -473,8 +473,8 @@ impl SettingsView {
         let form = &self.schedules.form;
         let draft = form.draft(cx);
         let title = match &form.editing {
-            Some(name) => format!("Change {name}"),
-            None => "New automation".to_string(),
+            Some(name) => tr_f!("Change {name}", name = name),
+            None => tr!("New automation").to_string(),
         };
         let chips = self.schedule_agent_list(&draft);
 
@@ -491,7 +491,7 @@ impl SettingsView {
                 .h(px(controls::ROW))
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_toggle_more(window, cx)))
-                .child(div().text_size(px(12.5)).text_color(theme.text_dim).child("More options"))
+                .child(div().text_size(px(12.5)).text_color(theme.text_dim).child(tr!("More options")))
                 .child(glyph(if more_open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_faint)),
             || "schedule-form-more".to_string(),
         );
@@ -509,12 +509,12 @@ impl SettingsView {
             // The start line, for flags (`claude --model opus`), is here where chips choose the agent; where none is here it is in the place of the chips.
             .when(form.starts == Starts::Agent && !chips.is_empty(), |options| {
                 options
-                    .child(self.schedule_labelled("start-line", "Start line", self.text_box("schedule-form-agent", &form.agent, false, window, cx)))
+                    .child(self.schedule_labelled("start-line", tr!("Start line"), self.text_box("schedule-form-agent", &form.agent, false, window, cx)))
                     .child(self.unknown_agent_line(&draft))
             })
             // The words of the time as the language says them: what a kind writes is here, and what is typed here is read back into a kind, or stays as it
             // was typed (`every 2h`, two times a day, a cron line).
-            .child(self.schedule_labelled("typed-when", "Type it yourself", self.text_box("schedule-form-when", &form.when, typed_wrong, window, cx)))
+            .child(self.schedule_labelled("typed-when", tr!("Type it yourself"), self.text_box("schedule-form-when", &form.when, typed_wrong, window, cx)))
             .when_some(times, |options, times| {
                 options.child(named(
                     div()
@@ -526,7 +526,7 @@ impl SettingsView {
                         .px(px(controls::MD))
                         .text_size(px(12.0))
                         .line_height(px(17.0))
-                        .child(div().text_color(theme.text_dim).child(SharedString::from(format!("Next runs, on the clock of {}:", form.zone.name()))))
+                        .child(div().text_color(theme.text_dim).child(SharedString::from(tr_f!("Next runs, on the clock of {}:", form.zone.name()))))
                         .children(times.into_iter().map(|time| div().text_color(theme.ok).font_family(mono.clone()).child(SharedString::from(time)))),
                     || "schedule-form-next".to_string(),
                 ))
@@ -539,10 +539,10 @@ impl SettingsView {
                     .items_center()
                     .gap(px(6.0))
                     .px(px(controls::MD))
-                    .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(OVERLAP_ASK))
+                    .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(tr!(OVERLAP_ASK)))
                     .child(self.schedule_track(
                         "schedule-form-overlap-track",
-                        &[("Skip", "schedule-form-overlap-skip"), ("Wait", "schedule-form-overlap-queue")],
+                        &[(tr!("Skip"), "schedule-form-overlap-skip"), (tr!("Wait"), "schedule-form-overlap-queue")],
                         usize::from(form.queue),
                         |this, at| this.schedules.form.queue = at == 1,
                         cx,
@@ -593,12 +593,12 @@ impl SettingsView {
                         .px(px(controls::XL))
                         .py(px(controls::MD))
                         .child(named(
-                            widgets::button("schedule-form-save", "Save automation", if ready { Kind::Primary } else { Kind::Secondary }, theme)
+                            widgets::button("schedule-form-save", tr!("Save automation"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
                                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_submit(window, cx))),
                             || "schedule-form-save".to_string(),
                         ))
                         .child(named(
-                            widgets::button("schedule-form-cancel", "Cancel", Kind::Quiet, theme)
+                            widgets::button("schedule-form-cancel", tr!("Cancel"), Kind::Quiet, theme)
                                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_close_form(window, cx))),
                             || "schedule-form-cancel".to_string(),
                         )),

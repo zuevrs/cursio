@@ -157,7 +157,7 @@ fn interned_name(name: &str) -> &'static str {
         return found;
     }
     if known.len() >= MOST_NAMES {
-        return "Look";
+        return tr!("Look");
     }
     let leaked: &'static str = Box::leak(name.to_string().into_boxed_str());
     known.push(leaked);

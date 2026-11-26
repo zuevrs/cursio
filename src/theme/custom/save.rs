@@ -71,23 +71,23 @@ pub fn plan(draft: &Draft, dir: &Path) -> Result<Plan, String> {
         return Err(trouble);
     }
     if let Some(slot) = Slot::all().find(|slot| draft.slot_trouble(*slot).is_some()) {
-        return Err(format!("The {} colour is not finished: write it as #rrggbb", slot.name()));
+        return Err(tr_f!("The {} colour is not finished: write it as #rrggbb", slot.name()));
     }
     let name = clean_name(draft.name());
     // A look that is changed where it stands keeps the name of its file, and so the word that `theme = "..."` holds for it.
     let id = draft.in_place_id().map_or_else(|| id_of(&name), str::to_string);
     if by_hand::reserved(&id) {
-        return Err(format!("{name} is a name that Cursio keeps for a scheme of its own; add a word to it"));
+        return Err(tr_f!("{name} is a name that Cursio keeps for a scheme of its own; add a word to it", name = name));
     }
     if draft.in_place_id().is_none() && super::find(&id).is_some() {
-        return Err(format!("There is already a scheme with the file name {id}; change a word of the name"));
+        return Err(tr_f!("There is already a scheme with the file name {id}; change a word of the name", id = id));
     }
     let there = dir.join(format!("{id}.toml")).exists();
     if !there && by_hand::files_in(dir).len() >= by_hand::MOST_FILES {
-        return Err(format!("Cursio reads {} schemes of your own, and there are that many; delete one first", by_hand::MOST_FILES));
+        return Err(tr_f!("Cursio reads {} schemes of your own, and there are that many; delete one first", by_hand::MOST_FILES));
     }
     let Some(kept_id) = import::register_hand_id(&id) else {
-        return Err("Cursio keeps no more schemes of your own while it runs; delete one, or start it again".to_string());
+        return Err(tr!("Cursio keeps no more schemes of your own while it runs; delete one, or start it again").to_string());
     };
     let look = draft.look(kept_id, super::interned_name(&name));
     Ok(Plan { id, name, replaces: there, text: file_text(&look) })

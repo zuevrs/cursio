@@ -17,7 +17,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(self.block_title(page_words::name_this_computer(), "What this computer is called in the list of tabs and on this page"))
+            .child(self.block_title(page_words::name_this_computer(), tr!("What this computer is called in the list of tabs and on this page")))
             .child(
                 div()
                     .flex()
@@ -25,12 +25,12 @@ impl SettingsView {
                     .gap(px(controls::SM))
                     .child(field)
                     .child(named(
-                        widgets::button("this-mac-name-use", "Use", Kind::Secondary, theme)
+                        widgets::button("this-mac-name-use", tr!("Use"), Kind::Secondary, theme)
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_this_mac_name(window, cx))),
                         || "this-mac-name-use".to_string(),
                     ))
                     .child(named(
-                        widgets::button("this-mac-name-clear", "Reset", Kind::Quiet, theme)
+                        widgets::button("this-mac-name-clear", tr!("Reset"), Kind::Quiet, theme)
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_this_mac_name(window, cx))),
                         || "this-mac-name-clear".to_string(),
                     )),
@@ -48,7 +48,7 @@ impl SettingsView {
         if self.config.this_mac_name.trim().is_empty() {
             return page_words::this_computer_has_no_name().to_string();
         }
-        format!("It is called {}.", self.this_mac_shown())
+        tr_f!("It is called {}.", self.this_mac_shown())
     }
 
     /// What was typed is the name of this Mac.

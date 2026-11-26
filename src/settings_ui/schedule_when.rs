@@ -31,14 +31,14 @@ impl WhenKind {
     /// What the list says.
     pub(super) fn words(self) -> &'static str {
         match self {
-            WhenKind::Minutes => "Every few minutes",
-            WhenKind::Hourly => "Hourly",
-            WhenKind::Daily => "Daily",
-            WhenKind::Weekdays => "Weekdays",
-            WhenKind::SomeDays => "Some days",
-            WhenKind::Once => "Once",
-            WhenKind::FileChange => "On file change",
-            WhenKind::Typed => "Type it yourself",
+            WhenKind::Minutes => tr!("Every few minutes"),
+            WhenKind::Hourly => tr!("Hourly"),
+            WhenKind::Daily => tr!("Daily"),
+            WhenKind::Weekdays => tr!("Weekdays"),
+            WhenKind::SomeDays => tr!("Some days"),
+            WhenKind::Once => tr!("Once"),
+            WhenKind::FileChange => tr!("On file change"),
+            WhenKind::Typed => tr!("Type it yourself"),
         }
     }
 
@@ -49,8 +49,15 @@ impl WhenKind {
 }
 
 /// The days of the week as the chips of `Some days` are drawn, Monday first: what the language calls a day, and what the chip says.
-pub(super) const DAYS: [(&str, &str); 7] =
-    [("mon", "Mon"), ("tue", "Tue"), ("wed", "Wed"), ("thu", "Thu"), ("fri", "Fri"), ("sat", "Sat"), ("sun", "Sun")];
+pub(super) const DAYS: [(&str, &str); 7] = [
+    ("mon", tr_const!("Mon")),
+    ("tue", tr_const!("Tue")),
+    ("wed", tr_const!("Wed")),
+    ("thu", tr_const!("Thu")),
+    ("fri", tr_const!("Fri")),
+    ("sat", tr_const!("Sat")),
+    ("sun", tr_const!("Sun")),
+];
 
 /// The days of `Some days` as the language names them: `mon,thu`.
 pub(super) fn day_words(days: u8) -> String {
@@ -119,7 +126,7 @@ fn digits(text: &str) -> bool {
 
 /// `9:05` and `09:05` are `09:05`: hours and minutes, and the minutes in two digits, as the language reads a time of day.
 fn clock(text: &str) -> Result<String, Refused> {
-    let said = || refused(Asked::Time, "A time like 09:00.");
+    let said = || refused(Asked::Time, tr!("A time like 09:00."));
     let (hour, minute) = text.trim().split_once(':').ok_or_else(said)?;
     if !digits(hour) || hour.len() > 2 || !digits(minute) || minute.len() != 2 {
         return Err(said());
@@ -134,7 +141,7 @@ fn clock(text: &str) -> Result<String, Refused> {
 /// `2026-11-9` is `2026-11-09`: the year in four digits, the month and the day in one or two. Whether the calendar has it is asked of the language
 /// (`Spec::parse_as_of` says `November 2026 has no day 31`), which the form puts under the date.
 fn date(text: &str) -> Result<String, Refused> {
-    let said = || refused(Asked::Date, "A date like 2026-11-09.");
+    let said = || refused(Asked::Date, tr!("A date like 2026-11-09."));
     let parts: Vec<&str> = text.trim().split('-').collect();
     let &[year, month, day] = parts.as_slice() else { return Err(said()) };
     if year.len() != 4 || !digits(year) || !digits(month) || month.len() > 2 || !digits(day) || day.len() > 2 {
@@ -151,7 +158,7 @@ pub(super) fn compose(kind: WhenKind, parts: &Parts) -> Result<String, Refused> 
             // The words of the language (`every 30m`), which a person types and `schedule.rs` reads: not a time that is said to anyone, so they are not
             // put together as `{minutes}m`, which the words test takes for one (and no marker of its capped list is spent on them).
             Ok(minutes) if digits(parts.minutes.trim()) && (1..=59).contains(&minutes) => Ok(["every ", &minutes.to_string(), "m"].concat()),
-            _ => Err(refused(Asked::Minutes, "Every 1 to 59 minutes.")),
+            _ => Err(refused(Asked::Minutes, tr!("Every 1 to 59 minutes."))),
         },
         WhenKind::Hourly => Ok("every 1h".to_string()),
         WhenKind::Daily => Ok(format!("daily {}", clock(&parts.time)?)),
@@ -159,7 +166,7 @@ pub(super) fn compose(kind: WhenKind, parts: &Parts) -> Result<String, Refused> 
         WhenKind::SomeDays => {
             let days = day_words(parts.days);
             if days.is_empty() {
-                return Err(refused(Asked::Days, "Pick a day."));
+                return Err(refused(Asked::Days, tr!("Pick a day.")));
             }
             Ok(format!("weekly {days} {}", clock(&parts.time)?))
         }
@@ -170,9 +177,9 @@ pub(super) fn compose(kind: WhenKind, parts: &Parts) -> Result<String, Refused> 
         WhenKind::FileChange => {
             let glob = parts.glob.trim();
             if glob.is_empty() {
-                Err(refused(Asked::Glob, "Which files? Like src/**."))
+                Err(refused(Asked::Glob, tr!("Which files? Like src/**.")))
             } else if glob.contains('"') {
-                Err(refused(Asked::Glob, "The files are named without quote marks."))
+                Err(refused(Asked::Glob, tr!("The files are named without quote marks.")))
             } else {
                 Ok(format!("on file_changed \"{glob}\""))
             }
@@ -249,22 +256,24 @@ pub(super) fn zone_words(zone: &Zone, at: i64) -> String {
         && name.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '+' | '/'))
         && place.starts_with(|ch: char| ch.is_ascii_alphabetic())
     {
-        return format!("{} time", place.replace('_', " "));
+        return tr_f!("{} time", place.replace('_', " "));
     }
     let offset = zone.offset_at(at);
     if offset == 0 {
-        return "UTC".to_string();
+        return tr!("UTC").to_string();
     }
     let sign = if offset < 0 { '-' } else { '+' };
     let (hours, minutes) = (offset.abs() / 3600, offset.abs() % 3600 / 60);
-    if minutes == 0 { format!("UTC{sign}{hours:02}:00") } else { format!("UTC{sign}{hours:02}:{minutes:02}") }
+    // The offset is made first: a hole of a text holds a finished piece and takes no width or fill of its own.
+    let from_utc = if minutes == 0 { format!("{sign}{hours:02}:00") } else { format!("{sign}{hours:02}:{minutes:02}") };
+    tr_f!("UTC{from_utc}", from_utc = from_utc)
 }
 
 /// An instant as a person says it in a line: `Mon 9 Nov, 09:00`, with the year (`Mon 9 Nov 2027, 09:00`) when it is not this one, and the clock it is on
 /// after it, `(Moscow time)`. No date in the order of a machine.
 pub(super) fn next_words(at: i64, zone: &Zone, now: i64) -> String {
     let (civil, here) = (zone.civil(at), zone.civil(now));
-    let days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    let days = [tr!("Sun"), tr!("Mon"), tr!("Tue"), tr!("Wed"), tr!("Thu"), tr!("Fri"), tr!("Sat")];
     let month = month_name(civil.month);
     let year = if civil.year == here.year { String::new() } else { format!(" {}", civil.year) };
     format!(

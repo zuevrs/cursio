@@ -45,7 +45,7 @@ pub(super) fn spent_said(config: &crate::config::Config, kinds: &sessions::Kinds
 pub(super) fn agent_line(config: &crate::config::Config, kinds: &sessions::Kinds, days: usize) -> String {
     let tokens = sessions::tokens_said(kinds.total());
     let money = kinds.cost(config.usage.prices()).map(|cost| format!(" \u{b7} {}{cost:.2}", config.usage.currency)).unwrap_or_default();
-    format!("{tokens} tokens{money} \u{b7} {}", words::last_days(days).to_lowercase())
+    tr_f!("{tokens} tokens{money} \u{b7} {}", words::last_days(days).to_lowercase(), tokens = tokens, money = money)
 }
 
 /// What was used: the switch of the days, the figures, the money, the chart, the models and the folders. `place` is the computer they are of when it is not this one.
@@ -54,14 +54,14 @@ pub(super) fn sections(subs: &Subs, spent: &Spent, config: &crate::config::Confi
     let place = subs.source.place.as_deref();
     let said = |kinds: &sessions::Kinds| spent_said(config, kinds);
     let rows = super::models::model_rows_for_spend(spend);
-    let mut out: Vec<AnyElement> = vec![caption("Used", Some(period(subs.month, cx, theme)), theme).into_any_element()];
+    let mut out: Vec<AnyElement> = vec![caption(tr!("Used"), Some(period(subs.month, cx, theme)), theme).into_any_element()];
     out.push(
         div()
             .flex_none()
             .w_full()
             .flex()
             .gap(px(28.0))
-            .child(figure("card-usage-today", "Today".to_string(), sessions::tokens_said(spend.today().total()), words::tokens_tip(place), theme))
+            .child(figure("card-usage-today", tr!("Today").to_string(), sessions::tokens_said(spend.today().total()), words::tokens_tip(place), theme))
             .child(figure("card-usage-total", words::last_days(spend.days.len()), said(&spend.all()), words::tokens_tip(place), theme))
             .into_any_element(),
     );
@@ -71,7 +71,7 @@ pub(super) fn sections(subs: &Subs, spent: &Spent, config: &crate::config::Confi
     out.push(div().flex_none().w_full().h(px(6.0)).into_any_element());
     out.push(chart(spend, &said, CHART_H, theme));
     if !rows.is_empty() {
-        out.push(caption("Models", None, theme).into_any_element());
+        out.push(caption(tr!("Models"), None, theme).into_any_element());
         let total: u64 = rows.iter().map(|row| row.tokens).sum();
         let shown = if subs.models_all { rows.len() } else { MODELS_SHOWN.min(rows.len()) };
         out.extend(rows.iter().take(shown).enumerate().map(|(ix, row)| {
@@ -83,7 +83,7 @@ pub(super) fn sections(subs: &Subs, spent: &Spent, config: &crate::config::Confi
         }
     }
     if !spend.projects.is_empty() {
-        out.push(caption("Folders", None, theme).into_any_element());
+        out.push(caption(tr!("Folders"), None, theme).into_any_element());
         let total: u64 = spend.projects.iter().map(|(_, kinds)| kinds.total()).sum();
         let shown = if subs.folders_all { spend.projects.len() } else { MODELS_SHOWN.min(spend.projects.len()) };
         out.extend(spend.projects.iter().take(shown).enumerate().map(|(ix, (root, kinds))| {
@@ -133,7 +133,7 @@ fn period(month: bool, cx: &mut Context<super::SettingsView>, theme: Theme) -> A
             move || name.to_string(),
         )
     };
-    controls::segmented(theme).child(choice("card-usage-7d", "7 days", !month, false)).child(choice("card-usage-30d", "30 days", month, true)).into_any_element()
+    controls::segmented(theme).child(choice("card-usage-7d", tr!("7 days"), !month, false)).child(choice("card-usage-30d", tr!("30 days"), month, true)).into_any_element()
 }
 
 /// One number with its word over it, big enough to read at a glance. `tip` says what it counts.
@@ -184,8 +184,8 @@ fn chart(spend: &sessions::Spend, spent_said: &dyn Fn(&sessions::Kinds) -> Strin
     let columns = spend.days.iter().enumerate().rev().map(|(ago, kinds)| {
         let total = kinds.total();
         let when = match ago {
-            0 => "Today".to_string(),
-            1 => "Yesterday".to_string(),
+            0 => tr!("Today").to_string(),
+            1 => tr!("Yesterday").to_string(),
             n => crate::elapsed::ago(n as u64 * 86_400),
         };
         let said = if total == 0 { "nothing".to_string() } else { spent_said(kinds) };
@@ -263,7 +263,7 @@ fn line(id: String, name: String, tip: Option<(String, String)>, share: f32, tok
 
 /// The words `and N more`, which open a list to every row and `Show fewer` shuts it again. `flag` is the list's own state in `Subs`.
 fn more_row(name: &'static str, all: bool, more: usize, flag: fn(&mut Subs) -> &mut bool, cx: &mut Context<super::SettingsView>, theme: Theme) -> AnyElement {
-    let word = if all { "Show fewer".to_string() } else { format!("and {more} more") };
+    let word = if all { tr!("Show fewer").to_string() } else { tr_f!("and {more} more", more = more) };
     probe::named(
         div()
             .id(name)

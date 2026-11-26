@@ -14,15 +14,15 @@ use std::path::PathBuf;
 /// row of the palette that opens a folder, in other words, and stays there.)
 pub(super) fn what_it_is() -> &'static str {
     let line = match crate::keymap::live::keys_or("go-to-project", "\u{2318}O") {
-        Some(keys) => format!("A project is a folder with your code. Cursio finds yours in the folders below, so {keys} opens any of them."),
-        None => "A project is a folder with your code. Cursio finds yours in the folders below, so the list of projects opens any of them.".to_string(),
+        Some(keys) => tr_f!("A project is a folder with your code. Cursio finds yours in the folders below, so {keys} opens any of them.", keys = keys),
+        None => tr!("A project is a folder with your code. Cursio finds yours in the folders below, so the list of projects opens any of them.").to_string(),
     };
     crate::keymap::live::kept(line)
 }
 
 /// What the quiet button under the folders says while the field of a typed path is behind it, and while it is shown.
-pub(super) const TYPE_A_PATH: &str = "Type a path\u{2026}";
-pub(super) const HIDE_THE_FIELD: &str = "Hide the field";
+pub(super) const TYPE_A_PATH: &str = tr_const!("Type a path\u{2026}");
+pub(super) const HIDE_THE_FIELD: &str = tr_const!("Hide the field");
 
 /// What a search for the card of the folders goes by, besides its name: the words of a person who looks for where projects are
 /// found, and for the way to open a folder, which is the palette's and the list of ⌘O now (`open folder` still finds this card).
@@ -31,12 +31,12 @@ pub(super) const ROOT_WORDS: &str =
 
 /// What the empty card says to do, by whether there is a usual place to pick: a press on a chip, or a path.
 pub(super) fn empty_hint(any_suggestion: bool) -> &'static str {
-    if any_suggestion { "Pick one of the suggestions, or type a path." } else { "Type a path to add one." }
+    if any_suggestion { tr!("Pick one of the suggestions, or type a path.") } else { tr!("Type a path to add one.") }
 }
 
 /// The word before the folders that the page offers: they are suggestions, and a press adds one (P3-11 of the third audit: "Look in"
 /// over a filled chip read as a folder that is searched already, and might never be pressed).
-pub(super) const SUGGESTED: &str = "Suggested:";
+pub(super) const SUGGESTED: &str = tr_const!("Suggested:");
 
 /// What the chip of a suggested folder says: the folder, with the plus that a press adds it by.
 pub(super) fn suggestion_words(shown: &str) -> String {
@@ -81,7 +81,7 @@ impl SettingsView {
         let any_chip = !chips.is_empty();
         let list = if rows.is_empty() {
             self.list_card(vec![div().child(
-                controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No folder named yet", &theme)
+                controls::state_block(controls::Phase::Empty, controls::Room::Panel, tr!("No folder named yet"), &theme)
                     .icon(assets::FOLDER)
                     .hint(empty_hint(any_chip))
                     .named("state-roots-empty"),
@@ -94,7 +94,7 @@ impl SettingsView {
         });
         let typing = self.roots_field_shown();
         let type_button = named(
-            widgets::button("root-type", if typing { HIDE_THE_FIELD } else { TYPE_A_PATH }, Kind::Secondary, theme)
+            widgets::button("root-type", if typing { tr!(HIDE_THE_FIELD) } else { tr!(TYPE_A_PATH) }, Kind::Secondary, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_root_field(window, cx))),
             || "root-type".to_string(),
         );
@@ -105,14 +105,14 @@ impl SettingsView {
             .items_center()
             .gap(px(6.0))
             .when(any_chip, |line| {
-                line.child(div().ml(px(controls::MD)).mr(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim).child(SUGGESTED))
+                line.child(div().ml(px(controls::MD)).mr(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim).child(tr!(SUGGESTED)))
             })
             .children(chips)
             .child(type_button);
         let mut items = vec![
             Item::About(what_it_is()),
             Item::Card {
-                label: "Project folders",
+                label: tr!("Project folders"),
                 words: ROOT_WORDS,
                 body: div()
                     .flex_none()
@@ -153,8 +153,8 @@ impl SettingsView {
     /// the folders, and the Editor row (what it is for, or what to install).
     pub(super) fn projects_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         let mut rows = vec![
-            ("Project folders", String::new(), ROOT_WORDS, None),
-            ("Editor", self.editor_detail(), editor_row::EDITOR_WORDS, None),
+            (tr!("Project folders"), String::new(), ROOT_WORDS, None),
+            (tr!("Editor"), self.editor_detail(), editor_row::EDITOR_WORDS, None),
             self.show_ignored_searchable(),
         ];
         rows.extend(self.clean_searchable());
@@ -219,10 +219,9 @@ impl SettingsView {
                 let there = folder.as_ref().is_some_and(|folder| !self.roots_missing.contains(folder));
                 let count = folder.as_ref().and_then(|folder| self.roots_found.as_ref().map(|found| projects_in(found, folder)));
                 let (words, color) = match (there, count) {
-                    (false, _) => ("not a folder here".to_string(), theme.danger),
-                    (true, Some(1)) => ("1 project".to_string(), theme.text_dim),
-                    (true, Some(count)) => (format!("{count} projects"), theme.text_dim),
-                    (true, None) => ("looking\u{2026}".to_string(), theme.text_faint),
+                    (false, _) => (tr!("not a folder here").to_string(), theme.danger),
+                    (true, Some(count)) => (tr_n!(count, "{n} project", "{n} projects"), theme.text_dim),
+                    (true, None) => (tr!("looking\u{2026}").to_string(), theme.text_faint),
                 };
                 self.list_row()
                     .child(
@@ -284,7 +283,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .child(div().flex().items_center().gap(px(controls::SM)).child(field).child(named(
-                widgets::button("add-root", "Add", if ready { Kind::Primary } else { Kind::Secondary }, theme)
+                widgets::button("add-root", tr!("Add"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_root(window, cx))),
                 || "add-root".to_string(),
             )))

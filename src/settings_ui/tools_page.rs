@@ -13,16 +13,16 @@ use crate::vendors::VendorId;
 use mcp_setup::Standing;
 
 /// The page's one sentence: it says what to do with the two lists, since the page has no heading over either.
-pub(super) const WHAT_IT_IS: &str = "Tools let an agent use Cursio itself. Pick how much it may do, then give the tools to the agents you want.";
+pub(super) const WHAT_IT_IS: &str = tr_const!("Tools let an agent use Cursio itself. Pick how much it may do, then give the tools to the agents you want.");
 
 /// What a search lists the card of the three levels as (it has no heading over it), and the words that find it.
-pub(super) const LEVELS_LABEL: &str = "What agents may do";
+pub(super) const LEVELS_LABEL: &str = tr_const!("What agents may do");
 pub(super) const LEVELS_WORDS: &str = "mcp tools panes browser screen look read only computer use mouse keyboard level may do";
 
 /// The fold that holds the rest of the page: its name to the scripts is `settings-advanced-tools`, its stop of the Tab key `tools-fold`.
 pub(super) const ADVANCED_TOOLS: &str = "tools";
-const MORE: &str = "More";
-const MORE_ABOUT: &str = "Pointing at the screen, Claude Code\u{2019}s limits";
+const MORE: &str = tr_const!("More");
+const MORE_ABOUT: &str = tr_const!("Pointing at the screen, Claude Code\u{2019}s limits");
 
 /// The size of the mark that every row of the list starts with. Its corner is the one rule of every mark, `widgets::tile_corner`.
 pub(super) const MARK: f32 = 28.0;
@@ -31,7 +31,7 @@ pub(super) const MARK: f32 = 28.0;
 const LEVEL_RING: f32 = 18.0;
 
 /// The words under the pointer row, which says where the key for pointing at the screen is set.
-const POINTER_ABOUT: &str = "Its key, and talking after the frame, are set on the Shortcuts page";
+const POINTER_ABOUT: &str = tr_const!("Its key, and talking after the frame, are set on the Shortcuts page");
 const TRY_WORDS: &str = "point screen frame picture region screenshot show agent button";
 
 /// Whether a row inside `More` is not as it is when nothing was chosen. That is what makes the fold start open (`advanced_set`, the one rule
@@ -82,27 +82,27 @@ impl Level {
 pub(super) const LEVELS: [Level; 3] = [
     Level {
         set: config::ToolsSet::Panes,
-        title: "Panes and browser",
-        what: "Agents can start other agents and run commands in Cursio\u{2019}s panes, use Cursio\u{2019}s browser, read your project\u{2019}s files and git state, and start and archive tasks.",
-        example: "For example: ask an agent to run your tests in a second pane and check the page in the browser.",
+        title: tr_const!("Panes and browser"),
+        what: tr_const!("Agents can start other agents and run commands in Cursio\u{2019}s panes, use Cursio\u{2019}s browser, read your project\u{2019}s files and git state, and start and archive tasks."),
+        example: tr_const!("For example: ask an agent to run your tests in a second pane and check the page in the browser."),
     },
     Level {
         set: config::ToolsSet::Look,
-        title: "Look only",
-        what: "Agents can only read: what a pane shows, what the browser shows, your project\u{2019}s files. Nothing is typed, clicked or made.",
-        example: "For example: an agent that watches your dev server and tells you what it sees.",
+        title: tr_const!("Look only"),
+        what: tr_const!("Agents can only read: what a pane shows, what the browser shows, your project\u{2019}s files. Nothing is typed, clicked or made."),
+        example: tr_const!("For example: an agent that watches your dev server and tells you what it sees."),
     },
     Level {
         set: config::ToolsSet::Screen,
-        title: "Also the screen",
-        what: "Everything in Panes and browser, and any window on your Mac: agents can see it, click and type in it. They can also commit, push and open pull requests. macOS asks first.",
-        example: "For example: an agent that tests a desktop app by clicking through it.",
+        title: tr_const!("Also the screen"),
+        what: tr_const!("Everything in Panes and browser, and any window on your Mac: agents can see it, click and type in it. They can also commit, push and open pull requests. macOS asks first."),
+        example: tr_const!("For example: an agent that tests a desktop app by clicking through it."),
     },
 ];
 
 /// The name of a level, as the rows say it.
 pub(super) fn level_name(set: config::ToolsSet) -> &'static str {
-    LEVELS.iter().find(|level| level.set == set).map_or("", |level| level.title)
+    LEVELS.iter().find(|level| level.set == set).map_or("", |level| tr!(level.title))
 }
 
 /// Which level an agent's list has, from what it starts `cursio mcp` with; none for a set that is none of the three.
@@ -220,14 +220,14 @@ impl Stands {
     /// The word on the row: where it stands, and nothing more.
     pub(super) fn word(&self) -> &'static str {
         match self {
-            Stands::Working => "Working\u{2026}",
-            Stands::NotHere => "Not installed",
-            Stands::NoTools => "No tools",
-            Stands::Holds(_) => "Has tools",
-            Stands::Other(_) => "Other level",
-            Stands::Elsewhere { .. } => "Points elsewhere",
+            Stands::Working => tr!("Working\u{2026}"),
+            Stands::NotHere => tr!("Not installed"),
+            Stands::NoTools => tr!("No tools"),
+            Stands::Holds(_) => tr!("Has tools"),
+            Stands::Other(_) => tr!("Other level"),
+            Stands::Elsewhere { .. } => tr!("Points elsewhere"),
             // words-allow: A value of a row, not a place: fix14_states_one_look kept `Cannot read its list` on purpose, and `Did not load` is the owner's to ask for
-            Stands::Cannot(_) => "Cannot read its list",
+            Stands::Cannot(_) => tr!("Cannot read its list"),
             // What a person does, not an error of Cursio's: the line under the name says why, and this is the word that tells at a glance that the row has no `Give`.
             Stands::Apart(..) => tr!("Add by hand"),
         }
@@ -236,8 +236,8 @@ impl Stands {
     /// The one step that is left, on the row: none when there is nothing to do or nothing that can be.
     pub(super) fn step(&self) -> Option<&'static str> {
         match self {
-            Stands::NoTools => Some("Give"),
-            Stands::Other(_) | Stands::Elsewhere { .. } => Some("Update"),
+            Stands::NoTools => Some(tr!("Give")),
+            Stands::Other(_) | Stands::Elsewhere { .. } => Some(tr!("Update")),
             Stands::Working | Stands::NotHere | Stands::Holds(_) | Stands::Cannot(_) | Stands::Apart(..) => None,
         }
     }
@@ -250,23 +250,23 @@ impl Stands {
     /// The first sentence of what is behind the row, with the chosen level in it where it matters.
     pub(super) fn sentence(&self, wanted: config::ToolsSet) -> String {
         match self {
-            Stands::Working => "Working on it.".to_string(),
-            Stands::NotHere => format!("Not on {}.", controls::Host::ThisMac.in_a_sentence()),
-            Stands::NoTools => "It cannot use Cursio yet. Give puts the tools on its own list.".to_string(),
+            Stands::Working => tr!("Working on it.").to_string(),
+            Stands::NotHere => tr_f!("Not on {}.", controls::Host::ThisMac.in_a_sentence()),
+            Stands::NoTools => tr!("It cannot use Cursio yet. Give puts the tools on its own list.").to_string(),
             Stands::Holds(serve) => match level_of(serve) {
-                Some(set) => format!("It has the tools at \u{201c}{}\u{201d}.", level_name(set)),
-                None => "It has the tools.".to_string(),
+                Some(set) => tr_f!("It has the tools at \u{201c}{}\u{201d}.", level_name(set)),
+                None => tr!("It has the tools.").to_string(),
             },
             Stands::Other(serve) => match level_of(serve) {
-                Some(set) => format!(
+                Some(set) => tr_f!(
                     "It has \u{201c}{}\u{201d}; you chose \u{201c}{}\u{201d}. Update gives it the one you chose.",
                     level_name(set),
                     level_name(wanted)
                 ),
-                None => format!("It has a set of its own; you chose \u{201c}{}\u{201d}. Update gives it that one.", level_name(wanted)),
+                None => tr_f!("It has a set of its own; you chose \u{201c}{}\u{201d}. Update gives it that one.", level_name(wanted)),
             },
-            Stands::Elsewhere { gone: true, .. } => "Its tools start a Cursio that is not there any more.".to_string(),
-            Stands::Elsewhere { gone: false, .. } => "Its tools start a different Cursio than this one.".to_string(),
+            Stands::Elsewhere { gone: true, .. } => tr!("Its tools start a Cursio that is not there any more.").to_string(),
+            Stands::Elsewhere { gone: false, .. } => tr!("Its tools start a different Cursio than this one.").to_string(),
             Stands::Cannot(why) => why.clone(),
             Stands::Apart(why, name) => apart_words(*why, name),
         }
@@ -276,9 +276,9 @@ impl Stands {
     pub(super) fn can_line(&self, wanted: config::ToolsSet) -> Option<String> {
         let says = |serve: &[String]| Options::parse(serve).ok().map(|options| options.can());
         match self {
-            Stands::Holds(serve) | Stands::Other(serve) => says(serve).map(|can| format!("It can {can}.")),
-            Stands::NoTools => Some(format!("At \u{201c}{}\u{201d} it could {}.", level_name(wanted), wanted.options().can())),
-            Stands::Elsewhere { command, .. } => Some(format!("It starts {command}.")),
+            Stands::Holds(serve) | Stands::Other(serve) => says(serve).map(|can| tr_f!("It can {can}.", can = can)),
+            Stands::NoTools => Some(tr_f!("At \u{201c}{}\u{201d} it could {}.", level_name(wanted), wanted.options().can())),
+            Stands::Elsewhere { command, .. } => Some(tr_f!("It starts {command}.", command = command)),
             Stands::Working | Stands::NotHere | Stands::Cannot(_) | Stands::Apart(..) => None,
         }
     }
@@ -368,8 +368,8 @@ impl SettingsView {
     /// rest of the browser is.
     pub(super) fn tool_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items = vec![
-            Item::About(WHAT_IT_IS),
-            Item::Card { label: LEVELS_LABEL, words: LEVELS_WORDS, body: self.tools_levels(cx).into_any_element() },
+            Item::About(tr!(WHAT_IT_IS)),
+            Item::Card { label: tr!(LEVELS_LABEL), words: LEVELS_WORDS, body: self.tools_levels(cx).into_any_element() },
             Item::Card {
                 label: page_words::AGENTS_WITH_THE_TOOLS,
                 words: agents_words(),
@@ -386,31 +386,31 @@ impl SettingsView {
         let theme = self.theme;
         let mut items = vec![
             // The key for pointing at the screen, and talking after the frame, are set where the shortcuts are.
-            self.pointer(shortcut_name(Shortcut::Region), POINTER_ABOUT, "link-point-at-the-screen", "Open Shortcuts", Page::Shortcuts, cx),
+            self.pointer(shortcut_name(Shortcut::Region), tr!(POINTER_ABOUT), "link-point-at-the-screen", tr!("Open Shortcuts"), Page::Shortcuts, cx),
             self.row(
-                "Try it now",
+                tr!("Try it now"),
                 "",
                 TRY_WORDS,
                 named(
-                    widgets::button("region-now", "Point at the screen", Kind::Secondary, theme)
+                    widgets::button("region-now", tr!("Point at the screen"), Kind::Secondary, theme)
                         .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::PointAtScreen))),
                     || "region-now".to_string(),
                 ),
             ),
         ];
         items.push(self.row_told(
-            "Show Claude Code's limits",
+            tr!("Show Claude Code's limits"),
             Some(match &self.limits_said {
                 Some(problem) => (SharedString::from(problem.clone()), theme.danger),
-                None => (SharedString::from(LIMITS_ABOUT), theme.text_dim),
+                None => (SharedString::from(tr!(LIMITS_ABOUT)), theme.text_dim),
             }),
             LIMITS_WORDS,
             self.limits_switch(cx),
         ));
         // The last row of `More`: it is a seldom wanted switch, and a row here leaves the page at rest, and the numbers of its cards, as they were.
         items.push(self.row_told(
-            CLIENT_PROMPT,
-            Some((SharedString::from(CLIENT_PROMPT_ABOUT), theme.text_dim)),
+            tr!(CLIENT_PROMPT),
+            Some((SharedString::from(tr!(CLIENT_PROMPT_ABOUT)), theme.text_dim)),
             CLIENT_PROMPT_WORDS,
             self.switch("client-prompt", self.config.client_prompt.is_on(), Pick::ClientPrompt, cx),
         ));
@@ -423,16 +423,16 @@ impl SettingsView {
         let inside = Some(ADVANCED_TOOLS);
         let limits_detail = match &self.limits_said {
             Some(problem) => problem.clone(),
-            None => LIMITS_ABOUT.to_string(),
+            None => tr!(LIMITS_ABOUT).to_string(),
         };
         // The browser's card stands on the page itself, so its rows are in no fold (b3783).
         let mut rows = vec![
-            (LEVELS_LABEL, String::new(), LEVELS_WORDS, None),
+            (tr!(LEVELS_LABEL), String::new(), LEVELS_WORDS, None),
             (page_words::AGENTS_WITH_THE_TOOLS, String::new(), agents_words(), None),
-            ("Browser", self.browser_status_line().0, browser_card::BROWSER_WORDS, None),
+            (tr!("Browser"), self.browser_status_line().0, browser_card::BROWSER_WORDS, None),
             (
-                "Open browser panel",
-                "Auto makes a Browser tab when an agent opens a page".to_string(),
+                tr!("Open browser panel"),
+                tr!("Auto makes a Browser tab when an agent opens a page").to_string(),
                 "browser panel auto manual open show agent page web chromium",
                 None,
             ),
@@ -441,21 +441,21 @@ impl SettingsView {
         ];
         if !self.browser_chips().is_empty() {
             rows.push((
-                "Browsers found",
+                tr!("Browsers found"),
                 browser_card::FOUND_ABOUT.to_string(),
                 "browser browsers found chrome chromium brave edge arc vivaldi detected installed",
                 None,
             ));
         }
         rows.push((
-            "Browser profile",
+            tr!("Browser profile"),
             self.browser_reset_line().0,
             "browser reset profile cookies logins sign out clear forget cache stop",
             None,
         ));
-        rows.push(("Try it now", String::new(), TRY_WORDS, inside));
-        rows.push(("Show Claude Code's limits", limits_detail, LIMITS_WORDS, inside));
-        rows.push((CLIENT_PROMPT, CLIENT_PROMPT_ABOUT.to_string(), CLIENT_PROMPT_WORDS, inside));
+        rows.push((tr!("Try it now"), String::new(), TRY_WORDS, inside));
+        rows.push((tr!("Show Claude Code's limits"), limits_detail, LIMITS_WORDS, inside));
+        rows.push((tr!(CLIENT_PROMPT), tr!(CLIENT_PROMPT_ABOUT).to_string(), CLIENT_PROMPT_WORDS, inside));
         rows
     }
 
@@ -494,9 +494,9 @@ impl SettingsView {
                             .line_height(px(TITLE_LINE))
                             .font_weight(gpui_kit::FontWeight::MEDIUM)
                             .text_color(theme.text)
-                            .child(MORE),
+                            .child(tr!(MORE)),
                     )
-                    .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(MORE_ABOUT)),
+                    .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(tr!(MORE_ABOUT))),
             )
             .child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_dim));
         let header = named(self.row_stop(line, "tools-fold", cx), move || format!("settings-advanced-{ADVANCED_TOOLS}"));
@@ -583,9 +583,9 @@ impl SettingsView {
                         .flex()
                         .flex_col()
                         .gap(px(2.0))
-                        .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(level.title))
-                        .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(crate::os_words::system_words(level.what)))
-                        .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_faint).child(crate::os_words::system_words(level.example))),
+                        .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!(level.title)))
+                        .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(tr!(crate::os_words::system_words(level.what))))
+                        .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_faint).child(tr!(crate::os_words::system_words(level.example)))),
                 ),
             move || level.probe(),
         )
@@ -635,7 +635,7 @@ impl SettingsView {
                     || "tools-screen-access-note".to_string(),
                 ))
                 .child(named(
-                    widgets::button("tools-screen-allow", "Allow in System Settings", Kind::Secondary, theme)
+                    widgets::button("tools-screen-allow", tr!("Allow in System Settings"), Kind::Secondary, theme)
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.allow_screen(cx))),
                     || "tools-screen-access-allow".to_string(),
                 )),
@@ -696,7 +696,7 @@ impl SettingsView {
         );
         let text = self.tool_words(
             mcp_setup::TOOLS_FOR_THREADS,
-            if on { "Has tools" } else { "No tools" },
+            if on { tr!("Has tools") } else { tr!("No tools") },
             theme.text,
             theme.text_dim,
             ("tools-threads", 0),
@@ -883,7 +883,7 @@ impl SettingsView {
             let slug = slug.to_string();
             let place = self.stop(&format!("tools-take-{slug}"), cx);
             div().flex().track_focus(&place).child(named(
-                widgets::button(("tools-take", ix), "Take away", Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                widgets::button(("tools-take", ix), tr!("Take away"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     if let Some(give) = give {
                         this.change_tools(give, true, cx);
                     }
@@ -942,7 +942,7 @@ impl SettingsView {
             return String::new();
         }
         // The Threads' level is the project's where `This project` is chosen, as the row says it.
-        let threads = if self.shown().chat_tools != config::ChatTools::None { "Has tools" } else { "No tools" };
+        let threads = if self.shown().chat_tools != config::ChatTools::None { tr!("Has tools") } else { tr!("No tools") };
         let agents: Vec<String> = self.tools.iter().map(|entry| format!("{} {}", entry.agent.title(), self.tool_stands(entry).word())).collect();
         let mut line = format!(
             "  tools: level {}; {} {threads}; {}; panel {}; more {}\n",
@@ -988,11 +988,11 @@ impl SettingsView {
 }
 
 /// What the switch of Claude Code's limits says under its title, and the words that find it.
-const LIMITS_ABOUT: &str = "Shows the 5-hour and weekly limits. Off puts your own status line back";
+const LIMITS_ABOUT: &str = tr_const!("Shows the 5-hour and weekly limits. Off puts your own status line back");
 const LIMITS_WORDS: &str = "claude code limits usage 5 hour weekly week status line statusline show";
 
 /// The switch of `client_prompt` (b1544): its title, what is under the title, and the words that find it. It says plainly what is sent: the agent is told
 /// where it runs, and which of Cursio's tools it has, in the words that Claude Code and Codex are given when a Thread begins.
-const CLIENT_PROMPT: &str = "Tell the agent where it runs";
-const CLIENT_PROMPT_ABOUT: &str = "Claude Code and Codex are told, when a Thread begins, that they are in Cursio and which of its tools they have";
+const CLIENT_PROMPT: &str = tr_const!("Tell the agent where it runs");
+const CLIENT_PROMPT_ABOUT: &str = tr_const!("Claude Code and Codex are told, when a Thread begins, that they are in Cursio and which of its tools they have");
 const CLIENT_PROMPT_WORDS: &str = "tell agent where runs system prompt paragraph client prompt";

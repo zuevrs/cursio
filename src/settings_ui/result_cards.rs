@@ -11,12 +11,14 @@ use super::Page;
 
 /// A page, the heading of a card on it, and the titles of its rows that are bare words.
 pub(super) const BARE_ROWS: &[(Page, &str, &[&str])] = &[
-    (Page::Terminal, "Terminal font", &["Family", "Size", "Line height", "Ligatures", "Weight"]),
+    (Page::Terminal, tr_const!("Terminal font"), &[tr_const!("Family"), tr_const!("Size"), tr_const!("Line height"), tr_const!("Ligatures"), tr_const!("Weight")]),
     // The calm Tools page (build6_settings_pages2) has no headings, so its two cards here are gone: "What they can do" is the three rows of
     // `What agents may do` and "Try it now" stands under the pointer row of `More`, which says what it is about.
 ];
 
 /// The card that the row `title` of `page` stands in, if its title is a bare word.
 pub(super) fn card_of(page: Page, title: &str) -> Option<&'static str> {
-    BARE_ROWS.iter().find(|(of, _, titles)| *of == page && titles.contains(&title)).map(|(_, card, _)| *card)
+    // The titles listed are the English ones, and the row asked about may be drawn in the window's own words.
+    let title = crate::i18n::source(title);
+    BARE_ROWS.iter().find(|(of, _, titles)| *of == page && titles.contains(&title)).map(|(_, card, _)| tr!(*card))
 }

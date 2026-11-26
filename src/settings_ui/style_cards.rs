@@ -24,12 +24,12 @@ pub(crate) const CARD_PICTURE: (f32, f32) = (170.0, 104.0);
 const DESKTOP: [u32; 2] = [0x3f7fc4, 0xd4668f];
 
 /// The words under the cards: what each style is, and why the Glass card cannot be what it says. A Mac's say what its System Settings call the switch; Windows' name the three switches of Windows that make a window solid.
-pub(super) const NOTE: &str = "Glass lets the desktop show faintly through the window. Classic is solid.";
-pub(super) const NOTE_REDUCED: &str = "Reduce transparency is on in System Settings: Classic is used";
-pub(super) const NOTE_UNSUPPORTED: &str = "This computer cannot show the desktop through a window: Classic is used";
-pub(super) const NOTE_WINDOWS: &str = "Glass lets the desktop show faintly through the window. Classic does not.";
-pub(super) const NOTE_REDUCED_WINDOWS: &str = "Windows is set to show no transparency (Transparency effects, Battery saver or high contrast): Classic is used";
-pub(super) const NOTE_UNSUPPORTED_WINDOWS: &str = "This version of Windows cannot show the desktop through a window: Classic is used";
+pub(super) const NOTE: &str = tr_const!("Glass lets the desktop show faintly through the window. Classic is solid.");
+pub(super) const NOTE_REDUCED: &str = tr_const!("Reduce transparency is on in System Settings: Classic is used");
+pub(super) const NOTE_UNSUPPORTED: &str = tr_const!("This computer cannot show the desktop through a window: Classic is used");
+pub(super) const NOTE_WINDOWS: &str = tr_const!("Glass lets the desktop show faintly through the window. Classic does not.");
+pub(super) const NOTE_REDUCED_WINDOWS: &str = tr_const!("Windows is set to show no transparency (Transparency effects, Battery saver or high contrast): Classic is used");
+pub(super) const NOTE_UNSUPPORTED_WINDOWS: &str = tr_const!("This version of Windows cannot show the desktop through a window: Classic is used");
 
 /// What a part of a miniature window is, which says what it is filled with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -197,7 +197,7 @@ pub(super) struct Plan {
 
 /// What the row shows, from whether the build can show the desktop through a window, whether the system asks for less transparency, and whether the system is Windows (which says it in its own words).
 pub(super) fn plan(supported: bool, reduce_transparency: bool, windows: bool) -> Plan {
-    let (note, reduced, unsupported) = if windows { (NOTE_WINDOWS, NOTE_REDUCED_WINDOWS, NOTE_UNSUPPORTED_WINDOWS) } else { (NOTE, NOTE_REDUCED, NOTE_UNSUPPORTED) };
+    let (note, reduced, unsupported) = if windows { (tr!(NOTE_WINDOWS), tr!(NOTE_REDUCED_WINDOWS), tr!(NOTE_UNSUPPORTED_WINDOWS)) } else { (tr!(NOTE), tr!(NOTE_REDUCED), tr!(NOTE_UNSUPPORTED)) };
     match (supported, reduce_transparency) {
         (false, _) => Plan { glass_card: false, dimmed: false, note: unsupported },
         (true, true) => Plan { glass_card: true, dimmed: true, note: reduced },
@@ -259,7 +259,7 @@ impl SettingsView {
         }
         let (plain, glass) = miniatures(&self.theme);
         let chosen = self.config.interface_style;
-        let group = [("Glass", Pick::InterfaceStyle(InterfaceStyle::Glass)), ("Classic", Pick::InterfaceStyle(InterfaceStyle::Classic))];
+        let group = [(tr!("Glass"), Pick::InterfaceStyle(InterfaceStyle::Glass)), (tr!("Classic"), Pick::InterfaceStyle(InterfaceStyle::Classic))];
         // accent: own-colour — the ring of the style that is in use is the look's accent, as the picture of a look in the list of looks is
         let ring = |style: InterfaceStyle| (chosen == style).then_some(self.theme.accent);
         let cards = [

@@ -10,7 +10,7 @@
 use super::*;
 
 /// What the row says under its title.
-pub(super) const ABOUT: &str = "Change the colours of the scheme in use, or start one of your own from it";
+pub(super) const ABOUT: &str = tr_const!("Change the colours of the scheme in use, or start one of your own from it");
 
 /// What the search finds the row by, besides its title: the colours it edits, the words of a person who wants their own scheme, and the two buttons.
 pub(super) const WORDS: &str = "colour color scheme theme editor edit new make create custom own your hex palette background text accent cursor selection swatch \
@@ -20,7 +20,7 @@ impl SettingsView {
     /// The row: `Edit...` (`edit-scheme`) and `New scheme...` (`new-scheme`), each asking the window for the sheet.
     pub(super) fn scheme_editor_item(&self, cx: &mut Context<Self>) -> Item {
         let buttons = div().flex().items_center().gap(px(controls::SM)).children(
-            [("edit-scheme", "Edit\u{2026}", false), ("new-scheme", "New scheme\u{2026}", true)].map(|(name, label, new)| {
+            [("edit-scheme", tr!("Edit\u{2026}"), false), ("new-scheme", tr!("New scheme\u{2026}"), true)].map(|(name, label, new)| {
                 named(
                     widgets::button(name, label, Kind::Secondary, self.theme)
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::EditLook { new }))),
@@ -28,6 +28,6 @@ impl SettingsView {
                 )
             }),
         );
-        self.row("Scheme editor", ABOUT, WORDS, buttons)
+        self.row(tr!("Scheme editor"), tr!(ABOUT), WORDS, buttons)
     }
 }

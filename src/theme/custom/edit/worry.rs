@@ -23,19 +23,19 @@ pub(super) const MARK: f32 = 3.0;
 pub(super) const TOLERANCE: f32 = 1e-4;
 
 /// The words under the well of the text.
-pub const TEXT: &str = "Text is hard to read on this background";
+pub const TEXT: &str = tr_const!("Text is hard to read on this background");
 /// The words under the well of the background when a colour that says a state cannot be read on it.
-pub const STATES: &str = "Words that say how things stand are hard to read on this background";
+pub const STATES: &str = tr_const!("Words that say how things stand are hard to read on this background");
 /// The words under the well of the background when the colours of the terminal cannot be seen on it.
-pub const HUES: &str = "Some colours of the terminal are hard to see on this background";
+pub const HUES: &str = tr_const!("Some colours of the terminal are hard to see on this background");
 /// The words under the well of the accent.
-pub const ACCENT: &str = "Buttons and links in this colour are hard to read";
+pub const ACCENT: &str = tr_const!("Buttons and links in this colour are hard to read");
 /// The words under the well of the cursor.
-pub const CURSOR: &str = "The cursor is hard to see on this background";
+pub const CURSOR: &str = tr_const!("The cursor is hard to see on this background");
 /// The words under the well of the selection when it cannot be seen on the pane.
-pub const SELECTION_SHAPE: &str = "A selection in this colour is hard to see";
+pub const SELECTION_SHAPE: &str = tr_const!("A selection in this colour is hard to see");
 /// The words under the well of the selection when the text inside it cannot be read.
-pub const SELECTION_TEXT: &str = "Text is hard to read inside a selection in this colour";
+pub const SELECTION_TEXT: &str = tr_const!("Text is hard to read inside a selection in this colour");
 
 /// One pair of a look that is under its floor: the well it is told under, the words, and whether the pair is made of words (text on a ground, a state
 /// word, the accent as a link, text in a selection) and not of a mark only seen (the cursor, the shape of a selection, a hue of the terminal).
@@ -82,9 +82,9 @@ pub fn worries(look: &Scheme) -> Vec<Worry> {
 
     // The background: the colours of the states as words on every ground, then the hues of the terminal on the pane.
     if any(&[(theme.danger, WORDS), (theme.warn, WORDS), (theme.ok, WORDS)], &grounds) {
-        tell(Well::Background, STATES, true);
+        tell(Well::Background, tr!(STATES), true);
     } else if [1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14].iter().any(|at| under(to_hsla(theme.term.ansi[*at]), pane, MARK)) {
-        tell(Well::Background, HUES, false);
+        tell(Well::Background, tr!(HUES), false);
     }
     // The text. The words of the window's chrome are worked out to be readable whatever the text colour is (`Theme::derive` moves them until they are), so
     // the pair that a typed text colour can spoil is the terminal's own: its text on its pane. The contrast table has no row for that one (the built-in looks
@@ -92,7 +92,7 @@ pub fn worries(look: &Scheme) -> Vec<Worry> {
     if under(to_hsla(theme.term.fg), pane, WORDS)
         || any(&[(theme.text, WORDS), (theme.text_dim, WORDS), (theme.text_faint, FAINT_LEAST)], &grounds)
     {
-        tell(Well::Text, TEXT, true);
+        tell(Well::Text, tr!(TEXT), true);
     }
     // The accent as words (a link) on the four grounds it is drawn on, what is written on a fill of it, and the words of a chip of an agent at work.
     let chip = mix(raised, theme.accent, 0.16);
@@ -100,21 +100,21 @@ pub fn worries(look: &Scheme) -> Vec<Worry> {
         || under(theme.on_fill, theme.accent, WORDS)
         || under(theme.accent, chip, WORDS)
     {
-        tell(Well::Accent, ACCENT, true);
+        tell(Well::Accent, tr!(ACCENT), true);
     }
     // The block of the cursor, and the letter under it.
     let cursor = to_hsla(theme.term.cursor);
     if under(cursor, pane, MARK) || under(to_hsla(theme.term.cursor_text), cursor, MARK) {
-        tell(Well::Cursor, CURSOR, false);
+        tell(Well::Cursor, tr!(CURSOR), false);
     }
     // The selection: its shape against the pane, then the text that is read inside it.
     let selected = over(theme.term.selection, pane);
     if under(selected, pane, SELECTION_LEAST) {
-        tell(Well::Selection, SELECTION_SHAPE, false);
+        tell(Well::Selection, tr!(SELECTION_SHAPE), false);
     } else if under(to_hsla(theme.term.fg), selected, MARK)
         || [pane, user_box, well].iter().any(|ground| under(theme.text, over(theme.term.selection, *ground), MARK))
     {
-        tell(Well::Selection, SELECTION_TEXT, true);
+        tell(Well::Selection, tr!(SELECTION_TEXT), true);
     }
     out
 }

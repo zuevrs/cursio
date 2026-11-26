@@ -28,8 +28,8 @@ impl Bin {
     /// What the bin is called in a line that the window says: the bin of a Mac, and the Recycle Bin of Windows.
     pub fn name(&self) -> &'static str {
         match self {
-            Bin::Folder(_) => "bin",
-            Bin::Recycle => "Recycle Bin",
+            Bin::Folder(_) => tr!("bin"),
+            Bin::Recycle => tr!("Recycle Bin"),
         }
     }
 }
@@ -49,15 +49,15 @@ impl Fate {
     /// The question that is asked once before the file goes: what the look is called and what becomes of its file.
     pub fn question(&self, name: &str) -> String {
         match self {
-            Fate::Bin { bin: Bin::Folder(_), .. } => format!("Delete the look {name}? The file stays in the bin. Enter deletes it, Esc keeps it."),
+            Fate::Bin { bin: Bin::Folder(_), .. } => tr_f!("Delete the look {name}? The file stays in the bin. Enter deletes it, Esc keeps it.", name = name),
             Fate::Bin { bin: Bin::Recycle, .. } => {
-                format!("Delete the look {name}? The file goes to the Recycle Bin, where it can be put back. Enter deletes it, Esc keeps it.")
+                tr_f!("Delete the look {name}? The file goes to the Recycle Bin, where it can be put back. Enter deletes it, Esc keeps it.", name = name)
             }
-            Fate::Removed { file } => format!(
+            Fate::Removed { file } => tr_f!(
                 "Delete the look {name}? Its file, {}, is removed for good and cannot be undone. Enter deletes it, Esc keeps it.",
-                file.display()
+                file.display(), name = name
             ),
-            Fate::Gone { .. } => format!("The file of the look {name} is already gone."),
+            Fate::Gone { .. } => tr_f!("The file of the look {name} is already gone.", name = name),
         }
     }
 }
@@ -77,9 +77,9 @@ impl Refused {
     /// What the window says, in a line.
     pub fn words(&self) -> String {
         match self {
-            Refused::BuiltIn => "A look of Cursio's own is not deleted.".to_string(),
-            Refused::NotALook => "That is no look of the folder of looks.".to_string(),
-            Refused::NotAFile(path) => format!("{} is not a file, and is left as it is.", path.display()),
+            Refused::BuiltIn => tr!("A look of Cursio's own is not deleted.").to_string(),
+            Refused::NotALook => tr!("That is no look of the folder of looks.").to_string(),
+            Refused::NotAFile(path) => tr_f!("{} is not a file, and is left as it is.", path.display()),
         }
     }
 }
@@ -163,7 +163,7 @@ fn system_recycle(file: &Path) -> Result<(), String> {
 
 #[cfg(not(all(windows, not(test))))]
 fn system_recycle(file: &Path) -> Result<(), String> {
-    Err(format!("could not put {} in the Recycle Bin: there is none to ask", file.display()))
+    Err(tr_f!("could not put {} in the Recycle Bin: there is none to ask", file.display()))
 }
 
 /// `run` with what puts a file in the Recycle Bin given, so that a test says what it is and the shell is never asked from a test.
@@ -174,7 +174,7 @@ fn run_with(fate: &Fate, recycle: &dyn Fn(&Path) -> Result<(), String>) -> Resul
             Ok(()) => Ok(()),
             // Another window got there first: it is what was wanted.
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(format!("could not delete {}: {}", file.display(), crate::io_words::why(&error))),
+            Err(error) => Err(tr_f!("could not delete {}: {}", file.display(), crate::io_words::why(&error))),
         },
         Fate::Bin { file, bin: Bin::Recycle } => match recycle(file) {
             Ok(()) => Ok(()),
@@ -184,13 +184,13 @@ fn run_with(fate: &Fate, recycle: &dyn Fn(&Path) -> Result<(), String>) -> Resul
         },
         Fate::Bin { file, bin: Bin::Folder(bin) } => {
             let Some(name) = file.file_name().and_then(|name| name.to_str()) else {
-                return Err(format!("could not put {} in the bin: it has no name", file.display()));
+                return Err(tr_f!("could not put {} in the bin: it has no name", file.display()));
             };
             let to = free_name_in(bin, name);
             match std::fs::rename(file, &to) {
                 Ok(()) => Ok(()),
                 Err(error) if error.kind() == ErrorKind::NotFound && !file.exists() => Ok(()),
-                Err(error) => Err(format!("could not put {} in the bin: {}", file.display(), crate::io_words::why(&error))),
+                Err(error) => Err(tr_f!("could not put {} in the bin: {}", file.display(), crate::io_words::why(&error))),
             }
         }
     }

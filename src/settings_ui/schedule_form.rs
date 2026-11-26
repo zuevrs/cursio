@@ -42,7 +42,7 @@ const FORM_NAME: f32 = 190.0;
 const NOTE_HEIGHT: f32 = 17.0;
 
 /// What the choice between Skip and Wait is asked as: it is about a run that comes due while the one before it is still going.
-const OVERLAP_ASK: &str = "If the last run is not done:";
+const OVERLAP_ASK: &str = tr_const!("If the last run is not done:");
 
 /// What a schedule starts, as the form has it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,8 +78,8 @@ impl Aim {
     /// What it does, in a sentence: `Starts claude`, `Runs cargo test`.
     pub(super) fn starts(self) -> String {
         match self {
-            Aim::Agent(agent) => format!("Starts {agent}"),
-            Aim::Command(command) => format!("Runs {command}"),
+            Aim::Agent(agent) => tr_f!("Starts {agent}", agent = agent),
+            Aim::Command(command) => tr_f!("Runs {command}", command = command),
         }
     }
 
@@ -210,27 +210,27 @@ impl Draft {
         let said = |at: Place, text: String| Some(Refusal { at, text });
         let name = config::rig_word(&self.name);
         if name.is_empty() {
-            return said(Place::Name, "It needs a name".to_string());
+            return said(Place::Name, tr!("It needs a name").to_string());
         }
         if name.chars().count() > config::MOST_SCHEDULE_NAME {
-            return said(Place::Name, format!("The name is the front of the names of its panes: {} characters at most", config::MOST_SCHEDULE_NAME));
+            return said(Place::Name, tr_f!("The name is the front of the names of its panes: {} characters at most", config::MOST_SCHEDULE_NAME));
         }
         if others.iter().any(|other| config::rig_word(other).to_lowercase() == name.to_lowercase()) {
-            return said(Place::Name, format!("An automation called {name} is there already"));
+            return said(Place::Name, tr_f!("An automation called {name} is there already", name = name));
         }
         // A part of a kind that cannot be read is told at its part, before the words that it would have made.
         if let Some(wrong) = &self.when_refusal {
             return said(Place::When(wrong.at), wrong.text.clone());
         }
         if self.when.trim().is_empty() {
-            return said(Place::When(Asked::Typed), "It needs a time".to_string());
+            return said(Place::When(Asked::Typed), tr!("It needs a time").to_string());
         }
         if let Err(error) = Spec::parse(&self.when) {
-            return said(Place::When(Asked::Typed), format!("Not read: {}", unread_time(&self.when, &error)));
+            return said(Place::When(Asked::Typed), tr_f!("Not read: {}", unread_time(&self.when, &error)));
         }
         match self.starts {
-            Starts::Agent if self.agent_line().trim().is_empty() => said(Place::Agent, "It needs an agent to start".to_string()),
-            Starts::Command if self.command.trim().is_empty() => said(Place::Command, "It needs a command to run".to_string()),
+            Starts::Agent if self.agent_line().trim().is_empty() => said(Place::Agent, tr!("It needs an agent to start").to_string()),
+            Starts::Command if self.command.trim().is_empty() => said(Place::Command, tr!("It needs a command to run").to_string()),
             _ => None,
         }
     }
@@ -250,7 +250,7 @@ impl Draft {
         }
         Spec::parse_as_of(&self.when, now, zone)
             .err()
-            .map(|error| Refusal { at: Place::When(Asked::Typed), text: format!("Not read: {}", unread_time(&self.when, &error)) })
+            .map(|error| Refusal { at: Place::When(Asked::Typed), text: tr_f!("Not read: {}", unread_time(&self.when, &error)) })
     }
 }
 
@@ -299,35 +299,35 @@ pub(super) struct Template {
 pub(super) const TEMPLATES: [Template; 4] = [
     Template {
         id: "triage",
-        title: "Morning triage",
+        title: tr_const!("Morning triage"),
         name: "morning-triage",
         when: "weekdays 09:00",
         aim: Aim::Agent("claude"),
-        about: "Summarize open PRs and failing checks",
+        about: tr_const!("Summarize open PRs and failing checks"),
     },
     Template {
         id: "tests",
-        title: "Nightly test sweep",
+        title: tr_const!("Nightly test sweep"),
         name: "nightly-test-sweep",
         when: "daily 02:00",
         aim: Aim::Command("cargo test"),
-        about: "Run the tests overnight, flag failures",
+        about: tr_const!("Run the tests overnight, flag failures"),
     },
     Template {
         id: "health",
-        title: "Repo health check",
+        title: tr_const!("Repo health check"),
         name: "repo-health-check",
         when: "every 2h",
         aim: Aim::Command("git status -sb"),
-        about: "Check uncommitted and unpushed work",
+        about: tr_const!("Check uncommitted and unpushed work"),
     },
     Template {
         id: "changelog",
-        title: "Weekly changelog",
+        title: tr_const!("Weekly changelog"),
         name: "weekly-changelog",
         when: "weekly fri 17:00",
         aim: Aim::Agent("claude"),
-        about: "Draft release notes from this week’s commits",
+        about: tr_const!("Draft release notes from this week’s commits"),
     },
 ];
 
@@ -336,7 +336,7 @@ impl Template {
     fn draft(&self) -> Draft {
         let draft = Draft { name: self.name.to_string(), ..Draft::blank() }.at(self.when).aiming(self.aim);
         match self.aim {
-            Aim::Agent(_) => Draft { prompt: self.about.to_string(), ..draft },
+            Aim::Agent(_) => Draft { prompt: tr!(self.about).to_string(), ..draft },
             Aim::Command(_) => draft,
         }
     }
@@ -362,7 +362,7 @@ pub(super) enum WhenCheck {
 pub(super) fn unread_time(when: &str, error: &schedule::SpecError) -> String {
     let when = when.trim();
     if error.message.contains("does not start a schedule") {
-        format!("\"{when}\" is not a time. Try every 30m or weekdays 09:00.")
+        tr_f!("\"{when}\" is not a time. Try every 30m or weekdays 09:00.", when = when)
     } else {
         format!("\"{when}\": {}.", error.message.trim_end_matches('.'))
     }
@@ -377,7 +377,7 @@ pub(super) fn check_when(text: &str, zone: &Zone, now: i64) -> WhenCheck {
         Err(error) => WhenCheck::Wrong(unread_time(text, &error)),
         Ok(spec) if spec.is_event() => WhenCheck::Event(when_words(text)),
         Ok(spec) => WhenCheck::Times(
-            schedule::upcoming(&spec, now, zone, NEXT_TIMES).into_iter().map(|at| format!("{}  (in {})", zone.show(at), span_fine(at - now))).collect(),
+            schedule::upcoming(&spec, now, zone, NEXT_TIMES).into_iter().map(|at| tr_f!("{}  (in {})", zone.show(at), span_fine(at - now))).collect(),
         ),
     }
 }
@@ -439,7 +439,7 @@ pub(super) struct ScheduleForm {
 
 /// What the grey text in the field of the words says: that they are optional, and an example of the words (the first card's), as the field of the folder says
 /// `Optional, like ~/app` (b1895).
-const PROMPT_HINT: &str = "Optional, like Summarize open PRs";
+const PROMPT_HINT: &str = tr_const!("Optional, like Summarize open PRs");
 
 fn field(hint: &'static str, theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Entity<Field> {
     cx.new(|cx| Field::new(hint, theme, 13.0, window, cx))
@@ -454,9 +454,9 @@ impl ScheduleForm {
         let time = field("09:00", theme, window, cx);
         let date = field("2026-11-09", theme, window, cx);
         let glob = field("src/**", theme, window, cx);
-        let project = field("Optional, like ~/app", theme, window, cx);
+        let project = field(tr!("Optional, like ~/app"), theme, window, cx);
         let agent = field("claude", theme, window, cx);
-        let prompt = field(PROMPT_HINT, theme, window, cx);
+        let prompt = field(tr!(PROMPT_HINT), theme, window, cx);
         let command = field("make test", theme, window, cx);
         let mut watch: Vec<gpui_kit::Subscription> = [&name, &project, &agent, &prompt, &command]
             .into_iter()
@@ -584,7 +584,7 @@ impl ScheduleForm {
             WhenCheck::Wrong(text) => WhenLine::Wrong(Refused { at: Asked::Typed, text }),
             WhenCheck::Event(words) => WhenLine::Event(words),
             WhenCheck::Times(_) => match next_instant(&draft.when, &self.zone, now) {
-                Some(at) => WhenLine::Next(format!("Next: {}", schedule_when::next_words(at, &self.zone, now))),
+                Some(at) => WhenLine::Next(tr_f!("Next: {}", schedule_when::next_words(at, &self.zone, now))),
                 None => WhenLine::Nothing,
             },
         }
@@ -920,7 +920,7 @@ impl SettingsView {
 
     /// `Choose…`: the system's dialog for a folder (a script answers it with `answer_paths`), and what it answers is written the same way.
     fn schedule_choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Choose".into()) });
+        let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(tr!("Choose").into()) });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = asked.await
                 && let Some(path) = paths.into_iter().next()

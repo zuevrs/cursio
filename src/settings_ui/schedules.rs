@@ -44,7 +44,7 @@ const SCHEDULE_WORDS: &str = "automations automation schedules schedule run runs
 const TEMPLATE_WORDS: &str = "automations schedules templates template start example morning triage nightly test sweep repo health check weekly changelog";
 /// The one sentence of an empty list of automations: the page says it, the popover of the bar says it, and the tooltip of the bar says it,
 /// all by this one constant, so that the three cannot drift apart; the search lists the page by the same words.
-pub(crate) const NOTHING_RUNS: &str = "No automations yet";
+pub(crate) const NOTHING_RUNS: &str = tr_const!("No automations yet");
 
 /// What Run now was answered, under the row of the automation.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -170,13 +170,13 @@ fn standing_of(enabled: bool, history: &[Run], name: &str) -> Standing {
 /// automation that has not run yet.
 fn result_of(history: &[Run], name: &str) -> &'static str {
     match history.iter().filter(|run| run.schedule == name).max_by_key(|run| run.id).map(|run| run.status) {
-        None => "Not run",
-        Some(Status::Running) => "Running",
-        Some(Status::NeedsYou) => "Needs you",
-        Some(Status::Done) => "Done",
-        Some(Status::Failed) => "Failed",
-        Some(Status::TimedOut) => "Timed out",
-        Some(Status::Skipped) => "Skipped",
+        None => tr!("Not run"),
+        Some(Status::Running) => tr!("Running"),
+        Some(Status::NeedsYou) => tr!("Needs you"),
+        Some(Status::Done) => tr!("Done"),
+        Some(Status::Failed) => tr!("Failed"),
+        Some(Status::TimedOut) => tr!("Timed out"),
+        Some(Status::Skipped) => tr!("Skipped"),
     }
 }
 
@@ -216,7 +216,7 @@ fn next_line(schedule: &ScheduleConfig, history: &[Run], now: i64) -> Option<Str
         return None;
     }
     let next = next_words(schedule, history, now);
-    Some(if next.contains(" (in ") { format!("Next: {next}") } else { format!("Next: {}", next.to_lowercase()) })
+    Some(if next.contains(" (in ") { tr_f!("Next: {next}", next = next) } else { tr_f!("Next: {}", next.to_lowercase()) })
 }
 
 /// What the line of a row says of the next run, in the room it has: how long to it (`in 13h`, the words that the open row's `Next:` has in its
@@ -227,12 +227,12 @@ fn next_short(schedule: &ScheduleConfig, history: &[Run], now: i64) -> Option<St
     next_line(schedule, history, now)?;
     let due = crate::schedule_cmd::next_due(schedule, history, now)?;
     if due <= now {
-        return Some("Due now".to_string());
+        return Some(tr!("Due now").to_string());
     }
     if schedule.spec().is_ok_and(|spec| matches!(spec, Spec::Once { .. })) {
         return None;
     }
-    Some(format!("in {}", crate::elapsed::span_fine(due - now)))
+    Some(tr_f!("in {span}", span = crate::elapsed::span_fine(due - now)))
 }
 
 /// What the page says of an automation that the reader of the config left out: a name for its row, and one sentence.
@@ -256,7 +256,7 @@ fn refused_words(problem: &str) -> Refused {
     let (name, why, named) = if let Some((name, why)) = problem.strip_prefix("schedule \"").and_then(|rest| rest.split_once("\": ")) {
         (name.to_string(), why, true)
     } else if let Some((place, why)) = problem.strip_prefix("schedule number ").and_then(|rest| rest.split_once(": ")) {
-        (format!("Automation {place}"), why, false)
+        (tr_f!("Automation {place}", place = place), why, false)
     } else {
         (String::new(), problem, false)
     };
@@ -270,7 +270,7 @@ fn refused_words(problem: &str) -> Refused {
             if sentence.ends_with('.') { sentence } else { format!("{sentence}.") }
         }
     };
-    Refused { name, said: format!("Not read: {said}"), named, when }
+    Refused { name, said: tr_f!("Not read: {said}", said = said), named, when }
 }
 
 impl SettingsView {
@@ -309,7 +309,7 @@ impl SettingsView {
         if !self.schedules.asking.insert(name.to_string()) {
             return;
         }
-        self.schedules.said.insert(name.to_string(), Said { text: "Asking Cursio's background server".to_string(), wrong: false, run: None });
+        self.schedules.said.insert(name.to_string(), Said { text: tr!("Asking Cursio's background server").to_string(), wrong: false, run: None });
         cx.notify();
         let asked = name.to_string();
         cx.spawn(async move |this, cx| {
@@ -346,14 +346,14 @@ impl SettingsView {
     /// What a search lists the page by: the blocks of `schedule_items`, in the same order (a test keeps the two equal).
     pub(super) fn schedules_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         let schedules = &self.config.schedules;
-        let mut rows = vec![("New automation", String::new(), SCHEDULE_WORDS, None)];
+        let mut rows = vec![(tr!("New automation"), String::new(), SCHEDULE_WORDS, None)];
         if schedules.list.is_empty() && schedules.problems.is_empty() {
             // With the form open it is the page: the templates are back once it is put away.
             if !self.schedules.form.open {
-                rows.push(("Start from a template", String::new(), TEMPLATE_WORDS, None));
+                rows.push((tr!("Start from a template"), String::new(), TEMPLATE_WORDS, None));
             }
         } else {
-            rows.push(("Your automations", String::new(), SCHEDULE_WORDS, None));
+            rows.push((tr!("Your automations"), String::new(), SCHEDULE_WORDS, None));
         }
         rows
     }
@@ -398,7 +398,7 @@ impl SettingsView {
     /// them, or, when there is none, the line that says so over four to start from.
     pub(super) fn schedule_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let schedules = &self.config.schedules;
-        let top = Item::Block { label: "New automation", words: SCHEDULE_WORDS, body: self.schedule_top(window, cx).into_any_element() };
+        let top = Item::Block { label: tr!("New automation"), words: SCHEDULE_WORDS, body: self.schedule_top(window, cx).into_any_element() };
         if schedules.list.is_empty() && schedules.problems.is_empty() {
             // With the form open it is the page: the templates are under it again once it is put away (a row opens the form, so
             // there is nothing left to pick from).
@@ -406,9 +406,9 @@ impl SettingsView {
                 return vec![top];
             }
             let body = self.schedule_templates(cx).into_any_element();
-            return vec![top, Item::Block { label: "Start from a template", words: TEMPLATE_WORDS, body }];
+            return vec![top, Item::Block { label: tr!("Start from a template"), words: TEMPLATE_WORDS, body }];
         }
-        vec![top, Item::Block { label: "Your automations", words: SCHEDULE_WORDS, body: self.schedule_list(cx).into_any_element() }]
+        vec![top, Item::Block { label: tr!("Your automations"), words: SCHEDULE_WORDS, body: self.schedule_list(cx).into_any_element() }]
     }
 
     /// What a page with no automation offers to start from: the four templates as a list, a name and, quietly, when it runs. What a
@@ -416,13 +416,13 @@ impl SettingsView {
     /// opens the form with it.
     fn schedule_templates(&self, cx: &mut Context<Self>) -> Div {
         let rows = TEMPLATES.iter().enumerate().map(|(ix, template)| self.template_row(ix, template, cx)).collect();
-        div().flex_none().flex().flex_col().gap(px(controls::SM)).child(self.block_title("Start from a template", "")).child(self.list_card(rows))
+        div().flex_none().flex().flex_col().gap(px(controls::SM)).child(self.block_title(tr!("Start from a template"), "")).child(self.list_card(rows))
     }
 
     fn template_row(&self, ix: usize, template: &Template, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let id = template.id;
-        let tip = format!("{}. {}", template.about, template.aim.starts());
+        let tip = format!("{}. {}", tr!(template.about), template.aim.starts());
         let press = named(
             self.row_stop(
             self.press_area()
@@ -439,7 +439,7 @@ impl SettingsView {
                         .text_size(px(13.5))
                         .font_weight(gpui_kit::FontWeight::MEDIUM)
                         .text_color(theme.text)
-                        .child(template.title),
+                        .child(tr!(template.title)),
                 )
                 .child(
                     div()
@@ -613,13 +613,13 @@ impl SettingsView {
             .gap(px(controls::XS))
             .pt(px(controls::XS))
             .child(named(
-                widgets::button(("schedule-run-now", ix), "Run now", Kind::Quiet, theme)
+                widgets::button(("schedule-run-now", ix), tr!("Run now"), Kind::Quiet, theme)
                     .disabled(asking)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.run_schedule_now(&run_name, cx))),
                 move || format!("schedule-run-{n}"),
             ))
             .child(named(
-                widgets::button(("schedule-edit", ix), "Edit", Kind::Quiet, theme)
+                widgets::button(("schedule-edit", ix), tr!("Edit"), Kind::Quiet, theme)
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.schedule_edit(&edit_name, window, cx))),
                 {
                     let probe = format!("schedule-edit-{name}");
@@ -627,7 +627,7 @@ impl SettingsView {
                 },
             ))
             .child(named(
-                controls::destructive_button(("schedule-delete-open", ix), "Delete", false, theme)
+                controls::destructive_button(("schedule-delete-open", ix), tr!("Delete"), false, theme)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.schedule_delete(&delete_name, cx))),
                 {
                     let probe = format!("schedule-delete-{name}");
@@ -655,7 +655,7 @@ impl SettingsView {
                     .text_size(px(12.0))
                     .line_height(px(17.0))
                     .text_color(theme.text_dim)
-                    .when(runs_shown.is_empty(), |lines| lines.child("No runs yet"))
+                    .when(runs_shown.is_empty(), |lines| lines.child(tr!("No runs yet")))
                     .children(runs_shown.iter().map(|run| div().child(SharedString::from(history_line(run, false, now))))),
             )
             .when_some(said, |column, said| column.child(line(said.text, if said.wrong { theme.danger } else { theme.ok })))
@@ -679,15 +679,15 @@ impl SettingsView {
                     .text_size(px(12.5))
                     .line_height(px(18.0))
                     .text_color(theme.text)
-                    .child(SharedString::from(format!("Delete {name}? It is taken out of the config file."))),
+                    .child(SharedString::from(tr_f!("Delete {name}? It is taken out of the config file.", name = name))),
             )
             .child(named(
-                controls::destructive_button(("schedule-delete", ix), "Delete", true, theme)
+                controls::destructive_button(("schedule-delete", ix), tr!("Delete"), true, theme)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.schedule_delete(&delete_name, cx))),
                 move || format!("schedule-delete-sure-{n}"),
             ))
             .child(named(
-                widgets::button(("schedule-keep", ix), "Keep", Kind::Quiet, theme)
+                widgets::button(("schedule-keep", ix), tr!("Keep"), Kind::Quiet, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.schedule_keep(cx))),
                 move || format!("schedule-keep-{}", ix + 1),
             ))
@@ -721,8 +721,8 @@ impl SettingsView {
             .text_size(px(13.5))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(theme.text)
-            .child(SharedString::from(if refused.name.is_empty() { "An automation".to_string() } else { refused.name.clone() }));
-        let state = div().flex_none().w(px(RESULT_WIDTH)).whitespace_nowrap().text_right().text_size(px(12.0)).text_color(theme.danger).child("Not read");
+            .child(SharedString::from(if refused.name.is_empty() { tr!("An automation").to_string() } else { refused.name.clone() }));
+        let state = div().flex_none().w(px(RESULT_WIDTH)).whitespace_nowrap().text_right().text_size(px(12.0)).text_color(theme.danger).child(tr!("Not read"));
         let line = match handle.clone() {
             None => self.list_row().child(widgets::dot(theme.danger, 8.0)).child(name_label).child(state),
             Some(name) => {
@@ -786,7 +786,7 @@ impl SettingsView {
                     .items_center()
                     .gap(px(controls::XS))
                     .child(named(
-                        widgets::button(("schedule-edit", at), "Edit", Kind::Quiet, theme)
+                        widgets::button(("schedule-edit", at), tr!("Edit"), Kind::Quiet, theme)
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.schedule_edit_refused(&edit_name, &edit_when, window, cx))),
                         {
                             let probe = format!("schedule-edit-{name}");
@@ -794,7 +794,7 @@ impl SettingsView {
                         },
                     ))
                     .child(named(
-                        controls::destructive_button(("schedule-delete-open", at), "Delete", false, theme)
+                        controls::destructive_button(("schedule-delete-open", at), tr!("Delete"), false, theme)
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.schedule_delete(&delete_name, cx))),
                         {
                             let probe = format!("schedule-delete-{name}");
