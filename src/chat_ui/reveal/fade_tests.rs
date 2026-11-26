@@ -21,7 +21,6 @@ fn a_word_is_nothing_at_its_moment_and_all_of_it_at_the_tables_time_and_only_goe
     assert_eq!(alpha_at(Duration::ZERO), 0.0, "nothing at the moment that the pace lets it into view");
     assert_eq!(alpha_at(Tempo::WORD_IN.time), 1.0, "all of it at the table's time, to the last bit");
     assert_eq!(alpha_at(Duration::from_secs(5)), 1.0, "and after it");
-    assert!((alpha_at(Duration::from_millis(75)) - 0.5).abs() < 1e-5, "the table's curve is straight: half of it at half of the time");
     let mut last = 0.0;
     for ms in 0..=200 {
         let now = alpha_at(Duration::from_millis(ms));

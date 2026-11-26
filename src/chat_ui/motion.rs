@@ -550,7 +550,7 @@ pub(super) fn chip_in(on: bool, chip: AnyElement, id: impl Into<ElementId>) -> A
     })
 }
 
-/// What a card docked above the field is as `done` of its arrival is gone, as `design::motion::TRAY_IN` says (200 ms outStrong, from 8 points below, clear to whole as it comes):
+/// What a card docked above the field is as `done` of its arrival is gone, as `design::motion::TRAY_IN` says (150 ms outStrong, from 8 points below, clear to whole as it comes):
 /// clear by the curve's way, and `lower`ed by what is left of the rise. Each kind of box lowers its own way (`lowered` is the way of a box in the flow).
 pub(super) fn tray_step<E: Styled>(element: E, done: f32, lower: impl FnOnce(E, f32) -> E) -> E {
     let (clear, below) = crate::design::motion::TRAY_IN.at(done);
@@ -574,14 +574,10 @@ pub(super) fn tray_moves() -> bool {
     !cfg!(test) && widgets::moves()
 }
 
-/// How clear a new line of streamed thought is at its moment: 23 % when it begins (`0 ms`), clearing linearly to 100 % over
-/// `Tempo::CHUNK_IN` (`130 ms`; study §1 E3). The answer's own streamed text (`Item::Said`) is not drawn here: its words come in over
-/// `Tempo::WORD_IN` from 0, by the text view of the library (`reveal::fade`).
-pub(super) const CHUNK_ALPHA_START: f32 = 0.23;
-
+/// How clear a new line of streamed thought is `age` after it came: nothing at its moment, clearing to all of it over `Tempo::CHUNK_IN` on its curve. The answer's own streamed
+/// text (`Item::Said`) is not drawn here: its words come in over `Tempo::WORD_IN` from 0, by the text view of the library (`reveal::fade`).
 pub(super) fn chunk_alpha(age: Duration) -> f32 {
-    let done = Tempo::CHUNK_IN.curve.at(fraction(age, Tempo::CHUNK_IN.time));
-    CHUNK_ALPHA_START + (1.0 - CHUNK_ALPHA_START) * done
+    Tempo::CHUNK_IN.curve.at(fraction(age, Tempo::CHUNK_IN.time))
 }
 
 /// What opens or shuts, drawn as its move says: it grows from the line that heads it to its height (or goes back to nothing) and comes
@@ -914,14 +910,15 @@ mod tests {
     }
 
     #[test]
-    fn a_streamed_thought_chunk_clears_linearly_from_twenty_three_percent_in_one_hundred_and_thirty_ms() {
-        assert!((chunk_alpha(Duration::ZERO) - 0.23).abs() < 1e-6);
-        assert!((chunk_alpha(widgets::ms(65)) - 0.615).abs() < 1e-4, "halfway through 130 ms linear is 0.23 + 0.77 * 0.5");
-        assert!((chunk_alpha(widgets::ms(130)) - 1.0).abs() < 1e-6);
-        assert!((chunk_alpha(widgets::ms(200)) - 1.0).abs() < 1e-6, "clamped at 1.0 past 130 ms");
-        for ms in [0, 26, 52, 78, 104, 130] {
-            let expected = 0.23 + 0.77 * (ms as f32 / 130.0);
-            assert!((chunk_alpha(widgets::ms(ms)) - expected).abs() < 1e-4, "linear at {ms} ms");
+    fn a_streamed_thought_chunk_is_nothing_at_its_moment_and_all_of_it_at_the_tables_time_and_only_goes_forward() {
+        assert_eq!(chunk_alpha(Duration::ZERO), 0.0, "nothing at the moment that it came");
+        assert_eq!(chunk_alpha(Tempo::CHUNK_IN.time), 1.0, "all of it at the table's time, to the last bit");
+        assert_eq!(chunk_alpha(widgets::ms(5_000)), 1.0, "and after it");
+        let mut last = 0.0;
+        for ms in 0..=Tempo::CHUNK_IN.time.as_millis() as u64 + 50 {
+            let now = chunk_alpha(widgets::ms(ms));
+            assert!((last..=1.0).contains(&now), "at {ms} ms: {now} after {last}");
+            last = now;
         }
     }
 }

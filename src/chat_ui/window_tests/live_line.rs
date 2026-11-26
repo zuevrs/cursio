@@ -104,7 +104,7 @@ fn the_line_fades_in_over_a_hundred_and_fifty_milliseconds_and_the_probe_is_told
     assert!(opacity() < 0.05, "the frame in which it comes has it not yet seen: {}", opacity());
     pass(75);
     drawn(cx, handle, &view, 860.0, 900.0);
-    assert!((0.3..=0.7).contains(&opacity()), "half way through it is half seen: {}", opacity());
+    assert!(opacity() > 0.05 && opacity() < 0.99, "part of the way through it is part seen: {}", opacity());
     pass(75);
     drawn(cx, handle, &view, 860.0, 900.0);
     assert!(opacity() > 0.99, "after 150 ms it is whole: {}", opacity());

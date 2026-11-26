@@ -725,7 +725,8 @@ struct Said {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Shown {
     pub line: LiveLine,
-    /// 0 to 1: how far the line has faded in (always 1 where motion is not wanted).
+    /// 0 to 1: how far the line has come in, as the curve of its arrival says (`design::motion::TRAY_IN`): it clears by it and rises by what is left of it. Always 1 where motion is
+    /// not wanted.
     pub alpha: f32,
     /// The line changed its VERB a moment ago and the new words are coming in while the old ones go out. None for a line at rest, for new words under the
     /// same verb (another file, another command: those take the place of the old in one frame), and where motion is not wanted.
@@ -953,7 +954,8 @@ impl Live {
                     }
                     frames |= entry.is_some();
                     let shown = self.up.as_ref().map(|(up, came)| {
-                        let alpha = if moves { (now.saturating_duration_since(*came).as_secs_f32() / widgets::Dur::NORMAL.as_secs_f32()).min(1.0) } else { 1.0 };
+                        let arrival = crate::design::motion::TRAY_IN;
+                        let alpha = if moves { arrival.at((now.saturating_duration_since(*came).as_secs_f32() / arrival.motion.time.as_secs_f32()).min(1.0)).0 } else { 1.0 };
                         // The notice of a quiet agent has the Stop too, for every agent (`fix182`, b721): a person who reads `no word from OpenCode for 1m`
                         // should not have to look for the button that ends it.
                         let (time, count, tried, stop) = (line.time.clone(), line.count.clone(), line.tries.clone(), line.stop || quiet.is_some());
@@ -1100,9 +1102,10 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
         })
         .when(line.stop, |this| this.child(div().flex_none().ml(px(S1)).child(stop_button(theme, view, cx))))
         .when_some(shown.entry.as_ref().filter(|entry| entry.went < 1.0), |this, entry| this.child(ghost(entry)));
-    let line = named(in_column(inner), || "chat-live-line".to_string()).when(shown.alpha < 1.0, |this| this.opacity(shown.alpha));
-    // The opacity is also told to the probe, as the other fades of the Thread tell theirs, so that a script's `track` reads the fade from the boxes.
-    crate::probe::with_opacity(shown.alpha, (0.0, 0.0), line)
+    let below = crate::design::motion::TRAY_IN.rise * (1.0 - shown.alpha);
+    let line = named(in_column(inner), || "chat-live-line".to_string()).when(shown.alpha < 1.0, |this| this.opacity(shown.alpha).relative().top(px(below)));
+    // The opacity and the rise are also told to the probe, as the other arrivals of the Thread tell theirs, so that a script's `track` reads them from the boxes.
+    crate::probe::with_opacity(shown.alpha, (0.0, below), line)
 }
 
 /// The row with the line hung under its own bottom edge, in the room that the list keeps there, when it is the last row that is drawn

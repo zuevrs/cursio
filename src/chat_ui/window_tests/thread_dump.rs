@@ -316,6 +316,10 @@ pub(super) fn dump(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Enti
     size_to(cx, handle, width, HIGH);
     crate::widgets::advance_clock(Duration::from_millis(600));
     settle(cx, handle);
+    // A row that is laid for the first time here (the live line at the first width) comes in over 150 ms and a gap is a number of the Thread at rest:
+    // let the arrivals end before the boxes are read, so every width is read the same way.
+    crate::widgets::advance_clock(Duration::from_millis(200));
+    settle(cx, handle);
     let all = exact(&boxes(cx, handle));
     let mut rows = cx
         .update_window(handle, |_, _, cx| {
