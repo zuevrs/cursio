@@ -700,7 +700,8 @@ fn the_lint_stops_a_new_call_and_a_row_that_says_too_much_and_a_row_of_a_call_th
     *found.get_mut("src/widgets.rs").expect("widgets.rs asks") += 1;
     let said = misses(&found, ROWS);
     assert!(said.contains("src/a_new_file.rs asks for a frame 1 time(s) and has no row"), "{said}");
-    assert!(said.contains("src/widgets.rs asks for a frame 8 time(s) and its rows say 7: a call needs a row"), "{said}");
+    // Mended to the new fact: the dot grid is gone from `widgets.rs` with its two calls and their two rows, so the file asks 5 times and its rows say 5; one call more is 6 over 5.
+    assert!(said.contains("src/widgets.rs asks for a frame 6 time(s) and its rows say 5: a call needs a row"), "{said}");
     // A call that went: the file is not in the program any more, or has fewer calls than its rows say.
     let mut found = calls();
     found.remove("src/element.rs");
