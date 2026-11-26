@@ -27,6 +27,9 @@ pub enum Asked {
     Go(u32),
     /// The window itself to the front: what a second Cursio asks of the first (Windows, `start`), which has no window of its own to start.
     Show,
+    /// A `cursio://` link, as it was written (`cursio ADDRESS`, and the launcher of a PC for a link that was pressed in a browser, a tracker or a notification): the window reads it as it reads the one that
+    /// the system hands over (`deeplink::parse`) and does what that one does. Only a person's call asks it; what is no link of ours, or is refused, is answered in a sentence.
+    Link(String),
 }
 
 /// What came of putting a question to the window.
@@ -42,6 +45,13 @@ pub enum Door {
 
 /// How long a question is given: the window answers within 3 seconds (`app.rs`), so a longer silence is none.
 const WAIT: Duration = Duration::from_secs(5);
+
+/// What a link of ours begins with (`deeplink::SCHEME`, which a test holds this to): what tells a link from a path on a command line.
+pub const LINK_START: &str = "cursio://";
+
+/// The most bytes of a question that the window reads (`railstatus` reads one line of no more). The rail's questions are a few words, and a path that `cursio .` asks it to open is longer
+/// (`encode` writes a byte of a path as three at most); a link is too (`encode_link`).
+pub const MOST_QUESTION: usize = 16 * 1024;
 
 /// The most bytes of an answer that are read: what a window says is a line of words, and a door that goes on past this is not a window's.
 const MOST_ANSWER: u64 = 64 * 1024;
@@ -254,7 +264,28 @@ pub fn question(asked: &Asked) -> String {
         Asked::Open(path) => format!("open {}", encode(path)),
         Asked::Go(pane) => format!("go {pane}"),
         Asked::Show => "show".to_string(),
+        Asked::Link(link) => format!("link {}", encode_link(link)),
     }
+}
+
+/// A link as one word: every byte that is not a printable ASCII character, and the `%` that writes the others, is `%XX`, so that the address is ONE word on ONE line and arrives as it was whatever it
+/// holds (a space, a line break, a quote, text that is not ASCII). The signs of an address (`:/?=&+#.-_~`) stay as they are, so a person can read the line.
+fn encode_link(link: &str) -> String {
+    let mut word = String::with_capacity(link.len());
+    for &byte in link.as_bytes() {
+        if byte.is_ascii_graphic() && byte != b'%' {
+            word.push(char::from(byte));
+        } else {
+            word.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    word
+}
+
+/// Whether a link can be asked: the window reads a question up to `MOST_QUESTION` bytes, and a line that is cut is no question (`railstatus` answers that it is too long), for an address that is cut
+/// short is another address.
+pub fn link_fits(link: &str) -> bool {
+    question(&Asked::Link(link.to_string())).len() < MOST_QUESTION
 }
 
 /// What a line asks, or none when it is not a question of this kind (the rail's `status` is another one's, and a line that is cut or
@@ -270,6 +301,7 @@ pub fn parse(line: &str) -> Option<Asked> {
     match word {
         "open" if !rest.is_empty() => Some(Asked::Open(decode(rest)?)),
         "go" => rest.parse().ok().map(Asked::Go),
+        "link" if !rest.is_empty() => String::from_utf8(unescape(rest)?).ok().map(Asked::Link),
         _ => None,
     }
 }
@@ -379,5 +411,7 @@ mod url_tests;
 mod plist_tests;
 #[cfg(test)]
 mod answer_tests;
+#[cfg(test)]
+mod link_tests;
 #[cfg(all(test, windows))]
 mod windows_tests;

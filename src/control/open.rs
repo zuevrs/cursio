@@ -21,11 +21,14 @@ use std::path::{Component, Path, PathBuf};
 /// What `cursio open --help` says.
 pub(super) const OPEN_USAGE: &str = "usage: cursio [PATH]
        cursio open [PATH] [--machine NAME]
+       cursio ADDRESS
 
 Opens a folder as a tab in Cursio, with a Terminal in it. `cursio .` is the folder you are in, and `cursio` typed alone in a terminal does
 the same. A file is shown in Cursio's viewer. Cursio is started when it is not running, and comes to the front.
 With --machine NAME the folder is one of that Computer's, written in full (/home/me/app, or C:\\Users\\me\\app on a Windows one), and its tab
 opens behind the front one with a note, as a tab that a program opened does.
+ADDRESS is a link of Cursio's (cursio://...), handed to the window as it stands, as a link pressed in a browser or a tracker is: `cursio 'cursio://open?folder=/Users/me/app'` opens
+that folder and `cursio 'cursio://prompt?text=hello'` puts words on the line of a new Thread. Quote it, for a shell reads the & and the ? of an address. A link that is refused says why, exit 2.
 ";
 
 /// What `cursio -e --help` says.
@@ -47,6 +50,12 @@ A command that starts an agent with more power than the agent that runs this com
 /// or a drive and a separator: `C:\`) or it is a file or a folder that is there. A word that starts with `-` is an option, and so is none.
 pub fn is_path_word(word: &str) -> bool {
     is_path_word_with(word, |word| Path::new(word).exists())
+}
+
+/// Whether a word is a link of ours (`cursio://...`): the one word that the launcher of a PC hands over for a link pressed in a browser, a tracker or a notification (`release/windows/cursio.iss`), and what
+/// `cursio ADDRESS` is typed with. The scheme is read in any case, as an address allows. What follows it is the window's to read (`deeplink::parse`), so `cursio://` alone is a link too and is refused there.
+pub fn is_link_word(word: &str) -> bool {
+    word.get(..open_door::LINK_START.len()).is_some_and(|head| head.eq_ignore_ascii_case(open_door::LINK_START))
 }
 
 fn is_path_word_with(word: &str, exists: impl Fn(&str) -> bool) -> bool {
@@ -353,6 +362,12 @@ pub(super) fn open(rest: &[String]) -> Done {
         [one] => one.clone(),
         _ => return Err("cursio opens one folder or file at a time (cursio open --help)".to_string()),
     };
+    if is_link_word(&typed) {
+        if machine().is_some() {
+            return Err("a link is opened in the window of this computer: leave out --machine".to_string());
+        }
+        return open_link(&typed, typed_by_a_person(), &mut RealDoors);
+    }
     if machine().is_some() {
         return open_on_computer(&typed, args.words.is_empty());
     }
@@ -365,16 +380,33 @@ pub(super) fn open(rest: &[String]) -> Done {
 /// Opens a path of this Mac: through the window for a person, and as a tab behind the front one for an agent.
 fn open_here(path: &Path, kind: Kind, person: bool, doors: &mut dyn Doors) -> Done {
     if person {
-        return match ask_the_window(doors, &Asked::Open(path.to_path_buf()))? {
-            Said::Opened | Said::Shown | Said::Went | Said::Forward => Ok(0),
-            Said::NotYet => Err("the window does not know that yet: try again".to_string()),
-            Said::Refused(words) => Err(words),
-        };
+        return answered(ask_the_window(doors, &Asked::Open(path.to_path_buf()))?);
     }
     if kind == Kind::File {
         return Err("a file is shown to a person, in the viewer: an agent reads files itself".to_string());
     }
     open_shell_behind(&path.display().to_string(), env_pane())
+}
+
+/// What a command comes to for what the window said: a folder or a file opened, shown or gone to is done; a window that does not know the tab yet is a failure of this try; a refusal is the window's words.
+fn answered(said: Said) -> Done {
+    match said {
+        Said::Opened | Said::Shown | Said::Went | Said::Forward => Ok(0),
+        Said::NotYet => Err("the window does not know that yet: try again".to_string()),
+        Said::Refused(words) => Err(words),
+    }
+}
+
+/// A link of ours, put to the window of this Mac (`Asked::Link`), which reads it and does what a link does there; when no window answers, Cursio is started and the link is asked again. It is a person's
+/// call only: an agent never takes the window, so a link that an agent's tool hands over is refused here as the window would refuse it. A link that the door cannot read whole is refused, never cut.
+fn open_link(link: &str, person: bool, doors: &mut dyn Doors) -> Done {
+    if !person {
+        return Err("a link is opened for a person, in the window: an agent does not take the window".to_string());
+    }
+    if !open_door::link_fits(link) {
+        return Err("that link is too long to be handed to the window from a command line".to_string());
+    }
+    answered(ask_the_window(doors, &Asked::Link(link.to_string()))?)
 }
 
 /// `cursio open PATH --machine NAME`: a tab in a folder of that Computer, behind the front one. The path is the other computer's, so it is
@@ -690,3 +722,7 @@ mod end_tests;
 // `start_cursio` run for real on a PC: a copy of this program in a folder laid out as an install is, a stand-in for the launcher, and what the two say.
 #[cfg(all(test, windows))]
 mod start_tests;
+
+// `cursio ADDRESS` (b2578): what is a link, and who may hand one to the window.
+#[cfg(test)]
+mod link_tests;

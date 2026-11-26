@@ -16,6 +16,7 @@ impl Shell {
             Some(Asked::Open(path)) => self.open_path_asked(&path, window, cx).line(),
             Some(Asked::Go(pane)) => self.go_to_pane_asked(pane, window, cx).line(),
             Some(Asked::Show) => self.show_asked(window, cx).line(),
+            Some(Asked::Link(link)) => self.link_asked(&link, window, cx).line(),
             None => self.rail_answer(question),
         }
     }
@@ -50,6 +51,21 @@ impl Shell {
             Ok(crate::deeplink::Link::Settings(link)) => self.open_settings_link(&link, window, cx),
             handed => self.local().update(cx, |workspace, cx| workspace.open_link(handed, window, cx)),
         }
+    }
+
+    /// A `cursio://` link that a command line put to the window over its door (`cursio ADDRESS`, and the launcher of a PC for a link that was pressed in another program): the address is read as the system's
+    /// hand-over is read (`deeplink::parse`) and done as that one is, and what came of it is told to the command: opened, or refused in a sentence that the window says in its own corner too. An address
+    /// that is no link of ours opens nothing. A server and a setting open their sheets (`link_handed_over`); every other link is the workspace's (`Workspace::link_opened`).
+    pub fn link_asked(&mut self, link: &str, window: &mut Window, cx: &mut Context<Self>) -> Said {
+        let Some(handed) = crate::deeplink::parse(link) else {
+            return Said::Refused(tr!("That is not a link of Cursio's, so nothing was opened.").to_string());
+        };
+        if matches!(&handed, Ok(crate::deeplink::Link::Server { .. } | crate::deeplink::Link::Settings(_))) {
+            self.link_handed_over(handed, window, cx);
+            return Said::Opened;
+        }
+        self.show_this_mac(window, cx);
+        self.local().update(cx, |workspace, cx| workspace.link_opened(handed, window, cx))
     }
 
     /// A link to a setting (`cursio://settings/terminal/line-height`, pressed in another program and handed over, `deeplink`): the window comes to the user with the settings open at the page and

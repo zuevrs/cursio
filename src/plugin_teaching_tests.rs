@@ -94,8 +94,12 @@ fn usage_of_sub(usage: &str, sub: &str) -> String {
 fn unreal(line: &str, help: &str, usage_of: &dyn Fn(&str) -> Option<String>, plugin_usage: &str, plugin_subs: &[&str], parsers: &str) -> Option<String> {
     let words: Vec<&str> = line.split_whitespace().collect();
     let [_, verb, rest @ ..] = words.as_slice() else { return None };
-    // `cursio .`, `cursio PATH` and `cursio some/folder` open a folder: a path is no verb. `--help` and `--version` are read before any verb.
-    if matches!(*verb, "." | ".." | "PATH" | "--help" | "-h" | "--version" | "-V") || verb.starts_with(['/', '~', '.']) {
+    // `cursio .`, `cursio PATH` and `cursio some/folder` open a folder: a path is no verb. `cursio 'cursio://open?folder=PATH'` puts a link to the window (b2578): an address is no verb either,
+    // and a text writes it in quotes for a shell. `--help` and `--version` are read before any verb.
+    if matches!(*verb, "." | ".." | "PATH" | "--help" | "-h" | "--version" | "-V")
+        || verb.starts_with(['/', '~', '.'])
+        || crate::control::is_link_word(verb.trim_matches(['\'', '"']))
+    {
         return None;
     }
     if verb.starts_with('-') {
@@ -184,6 +188,8 @@ fn the_check_fails_on_a_flag_a_subcommand_and_a_verb_that_are_not_there_and_pass
         "cursio tab new --focus",
         "cursio .",
         "cursio PATH",
+        "cursio 'cursio://prompt?text=hello'",
+        "cursio cursio://open?folder=PATH",
         "cursio --safe",
         "cursio -e COMMAND",
         "cursio",
@@ -196,6 +202,7 @@ fn the_check_fails_on_a_flag_a_subcommand_and_a_verb_that_are_not_there_and_pass
         ("cursio plugin frobnicate ID", "`cursio plugin frobnicate` is not a subcommand"),
         ("cursio plugin build ID --offline", "`--offline` is not in the lines of `cursio plugin build`"),
         ("cursio pluginz list", "`cursio pluginz` is not a verb of `cursio --help`"),
+        ("cursio 'cursio:open'", "`cursio 'cursio:open'` is not a verb of `cursio --help`"),
         ("cursio spawn --nope", "`--nope` is not in the lines of `cursio spawn` in `cursio --help`"),
         ("cursio --nonsense", "`cursio --nonsense` is not in `cursio --help`"),
     ] {

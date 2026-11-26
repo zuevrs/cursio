@@ -96,6 +96,13 @@ Root: HKCU; Subkey: "Software\Classes\Directory\shell\Cursio\command"; ValueType
 Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Cursio"; ValueType: string; ValueName: ""; ValueData: "Open in Cursio"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Cursio"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\cursio-launch.exe"""
 Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Cursio\command"; ValueType: string; ValueName: ""; ValueData: """{app}\cursio-launch.exe"" ""%V\."""
+; The address `cursio://`, which the Mac's bundle registers as a URL type: a link in a browser, a tracker or a note opens the window, and the whole link is the one word of the
+; command, as `cursio ADDRESS` takes it from a terminal (the program tells an address from a folder by its first letters). The launcher is the same for every build and starts the
+; window when none is open. "URL Protocol" empty is what makes Windows treat the key as an address; the key goes with the uninstaller, the command under it too.
+Root: HKCU; Subkey: "Software\Classes\cursio"; ValueType: string; ValueName: ""; ValueData: "URL:Cursio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\cursio"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\cursio\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\cursio-launch.exe"""
+Root: HKCU; Subkey: "Software\Classes\cursio\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\cursio-launch.exe"" ""%1"""
 
 [Run]
 Filename: "{app}\cursio-launch.exe"; Description: "Start Cursio"; WorkingDir: "{%USERPROFILE}"; Flags: nowait postinstall skipifsilent

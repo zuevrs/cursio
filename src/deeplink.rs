@@ -1,17 +1,18 @@
 //! The `cursio://` links (`b3637`): an address that a page, a message or a README holds, handed to the app by the system (`open_paths`) and read here into
-//! what the window may do for it. Five acts are known. `cursio://prompt?text=WORDS` puts words on the line of a new Thread, `cursio://review?url=ADDRESS`
+//! what the window may do for it. Six acts are known. `cursio://prompt?text=WORDS` puts words on the line of a new Thread (with `&agent=KEY`, b2578, a Thread of that agent), `cursio://review?url=ADDRESS`
 //! puts there the words that ask for the review of a pull request on GitHub (the address is the page of the pull request), and
 //! `cursio://mcp?name=NAME&command=PROGRAM+WORDS` (or `url=ADDRESS` for a server that is reached) fills the form that adds an MCP server to the library of Customize.
 //! `cursio://thread?agent=KEY&session=ID` (b3588, with `&message=N` for the N-th message of the person, b3634) goes back to a Thread that the person already has: it is the link
 //! that `Copy link to this Thread` makes, and it sends nothing. `cursio://settings/PAGE/ROW` (b3477) opens the settings at a row: it is the link that `Copy link` on a
-//! found row of the settings makes, and it shows a row and changes nothing.
+//! found row of the settings makes, and it shows a row and changes nothing. `cursio://open?folder=PATH` (b2578) opens a folder of this computer as a tab, as `cursio PATH` does, and never one that is
+//! not there. A command line and the launcher of a PC hand a link to the window too (`open_door::Asked::Link`), so a link pressed in a browser or a tracker works where the system does not hand it over.
 //!
 //! A link is written by a stranger and pressed by a person who may not have read it, so a link never does what the person has not seen: nothing is sent to an
 //! agent, nothing is run and nothing is saved. The words land on the line of a Thread that the link opens, and a server lands in the form that adds it, to be read,
 //! changed and sent or added (or not) by the person.
 //! What is read is strict for the same reason: the whole address is bounded; a field that is given twice is refused (the first and the last would be two
 //! readings of one link); words that hide something (a control character, the marks that turn a line round, the invisible letters that spell a second message
-//! that only an agent reads) are refused; and a link that asks for anything but the five acts is refused with a sentence, never guessed at.
+//! that only an agent reads) are refused; and a link that asks for anything but the acts above is refused with a sentence, never guessed at.
 
 use crate::chat_ui::issue_chip::ref_of_url;
 use crate::sessions::{Product, valid_session_id};
@@ -24,6 +25,9 @@ pub const MOST_TEXT: usize = 8_000;
 
 /// The most characters that a line of the form of a server holds (the program and its words, the address, the environment).
 pub const MOST_LINE: usize = 2_000;
+
+/// The most characters that the path of a folder holds (`cursio://open?folder=PATH`): longer than any that a Mac or a PC takes, so one that goes past it is a mistake or an attack.
+pub const MOST_FOLDER: usize = 1_024;
 
 /// The longest link that is read, in bytes: room for `MOST_TEXT` letters that are each written as an escape of three bytes (`%E2%9C%93`, nine bytes) and for
 /// the rest of the address. One over this is a mistake or an attack, and is refused before any of it is read.
@@ -45,6 +49,11 @@ pub enum Link {
     /// A setting of Cursio's own (`cursio://settings/terminal/line-height`, b3477): the whole address, which the settings read as a page and a row (`SettingsView::show_link`). The window
     /// opens the settings there; nothing is changed, sent or run.
     Settings(String),
+    /// A folder of this computer to open as a tab (`cursio://open?folder=PATH`, b2578), its whole path as the link wrote it, as `cursio PATH` opens one. The window looks at the folder before anything is
+    /// opened: a path that is not a folder is refused in a sentence, and a link never makes one.
+    Folder(String),
+    /// These words go on the line of a new Thread of this agent (`cursio://prompt?agent=KEY&text=WORDS`, b2578): the key of one of the agents that keep sessions, as `thread` takes it. Nothing is sent.
+    AgentPrompt { agent: String, text: String },
 }
 
 /// Why a link of ours was not taken. The window says it in a sentence (`Workspace::open_link`); none of them says what the stranger wrote.
@@ -70,6 +79,10 @@ pub enum Refusal {
     BadName,
     /// A Thread that is not told by an agent that keeps sessions and a session that a command line may take, or a message that is not a whole number from one.
     NotAThread,
+    /// A folder that is not given as a whole path of this computer (`cursio://open?folder=PATH`): none, a name or `~` or `..`, a share of another computer, or more than `MOST_FOLDER` characters.
+    NotAFolder,
+    /// A prompt that names an agent that Cursio does not know (`agent=KEY`).
+    NotAnAgent,
 }
 
 /// What the system's hand-over leaves for the window: a link that can be done, or the reason that it cannot.
@@ -91,7 +104,8 @@ impl Link {
             Link::Review { owner, repo, number } => {
                 Some(format!("Review pull request {owner}/{repo}#{number}: https://github.com/{owner}/{repo}/pull/{number}\n"))
             }
-            Link::Server { .. } | Link::Thread { .. } | Link::Settings(_) => None,
+            Link::AgentPrompt { text, .. } => Some(text.clone()),
+            Link::Server { .. } | Link::Thread { .. } | Link::Settings(_) | Link::Folder(_) => None,
         }
     }
 }
@@ -112,6 +126,7 @@ fn read(rest: &str) -> Handed {
         "review" => review(&fields),
         "mcp" => server(&fields),
         "thread" => thread(&fields),
+        "open" => open(&fields),
         lower if lower == "settings" || lower.starts_with("settings/") => settings(act),
         _ => Err(Refusal::Unknown),
     }
@@ -130,7 +145,8 @@ fn settings(act: &str) -> Handed {
     Ok(Link::Settings(format!("{SCHEME}://settings{}", &act["settings".len()..])))
 }
 
-/// `cursio://prompt?text=WORDS`.
+/// `cursio://prompt?text=WORDS`, and `&agent=KEY` for a Thread of that agent (b2578): the key is read as `thread` reads it, and one that no agent has is refused for that. No key, or an empty one, is
+/// the plain prompt, which a new Thread takes the agent for.
 fn prompt(fields: &[(String, String)]) -> Handed {
     let text = field(fields, "text").unwrap_or_default().replace("\r\n", "\n");
     let text = text.trim();
@@ -143,7 +159,11 @@ fn prompt(fields: &[(String, String)]) -> Handed {
     if text.chars().any(hides) {
         return Err(Refusal::Hidden);
     }
-    Ok(Link::Prompt(text.to_string()))
+    let Some(agent) = field(fields, "agent").map(str::trim).filter(|agent| !agent.is_empty()) else {
+        return Ok(Link::Prompt(text.to_string()));
+    };
+    let product = Product::all().iter().copied().find(|product| product.key().eq_ignore_ascii_case(agent)).ok_or(Refusal::NotAnAgent)?;
+    Ok(Link::AgentPrompt { agent: product.key().to_string(), text: text.to_string() })
 }
 
 /// `cursio://review?url=https://github.com/OWNER/REPO/pull/NUMBER`: the address is read as the rest of the window reads one (`issue_chip::ref_of_url`: github.com
@@ -217,6 +237,22 @@ fn thread(fields: &[(String, String)]) -> Handed {
 pub fn thread_link(agent: &str, session: &str) -> Option<String> {
     let product = Product::all().iter().copied().find(|product| product.key() == agent)?;
     (session.len() <= MOST_ID && valid_session_id(session)).then(|| format!("{SCHEME}://thread?agent={}&session={session}", product.key()))
+}
+
+/// `cursio://open?folder=PATH` (b2578): the path of a folder of this computer, written in full the way the system writes one (from the root, or on a drive) and as an address writes its characters
+/// (`%2F` for `/`, `%20` or `+` for a space). Only the path is read here: that it is whole, so that no link can name "the folder the window happens to be in"; that it is short, on one line and hides
+/// nothing; and that it is no share of another computer (a path that begins with two separators), which the system signs in to the moment the window looks at it, so a link never reaches one. A `~` is not
+/// worked out: a link is made for one person's computer, with the path as that person has it. That a folder is there is the window's to see, and a link never makes one.
+fn open(fields: &[(String, String)]) -> Handed {
+    let path = field(fields, "folder").unwrap_or_default().trim();
+    if path.chars().any(|ch| hides(ch) || matches!(ch, '\n' | '\t')) {
+        return Err(Refusal::Hidden);
+    }
+    let share = path.starts_with("\\\\") || path.starts_with("//");
+    if path.is_empty() || share || path.chars().count() > MOST_FOLDER || !std::path::Path::new(path).is_absolute() {
+        return Err(Refusal::NotAFolder);
+    }
+    Ok(Link::Folder(path.to_string()))
 }
 
 /// The fields of a query, each decoded, with the names in lower case. A name that comes twice makes the link unreadable (`Refusal::Malformed`).

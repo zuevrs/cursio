@@ -74,9 +74,10 @@ In Finder, a folder's Services menu has Open in Cursio, which opens the folder a
 
 ### Opening Cursio from a link
 
-On a Mac, a link that begins with `cursio://` (in a page, a message or a README) opens Cursio and does one of five things. None of them sends, runs or saves anything: the words are put where you read them and press the key yourself.
+A link that begins with `cursio://` (in a page, a message, a tracker, a notification or a README, or run by Raycast, Alfred or Shortcuts) opens Cursio and does one of six things. On a Mac the system hands the link to Cursio. On Windows the setup registers the address for the person who runs it (`HKCU`, no administrator, taken away by the uninstaller), and the launcher hands the whole link to Cursio. From a terminal, `cursio 'cursio://prompt?text=hello'` does the same for a person (an agent's call is refused: an agent never takes the window), which is the way for a program that runs a command and not a link. None of them sends, runs or saves anything: the words are put where you read them and press the key yourself.
 
-- `cursio://prompt?text=WORDS` opens a new Thread with the words on its line.
+- `cursio://prompt?text=WORDS` opens a new Thread with the words on its line. With `agent=KEY` (the name that the agent's program has: `claude`, `codex`, `cursor-agent`...) the Thread is that agent's, started as New Thread starts it, in the folder of the pane in front. An agent that Cursio has no Thread for, or that is not ready, opens nothing, and a sentence in the corner says so.
+- `cursio://open?folder=PATH` opens the folder as a tab with a Terminal in it, as Open Folder... does: your shell starts there and nothing is typed into it. `PATH` is a folder of this computer written in full and as a web address writes its characters (`%2F` for `/`, and on Windows `C%3A%5CUsers%5Cme%5Capp`). A folder that is not there, a file, a path that is not whole (a name, `..`, `~`) and a share of another computer (`\\server\share`) open nothing.
 - `cursio://review?url=ADDRESS` opens a new Thread that asks for the review of a pull request; the address is the page of the pull request on GitHub, and no other site is taken.
 - `cursio://mcp?name=NAME&command=PROGRAM+WORDS` opens Customize on the form that adds an MCP server, filled in and not added. A server that is reached has `url=ADDRESS` (a web address) in the place of `command=`, and `env=NAME%3DVALUE+NAME2%3DVALUE2` is its environment or its headers. The name is the one the library keeps it under: lowercase letters, digits and hyphens.
 

@@ -143,6 +143,9 @@ mod settings_try_tests;
 // A link to a setting that the system handed over opens the settings at the page and the row it names (b3477).
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_link_tests;
+// A link that a command line puts to the window over its door (`cursio ADDRESS`, b2578).
+#[cfg(all(test, feature = "offscreen"))]
+mod link_door_tests;
 // Where Cursio's icon is: the row `Show app icon` and Over Full-Screen Apps together, and the kind of app that the two ask of the system (his A1065a, b3176).
 #[cfg(target_os = "macos")]
 mod app_icon;

@@ -83,6 +83,8 @@ fn a_link_that_cannot_be_taken_says_why_in_the_corner_of_the_pane_and_opens_noth
         Refusal::NoServer,
         Refusal::BadName,
         Refusal::NotAThread,
+        Refusal::NotAFolder,
+        Refusal::NotAnAgent,
     ];
     let mut sentences = BTreeSet::new();
     for refusal in all {

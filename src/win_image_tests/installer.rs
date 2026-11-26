@@ -334,7 +334,9 @@ fn the_folder_menu_has_open_in_cursio_on_a_folder_and_on_its_background_and_the_
     const FOLDERS: [&str; 3] = [r"C:\Users\Some One\My Project", r"C:\a\b", r"D:\"];
     let text = unix(&read(SCRIPT));
     let lines: Vec<Vec<(String, String)>> = section(&text, "Registry").iter().map(|line| line.trim()).filter(|line| !line.is_empty() && !line.starts_with(';')).map(params).collect();
-    assert_eq!(lines.len(), 6, "two verbs of three values each: {lines:?}");
+    // MENDED to the new fact (b2578): the section holds the address `cursio://` as well, which a test of its own holds (`the_address_cursio_is_registered_for_this_person...`); the folder menu is the lines under `Directory\`.
+    let menu = lines.iter().filter(|line| param(line, "Subkey").is_some_and(|key| key.starts_with("Software\\Classes\\Directory\\"))).count();
+    assert_eq!(menu, 6, "two verbs of three values each: {lines:?}");
     for line in &lines {
         assert_eq!(param(line, "Root"), Some("HKCU"), "the registry of the person, never the machine's: {line:?}");
         assert_eq!(param(line, "ValueType"), Some("string"), "{line:?}");
@@ -380,6 +382,41 @@ fn the_folder_menu_has_open_in_cursio_on_a_folder_and_on_its_background_and_the_
     let page = unix(&read("release/windows/README.md"));
     assert!(page.contains("with no window open it starts one through `cursio-launch.exe`") && page.contains("waits up to 25 seconds"), "the README of release/windows does not say how the verb starts a window");
     assert!(!page.contains("it does nothing yet"), "the README of release/windows says again that the verb does nothing when no window is open");
+}
+
+/// The address `cursio://` (b2578): the key `Software\Classes\cursio` of this person only, marked as an address, with the launcher as the program of its command and the WHOLE link as the one word after it.
+/// A link is what a browser or a tracker hands over, so what is held is that the command is the launcher and one word, and that a link with the characters that a command line treats specially (a space
+/// kept as `%20`, `&`, `%`, `=`, `?`) is still that one word to the program that is started.
+#[test]
+fn the_address_cursio_is_registered_for_this_person_and_hands_the_whole_link_to_the_launcher_as_one_word() {
+    const APP: &str = r"C:\Users\Some One\AppData\Local\Programs\Cursio";
+    let text = unix(&read(SCRIPT));
+    let lines: Vec<Vec<(String, String)>> = section(&text, "Registry").iter().map(|line| line.trim()).filter(|line| !line.is_empty() && !line.starts_with(';')).map(params).collect();
+    let key = "Software\\Classes\\cursio";
+    let of_the_address: Vec<&Vec<(String, String)>> = lines.iter().filter(|line| param(line, "Subkey").is_some_and(|sub| sub == key || sub.starts_with("Software\\Classes\\cursio\\"))).collect();
+    assert_eq!(of_the_address.len(), 4, "the address, its marker, its icon and its command: {of_the_address:?}");
+    for line in &of_the_address {
+        assert_eq!(param(line, "Root"), Some("HKCU"), "the registry of the person, never the machine's: {line:?}");
+        assert_eq!(param(line, "ValueType"), Some("string"), "{line:?}");
+    }
+    let label = value_of(&lines, key, "");
+    assert!(param(label, "ValueData").is_some_and(|data| data.starts_with("URL:")), "{label:?}");
+    assert!(param(label, "Flags").is_some_and(|flags| flags.split_whitespace().any(|flag| flag == "uninsdeletekey")), "the uninstaller takes the key away, the command under it too: {label:?}");
+    // An empty `URL Protocol` is what makes Windows hand a link to the command.
+    assert_eq!(param(value_of(&lines, key, "URL Protocol"), "ValueData"), Some(""));
+    // The scheme is the one that the program reads, and the icon is the launcher's, whose path is the same for every build.
+    assert!(read("src/deeplink.rs").contains("pub const SCHEME: &str = \"cursio\";"), "the address that is registered is not the one the program reads");
+    assert_eq!(param(value_of(&lines, &format!("{key}\\DefaultIcon"), ""), "ValueData"), Some(format!("\"{{app}}\\{STUB}\"").as_str()));
+    let command = param(value_of(&lines, &format!("{key}\\shell\\open\\command"), ""), "ValueData").expect("the command has data");
+    for link in [
+        "cursio://prompt?text=hello",
+        "cursio://prompt?agent=claude&text=a%20b+c",
+        "cursio://open?folder=C%3A%5CUsers%5Cme%5CMy%20Project",
+        "cursio://review?url=https%3A%2F%2Fgithub.com%2Facme%2Fwidgets%2Fpull%2F7",
+    ] {
+        let words = words_of(&command.replace("{app}", APP).replace("%1", link));
+        assert_eq!(words, [format!("{APP}\\{STUB}"), link.to_string()], "{command}");
+    }
 }
 
 /// The zip has no shortcut, and says so, and says that it has no setup program yet: a person who unpacks it looks for an entry in the Start menu and for the verb in
