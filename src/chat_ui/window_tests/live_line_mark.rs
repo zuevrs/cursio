@@ -1,6 +1,6 @@
-//! The running mark in front of the live line (his A991e, 2026-11-18, the picture `W_A` of the pair of looks of the work): six dots, two by three, 14 points in all, that make a turn in 950 ms in six
-//! steps, in front of the words while the line speaks and on no other row (a row that is at work says it by its own shimmer). It asks `widgets::moves()` first, so that in reduced motion and in
-//! a scripted run it stands at its first step in the same box. What the line says is in `window_tests::live_line`; the mark's own table and steps as data are in `work_motion.rs`.
+//! The running mark in front of the live line (his A991e, 2026-11-18, the picture `W_A` of the pair of looks of the work): the creature of the app's mark, 14 points in all, alive in front
+//! of the words while the line speaks and on no other row (a row that is at work says it by its own shimmer). It asks `widgets::moves()` first, so that in reduced motion and in a scripted run
+//! it stands looking ahead in the same box. What the line says is in `window_tests::live_line`; the loop of its eyes is in `creature_loop`, and its stops as data are in `work_motion.rs`.
 
 use super::follow_and_line::began;
 use super::glyph_field::without_motion;
@@ -30,9 +30,9 @@ fn of_the_mark(boxes: &Drawn) -> Vec<&String> {
     boxes.keys().filter(|name| name.starts_with("chat-live-mark")).collect()
 }
 
-/// The step that the mark stands at in a frame, from the name that the probe was given.
-fn step_of(boxes: &Drawn) -> Option<usize> {
-    boxes.keys().find_map(|name| name.strip_prefix("chat-live-mark-step-")).and_then(|step| step.parse().ok())
+/// How the eyes of the mark stand in a frame (`ahead`, `left`, `right` or `shut`), from the name that the probe was given.
+fn eyes_of(boxes: &Drawn) -> Option<&str> {
+    boxes.keys().find_map(|name| name.strip_prefix("chat-live-mark-eyes-"))
 }
 
 #[gpui_kit::test]
@@ -86,35 +86,11 @@ fn the_mark_comes_and_goes_with_the_words_of_the_line_and_is_on_no_other_row(cx:
     .unwrap();
 }
 
-#[gpui_kit::test]
-fn the_mark_makes_a_turn_in_950_milliseconds_in_six_steps_of_the_motion_clock(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, at_send());
-    cx.update_window(handle, |_, window, cx| {
-        at_rest(window, cx);
-        let first = at(window, cx, 0);
-        let start = step_of(&first).expect("the mark stands at a step");
-        assert!(start < 6, "one of six steps: {start}");
-        // A turn later it stands at the same step, whatever the step was.
-        assert_eq!(step_of(&at(window, cx, 950)), Some(start), "after 950 ms it is where it was");
-        assert_eq!(step_of(&at(window, cx, 1_900)), Some(start), "and after two turns");
-        // A step is 158.3 ms: a hop of 160 ms always lands on another step, and six of them are about one turn.
-        let mut seen = vec![start];
-        for _ in 0..6 {
-            let step = step_of(&at(window, cx, 160)).expect("the mark stands at a step");
-            assert_ne!(Some(&step), seen.last(), "160 ms later it has gone on: {seen:?} then {step}");
-            seen.push(step);
-        }
-        // A frame a moment later is at the same step or the next, never further: the mark is as steady as the clock that it reads.
-        let here = step_of(&at(window, cx, 0)).expect("a step");
-        let next = step_of(&at(window, cx, 20)).expect("a step");
-        assert!((next + 6 - here) % 6 <= 1, "20 ms move it by one step at the most: {here} then {next}");
-    })
-    .unwrap();
-}
+// The test that stood here pinned the turn of six dots (950 ms, six steps of 158 ms, one step at the most in 20 ms): a pin of the LOOK of a mark that is gone, so it is deleted and not mended.
+// The creature that took its place has its own loop, pinned as a sequence (the eyes look to one side, then to the other, and shut, and the loop is under two seconds) in `creature_loop`.
 
 #[gpui_kit::test]
-fn the_mark_stands_still_at_its_first_step_in_the_same_box_where_motion_is_not_wanted(cx: &mut TestAppContext) {
+fn the_mark_stands_still_looking_ahead_in_the_same_box_where_motion_is_not_wanted(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, at_send());
     cx.update_window(handle, |_, window, cx| {
@@ -136,7 +112,7 @@ fn the_mark_stands_still_at_its_first_step_in_the_same_box_where_motion_is_not_w
                 let boxes = at(window, cx, ms);
                 assert!(boxes.contains_key("chat-live-mark-still"), "{ms} ms: it is there and stands still: {:?}", of_the_mark(&boxes));
                 assert!(!boxes.contains_key("chat-live-mark-turning"), "{ms} ms: it does not turn: {:?}", of_the_mark(&boxes));
-                assert_eq!(step_of(&boxes), Some(0), "{ms} ms: it stands at its first step, whatever the clock says");
+                assert_eq!(eyes_of(&boxes), Some("ahead"), "{ms} ms: it looks ahead, whatever the clock says");
                 let still = placed(&boxes, "chat-live-mark-still");
                 assert!(
                     (still.0 - turning.0).abs() < 0.01 && (still.1 - turning.1).abs() < 0.01 && (still.2 - turning.2).abs() < 0.01 && (still.3 - turning.3).abs() < 0.01,
