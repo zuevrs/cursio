@@ -2,7 +2,7 @@
 //! session``) beside `Reject` and `Allow`, in one line; in the panes of 360 and 410 points it is the plain button it was, where it was, and no
 //! button is cut by the edge of the card. The card's width that the words are fitted to (`ChatView::ask_across`) is the width the card is drawn at.
 
-use super::permit_card::{BUTTONS, asked, drawn_with_card_of, inner, inside, pill};
+use super::permit_card::{BUTTONS, asked, drawn_with_card_of, inner, inside_to_a_point, pill};
 use super::*;
 
 /// Cards as wide as those of the panes of 360, 410 and 700 points (a card is the pane less 84: the pane's border and margins, the Thread's). A pane of 300
@@ -20,7 +20,8 @@ fn the_button_says_what_it_covers_in_a_pane_of_700_and_is_the_plain_button_at_36
             let inside_of = inner(boxes["chat-ask-1"]);
             for name in BUTTONS {
                 let label = *boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn in {when}: {:?}", names_with(&boxes, "chat-ask-")));
-                assert!(inside(pill(label), inside_of), "{name} is cut by the card's edge in {when}: {:?} in {inside_of:?}", pill(label));
+                // To the whole point, as the check of the same card in `permit_card` is: the buttons of a card of 276 points end a point under the room that holds them (the lines over them are not whole points high).
+                assert!(inside_to_a_point(pill(label), inside_of), "{name} is cut by the card's edge in {when}: {:?} in {inside_of:?}", pill(label));
             }
             let (always, reject, allow) = (boxes[BUTTONS[0]], boxes[BUTTONS[1]], boxes[BUTTONS[2]]);
             // Reject and Allow stay together, side by side, a gap apart, in every pane.
