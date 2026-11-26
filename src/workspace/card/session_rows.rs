@@ -56,11 +56,9 @@ pub(super) const DIGESTS: usize = 24;
 const DOUBLE: Duration = Duration::from_millis(250);
 /// How long what was read of the marks file is believed: another window may have written to it since.
 pub(super) const MARKS_FOR: Duration = Duration::from_secs(3);
-/// What the window and the banner say when a session is put away from the panel: that it is not gone, and where it is, which is the fold `Archived (N)` at the panel's foot.
-const ARCHIVED: &str = tr_const!("Archived, not deleted: it is under Archived at the foot of the list.");
-/// The same where the past rows of the list of tabs are the place (`Card::in_list`): they have no foot, and the switch `Show archived` of the funnel is where they are listed again
-/// (`funnel_lines_in_list`, his A904, way C; b3077: the line went on sending a reader to a foot that the rows had not had since).
-const ARCHIVED_IN_THE_LIST: &str = tr_const!("Archived, not deleted: Show archived in the funnel lists it again.");
+/// What the window and the banner say when a session is put away from the list: that it is not gone, and where it is. The past rows have no foot, and the switch `Show archived` of the
+/// funnel is where they are listed again (`funnel_lines_in_list`, his A904, way C; b3077: the line went on sending a reader to a foot that the rows had not had since).
+const ARCHIVED: &str = tr_const!("Archived, not deleted: Show archived in the funnel lists it again.");
 
 // ---- the pure part: which rows, in which order ---------------------------------------------------------------------------
 
@@ -383,8 +381,8 @@ pub(super) enum Funnel {
     States,
     /// A way an agent can stand (`Posture`), with how many agents stand so (the rest has the sessions that are over as well); `on` is whether the list is of it.
     State { posture: Posture, count: usize, on: bool },
-    /// The switch `Show archived` with how many there are, in the card and the past rows of the list of tabs only (`funnel_lines_in_list`): the panel has the fold `Archived (N)` at its
-    /// foot, and the group, whose foot is the list's own, has this line in its funnel in place of that row. `on` is whether they are listed among the others.
+    /// The switch `Show archived` with how many there are (`funnel_lines_in_list`): the past rows have no fold of the archived ones at their foot, so this line of the funnel is where
+    /// they are listed again. `on` is whether they are listed among the others.
     Archived { count: usize, on: bool },
 }
 
@@ -407,12 +405,12 @@ pub(super) fn funnel_lines(place: Option<(&'static str, bool)>, chips: Vec<Chip>
 }
 
 /// What the funnel's menu holds where the sessions are the past rows or the card of the strip (`design61_sessions_one_column`, his A904): the lines of `funnel_lines`, the two places among
-/// them, and, apart under them, the switch `Show archived` where some sessions are archived or the switch is on (`archived` is how many there are, None in the panel, whose
-/// foot has the fold; `on` is whether they are listed). The group has no foot of its own: what the panel's foot says, the funnel does.
-pub(super) fn funnel_lines_in_list(place: Option<(&'static str, bool)>, chips: Vec<Chip>, choice: bool, archived: Option<usize>, on: bool) -> Vec<Funnel> {
+/// them, and, apart under them, the switch `Show archived` where some sessions are archived or the switch is on (`archived` is how many there are; `on` is whether they are listed).
+/// The rows have no foot of their own: what a foot would say of the archived ones, the funnel does.
+pub(super) fn funnel_lines_in_list(place: Option<(&'static str, bool)>, chips: Vec<Chip>, choice: bool, archived: usize, on: bool) -> Vec<Funnel> {
     let mut lines = funnel_lines(place, chips, choice);
-    if let Some(count) = archived.filter(|count| *count > 0 || on) {
-        lines.push(Funnel::Archived { count, on });
+    if archived > 0 || on {
+        lines.push(Funnel::Archived { count: archived, on });
     }
     lines
 }
@@ -446,20 +444,13 @@ pub(super) fn filter_line(word: &str, count: usize, on: bool, theme: Theme) -> g
         .when(count > 0, |line| line.child(controls::menu_aside(count.to_string(), &theme)))
 }
 
-/// What the row that lists the rest of the sessions says: `More sessions (N)` in the panel, and `Show N more` in the group of the list of tabs, where the other lines of the
-/// list's foot (the switch for the archived ones, the places) are said as a funnel's switch says them.
-pub(super) fn more_words(count: usize, in_list: bool) -> String {
-    if in_list { tr_f!("Show {count} more", count = count) } else { tr_f!("More sessions ({count})", count = count) }
+/// What the row that lists the rest of the sessions says: `Show N more`, N being what the press lists (`next_batch`). The other lines of the list's foot (the switch for the archived
+/// ones, the places) are said as a funnel's switch says them.
+pub(super) fn more_words(count: usize) -> String {
+    tr_f!("Show {count} more", count = count)
 }
 
-/// What the foot of the panel's list says: how many are archived, or how to fold them again when they are listed. The past rows of the tab list have no foot: the
-/// funnel has the switch `Show archived` (`funnel_lines_in_list`).
-pub(super) fn foot_words(count: usize, shown: bool) -> String {
-    if shown { tr_f!("Hide archived ({count})", count = count) } else { tr_f!("Archived ({count})", count = count) }
-}
-
-/// What the row at the foot says of the sessions with no title: how many wait behind it, or how to fold them again when they are listed. The same shape as the
-/// words of the archived ones (`foot_words`), and they stand just above them.
+/// What the row at the foot says of the sessions with no title: how many wait behind it, or how to fold them again when they are listed.
 pub(super) fn untitled_foot_words(count: usize, shown: bool) -> String {
     if shown { tr_f!("Hide no title ({count})", count = count) } else { tr_f!("No title ({count})", count = count) }
 }
@@ -532,8 +523,6 @@ impl Workspace {
     }
 }
 
-/// What the foot of the list and its tip say about archiving, once: the agent keeps the session, only the list of this panel lets go.
-const ARCHIVING_IS_NOT_DELETING: &str = tr_const!("Archiving is not deleting: the agent keeps these sessions");
 /// What the tip of the row `No title (N)` says: they are all there, only not named.
 const NO_TITLE_IS_NOT_LOST: &str = tr_const!("The agent never gave these a title: each is called by the agent, and a press lists them by time");
 
@@ -776,7 +765,7 @@ impl Workspace {
         let before = self.files.card.marks.archiving(key);
         self.mark_session(key, Edit::Archive(archive), cx);
         if archive {
-            let said = tr!(if self.files.card.in_list.get() { ARCHIVED_IN_THE_LIST } else { ARCHIVED });
+            let said = tr!(ARCHIVED);
             self.notice_offering(said, notice::Action::UndoArchive { key: key.to_string(), before }, cx);
             // The key that takes it back (Command-Z, `undo_last_archive`) has it for seven seconds, two more than the line.
             self.files.card.archived_lately.pressed(session_archive_history::Pressed { key, before }, widgets::now());
@@ -1010,13 +999,12 @@ impl Workspace {
 
     /// The head of the list: ONE row, drawn always: the
     /// place to filter, a well with no label, and at its end the funnel, whose menu holds what else narrows the list, the choice between
-    /// this project and all folders and the agents (`open_filter_menu`). Where accounts are set up their chips stand under it. In the open group of the list of tabs the
+    /// this project and all folders and the agents (`open_filter_menu`). Where accounts are set up their chips stand under it. The
     /// funnel's menu has the switch `Show archived` as well (`archived_for_funnel`), and the funnel is lit while it is on. The well is the part of the row that gives way
     /// when the column is narrow, the funnel is the last to be cut.
     pub(super) fn sessions_head(&self, _items: &[Item], window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let card = &self.files.card;
-        let archived = self.archived_for_funnel(cx);
         let field = card.filter.clone();
         let focused = field.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window));
         let typed = !self.session_query(cx).is_empty();
@@ -1097,7 +1085,7 @@ impl Workspace {
             "sessions-filter",
             probe::named(
                 controls::icon_button("sessions-filter", assets::FILTER, theme)
-                    .selected(!card.chips.is_empty() || !card.states.is_empty() || all || (archived.is_some() && card.show_archived) || card.groups.by != GroupBy::Off || !card.pr_picks.is_empty())
+                    .selected(!card.chips.is_empty() || !card.states.is_empty() || all || card.show_archived || card.groups.by != GroupBy::Off || !card.pr_picks.is_empty())
                     .opens_list(menu_open)
                     .when(!menu_open, |button| button.tooltip(widgets::tip_for_icon(tip, None, theme)))
                     .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_filter_menu(event.position(), window, cx))),
@@ -1257,14 +1245,11 @@ impl Workspace {
         self.machine.is_none().then(|| (self.place().map_or(tr!("This project"), |place| place.this()), self.session_all()))
     }
 
-    /// How many sessions are archived, as the funnel's switch `Show archived` says it (`funnel_lines_in_list`): the count the panel's fold would say, for the root the
-    /// list reads. None in the panel, which has the fold; zero while the sessions are not read. The head's funnel and its menu take it from here, so that they agree.
-    fn archived_for_funnel(&self, cx: &gpui_kit::App) -> Option<usize> {
-        if !self.files.card.in_list.get() {
-            return None;
-        }
+    /// How many sessions are archived, as the funnel's switch `Show archived` says it (`funnel_lines_in_list`), for the root the list reads: zero while the sessions are not read.
+    /// The head's funnel and its menu take it from here, so that they agree.
+    fn archived_for_funnel(&self, cx: &gpui_kit::App) -> usize {
         let cached = self.sessions_root().and_then(|root| self.cached_sessions(&root, cx));
-        Some(cached.map_or(0, |cached| cached.arranged.archived))
+        cached.map_or(0, |cached| cached.arranged.archived)
     }
 
     /// Opens the menu of the funnel where it was asked for (`funnel_lines`): the two places the list can be of, with a tick before the one
@@ -1369,7 +1354,7 @@ impl Workspace {
                                     this.update(cx, |this, cx| {
                                         this.files.card.menu = None;
                                         this.focus_current(window, cx);
-                                        this.press_tail(&Tail::Archived, cx);
+                                        this.toggle_show_archived(cx);
                                     })
                                     .ok();
                                 }),
@@ -1433,7 +1418,7 @@ impl Workspace {
     /// was read (`earlier_all`) arranged by the marks and the filter.
     ///
     /// `sight` is what the list shows when the section is not the panel's own scroll area (the past rows of the list of tabs, `past_rows.rs`). They have no
-    /// fold of the archived ones at their foot and say the rest of the list as `Show N more`: where the list is theirs (`Card::in_list`) the funnel has the switch.
+    /// fold of the archived ones at their foot and say the rest of the list as `Show N more`: the funnel has the switch.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn earlier_section(
         &self,
@@ -1594,18 +1579,17 @@ impl Workspace {
         // The rows under the last session that a key stops at, and the one that has the ring: they come after the sessions in the walk
         // (`sessions_list_key`), in the order that they are drawn here.
         let folds = folds_back(card.more, filter, arranged.rest.len());
-        // The fold of the archived ones is the panel's: in the group of the list of tabs the funnel has the switch, and the row and its stop are not there (`sessions_tail`).
-        let fold = arranged.archived > 0 && !card.in_list.get();
+        // The funnel has the switch for the archived ones, so the foot has no row of them and no stop (`sessions_tail`).
         let hidden = layout.hidden;
-        let tail = tail_of(hidden > 0 || folds, only_in_archived(filter, arranged), self.asked_stops(root), arranged.untitled > 0, fold);
+        let tail = tail_of(hidden > 0 || folds, only_in_archived(filter, arranged), self.asked_stops(root), arranged.untitled > 0);
         let ring_on = |stop: &Tail| ringed && tail.iter().position(|one| one == stop).is_some_and(|at| card.session_pick == running_len + ix + at);
         let ask_ring = tail.iter().find(|stop| matches!(stop, Tail::Ask(_)) && ring_on(stop)).and_then(|stop| match stop {
             Tail::Ask(name) => Some(name.clone()),
             _ => None,
         });
         if hidden > 0 {
-            // The panel says how many are not listed; the list of tabs says `Show N more`, and N is what the press lists.
-            let said = if card.in_list.get() { next_batch(card.more, filter, arranged.rest.len()) } else { hidden };
+            // The row says `Show N more`, and N is what the press lists.
+            let said = next_batch(card.more, filter, arranged.rest.len());
             list = list.child(self.more_row(said, ring_on(&Tail::More), cx));
         } else if folds {
             list = list.child(self.fewer_row(ring_on(&Tail::More), cx));
@@ -1614,11 +1598,8 @@ impl Workspace {
         if arranged.untitled > 0 {
             list = list.child(self.untitled_row(arranged.untitled, filter.untitled, ring_on(&Tail::Untitled), cx));
         }
-        if fold {
-            list = list.child(self.archived_row(arranged.archived, filter.archived, ring_on(&Tail::Archived), cx));
-        }
         // What the field, the chips and the funnel leave out is said under the rows, so that a list that looks short is not taken for all there is.
-        let hidden = self.sessions_hidden(root, &cached, cx);
+        let hidden = self.sessions_hidden(&cached);
         if hidden > 0 {
             list = list.child(self.hidden_row(hidden));
         }
@@ -1628,7 +1609,7 @@ impl Workspace {
     /// The row that stands for the sessions that are not listed until it is pressed (`more_words`).
     pub(super) fn more_row(&self, count: usize, focused: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let words = more_words(count, self.files.card.in_list.get());
+        let words = more_words(count);
         probe::named(
             div()
                 .id("session-more")
@@ -1693,29 +1674,6 @@ impl Workspace {
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_tail(&Tail::Untitled, cx)))
                 .child(fold_row(untitled_foot_words(count, shown), theme)),
             || "session-untitled".to_string(),
-        );
-        div().flex_none().w_full().flex().flex_col().child(row).into_any_element()
-    }
-
-    /// The foot of the list: the sessions that were archived are counted there, and a press lists them, dimmed, where they were.
-    /// Archiving takes a session out of this list and does nothing else: the agent keeps it. The fold is not a filter that
-    /// the list is looked through by: a row is in the list or it is counted here.
-    fn archived_row(&self, count: usize, shown: bool, focused: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let words = foot_words(count, shown);
-        let row = probe::named(
-            div()
-                .id("session-hidden")
-                .cursor_pointer()
-                .rounded(px(design::R_CONTROL))
-                .hover_tone(&theme, Tone::Raised)
-                .when(focused, |row| ringed_stop(row, theme))
-                // The words are a tip, shut or open (the third audit's S3-14: open, they stood under the row as a paragraph that the name of
-                // the row and the notice of an archiving say already, and what a surface shows at rest does not grow by a help line).
-                .tooltip(widgets::tip(tr!("Archived sessions"), Some(tr!(ARCHIVING_IS_NOT_DELETING)), None, theme))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_tail(&Tail::Archived, cx)))
-                .child(fold_row(words, theme)),
-            || "session-hidden".to_string(),
         );
         div().flex_none().w_full().flex().flex_col().child(row).into_any_element()
     }
@@ -2105,11 +2063,10 @@ impl Workspace {
             self.files.card.bring_pick.set(Some(next));
             return;
         }
-        match (next >= sessions, self.files.card.in_list.get()) {
-            (true, true) => self.sidebar.scroll.scroll_to_bottom(),
-            (true, false) => self.files.card.scroll_sessions.scroll_to_bottom(),
-            (false, false) if next == 0 => self.files.card.scroll_sessions.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0))),
-            (false, _) => self.files.card.bring_pick.set(Some(next)),
+        if next >= sessions {
+            self.sidebar.scroll.scroll_to_bottom();
+        } else {
+            self.files.card.bring_pick.set(Some(next));
         }
     }
 
@@ -2201,9 +2158,7 @@ impl Workspace {
                     self.session_go(&go, window, cx);
                 } else if let Some(stop) = tail.get(pick - sessions) {
                     self.press_tail(stop, cx);
-                    if matches!(stop, Tail::Archived | Tail::OnlyArchived) {
-                        self.ring_follows(&root, running.len(), &Tail::Archived, cx);
-                    } else if matches!(stop, Tail::More) && self.files.card.more == 0 {
+                    if matches!(stop, Tail::More) && self.files.card.more == 0 {
                         // `Show fewer` was pressed: the rows it folded away were under the ring, and `More sessions` is where they began.
                         self.ring_follows(&root, running.len(), &Tail::More, cx);
                     }
@@ -2480,18 +2435,16 @@ impl Workspace {
         if only_in_archived(&filter, arranged) {
             out.push_str(&format!("sessions search: {}\n", only_archived_words(arranged.archived)));
         }
-        if arranged.archived > 0 && card.in_list.get() {
-            // The group in the list of tabs has no foot: the funnel's switch says how many are archived and whether they are listed (`funnel_lines_in_list`).
+        if arranged.archived > 0 {
+            // The past rows have no foot: the funnel's switch says how many are archived and whether they are listed (`funnel_lines_in_list`).
             out.push_str(&format!("sessions switch: Show archived ({}) {}\n", arranged.archived, if filter.archived { "on" } else { "off" }));
-        } else if arranged.archived > 0 {
-            out.push_str(&format!("sessions foot: {}\n", foot_words(arranged.archived, filter.archived)));
         }
         // The row for the sessions with no title, said only where there are some, so that every other report is what it was.
         if arranged.untitled > 0 {
             out.push_str(&format!("sessions no title: {}\n", untitled_foot_words(arranged.untitled, filter.untitled)));
         }
         // The word under the list, said only while some are left out.
-        let hidden = self.sessions_hidden(&root, &cached, cx);
+        let hidden = self.sessions_hidden(&cached);
         if hidden > 0 {
             out.push_str(&format!("sessions hidden: {hidden}\n"));
         }

@@ -1,6 +1,6 @@
 //! The rows at the foot of the Sessions list that are controls and not sessions, and what a key does with them (the third audit's S3-2
 //! and S3-4): `More sessions (N)`, the line of a search whose matches are all archived, an agent's `Load` or `Retry` line, and the
-//! `No title (N)` fold of the sessions that their agent never named (`design26_sessions_door` s2) and the `Archived (N)` fold. The arrow keys, Home and End walk them
+//! `No title (N)` fold of the sessions that their agent never named (`design26_sessions_door` s2). The arrow keys, Home and End walk them
 //! after the last session in the order they are drawn, and Enter and Space
 //! press them as a click does: one place for what each of them does (`press_tail`), for the mouse and for the keys.
 
@@ -17,15 +17,12 @@ pub(super) enum Tail {
     OnlyArchived,
     /// An agent's line that asks it for its sessions when it is pressed: `Load`, or `Retry` after it did not say. By the agent's name.
     Ask(String),
-    /// The fold of the sessions with no title: `No title (N)`, or `Hide no title (N)` when it is open. It stands above `Archived (N)`.
+    /// The fold of the sessions with no title: `No title (N)`, or `Hide no title (N)` when it is open.
     Untitled,
-    /// The fold at the foot of the panel: `Archived (N)`, or `Hide archived (N)` when it is open. The open group of the list of tabs has no such row (the funnel's
-    /// switch says it), so it has no such stop either.
-    Archived,
 }
 
 /// The stops at the foot of the list, in the order the rows are drawn.
-pub(super) fn tail_of(more: bool, only_archived: bool, asks: Vec<String>, untitled: bool, archived: bool) -> Vec<Tail> {
+pub(super) fn tail_of(more: bool, only_archived: bool, asks: Vec<String>, untitled: bool) -> Vec<Tail> {
     let mut tail = Vec::new();
     if only_archived {
         tail.push(Tail::OnlyArchived);
@@ -36,9 +33,6 @@ pub(super) fn tail_of(more: bool, only_archived: bool, asks: Vec<String>, untitl
     tail.extend(asks.into_iter().map(Tail::Ask));
     if untitled {
         tail.push(Tail::Untitled);
-    }
-    if archived {
-        tail.push(Tail::Archived);
     }
     tail
 }
@@ -73,11 +67,10 @@ impl Workspace {
         if self.sessions_are_rows() {
             // The past rows of the list have `Show N more` at their foot and no other row to press: the archived and the untitled sessions, an agent's own line and what a search found
             // only among the archived ones are the card's (`past_rows.rs`).
-            return tail_of(hidden > 0 || folds, false, Vec::new(), false, false);
+            return tail_of(hidden > 0 || folds, false, Vec::new(), false);
         }
-        // The card has no fold of the archived ones at its foot: the switch is in its funnel (`funnel_lines_in_list`), so no stop is there.
-        let fold = arranged.archived > 0 && !self.files.card.in_list.get();
-        tail_of(hidden > 0 || folds, only_in_archived(filter, arranged), self.asked_stops(root), arranged.untitled > 0, fold)
+        // The card has no fold of the archived ones at its foot either: the switch is in its funnel (`funnel_lines_in_list`), so no stop is there.
+        tail_of(hidden > 0 || folds, only_in_archived(filter, arranged), self.asked_stops(root), arranged.untitled > 0)
     }
 
     /// What a press does on a stop (the click of its row, and Enter and Space on it).
@@ -86,7 +79,6 @@ impl Workspace {
             Tail::More => self.press_more(cx),
             Tail::OnlyArchived => self.files.card.show_archived = true,
             Tail::Untitled => self.files.card.show_untitled = !self.files.card.show_untitled,
-            Tail::Archived => self.files.card.show_archived = !self.files.card.show_archived,
             Tail::Ask(name) => self.press_ask(name, cx),
         }
         cx.notify();
@@ -100,8 +92,8 @@ impl Workspace {
         card.more = if hidden > 0 { card.more.saturating_add(session_rows::MORE_STEP) } else { 0 };
     }
 
-    /// The ring stays on the row that a key pressed after the press changed the list: the fold of the archived ones lists its rows among the
-    /// others, and `Show fewer` takes the rows it folds away from under the ring; the place that the key was on is not the row's any more.
+    /// The ring stays on the row that a key pressed after the press changed the list: `Show fewer` takes the rows it folds away from under the ring; the place that the key was on is
+    /// not the row's any more.
     pub(super) fn ring_follows(&mut self, root: &Path, running: usize, stop: &Tail, cx: &mut Context<Self>) {
         let earlier = self.shown_earlier_rows(root, cx).len();
         if let Some(at) = self.sessions_tail(root, cx).iter().position(|one| one == stop) {
@@ -117,13 +109,13 @@ mod tests {
     #[test]
     fn the_stops_come_in_the_order_the_rows_are_drawn_and_only_those_that_are_there() {
         let asks = || vec!["Claude Code".to_string(), "Codex".to_string()];
-        assert_eq!(tail_of(true, false, asks(), false, true), [Tail::More, Tail::Ask("Claude Code".into()), Tail::Ask("Codex".into()), Tail::Archived]);
-        assert_eq!(tail_of(false, false, Vec::new(), false, true), [Tail::Archived]);
-        assert_eq!(tail_of(false, true, Vec::new(), false, true), [Tail::OnlyArchived, Tail::Archived], "the line of a search that only the archived ones answer comes first");
-        assert!(tail_of(false, false, Vec::new(), false, false).is_empty(), "a list with nothing under its last session has no stop under it");
-        // `design26_sessions_door` s2: the fold of the sessions with no title is the last but one stop, above the archived ones (it is drawn there).
-        assert_eq!(tail_of(true, false, asks(), true, true), [Tail::More, Tail::Ask("Claude Code".into()), Tail::Ask("Codex".into()), Tail::Untitled, Tail::Archived]);
-        assert_eq!(tail_of(false, false, Vec::new(), true, false), [Tail::Untitled]);
+        assert_eq!(tail_of(true, false, asks(), false), [Tail::More, Tail::Ask("Claude Code".into()), Tail::Ask("Codex".into())]);
+        assert_eq!(tail_of(false, true, Vec::new(), false), [Tail::OnlyArchived], "the line of a search that only the archived ones answer is a stop");
+        assert_eq!(tail_of(true, true, Vec::new(), false), [Tail::OnlyArchived, Tail::More], "and it comes first");
+        assert!(tail_of(false, false, Vec::new(), false).is_empty(), "a list with nothing under its last session has no stop under it");
+        // `design26_sessions_door` s2: the fold of the sessions with no title is the last stop (it is drawn there).
+        assert_eq!(tail_of(true, false, asks(), true), [Tail::More, Tail::Ask("Claude Code".into()), Tail::Ask("Codex".into()), Tail::Untitled]);
+        assert_eq!(tail_of(false, false, Vec::new(), true), [Tail::Untitled]);
     }
 
     #[test]

@@ -4,7 +4,6 @@
 //! under the head stands under the head and says `via` its name); here is what the window gives it, what a row of a family shows, and
 //! the menu of such a row (open the pane that began this one, end this one and the panes it started).
 
-use super::session_rows::{agent_key, Filter};
 use super::*;
 
 /// How a line of the Running list stands in its family.
@@ -54,30 +53,6 @@ fn detail_of(title: &str, agent: &rail::Agent) -> Option<String> {
     let candidates = if agent.look == rail::Look::Waiting { [message, telling, task] } else { [telling, message, task] };
     let said = tabs::first_non_empty(candidates.map(|said| said.filter(|said| said.trim() != title)), "");
     (!said.is_empty()).then_some(said)
-}
-
-/// Whether an agent at work passes a filter as a session that is over does (`arrange`): it is one of the agents chosen in the funnel (none
-/// chosen is all of them), and every word typed is in the words of its row or in the name of the agent, in any case.
-pub(super) fn running_passes(filter: &Filter, agent: &str, said: &[&str]) -> bool {
-    if !filter.agents.is_empty() && !filter.agents.contains(&agent_key(agent)) {
-        return false;
-    }
-    let hay = crate::fold::lower(&format!("{} {agent}", said.join(" ")));
-    filter.text.split_whitespace().all(|word| hay.contains(&crate::fold::lower(word)))
-}
-
-/// Which lines of the Running list stay under a filter. `shape` has a line each: its key and, when another pane began it, its head's key;
-/// `hits` says which of them are what the filter asks for themselves. A family is not torn: a head stays when it or a pane it began is
-/// asked for, and a pane that another began stays when it or its head is.
-pub(super) fn kept_lines<K: PartialEq>(shape: &[(K, Option<K>)], hits: &[bool]) -> Vec<bool> {
-    let hit = |key: &K| shape.iter().zip(hits).any(|((other, _), &hit)| hit && other == key);
-    shape
-        .iter()
-        .zip(hits)
-        .map(|((key, head), &own)| {
-            own || head.as_ref().is_some_and(hit) || shape.iter().zip(hits).any(|((_, began_by), &kid_hit)| kid_hit && began_by.as_ref() == Some(key))
-        })
-        .collect()
 }
 
 impl Workspace {
@@ -350,43 +325,10 @@ impl Workspace {
             .collect()
     }
 
-    /// The Running list as the field lets it through: `running_lines` less the agents that the words typed and the agents chosen in the
-    /// funnel leave out (`running_passes`), as the list of the sessions that are over is, and a family is not torn (`kept_lines`). With
-    /// nothing typed and no agent chosen it is `running_lines`. Every place that counts or walks the rows asks for this list, so that
-    /// the numbers of the rows agree.
-    pub(super) fn running_shown(&self, root: &Path, cx: &gpui_kit::App) -> Vec<Line> {
-        // The sessions stand in the list of tabs (`Card::in_list`): the tabs above the group are the rows of the agents at work, so the body has none and no key counts one.
-        if self.files.card.in_list.get() {
-            return Vec::new();
-        }
-        let lines = self.running_lines(root, cx);
-        let filter = self.session_filter(cx);
-        if !filter.narrows() {
-            return lines;
-        }
-        // The agent whose tab is in front keeps its row whatever is typed (b3723): it is the one that is open, as Cursor's list keeps the row of the agent just opened.
-        let hits: Vec<bool> = lines.iter().map(|line| self.agent_in_front(&line.agent) || self.running_hit(&line.agent, &filter)).collect();
-        let shape: Vec<(rail::Key, Option<rail::Key>)> = lines
-            .iter()
-            .map(|line| (line.agent.key.clone(), if let Role::Kid { head, .. } = &line.role { Some(head.clone()) } else { None }))
-            .collect();
-        let kept = kept_lines(&shape, &hits);
-        lines.into_iter().zip(kept).filter_map(|(line, kept)| kept.then_some(line)).collect()
-    }
-
-    /// Whether the tab in front is the pane of `agent`, which is what a row marks as the open one (`running_row`).
-    fn agent_in_front(&self, agent: &rail::Agent) -> bool {
-        agent.key.0 == self.machine && self.tabs.get(self.active).is_some_and(|tab| tab.focused == agent.key.1)
-    }
-
-    /// Whether an agent at work is what the filter asks for, by what its row says: its title (the name of its tab or what it is doing),
-    /// the place it works in, and which agent it is, and by how it stands where the funnel asks for some ways (`session_stands`).
-    fn running_hit(&self, agent: &rail::Agent, filter: &Filter) -> bool {
-        if !filter.states.is_empty() && !filter.states.contains(&self.posture_of(agent)) {
-            return false;
-        }
-        let (_, title) = self.running_names(agent);
-        running_passes(filter, &agent.name, &[title.as_str(), agent.place.as_deref().unwrap_or_default()])
+    /// The rows of the list that stand for the agents at work: none. The tabs above the past rows are those rows (`design61_sessions_one_column`, his A904: «активные вряд ли нужны»), so the body has
+    /// none and no key counts one; `Join a session` is the door to the rest. What runs outside this window is still read (`running_now`), only so that a session that runs is no past row while it runs.
+    pub(super) fn running_shown(&self, _root: &Path, _cx: &gpui_kit::App) -> Vec<Line> {
+        Vec::new()
     }
 
     /// What the line under a head's name says of the panes it began: how many, and what of them wants the person. For a manager whose row

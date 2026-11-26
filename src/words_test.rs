@@ -1535,7 +1535,10 @@ mod translations {
         // Raised by 1 where the stack lands without the pack of the past rows (it took the group Earlier away, and the line of it that stays here is bare English): 1449 to 1450 (the scanner of this file said so).
         // Lowered by 1 where the table of the first worker's stack was one loose (`pack_past_rows_finish_1126`, his A1089a): it said 2096 and the scanner of this file says 2095 on its tip, one bare line
         // of the group `Earlier` having gone with it (the run of the words tests on that tip said so).
-        ("Workspace", 2095),
+        // Lowered by 7 where the rest of the card's old foot and of the group `Running` was taken out (`pack_past_rows_finish_1126`, his A1089a): the table said 2096 and the scanner already said 2095 on the
+        // first worker's tip (one bare line of the group `Earlier` had gone with it), and six more went with the code that nothing calls now (among them the dump lines `sessions running group|row|reading|unreadable`
+        // and `sessions foot:`, `More sessions (N)`, `Archived (N)` / `Hide archived (N)` and `Archiving is not deleting: ...` of the row `session-hidden`): 2096 to 2089 (the scanner of this file said so).
+        ("Workspace", 2089),
         // Lowered by 56 where the body of the sheet of an agent's settings and the open card of a row of the Agents page left (`agent_page_retire`): what they said in bare English is
         // gone, and what the page of an agent says in their place is asked for through `tr!`, `tr_f!` and `tr_n!`; the row is 1907 to 1851 (the scanner of this file said so).
         // Lowered by 276 where `settings_ui.rs` went behind the language layer (`i18n_settings_a`, group A of the slice: 265 texts by the codemod, 11 by hand): 1851 to 1575 (the scanner of this file said so).

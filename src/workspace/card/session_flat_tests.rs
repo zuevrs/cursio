@@ -1,7 +1,5 @@
 //! The flat list of the Sessions (build4_left_sidebar, group 3): no word of a group stands over any part of it, the pinned sessions come first and then the others newest first.
-//! The pure rules (`running_passes`, `kept_lines`) are tested here beside the window that uses them.
 
-use super::family_rows::{kept_lines, running_passes};
 use super::session_archive_tests::{described, key, past, settle, ROOT};
 use super::*;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
@@ -88,35 +86,8 @@ fn no_word_stands_over_any_part_of_the_list_which_is_one_run_of_rows_pinned_firs
 
 // ---- the rows at work and the field ---------------------------------------------------------------------------------------------
 
-#[test]
-fn a_row_at_work_passes_when_its_agent_is_chosen_and_every_word_typed_is_in_what_it_says() {
-    let filter = |text: &str, agents: &[&str]| Filter { text: text.into(), agents: agents.iter().map(|agent| agent.to_string()).collect(), archived: false, untitled: false, ..Filter::default() };
-    let said = ["Fix the loader", "/work/alpha"];
-    assert!(running_passes(&filter("", &[]), "Claude Code", &said), "nothing asked for lets every row through");
-    assert!(running_passes(&filter("LOADER fix", &[]), "Claude Code", &said), "every word, in any case and in any order");
-    assert!(running_passes(&filter("alpha", &[]), "Claude Code", &said), "the folder it works in is a word of the row");
-    assert!(running_passes(&filter("claude", &[]), "Claude Code", &said), "so is the agent's name");
-    assert!(!running_passes(&filter("loader build", &[]), "Claude Code", &said), "a word that the row has not leaves it out");
-    assert!(running_passes(&filter("", &["claude"]), "Claude Code", &said), "an agent chosen in the funnel keeps its rows (by its key, as the chips are)");
-    assert!(!running_passes(&filter("", &["codex"]), "Claude Code", &said), "and the rows of the agents that are not chosen go");
-    assert!(!running_passes(&filter("loader", &["codex"]), "Claude Code", &said), "the words and the agents are both asked");
-}
-
-#[test]
-fn the_field_keeps_a_family_whole_a_head_that_a_pane_it_began_matches_and_the_panes_of_a_head_that_matches() {
-    // Six lines: a head (1) and two panes it began (2, 3), a pane that is alone (4), another head (5) and the one pane it began (6).
-    let shape = [(1, None), (2, Some(1)), (3, Some(1)), (4, None), (5, None), (6, Some(5))];
-    let none = [false; 6];
-    assert_eq!(kept_lines(&shape, &none), [false; 6], "nothing asked for is nothing kept");
-    // A pane that matches keeps its head, and not its sibling.
-    assert_eq!(kept_lines(&shape, &[false, false, true, false, false, false]), [true, false, true, false, false, false]);
-    // A head that matches keeps the panes it began.
-    assert_eq!(kept_lines(&shape, &[true, false, false, false, false, false]), [true, true, true, false, false, false]);
-    // A pane that is alone is its own answer, and the second family is torn by neither.
-    assert_eq!(kept_lines(&shape, &[false, false, false, true, false, false]), [false, false, false, true, false, false]);
-    assert_eq!(kept_lines(&shape, &[false, false, false, false, false, true]), [false, false, false, false, true, true]);
-}
-
 // DELETED (his A1089a, rule 8): the tests of rows of the Running group of the old panel at the left (and of the walks and fields that read them): no row of the group is drawn any more, a Thread at work is a row of the list's tabs.
+// The two pure rules their tests held (`running_passes`: which rows at work a filter lets through; `kept_lines`: a family is never torn by the field) are gone with the code that was their only caller, the rows of the group `Running`
+// that `Card::in_list` (always true now, and removed) shut out of the list.
 // The walk of the keys across the row at work and the sessions (`the_keys_walk_the_rows_that_the_field_leaves_and_not_the_rows_that_it_takes_away`) and the helpers that typed in the field and
 // read the rows at work went with them; the walk of the past rows is `past_rows_tests` and `panel_keys_tests`.

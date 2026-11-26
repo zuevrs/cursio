@@ -637,7 +637,7 @@ fn the_card_has_the_filter_the_funnel_and_the_rows_of_the_panel_and_the_places_a
     click(cx, handle, "", "sessions");
     settle(cx, handle);
     let all = spots(cx, handle, "");
-    let (body, filter, funnel, first) = (all["side-earlier-body"], all["session-filter"], all["sessions-filter"], all["session-earlier-0"]);
+    let (body, filter, funnel, first) = (all["side-past-body"], all["session-filter"], all["sessions-filter"], all["session-earlier-0"]);
     assert!(filter[1] < first[1] && funnel[1] < first[1], "the filter and its funnel are over the rows: {filter:?} {funnel:?} {first:?}");
     assert!(filter[1] >= body[1] && funnel[0] + funnel[2] <= body[0] + body[2] + 0.5, "inside the body: {body:?} {filter:?} {funnel:?}");
     assert!(!all.contains_key("session-scope"), "no row of the other place stands under the sessions: {:?}", all.keys().collect::<Vec<_>>());
