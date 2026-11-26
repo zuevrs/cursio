@@ -110,6 +110,20 @@ pub(super) fn chip_ink(theme: Theme, lit: bool) -> gpui_kit::Hsla {
     if lit { theme.text } else { dim(theme) }
 }
 
+/// What lights a chip, as the rows that are pointed at in the rest of the window are lit: the fill of a picked choice while its card is open (`chip_fill`); the wash of a hover, which comes up over
+/// the pointer's arrival and goes down over its leaving where the chip is not open and motion is wanted (`controls::fade_hover`, ending on `chip_wash`, the recipe's own colour), and which is laid
+/// at once where the chip is open (it is the picked step under the pointer) or motion is not wanted; and the words in the full ink under the pointer. The chip is given its corners first and its
+/// children after: the wash is laid by a first child that lies under them.
+fn lit_chip(chip: gpui_kit::Stateful<Div>, theme: Theme, open: bool) -> gpui_kit::Stateful<Div> {
+    let pointed = chip_ink(theme, true);
+    let chip = chip.when_some(chip_fill(&theme, open), |chip, fill| chip.bg(fill));
+    if open || !widgets::moves() {
+        chip.hover(move |style| style.bg(chip_wash(&theme, open)).text_color(pointed)).pressed_tone(&theme, Tone::Raised)
+    } else {
+        chip.eased_hover_press_tone(&theme, Tone::Raised).hover(move |style| style.text_color(pointed))
+    }
+}
+
 /// What the chips were told to wear in the frames drawn since `forget_chips`, by their names: the ink of the words at rest, the ink under the pointer and the fill at rest. The test
 /// platform draws no picture and GPUI keeps the colour of a word to itself, so what a window test can read of a chip's words is what `count_chip` handed over (b2898; as the icons of
 /// `controls` do: `pictures_drawn`).
@@ -412,9 +426,9 @@ impl ChatView {
         let dot = dot.map(|dot| if is_first { named(dot, || "chat-foot-first-mark".to_string()) } else { dot });
         let words = SharedString::from(chip.text.clone());
         let words = if is_first { named(div().flex_none().child(words), || "chat-foot-first-words".to_string()).into_any_element() } else { words.into_any_element() };
-        let (rest_ink, pointed_ink) = (chip_ink(theme, open), chip_ink(theme, true));
+        let rest_ink = chip_ink(theme, open);
         #[cfg(test)]
-        CHIPS.with(|chips| chips.borrow_mut().insert(kind.probe().to_string(), (rest_ink, pointed_ink, chip_fill(&theme, open))));
+        CHIPS.with(|chips| chips.borrow_mut().insert(kind.probe().to_string(), (rest_ink, chip_ink(theme, true), chip_fill(&theme, open))));
         let chip = div()
             .id(("chat-foot-chip", kind as usize))
             .relative()
@@ -425,10 +439,8 @@ impl ChatView {
             .flex()
             .items_center()
             .gap(px(lead.gap))
-            .rounded(px(design::R_SMALL))
-            .when_some(chip_fill(&theme, open), |chip, fill| chip.bg(fill))
-            .hover(move |style| style.bg(chip_wash(&theme, open)).text_color(pointed_ink))
-            .pressed_tone(&theme, Tone::Raised)
+            .rounded(px(design::R_SMALL));
+        let chip = lit_chip(chip, theme, open)
             .cursor_pointer()
             .text_size(px(foot_row::LABEL))
             .text_color(rest_ink)
@@ -457,10 +469,8 @@ impl ChatView {
             .flex()
             .items_center()
             .gap(px(S2))
-            .rounded(px(design::R_SMALL))
-            .when_some(chip_fill(&theme, open), |chip, fill| chip.bg(fill))
-            .hover(move |style| style.bg(chip_wash(&theme, open)).text_color(chip_ink(theme, true)))
-            .pressed_tone(&theme, Tone::Raised)
+            .rounded(px(design::R_SMALL));
+        let chip = lit_chip(chip, theme, open)
             .cursor_pointer()
             .text_size(px(foot_row::LABEL))
             .text_color(chip_ink(theme, open))
