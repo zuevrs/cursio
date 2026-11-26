@@ -137,10 +137,10 @@ fn typed_history_in_a_thread_of_omp_is_the_window_of_its_prompts_and_another_age
     assert_eq!(tier3_action(Some(Product::Omp), "history"), Tier3Action::Sheet(Sheet::History));
     assert_eq!(tier3_action(Some(Product::Codex), "history"), Tier3Action::OpenTerminal);
     // The windows that tell came after (`build72_omp_windows_2` q4): the four of omp's information, listed after the two lists of turns. Mended to the new fact: the
-    // window of the providers that omp signs in to (`/login`) is the ninth, last.
+    // window of the providers that omp signs in to (`/login`) is the ninth, and the window of the accounts it signs out (`/logout`, b2394) the tenth, last.
     assert_eq!(
         Sheet::ALL,
-        [Sheet::Resume, Sheet::History, Sheet::Tree, Sheet::Branch, Sheet::Session, Sheet::Usage, Sheet::Jobs, Sheet::Hotkeys, Sheet::Login]
+        [Sheet::Resume, Sheet::History, Sheet::Tree, Sheet::Branch, Sheet::Session, Sheet::Usage, Sheet::Jobs, Sheet::Hotkeys, Sheet::Login, Sheet::Logout]
     );
 }
 

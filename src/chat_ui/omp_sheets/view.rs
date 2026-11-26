@@ -125,7 +125,7 @@ pub(in crate::chat_ui) struct InfoOpen {
     pub(in crate::chat_ui) file: super::info::FileFact,
 }
 
-/// What the Thread keeps of an open window of the providers that omp can sign in to.
+/// What the Thread keeps of an open window of the providers that omp can sign in to, or of the accounts that it can sign out of (`logout_host`): the two are never open together.
 #[derive(Default)]
 pub(in crate::chat_ui) struct LoginOpen {
     /// How many times the log had been told the providers when the window opened: what came before is of an earlier reading.

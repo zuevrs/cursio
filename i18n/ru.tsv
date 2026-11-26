@@ -3416,3 +3416,24 @@ Put quiet helpers away	Убрать спокойных помощников с �
 A superagent that runs this worker waits while it is open here	Суперагент, который запустил этого воркера, ждёт, пока он открыт здесь
 # The row of `/exit` and `/quit` in the `/` menu (src/chat_ui/slash_doors.rs, b2399)
 Close this Thread	Закрыть этот Тред
+# The window of the accounts that omp can sign out of, and the notes of the Thread that say how a sign-out went (src/chat_ui/omp_sheets/logout.rs, logout_host.rs, src/acp/engine/logout.rs, b2394)
+Sign out of an account	Выйти из аккаунта
+Sign out	Выйти
+Pick an account	Выберите аккаунт
+Search accounts…	Искать аккаунты…
+accounts	аккаунты
+Provider	Провайдер
+Account {number}	Аккаунт {number}
+omp has no account to sign out of	У omp нет аккаунтов, из которых можно выйти
+No matching accounts	Подходящих аккаунтов нет
+Pick an account: omp forgets its login, and the Thread says how it went.	Выберите аккаунт: omp забудет вход в него, а Тред скажет, как всё прошло.
+Asking omp which accounts it has a login for…	Спрашиваем omp, для каких аккаунтов у него есть вход…
+omp has not answered. If a sign-in is still waiting for its browser, omp answers when it ends.	omp не ответил. Если вход ещё ждёт браузер, omp ответит, когда тот закончится.
+That account is no longer in the list. Open the window again.	Этого аккаунта уже нет в списке. Откройте окно ещё раз.
+Sign out on the computer where omp runs: use /logout in omp's own screen there.	Чтобы выйти, откройте /logout на собственном экране omp на том компьютере, где он работает.
+omp is not ready yet. Open the sign-out again in a moment.	omp ещё не готов. Откройте выход ещё раз через минуту.
+omp could not list its accounts: {why}	omp не смог показать свои аккаунты: {why}
+Signed out {label} from {name}.	Вы вышли из {name}: {label}.
+Signed out of {name}.	Вы вышли из {name}.
+{name} is still signed in through {source}.	{name} всё ещё подключён через {source}.
+Signing out of {name} failed: {why}	Не удалось выйти из {name}: {why}

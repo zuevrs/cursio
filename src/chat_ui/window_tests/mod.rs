@@ -530,6 +530,7 @@ mod model_tabs_read;
 mod composer_one_row;
 mod slow_shell_start;
 mod omp_login_sheet;
+mod omp_logout_sheet;
 mod silent_busy;
 mod family_starting;
 mod hostile_third;

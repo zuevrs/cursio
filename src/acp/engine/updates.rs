@@ -635,6 +635,15 @@ impl Engine {
                 self.btw_refused_told(update, out);
                 return;
             }
+            // omp listed the accounts it has a login for, and how a sign-out that the window began went (`logout.rs`).
+            Some("omp_logout_accounts") => {
+                self.logout_accounts_told(update, out);
+                return;
+            }
+            Some("omp_logout_done") => {
+                self.logout_done(update, out);
+                return;
+            }
             Some("open_url") => {
                 if let Some(url) = text(update, "url").map(str::trim).filter(|s| !s.is_empty()) {
                     self.agent_note(omp_rpc::open_url_words(url), false, out);

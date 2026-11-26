@@ -2064,6 +2064,7 @@ impl ChatView {
                 this.model_sheet_follows(cx);
                 this.tree_sheet_follows(cx);
                 this.login_sheet_follows(cx);
+                this.logout_sheet_follows(cx);
                 this.info_sheet_follows(cx);
                 cx.notify();
             }),

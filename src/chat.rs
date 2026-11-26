@@ -661,6 +661,13 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
+    /// The accounts that omp has a login for, as it answered `Input::ReadLogoutAccounts` (`get_logout_accounts` for each provider that `get_login_providers` says it has a key for), or
+    /// `error`: why it could not say. No part of the conversation, and not kept for a window that comes later: a window asks for it when it wants it.
+    LogoutAccounts {
+        accounts: Vec<LogoutAccount>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
     /// What the agent says that the person will write next (AIR `promptSuggestions`, `acp::air::suggestion_of`): the first words that are not blank, shown grey in the field
     /// while it is empty, and taken with Tab; `None` takes it away (the agent said none, or a new message was sent). It is no part of the conversation, and what is told last is what is.
     Suggestion {
@@ -819,6 +826,30 @@ pub struct LoginProviders {
     /// How many times it was told: a window that lists the providers reads them again when this moves.
     pub seq: u64,
     pub providers: Vec<LoginProvider>,
+    pub error: Option<String>,
+}
+
+/// One account that omp has a login for (`Event::LogoutAccounts`; omp's `get_logout_accounts`, which lists the accounts of one provider).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogoutAccount {
+    /// The provider's id, as `get_login_providers` names it: what `logout` is given with the number.
+    pub provider: String,
+    /// The provider's name as omp words it; empty where omp gave none.
+    #[serde(default)]
+    pub provider_name: String,
+    /// omp's number of the credential: what `logout` signs out.
+    pub id: u64,
+    /// The account as omp words it (an address or a name); empty where omp gave none.
+    #[serde(default)]
+    pub label: String,
+}
+
+/// What a window has been told of the accounts that omp has a login for (`Event::LogoutAccounts`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LogoutAccounts {
+    /// How many times it was told: a window that lists the accounts reads them again when this moves.
+    pub seq: u64,
+    pub accounts: Vec<LogoutAccount>,
     pub error: Option<String>,
 }
 
@@ -1300,6 +1331,12 @@ pub enum Input {
     /// A provider was picked in that window: omp signs in to it (`login`; it takes no other command until the person is done at the browser). `name` is what the window
     /// calls it, for the notes of the Thread. Only omp's bridge takes it.
     SignIn { provider: String, name: String },
+    /// The window of the accounts that omp has a login for opened (`/logout`): omp is asked which they are (`get_logout_accounts` for each provider it has a key for), and they come back as
+    /// `Event::LogoutAccounts`. Only omp's bridge takes it, any other agent has no such list.
+    ReadLogoutAccounts,
+    /// An account was picked in that window: omp signs it out (`logout`, which takes the provider's id and omp's number of the credential). `name` is what the window calls the provider and
+    /// `label` the account, for the note of the Thread that says how it went. Only omp's bridge takes it.
+    SignOut { provider: String, credential: u64, label: String, name: String },
     /// A turn of another branch of the session was picked in the Tree window: omp is asked to stand there (`navigate_tree`, inside the one session file) and the Thread is told
     /// again as it is on that branch, with the words of that turn for the field. `id` is the turn's own name in omp's tree. Only omp's bridge takes it.
     GoToTurn { id: String },
@@ -2045,6 +2082,8 @@ pub struct ChatLog {
     pub login_providers: Option<LoginProviders>,
     /// What omp has told of the side questions of the session (`Event::BtwTurn` and the others); nothing before the panel is opened.
     pub btw: btw::Log,
+    /// What omp said of the accounts it has a login for the last time it was asked (`Event::LogoutAccounts`); none before it is asked.
+    pub logout_accounts: Option<LogoutAccounts>,
     /// The provider made a request fail and omp waits to ask again (`omp_rpc::RetryNotice`): the working line says so while this is some.
     /// The notice itself comes as a thought (or as a note) and is never kept as one; the next thing the agent says or does clears it.
     pub retry: Option<crate::acp::omp_rpc::RetryNotice>,
@@ -2539,6 +2578,10 @@ impl ChatLog {
             Event::LoginProviders { providers, error } => {
                 let seq = self.login_providers.as_ref().map_or(0, |told| told.seq) + 1;
                 self.login_providers = Some(LoginProviders { seq, providers, error });
+            }
+            Event::LogoutAccounts { accounts, error } => {
+                let seq = self.logout_accounts.as_ref().map_or(0, |told| told.seq) + 1;
+                self.logout_accounts = Some(LogoutAccounts { seq, accounts, error });
             }
             Event::Wakeable { can } => self.can_wake = can,
             Event::Running { items } => self.hear_running(items),

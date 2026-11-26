@@ -16,7 +16,7 @@ const WORDS_CHARS: usize = 300;
 const MOST_ADDRESS: usize = 2048;
 
 /// What a note calls a provider: the name that omp gave it, and else its id.
-fn shown_name(name: &str, id: &str) -> String {
+pub(super) fn shown_name(name: &str, id: &str) -> String {
     crate::wire::tidy(name, NAME_CHARS).or_else(|| crate::wire::tidy(id, ID_CHARS)).unwrap_or_else(|| "the provider".to_string())
 }
 

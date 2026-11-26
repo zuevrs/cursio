@@ -32,6 +32,7 @@ pub(in crate::chat_ui) const MODELS: &str = "omp-models";
 pub(in crate::chat_ui) const HISTORY: &str = "omp-history";
 pub(in crate::chat_ui) const TREE: &str = "omp-tree";
 pub(in crate::chat_ui) const LOGIN: &str = "omp-login";
+pub(in crate::chat_ui) const LOGOUT: &str = "omp-logout";
 
 impl ChatView {
     /// What the sheet says, for a test: nothing while it is shut.
@@ -101,6 +102,7 @@ impl ChatView {
             crate::chat_offer::Sheet::Jobs => self.open_info_sheet(super::info::Kind::Jobs, window, cx),
             crate::chat_offer::Sheet::Hotkeys => self.open_info_sheet(super::info::Kind::Hotkeys, window, cx),
             crate::chat_offer::Sheet::Login => self.open_login_sheet(words, window, cx),
+            crate::chat_offer::Sheet::Logout => self.open_logout_sheet(words, window, cx),
         }
     }
 
@@ -330,6 +332,7 @@ impl ChatView {
             Some(HISTORY) => self.insert_prompt(id, window, cx),
             Some(TREE) => self.go_back_to_turn(id, window, cx),
             Some(LOGIN) => self.sign_in_to(id, window, cx),
+            Some(LOGOUT) => self.sign_out_of(id, window, cx),
             _ => {}
         }
     }

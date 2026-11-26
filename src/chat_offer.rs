@@ -692,12 +692,15 @@ pub enum Sheet {
     /// `/login`: the providers that omp can sign in to, to pick one (omp's RPC mode signs in to it: `login`). The page and the code that follow are a note and a
     /// question of the Thread.
     Login,
+    /// `/logout`: the accounts that omp has a login for, to pick one that omp signs out (`logout`, which takes the provider and omp's number of the credential). What came of it is a note of
+    /// the Thread.
+    Logout,
 }
 
 impl Sheet {
     /// Every window there is.
-    pub const ALL: [Sheet; 9] =
-        [Sheet::Resume, Sheet::History, Sheet::Tree, Sheet::Branch, Sheet::Session, Sheet::Usage, Sheet::Jobs, Sheet::Hotkeys, Sheet::Login];
+    pub const ALL: [Sheet; 10] =
+        [Sheet::Resume, Sheet::History, Sheet::Tree, Sheet::Branch, Sheet::Session, Sheet::Usage, Sheet::Jobs, Sheet::Hotkeys, Sheet::Login, Sheet::Logout];
 
     /// The window only tells: a table of what the Thread knows, and no list to pick from.
     pub fn tells(self) -> bool {
@@ -733,6 +736,7 @@ impl Sheet {
             Sheet::Jobs => "jobs",
             Sheet::Hotkeys => "hotkeys",
             Sheet::Login => "login",
+            Sheet::Logout => "logout",
         }
     }
 
@@ -749,6 +753,7 @@ impl Sheet {
             Sheet::Jobs => tr!("Show what omp runs besides this Thread"),
             Sheet::Hotkeys => tr!("Say where omp's keys are"),
             Sheet::Login => tr!("Sign in to a provider"),
+            Sheet::Logout => tr!("Sign out of an account"),
         }
     }
 }
@@ -1556,6 +1561,9 @@ mod omp_screen_tests;
 mod omp_window_tests;
 #[cfg(test)]
 mod omp_door_tests;
+// `/logout` is the window of omp's accounts (b2394).
+#[cfg(test)]
+mod omp_logout_door_tests;
 #[cfg(test)]
 mod thread_tests;
 #[cfg(test)]
