@@ -208,6 +208,8 @@ impl ChatView {
             asks: !family.asking.is_empty(),
             failed: subs_failed || family.failed,
             refused: family.refused,
+            run: family.run,
+            run_waits: family.run_waits,
         }
     }
 

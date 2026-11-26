@@ -1230,6 +1230,9 @@ pub enum ChatEvent {
     /// `/exit` or `/quit` typed in the Thread, or its row of the `/` menu chosen (`slash_doors`, b2399): the window closes this Thread's pane as a press on its own x does
     /// (`Workspace::request_close_pane`), asking first where the agent works or the tab is pinned. Nothing is said to the agent.
     CloseThread,
+    /// `Stop` on the row of a workflow run in the card of the agents (`family_bar::run_block`): the window says in the server's record that the person stopped run `id`
+    /// (`Request::Workflow` with `Stop`). The helpers that the run started are not stopped by it: each has its own row and its own Stop.
+    WorkflowStop(u64),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

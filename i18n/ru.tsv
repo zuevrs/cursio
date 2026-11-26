@@ -3791,3 +3791,9 @@ Check spelling while typing	Проверять орфографию при вв�
 A wavy line under the words of the field that the system's dictionary does not know. Right click one for the right word. Off: no lines.	Волнистая линия под словами поля, которых нет в словаре системы. Правый клик по слову покажет подходящее. Выкл.: линий нет.
 # src/settings_ui/page_words.rs: the line at the end of the computers page when git is slow
 Git is much slower here than the size of your projects needs. An antivirus that scans project folders is the usual cause: leave them out of its scans, or keep projects on a Dev Drive.	Git здесь работает гораздо медленнее, чем нужно для таких проектов. Обычно виноват антивирус, который проверяет папки проектов: исключите их из проверки или держите проекты на Dev Drive.
+Interrupted	Прервано
+Stopped	Остановлено
+Workflow	Процесс
+{phase} {n} of {of}	{phase}, {n} из {of}
+{n} helper started	Запущен {n} помощник	Запущено {n} помощника	Запущено {n} помощников
+Go on with the workflow run {id}, {title}: run `cursio workflow resume {id}` to take it up again, then continue from the phase that was at work.	Продолжи рабочий процесс {id}, {title}: выполни `cursio workflow resume {id}`, чтобы взять его снова, и продолжай с той фазы, на которой он остановился.

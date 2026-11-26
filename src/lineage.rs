@@ -63,7 +63,7 @@ fn held_for_a_moment(error: &std::io::Error) -> bool {
 /// saves) gives its raw bytes, which `Lineage::parse` tells damaged: it is a file whose words are not ours, set aside as it was before the file was read as text, and it is not
 /// the file that another program holds (`Read::Unreadable`). The squash of the two packs that met in this function (2026-11-22) had dropped that arm, and
 /// `files_that_are_not_ours_are_read_as_empty_and_never_stop_a_start` said so in the tail of f399.
-fn read_bytes(path: &Path, patience: Duration) -> std::io::Result<Vec<u8>> {
+pub(crate) fn read_bytes(path: &Path, patience: Duration) -> std::io::Result<Vec<u8>> {
     let began = Instant::now();
     loop {
         match crate::os_fs::read_text(path) {
@@ -747,7 +747,7 @@ fn one_line(said: &str) -> String {
 }
 
 /// An agent by the key of its card; what no card knows stays as it called itself, in a name's cut.
-fn agent_of(word: &str) -> Option<String> {
+pub(crate) fn agent_of(word: &str) -> Option<String> {
     match vendors::by_key(word) {
         Some(vendor) => Some(vendor.spec().key.to_string()),
         None => Some(name_of(word)).filter(|name| !name.is_empty()),
@@ -755,7 +755,7 @@ fn agent_of(word: &str) -> Option<String> {
 }
 
 /// A session id that can be kept, which is one that can be typed after `--resume` (`sessions::valid_session_id`), within a length.
-fn session_of(id: &str) -> Option<String> {
+pub(crate) fn session_of(id: &str) -> Option<String> {
     (id.len() <= MOST_SESSION && crate::sessions::valid_session_id(id)).then(|| id.to_string())
 }
 
@@ -765,7 +765,7 @@ pub fn keeps_session(id: &str) -> bool {
 }
 
 /// A folder as it is: whole, or not at all.
-fn folder_of(folder: &str) -> Option<String> {
+pub(crate) fn folder_of(folder: &str) -> Option<String> {
     (!folder.is_empty() && folder.len() <= MOST_FOLDER && !folder.contains('\0')).then(|| folder.to_string())
 }
 

@@ -235,6 +235,13 @@ pub const VERBS: &[Verb] = &[
     verb("restart", "end the shell of a pane and start a fresh one in its place", &[], &["--json"], More::Nothing),
     verb("notify", "show a banner of the window with some text", &[], &["--title", "--pane", "--json"], More::Nothing),
     verb(
+        "workflow",
+        "keep where a run of several steps stands, across a restart of Cursio",
+        &["start", "phase", "done", "fail", "stop", "resume", "status", "list"],
+        &["--phase", "--pane", "--id", "--json"],
+        More::Nothing,
+    ),
+    verb(
         "tab",
         "open one tab with a pane for each command, list tab groups, bring one forward, or end one",
         &["new", "ls", "go", "close"],

@@ -1671,7 +1671,8 @@ mod translations {
         // `workspace/helper_doors.rs`, `workspace/managers.rs`, `workspace/overview/board.rs`, and the page of the keys, `settings_ui/keyboard_page.rs`, which this row has because its name has `board` in it): their texts
         // are asked for through the layer now, and 91 in all stay English on purpose in the eighteen files (the command line's own answers of `helper_worktree.rs`, `railplan.rs` and `railstatus.rs`, the words that
         // `refusal_hint` and `Risk::of` read a refusal and an agent's offers by, the labels of an agent's own menu, and the lines of the dumps that scripts read); the row is 220 to 91 (the scanner of this file said so).
-        ("Rail, Manager, Board", 91),
+        // One more of those lines: the run that the agent of a Thread keeps (`family_bar::run_line`, `family bar run: ...`, b2778, `cursio workflow`), a line of the dump that `workflow_run_gui.sh` reads; 91 to 92.
+        ("Rail, Manager, Board", 92),
         // Lowered with `chat_states::errors_form` (2026-11-16, over the 283 that the words of a provider with no balance left made, A937): the branches and word lists that said the line of a failure left `chat_states.rs` for one table, and its new sentences are asked for through `tr!`; the row is what is left, 283 to 260. Six of the 260 are the leads and ends of `errors_form::OWN`: the sentences of the engine that a line is known by, a pattern and no text that a person reads.
         // Lowered by 2 with the line under the marks of the Welcome (his A979a, 2026-11-17): `plan::ready_line` (one agent, and many) is asked for through `tr_f!` now, as `plan::sign_in_line`
         // and `firstrun::and_list` are, so that the line is Russian in a Russian window; the row is 260 to 258.

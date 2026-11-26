@@ -118,7 +118,7 @@ fn the_greeting_says_restart_the_request_needs_that_word_and_a_pane_that_was_res
     // Mended in build109 (t5) to the new fact: the list of words gained `notify` after `restart` (`server_banner_tests.rs` and `wire.rs` pin that word on its own);
     // and in build214 (t3) `wake_mode` after `notify` (`server_wake_mode_tests.rs`); and `plugin_remove` after `wake_mode` for taking a plugin away
     // (`plugin_cmd_remove_tests.rs`); and `away` after it for who else is attached (b3716: `wire/away_tests.rs`); and, mended in b2918 to the new fact, `plugin_prompts` after that for the questions that plugins ask;
-    // and `read_at` last for the screen of an earlier time (b1704: `server_read_at_tests.rs`).
+    // and `read_at` after it for the screen of an earlier time (b1704: `server_read_at_tests.rs`); and, mended in b2778 to the new fact, `workflow` last for the runs that agents keep.
     assert_eq!(
         wire::reads(),
         vec![
@@ -129,7 +129,8 @@ fn the_greeting_says_restart_the_request_needs_that_word_and_a_pane_that_was_res
             "plugin_remove".to_string(),
             "away".to_string(),
             "plugin_prompts".to_string(),
-            "read_at".to_string()
+            "read_at".to_string(),
+            "workflow".to_string(),
         ]
     );
     assert_eq!(Request::Restart { pane: 1 }.needs_read(), Some(wire::READS_RESTART));
