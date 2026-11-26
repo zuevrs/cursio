@@ -4,6 +4,7 @@
 //! (the window's tests only). `tree` says where the source tree is (`CURSIO_TREE` first, the folder of the build second), for a test that reads a file of it.
 
 pub mod agent_program;
+pub mod antigravity_screen;
 pub mod alloc;
 pub mod confuse;
 pub mod crowd;
