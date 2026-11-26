@@ -199,6 +199,7 @@ cat > "$tmp/bin/cargo" <<'EOF'
 # A stand-in: records how it was called (only the few variables check.sh sets for it, never the environment), prints the made-up text.
 echo "ARGS $*" > "$FAKE_CARGO_LOG"
 echo "RC=${RC_x86_64_pc_windows_msvc:-} DA=${CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS:-} TD=${CARGO_TARGET_DIR:-} RF=${RUSTFLAGS:-}" >> "$FAKE_CARGO_LOG"
+echo "RCA=${RC_aarch64_pc_windows_msvc:-}" >> "$FAKE_CARGO_LOG"
 cat "$FAKE_CARGO_TEXT" >&2
 exit "${FAKE_CARGO_EXIT:-101}"
 EOF
@@ -248,6 +249,28 @@ case_ "check: --dry-run runs nothing and says what it would" 0 "command:    carg
 case_ "check: out-dir is under the caller's target folder" 0 "$tmp/target/windows-check" env -u WIN_OUT CARGO_TARGET_DIR="$tmp/target" "$check" out-dir
 case_ "check: WIN_OUT wins" 0 "$tmp/elsewhere" env WIN_OUT="$tmp/elsewhere" CARGO_TARGET_DIR="$tmp/target" "$check" out-dir
 case_ "check: in CI with no target folder the default is used" 0 "/target/windows-check" env -u CARGO_TARGET_DIR -u WIN_OUT GITHUB_ACTIONS=true "$check" out-dir
+
+# --- the other Windows target (Arm64): its own folder, its own stand-in, its own library ------------------------------------------------
+# The file names carry the shape and not the target, and ratchet.sh reads them for the numbers of x86_64-pc-windows-msvc: a run for another
+# target in the same CARGO_TARGET_DIR must not write over them.
+arm=aarch64-pc-windows-msvc
+case_ "check: the other target writes to a folder with its name" 0 "$tmp/target/windows-check-$arm" env -u WIN_OUT WIN_TARGET=$arm CARGO_TARGET_DIR="$tmp/target" "$check" out-dir
+# shellcheck disable=SC2016 # the quotes keep $1 and $2 for the inner bash
+case_ "check: and the first target keeps the folder it always had, to the letter" 0 "" env -u WIN_OUT -u WIN_TARGET CARGO_TARGET_DIR="$tmp/target" bash -c '[ "$("$1" out-dir)" = "$2" ]' _ "$check" "$tmp/target/windows-check"
+mkdir -p "$tmp/sysroot_arm/lib/rustlib/$arm/lib"
+case_ "check: a sysroot that holds only the x64 library is refused for Arm64 with the target's name" 2 "has no lib/rustlib/$arm" env WIN_TARGET=$arm CARGO_TARGET_DIR="$tmp/target" WIN_SYSROOT="$tmp/sysroot" "$check" window
+case_ "check: --dry-run for Arm64 names the target, the resource stand-in of that target and the command" 0 "RC_aarch64_pc_windows_msvc: $stub" env WIN_TARGET=$arm CARGO_TARGET_DIR="$tmp/target" WIN_SYSROOT="$tmp/sysroot_arm" "$check" --dry-run window
+case_ "check: and the command asks cargo for that target" 0 "command:    cargo check --locked --release --target $arm --keep-going --message-format short" env WIN_TARGET=$arm CARGO_TARGET_DIR="$tmp/target" WIN_SYSROOT="$tmp/sysroot_arm" "$check" --dry-run window
+case_ "check: and says the text goes to the folder of that target" 0 "output:     $tmp/target/windows-check-$arm/windows-window.txt" env -u WIN_OUT WIN_TARGET=$arm CARGO_TARGET_DIR="$tmp/target" WIN_SYSROOT="$tmp/sysroot_arm" "$check" --dry-run window
+case_ "check: Arm64 window with the stand-in cargo prints the one line and keeps cargo's status" 101 "window 3 2" fake_check window "$tmp/three.txt" 101 WIN_TARGET=$arm WIN_SYSROOT="$tmp/sysroot_arm"
+log_has "check: cargo is asked for Arm64, with the Arm64 resource stand-in and debug assertions" "ARGS check --locked --release --target $arm --keep-going --message-format short" "RCA=$stub" "DA=true"
+case_ "check: the output of Arm64 says its target in the last line" 0 "shape=window target=$arm cargo-exit=101 errors=3 files=2" tail -n 1 "$tmp/win/windows-window.txt"
+# ratchet.sh asks `check.sh out-dir` when it is not told where to read, so the same WIN_TARGET sends it to the Arm64 folder, with a numbers file of its own
+make_out "$tmp/target/windows-check-$arm" window 101 5
+make_out "$tmp/target/windows-check" window 101 3
+numbers "0 5 7"
+case_ "ratchet: with WIN_TARGET it reads the folder of that target and not the x64 one" 0 "window: 5 errors" env -u WIN_OUT WIN_TARGET=$arm CARGO_TARGET_DIR="$tmp/target" WIN_ERRORS_FILE="$tmp/numbers.txt" WIN_SRC="$tmp/src" "$ratchet" window
+case_ "ratchet: and without it the x64 folder, whose text the Arm64 run did not write over" 0 "window: 3 errors, the file allows 5: lower the file to 3" env -u WIN_OUT -u WIN_TARGET CARGO_TARGET_DIR="$tmp/target" WIN_ERRORS_FILE="$tmp/numbers.txt" WIN_SRC="$tmp/src" "$ratchet" window
 case_ "check: no argument says how to use it" 2 "check.sh count FILE" "$check"
 case_ "check: two shapes at once are refused" 2 "usage: check.sh headless|window|tests|offscreen" env CARGO_TARGET_DIR="$tmp/target" WIN_SYSROOT="$tmp/sysroot" "$check" headless window
 case_ "check: --help says how to use it and exits 0" 0 "check.sh count FILE" "$check" --help

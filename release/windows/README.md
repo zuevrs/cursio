@@ -8,7 +8,7 @@ Windows image's files (the zip, the installer's script, the scenes and the proof
 
 | File | What it is |
 | --- | --- |
-| `check.sh` | Runs `cargo check` for `x86_64-pc-windows-msvc` from a Mac or Linux machine in one of four shapes and prints ONE line, `SHAPE ERRORS FILES` |
+| `check.sh` | Runs `cargo check` for `x86_64-pc-windows-msvc` (with `WIN_TARGET`, for the Arm64 target too) from a Mac or Linux machine in one of four shapes and prints ONE line, `SHAPE ERRORS FILES` |
 | `ratchet.sh` | Compares the numbers of `check.sh` with `.github/windows-errors.txt`: fails when one grows, says `lower the file to N` when one shrinks. The third number is the tests ignored on Windows (counted in `src`), and the test code itself is held at 0 errors |
 | `mark_unix_tests.py` | Puts `#[cfg(unix)]` on the tests and helpers that need a Unix, or `#[cfg_attr(windows, ignore = "WHY")]` on the ones a run named with a reason; one attribute line, never a changed body; dry run unless `--do`; stdlib only |
 | `test_mark_unix_tests.py` | 21 cases of the tool above on made-up Rust text: `python release/windows/test_mark_unix_tests.py` |
@@ -87,6 +87,19 @@ a Windows host and neither is needed: the real tools are there.
 2. Without it, the toolchain's own: `rustup target add x86_64-pc-windows-msvc` once.
 
 The CI job installs the target with rustup. A machine that refuses `rustup target add` uses the first way.
+
+## The other Windows target: Arm64
+
+`aarch64-pc-windows-msvc` is the target of a PC with an Arm chip, the second Windows target that `deny.toml` names. Nothing of ours is built for it yet. The check MEASURES how far the code is from a native Arm64 build and holds nothing:
+
+```sh
+WIN_TARGET=aarch64-pc-windows-msvc WIN_SYSROOT=FOLDER CARGO_TARGET_DIR=/an/absolute/folder release/windows/check.sh window
+```
+
+- The library is the same kind of archive as above, `rust-std-1.99.1-aarch64-pc-windows-msvc.tar.xz` from `static.rust-lang.org/dist` (check its sha256 against the `.sha256` file that stands beside it), unpacked and linked as `lib/rustlib/aarch64-pc-windows-msvc`; one `WIN_SYSROOT` folder can hold the library of both targets. The script names the target when the folder lacks it. `RC_aarch64_pc_windows_msvc` is set to the same `rc-stub.sh`: `embed_resource` reads the variable named by the target.
+- The text goes to `CARGO_TARGET_DIR/windows-check-aarch64-pc-windows-msvc/` and its last line says `target=aarch64-pc-windows-msvc`. The files are named by the shape alone, so the other target never shares the folder that `ratchet.sh` reads for the x64 numbers.
+- The CI job runs `headless` and `window` for it after the x64 shapes, tells the number on the page of the job (`Arm64 (aarch64-pc-windows-msvc), not held: window N F`) and keeps the text as the artifact `windows-check-output-arm64`. No step of it stops the job, and `ratchet.sh` does not read it. When the number is known and worth holding, a numbers file of its own can be held with `WIN_ERRORS_FILE` and the same `WIN_TARGET`: `ratchet.sh` asks `check.sh out-dir` and so finds the Arm64 folder.
+- A number of 0 does not make an Arm64 build. It still stops at the link, and two things of the Windows image are for x64 only: `.cargo/config.toml` links the C runtime in for `[target.x86_64-pc-windows-msvc]` alone, and `System::this()` of `src/update_check/download.rs` knows only `windows` on `x86_64`, so an Arm64 build would not look for an update.
 
 ## What the check does not see
 

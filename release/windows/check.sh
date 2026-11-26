@@ -30,9 +30,12 @@
 # The caller's, and never the repository's:
 #   CARGO_TARGET_DIR   where cargo builds; an absolute path. It is REQUIRED outside CI and may not be the repository's target/: a Windows
 #                      folder there spoils the cache that the Mac build shares. In CI (GITHUB_ACTIONS is set) the default target/ is used.
-#   WIN_OUT            where the text goes (default $CARGO_TARGET_DIR/windows-check, so nothing lands in the repository's tree)
-#   WIN_SYSROOT        see above
-#   WIN_TARGET         the target (default x86_64-pc-windows-msvc; aarch64-pc-windows-msvc is the other one that deny.toml names)
+#   WIN_OUT            where the text goes (default $CARGO_TARGET_DIR/windows-check, so nothing lands in the repository's tree; for any other
+#                      WIN_TARGET the folder is windows-check-TARGET, so two targets never write over each other's text)
+#   WIN_SYSROOT        see above, with lib/rustlib/ of the target in force
+#   WIN_TARGET         the target (default x86_64-pc-windows-msvc; aarch64-pc-windows-msvc, a PC with an Arm chip, is the other one that
+#                      deny.toml names: README.md says how its standard library is had and what the number means, `WIN_TARGET=...
+#                      WIN_SYSROOT=... check.sh window` measures how far the code is from a native Arm64 build)
 #
 # bash 3.2 (the one macOS ships) is enough.
 
@@ -89,7 +92,12 @@ resolve_dirs() {
       die 2 "CARGO_TARGET_DIR is the repository's own target/: give the Windows check a folder of its own, a Windows target folder in it spoils the cache that the Mac build shares"
     fi
   fi
-  out_dir=${WIN_OUT:-$target_dir/windows-check}
+  # The first target keeps the folder it always had. Another target's text goes to a folder with its name: the files are named by the shape
+  # alone, and ratchet.sh reads them for the numbers of x86_64-pc-windows-msvc, so a run for the other target in the same CARGO_TARGET_DIR
+  # must not write over them.
+  local own=windows-check
+  [ "$TARGET" = x86_64-pc-windows-msvc ] || own=windows-check-$TARGET
+  out_dir=${WIN_OUT:-$target_dir/$own}
   case "$out_dir" in
     /*) ;;
     *) out_dir=$caller/$out_dir ;;
