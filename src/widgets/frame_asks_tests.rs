@@ -362,11 +362,11 @@ const ROWS: &[Row] = &[
     },
     Row {
         file: "src/chat_ui/rest.rs",
-        calls: 4,
-        what: "the message that is on its way to its line (fix208: a message that is sent rises in about 200 ms), the room at the end of the Thread, the page that waits for the rows of a fold to stand still, and the room that gives up the height of a bar that came over the field",
+        calls: 5,
+        what: "the message that is on its way to its line (fix208: a message that is sent rises in about 200 ms), the room at the end of the Thread, the page that waits for the rows of a fold to stand still, the room that gives up the height of a bar that came over the field, and the room that the end of a turn keeps until the work of the turn has folded",
         when: When::Moving,
         rate: Rate::Refresh,
-        reason: "`page.gliding()`, `room.moving(now)`, `page.folding()` and `room.owing(now)` are false when the message is at its line, the room is where it should be, the rows stand still and the room owes nothing to a bar; none asks while the clock is stepped by hand",
+        reason: "`page.gliding()`, `room.moving(now)`, `page.folding()`, `room.owing(now)` and `keep_through_fold` are false when the message is at its line, the room is where it should be, the rows stand still, the room owes nothing to a bar and no turn has ended a moment ago with work to fold (`page::fold_time`); none asks while the clock is stepped by hand",
     },
     Row {
         file: "src/chat_ui/rows.rs",

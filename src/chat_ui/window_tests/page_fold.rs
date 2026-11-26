@@ -29,10 +29,15 @@ struct Seen {
 
 /// A window of a pane that is `height` points tall, with a Thread of `turns` turns at rest (the list follows its end).
 fn window_of(cx: &mut TestAppContext, height: f32, turns: usize) -> Seen {
+    window_sized(cx, 860.0, height, turns)
+}
+
+/// `window_of` for a pane that is `width` points wide too.
+fn window_sized(cx: &mut TestAppContext, width: f32, height: f32, turns: usize) -> Seen {
     let clock = crate::widgets::step_clock_in_test();
     let (guard, handle, terminal, view) = chat_window(cx, true, self::turns(turns));
     cx.update_window(handle, |_, window, cx| {
-        window.resize(gpui_kit::size(px(860.0), px(height)));
+        window.resize(gpui_kit::size(px(width), px(height)));
         window.bounds_changed(cx);
         frames(&view, window, cx, 4);
     })
@@ -259,6 +264,144 @@ fn the_message_is_at_its_line_in_every_frame_while_the_work_of_the_turn_folds(cx
     assert!(seen.top_of(message, cx).is_some_and(|top| (top - line).abs() <= 1.0), "a moment later the message is still at its line");
     assert!(seen.holds(cx) && seen.kept(cx), "and the page still holds: {:?}", seen.why(cx));
 }
+
+/// The turn of the scene `fold_failed_gui.sh glide`: narration, a read, narration, four commands (the third fails) and an edit, then the answer. The turn is not over. What is returned
+/// is the number of the message and of the item that is the answer.
+fn works_like_the_scene(seen: &Seen, cx: &mut TestAppContext) -> (usize, usize) {
+    use crate::chat::Detail;
+    let message = seen.sends("badturn", cx);
+    let said = |text: &str| Event::Said { text: text.into(), fresh: true };
+    let began = |id: &str, title: &str, kind: &str| Event::ToolBegan { id: id.into(), title: title.into(), kind: kind.into(), parent: None, agent: None, args: None };
+    let ended = |id: &str, title: &str, ok: bool, details: Vec<Detail>| Event::ToolEnded { id: id.into(), title: title.into(), ok, details, stopped: false };
+    let mut steps: Vec<Vec<Event>> = vec![
+        vec![said("I will start by reading how the parser takes a line, and then I will build it and run the tests.")],
+        vec![began("r1", "Read src/parser.rs", "read"), ended("r1", "Read src/parser.rs", true, Vec::new())],
+        vec![said("It stops at the first blank line, so the fix is in the loop that looks for the next one.")],
+    ];
+    for (at, (line, out, ok)) in [("cargo build --release", "Finished release", true), ("cargo check --release", "Finished release", true), ("cargo test --release", "test a ... ok\ntest b ... FAILED", false), ("cargo clippy --release", "Finished release", true)].into_iter().enumerate() {
+        let id = format!("c{at}");
+        steps.push(vec![began(&id, line, "execute"), ended(&id, line, ok, vec![Detail::Output(out.into())])]);
+    }
+    let change = vec![Detail::File("/w/src/parser.rs".into()), Detail::Removed("while !blank(line) {".into()), Detail::Added("while more(line) {".into())];
+    steps.push(vec![began("e1", "Edit src/parser.rs", "edit"), ended("e1", "Edit src/parser.rs", true, change)]);
+    steps.push(vec![said("The parser reads past a blank line now.")]);
+    for events in steps {
+        seen.hears(&events, cx);
+        seen.frames(cx, 2);
+        cx.run_until_parked();
+    }
+    (message, seen.items(cx) - 1)
+}
+
+/// Where every item stood in the last frame: its top and its bottom, none for one that was not drawn.
+fn spans_of(seen: &Seen, cx: &mut TestAppContext) -> Vec<Option<(f32, f32)>> {
+    let items = seen.items(cx);
+    (0..items).map(|item| seen.top_of(item, cx).zip(seen.bottom_of(item, cx))).collect()
+}
+
+/// The frames of a table of `spans_of`, in words: for each frame the items that were drawn, by their top and their bottom, and for each frame after the first the items whose height changed.
+fn said_spans(frames: &[Vec<Option<(f32, f32)>>]) -> String {
+    let height = |span: &Option<(f32, f32)>| span.map(|(top, bottom)| bottom - top);
+    frames
+        .iter()
+        .enumerate()
+        .map(|(frame, spans)| {
+            let rows = spans.iter().enumerate().map(|(item, span)| span.map_or(format!("{item}:-"), |(top, bottom)| format!("{item}:{top:.0}..{bottom:.0}"))).collect::<Vec<_>>().join(" ");
+            let grew = frame.checked_sub(1).map(|before| {
+                spans.iter().zip(&frames[before]).enumerate().filter_map(|(item, (now, was))| match (height(now), height(was)) {
+                    (Some(now), Some(was)) if (now - was).abs() > 0.5 => Some(format!("{item} {was:.0}>{now:.0}")),
+                    _ => None,
+                })
+            });
+            format!("[{frame}] {rows}{}", grew.map(|grew| format!("  heights: {}", grew.collect::<Vec<_>>().join(", "))).unwrap_or_default())
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// What the list and the page were in one frame: where every item stood, the box of the list and how tall its content is, the row at the top of the list and how far into it the list is
+/// scrolled, whether the page holds and whether the list follows its end.
+struct Moment {
+    spans: Vec<Option<(f32, f32)>>,
+    list: (f32, f32),
+    at: (usize, f32),
+    holds: bool,
+    follows: bool,
+}
+
+fn moment(seen: &Seen, cx: &mut TestAppContext) -> Moment {
+    let spans = spans_of(seen, cx);
+    cx.update(|cx| {
+        let view = seen.view.read(cx);
+        let list = view.list.read(cx);
+        let top = list.logical_scroll_top();
+        Moment { spans, list: list.extent(), at: (top.item_ix, f32::from(top.offset_in_item)), holds: view.rest.page.holds(), follows: list.is_following_tail() }
+    })
+}
+
+/// The frames of a table of `moment`s, in words: what `said_spans` says of the items, and under each frame the answer's top and its step from the frame before, and the list and the page.
+fn said_moments(frames: &[Moment], answer: usize) -> String {
+    let spans: Vec<Vec<Option<(f32, f32)>>> = frames.iter().map(|moment| moment.spans.clone()).collect();
+    let tops: Vec<Option<f32>> = frames.iter().map(|moment| moment.spans.get(answer).copied().flatten().map(|(top, _)| top)).collect();
+    said_spans(&spans)
+        .lines()
+        .zip(frames)
+        .enumerate()
+        .map(|(frame, (line, moment))| {
+            let step = frame.checked_sub(1).and_then(|before| tops[frame].zip(tops[before])).map_or("-".to_string(), |(now, was)| format!("{:+.1}", now - was));
+            let top = tops[frame].map_or("-".to_string(), |top| format!("{top:.0}"));
+            format!("{line}\n    answer {top} ({step}), box {:.0}, content {:.0}, scrolled to {} + {:.0}, page holds {}, list follows {}", moment.list.0, moment.list.1, moment.at.0, moment.at.1, moment.holds, moment.follows)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The scene as its turn ends in a window `width` by `height`: the table of the frames, how far the answer came up in all and the most that a frame put it back by.
+fn the_scene_ends_in(cx: &mut TestAppContext, width: f32, height: f32) -> (String, f32, f32) {
+    let seen = window_sized(cx, width, height, 0);
+    let (_message, answer) = works_like_the_scene(&seen, cx);
+    let going = moment(&seen, cx);
+    seen.moment_passes(600, cx);
+    let waits = moment(&seen, cx);
+    seen.ends_at_once(cx);
+    let frames: Vec<Moment> = (0..40)
+        .map(|_| {
+            seen.frame(cx);
+            moment(&seen, cx)
+        })
+        .collect();
+    let tops: Vec<f32> = frames.iter().filter_map(|moment| moment.spans.get(answer).copied().flatten().map(|(top, _)| top)).collect();
+    let back = tops.windows(2).map(|pair| pair[1] - pair[0]).fold(0.0_f32, f32::max);
+    let came_up = tops.first().zip(tops.last()).map_or(0.0, |(first, last)| first - last);
+    let table = format!(
+        "{width} x {height}, the answer is item {answer}\n  as the answer was said:\n{}\n  600 ms after it:\n{}\n  as the turn ends:\n{}",
+        said_moments(&[going], answer),
+        said_moments(&[waits], answer),
+        said_moments(&frames[..20], answer)
+    );
+    (table, came_up, back)
+}
+
+// The first message of a Thread has no page, and the end of a turn that is at work rests where the room under it puts it. When the turn ends its work folds over the rows above the answer
+// while the room goes: the room carries the answer down (the list ends against the foot of its box) and the rows that fold give up their height only from the frame after, so the answer
+// would stand lower in the second frame than in the first and then come up. It waits for the fold instead and comes up with it: no frame of the end puts it back, whatever the height of
+// the pane, which decides how much room there is under the end.
+macro_rules! the_answer_comes_up_and_never_steps_back_first {
+    ($name:ident, $width:expr, $height:expr) => {
+        #[gpui_kit::test]
+        fn $name(cx: &mut TestAppContext) {
+            let (table, came_up, back) = the_scene_ends_in(cx, $width, $height);
+            assert!(back <= 0.5, "a frame of the fold put the answer back by {back:.1} points:\n{table}");
+            assert!(came_up > 20.0, "the work went into the fold and the answer came up ({came_up:.1}):\n{table}");
+        }
+    };
+}
+
+the_answer_comes_up_and_never_steps_back_first!(the_answer_comes_up_and_never_steps_back_first_in_a_pane_640_tall, 860.0, 640.0);
+the_answer_comes_up_and_never_steps_back_first!(the_answer_comes_up_and_never_steps_back_first_in_a_pane_700_tall, 860.0, 700.0);
+the_answer_comes_up_and_never_steps_back_first!(the_answer_comes_up_and_never_steps_back_first_in_a_pane_760_tall, 860.0, 760.0);
+the_answer_comes_up_and_never_steps_back_first!(the_answer_comes_up_and_never_steps_back_first_in_a_pane_900_tall, 860.0, 900.0);
+the_answer_comes_up_and_never_steps_back_first!(the_answer_comes_up_and_never_steps_back_first_in_a_wide_pane_900_tall, 1000.0, 900.0);
 
 #[gpui_kit::test]
 // Mended to the new fact (fix208_thread_send_to_top, the owner's A579): the work here is 24 reads and the answer is longer than the box. This pin said that

@@ -155,6 +155,12 @@ impl Room {
     fn owing(&self, now: Instant) -> bool {
         self.owed.is_some_and(|(_, began)| now.saturating_duration_since(began) < Tempo::LEAVE.time)
     }
+
+    /// The rows stood on `room` until this frame, which is more than they are to stand on: `drawn` brings the room down from it to what it is to be over `Tempo::LEAVE`. A frame in which
+    /// a bar made the room give up its height has said so already, and that is what stands.
+    fn lowers_from(&mut self, room: f32) {
+        self.stood.get_or_insert(room);
+    }
 }
 
 /// What the window said of the pane in its last frame: where its top is and how tall it is, and where the bottom of the list (the top
@@ -310,6 +316,10 @@ pub(super) struct State {
     pub(super) marks: Rc<Marks>,
     /// The page that a message sent from the end of the Thread has while its turn goes on (see `page`); while one holds, it has the room.
     pub(super) page: super::page::Page,
+    /// The room that the rows stood on when a turn whose work folds ended, and the time of that frame: the end keeps all of it until the work has folded (`ChatView::room_for_rows`).
+    folded: Option<(f32, Instant)>,
+    /// Whether the turn was at work in the frame that laid the rows out last.
+    worked: bool,
 }
 
 /// The clock of the room: the window's own, which a script steps by hand; a test of this file sets its own.
@@ -414,15 +424,46 @@ impl ChatView {
 
 impl ChatView {
     /// The room that the rows are laid out with in this frame, when the rest and the live line ask for `target` under the last row: `target`, less what the room is still
-    /// giving up to a bar that came over the field (`Room::drawn`). A frame is asked for while it does, unless the clock is stepped by hand.
-    pub(super) fn room_for_rows(&mut self, target: f32, window: &mut Window) -> f32 {
+    /// giving up to a bar that came over the field (`Room::drawn`), and never less than the turn left under its end while its work folds (`keep_through_fold`). A frame is
+    /// asked for while it does, unless the clock is stepped by hand.
+    pub(super) fn room_for_rows(&mut self, target: f32, working: bool, window: &mut Window) -> f32 {
         let now = clock();
+        let target = self.keep_through_fold(target, working, now, window);
         let room = self.rest.room.drawn(target, now, widgets::moves());
         self.rest.marks.laid.set(room);
         if self.rest.room.owing(now) && !widgets::step_mode() {
             window.request_animation_frame();
         }
         room
+    }
+
+    /// The work of a turn folds into one line when the turn ends, over `Tempo::OPEN`, and the room under the end (the rest's and the line's) goes over `Tempo::LEAVE` in the same
+    /// frames. A list that ends against the foot of its box carries its rows down by the room that goes, and the rows over the answer give up their height from the second frame of their
+    /// move only, so the answer was put back for a frame or two before it came up. The turn keeps the room that it had until the time of the fold (`page::fold_time`) has gone, and
+    /// the room goes from there to what it is to be (`Room::lowers_from`). A page that holds waits for the fold itself (`Held::fold_room`), and where motion is not wanted the fold is a
+    /// step of one frame and so is the room.
+    fn keep_through_fold(&mut self, target: f32, working: bool, now: Instant, window: &mut Window) -> f32 {
+        let was_at_work = std::mem::replace(&mut self.rest.worked, working);
+        if was_at_work && !working && widgets::moves() && !self.rest.page.holds() && self.last_turn_folds() {
+            self.rest.folded = Some((self.rest.marks.laid.get(), now));
+        }
+        let Some((kept, since)) = self.rest.folded else { return target };
+        if working || now.saturating_duration_since(since) >= super::page::fold_time() {
+            self.rest.folded = None;
+            self.rest.room.lowers_from(kept);
+            return target;
+        }
+        if !widgets::step_mode() {
+            window.request_animation_frame();
+        }
+        target.max(kept)
+    }
+
+    /// Whether the work of the turn that is last in the list folds into a line now that the turn is over (`work_folds`): the rows from the message that began it on.
+    fn last_turn_folds(&self) -> bool {
+        let Some(turn) = self.slots.last().map(|slot| slot.turn) else { return false };
+        let from = self.slots.iter().position(|slot| slot.turn == turn).unwrap_or(0);
+        super::page::work_folds(self.calls, &self.slots[from..])
     }
 }
 
