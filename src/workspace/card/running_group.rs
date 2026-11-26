@@ -58,8 +58,6 @@ pub(super) struct Group {
     due: bool,
     /// Since when each session was first seen, for the agents that do not say when one began.
     memory: Memory,
-    /// The rows are put away: a press on the head of the group, kept by the window for as long as it lives (not written).
-    pub(super) folded: bool,
 }
 
 impl Group {
@@ -124,13 +122,6 @@ impl Lists {
             })
             .collect();
         found.sort_by_key(|(product, _)| product.key());
-        found
-    }
-
-    /// The agents that have not answered and have been asked for longer than `SLOW`, with nothing believed of them from before.
-    fn waiting(&self) -> Vec<Product> {
-        let mut found: Vec<Product> = self.by.iter().filter(|(_, listed)| listed.slow && listed.believed().is_none()).map(|(product, _)| *product).collect();
-        found.sort_by_key(|product| product.key());
         found
     }
 }
@@ -403,58 +394,10 @@ impl Workspace {
         sessions::merge(found.list.clone(), &held, sessions::Scope::Everywhere)
     }
 
-    /// The agents that have not answered yet (their rows wait) and those whose list could not be read, with why, for the project and scope that are open.
-    /// Nothing of either on another computer or in a panel that is shut.
-    pub(super) fn running_states(&self, root: &Path) -> (Vec<Product>, Vec<(Product, String)>) {
-        if self.machine.is_some() || !self.files.sessions.open || self.files.card.in_list.get() {
-            return (Vec::new(), Vec::new());
-        }
-        let lists = &self.files.card.running.lists;
-        match &lists.scope {
-            Some((here, all)) if here == root && *all == self.session_all() => (lists.waiting(), lists.unreadable()),
-            _ => (Vec::new(), Vec::new()),
-        }
-    }
-
     /// The ids of the sessions of the group: the list of the earlier ones does not tell them again (a file that was written to a moment
     /// ago is going on, and a session that an agent said it had is the same one).
     pub(super) fn running_ids(&self, root: &Path, cx: &gpui_kit::App) -> Vec<String> {
         self.running_now(root, cx).into_iter().map(|running| running.id).collect()
-    }
-
-    /// What a script is told of the group: how many rows, and each one's agent, title, folder, what it does, since when and how it is known; then the
-    /// agents that are being read and those that could not be.
-    pub(super) fn running_describe(&self, root: &Path, out: &mut String, cx: &gpui_kit::App) {
-        // The body in the list of tabs draws no group, so a script is told of none: what runs is only left out of its rows.
-        if self.files.card.in_list.get() {
-            return;
-        }
-        let now = sessions::wall_now();
-        let list = self.running_now(root, cx);
-        let (waiting, unreadable) = self.running_states(root);
-        // Nothing is said of a group that is not there: the report of a panel with no running session is what it was.
-        if list.is_empty() && waiting.is_empty() && unreadable.is_empty() {
-            return;
-        }
-        out.push_str(&format!("sessions running group: {}{}\n", list.len(), if self.files.card.running.folded { " (folded)" } else { "" }));
-        for (ix, running) in list.iter().enumerate() {
-            let folder = self.config.project_label(&running.folder);
-            let doing = running.doing.map_or_else(String::new, |doing| format!("{}, ", doing.word()));
-            let line = format!(
-                "sessions running row {ix}: {} \"{}\" in {folder}, {doing}{} ({})\n",
-                running.product.name(),
-                running.title,
-                since_words(now, running.since),
-                running.known.word()
-            );
-            out.push_str(&line);
-        }
-        for product in waiting {
-            out.push_str(&format!("sessions running reading: {}\n", product.name()));
-        }
-        for (product, why) in unreadable {
-            out.push_str(&format!("sessions running unreadable: {} ({why})\n", product.name()));
-        }
     }
 }
 

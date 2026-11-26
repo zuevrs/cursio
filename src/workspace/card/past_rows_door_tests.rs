@@ -36,27 +36,27 @@ fn plant(cx: &mut TestAppContext, view: &Entity<Workspace>, list: Vec<Running>) 
 /// fact (his A1089a, rule 8): the group was open for that flag; the rows are in the list with it or without.
 #[gpui_kit::test]
 fn a_window_left_with_the_sessions_flag_set_has_its_rows_in_a_list_and_nothing_in_a_strip(cx: &mut TestAppContext) {
-    for (layout, width, in_list) in [(TabsLayout::Vertical, 1280.0, true), (TabsLayout::Vertical, 800.0, true), (TabsLayout::Horizontal, 1280.0, false)] {
+    for (layout, width, has_list) in [(TabsLayout::Vertical, 1280.0, true), (TabsLayout::Vertical, 800.0, true), (TabsLayout::Horizontal, 1280.0, false)] {
         let (_guard, handle, view) = window_at(cx, width, layout, true, 3, sessions_of("left", 3));
         settle(cx, handle);
         let all = spots(cx, handle, "");
         let panels = view.read_with(cx, |ws, _| ws.describe_panels());
-        assert_eq!(all.contains_key("side-past"), in_list, "{layout:?} at {width}: the rows are in the list, or there is none: {:?}", all.keys().collect::<Vec<_>>());
+        assert_eq!(all.contains_key("side-past"), has_list, "{layout:?} at {width}: the rows are in the list, or there is none: {:?}", all.keys().collect::<Vec<_>>());
         assert!(!all.contains_key("sessions-project") && !all.contains_key("sessions-card"), "{layout:?} at {width}: no panel beside the panes and no card that nobody asked for: {panels}");
-        assert_eq!(all.contains_key("sessions"), !in_list, "{layout:?} at {width}: the clock sign is the strip's: {:?}", all.keys().collect::<Vec<_>>());
-        assert_eq!(panels.contains("sessions in the list"), in_list, "{layout:?} at {width}: {panels}");
+        assert_eq!(all.contains_key("sessions"), !has_list, "{layout:?} at {width}: the clock sign is the strip's: {:?}", all.keys().collect::<Vec<_>>());
+        assert_eq!(panels.contains("sessions in the list"), has_list, "{layout:?} at {width}: {panels}");
     }
 }
 
 #[test]
-fn the_row_that_lists_the_rest_says_show_n_more_in_the_list_and_keeps_the_panels_words() {
-    assert_eq!(more_words(8, true), "Show 8 more");
-    assert_eq!(more_words(8, false), "More sessions (8)", "the panel keeps its words");
+fn the_row_that_lists_the_rest_says_show_n_more() {
+    // MENDED to the new fact (his A1089a, rule 8): the panel's `More sessions (N)` went with the panel, so the one line is `Show N more`.
+    assert_eq!(more_words(8), "Show 8 more");
 }
 
 // ---- no group Running ---------------------------------------------------------------------------------------------------------------------
 
-/// A session that runs in another terminal and that no pane of this window holds is no past row while it runs, no group `Running` is drawn for it, and a script is told of none; it is an
+/// A session that runs in another terminal and that no pane of this window holds is no past row while it runs, and no group `Running` is drawn for it; it is an
 /// ordinary row again once it stops. The harness's count is of the rows that the list shows.
 /// MENDED to the new fact (his A1089a, rule 8): the test was written with no door asked, but what runs is read only while a hand has asked for the sessions (`running_now`: some readers
 /// start a program, so the list does not ask them by itself, as the panel did not while it was shut), so the flag is set here as the key, the palette or the clock of the strip set it.
@@ -74,12 +74,6 @@ fn a_session_that_runs_and_no_pane_holds_is_no_past_row_and_no_group_running_is_
     let all = spots(cx, handle, "");
     assert!(all.keys().all(|name| !name.starts_with("sessions-running")), "no group `Running` is drawn: {:?}", all.keys().collect::<Vec<_>>());
     assert!(described(cx, &view).contains("past: on | 3 rows"), "the count is of the rows the list shows: {}", described(cx, &view));
-    let told = cx.update(|cx| {
-        let mut out = String::new();
-        view.read(cx).running_describe(Path::new(ROOT), &mut out, cx);
-        out
-    });
-    assert!(told.is_empty(), "a script is told of no group: {told}");
     // It stops: the readers say so, and its row is back.
     plant(cx, &view, Vec::new());
     settle(cx, handle);
@@ -90,18 +84,16 @@ fn a_session_that_runs_and_no_pane_holds_is_no_past_row_and_no_group_running_is_
 // ---- the funnel ---------------------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn the_funnels_switch_is_there_where_some_are_archived_or_it_is_on_and_only_in_the_card() {
+fn the_funnels_switch_is_there_where_some_are_archived_or_it_is_on() {
     let place = |every, word, on| Funnel::Place { every, word, on };
     let project = Some(("This project", false));
     let lines = |archived, on| funnel_lines_in_list(project, Vec::new(), false, archived, on);
     // Some are archived: the two places, then the switch.
-    assert_eq!(lines(Some(3), false), [place(false, "This project", true), place(true, "All folders", false), Funnel::Archived { count: 3, on: false }]);
+    assert_eq!(lines(3, false), [place(false, "This project", true), place(true, "All folders", false), Funnel::Archived { count: 3, on: false }]);
     // None are and the switch is off: no line. On, the line stays, so that it can be turned off.
-    assert_eq!(lines(Some(0), false), [place(false, "This project", true), place(true, "All folders", false)]);
-    assert_eq!(lines(Some(0), true).last(), Some(&Funnel::Archived { count: 0, on: true }));
-    // The panel has the fold at its foot: no line of the funnel's, whatever the switch says.
-    assert_eq!(lines(None, true), lines(None, false));
-    assert!(lines(None, true).iter().all(|line| !matches!(line, Funnel::Archived { .. })));
+    assert_eq!(lines(0, false), [place(false, "This project", true), place(true, "All folders", false)]);
+    assert_eq!(lines(0, true).last(), Some(&Funnel::Archived { count: 0, on: true }));
+    // MENDED to the new fact (his A1089a, rule 8): the three lines that said the panel had the fold at its foot and no switch of the funnel's went with the panel.
     // On another computer there are no places: the switch alone is a funnel.
-    assert_eq!(funnel_lines_in_list(None, Vec::new(), false, Some(2), false), [Funnel::Archived { count: 2, on: false }]);
+    assert_eq!(funnel_lines_in_list(None, Vec::new(), false, 2, false), [Funnel::Archived { count: 2, on: false }]);
 }

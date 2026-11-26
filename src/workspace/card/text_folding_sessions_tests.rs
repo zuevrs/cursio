@@ -37,22 +37,6 @@ fn the_filter_of_the_sessions_folds_the_whole_text_and_finds_it_as_text() {
     pairs::run("sessions filter", golden, &deviations, in_a_session_title);
 }
 
-/// The list of the agents at work passes the same filter by what its row says and the name of the agent (`family_rows::running_passes`).
-fn among_the_running(pair: &Pair) -> Outcome {
-    let filter = Filter { text: pair.query.into(), ..Filter::default() };
-    if super::super::family_rows::running_passes(&filter, "Codex", &[pair.text]) { Outcome::found(Vec::new()) } else { Outcome::not_found() }
-}
-
-#[test]
-fn the_running_list_passes_the_filter_by_the_whole_text_of_its_row_as_the_sessions_do() {
-    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YYYY";
-    let deviations = [
-        "flag_across_two_flags",
-        "zero_width_space_in_a_word",
-    ];
-    pairs::run("running filter", golden, &deviations, among_the_running);
-}
-
 #[test]
 fn the_order_of_the_rows_is_the_time_and_then_the_order_they_came_in_whatever_the_names() {
     let titles = ["Яблоко", "apple", "Ёлка", "елка", "Éclair", "éclair", "Z", "я"];
@@ -91,19 +75,6 @@ fn ten_thousand_sessions_are_looked_through_in_a_bounded_time() {
 }
 
 #[test]
-fn ten_thousand_running_rows_are_looked_through_in_a_bounded_time() {
-    let said = pairs::entries(10_000);
-    pairs::within("running filter", 8, || {
-        for query in pairs::QUERIES {
-            let filter = Filter { text: query.to_string(), ..Filter::default() };
-            let kept = said.iter().filter(|row| super::super::family_rows::running_passes(&filter, "Codex", &[row.as_str()])).count();
-            assert!(kept <= said.len(), "{query:?}");
-        }
-    });
-}
-
-#[test]
 fn a_letter_and_its_mark_apart_are_one_letter_in_the_filters_of_the_sessions() {
     pairs::spellings("sessions filter", in_a_session_title);
-    pairs::spellings("running filter", among_the_running);
 }

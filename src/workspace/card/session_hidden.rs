@@ -11,17 +11,15 @@ pub(super) fn hidden_words(count: usize) -> String {
 }
 
 impl Workspace {
-    /// How many rows the filter leaves out: the agents at work that it does not let through, and the sessions that are over that it does not let through. None while no filter is on.
+    /// How many rows the filter leaves out: the sessions that are over that it does not let through. None while no filter is on.
     /// The past rows of the list of tabs have no agents at work among them (they are the tabs above), so it counts the sessions that are over alone.
-    pub(super) fn sessions_hidden(&self, root: &Path, cached: &SessionsCache, cx: &gpui_kit::App) -> usize {
+    pub(super) fn sessions_hidden(&self, cached: &SessionsCache) -> usize {
         if !cached.filter.narrows() {
             return 0;
         }
         let arranged = &cached.arranged;
         let let_through = arranged.pinned.len() + arranged.rest.len() + arranged.archived + arranged.untitled;
-        let over = cached.items.len().saturating_sub(let_through);
-        let at_work = if self.files.card.in_list.get() { 0 } else { self.running_lines(root, cx).len().saturating_sub(self.running_shown(root, cx).len()) };
-        over + at_work
+        cached.items.len().saturating_sub(let_through)
     }
 
     /// The word, as the last line of the list.

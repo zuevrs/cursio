@@ -299,7 +299,7 @@ impl Workspace {
         let bar = self.sessions_chosen_bar(&root, cx);
         probe::named(
             div().key_context("SessionsBody").w_full().flex_none().flex().flex_col().child(head).children(bar).child(probe::named(rows, || "card-sessions-list".to_string())),
-            || "side-earlier-body".to_string(),
+            || "side-past-body".to_string(),
         )
         .into_any_element()
     }

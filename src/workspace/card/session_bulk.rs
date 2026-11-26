@@ -39,20 +39,12 @@ pub(super) fn all_news(items: &[Item], arranged: &Arranged, marks: &Marks) -> Ve
 }
 
 /// What the window and the banner say when a run of sessions was put away from the list: how many, that they are not gone, and where they are (as `ARCHIVED` says it for one).
-fn archived_words(count: usize, in_list: bool) -> String {
-    if in_list {
-        tr_n!(
-            count,
-            "Archived {n} session, not deleted: Show archived in the funnel lists it again.",
-            "Archived {n} sessions, not deleted: Show archived in the funnel lists them again."
-        )
-    } else {
-        tr_n!(
-            count,
-            "Archived {n} session, not deleted: it is under Archived at the foot of the list.",
-            "Archived {n} sessions, not deleted: they are under Archived at the foot of the list."
-        )
-    }
+fn archived_words(count: usize) -> String {
+    tr_n!(
+        count,
+        "Archived {n} session, not deleted: Show archived in the funnel lists it again.",
+        "Archived {n} sessions, not deleted: Show archived in the funnel lists them again."
+    )
 }
 
 impl Workspace {
@@ -116,7 +108,7 @@ impl Workspace {
         }
         let entries: Vec<(String, Archiving)> = keys.iter().map(|key| (key.clone(), self.files.card.marks.archiving(key))).collect();
         self.mark_sessions(keys.into_iter().map(|key| (key, Edit::Archive(true))).collect(), cx);
-        let said = archived_words(entries.len(), self.files.card.in_list.get());
+        let said = archived_words(entries.len());
         let pressed: Vec<Pressed<'_>> = entries.iter().map(|(key, before)| Pressed { key, before: *before }).collect();
         if again {
             self.files.card.archived_lately.pressed_again(&pressed, widgets::now());

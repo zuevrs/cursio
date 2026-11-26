@@ -180,19 +180,11 @@ impl Workspace {
         self.mark_sessions(keys.iter().map(|key| (key.clone(), Edit::Archive(archive))).collect(), cx);
         self.files.card.chosen_rows.clear();
         if archive {
-            let said = if self.files.card.in_list.get() {
-                tr_n!(
-                    keys.len(),
-                    "{n} session archived, not deleted: Show archived in the funnel lists it again.",
-                    "{n} sessions archived, not deleted: Show archived in the funnel lists them again."
-                )
-            } else {
-                tr_n!(
-                    keys.len(),
-                    "{n} session archived, not deleted: it is under Archived at the foot of the list.",
-                    "{n} sessions archived, not deleted: they are under Archived at the foot of the list."
-                )
-            };
+            let said = tr_n!(
+                keys.len(),
+                "{n} session archived, not deleted: Show archived in the funnel lists it again.",
+                "{n} sessions archived, not deleted: Show archived in the funnel lists them again."
+            );
             cx.emit(WorkspaceEvent::Tell(said));
         }
         cx.notify();

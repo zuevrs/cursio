@@ -50,15 +50,6 @@ fn plant_aged(cx: &mut TestAppContext, view: &Entity<Workspace>, list: Vec<Runni
     });
 }
 
-/// What the harness tells of the group (`running_describe`): nothing when it is not there.
-fn says(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
-    cx.update(|cx| {
-        let mut out = String::new();
-        view.read(cx).running_describe(Path::new(ROOT), &mut out, cx);
-        out
-    })
-}
-
 /// Whether a question to a reader is out, and since when the last list was put together (None until one was).
 fn reading(cx: &mut TestAppContext, view: &Entity<Workspace>) -> (bool, Option<Duration>) {
     cx.update(|cx| {
@@ -105,12 +96,10 @@ fn a_panel_with_nothing_running_has_no_group_no_word_over_the_earlier_ones_and_n
         assert!(drawn(cx, handle, "sessions-running-").is_empty(), "no group at {width}: {:?}", drawn(cx, handle, "sessions-running-"));
         assert!(drawn(cx, handle, "sessions-earlier-head").is_empty(), "the earlier ones have no word over them while no group stands over it");
         assert_eq!(drawn(cx, handle, "session-earlier-"), ["session-earlier-0"], "the list is what it was");
-        assert_eq!(says(cx, &view), "", "nothing is said of a group that is not there");
         // A reading that found nothing is no group either: there is never a `Running 0`.
         plant(cx, &view, Vec::new());
         settle(cx, handle);
         assert!(drawn(cx, handle, "sessions-running-").is_empty(), "a reading with nothing in it draws nothing at {width}");
-        assert_eq!(says(cx, &view), "");
     }
 }
 
@@ -226,7 +215,7 @@ fn case_empty_every_reader_says_nothing_runs_and_the_panel_has_no_group_no_word_
             (Product::Codex, sessions::Way::Files, codex.clone()),
             (Product::Cursor, sessions::Way::Command, cursor.clone()),
         ]);
-        let (_guard, handle, view) = panel(cx, width, vec![past("run-empty-1", "Fix the loader", 60)]);
+        let (_guard, handle, _view) = panel(cx, width, vec![past("run-empty-1", "Fix the loader", 60)]);
         heard(cx, handle);
         // The readers of files are asked at the opening and again at each tick of the loop, and the program that lists is asked once and then at most once a
         // minute (the exact counts of a window's questions are `a_program_that_only_lists_is_asked_once_a_minute_while_the_files_are_read_every_tick`'s).
@@ -235,7 +224,6 @@ fn case_empty_every_reader_says_nothing_runs_and_the_panel_has_no_group_no_word_
         assert!(drawn(cx, handle, "sessions-running-").is_empty(), "no group at {width}: {:?}", drawn(cx, handle, "sessions-running-"));
         assert!(drawn(cx, handle, "sessions-earlier-head").is_empty(), "the earlier ones have no word over them while no group stands over it");
         assert_eq!(drawn(cx, handle, "session-earlier-"), ["session-earlier-0"], "the list is what it was");
-        assert_eq!(says(cx, &view), "");
         // The window is closed before the next width opens one: one that stayed would go on asking the stand-ins that the next width installs.
         cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
     }

@@ -319,12 +319,6 @@ pub(super) struct Card {
     /// The place in the walk that a key moved the ring to and that no frame has brought into view yet: the frame that draws that row turns the list to it
     /// (`walked_to`, `card_sessions`, `earlier_section`) and clears it.
     bring_pick: std::cell::Cell<Option<usize>>,
-    /// The sessions are drawn as past rows of the list of tabs, in the layout or in its drawer, or as the card of the strip, and never as a panel at the left of the
-    /// panes (his A1089a: that panel is gone), so it is TRUE from the day `saved` makes the card. They have no rows for the agents at work and no group `Running` (the tabs above are
-    /// those rows, and `Join a session` is the door to the rest), so the keys count none and no group is drawn or told to a script. What runs is still read (`running_now`): a session
-    /// that runs and that no pane holds is no past row while it runs (his A904), and an ordinary one when it stops. The branches of the code that read this flag as
-    /// false are the old panel's and cannot be reached.
-    pub(super) in_list: std::cell::Cell<bool>,
     /// The row that has the keyboard in the Changes panel (in visual order across groups).
     pub(super) change_pick: usize,
     /// Reusable `FocusHandle`s for controls and lists in the side panels, keyed by stop name.
@@ -370,7 +364,7 @@ impl Card {
     pub(super) fn saved(saved: Option<&str>, names: BTreeMap<String, String>) -> Card {
         let plugin = saved.and_then(super::plugin_panels::tab_of_saved);
         let view = if plugin.is_some() { View::Plugin } else { View::from_saved(saved) };
-        Card { view, names, plugin, in_list: std::cell::Cell::new(true), ..Card::default() }
+        Card { view, names, plugin, ..Card::default() }
     }
 
     /// How the view of the panel at the right is written in the layout that is kept: a plugin's tab says whose it is.
@@ -1077,7 +1071,7 @@ fn failed_tip_body(failed: &[(&str, &String)]) -> String {
 const FOLD_ROW_H: f32 = 32.0;
 
 /// A row that stands for the ones that are not listed: the three dots where a mark would be, and how many there are. It is the look of a
-/// press, and what builds it gives it one (`more_row`, `only_in_archived_row`, `untitled_row`, `archived_row`): a line that only SAYS something about
+/// press, and what builds it gives it one (`more_row`, `only_in_archived_row`, `untitled_row`): a line that only SAYS something about
 /// what is left out is no such row, and is `said` (`cut_words`).
 fn fold_row(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
     div()
@@ -2570,8 +2564,6 @@ impl Workspace {
                 let sessions_root = self.sessions_root();
                 if let Some(root) = &sessions_root {
                     self.running_family_describe(root, out, cx);
-                    // The sessions that run and that no pane here holds: the group over the earlier ones.
-                    self.running_describe(root, out, cx);
                 }
                 if self.machine.is_some() && self.far.is_none() {
                     out.push_str("sessions earlier: not read over there\n");
