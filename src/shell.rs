@@ -2855,6 +2855,7 @@ impl Shell {
     /// The window changed hands: when it lost the keyboard to another program
     /// and is meant to leave then, it leaves.
     pub fn activation_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::diary::front(notify::window_active(window));
         self.tell_presence(window, cx);
         if window.is_window_active() {
             // "Reduce motion" can be switched while Cursio is away, and macOS tells no one: it is read each time.
@@ -2942,6 +2943,12 @@ impl Shell {
     /// The Help menu's `Copy Version Info`: the line on the clipboard, by this Mac's window, which says that it was copied.
     pub fn copy_version_info(&mut self, cx: &mut Context<Self>) {
         self.local().update(cx, |workspace, cx| workspace.copy_version_info(cx));
+    }
+
+    /// The Help menu's `Copy Diagnostics`: the text of what lately happened to the window goes on the clipboard, by the workspace in front, which says that it was copied.
+    pub fn copy_diagnostics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let workspace = self.workspace().unwrap_or_else(|| self.local());
+        workspace.update(cx, |workspace, cx| workspace.copy_diagnostics(window, cx));
     }
 
     /// The Cursio menu's `Check for Updates…`, the palette's command and the About page's `Check now`: the look for a newer Cursio, by this Mac's
@@ -4930,6 +4937,7 @@ impl Shell {
             .on_action(cx.listener(|this, _: &ToggleSecureKeyboardEntry, window, cx| this.toggle_secure_keyboard_entry(window, cx)))
             .on_action(cx.listener(|this, _: &ReleaseNotes, _, cx| this.release_notes(cx)))
             .on_action(cx.listener(|this, _: &CopyVersionInfo, _, cx| this.copy_version_info(cx)))
+            .on_action(cx.listener(|this, _: &CopyDiagnostics, window, cx| this.copy_diagnostics(window, cx)))
             .on_action(cx.listener(|this, _: &CheckForUpdates, _, cx| this.check_for_updates(cx)))
             .on_action(cx.listener(|this, _: &OpenWelcome, window, cx| this.open_welcome(window, cx)))
             .child(bar)
@@ -5028,6 +5036,7 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &ToggleSecureKeyboardEntry, window, cx| this.toggle_secure_keyboard_entry(window, cx)))
             .on_action(cx.listener(|this, _: &ReleaseNotes, _, cx| this.release_notes(cx)))
             .on_action(cx.listener(|this, _: &CopyVersionInfo, _, cx| this.copy_version_info(cx)))
+            .on_action(cx.listener(|this, _: &CopyDiagnostics, window, cx| this.copy_diagnostics(window, cx)))
             .on_action(cx.listener(|this, _: &CheckForUpdates, _, cx| this.check_for_updates(cx)))
             .on_action(cx.listener(|this, _: &OpenWelcome, window, cx| this.open_welcome(window, cx)))
             .child(body)

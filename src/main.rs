@@ -536,6 +536,9 @@ mod size_note;
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod system_look;
 mod version_info;
+// The window's short diary that Help > Copy Diagnostics puts on the clipboard (b2577): where the keyboard was, how many keys reached it, what the agents did lately.
+#[cfg(feature = "gui")]
+mod diary;
 mod terminal_command;
 // The theme's sixteen colours for the text of a pane that asks for them (`force_palette`, build116, t8).
 #[cfg(feature = "gui")]

@@ -550,6 +550,8 @@ pub(crate) fn bind_keys_with(cx: &mut gpui_kit::App, keys: &config::KeysConfig) 
     crate::keymap::live::remember(keys);
     // The prefix and the key after it are heard before the keymap (`keymap/listen.rs`); a window with no prefix set pays one comparison a press.
     crate::keymap::listen::install(cx);
+    // The keys that reach any window are counted for the diary that `Copy Diagnostics` puts on the clipboard.
+    crate::diary::install(cx);
     let mut bindings = crate::keymap::bindings(keys, cx);
     bindings.extend(field_keys());
     cx.bind_keys(bindings);
@@ -868,6 +870,7 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action(tr!("Open Config File"), OpenConfigFile),
             MenuItem::action(tr!("Release Notes"), ReleaseNotes),
             MenuItem::action(tr!("Copy Version Info"), CopyVersionInfo),
+            MenuItem::action(tr!("Copy Diagnostics"), CopyDiagnostics),
         ]),
     ]);
 }
@@ -936,6 +939,10 @@ mod menu_rows_tests;
 // The Help menu has a line for the guide, as Rex Beta's has one for its help.
 #[cfg(all(test, feature = "offscreen"))]
 mod help_guide_tests;
+
+// The Help menu has a line that copies the diagnostics (b2577).
+#[cfg(all(test, feature = "offscreen"))]
+mod diagnostics_menu_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod sequence_tests;

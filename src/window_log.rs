@@ -272,7 +272,7 @@ pub fn catch_quietly<R>(call: impl FnOnce() -> R + std::panic::UnwindSafe) -> st
     result
 }
 
-fn unix_now() -> i64 {
+pub(crate) fn unix_now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64)
 }
 

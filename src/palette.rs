@@ -740,6 +740,9 @@ pub enum Command {
     /// an archive (the Command-Z of the window or the Undo on the line) and while seven seconds have not gone by since, and a press of Archive in between takes it away (`workspace/card/session_redo.rs`).
     /// Its key is Shift-Command-Z; a field that has the keyboard keeps its own.
     Redo,
+    /// The Help menu's Copy Diagnostics (b2577): a short text of what lately happened to the window, on the clipboard, for whoever looks into a fault (`diary.rs`). It has no key of its own: Windows has no
+    /// menu bar, so this is its door there.
+    CopyDiagnostics,
 }
 
 impl Command {
@@ -1004,6 +1007,7 @@ impl Command {
         Command::MoveToWindow,
         Command::HardReload,
         Command::Redo,
+        Command::CopyDiagnostics,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1272,6 +1276,7 @@ impl Command {
             Command::MoveToWindow => tr_const!("Move to window"),
             Command::HardReload => tr_const!("Hard reload"),
             Command::Redo => tr_const!("Redo"),
+            Command::CopyDiagnostics => tr_const!("Copy diagnostics"),
         }
     }
 
@@ -1443,6 +1448,7 @@ impl Command {
             | Command::OpenFileAtRevision
             | Command::ChangeKeybinding
             | Command::CopyVersionInfo
+            | Command::CopyDiagnostics
             | Command::TogglePaneStyle
             | Command::ToggleExtendedPalette
             | Command::HideTabListUntilNeeded
@@ -2003,6 +2009,7 @@ impl Command {
             Command::MoveToWindow => tr_const!("move window agent thread session separate own another second new detach pop out open screen monitor display"),
             Command::HardReload => tr_const!("hard reload refresh page browser cache bypass again server fresh shift"),
             Command::Redo => tr_const!("redo again repeat undo undone archive archived put away session sessions list fold back last"),
+            Command::CopyDiagnostics => tr_const!("copy diagnostics diagnose what happened typing keys keyboard focus events log issue bug report paste clipboard cursio"),
         }
     }
 }

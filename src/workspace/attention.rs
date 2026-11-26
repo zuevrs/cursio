@@ -368,6 +368,7 @@ impl Workspace {
             cx.notify();
             return;
         };
+        self.note_diary_agent(id, status.state, cx);
         // What the notification says is what every place says of the agent (`activity`): what it asks, how its turn ended, what failed.
         match notify::agent_kind(status.state) {
             Some(Kind::Waiting) => {
@@ -943,6 +944,7 @@ impl Workspace {
     }
 
     pub(super) fn pane_exited(&mut self, id: PaneId, code: i32, window: &mut Window, cx: &mut Context<Self>) {
+        self.note_diary_ended(id, code, cx);
         // A shell that dies at once has something to say; leave it on screen.
         let young = self
             .panes

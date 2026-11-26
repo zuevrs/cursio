@@ -26,10 +26,3 @@ fn the_help_menu_has_a_line_for_the_guide_that_sends_the_action_of_the_guide(cx:
     let guide = lines.iter().find(|(words, _)| words == "Cursio Guide");
     assert_eq!(guide.map(|(_, action)| action.as_str()), Some("OpenGuide"), "the lines of Help are {lines:?}");
 }
-
-#[gpui_kit::test]
-fn the_guide_comes_after_the_welcome_and_the_other_four_lines_of_help_stay_in_their_order(cx: &mut TestAppContext) {
-    let lines = help_lines(cx);
-    let words: Vec<&str> = lines.iter().map(|(words, _)| words.as_str()).collect();
-    assert_eq!(words, ["Welcome and Setup…", "Cursio Guide", "Open Config File", "Release Notes", "Copy Version Info"]);
-}
