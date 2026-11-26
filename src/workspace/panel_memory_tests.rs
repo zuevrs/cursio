@@ -79,6 +79,20 @@ fn shown(cx: &mut TestAppContext, scene: &Scene) -> f32 {
     scene.view.read_with(cx, |ws, _| ws.files.drawn.get())
 }
 
+/// The room the panel and the panes share in the window as it stands (its width less the list and the margins): the panel is a share of it.
+fn room_of(cx: &mut TestAppContext, scene: &Scene) -> f32 {
+    cx.update_window(scene.handle, |_, window, cx| {
+        let width = f32::from(crate::scale::viewport(window).width);
+        scene.view.read_with(cx, |ws, _| width - ws.list_edges(width).list() - ws.margins(width).across())
+    })
+    .expect("the window is open")
+}
+
+/// How wide a layout's `ratio` makes the panel in `room`, in whole points as the panel is drawn.
+fn points_of(panel: &PanelState, room: f32) -> f32 {
+    (panel.ratio.expect("the layout keeps a share") * room).round()
+}
+
 fn active(cx: &mut TestAppContext, scene: &Scene) -> usize {
     scene.view.read_with(cx, |ws, _| ws.active)
 }
@@ -111,7 +125,8 @@ fn the_width_that_is_dragged_is_the_tabs_own_and_goes_into_the_layout_with_it(cx
     let dir = folder("width", false);
     let scene = scene(cx, &dir, 2);
     let begins = shown(cx, &scene);
-    assert!((begins - FILES_WIDTH).abs() < 0.5, "the panel begins at its width: {begins}");
+    let room = room_of(cx, &scene);
+    assert_eq!(begins, files_panel::wanted_width(None, room), "the panel begins at its share of the room: {begins} of {room}");
 
     // Tab 1: the edge is taken 120 points to the left, and the panel is that much wider.
     drag_edge(cx, &scene, -120.0);
@@ -134,30 +149,33 @@ fn the_width_that_is_dragged_is_the_tabs_own_and_goes_into_the_layout_with_it(cx
 
     // The layout says each tab's own: the front tab's is the panel's, the other's is what it put away.
     let (one, two) = (kept(cx, &scene, 0).expect("Tab 1 keeps a panel"), kept(cx, &scene, 1).expect("Tab 2 keeps a panel"));
-    assert_eq!(one.width, Some(wide));
-    assert_eq!(two.width, Some(narrow));
+    assert_eq!((points_of(&one, room), points_of(&two, room)), (wide, narrow), "each keeps its share of the room");
+    assert_eq!((one.width, two.width), (None, None), "and no width in points, which only a layout from before has");
     assert_eq!((one.page, two.page), (None, None), "the files are the page when nothing is said");
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// `b868`: the panel begins 280 points wide. MonoCode's is 288 and Zeron's 286, the two other GPUI apps with a files and changes panel, and a panel 40
-/// points narrower than theirs gave the tree's names and the Changes' list less room than they have. The number is written out here on purpose: the
-/// other tests of this file are all against the constant and cannot be red when it moves. A width that a person made with the edge is his own:
-/// the new beginning does not take it, a frame at the same window leaves it, and the layout keeps it.
+/// A width that a person made with the edge is his own: a frame at the same window leaves it, and the layout keeps it as a share of the room. (The test that said the panel begins 280 points
+/// wide, `b868`, pinned a size of the window and is gone with that size, rule 8: the panel begins as half of the room now, and the table of `panel_width_tests` is where the rule is pinned.)
 #[gpui_kit::test]
-fn the_panel_begins_280_points_wide_in_a_window_of_1440_and_a_width_that_was_dragged_stays(cx: &mut TestAppContext) {
-    let dir = folder("begins-280", false);
+fn a_width_that_was_dragged_stays_when_the_window_is_drawn_again_and_the_layout_keeps_it(cx: &mut TestAppContext) {
+    let dir = folder("dragged-stays", false);
     let scene = scene(cx, &dir, 1);
     settle(cx, &scene, 1440.0);
-    assert_eq!(shown(cx, &scene), 280.0, "the panel as it begins, in a window of 1440 points");
+    let begins = shown(cx, &scene);
 
     // The edge is taken 40 points to the left: the panel is that much wider, and a window drawn again at the same width leaves it so.
     drag_edge(cx, &scene, -40.0);
     let dragged = shown(cx, &scene);
-    assert!(dragged > 310.0 && dragged < 330.0, "wider by about 40: 280 to {dragged}");
+    assert!(dragged > begins + 30.0 && dragged < begins + 50.0, "wider by about 40: {begins} to {dragged}");
     settle(cx, &scene, 1440.0);
     assert_eq!(shown(cx, &scene), dragged, "a width that was dragged to stays");
-    assert_eq!(kept(cx, &scene, 0).expect("the tab keeps a panel").width, Some(dragged), "and the layout keeps it");
+    let room = room_of(cx, &scene);
+    assert_eq!(points_of(&kept(cx, &scene, 0).expect("the tab keeps a panel"), room), dragged, "and the layout keeps it");
+    // The same share in a wider window is a wider panel: it goes with the window and is not the same number of points.
+    settle(cx, &scene, 1800.0);
+    let wider_room = room_of(cx, &scene);
+    assert_eq!(shown(cx, &scene), (dragged / room * wider_room).round(), "a share of the room, so the panel takes part in a window made wider");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -165,9 +183,10 @@ fn the_panel_begins_280_points_wide_in_a_window_of_1440_and_a_width_that_was_dra
 fn a_tab_that_is_new_takes_the_width_last_used_by_a_key_as_by_a_click(cx: &mut TestAppContext) {
     let dir = folder("new-tab", false);
     let scene = scene(cx, &dir, 1);
+    let begins = shown(cx, &scene);
     drag_edge(cx, &scene, -90.0);
     let wide = shown(cx, &scene);
-    assert!(wide > FILES_WIDTH + 70.0, "the edge was moved: {wide}");
+    assert!(wide > begins + 70.0, "the edge was moved: {wide}");
 
     // A tab is opened (as a stand-in pane, since no server is there) and the next-tab key brings it to the front.
     let at = dir.clone();
@@ -237,23 +256,57 @@ fn restored(cx: &mut TestAppContext, dir: &Path, panel: Option<PanelState>, widt
 #[gpui_kit::test]
 fn the_width_of_a_tab_comes_back_from_the_layout_and_one_that_is_wider_than_the_window_is_cut(cx: &mut TestAppContext) {
     let dir = folder("restored", false);
-    let scene = restored(cx, &dir, Some(PanelState { width: Some(333.0), page: None }), 1200.0);
-    assert_eq!(shown(cx, &scene), 333.0, "the front tab's width is the panel's");
-    assert_eq!(kept(cx, &scene, 0).and_then(|panel| panel.width), Some(333.0), "and is kept as it was");
+    // A layout of this build says a share of the room.
+    let scene = restored(cx, &dir, Some(PanelState { width: None, ratio: Some(0.3), page: None }), 1200.0);
+    let room = room_of(cx, &scene);
+    assert_eq!(shown(cx, &scene), (0.3 * room).round(), "the front tab's share is the panel's");
+    assert_eq!(kept(cx, &scene, 0).map(|panel| panel.ratio), Some(Some(0.3)), "and is kept as it was");
     // The other tab has nothing of its own and takes the panel as it stands when it comes.
     go_to_tab(cx, &scene, 1);
-    assert_eq!(shown(cx, &scene), 333.0);
+    assert_eq!(shown(cx, &scene), (0.3 * room).round());
     drop(scene);
 
-    // A width wider than any window is believed as far as half of the window, and the panes keep their room.
-    for saved in [Some(9_999.0), Some(f32::MAX), Some(f32::INFINITY), Some(f32::NAN), Some(-40.0), Some(0.0), None] {
-        let scene = restored(cx, &dir, Some(PanelState { width: saved, page: None }), 1200.0);
+    // A layout from before the share said points. The first frame of the window makes them the share of the room that it has then, and the layout keeps that share and no points from then on. The
+    // window of a test is another width at its first frame than the one it is made, so the number of points that is drawn here is not 333 (`panel_width_window_tests` draws a width in points once
+    // the window has its width): what is read here is that the width was read, kept as a share and no longer in points.
+    let scene = restored(cx, &dir, Some(PanelState { width: Some(333.0), ratio: None, page: None }), 1200.0);
+    let panel = kept(cx, &scene, 0).expect("the tab keeps a panel");
+    assert!(panel.width.is_none() && panel.ratio.is_some_and(|share| share > 0.0 && share <= 1.0), "kept as a share, and no longer in points: {panel:?}");
+    let drawn = shown(cx, &scene);
+    assert!(drawn >= PANEL_LEAST, "the width of the layout from before is read: the panel is open and is drawn {drawn} wide");
+    go_to_tab(cx, &scene, 1);
+    assert_eq!(shown(cx, &scene), drawn, "the other tab takes the panel as it stands");
+    drop(scene);
+
+    // A width or a share that is wider than any window is believed as far as the panes' least, and the panes keep their room; one that is no number is no width.
+    let saved_as = [
+        (Some(9_999.0), None),
+        (Some(f32::MAX), None),
+        (Some(f32::INFINITY), None),
+        (Some(f32::NAN), None),
+        (Some(-40.0), None),
+        (Some(0.0), None),
+        (None, None),
+        (None, Some(1.0)),
+        (None, Some(7.0)),
+        (None, Some(f32::NAN)),
+        (None, Some(-0.4)),
+        (None, Some(0.0)),
+        (None, Some(0.0001)),
+    ];
+    for (width, ratio) in saved_as {
+        let saved = PanelState { width, ratio, page: None };
+        let scene = restored(cx, &dir, Some(saved.clone()), 1200.0);
         let drawn_width = shown(cx, &scene);
-        // Half of what the window has for the panels, in points as the window counts them (a scale of the screen's own may be in it).
-        let half = cx.update_window(scene.handle, |_, window, _| f32::from(crate::scale::viewport(window).width) * FILES_MOST).expect("the window is open");
-        assert!(drawn_width.is_finite() && drawn_width >= FILES_LEAST && drawn_width <= half + 0.5, "{saved:?} is drawn {drawn_width} wide, half is {half}");
-        if saved.is_none_or(|width| !width.is_finite() || width <= 0.0) {
-            assert_eq!(drawn_width, FILES_WIDTH, "{saved:?} is no width: the panel begins as it does");
+        let room = room_of(cx, &scene);
+        // What the window has for the panel, in points as the window counts them (a scale of the screen's own may be in it): all but the least of the panes and the gap.
+        let most = room - PANES_LEAST - GAP;
+        assert!(drawn_width.is_finite() && drawn_width >= PANEL_LEAST && drawn_width <= most + 0.5, "{saved:?} is drawn {drawn_width} wide, the most there is room for is {most}");
+        // A share is a number above 0 and at most 1, and a width a number above 0; a layout that has neither says no width, and the panel begins as it does.
+        let share_is_one = ratio.is_some_and(|ratio| ratio.is_finite() && ratio > 0.0 && ratio <= 1.0);
+        let width_is_one = width.is_some_and(|width| width.is_finite() && width > 0.0);
+        if !share_is_one && !width_is_one {
+            assert_eq!(drawn_width, files_panel::wanted_width(None, room), "{saved:?} is no width: the panel begins as it does");
         }
         // And in a window that is narrow the panel gives way before the panes are left less than they need (in the window's own points, as the
         // window counts them: a scale of the screen's own may be in them).
@@ -300,11 +353,11 @@ fn the_page_is_the_tabs_own_and_goes_into_the_layout_with_it(cx: &mut TestAppCon
 fn a_page_that_needs_a_repository_comes_back_where_there_is_one_and_is_the_files_where_there_is_none(cx: &mut TestAppContext) {
     let (repository, plain) = (folder("repository", true), folder("plain", false));
     for (words, expected) in [("changes", "changes"), ("branch", "branch"), ("staged", "staged")] {
-        let scene = restored(cx, &repository, Some(PanelState { width: None, page: Some(words.into()) }), 1200.0);
+        let scene = restored(cx, &repository, Some(PanelState { width: None, ratio: None, page: Some(words.into()) }), 1200.0);
         assert_eq!(page(cx, &scene), expected, "{words} in a repository");
     }
     for words in ["changes", "branch", "staged"] {
-        let scene = restored(cx, &plain, Some(PanelState { width: None, page: Some(words.into()) }), 1200.0);
+        let scene = restored(cx, &plain, Some(PanelState { width: None, ratio: None, page: Some(words.into()) }), 1200.0);
         assert_eq!(page(cx, &scene), "files", "{words} where there is no repository falls back to the files");
         // The fall back is kept: the next layout says the files.
         assert_eq!(kept(cx, &scene, 0).and_then(|panel| panel.page), None);
@@ -313,7 +366,7 @@ fn a_page_that_needs_a_repository_comes_back_where_there_is_one_and_is_the_files
         assert_eq!(page(cx, &scene), "changes", "the person's own click is kept");
     }
     // A word that no page has is the files.
-    let scene = restored(cx, &repository, Some(PanelState { width: None, page: Some("somewhere else".into()) }), 1200.0);
+    let scene = restored(cx, &repository, Some(PanelState { width: None, ratio: None, page: Some("somewhere else".into()) }), 1200.0);
     assert_eq!(page(cx, &scene), "files");
     let _ = (fs::remove_dir_all(&repository), fs::remove_dir_all(&plain));
 }

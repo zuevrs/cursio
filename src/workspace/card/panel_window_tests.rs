@@ -51,7 +51,8 @@ impl Drop for Project {
     }
 }
 
-/// The panel at the right open on the Files, `width` points wide, over `project`, in a look: the window is settled and the tree has been made into rows.
+/// The panel at the right open on the Files, `width` points wide (it is never under its least, `PANEL_LEAST`, and is taken as the width of a layout from before the share: the first frame makes it
+/// a share of the room), over `project`, in a look: the window is settled and the tree has been made into rows.
 fn files_window(
     cx: &mut TestAppContext,
     style: InterfaceStyle,
@@ -66,7 +67,7 @@ fn files_window(
         tree.set_branch(Some("main".to_string()));
         ws.files.tree = Some(tree);
         ws.files.card.view = View::Files;
-        ws.files.width = Some(width);
+        ws.files.width = Some(files_panel::Made::Points(width));
         ws.sync_files_list(cx);
     });
     resize(cx, handle, SIZE);
@@ -83,44 +84,37 @@ fn readable(style: InterfaceStyle) -> bool {
     style != InterfaceStyle::Glass || crate::theme::glass_supported()
 }
 
-/// The head is one row of 36: the switch is two plain words with no track (a track was two points taller and a few wider than its words), every control of the head stands in the row
-/// on its middle line, the tools are at the right of the switch, one box of 24 each and in the order they give way in, and what made something new stood in the foot and is in the head now.
+/// Every control of the head stands in its row of the card, and the room that the head keeps for the switch holds the two words in every look (the Glass's face sets them wider than the
+/// Classic's does). What made something new stood in a foot once and in the head after it; it is a line of the `...` now (`panel_menu.rs`), so the head has no control of that kind. Deleted
+/// with the head of three tools (his A1089a, rule 8, pins of LOOK): the row of 36 as a number, the tools' boxes of 24 side by side and in their order, and the words of the switch as two
+/// plain ones with no track.
 #[gpui_kit::test]
-fn the_head_is_one_row_of_36_with_two_plain_words_the_tools_at_its_right_and_nothing_in_a_foot(cx: &mut TestAppContext) {
+fn every_control_of_the_head_stands_in_its_row_and_the_room_kept_for_the_switch_holds_its_words_in_every_look(cx: &mut TestAppContext) {
     let project = Project::make("head");
     let mut widths = Vec::new();
     for (name, style) in LOOKS {
         if !readable(style) {
             continue;
         }
-        let (_guard, handle, view) = files_window(cx, style, false, 280.0, &project);
+        let (_guard, handle, view) = files_window(cx, style, false, 400.0, &project);
         let seen = spots(cx, handle, "");
         let dock = dock_of(cx, &view);
         let head = [dock.y, dock.y + DOCK_HEAD];
         let (switch, files, changes) = (seen["card-switch"], seen["card-files"], seen["card-changes"]);
-        // No line, no well and no padding round the pair: its box is the two words and the gap between them.
-        assert!((switch[3] - crate::controls::ICON_BUTTON).abs() <= SAME, "{name}: the pair is as tall as a word, with no track round it: {switch:?}");
-        assert!((switch[0] - files[0]).abs() <= SAME, "{name}: it begins where Files does: {switch:?} {files:?}");
+        assert!((switch[0] - files[0]).abs() <= SAME, "{name}: the switch begins where Files does: {switch:?} {files:?}");
         assert!((switch[0] + switch[2] - (changes[0] + changes[2])).abs() <= SAME, "{name}: it ends where Changes does: {switch:?} {changes:?}");
         widths.push((name, switch[2]));
-        // One row: every control of the head is inside its 36 points, on the middle line.
-        for control in ["card-files", "card-changes", "files-search", "files-new-file", "files-new-folder"] {
+        // One row: every control of the head is inside it.
+        for control in ["card-files", "card-changes", "files-search", "files-more"] {
             let spot = seen.get(control).copied().unwrap_or_else(|| panic!("{name}: {control} is in the head: {:?}", seen.keys().collect::<Vec<_>>()));
             assert!(spot[1] >= head[0] - SAME && spot[1] + spot[3] <= head[1] + SAME, "{name}: {control} is in the head's row: {spot:?} of {head:?}");
-            assert!((spot[1] + spot[3] / 2.0 - (head[0] + DOCK_HEAD / 2.0)).abs() <= SAME, "{name}: {control} is on the head's middle line: {spot:?}");
         }
-        // The tools: find, new file, new folder, left to right, a box of 24 each, all at the right of the switch.
-        let tools = ["files-search", "files-new-file", "files-new-folder"].map(|tool| seen[tool]);
-        for (ix, spot) in tools.iter().enumerate() {
-            assert!((spot[2] - HEAD_TOOL).abs() <= SAME && (spot[3] - HEAD_TOOL).abs() <= SAME, "{name}: a tool is a box of {HEAD_TOOL}: {spot:?}");
-            assert!(spot[0] >= switch[0] + switch[2] - SAME, "{name}: the tools are at the right of the switch: {spot:?} {switch:?}");
-            if let Some(next) = tools.get(ix + 1) {
-                assert!((spot[0] + spot[2] - next[0]).abs() <= SAME, "{name}: the tools stand side by side: {spot:?} {next:?}");
-            }
+        // The tools are at the right of the switch, and what makes something new is not in the head any longer.
+        for tool in ["files-search", "files-more"] {
+            assert!(seen[tool][0] >= switch[0] + switch[2] - SAME, "{name}: {tool} is at the right of the switch: {:?} {switch:?}", seen[tool]);
         }
-        // The foot is gone: the two that make something new are not under the tree.
         for control in ["files-new-file", "files-new-folder"] {
-            assert!(seen[control][1] < dock.y + DOCK_HEAD, "{name}: {control} is no longer in a foot: {:?} in {dock:?}", seen[control]);
+            assert!(!seen.contains_key(control), "{name}: {control} is a line of the `...` and has no button in the head");
         }
         cx.update_window(handle, |_, window, _| window.remove_window()).ok();
     }
@@ -135,14 +129,13 @@ fn the_head_is_one_row_of_36_with_two_plain_words_the_tools_at_its_right_and_not
 #[gpui_kit::test]
 fn the_head_keeps_every_control_apart_and_inside_its_card_at_every_width_and_gives_the_tools_the_room_that_is_left(cx: &mut TestAppContext) {
     let project = Project::make("widths");
-    const HEAD: [&str; 10] =
-        ["card-files", "card-changes", "files-search", "files-new-file", "files-new-folder", "files-close", "palette", "bar-board", "files", "bar-more"];
+    const HEAD: [&str; 9] = ["card-files", "card-changes", "files-search", "files-more", "files-close", "palette", "bar-board", "files", "bar-more"];
     let mut drawn_tools = std::collections::BTreeSet::new();
     for (name, style) in LOOKS {
         if !readable(style) {
             continue;
         }
-        for width in [240.0, 252.0, 280.0, 320.0, 400.0, 520.0] {
+        for width in [PANEL_LEAST, 340.0, 400.0, 520.0] {
             let (_guard, handle, view) = files_window(cx, style, false, width, &project);
             let seen = spots(cx, handle, "");
             let (dock, under) = view.read_with(cx, |ws, _| {
@@ -160,19 +153,18 @@ fn the_head_keeps_every_control_apart_and_inside_its_card_at_every_width_and_giv
                     assert!(a[0] >= dock.x - SAME && a[0] + a[2] <= dock.right() + SAME, "{look}: {a_name} {a:?} is inside the card {dock:?}");
                 }
             }
-            let tools = ["files-search", "files-new-file", "files-new-folder"].iter().filter(|tool| seen.contains_key(**tool)).count();
+            let tools = ["files-search", "files-more"].iter().filter(|tool| seen.contains_key(**tool)).count();
             let close = seen.contains_key("files-close");
             assert_eq!(tools, head_tools(dock.w - under, 0.0, HEAD_TOOLS, close), "{look}: the tools drawn are those there is room for");
             // They go last first, and the find tool is the one that stays.
-            for (ix, tool) in ["files-search", "files-new-file", "files-new-folder"].iter().enumerate() {
+            for (ix, tool) in ["files-search", "files-more"].iter().enumerate() {
                 assert_eq!(seen.contains_key(*tool), ix < tools, "{look}: {tool} is drawn when {tools} of the tools are");
             }
             drawn_tools.insert(tools);
             cx.update_window(handle, |_, window, _| window.remove_window()).ok();
         }
     }
-    assert!(drawn_tools.contains(&HEAD_TOOLS), "the panel as it begins has room for all three: {drawn_tools:?}");
-    assert!(drawn_tools.len() >= 2, "and a narrow one has fewer, which these widths reach: {drawn_tools:?}");
+    assert!(drawn_tools.contains(&HEAD_TOOLS), "the panel as it begins has room for both of its tools: {drawn_tools:?}");
 }
 
 /// The find icon opens the field in the row under the head, and the field is that row only while it has the keyboard or holds words: left empty, it folds into the icon again. Every

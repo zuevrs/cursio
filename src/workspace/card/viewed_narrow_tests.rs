@@ -37,7 +37,7 @@ struct Look {
 }
 
 fn look_at(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, width: f32) -> Look {
-    view.update(cx, |ws, _| ws.files.width = Some(width));
+    view.update(cx, |ws, _| ws.files.width = Some(files_panel::Made::Points(width)));
     // The panel eases in and out (about 200 ms of the window's own clock): what is read before it has settled is a panel that is not yet as wide as it is.
     for _ in 0..2 {
         crate::widgets::advance_clock(std::time::Duration::from_millis(400));
@@ -59,11 +59,12 @@ fn words_of(name: &str) -> &'static str {
 }
 
 #[gpui_kit::test]
-fn the_row_of_a_file_that_changed_since_says_so_in_the_longest_words_that_fit_it_at_300_360_410_and_480_points_and_none_are_cut(cx: &mut TestAppContext) {
+fn the_row_of_a_file_that_changed_since_says_so_in_the_longest_words_that_fit_it_at_324_360_410_and_480_points_and_none_are_cut(cx: &mut TestAppContext) {
     let (_guard, handle, view) = with_one_changed_since(cx);
     let name = width_of(cx, handle, "mod_3.rs", 13.0);
     let (mut table, mut said, mut wrong) = (Vec::new(), Vec::new(), Vec::new());
-    for width in [300.0, 360.0, 410.0, 480.0] {
+    // Mended to the new fact (his A1089a, rule 8): the panel is never under 324 points (`PANEL_LEAST`), so the narrowest panel that is read is that one, where it was 300.
+    for width in [324.0, 360.0, 410.0, 480.0] {
         let look = look_at(cx, handle, &view, width);
         // What the name leaves of its place for the words, and the longest of the sentences that is no wider than that.
         let room = look.place - name - design::XS;
@@ -102,15 +103,15 @@ fn the_row_of_a_file_that_changed_since_says_so_in_the_longest_words_that_fit_it
     // The wider the panel, the more of the sentence, and the whole of it where there is room for it.
     let letters: Vec<usize> = said.iter().map(|(_, words)| words.chars().count()).collect();
     assert!(letters.windows(2).all(|pair| pair[0] <= pair[1]), "a wider panel never says less: {said:?}\n{table:#?}");
-    assert_eq!(said[0].1, "Changed", "at 300 points the one word, which keeps the meaning\n{table:#?}");
+    assert_eq!(said[0].1, "Changed", "at 324 points the one word, which keeps the meaning\n{table:#?}");
     assert_eq!(said[3].1, "Changed since you viewed it", "at 480 points the sentence whole\n{table:#?}");
-    assert!(letters[2] > letters[0], "410 points say more than 300: {said:?}\n{table:#?}");
+    assert!(letters[2] > letters[0], "410 points say more than 324: {said:?}\n{table:#?}");
 }
 
 #[gpui_kit::test]
 fn the_box_and_its_tip_of_a_file_that_changed_since_stay_at_every_width_whatever_the_row_says(cx: &mut TestAppContext) {
     let (_guard, handle, view) = with_one_changed_since(cx);
-    for width in [300.0, 360.0, 410.0, 480.0] {
+    for width in [324.0, 360.0, 410.0, 480.0] {
         look_at(cx, handle, &view, width);
         let names = spots(cx, handle, "changes-viewed-tick-");
         assert!(names.contains_key("changes-viewed-tick-3"), "the box of the row is drawn at {width} points: {names:?}");

@@ -844,9 +844,9 @@ impl Walk {
             }
             Step::PanelEdge { left, width } => {
                 self.on(cx, |ws, _, cx| {
-                    let width = Some(width as f32);
+                    let width = Some(files_panel::Made::Points(width as f32));
                     // The left edge was the Sessions panel's, which is gone (his A1089a): the draw of the step stays what it was, so that the seeds of the walk keep their meaning, and
-                    // an edge taken at the left does nothing now.
+                    // an edge taken at the left does nothing now. The width is in points as a layout from before the share has it: a frame turns it into a share of the room, wild as it is.
                     if !left {
                         ws.files.width = width;
                     }
@@ -1733,14 +1733,21 @@ fn saved_and_read_again(ws: &Workspace, cx: &gpui_kit::App) -> Vec<String> {
         Err(error) => faults.push(format!("the layout cannot be saved and read: {error}")),
     }
     let (sessions, files) = files_panel::docks_saved(&state);
-    // A width within half a point of the default is saved as none (`settings.rs`: `files_width`), so none is the default's width.
-    let same = |saved: Option<f32>, live: Option<f32>, default: f32| (saved.unwrap_or(default) - live.unwrap_or(default)).abs() < 1.0;
+    // A share within a thousandth of half is saved as none (`settings.rs`: `files_ratio`), so none is the default's share; a width in points is kept as it is until a frame makes it a share.
+    let same = |saved: Option<files_panel::Made>, live: Option<files_panel::Made>| match (saved, live) {
+        (Some(files_panel::Made::Points(a)), Some(files_panel::Made::Points(b))) => (a - b).abs() < 1.0,
+        (Some(files_panel::Made::Points(_)), _) | (_, Some(files_panel::Made::Points(_))) => false,
+        (saved, live) => {
+            let share = |made: Option<files_panel::Made>| if let Some(files_panel::Made::Share(share)) = made { share } else { PANEL_SHARE };
+            (share(saved) - share(live)).abs() < 0.002
+        }
+    };
     // The card of the strip is for the moment it was asked for and is not kept (`settings.rs`).
     let sessions_kept = ws.files.sessions.open && !ws.sessions_card_open();
     if sessions.open != sessions_kept || files.open != ws.files.open {
         faults.push(format!("the panels are open (sessions {}, files {}) and the layout says ({}, {})", sessions_kept, ws.files.open, sessions.open, files.open));
     }
-    if !same(files.width, ws.files.width, FILES_WIDTH) {
+    if !same(files.width, ws.files.width) {
         faults.push(format!("the panel is {:?} wide and the layout says {:?}", ws.files.width, files.width));
     }
     for (ix, tab) in ws.tabs.iter().enumerate() {
@@ -1858,8 +1865,8 @@ fn canonical(state: &State) -> Vec<String> {
     // MENDED to the new fact (his A1089a, rule 8): the width of the sessions' own panel is read from an old layout and let go, so a window that was restored
     // does not say it again and it is not compared.
     lines.push(format!(
-        "panels: files {} {:?}, sessions {}, sidebar {:?} earlier {}",
-        state.files, state.files_width, state.sessions, state.sidebar_width, state.earlier_open
+        "panels: files {} {:?} {:?}, sessions {}, sidebar {:?} earlier {}",
+        state.files, state.files_ratio, state.files_width, state.sessions, state.sidebar_width, state.earlier_open
     ));
     lines
 }
@@ -2349,7 +2356,7 @@ pub(super) fn docks(ws: &Workspace, (width, _): (f32, f32)) -> Vec<String> {
     if !ws.files.open && files != 0.0 {
         faults.push(format!("the panel is not open and is drawn {files} wide"));
     }
-    let least = files_panel::CHANGES_LEAST;
+    let least = PANEL_LEAST;
     if !files.is_finite() || files < 0.0 || (files > 0.0 && files < least - 0.01) {
         faults.push(format!("the panel is drawn {files} wide, and its least is {least}"));
     }
@@ -2555,6 +2562,8 @@ fn a_layout_that_a_hand_or_a_bug_wrote_restores_into_a_sound_window(cx: &mut Tes
                 files: true,
                 sessions: true,
                 files_width: Some(width),
+                files_ratio: Some(width),
+                files_tree_width: Some(width),
                 sessions_width: Some(width),
                 sidebar_width: Some(width),
                 viewer_width: Some(width),

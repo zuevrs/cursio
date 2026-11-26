@@ -237,15 +237,21 @@ mod tests {
         assert!(has_room(Rect::new(0.0, 0.0, 1200.0, BESIDE_LEAST_HEIGHT)));
     }
 
+    // MENDED to the new fact (his A1089a, rule 8): the panel is half of the room beside the list and not 280 points, so a window that read beside with the panel open (1280) covers the panes now,
+    // and the Thread and the file are beside each other with the panel open only in a window 1736 wide. The rule itself is the same: 400 and 440 and the gap.
     #[test]
     fn the_rule_is_what_the_owners_windows_say_with_the_panel_open_and_shut() {
-        // The panes of a window are its width less the margins and the Files panel with its gap (280 and 8): the panel leaves 678 of 990 and 968 of 1280 and 1260 of 1572.
-        // MENDED to the new fact (his A1089a: the Sessions have no panel beside the panes, so the second panel of the old rows, 244 and 8, and the two lines that asked
-        // for it with both open are gone; the rule is the same).
-        let panes = |window: f32, panel: bool| window - 2.0 * INSET - if panel { FILES_WIDTH + GAP } else { 0.0 };
+        // The panes of a window are its width less the margins and the panel as it is laid out at its half, with its gap.
+        let panes = |window: f32, panel: bool| {
+            let room = window - 2.0 * INSET;
+            let dock = if panel { files_panel::fit_docks(window, Some(files_panel::wanted_width(None, room))) } else { 0.0 };
+            room - if dock > 0.0 { dock + GAP } else { 0.0 }
+        };
         assert!(!has_room(pane(panes(990.0, true))), "990 with the panel open covers the panes, as it did");
         assert!(has_room(pane(panes(990.0, false))), "990 with the panel shut reads beside");
-        assert!(has_room(pane(panes(1280.0, true))) && has_room(pane(panes(1280.0, false))));
+        assert!(has_room(pane(panes(1280.0, false))));
+        assert!(!has_room(pane(panes(1280.0, true))), "1280 with the panel open is half panel and half Thread: 624 is not 848");
+        assert!(!has_room(pane(panes(1735.0, true))) && has_room(pane(panes(1736.0, true))), "the panel at its half leaves 848 to the panes from 1736 wide");
     }
 
     #[test]

@@ -45,9 +45,11 @@ fn the_buttons_of_the_first_head_are_inside_its_card_and_clear_of_the_next_head_
 fn files_is_made_narrower_and_then_goes_as_the_window_narrows_and_is_as_wide_as_it_was_where_the_head_has_room(cx: &mut TestAppContext) {
     let ((_guard, _handle, workspace), _) = two_panes_and_files(cx, 1000.0);
     let files = |cx: &mut TestAppContext, width: f32| cx.update(|cx| workspace.read(cx).files_dock(width));
-    // Where the first head has the room of its buttons Files is as wide as it begins.
-    for width in [900.0, 1000.0, 1280.0, 1600.0] {
-        assert_eq!(files(cx, width), FILES_WIDTH, "{width} wide: the head has the room and Files is as wide as it begins");
+    // Mended to the new fact (his A1089a, rule 8): the panel begins as half of the room beside the list and not as 280 points. Two panes need about 578 of the room for the first head, so where the
+    // panel at its half leaves that (a window 1280 wide or more) it is as wide as it begins; narrower it gives up width to the head, and then goes (the sweep below).
+    let margins = cx.update(|cx| workspace.read(cx).margins(1000.0));
+    for width in [1280.0, 1600.0] {
+        assert_eq!(files(cx, width), files_panel::wanted_width(None, width - margins.across()), "{width} wide: the head has the room and Files is as wide as it begins");
     }
     // As the window narrows Files is made narrower, never under its least, and then goes: never wider in a narrower window, and not back once it has gone.
     let (mut last, mut gone) = (f32::INFINITY, false);
@@ -55,15 +57,16 @@ fn files_is_made_narrower_and_then_goes_as_the_window_narrows_and_is_as_wide_as_
     // head needs (the panels then leave the panes what they always left them, and Files is drawn again, as narrow as it can be) begins 56 wider, a card being half of the room: 616 where it was 560.
     for width in (616..=1000).rev().step_by(2) {
         let drawn = files(cx, width as f32);
-        assert!(drawn == 0.0 || drawn >= files_panel::CHANGES_LEAST - 0.01, "{width} wide: Files is {drawn}, which is neither gone nor its least");
+        assert!(drawn == 0.0 || drawn >= PANEL_LEAST - 0.01, "{width} wide: Files is {drawn}, which is neither gone nor its least");
         assert!(drawn <= last + 0.01, "{width} wide: Files is {drawn} after {last} in a wider window");
         assert!(!gone || drawn == 0.0, "{width} wide: Files is back after it went");
         (last, gone) = (drawn, gone || drawn == 0.0);
     }
-    // Mended to the new fact (his A949k, rule 8): the width at which Files is narrowed and not gone moves from 800 to 856, the 56 that the two cards take of the 28 more the first head needs, so Files is
-    // as wide there (254) as it was at 800. At 800 the first card no longer keeps what its head needs beside Files at its least, so Files has gone there, as it has at 700.
-    let narrowed = files(cx, 856.0);
-    assert!((files_panel::CHANGES_LEAST..FILES_WIDTH).contains(&narrowed), "856 wide: Files is made narrower and not gone: {narrowed}");
+    // Mended to the new fact (his A1089a, rule 8; before it his A949k moved this window from 800 to 856): Files is made narrower and not gone where its half leaves the first head less than it needs and
+    // the room beside the head's 578 is still its least: 1000 wide is such a window (398 of the 492 that half of it is). At 700 the first card has no room beside Files at its least, so Files goes.
+    let narrowed = files(cx, 1000.0);
+    let half = files_panel::wanted_width(None, 1000.0 - margins.across());
+    assert!((PANEL_LEAST..half).contains(&narrowed), "1000 wide: Files is made narrower and not gone: {narrowed} of {half}");
     assert_eq!(files(cx, 700.0), 0.0, "700 wide: the head of the first card has no room beside Files, so Files goes");
 }
 
@@ -102,7 +105,7 @@ fn files_is_drawn_only_where_the_first_card_keeps_what_its_head_needs_and_goes_o
             assert!(first(panes) >= need - 0.5, "{width} wide: Files is {files} and the first card is {} of the {need} that its head needs", first(panes));
         } else {
             // It goes only where it must: as narrow as its switch lets it be, the first card would still be short.
-            let panes = room - (files_panel::CHANGES_LEAST + margins.between);
+            let panes = room - (PANEL_LEAST + margins.between);
             assert!(first(panes) < need, "{width} wide: Files went, and the first card would have been {} beside it at its least, of the {need} its head needs", first(panes));
         }
     }

@@ -9,10 +9,12 @@
 //! was never in front since this window began) goes on with what the panel shows now: it takes the width and the page that were used last, and
 //! keeps them as its own from then on.
 //!
-//! The window's own `files_width` and `files_view` are still written, and are the front Tab's: a layout from before this reads, and an old
-//! build that reads a layout of this one finds the panel as the front Tab had it.
+//! The window's own `files_ratio` and `files_view` are still written, and are the front Tab's: a layout from before this reads, and an old
+//! build that reads a layout of this one finds the panel as the front Tab had it. A width in points (`files_width`, the Tab's `width`) is what a layout from before the panel took a
+//! share of the room kept: it is read as the width the panel begins at and written only until a frame has turned it into a share (`files_panel::Made`).
 
 use super::card::{Card, ReviewScope, View};
+use super::files_panel::Made;
 use super::*;
 use crate::config::PanelState;
 
@@ -74,30 +76,23 @@ impl Page {
 /// The width and the page of the panel for one Tab.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct TabPanel {
-    /// How wide, once the edge was taken; none is the width the panel begins with.
-    pub(super) width: Option<f32>,
+    /// How wide, once the edge was taken; none is half of the room.
+    pub(super) width: Option<Made>,
     pub(super) page: Page,
 }
 
-/// A width is a number of points that can be drawn: a layout that was written by hand, or by a build that kept another thing there, may
-/// say nothing of the kind, and the panel is then as wide as it begins. How wide it is allowed to be at most is said where it is drawn
-/// (`wanted_width`: half the window, and the panes keep their 320 points), so a width that is too wide is cut there and never believed.
-fn drawable(width: f32) -> bool {
-    width.is_finite() && width > 0.0
-}
-
 impl TabPanel {
-    /// What a layout says that a Tab had.
+    /// What a layout says that a Tab had. A width is a number that can be drawn: a layout that was written by hand, or by a build that kept another thing there, may say nothing of the kind
+    /// (`Made::of_saved`), and the panel is then as wide as it begins. How wide it is allowed to be at most is said where it is drawn (`fit_docks_for`: the panes keep their 320 points), so
+    /// a share that is too wide is cut there and never believed.
     pub(super) fn of_saved(saved: &PanelState) -> TabPanel {
-        TabPanel { width: saved.width.filter(|width| drawable(*width)), page: Page::of_saved(saved.page.as_deref()) }
+        TabPanel { width: Made::of_saved(saved.ratio, saved.width), page: Page::of_saved(saved.page.as_deref()) }
     }
 
-    /// What a layout keeps of it. A width within half a point of the one the panel begins with is none, as the window's own is.
+    /// What a layout keeps of it. A share within a thousandth of half, which is what the panel begins with, is none, as the window's own is.
     pub(super) fn saved(&self) -> PanelState {
-        PanelState {
-            width: self.width.filter(|width| drawable(*width) && (width - FILES_WIDTH).abs() > 0.5),
-            page: self.page.saved(),
-        }
+        let (ratio, width) = Made::saved(self.width);
+        PanelState { width, ratio, page: self.page.saved() }
     }
 }
 
@@ -201,8 +196,9 @@ impl Workspace {
 mod tests {
     use super::*;
 
+    /// A Tab's panel with the share `width` of the room (none is half), and its page.
     fn panel(width: Option<f32>, page: Page) -> TabPanel {
-        TabPanel { width, page }
+        TabPanel { width: width.map(Made::Share), page }
     }
 
     #[test]
@@ -231,36 +227,45 @@ mod tests {
         }
     }
 
+    // Mended to the new fact (his A1089a, rule 8): the panel's width is a share of the room (`ratio`), and the Tab's `width` in points is what a layout from before kept.
     #[test]
-    fn a_width_that_cannot_be_drawn_is_no_width() {
+    fn a_width_or_a_share_that_cannot_be_drawn_is_none() {
         for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.0, -5.0, -0.0] {
-            let saved = PanelState { width: Some(bad), page: None };
+            let saved = PanelState { width: Some(bad), ratio: None, page: None };
             assert_eq!(TabPanel::of_saved(&saved).width, None, "{bad}");
         }
-        let kept = TabPanel::of_saved(&PanelState { width: Some(9_999_999.0), page: Some("changes".into()) });
-        // A width that is wider than any window is kept as it was said and is cut where the panel is drawn (`wanted_width`).
-        assert_eq!(kept.width, Some(9_999_999.0));
+        for bad in [f32::NAN, f32::INFINITY, 0.0, -0.2, 1.5] {
+            let saved = PanelState { width: None, ratio: Some(bad), page: None };
+            assert_eq!(TabPanel::of_saved(&saved).width, None, "{bad}");
+        }
+        let kept = TabPanel::of_saved(&PanelState { width: Some(9_999_999.0), ratio: None, page: Some("changes".into()) });
+        // A width that is wider than any window is kept as it was said and is cut where the panel is drawn (`fit_docks_for`).
+        assert_eq!(kept.width, Some(Made::Points(9_999_999.0)));
         assert_eq!(kept.saved().width, Some(9_999_999.0));
+        // A share is the newer word, and what a layout says is read as a share.
+        let both = TabPanel::of_saved(&PanelState { width: Some(300.0), ratio: Some(0.4), page: None });
+        assert_eq!(both.width, Some(Made::Share(0.4)));
+        assert_eq!(both.saved(), PanelState { width: None, ratio: Some(0.4), page: None }, "the old width is let go once there is a share");
     }
 
     #[test]
-    fn the_width_the_panel_begins_with_is_written_as_none() {
-        assert_eq!(panel(Some(FILES_WIDTH), Page::Files).saved(), PanelState { width: None, page: None });
-        assert_eq!(panel(Some(FILES_WIDTH + 0.4), Page::Files).saved().width, None);
-        assert_eq!(panel(Some(FILES_WIDTH + 0.6), Page::Files).saved().width, Some(FILES_WIDTH + 0.6));
+    fn the_share_the_panel_begins_with_is_written_as_none() {
+        assert_eq!(panel(Some(PANEL_SHARE), Page::Files).saved(), PanelState { width: None, ratio: None, page: None });
+        assert_eq!(panel(Some(PANEL_SHARE + 0.0004), Page::Files).saved().ratio, None);
+        assert_eq!(panel(Some(PANEL_SHARE + 0.002), Page::Files).saved().ratio, Some(PANEL_SHARE + 0.002));
     }
 
     #[test]
     fn a_tab_that_kept_nothing_goes_on_with_the_panel_and_a_tab_that_did_keep_has_its_own() {
         let mut memory = PanelMemory::default();
-        let one = panel(Some(400.0), Page::Changes(ReviewScope::BranchVsBase));
+        let one = panel(Some(0.4), Page::Changes(ReviewScope::BranchVsBase));
         // The first frame: Tab 1 is in front and kept nothing; the panel is as it is.
         assert_eq!(memory.change_front(Some(1), one.clone(), &[1, 2]), None);
         // Tab 2 comes to the front: nothing of its own, so the panel stays as Tab 1 left it, and Tab 1 has what it had.
         assert_eq!(memory.change_front(Some(2), one.clone(), &[1, 2]), None);
         assert_eq!(memory.saved_for(1, || unreachable!()), Some(one.saved()));
         // The person makes it narrower in Tab 2 and goes back to Tab 1, which has its own width and page.
-        let two = panel(Some(300.0), Page::Files);
+        let two = panel(Some(0.3), Page::Files);
         assert_eq!(memory.change_front(Some(1), two.clone(), &[1, 2]), Some(one.clone()));
         // And back to Tab 2: what it kept.
         assert_eq!(memory.change_front(Some(2), one, &[1, 2]), Some(two));
@@ -270,19 +275,19 @@ mod tests {
     fn a_tab_that_is_gone_keeps_nothing_and_the_one_that_goes_on_is_not_given_its_values() {
         let mut memory = PanelMemory::default();
         let all = [1, 2, 3];
-        // Tab 1 is in front first; Tab 2 comes with the panel as Tab 1 left it (500), then Tab 3 with it as Tab 2 left it (260).
+        // Tab 1 is in front first; Tab 2 comes with the panel as Tab 1 left it (0.6), then Tab 3 with it as Tab 2 left it (0.26).
         memory.change_front(Some(1), panel(None, Page::Files), &all);
-        memory.change_front(Some(2), panel(Some(500.0), Page::Files), &all);
-        memory.change_front(Some(3), panel(Some(260.0), Page::Files), &all);
+        memory.change_front(Some(2), panel(Some(0.6), Page::Files), &all);
+        memory.change_front(Some(3), panel(Some(0.26), Page::Files), &all);
         assert_eq!(memory.held(), 2);
-        // Tab 3 is in front and is closed: the panel's values go with it (the 999 is not put away for anyone), and Tab 2 has its own.
-        let given = memory.change_front(Some(2), panel(Some(999.0), Page::Files), &[1, 2]);
-        assert_eq!(given, Some(panel(Some(260.0), Page::Files)));
+        // Tab 3 is in front and is closed: the panel's values go with it (the 0.9 is not put away for anyone), and Tab 2 has its own.
+        let given = memory.change_front(Some(2), panel(Some(0.9), Page::Files), &[1, 2]);
+        assert_eq!(given, Some(panel(Some(0.26), Page::Files)));
         assert_eq!(memory.held(), 1);
         assert_eq!(memory.saved_for(3, || panel(None, Page::Files)), None, "Tab 3 is gone");
         // Tab 2 is closed while it is in front, and Tab 1 has what it kept.
-        let given = memory.change_front(Some(1), panel(Some(260.0), Page::Files), &[1]);
-        assert_eq!(given, Some(panel(Some(500.0), Page::Files)));
+        let given = memory.change_front(Some(1), panel(Some(0.26), Page::Files), &[1]);
+        assert_eq!(given, Some(panel(Some(0.6), Page::Files)));
         assert_eq!(memory.held(), 0, "the Tab in front has the panel's values, and no other is kept");
     }
 
@@ -290,27 +295,32 @@ mod tests {
     fn two_hundred_tabs_are_two_hundred_widths_and_no_more() {
         let mut memory = PanelMemory::default();
         let alive: Vec<u64> = (1..=200).collect();
+        let share = |tab: u64| 0.2 + tab as f32 / 1000.0;
         for tab in 1..=200u64 {
-            memory.change_front(Some(tab), panel(Some(200.0 + tab as f32), Page::Files), &alive);
+            memory.change_front(Some(tab), panel(Some(share(tab)), Page::Files), &alive);
         }
         assert_eq!(memory.held(), 199);
-        // What the panel had when it left Tab 7 was put away for Tab 7: it was 208 when Tab 8 came.
-        assert_eq!(memory.saved_for(7, || unreachable!()).and_then(|saved| saved.width), Some(208.0));
+        // What the panel had when it left Tab 7 was put away for Tab 7: it was Tab 8's share when Tab 8 came.
+        assert_eq!(memory.saved_for(7, || unreachable!()).and_then(|saved| saved.ratio), Some(share(8)));
         // All but three are closed.
-        memory.change_front(Some(1), panel(Some(1.0), Page::Files), &[1, 2, 3]);
+        memory.change_front(Some(1), panel(Some(0.9), Page::Files), &[1, 2, 3]);
         assert_eq!(memory.held(), 2);
     }
 
     #[test]
     fn a_restored_tab_has_what_the_layout_said_and_a_page_that_needs_a_repository_is_looked_at() {
         let mut memory = PanelMemory::default();
-        memory.restore(7, &PanelState { width: Some(333.0), page: Some("branch".into()) });
-        memory.restore(8, &PanelState { width: None, page: None });
-        let given = memory.change_front(Some(7), panel(None, Page::Files), &[7, 8]).expect("Tab 7 kept its panel");
-        assert_eq!(given, panel(Some(333.0), Page::Changes(ReviewScope::BranchVsBase)));
+        memory.restore(7, &PanelState { width: None, ratio: Some(0.4), page: Some("branch".into()) });
+        memory.restore(8, &PanelState { width: None, ratio: None, page: None });
+        memory.restore(9, &PanelState { width: Some(333.0), ratio: None, page: None });
+        let given = memory.change_front(Some(7), panel(None, Page::Files), &[7, 8, 9]).expect("Tab 7 kept its panel");
+        assert_eq!(given, panel(Some(0.4), Page::Changes(ReviewScope::BranchVsBase)));
         assert!(memory.unproven, "the Changes are looked for a repository");
-        let given = memory.change_front(Some(8), given, &[7, 8]).expect("an empty panel of a Tab is a panel: the files, as wide as it begins");
+        let given = memory.change_front(Some(8), given, &[7, 8, 9]).expect("an empty panel of a Tab is a panel: the files, as wide as it begins");
         assert_eq!(given, panel(None, Page::Files));
         assert!(!memory.unproven);
+        // A Tab of a layout from before the share has its width in points, until a frame makes it a share.
+        let given = memory.change_front(Some(9), given, &[7, 8, 9]).expect("Tab 9 kept its panel");
+        assert_eq!(given, TabPanel { width: Some(Made::Points(333.0)), page: Page::Files });
     }
 }

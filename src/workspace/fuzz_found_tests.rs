@@ -149,10 +149,10 @@ fn the_panel_is_drawn_between_its_least_and_its_wish_or_not_at_all_at_any_width(
     };
     for _ in 0..200_000 {
         let avail = 560.0 + next() * 2_440.0;
-        let wanted = files_panel::CHANGES_LEAST + next() * 600.0;
+        let wanted = PANEL_LEAST + next() * 600.0;
         let drawn = files_panel::fit_docks(avail, Some(wanted));
         assert!(
-            drawn == 0.0 || (drawn >= files_panel::CHANGES_LEAST - 0.001 && drawn <= wanted + 0.001),
+            drawn == 0.0 || (drawn >= PANEL_LEAST - 0.001 && drawn <= wanted + 0.001),
             "at {avail} wide, with {wanted} wanted, the panel is drawn {drawn} wide, which is neither gone nor between its least and its wish"
         );
         if drawn > 0.0 {

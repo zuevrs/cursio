@@ -346,13 +346,16 @@ fn a_narrow_first_head_gives_the_files_door_up_first_and_keeps_its_name_the_dots
         }
         told.push((what, head.door));
     }
-    // A head of one or two panes has the room for the door at every width of the table. The head of one of three panes at 700 points is a third of the window: whether its card keeps the room
+    // A head of one or two panes has the room for the door at every width of the table but one. The head of one of three panes at 700 points is a third of the window: whether its card keeps the room
     // beyond the corner depends on the corner (a Mac's takes 131 of its 336 points, a Windows window's is smaller), and what it has is already asserted above for each scene (the door where
     // `files_door_fits` says, the line where it is not), so no claim is made about that one scene beyond the rule.
+    // Mended to the new fact (his A1089a, rule 8): the work panel is half of the room, so at 700 points with its card open the panel is 342 and the head is left 332, which has no room for the door
+    // beyond the corner: there the window's menu has the line (the door and the line are one thing, asserted above). Where the card is away, or the window is 560 and the panel has no room, the head has it.
     assert!(
-        told.iter().zip(scenes).all(|((_, door), (_, panes, _))| panes.len() > 2 || *door),
-        "a head of one or two panes has the room for the door at every width of the table: {told:?}"
+        told.iter().zip(scenes).all(|((_, door), (width, panes, card_open))| panes.len() > 2 || (width == 700.0 && card_open) || *door),
+        "a head of one or two panes has the room for the door at every width of the table but the one that has the panel at its half beside it: {told:?}"
     );
+    assert!(!told[5].1, "700 points with the card of Files open: the head beside the panel at its half has no room for the door: {told:?}");
     // A head that has the least beyond the two doors has both; one that has a point less gives the Files door up and keeps the window's: in the frame of a window of 700 points and of 560.
     for width in [700.0, 560.0] {
         let (_guard, handle, workspace) = open(cx, width, &[100], &HIS_HIDDEN, true);
