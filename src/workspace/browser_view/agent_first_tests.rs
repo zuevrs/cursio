@@ -181,3 +181,19 @@ fn a_window_that_makes_no_pages_of_its_own_keeps_no_choice_for_a_draw_of_them(cx
     first_draw(cx, handle, &ws);
     assert!(on_the_persons_side(cx, &ws), "a page that was shown as a picture is not shown a second time as the first thing of the pages");
 }
+
+#[gpui_kit::test]
+fn the_go_of_the_note_that_tells_of_the_tab_a_program_made_lands_on_the_agents_page_when_the_pane_is_first_drawn(cx: &mut TestAppContext) {
+    let (_guard, handle, ws) = before_the_pane_is_made(cx);
+    an_agent_opens_a_page(cx, handle, &ws, 1);
+    assert!(cx.update(|cx| ws.read(cx).tab_pill.shown().is_some()), "the person is told that a program made a tab");
+    // A press on the Go, with the browser being reached when the pane comes in front (the frames that drew the note, with a shell in front, let go of the view).
+    kit::spots(cx, handle, "tab-pill");
+    let (x, y) = crate::probe::centre("tab-pill-go").expect("the Go of the note is drawn");
+    cx.update(|cx| ws.update(cx, |ws, _| ws.browser_being_reached()));
+    kit::click_at(cx, handle, x, y);
+    assert_eq!(cx.update(|cx| ws.read(cx).active), 1, "the Go went to the tab of the Browser");
+    assert!(cx.update(|cx| ws.read(cx).tab_pill.shown().is_none()), "and the note is over");
+    first_draw(cx, handle, &ws);
+    assert!(on_the_agents_side(cx, &ws), "the page that the person was told of is what the pane shows");
+}
