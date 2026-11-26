@@ -245,4 +245,6 @@ fn the_flip_of_a_reader_who_went_far_back_under_a_page_is_a_line_that_says_the_k
     let up = flips.iter().find(|flip| flip.raw).unwrap_or_else(|| panic!("the word flipped to true in the frames after the wheel, and it is a line: {flips:?}"));
     assert!(up.owns_end, "the room that the page left is the page's end: {flips:?}");
     assert!(up.offered, "the kit is told in the frame in which the word flips: {flips:?}");
+    assert!(up.distance > crate::chat_ui::scroller::RETAKE, "the end of the list is further below the box than the way back is asked of: {flips:?}");
+    assert!((0..500).contains(&up.hand_ms), "a hand of the reader moved the list a moment before the flip, and the line says so: {flips:?}");
 }

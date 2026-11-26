@@ -4,8 +4,8 @@
 //! word it was told in the frame before, ONE line is added to `pill-flips.jsonl` in Cursio's data folder, and the newest `KEPT` lines stay:
 //!
 //! ```text
-//! {"ms":1731544800123,"raw":true,"frames":212,"offered":true,"owns_end":true,"end_known":false,"viewport":618.0,"content":2400.5,"following":false}
-//! {"ms":1731544800139,"raw":false,"frames":1,"offered":false,"owns_end":true,"end_known":true,"viewport":618.0,"content":2400.5,"following":true}
+//! {"ms":1731544800123,"raw":true,"frames":212,"offered":true,"owns_end":true,"end_known":false,"viewport":618.0,"content":2400.5,"following":false,"distance":96.3,"hand_ms":40}
+//! {"ms":1731544800139,"raw":false,"frames":1,"offered":false,"owns_end":true,"end_known":true,"viewport":618.0,"content":2400.5,"following":true,"distance":0.0,"hand_ms":912}
 //! ```
 //!
 //! `ms` is the time of the clock of this computer, `offered` the word now (the line before it held the other one) and `frames` how many frames the other word held.
@@ -15,6 +15,9 @@
 //! with it can be seen to be no longer the pill's. `viewport` is how tall the box of the list was laid out in points, `content` how tall its rows are (the box's height
 //! where they fit in it) and `following` whether the list follows its end (fix399, the owner's A817: a viewport that is shorter for a few frames is read off two lines,
 //! and whether a hand or the window took the list from its end is read off `following`; lines written before it have none of the three, and read back as 0 and false).
+//! `distance` is how many points of rows are below the box (to a tenth: the number that the way back is asked of, against `RETAKE`) and `hand_ms` how many milliseconds ago
+//! a hand of the reader last moved the list (a wheel, the scroll bar, a key, a glide), or -1 when none has since the Thread opened: a flip that comes within a few
+//! milliseconds of a hand is the reader's, and one with no hand near it is the window's. A line written before these two has neither, and reads back as 0 and -1.
 //! A way back that is mended shows as a reader's scroll that has ONE line in which `offered` flips to true, in the frame that has his move, and one in which it flips
 //! back when he is at the end; lines in which the word flips back and forth in a few frames where `viewport` and `content` are those of the line before are the blink,
 //! and then the cause is in the numbers that were asked.
@@ -32,6 +35,11 @@ pub(super) const KEPT: usize = 400;
 /// Where the lines are kept.
 pub(super) fn path() -> PathBuf {
     config::data_dir().join("pill-flips.jsonl")
+}
+
+/// What a line that was written before `hand_ms` says of the hand: none.
+fn no_hand() -> i64 {
+    -1
 }
 
 /// One flip of the word that the kit is told, as a line of the file (the fields are written in this order).
@@ -59,6 +67,12 @@ pub(super) struct Flip {
     /// The list follows its end in this frame: false once a hand took it from there, or a page left it where it stands.
     #[serde(default)]
     pub(super) following: bool,
+    /// How many points of rows are below the box of the list in this frame (to a tenth): the number that the way back is asked of. A line written before it reads as 0.
+    #[serde(default)]
+    pub(super) distance: f32,
+    /// How many milliseconds ago a hand of the reader last moved the list, or -1 when none has since the Thread opened. A line written before it reads as -1.
+    #[serde(default = "no_hand")]
+    pub(super) hand_ms: i64,
 }
 
 /// What the recorder keeps between frames: the word of the frame before, and for how many frames in a row it has been the word.

@@ -915,6 +915,8 @@ impl ChatView {
                 viewport: tenth(viewport),
                 content: tenth(content),
                 following: look.following,
+                distance: tenth(look.below),
+                hand_ms: list.hand().1.map_or(-1, |at| i64::try_from(widgets::now().saturating_duration_since(at).as_millis()).unwrap_or(i64::MAX)),
             });
         }
         #[cfg(test)]

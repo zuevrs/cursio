@@ -5,7 +5,7 @@ use crate::chat_ui::pill_flips::{Flip, KEPT, Watch, keep_in};
 use crate::testkit::scratch::Scratch;
 
 fn flip(ms: u64) -> Flip {
-    Flip { ms, raw: true, frames: 212, offered: false, owns_end: true, end_known: false, viewport: 618.0, content: 2400.5, following: false }
+    Flip { ms, raw: true, frames: 212, offered: false, owns_end: true, end_known: false, viewport: 618.0, content: 2400.5, following: false, distance: 96.3, hand_ms: 40 }
 }
 
 #[test]
@@ -30,12 +30,12 @@ fn a_flip_makes_one_line_of_numbers_and_answers_and_the_file_never_holds_more_th
     keep_in(&file, &flip(7)).unwrap();
     let text = std::fs::read_to_string(&file).unwrap();
     assert_eq!(text.lines().count(), 1, "a flip makes a line");
-    // Mended to the new fact (`fix399_latest_pill_settles`, A817): the line has nine fields and not six, the last three say how tall the box of the list was, how tall
-    // its rows were and whether the list followed its end, so that the cause of a blink is read off the record.
+    // Mended to the new fact: the line has eleven fields and not nine. The last two say how far the end of the list was below its box and how long ago a hand of the
+    // reader moved it, so that a flip is read off the record as the reader's or the window's.
     assert_eq!(
         text,
-        "{\"ms\":7,\"raw\":true,\"frames\":212,\"offered\":false,\"owns_end\":true,\"end_known\":false,\"viewport\":618.0,\"content\":2400.5,\"following\":false}\n",
-        "the nine fields, in this order"
+        "{\"ms\":7,\"raw\":true,\"frames\":212,\"offered\":false,\"owns_end\":true,\"end_known\":false,\"viewport\":618.0,\"content\":2400.5,\"following\":false,\"distance\":96.3,\"hand_ms\":40}\n",
+        "the eleven fields, in this order"
     );
     assert_eq!(serde_json::from_str::<Flip>(text.trim()).unwrap(), flip(7), "and the line reads back as it was written");
     assert!(!text.contains('/'), "no path in a line: {text}");
@@ -57,8 +57,25 @@ fn a_line_that_an_older_window_wrote_with_six_fields_still_reads_and_is_kept_as_
     std::fs::write(&file, format!("{old}\n")).unwrap();
     let read = serde_json::from_str::<Flip>(old).unwrap();
     assert_eq!((read.viewport, read.content, read.following), (0.0, 0.0, false), "the three fields that it has not are nought and false");
+    assert_eq!((read.distance, read.hand_ms), (0.0, -1), "and so are the two that came after them: nought, and no hand");
     keep_in(&file, &flip(6)).unwrap();
     let text = std::fs::read_to_string(&file).unwrap();
     assert_eq!(text.lines().next(), Some(old), "the line that was in the file stays as it is");
+    assert_eq!(text.lines().count(), 2);
+}
+
+#[test]
+fn a_line_that_a_window_wrote_with_nine_fields_reads_with_no_distance_and_no_hand_and_is_kept_as_it_was() {
+    let home = Scratch::new("pill_flips_nine");
+    home.create();
+    let file = home.join("pill-flips.jsonl");
+    let nine = "{\"ms\":5,\"raw\":true,\"frames\":3,\"offered\":true,\"owns_end\":true,\"end_known\":false,\"viewport\":590.0,\"content\":1771.0,\"following\":false}";
+    std::fs::write(&file, format!("{nine}\n")).unwrap();
+    let read = serde_json::from_str::<Flip>(nine).unwrap();
+    assert_eq!((read.distance, read.hand_ms), (0.0, -1), "the two fields that it has not: nought, and no hand");
+    assert_eq!((read.viewport, read.content, read.following), (590.0, 1771.0, false), "and the three that it has are read as they were written");
+    keep_in(&file, &flip(6)).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(text.lines().next(), Some(nine), "the line that was in the file stays as it is");
     assert_eq!(text.lines().count(), 2);
 }
