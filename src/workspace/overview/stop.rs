@@ -19,9 +19,9 @@ pub(super) const NOT_STOPPED_FOR: Duration = Duration::from_secs(8);
 const LOOK_EVERY: Duration = Duration::from_millis(250);
 
 /// What the card's line and the button say while the agent has not stopped yet.
-pub(super) const STOPPING: &str = "Stopping\u{2026}";
+pub(super) const STOPPING: &str = tr_const!("Stopping\u{2026}");
 /// What the card's line says when the wait is over and the agent still works.
-pub(super) const NOT_STOPPED: &str = "It did not stop. Open it to stop it yourself.";
+pub(super) const NOT_STOPPED: &str = tr_const!("It did not stop. Open it to stop it yourself.");
 
 /// How a Stop that was pressed on a card stands. The time is the motion clock's (`widgets::now`), which a test moves by hand.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -73,8 +73,8 @@ impl StopState {
     pub(super) fn line(self, now: Instant) -> Option<Line> {
         match self {
             StopState::Idle => None,
-            StopState::Stopping { .. } => Some(Line { words: STOPPING, amber: false }),
-            StopState::DidNotStop { until } => (now < until).then_some(Line { words: NOT_STOPPED, amber: true }),
+            StopState::Stopping { .. } => Some(Line { words: tr!(STOPPING), amber: false }),
+            StopState::DidNotStop { until } => (now < until).then_some(Line { words: tr!(NOT_STOPPED), amber: true }),
         }
     }
 

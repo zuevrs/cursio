@@ -36,11 +36,11 @@ impl Workspace {
         if unknown.is_none() || std::mem::replace(&mut pane.picture_told, true) {
             return;
         }
-        self.say(id, PICTURE_NOT_PASTED.to_string(), false, cx);
+        self.say(id, tr!(PICTURE_NOT_PASTED).to_string(), false, cx);
     }
 }
 
 /// What the pane says, once, when a picture is pasted into a program that could be an agent that no card knows (b907). The words follow the nearest that exist,
 /// `chat_ui::refusal_words` (`{who} takes no pictures, so {name} was not attached`); a file that is dropped on a Terminal pane types its path (`drop_paths`), which
 /// is the one way a picture reaches such a program.
-pub(super) const PICTURE_NOT_PASTED: &str = "Cursio does not know how this program takes a picture, so it was not pasted. Drop its file on the pane to type its path.";
+pub(super) const PICTURE_NOT_PASTED: &str = tr_const!("Cursio does not know how this program takes a picture, so it was not pasted. Drop its file on the pane to type its path.");

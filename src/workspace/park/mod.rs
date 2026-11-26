@@ -85,7 +85,7 @@ impl Workspace {
         }
         // The pile keeps cards of programs; the browser's pane has the window's one page, which a card of the pile does not draw (`browser_view::pane`).
         if self.is_browser_pane(id) {
-            self.say_here("The Browser stays in its tab".to_string(), true, cx);
+            self.say_here(tr!("The Browser stays in its tab").to_string(), true, cx);
             return false;
         }
         let Some(ix) = self.tab_of_pane(id) else {
@@ -253,8 +253,8 @@ impl Workspace {
         if self.parked_panes.is_empty() {
             // The keys are the key map's: a Mac says them as it always has, and a PC says the ones that the window binds there, or nothing where a person took them away.
             let note = match crate::keymap::live::keys_or("park-pane", "⌃⇧↓") {
-                Some(keys) => format!("No panes are parked: {keys} parks the one you are in"),
-                None => "No panes are parked".to_string(),
+                Some(keys) => tr_f!("No panes are parked: {keys} parks the one you are in", keys = keys),
+                None => tr!("No panes are parked").to_string(),
             };
             self.say_here(note, false, cx);
             return;

@@ -33,25 +33,25 @@ const MORE_H: f32 = 16.0;
 /// How a helper ended, in the words of its row.
 fn outcome(how: End) -> &'static str {
     match how {
-        End::Done => "Done",
-        End::Failed => "Failed",
-        End::Closed => "Closed",
-        End::Lost => "Lost when Cursio restarted",
+        End::Done => tr!("Done"),
+        End::Failed => tr!("Failed"),
+        End::Closed => tr!("Closed"),
+        End::Lost => tr!("Lost when Cursio restarted"),
     }
 }
 
 /// Why a helper cannot be brought back, in four words: what its row says in place of the button.
 fn cause(no_way: NoWay) -> &'static str {
     match no_way {
-        NoWay::Agent => "Not a known agent",
-        NoWay::Session => "Never said its session",
-        NoWay::Resume => "Agent cannot be resumed",
+        NoWay::Agent => tr!("Not a known agent"),
+        NoWay::Session => tr!("Never said its session"),
+        NoWay::Resume => tr!("Agent cannot be resumed"),
     }
 }
 
 /// The line under the rows that are not drawn: `and 3 more`.
 fn more_words(more: usize) -> String {
-    format!("and {more} more")
+    tr_f!("and {more} more", more = more)
 }
 
 /// What a row says of one helper that is over.
@@ -84,7 +84,7 @@ fn row_of(manager: PaneId, closed: &Closed, note: Option<String>, waiting: bool)
         (false, None) => (name.to_string(), ended),
         // A helper that had no name is told by its agent, which then says no more than once.
         (true, Some(agent)) => (agent.to_string(), ended),
-        (true, None) => ("Helper".to_string(), ended),
+        (true, None) => (tr!("Helper").to_string(), ended),
     };
     let way = match (&closed.way, closed.no_way) {
         (Some(_), _) => Ok(()),
@@ -308,7 +308,7 @@ impl Workspace {
         let more = (block.more > 0).then(|| {
             div().h(px(MORE_H)).flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(more_words(block.more)))
         });
-        let label = div().h(px(LABEL_H)).flex_none().flex().items_center().text_size(px(11.0)).text_color(theme.text_faint).child("Closed");
+        let label = div().h(px(LABEL_H)).flex_none().flex().items_center().text_size(px(11.0)).text_color(theme.text_faint).child(tr!("Closed"));
         let list = div().w_full().flex().flex_col().gap(px(anatomy::ROW_GAP)).children(rows).children(more);
         let block_h = block.height();
         let body = div()
@@ -345,7 +345,7 @@ impl Workspace {
             overview.board.backs.ask(manager, id, now);
         }
         if !self.session.bring_back(manager, &closed) {
-            let words = "the server is not reached, try again".to_string();
+            let words = tr!("the server is not reached, try again").to_string();
             self.board_bring_back_refused(manager, id, &words, cx);
             return;
         }
@@ -356,7 +356,7 @@ impl Workspace {
     /// its words stand on the row for a minute. With the Board closed they are said where the person is looking.
     pub(in crate::workspace) fn board_bring_back_refused(&mut self, manager: PaneId, id: u64, message: &str, cx: &mut Context<Self>) {
         let note = crate::family::refusal_note(message);
-        let words = format!("Not brought back: {}", note.strip_prefix("refused: ").unwrap_or(&note));
+        let words = tr_f!("Not brought back: {}", note.strip_prefix("refused: ").unwrap_or(&note));
         match self.overview.as_mut() {
             Some(overview) => overview.board.backs.refuse(manager, id, words, Instant::now()),
             None => self.say_here(words, true, cx),
