@@ -4,7 +4,7 @@
 # Developer ID yet. A formula's download is made by Homebrew's own curl, which puts no quarantine mark on what it writes, so the app that the formula
 # installs opens with no wall in the way, as the app that release/install.sh installs does.
 class Cursio < Formula
-  desc "Terminal for coding agents (the Mac app)"
+  desc "Mac terminal for coding agents"
   homepage "https://github.com/zuevrs/cursio"
   # The address and the sum are those of a release that is not public yet. When one is, take both from the release's own files (README.md, "The sum is zeros on purpose").
   url "https://github.com/zuevrs/cursio/releases/download/v0.1.0-alpha.4/Cursio-0.1.0-alpha.4-arm64.dmg"
