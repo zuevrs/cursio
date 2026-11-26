@@ -1,5 +1,5 @@
-//! The strip that fills (`tabs_fill`, `build117` t4): what the switch changes in a window (the tabs that fit stand at one width, the plus follows
-//! the last, every tab keeps its x), what it leaves (off, nothing moves; tabs that do not fit are in the strip's own cells; the vertical list has
+//! The strip that fills (`tabs_fill`, `build117` t4): what the switch changes in a window (the tabs that fit stand at one width, every tab keeps
+//! its x), what it leaves (off, nothing moves; tabs that do not fit are in the strip's own cells; the vertical list has
 //! no strip), and the hostile cases (one tab, a window made wider and narrower while a tab is carried, a name being typed). The width as a number
 //! is `tabs/fill_tests.rs`. A window of GPUI's test platform with stand-in panes.
 
@@ -70,7 +70,7 @@ fn chips(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<usize, (f
         .collect()
 }
 
-/// The room that the strip has, as the bar measures it: the strip and what is free after the plus.
+/// The room that the strip has, as the bar measures it: the strip and what is free after it.
 fn room(cx: &mut TestAppContext, handle: AnyWindowHandle) -> f32 {
     spot(cx, handle, "tab-strip")[2] + spot(cx, handle, "strip-free")[2]
 }
@@ -99,7 +99,7 @@ fn with_the_switch_off_a_tab_is_as_wide_as_its_name_needs_whatever_the_window(cx
 }
 
 #[gpui_kit::test]
-fn with_the_switch_on_few_tabs_stand_at_the_most_one_gap_apart_and_the_plus_follows_the_last_and_every_tab_keeps_its_x(cx: &mut TestAppContext) {
+fn with_the_switch_on_few_tabs_stand_at_the_most_one_gap_apart_and_every_tab_keeps_its_x(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = open(cx, true, 3, 1200.0, TabsLayout::Horizontal);
     let at = chips(cx, handle);
     assert_eq!(at.len(), 3, "{at:?}");
@@ -113,7 +113,6 @@ fn with_the_switch_on_few_tabs_stand_at_the_most_one_gap_apart_and_the_plus_foll
     let plus = spot(cx, handle, "new-tab");
     let (last, width) = at[&2];
     assert!(plus[0] >= last + width - 0.5, "the plus does not stand on the last tab: {plus:?} after {last} {width}");
-    assert!(plus[0] <= last + width + 24.0, "the plus follows the last tab: {plus:?} after {last} {width}");
     let closes = drawn(cx, handle, "tab-close-");
     assert_eq!(closes, vec!["tab-close-0", "tab-close-1", "tab-close-2"], "every tab keeps its close button");
 }
@@ -142,7 +141,7 @@ fn a_single_tab_is_as_wide_as_the_most_and_does_not_move_the_plus_out_of_the_win
     assert_eq!(at.len(), 1, "{at:?}");
     assert!((at[&0].1 - tabs::FILL_MOST).abs() <= 1.0, "{:?}", at[&0]);
     let plus = spot(cx, handle, "new-tab");
-    assert!(plus[0] > at[&0].0 + at[&0].1 - 0.5 && plus[0] + plus[2] < 1000.0, "the plus follows the tab and is in the window: {plus:?}");
+    assert!(plus[0] > at[&0].0 + at[&0].1 - 0.5 && plus[0] + plus[2] < 1000.0, "the plus is after the tab and in the window: {plus:?}");
     set_fill(cx, &view, handle, false);
     let off = chips(cx, handle);
     assert!(off[&0].1 < tabs::FILL_MOST - 20.0, "turned off, the tab is as wide as its name needs again: {:?}", off[&0]);

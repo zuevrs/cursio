@@ -1,6 +1,6 @@
 //! The room the strip's box has past its tabs (`bar::SHADOW_ROOM`, `fix406`): the picked tab's pill casts a shadow, the strip clips what it holds to its box, and a box that hugged the
 //! tabs cut that shadow off hard at the first chip and at the last. The room must not be read as room for tabs: the strip's name stays at the strip's own place, the room the layout reads
-//! is the strip and the free space after it, the list of all tabs is not drawn while the tabs fit (it takes 48 points and moves the plus), and while the strip scrolls it has no room
+//! is the strip and the free space after it, the list of all tabs is not drawn while the tabs fit (it takes 48 points), and while the strip scrolls it has no room
 //! at its edges, where tabs that are scrolled out of sight would stand in it. A window of GPUI's test platform with stand-in panes.
 
 use super::door_tests::{quiet_workspace, tab_of};
@@ -105,10 +105,10 @@ struct Boxes {
     list: Option<[f32; 4]>,
 }
 
-/// The tabs fit: the box reaches past the first and the last by the room of the shadow, and nothing else moved: no list of all tabs, the plus one gap after the last tab (where it stood with the
-/// box hugging the tabs: x 461, 856 and 260 in the three windows below), the strip's name at the strip's own place, the room the layout reads the strip and the free space after it.
+/// The tabs fit: the box reaches past the first and the last by the room of the shadow, and nothing else moved: no list of all tabs, the strip's name at the strip's own place, the room the layout
+/// reads the strip and the free space after it. MENDED to the new fact (b3931, rule 8): the plus stood one gap after the last tab here, a pin of LOOK that is deleted, since the plus is the first button of the right group now.
 #[gpui_kit::test]
-fn tabs_that_fit_have_room_for_the_shadow_and_the_plus_and_the_room_do_not_move(cx: &mut TestAppContext) {
+fn tabs_that_fit_have_room_for_the_shadow_and_the_room_does_not_move(cx: &mut TestAppContext) {
     let scenes: [(&str, bool, Vec<String>, f32); 3] = [
         ("three tabs", false, names(3), 1000.0),
         ("four tabs that fill the room", true, names(4), 1100.0),
@@ -117,15 +117,8 @@ fn tabs_that_fit_have_room_for_the_shadow_and_the_plus_and_the_room_do_not_move(
     for (label, fill, tab_names, width) in scenes {
         let (_guard, handle, view, _clock) = open(cx, fill, &tab_names, width);
         let (at, clip) = (boxes(cx, handle, tab_names.len()), clip_of(cx, &view));
-        let gap = crate::design::rhythm::BETWEEN_THINGS;
         assert!(at.list.is_none(), "{label}: the list of all tabs is drawn while the tabs fit: {:?}", at.list);
         assert!(clip.scrolls <= 2.0, "{label}: the room made the strip scroll by {}", clip.scrolls);
-        assert!(
-            (at.plus[0] - (at.last[0] + at.last[2]) - gap).abs() <= ROUNDING,
-            "{label}: the plus is not one gap after the last tab: plus {:?}, last {:?}",
-            at.plus,
-            at.last
-        );
         assert!(
             (at.strip[0] - at.first[0]).abs() <= ROUNDING && (at.strip[0] + at.strip[2] - (at.last[0] + at.last[2])).abs() <= ROUNDING,
             "{label}: the strip is named at its own place, from the first tab to the last: strip {:?}, first {:?}, last {:?}",
@@ -170,8 +163,8 @@ fn a_strip_that_scrolls_has_no_room_at_its_edges(cx: &mut TestAppContext) {
         at.strip
     );
     assert!((clip.room - (at.strip[2] + at.free[2])).abs() <= ROUNDING, "the room the layout reads is {}: strip {:?}, free {:?}", clip.room, at.strip, at.free);
-    let list = at.list.expect("the list of all tabs is drawn");
-    assert!((at.plus[0] - (list[0] + list[2]) - crate::design::rhythm::BETWEEN_THINGS).abs() <= ROUNDING, "the plus follows the list: {:?} after {:?}", at.plus, list);
+    // MENDED to the new fact (b3931, rule 8): the plus stood one gap after the list of all tabs here, a pin of LOOK that is deleted, since the plus is the first button of the right group now.
+    assert!(at.list.is_some(), "the list of all tabs is drawn");
 }
 
 /// The room follows the tabs: made narrower until the strip scrolls it goes and the list of all tabs comes, and made wide again the room is back, the list is gone and the plus

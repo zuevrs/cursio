@@ -1556,6 +1556,9 @@ mod resize_look_window_tests;
 mod strip_capsules;
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_capsules_tests;
+// The plus of the strip along the top is the first button of the bar's right group and stays where it is (b3931).
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_plus_tests;
 // A pane held on another tab opens it (b3321).
 mod spring_load;
 #[cfg(all(test, feature = "offscreen"))]

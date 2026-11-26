@@ -16,8 +16,8 @@ const BUTTONS: &str = "strip-capsule-buttons";
 /// Across the window: a place over the strip's row that is far from both ends.
 const ALONG: f32 = 500.0;
 
-/// What the strip's own pieces are: the tabs, the strip they scroll in and the plus.
-const TABS_PIECES: [&str; 5] = ["tab-0", "tab-1", "tab-2", "tab-strip", "new-tab"];
+/// What the capsule of the tabs holds: the tabs and the strip they scroll in. The plus is not one of them along the top: it is the first button of the right group (b3931), in the capsule of the buttons.
+const TABS_PIECES: [&str; 4] = ["tab-0", "tab-1", "tab-2", "tab-strip"];
 
 fn box_of(seen: &std::collections::BTreeMap<String, [f32; 4]>, name: &str) -> [f32; 4] {
     *seen.get(name).unwrap_or_else(|| panic!("{name} is not drawn; what is: {:?}", seen.keys().collect::<Vec<_>>()))
@@ -30,8 +30,8 @@ fn a_strip_that_stays_is_flat_on_the_bar_and_has_no_capsule(cx: &mut TestAppCont
     for name in [PICKER, TABS, BUTTONS] {
         assert!(!seen.contains_key(name), "{name} is not drawn while the strip stays: the bar is flat");
     }
-    for name in TABS_PIECES {
-        assert!(seen.contains_key(name), "{name} is in the bar as it was");
+    for name in TABS_PIECES.iter().chain(["new-tab"].iter()) {
+        assert!(seen.contains_key(*name), "{name} is in the bar as it was");
     }
     assert!(!read(cx, &workspace, |ws| ws.strip_in_capsules()), "the rule says no");
 }
@@ -48,7 +48,7 @@ fn a_strip_that_hides_has_the_chip_of_the_project_and_the_buttons_in_a_capsule_e
     for name in ["palette", "bar-more"] {
         assert!(inside(box_of(&seen, name), buttons), "{name} stands in the capsule of the buttons: {buttons:?}");
     }
-    // Up: the tabs come in a capsule, with the plus in it, and the free end of the strip stays outside it.
+    // Up: the tabs come in a capsule, and the free end of the strip stays outside it. The plus comes with them, but as the first button of the capsule of the buttons (b3931).
     point_at(cx, handle, ALONG, 2.0);
     frames(cx, handle);
     let seen = all_boxes(cx, handle);
@@ -56,6 +56,7 @@ fn a_strip_that_hides_has_the_chip_of_the_project_and_the_buttons_in_a_capsule_e
     for name in TABS_PIECES {
         assert!(inside(box_of(&seen, name), tabs), "{name} stands in the capsule of the tabs: {tabs:?}");
     }
+    assert!(inside(box_of(&seen, "new-tab"), box_of(&seen, BUTTONS)), "the plus stands in the capsule of the buttons, with the strip up");
     let free = box_of(&seen, "strip-free");
     assert!(free[0] >= tabs[0] + tabs[2] - 0.6, "the free end of the strip is beside the capsule and not in it: {free:?} against {tabs:?}");
     assert!(inside(box_of(&seen, "strip-scope-chip"), box_of(&seen, PICKER)), "the project's chip is in its capsule still");
@@ -74,7 +75,8 @@ fn a_strip_at_the_foot_that_hides_has_its_tabs_in_a_capsule_in_the_row_there_and
     let seen = all_boxes(cx, handle);
     let (tabs, row) = (box_of(&seen, TABS), box_of(&seen, "strip-foot"));
     assert!(inside(tabs, row), "the capsule of the tabs stands in the row at the foot: {tabs:?} in {row:?}");
-    for name in TABS_PIECES {
+    // The row at the foot has no right group, so its plus stays after the tabs, in their capsule.
+    for name in TABS_PIECES.iter().chain(["new-tab"].iter()) {
         assert!(inside(box_of(&seen, name), tabs), "{name} stands in the capsule of the tabs: {tabs:?}");
     }
 }
