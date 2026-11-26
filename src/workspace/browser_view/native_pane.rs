@@ -58,6 +58,12 @@ pub(super) enum Source {
     Agent,
 }
 
+/// Whether the chip that goes to the agent's browser says that the agent is at work in it: the person's own pages are in front, the window holds a live view of the agent's browser, and the
+/// browser said that a command of the agent is running. With the agent's browser in front its pictures say it, and with no live view the window knows nothing of it.
+pub(super) fn agent_at_work(source: Source, conn: &Conn, busy: bool) -> bool {
+    source == Source::Person && matches!(conn, Conn::Live(_)) && busy
+}
+
 /// A card that stands in the page's place while it is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sheet {
@@ -1216,12 +1222,15 @@ impl Workspace {
         matches!(self.browser.conn, Conn::Live(_)) || self.browser.seen_open.is_some()
     }
 
-    /// The chip that brings the pane to the agent's browser.
+    /// The chip that brings the pane to the agent's browser. While the agent is at work in it and the person's pages are in front, a dot of the colour of an agent at work stands before the
+    /// words (`agent_at_work`), so that a person on their own pages sees that something goes on behind the chip. It stands still: the work of an agent is told by one thing that moves.
     fn native_agent_chip(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         if !self.native_agent_here() {
             return None;
         }
         let theme = self.theme;
+        let source = if self.native_person() { Source::Person } else { Source::Agent };
+        let at_work = agent_at_work(source, &self.browser.conn, self.browser.agent.busy);
         Some(probe::named(
             div()
                 .id("native-source-agent")
@@ -1230,6 +1239,7 @@ impl Workspace {
                 .px(px(controls::MD))
                 .flex()
                 .items_center()
+                .gap(px(design::XS))
                 .rounded(px(design::capsule_corner(tab_chip::TAB_CHIP)))
                 .text_size(px(12.0))
                 .cursor_pointer()
@@ -1237,6 +1247,7 @@ impl Workspace {
                 .hover_tone(&theme, Tone::Raised)
                 .tooltip(widgets::tip(tr!("The browser an agent drives"), None, None, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.native_show(Source::Agent, cx)))
+                .children(at_work.then(|| probe::named(widgets::dot(theme.working(), 6.0), || "native-source-agent-dot".to_string())))
                 .child(SharedString::from(tr!("Agent's browser"))),
             || "native-source-agent".to_string(),
         ).into_any_element())

@@ -3,8 +3,8 @@
 //! windows are GPUI's test platform, which draws a window once more when an update that changed it ends. Where the system makes the pages, the frame that draws the pane first makes them;
 //! here the test makes them with a host that does nothing (`Quiet`) at that moment (`native_first_draw`), and the browser is a view that is being reached and never is: a frame that
 //! draws the pane while the window holds no connection would look for the person's browser, so every step that brings a Browser pane in front says the browser is being reached first.
-use super::head_like_thread_tests::{chips_of, frames, native_browser, with_a_shell, Quiet, Scene};
-use super::native_pane::Source;
+use super::head_like_thread_tests::{chips_of, frames, native_browser, with_a_shell, Peer, Quiet, Scene};
+use super::native_pane::{agent_at_work, Source};
 use super::*;
 use crate::config::BrowserView;
 use crate::palette::Command;
@@ -78,19 +78,24 @@ fn tabs(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> usize {
     cx.update(|cx| ws.read(cx).tabs.len())
 }
 
-/// The browser live, as the window has it once the view of the agent's browser is open. The other end of the socket stays with the caller, so that what the window sends has
-/// somewhere to go.
-fn live(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> super::head_like_thread_tests::Peer {
+/// The connection of a window that holds a view of the agent's browser, and the other end of its socket, which stays with the caller so that what the window sends has somewhere to go.
+fn a_live_conn() -> (Conn, Peer) {
     let (out_stream, in_stream) = crate::os_socket::Stream::pair().expect("a socket pair");
     let _ = in_stream.set_nonblocking(true);
     let (tx, rx) = mpsc::channel();
+    (Conn::Live(Live { link: Arc::new(Link::new(out_stream)), out: tx, queued: Arc::new(Mutex::new(VecDeque::new())), _reading: Task::ready(()) }), (rx, in_stream))
+}
+
+/// The browser live, as the window has it once the view of the agent's browser is open.
+fn live(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Peer {
+    let (conn, peer) = a_live_conn();
     cx.update(|cx| {
         ws.update(cx, |ws, cx| {
-            ws.browser.conn = Conn::Live(Live { link: Arc::new(Link::new(out_stream)), out: tx, queued: Arc::new(Mutex::new(VecDeque::new())), _reading: Task::ready(()) });
+            ws.browser.conn = conn;
             cx.notify();
         })
     });
-    (rx, in_stream)
+    peer
 }
 
 #[gpui_kit::test]
@@ -180,6 +185,45 @@ fn a_window_that_makes_no_pages_of_its_own_keeps_no_choice_for_a_draw_of_them(cx
     // The file is changed to the person's own pages later, and the pane makes them: it begins on them, as no page was opened since.
     first_draw(cx, handle, &ws);
     assert!(on_the_persons_side(cx, &ws), "a page that was shown as a picture is not shown a second time as the first thing of the pages");
+}
+
+#[test]
+fn the_chip_of_the_agents_browser_says_at_work_only_for_the_persons_pages_over_a_live_view_that_is_busy() {
+    let (live, _peer) = a_live_conn();
+    assert!(agent_at_work(Source::Person, &live, true), "the person's pages are in front, the view is live and a command of the agent is running");
+    assert!(!agent_at_work(Source::Person, &live, false), "the view is live and says that nothing is running");
+    assert!(!agent_at_work(Source::Agent, &live, true), "the agent's browser in front is its own pictures: they say it");
+    for conn in [Conn::Off, Conn::Starting, Conn::Idle, Conn::Disconnected, Conn::Failed("it stopped".to_string())] {
+        assert!(!agent_at_work(Source::Person, &conn, true), "with no live view nothing is known of the agent, whatever was heard last");
+    }
+}
+
+#[gpui_kit::test]
+fn the_chip_that_goes_to_the_agents_browser_has_a_dot_while_the_agent_is_at_work_in_it_and_has_none_when_it_is_not(cx: &mut TestAppContext) {
+    let ((_guard, handle, ws), _pane) = native_browser(cx);
+    // The view stays while control of the agent's browser is the person's (`browser_wanted`), so what the agent says of itself is heard with the person's pages in front. The three are
+    // set in one step: the draw that an update brings would let go of a view that is held for no reason.
+    let (conn, _peer) = a_live_conn();
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.browser.conn = conn;
+            ws.browser.agent.taken_over = true;
+            ws.browser.agent.busy = true;
+            cx.notify();
+        })
+    });
+    let chip = kit::spots(cx, handle, "native-source-");
+    assert!(chip.contains_key("native-source-agent"), "the chip that goes to the agent's browser is drawn, with one tab: {:?}", chip.keys().collect::<Vec<_>>());
+    assert!(chip.contains_key("native-source-agent-dot"), "and a dot says that the agent is at work in it: {:?}", chip.keys().collect::<Vec<_>>());
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.browser.agent.busy = false;
+            cx.notify();
+        })
+    });
+    let chip = kit::spots(cx, handle, "native-source-");
+    assert!(chip.contains_key("native-source-agent"), "the chip stays when the agent stops: {:?}", chip.keys().collect::<Vec<_>>());
+    assert!(!chip.contains_key("native-source-agent-dot"), "and the dot goes: {:?}", chip.keys().collect::<Vec<_>>());
 }
 
 #[gpui_kit::test]
