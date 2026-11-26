@@ -214,7 +214,7 @@ pub fn clean_project(project: &Path, merged: &[Merged], ask: &Ask) -> Result<Vec
 
 /// Whether `archive` says that the folder is no Worktree of the project any more: another window of this Mac took it away between the look and the
 /// removal (each window looks by itself). There is nothing to tell of it.
-fn gone(why: &str) -> bool {
+pub(super) fn gone(why: &str) -> bool {
     why.contains("is not a worktree of this project")
 }
 
@@ -287,11 +287,18 @@ struct Line {
     folder: String,
     pull_request: u64,
     merged_days_ago: i64,
+    /// For a Worktree that lay unused (`idle.rs`): how many whole days ago it was last used; left out of every other line.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    idle_days: i64,
     /// For a Worktree that stays: the short word (`Why::key`), which is what is told once.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     why: String,
     /// What it says, in words.
     words: String,
+}
+
+fn is_zero(number: &i64) -> bool {
+    *number == 0
 }
 
 /// How long ago the pull request was merged, in whole days.
@@ -340,6 +347,16 @@ impl History {
             .collect()
     }
 
+    /// The idle Worktrees that were told to stay already (`idle.rs`), each by its folder and the reason's word: said once, and said again only when the reason changes.
+    pub fn told_idle(&self) -> BTreeSet<(PathBuf, String)> {
+        let text = std::fs::read_to_string(&self.file).unwrap_or_default();
+        text.lines()
+            .filter_map(|line| serde_json::from_str::<Line>(line).ok())
+            .filter(|line| line.event == "idle-stays" && !line.why.is_empty())
+            .map(|line| (PathBuf::from(line.folder), line.why))
+            .collect()
+    }
+
     /// Adds a line for each outcome, at `now`. The file is the person's alone (0600), and is cut back to its last lines when it has grown to twice
     /// what is kept (a rewrite, whole or not at all). A file that cannot be written is told by its error, and what was done stays done.
     pub fn record(&self, now: i64, outcomes: &[Outcome]) -> std::io::Result<()> {
@@ -360,6 +377,7 @@ impl History {
                 folder: outcome.folder.display().to_string(),
                 pull_request: outcome.number,
                 merged_days_ago: outcome.days_ago,
+                idle_days: 0,
                 why,
                 words: words_of(outcome),
             };
@@ -389,8 +407,43 @@ impl History {
                 folder: one.folder.display().to_string(),
                 pull_request: 0,
                 merged_days_ago: 0,
+                idle_days: 0,
                 why: one.cap.key().to_string(),
                 words: super::cap::words_of(one, caps),
+            };
+            if let Ok(mut text) = serde_json::to_string(&line) {
+                text.push('\n');
+                file.write_all(text.as_bytes())?;
+            }
+        }
+        drop(file);
+        self.cut_back();
+        Ok(())
+    }
+
+    /// Adds a line for each idle Worktree that was cleaned or stays (`idle.rs`), to the same file and with the same cut-back: the event is `idle-cleaned` or `idle-stays`, and for one that
+    /// stays `why` is the reason's word. A Worktree is no pull request, so those two fields are left at none.
+    pub fn record_idle(&self, now: i64, outcomes: &[super::idle::Outcome]) -> std::io::Result<()> {
+        if outcomes.is_empty() {
+            return Ok(());
+        }
+        let mut file = crate::atomic_file::append_private(&self.file)?;
+        for outcome in outcomes {
+            let (event, why) = match &outcome.what {
+                super::idle::What::Cleaned { .. } => ("idle-cleaned", String::new()),
+                super::idle::What::Stays(why) => ("idle-stays", why.key().to_string()),
+            };
+            let line = Line {
+                at: now,
+                event: event.to_string(),
+                task: outcome.name.clone(),
+                branch: outcome.branch.clone(),
+                folder: outcome.folder.display().to_string(),
+                pull_request: 0,
+                merged_days_ago: 0,
+                idle_days: outcome.days_idle,
+                why,
+                words: super::idle::words_of(outcome),
             };
             if let Ok(mut text) = serde_json::to_string(&line) {
                 text.push('\n');

@@ -103,6 +103,7 @@ projects	-	Project folders
 projects	-	Editor
 projects	-	Worktree for each new Task
 projects	-	Clean up merged Tasks
+projects	-	Clean up idle Tasks
 projects	-	Most Worktrees for each Project
 projects	-	Most room for all Worktrees, in GB
 projects	-	Branch prefix

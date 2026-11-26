@@ -4,9 +4,10 @@
 use super::*;
 
 #[test]
-fn the_choice_is_for_the_three_pages_that_hold_a_row_a_project_may_say_and_for_no_other() {
+fn the_choice_is_for_the_four_pages_that_hold_a_row_a_project_may_say_and_for_no_other() {
     let with: Vec<Page> = Page::ALL.into_iter().filter(|page| page.has_project_rows()).collect();
-    assert_eq!(with, [Page::Notifications, Page::Agents, Page::Tools], "the notifications, the default agent and checkpoints, the Threads' tools");
+    // The Projects page is the fourth since b1554: the days after which the Worktree of a Task is cleaned away are each project's own.
+    assert_eq!(with, [Page::Notifications, Page::Projects, Page::Agents, Page::Tools], "the notifications, the clean-up of Worktrees, the default agent and checkpoints, the Threads' tools");
 }
 
 #[test]
@@ -15,6 +16,7 @@ fn every_key_a_project_may_say_has_its_row_on_one_of_those_pages() {
     let page_of = |key: config::project::Key| match key {
         config::project::Key::DefaultChatAgent | config::project::Key::Checkpoints => Page::Agents,
         config::project::Key::ChatTools => Page::Tools,
+        config::project::Key::WorktreeCleanDays | config::project::Key::WorktreeIdleDays => Page::Projects,
         config::project::Key::NotifyEnabled
         | config::project::Key::NotifyBell
         | config::project::Key::NotifyPrograms

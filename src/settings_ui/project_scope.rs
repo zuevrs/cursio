@@ -81,7 +81,7 @@ pub(super) enum Differs {
 impl Page {
     /// Whether the page has a row that a project may say for itself, so that it is given the choice of `All projects` and `This project`.
     pub(super) fn has_project_rows(self) -> bool {
-        matches!(self, Page::Notifications | Page::Agents | Page::Tools)
+        matches!(self, Page::Notifications | Page::Agents | Page::Tools | Page::Projects)
     }
 }
 
@@ -206,6 +206,14 @@ impl SettingsView {
     pub(super) fn differing(&self, view: &View, key: Key, row: Item, cx: &mut Context<Self>) -> Item {
         match row {
             Item::Row(row) => Item::Row(Row { differs: self.project_mark(view, key, cx).map_or(Differs::May, Differs::Does), ..row }),
+            other => other,
+        }
+    }
+
+    /// The row of a number that belongs to a switch above it, which carries the mark (`differing`): where `This project` is chosen it is not dimmed, and it says nothing beside its title.
+    pub(super) fn may_differ(&self, row: Item) -> Item {
+        match row {
+            Item::Row(row) => Item::Row(Row { differs: Differs::May, ..row }),
             other => other,
         }
     }

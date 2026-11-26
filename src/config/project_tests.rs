@@ -281,6 +281,8 @@ fn the_list_of_what_a_project_may_say_is_pinned_with_a_reason_for_each() {
             "notifications.programs",
             "notifications.finished_after",
             "notifications.agent_idle",
+            "worktree_clean_days",
+            "worktree_idle_days",
         ],
         "a key that is added here needs its reason, its read in the window's places and this line changed on purpose"
     );

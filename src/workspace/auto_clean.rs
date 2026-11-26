@@ -7,12 +7,17 @@
 //! What it did is told in ONE line at the foot of the window, and written to the history file, with the reason (`worktree::clean::History`); a
 //! Worktree that stays is said once for the same reason, so a Task that is kept for a week is not told at every look.
 //!
-//! The same look keeps the caps (b3715: `worktree_max_count`, `worktree_max_gb`, both OFF at `0`; the rule is `worktree::cap`): after the merged Tasks it takes the Worktree that was
-//! used longest ago where a Project has more than the cap allows or all of them take more room than it allows, and only where Archive Task would take it without asking.
+//! The same look cleans away the Worktree of a Task that nobody has used for `worktree_idle_days` (b1554, OFF at `0`; the rule is `worktree::idle`), and the days of both rules, the one after
+//! a merge and the one for a Task left alone, are each PROJECT's own where its table says so (`Config::for_folder`: a project that says `worktree_idle_days = 0` is left alone while the
+//! general setting is on, and one that says a number is cleaned while it is off).
+//!
+//! The same look keeps the caps (b3715: `worktree_max_count`, `worktree_max_gb`, both OFF at `0`; the rule is `worktree::cap`): after the merged and the idle Tasks it takes the Worktree that
+//! was used longest ago where a Project has more than the cap allows or all of them take more room than it allows, and only where Archive Task would take it without asking.
 
 use super::*;
 use crate::worktree::cap::{self, Caps, Taken};
 use crate::worktree::clean::{self, Ask, History, Outcome};
+use crate::worktree::idle;
 use std::time::Duration;
 
 /// How long after the window starts the first look comes (the first minute of a window has enough to do), and how long between two looks.
@@ -79,48 +84,66 @@ impl Workspace {
         }));
     }
 
-    /// One pass, at `now` (the clock is handed in), when a setting is on and no pass is out: the projects that the window knows are asked what
-    /// GitHub merged, and what is safe and due is cleaned away; then what is over a cap is, by the same rule of what is safe.
+    /// One pass, at `now` (the clock is handed in), when a setting is on and no pass is out: the projects that the window knows are asked what GitHub merged, and what is safe and due is
+    /// cleaned away; then what has lain unused for the days of its project is, by the same rule of what is safe; then what is over a cap is. The days are each project's own (`Config::for_folder`).
     pub(super) fn clean_merged_now(&mut self, now: i64, cx: &mut Context<Self>) {
-        let days = self.config.worktree_clean_days;
         let caps = Caps { count: self.config.worktree_max_count, gb: self.config.worktree_max_gb };
-        if (days == 0 && !caps.any()) || self.machine.is_some() || self.auto_clean.pass.is_some() {
+        if self.machine.is_some() || self.auto_clean.pass.is_some() {
             return;
         }
-        let file = self.auto_clean.file.clone().unwrap_or_else(history_file);
         let projects = self.listed_projects();
+        let days: Vec<(PathBuf, u32, u32)> = projects
+            .iter()
+            .map(|root| {
+                let view = self.config.for_folder(root);
+                (root.clone(), view.worktree_clean_days, view.worktree_idle_days)
+            })
+            .collect();
+        if !caps.any() && days.iter().all(|(_, merged, unused)| *merged == 0 && *unused == 0) {
+            return;
+        }
+        let merged: Vec<(PathBuf, u32)> = days.iter().filter(|rule| rule.1 > 0).map(|rule| (rule.0.clone(), rule.1)).collect();
+        let unused: Vec<(PathBuf, u32)> = days.iter().filter(|rule| rule.2 > 0).map(|rule| (rule.0.clone(), rule.2)).collect();
+        let file = self.auto_clean.file.clone().unwrap_or_else(history_file);
         // The folders that the panes of this window are in: a Worktree that one is in stays (its tab is open).
         let open: Vec<PathBuf> = self.panes.values().filter_map(|pane| pane.terminal.read(cx).cwd.clone()).collect();
         // What the person gave to run before a Worktree goes (`worktree_removed_command`), as the window's own removal runs it.
         let removed_command = self.config.worktree_removed_command.clone();
         let held = cap::Ask { now, caps, open: open.clone(), removed_command: removed_command.clone() };
-        let ask = Ask { now, days, open, removed_command };
+        let idle_ask = idle::Ask { now, open: open.clone(), removed_command: removed_command.clone() };
+        let ask = Ask { now, days: 0, open, removed_command };
         self.auto_clean.pass = Some(cx.spawn(async move |this, cx| {
             let done = cx
                 .background_executor()
                 .spawn(async move {
                     let history = History::at(file);
-                    // The Tasks that GitHub merged go first (when that setting is on), and what is over a cap is looked at after them.
-                    let report = if ask.days > 0 { clean::pass(&projects, &ask) } else { clean::Report::default() };
+                    // The Tasks that GitHub merged go first (where a project's setting is on), and the Worktrees left alone and then what is over a cap are looked at after them.
+                    let mut report = clean::Report::default();
+                    for (project, days) in &merged {
+                        let one = clean::pass(std::slice::from_ref(project), &Ask { days: *days, ..ask.clone() });
+                        report.outcomes.extend(one.outcomes);
+                        report.trouble.extend(one.trouble);
+                    }
                     // What the person was told of already, for the same reason, is not said again; what is new is written, and is the line.
                     let new = clean::new_to_tell(&report.outcomes, &history.told());
+                    let unused_new = idle::new_to_tell(&idle::pass(&unused, &idle_ask).outcomes, &history.told_idle());
                     let taken = if held.caps.any() { cap::pass(&projects, &held).taken } else { Vec::new() };
-                    let wrote = [history.record(ask.now, &new), history.record_capped(ask.now, &taken, held.caps)];
+                    let wrote = [history.record(ask.now, &new), history.record_idle(ask.now, &unused_new), history.record_capped(ask.now, &taken, held.caps)];
                     let written = wrote.into_iter().find_map(|result| result.err()).map(|error| crate::io_words::why(&error));
-                    (new, taken, written)
+                    (new, unused_new, taken, written)
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| this.clean_merged_done(done.0, done.1, caps, done.2, cx));
+            let _ = this.update(cx, |this, cx| this.clean_merged_done(done.0, done.1, done.2, caps, done.3, cx));
         }));
     }
 
-    /// The pass ended: the line at the foot of the window says what was cleaned and what stays, and what a cap took away, and nothing when there is nothing new.
-    fn clean_merged_done(&mut self, new: Vec<Outcome>, taken: Vec<Taken>, caps: Caps, not_written: Option<String>, cx: &mut Context<Self>) {
+    /// The pass ended: the line at the foot of the window says what was cleaned and what stays, what lay unused and what a cap took away, and nothing when there is nothing new.
+    fn clean_merged_done(&mut self, new: Vec<Outcome>, unused: Vec<idle::Outcome>, taken: Vec<Taken>, caps: Caps, not_written: Option<String>, cx: &mut Context<Self>) {
         self.auto_clean.pass = None;
         if let Some(why) = not_written {
             eprintln!("cursio: the history of cleaned Worktrees was not written: {why}");
         }
-        let lines: Vec<String> = [clean::line_for(&new), cap::line_for(&taken, caps)].into_iter().flatten().collect();
+        let lines: Vec<String> = [clean::line_for(&new), idle::line_for(&unused), cap::line_for(&taken, caps)].into_iter().flatten().collect();
         if !lines.is_empty() {
             self.tell_to_read(lines.join(" "), cx);
         }
