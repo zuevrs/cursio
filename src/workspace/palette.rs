@@ -661,7 +661,11 @@ impl Workspace {
         }
         // The layout of the tabs is offered as the other one, and not as what it is. A task is made on this Mac, and
         // can be archived from a tab that is in one that Cursio made.
-        let in_task = self.task_here(cx).is_some();
+        let task = self.task_here(cx);
+        let in_task = task.is_some();
+        // What a task's project has a command for, and whether its dev server is up: read once for the whole list.
+        let task_actions = task.as_ref().map(|here| self.task_run_actions(here)).unwrap_or_default();
+        let task_serving = task.as_ref().is_some_and(|here| self.task_serving(here, cx));
         let front = self.tabs.get(self.active);
         let editors = crate::editor::found();
         entries.extend(
@@ -745,6 +749,11 @@ impl Workspace {
                     Command::ClearViewed => self.viewed_can_clear(),
                     Command::ArchiveTask => in_task,
                     Command::ClearBuildOutput => in_task,
+                    // A task's own commands: the project has one for it, or a dev server of the task is up.
+                    Command::RunTask => task_actions.contains(&crate::worktree::run::Action::Run),
+                    Command::TestTask => task_actions.contains(&crate::worktree::run::Action::Test),
+                    Command::BuildTask => task_actions.contains(&crate::worktree::run::Action::Build),
+                    Command::StopTaskRun => task_serving,
                     // What is done with the changes of the project that is shown.
                     Command::Commit | Command::Push | Command::CreatePullRequest | Command::StageAll | Command::CleanUpBranches => self.files.tree.is_some(),
                     // The picker of branches is the Changes panel's: it is listed where the panel has a project to show.

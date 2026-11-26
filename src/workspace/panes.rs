@@ -320,6 +320,7 @@ impl Workspace {
             finish_told: HashSet::new(),
             open_repo: Default::default(),
             auto_clean: Default::default(),
+            task_runs: Default::default(),
             key_run: key_run::Here::from_state(&state.key_runs_allowed),
             isolation: isolation::State::from_state(state.task_worktree_told),
             last_editor: state.last_editor.as_deref().and_then(crate::editor::Editor::from_word),
@@ -1971,6 +1972,19 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let input = format_service_launch_input(&service.command, false);
+        self.open_input_tab(cwd, &service.name, input, window, cx);
+    }
+
+    /// A tab behind the one in front, called `name`, whose shell is typed `input` (a line that ends in Enter) in `cwd`, among the tabs of the folder's project. The pane that it made.
+    pub(super) fn open_input_tab(
+        &mut self,
+        cwd: Option<PathBuf>,
+        name: &str,
+        input: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> PaneId {
         let project = match (&cwd, &self.machine) {
             (Some(dir), None) => self.find_project(dir, crate::procinfo::home().as_deref()),
             _ => None,
@@ -1980,7 +1994,6 @@ impl Workspace {
             let pinned: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
             tabs::place_new(&pinned, &others, project.as_ref().map(|found| found.root.as_path()))
         };
-        let input = format_service_launch_input(&service.command, false);
         let pane = self.spawn_pane(cwd, Some(input), window, cx);
         if let Some(created) = self.panes.get_mut(&pane) {
             created.project = project;
@@ -1994,7 +2007,7 @@ impl Workspace {
                 id: tab_id,
                 root: Node::Leaf(pane),
                 focused: pane,
-                name: tabs::clean_name(&service.name),
+                name: tabs::clean_name(name),
                 kept_with: None,
                 pinned: false,
                 zoomed: None,
@@ -2009,6 +2022,7 @@ impl Workspace {
         }
         self.touch(cx);
         cx.notify();
+        pane
     }
 }
 

@@ -30,6 +30,10 @@ mod merge_poll_tests;
 mod archive_order_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod origin_base_words_tests;
+// Run, Test and Build for a Task, each with a port of the Task's own (b1720).
+mod run;
+#[cfg(all(test, feature = "offscreen"))]
+mod run_tests;
 // The room a Worktree takes and `Clear build output` (build99, t7 and t8).
 mod clear_build;
 pub(in crate::workspace) use clear_build::Build;

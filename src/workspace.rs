@@ -2950,6 +2950,8 @@ pub struct Workspace {
     open_repo: open_repo::State,
     /// The look that cleans away the Worktree of a Task whose pull request was merged, when the setting is on (`auto_clean.rs`, b872).
     auto_clean: auto_clean::State,
+    /// What Run, Test and Build started for each Task, so that a second start goes into the same tab on the same port (`tasks/run.rs`, b1720).
+    task_runs: crate::worktree::run::Runs,
     /// The command lines of the keys that run a program that were said yes to, and the question that is open (`key_run.rs`; kept in the layout file).
     key_run: key_run::Here,
     /// What each new Thread's chip says of where its work will run, and what git said of the folders it looked at (`isolation.rs`).

@@ -436,6 +436,15 @@ pub enum Command {
     /// tasks/clear_build.rs`, and `cursio worktree clear-build` for the same on the command line). Listed where the tab is in a task of Cursio's;
     /// refused while an agent is at work in it.
     ClearBuildOutput,
+    /// The project's dev command started in the Worktree of the task that the tab in front is in, in a tab of its own, on a port that only this task has (`PORT`); the Browser opens on
+    /// the page beside the Thread when the server listens (`worktree/run.rs`, `workspace/tasks/run.rs`, b1720). Listed where the tab is in a task of Cursio's whose project has a dev command.
+    RunTask,
+    /// The project's tests run in the task's Worktree, in a tab of their own. Listed where the project has a `test` command.
+    TestTask,
+    /// The project's build run in the task's Worktree, in a tab of its own. Listed where the project has a `build` command.
+    BuildTask,
+    /// The dev server that `Run task` started for the task is ended (Ctrl-C into its tab). Listed while one is up.
+    StopTaskRun,
     /// A list of the commands whose keys the Keyboard page can change, to pick the one whose key is to be recorded: the pick opens Settings,
     /// Keyboard, with that command's row waiting for the press (`workspace/keybinding_pick.rs`, `SettingsView::show_key_recording`).
     ChangeKeybinding,
@@ -926,6 +935,10 @@ impl Command {
         Command::NextArea,
         Command::PreviousArea,
         Command::ClearBuildOutput,
+        Command::RunTask,
+        Command::TestTask,
+        Command::BuildTask,
+        Command::StopTaskRun,
         Command::ChangeKeybinding,
         Command::CopyVersionInfo,
         Command::TogglePaneStyle,
@@ -1195,6 +1208,10 @@ impl Command {
             Command::NextArea => tr_const!("Move focus to the next area"),
             Command::PreviousArea => tr_const!("Move focus to the previous area"),
             Command::ClearBuildOutput => tr_const!("Clear build output of this Worktree"),
+            Command::RunTask => tr_const!("Run task"),
+            Command::TestTask => tr_const!("Test task"),
+            Command::BuildTask => tr_const!("Build task"),
+            Command::StopTaskRun => tr_const!("Stop task run"),
             Command::ChangeKeybinding => tr_const!("Change keybinding..."),
             Command::CopyVersionInfo => tr_const!("Copy version info"),
             Command::TogglePaneStyle => tr_const!("Use compact pane heads"),
@@ -1331,6 +1348,7 @@ impl Command {
             Command::RailOverFullScreen => Some(tr!("Takes away Cursio's Dock icon at once: it lives in the menu bar. Again to bring it back")),
             Command::ArchiveTask => Some(tr!("Removes the task's Worktree")),
             Command::ClearBuildOutput => Some(tr!("Takes target and .next out of the task's Worktree")),
+            Command::RunTask => Some(tr!("Starts the dev command in the task's Worktree on a port of its own, and opens the Browser on it")),
             Command::CleanUpBranches => Some(tr!("Lists merged branches and those whose upstream is gone, to delete the ticked ones")),
             _ => None,
         }
@@ -1485,6 +1503,10 @@ impl Command {
             | Command::NewTask
             | Command::ArchiveTask
             | Command::ClearBuildOutput
+            | Command::RunTask
+            | Command::TestTask
+            | Command::BuildTask
+            | Command::StopTaskRun
             | Command::Commit
             | Command::Push
             | Command::CreatePullRequest
@@ -1922,6 +1944,10 @@ impl Command {
             Command::NextArea => tr_const!("next area focus move keyboard region panel rail tabs list sessions panes files changes f6 cycle jump switch"),
             Command::PreviousArea => tr_const!("previous area focus move keyboard region panel rail tabs list sessions panes files changes f6 shift cycle jump back"),
             Command::ClearBuildOutput => tr_const!("clear build output worktree task target next cache clean free space disk size delete remove artifacts cargo"),
+            Command::RunTask => tr_const!("run task dev server start serve preview port localhost browser worktree npm pnpm yarn cargo open"),
+            Command::TestTask => tr_const!("test task tests check worktree run jest pytest cargo npm"),
+            Command::BuildTask => tr_const!("build task compile bundle release worktree run cargo npm make"),
+            Command::StopTaskRun => tr_const!("stop task run dev server end kill quit port ctrl c worktree"),
             Command::ChangeKeybinding => tr_const!("keybinding keybindings shortcut shortcuts keys key record rebind remap change set bind chord command keyboard"),
             Command::CopyVersionInfo => tr_const!("copy version info build about which commit macos system arm64 chip issue bug report paste clipboard cursio"),
             Command::TogglePaneStyle => tr_const!("toggle pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller"),
