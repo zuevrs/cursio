@@ -266,6 +266,11 @@ fn ssh_args_for(machine: &MachineConfig, remote: String, windows: bool) -> Vec<S
         "ServerAliveCountMax=3",
         // What matters is in the error; the chatter is not.
         "LogLevel=ERROR",
+        // A `LocalForward` or `RemoteForward` in the person's ssh config for this host would open its port again for every connection that
+        // Cursio makes (one for each command, one for the session), and the second finds the port taken. The forwards that a person wants
+        // are the window's own (`forward.rs`, which does not say this, or it would clear its own `-L`). It follows the person's own
+        // options, as the others do, so a `-o ClearAllForwardings=no` there still wins.
+        "ClearAllForwardings=yes",
     ] {
         args.push("-o".to_string());
         args.push(option.to_string());
@@ -1615,6 +1620,7 @@ mod tests {
     mod install_windows;
     #[cfg(windows)]
     mod stand_in_windows;
+    mod forwardings;
 
     #[test]
     fn a_computer_is_told_from_the_build_it_says_it_is() {
