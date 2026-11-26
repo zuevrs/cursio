@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::widgets::TIP_BESIDE;
-use gpui_kit::{AnyView, App, Pixels, Point};
+use gpui_kit::{AnyView, App, Bounds, Pixels, Point};
 
 /// A card of the strip as it hangs: the card, and what it needs to know of its chip to give way to the chip beside.
 struct Hung {
@@ -19,10 +19,17 @@ struct Hung {
     room: Pixels,
 }
 
+/// Where the chip at `slot` of the strip is drawn. GPUI keeps the box of each child of a scrolling row where the row laid it out, and the scroll moves what is drawn from there (a strip scrolled by
+/// 132 draws its second chip where it laid out its first), so the scroll is added before the box is held up to the pointer: with it left out, a strip that holds more tabs than it shows never
+/// had a card, for the pointer was never on the box that was kept for the chip it rested on.
+fn drawn_at(strip: &ScrollHandle, slot: usize) -> Option<Bounds<Pixels>> {
+    strip.bounds_for_item(slot).map(|laid| Bounds::new(laid.origin + strip.offset(), laid.size))
+}
+
 impl Hung {
     /// Whether the pointer is on the row of the chips but not on this one.
     fn beside(&self, pointer: Point<Pixels>) -> bool {
-        self.strip.bounds_for_item(self.slot).is_some_and(|chip| {
+        drawn_at(&self.strip, self.slot).is_some_and(|chip| {
             let in_the_row = if self.under { pointer.y < chip.bottom() } else { pointer.y > chip.top() };
             in_the_row && !chip.contains(&pointer)
         })
@@ -47,7 +54,7 @@ pub(super) fn hung(
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     move |window, cx| {
         let view = card(window, cx);
-        let Some((slot, chip)) = slot.and_then(|slot| strip.bounds_for_item(slot).map(|chip| (slot, chip))) else {
+        let Some((slot, chip)) = slot.and_then(|slot| drawn_at(&strip, slot).map(|chip| (slot, chip))) else {
             return view;
         };
         let hang = crate::scale::px(TIP_BESIDE);
