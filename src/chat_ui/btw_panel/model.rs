@@ -205,7 +205,7 @@ pub(super) fn body(log: &Log, ui: &Ui) -> Body {
     let busy = turns.last().is_some_and(|last| last.state.busy());
     let settled = turns.last().is_some_and(|last| matches!(last.state, State::Done | State::Stopped));
     let mut earlier: Vec<&Topic> = log.topics.iter().filter(|other| ui.shown.as_deref() != Some(other.id.as_str()) && !other.turns.is_empty()).collect();
-    earlier.sort_by(|a, b| (b.at, b.born).cmp(&(a.at, a.born)));
+    earlier.sort_by_key(|topic| std::cmp::Reverse((topic.at, topic.born)));
     let earlier = earlier
         .into_iter()
         .map(|topic| Row { id: topic.id.clone(), question: topic.opening().to_string(), state: topic.latest().map_or(State::Done, state_of) })
