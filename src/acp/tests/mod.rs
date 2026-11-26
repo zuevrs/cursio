@@ -250,6 +250,9 @@ impl Talk {
                 Out::Stop(stop) => self.stops.push(stop),
                 Out::TurnBegins => self.tree_acts.push("look"),
                 Out::EndCommands => self.tree_acts.push("end"),
+                Out::Answer { reply, said } => {
+                    let _ = reply.send(said);
+                }
             }
         }
     }

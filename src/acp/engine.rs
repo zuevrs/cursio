@@ -168,6 +168,11 @@ pub enum Out {
     /// that was stopped, and what they started (`tree::end_new_since`): a shell, or a program on a terminal that is not its parent's (as Codex runs a single
     /// program, with no shell above it), but not a helper of the agent's own, which keeps its parent's terminal. It is told once for each Stop.
     EndCommands,
+    /// The end of a call of Cursio's own tool at the Thread's address (a question that the person answered, or that a Stop gave up): the program gives it
+    /// to the call when it comes to this item, after the lines that stand before it were written to the agent. A Stop tells the agent to stop first and its
+    /// call ends after that, as the protocol has it for the agent's own requests (`cancel_turn`): an agent that reads the end of its call before the cancel
+    /// may end its turn as one that went well, and the Stop was told as `fine`.
+    Answer { reply: std::sync::mpsc::Sender<Result<crate::mcp::ask::Said, String>>, said: Result<crate::mcp::ask::Said, String> },
 }
 
 /// What a window is told of the conversation, and what is kept of it, to tell

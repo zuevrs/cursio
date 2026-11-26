@@ -387,7 +387,8 @@ impl Engine {
     }
 
     /// What the engine would have sent to the agent under the id of a question of the tool is the answer of the call that waits for it, and
-    /// is not sent: the question was never a request of the agent's.
+    /// is not sent: the question was never a request of the agent's. The call's end is not given here but as an item of the list, `Out::Answer`,
+    /// where the line stood.
     pub(super) fn route_tool_replies(&mut self, out: &mut Vec<Out>) {
         if self.tool_asks.is_empty() {
             return;
@@ -397,8 +398,11 @@ impl Engine {
         let mut told = Vec::new();
         for item in std::mem::take(out) {
             if let Out::Agent(line) = &item
-                && self.answers_a_call(line, &mut told)
+                && let Some(answer) = self.answers_a_call(line, &mut told)
             {
+                // The call's end takes the place of the line in the list: what stands before it, a Stop's `session/cancel` for one, is handed to the agent
+                // first. The call was answered here, in the middle of working out the Stop, and an agent could read the end of its call before the cancel.
+                kept.extend(answer);
                 continue;
             }
             kept.push(item);
@@ -407,23 +411,24 @@ impl Engine {
         *out = kept;
     }
 
-    /// Whether this line is the reply to a question of the tool; if it is, the call that waits for it is answered, and where none waits (the
-    /// question is held), the person's answer is kept for the call that comes.
-    fn answers_a_call(&mut self, line: &str, told: &mut Vec<Out>) -> bool {
+    /// None where this line is not the reply to a question of the tool. Where it is, the call that waits for it is answered by the item that this gives
+    /// for the list to put in the line's place (`Out::Answer`), and where none waits (the question is held), the person's answer is kept for the call that
+    /// comes and there is no item.
+    fn answers_a_call(&mut self, line: &str, told: &mut Vec<Out>) -> Option<Option<Out>> {
         if !line.contains(ID_PREFIX) {
-            return false;
+            return None;
         }
         let Ok(message) = serde_json::from_str::<Value>(line) else {
-            return false;
+            return None;
         };
         let Some(card) = message.get("id").and_then(Value::as_str).filter(|id| id.starts_with(ID_PREFIX)) else {
-            return false;
+            return None;
         };
         if message.get("method").is_some() {
-            return false;
+            return None;
         }
         let Some(waiting) = self.tool_asks.remove(card) else {
-            return false;
+            return None;
         };
         let outcome = message.get("result").and_then(|result| result.get("outcome"));
         let said = match (&waiting.secret, outcome.and_then(|outcome| outcome.get("outcome")).and_then(Value::as_str)) {
@@ -435,16 +440,14 @@ impl Engine {
             (None, _) => Err(CANCELLED.to_string()),
         };
         match waiting.call {
-            Some(call) => {
-                let _ = call.reply.send(said);
-            }
+            Some(call) => Some(Some(Out::Answer { reply: call.reply, said })),
             // Nobody waits: what the person gave is kept for the agent that comes back. A card that was taken away is no answer to keep.
             None => {
                 if let Ok(said @ (Said::Answers(_) | Said::Skipped | Said::Stored { .. })) = said {
                     self.kept_asks.push(Kept { key: waiting.key, said, since: self.now });
                 }
+                Some(None)
             }
         }
-        true
     }
 }
