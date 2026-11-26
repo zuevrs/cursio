@@ -190,7 +190,9 @@ pub(super) struct Where {
 
 /// Where a session ran: its folder alone, for the ways that need nothing more.
 pub(super) fn folder_of(cwd: &Path) -> Where {
-    Where { folder: cwd.to_string_lossy().into_owned(), folder_name: projects::name_of(cwd), ..Where::default() }
+    // The folder that was made for a Thread with no project is called by its two words, as its chip and its tab call it (`thread_scratch::display_name`).
+    let folder_name = crate::thread_scratch::display_name(cwd).unwrap_or_else(|| projects::name_of(cwd));
+    Where { folder: cwd.to_string_lossy().into_owned(), folder_name, ..Where::default() }
 }
 
 /// Where a session ran, with its project and what kind of place the folder is, read from the disk: a worktree is in the project that it belongs to
@@ -208,7 +210,7 @@ pub(super) fn place_of(cwd: &Path, home: Option<&Path>) -> Where {
                 let name = projects::name_of(&project);
                 (project, name, Env::Worktree)
             }
-            None => (cwd.to_path_buf(), projects::name_of(cwd), Env::Plain),
+            None => (cwd.to_path_buf(), crate::thread_scratch::display_name(cwd).unwrap_or_else(|| projects::name_of(cwd)), Env::Plain),
         },
     };
     place.project = root.to_string_lossy().into_owned();
@@ -457,3 +459,7 @@ pub(super) fn layout(input: &Input) -> Layout {
 #[cfg(test)]
 #[path = "session_groups_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "session_group_scratch_tests.rs"]
+mod scratch_tests;

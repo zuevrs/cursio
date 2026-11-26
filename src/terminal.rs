@@ -3026,11 +3026,14 @@ impl Terminal {
         }
     }
 
-    /// The last part of the working directory; `~` for the home directory.
+    /// The last part of the working directory; `~` for the home directory, and the two words of a folder that was made for a Thread with no project (`thread_scratch::display_name`).
     pub fn folder(&self) -> Option<String> {
         let cwd = self.cwd.as_ref()?;
         if home().as_deref() == Some(cwd.as_path()) {
             return Some("~".to_string());
+        }
+        if let Some(words) = crate::thread_scratch::display_name(cwd) {
+            return Some(words);
         }
         cwd.file_name()
             .map(|name| name.to_string_lossy().into_owned())
@@ -3217,6 +3220,10 @@ mod link_news_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "term_tab_title_tests.rs"]
 mod term_tab_title_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "term_scratch_title_tests.rs"]
+mod term_scratch_title_tests;
 
 /// What a Thread keeps of itself when it goes on with another agent (`fix176_thread_across_agents`: title, naming, rows above the session, folder).
 #[cfg(all(test, feature = "offscreen"))]

@@ -208,8 +208,12 @@ pub(super) fn shown_path(full: &str, home: Option<&str>) -> String {
     }
 }
 
-/// The name of the folder: the last word of its path (`~` for the home folder, which has none).
+/// The name of the folder: the last word of its path (`~` for the home folder, which has none), and the two words of a folder that was made for a Thread with no project
+/// (`thread_scratch::display_name`: the folder keeps its own name on the disk, and the path says it).
 pub(super) fn folder_of(path: &str) -> String {
+    if let Some(words) = crate::thread_scratch::display_name_of_shown(path) {
+        return words;
+    }
     // A path of Windows ends in a `\` as often as in a `/` (`C:\Users\me\work\`), which was left as the empty word after it, and the root of a drive has no name above it: it is said as it is.
     let ends: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
     let path = if path.len() > 1 { path.trim_end_matches(ends) } else { path };

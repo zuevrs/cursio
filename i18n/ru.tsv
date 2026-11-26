@@ -3144,6 +3144,21 @@ the system did not say why	система не назвала причину
 Custom model	Своя модель
 # src/storage.rs
 {size} GB	{size} ГБ
+# src/thread_scratch.rs: the date that the folder of a Thread was made at, as the tip of the chip says it (the case that follows a number), and the line of that tip (src/chat_ui/branch_chip.rs)
+{day} January	{day} января
+{day} February	{day} февраля
+{day} March	{day} марта
+{day} April	{day} апреля
+{day} May	{day} мая
+{day} June	{day} июня
+{day} July	{day} июля
+{day} August	{day} августа
+{day} September	{day} сентября
+{day} October	{day} октября
+{day} November	{day} ноября
+{day} December	{day} декабря
+{date} {year}, {time}	{date} {year} г., {time}
+Folder made {when}	Папка создана {when}
 # src/transfer.rs
 {path} is there already. Replace it?	{path} уже есть. Заменить?
 This file is {size}. Move it?	Этот файл весит {size}. Переместить?

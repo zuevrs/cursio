@@ -656,9 +656,16 @@ impl Config {
         self.projects.entry_of(folder).map(|entry| entry.table.about.clone()).unwrap_or_default()
     }
 
-    /// What the project is called where it is drawn: the name that was given it, else the name of its folder (`projects::name_of`).
+    /// What the project is called where it is drawn: the name that was given it, else the name of its folder (`projects::name_of`), and for a folder that was made for a Thread with no project, which keeps its
+    /// date and id on the disk, the two words that every place says for it (`thread_scratch::display_name`).
     pub fn project_name(&self, folder: &Path) -> String {
-        self.projects.entry_of(folder).and_then(|entry| entry.table.about.name.clone()).unwrap_or_else(|| crate::projects::name_of(folder))
+        self.projects.entry_of(folder).and_then(|entry| entry.table.about.name.clone()).unwrap_or_else(|| {
+            #[cfg(feature = "gui")]
+            if let Some(words) = crate::thread_scratch::display_name(folder) {
+                return words;
+            }
+            crate::projects::name_of(folder)
+        })
     }
 
     /// The logo that was given the project, if one was.
