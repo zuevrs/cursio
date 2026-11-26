@@ -59,6 +59,13 @@ pub(super) fn inside(inner: Box4, outer: Box4) -> bool {
     inner.0 >= outer.0 - 0.5 && inner.1 >= outer.1 - 0.5 && inner.0 + inner.2 <= outer.0 + outer.2 + 0.5 && inner.1 + inner.3 <= outer.1 + outer.3 + 0.5
 }
 
+/// `inner` is inside `outer` to the whole point, not the half: a box is placed by the offsets of the boxes that hold it, each rounded to a whole point, and cut to its size from edges that are
+/// rounded the same way, so where the lines over the foot of a card are not a whole number of points high the foot can stand a point lower than the heights over it add up to (the buttons
+/// of a card of 276 points end a point under the room that holds them, and are drawn as they were). A button that is cut by the card's edge is more than that.
+pub(super) fn inside_to_a_point(inner: Box4, outer: Box4) -> bool {
+    inside((inner.0 + 0.5, inner.1 + 0.5, inner.2 - 1.0, inner.3 - 1.0), outer)
+}
+
 /// The window drawn so that the card of ask 1 is `card` points wide. A pane of 360 points in the window of the app gives the card 276 (the
 /// pane has margins of its own and so has the thread), and the window of a chat alone gives it what is left after the thread's margins only.
 pub(super) fn drawn_with_card_of(window: &mut Window, cx: &mut App, card: f32) -> Boxes {
@@ -173,10 +180,7 @@ fn no_button_of_the_permission_card_is_outside_it_at_360_points_and_at_a_wide_pa
             let room = inner(boxes["chat-ask-1"]);
             for name in BUTTONS {
                 let button = pill(*boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn in a card of {card}: {:?}", names_with(&boxes, "chat-ask-"))));
-                // To the whole point, not the half: a box is placed by the offsets of the boxes that hold it, each rounded to a whole point, and cut to its size from edges that are rounded the
-                // same way, so where the lines over the foot are not a whole number of points high the foot can stand a point lower than the heights over it add up to.
-                let to_a_point = (button.0 + 0.5, button.1 + 0.5, button.2 - 1.0, button.3 - 1.0);
-                assert!(inside(to_a_point, room), "{name} {button:?} is outside the room {room:?} of a card of {card} points");
+                assert!(inside_to_a_point(button, room), "{name} {button:?} is outside the room {room:?} of a card of {card} points");
             }
         }
         // At the narrowest `Reject` and `Allow once` stay together, the first left of the second.
