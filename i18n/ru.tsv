@@ -3391,3 +3391,6 @@ Empty: it is called This Mac.	Пусто: он называется This Mac.
 {count} file	{count} файл	{count} файла	{count} файлов
 {agent} has no second screen: {why}	У {agent} нет второго экрана: {why}
 Its agent wrote to it after you archived it.	Её агент писал в неё после того, как вы её архивировали.
+Mute tab	Заглушить вкладку
+Unmute tab	Снять заглушение вкладки
+mute tab unmute silence quiet banner sound bell dock notification notifications speak	заглушить вкладку снять заглушение тишина тихо баннер звук колокольчик док уведомление уведомления озвучка
