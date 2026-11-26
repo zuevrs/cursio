@@ -72,6 +72,10 @@ mod disk_failure_tests;
 mod away_status_tests;
 // The number on the Dock icon: the Badge cells of the grid asked of the queue and the tabs (`build105`, `build106`, `fix163`).
 mod dock_count;
+// The menu on the app's icon, from the shell's side: made again whenever the rail is, given to the system when it changed, and what its lines do (`dock_menu.rs`, b2579).
+mod dock_menu;
+#[cfg(all(test, feature = "offscreen"))]
+mod dock_menu_tests;
 // Where the window lives on a PC while nobody looks at it: the icon in the notification area, the keys that work from any program, going away to the tray and coming back (`build300`).
 #[cfg(windows)]
 mod place;
@@ -340,6 +344,8 @@ pub struct Shell {
     waiting_hotkey: Option<Hotkey>,
     waiting_problem: Option<String>,
     waiting_jumped: rail::Jumped,
+    /// What the menu on the app's icon was given last (`dock_menu`).
+    dock: crate::dock_menu::Kept,
     /// Everything that waits for the user, once each, however many places say it (see `asking`).
     asks: crate::waiting::Queue,
     /// The ask that the answer held on the rail was picked for, and the pane it is of: it goes to that ask, or to none.
@@ -609,6 +615,7 @@ impl Shell {
             waiting_hotkey: None,
             waiting_problem: None,
             waiting_jumped: rail::Jumped::default(),
+            dock: crate::dock_menu::Kept::default(),
             asks: crate::waiting::Queue::default(),
             rail_asked: None,
             asks_counted: 0,
@@ -3160,6 +3167,7 @@ impl Shell {
         self.wake_watching(window, cx);
         self.read_far_menu(&agents, window, cx);
         self.sync_asks(window, cx);
+        self.keep_dock_menu(&agents, cx);
         if self.rail_card.as_ref().is_some_and(|key| !agents.iter().any(|agent| &agent.key == key)) {
             // The agent is gone, and so is its card.
             self.rail_card = None;

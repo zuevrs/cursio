@@ -3630,3 +3630,6 @@ The file of the look {name} is already gone.	Файл оформления {name
 Close {n} locked tab? Do it again to confirm	Закрыть {n} заблокированную вкладку? Повторите, чтобы подтвердить	Закрыть {n} заблокированные вкладки? Повторите, чтобы подтвердить	Закрыть {n} заблокированных вкладок? Повторите, чтобы подтвердить
 Locked {name}: its tabs ask before they close	Проект {name} заблокирован: его вкладки спросят перед закрытием
 No answer for a few seconds	Нет ответа уже несколько секунд
+# src/dock_menu.rs
+Recent Projects	Недавние проекты
+That line of the menu is not there any more, so nothing was opened.	Этой строки в меню уже нет, поэтому ничего не открыто.

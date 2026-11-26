@@ -30,6 +30,9 @@ pub enum Asked {
     /// A `cursio://` link, as it was written (`cursio ADDRESS`, and the launcher of a PC for a link that was pressed in a browser, a tracker or a notification): the window reads it as it reads the one that
     /// the system hands over (`deeplink::parse`) and does what that one does. Only a person's call asks it; what is no link of ours, or is refused, is answered in a sentence.
     Link(String),
+    /// The line of the menu on the app's icon that has this number among the tasks (`dock_menu::tasks`): what a task of the Jump List of Windows asks of the window that runs when it starts the program with
+    /// `--dock-action N`.
+    Dock(usize),
 }
 
 /// What came of putting a question to the window.
@@ -265,6 +268,7 @@ pub fn question(asked: &Asked) -> String {
         Asked::Go(pane) => format!("go {pane}"),
         Asked::Show => "show".to_string(),
         Asked::Link(link) => format!("link {}", encode_link(link)),
+        Asked::Dock(number) => format!("dock {number}"),
     }
 }
 
@@ -302,6 +306,7 @@ pub fn parse(line: &str) -> Option<Asked> {
         "open" if !rest.is_empty() => Some(Asked::Open(decode(rest)?)),
         "go" => rest.parse().ok().map(Asked::Go),
         "link" if !rest.is_empty() => String::from_utf8(unescape(rest)?).ok().map(Asked::Link),
+        "dock" => rest.parse().ok().map(Asked::Dock),
         _ => None,
     }
 }
@@ -413,5 +418,7 @@ mod plist_tests;
 mod answer_tests;
 #[cfg(test)]
 mod link_tests;
+#[cfg(test)]
+mod dock_tests;
 #[cfg(all(test, windows))]
 mod windows_tests;
