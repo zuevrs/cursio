@@ -21,7 +21,7 @@ fn frame(end: Option<f32>, working: bool, items: usize) -> Frame {
 
 /// Where the end of an answer is that is whole in the room with `spare` points over the line that the list keeps its last row from the foot by.
 fn end_with(spare: f32) -> f32 {
-    BOTTOM - S5 - spare
+    BOTTOM - END - spare
 }
 
 /// A page that holds for the item 5 of six, whose row was drawn at its line, in a turn at work whose answer ends `spare` points over that line.
@@ -39,7 +39,7 @@ fn a_turn_that_ends_with_its_end_in_plain_view_but_short_of_the_air_hands_the_en
     // The turn is over and the row that ends it is the last, and is not drawn yet: it is looked at in the next frame, with the room that there was.
     assert!(page.frame(&frame(None, false, 7)).is_some());
     assert!(page.holds());
-    // It is drawn, and the end has come down: it is in plain view, 4 points over the foot, and the list keeps 24.
+    // It is drawn, and the end has come down: it is in plain view, a few points over the foot and inside the air that the list keeps.
     assert_eq!(page.frame(&frame(Some(end_with(4.0) + HANG), false, 7)), Some(0.0), "no room is under the end in the frame that gives it to the follow");
     assert_eq!(page.why(), Some(Why::Over));
     assert!(!page.holds());

@@ -39,7 +39,7 @@ fn working() -> Page {
     // Mended to the new fact (fix208_thread_send_to_top, the owner's A579): the second frame of the work had the end of the last row below the box (none:
     // not drawn), and the page lets go of the message for the follow of the end in a frame like that once the message has landed (`Held::outgrown`). What
     // the fold is about is the work of a turn whose rows from the message on still come to no more than the room: the last row ends in sight.
-    assert!(page.frame(&frame(16, Some(BOTTOM - S5 - 50.0), 880.0, true, false)).is_some());
+    assert!(page.frame(&frame(16, Some(BOTTOM - END - 50.0), 880.0, true, false)).is_some());
     page
 }
 

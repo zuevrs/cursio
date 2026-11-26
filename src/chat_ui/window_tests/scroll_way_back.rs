@@ -293,5 +293,5 @@ fn with_the_range_of_the_library_one_big_event_down_stops_short_of_the_end(cx: &
     record(&format!("cause\trec_short\t{above:.0} above the end\tONE event down\tthe rows went {:.1}\twith the library's range", way.total()));
     assert_eq!(way.arrival(), None, "the list never said it was at the end after ONE event");
     assert!(way.frames.last().is_some_and(|frame| frame.up && frame.pill), "and the way back to the latest stays");
-    assert!((way.total() + (above - (S4 + S5))).abs() < 1.5, "the rows went {:.1}: the way to the end of the rows ({:.1}) and not the padding under them", way.total(), above - (S4 + S5));
+    assert!((way.total() + (above - (S4 + END))).abs() < 1.5, "the rows went {:.1}: the way to the end of the rows ({:.1}) and not the padding under them", way.total(), above - (S4 + END));
 }

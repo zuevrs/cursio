@@ -2,12 +2,12 @@
 //! copy of Cursio's own, with TWO differences: the wheel handler that covers the list (`ScrollBounce`) measures the range of the list with the list's padding in it, and
 //! the foot of the list lets go of its rows while the way back to the latest is up, so that the way back has clear ground to stand on (`with_foot`).
 //!
-//! Why a copy. The Thread's list is padded (`S4` over the first row, `S5` under the last, `TODOS_ROOM` more over the first while the drawer of
+//! Why a copy. The Thread's list is padded (`S4` over the first row, `END` under the last, `TODOS_ROOM` more over the first while the drawer of
 //! to-dos is open), and GPUI's `ListState` clamps its own scroll with the padding in the range (`list.rs`, `scroll`: `height + padding.top +
 //! padding.bottom - bounds`), while the library's `ScrollableMask` takes the range from `ScrollbarHandle::content_size`, which for a `ListState`
 //! is the rows alone (`viewport + max_offset_for_scrollbar`). At the exact end the list stands at the end of its padded range, the handler thinks
 //! the end is `padding` points above that, clamps the current offset to it, and so the first event upward leaves the padding in ONE frame:
-//! every row goes down by what the hand moved PLUS the padding (40 points, 80 with the drawer open; the scan is
+//! every row goes down by what the hand moved PLUS the padding (`S4` and `END`, and `TODOS_ROOM` more with the drawer open; the scan is
 //! `chat_ui/window_tests/scroll_scan.rs`, the proof `scroll_proof.rs`). `ListState` keeps its padding private and the library keeps the state's
 //! only field private, so no caller outside the library can give the handler a range of its own: this copy can. Everything but the handle of the
 //! handler is the library's line for line, so that no row, no pill and no scrollbar is drawn otherwise; when the library measures the handler's range

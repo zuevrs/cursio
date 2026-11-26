@@ -1,6 +1,6 @@
 //! What carries the jump (`fix162_thread_scroll_jumps`, t2). The scan (`scroll_scan`) found that ONE wheel event from the exact end of a Thread
-//! moves every row by what the hand moved PLUS 40 points (16 over the first row and 24 under the last: `S4` and `S5`, the padding of the
-//! list), and by 80 where the drawer of to-dos is open (`TODOS_ROOM` is part of the padding over the first row). From a place above the end the
+//! moves every row by what the hand moved PLUS the padding of the list (`S4` over the first row and `END` under the last), and by `TODOS_ROOM` more
+//! where the drawer of to-dos is open (it is part of the padding over the first row). From a place above the end the
 //! same event moves the rows by exactly what the hand moved. The rule these tests hold is the one the owner's recording asks for: the list
 //! must not move by more than the hand moves it.
 //!
@@ -108,7 +108,7 @@ fn one_event_moves_the_rows_by_what_the_hand_moved_in(cx: &mut TestAppContext, t
         "{} runs moved the list by more than the hand moved it (the padding of the list is {} over the first row and {} under the last, {} more over the first where the drawer of to-dos is open):\n{}\n\nthe first of them:\n{first_told}",
         faults.len(),
         S4,
-        S5,
+        END,
         TODOS_ROOM,
         faults.join("\n"),
     );
@@ -147,7 +147,7 @@ fn the_pieces_of_the_rule_hold_every_scene_of_the_scan() {
 fn the_heights_that_could_have_carried_the_jump_are_written_down(cx: &mut TestAppContext) {
     note("heights\tthing\tpoints");
     note(&format!("heights\tS4 (the list's padding over the first row)\t{S4}"));
-    note(&format!("heights\tS5 (the list's padding under the last row)\t{S5}"));
+    note(&format!("heights\tEND (the list's padding under the last row)\t{END}"));
     note(&format!("heights\tTODOS_ROOM (added to the padding over the first row while the drawer of to-dos is open)\t{TODOS_ROOM}"));
     note(&format!("heights\tNEW_LINE_ROW (the line that says New, without its gap)\t{}", rows::NEW_LINE_ROW));
     note(&format!("heights\tlive_line::ROOM (the line of the agent at work)\t{}", super::super::live_line::ROOM));
@@ -245,7 +245,7 @@ fn bare_list(cx: &mut TestAppContext, own: bool, pt: f32, pb: f32, by: f32) -> f
     mode(&moves).expect("rows are drawn in both frames")
 }
 
-/// The paddings that the bare lists are tried with: none, over only, under only, the Thread's own (`S4`, `S5`), and the Thread's with the drawer.
+/// The paddings that the bare lists are tried with: none, over only, under only, one of the Thread's size (`S4` over, `S5` under), and that with the drawer.
 const PADDINGS: [(f32, f32); 5] = [(0.0, 0.0), (16.0, 0.0), (0.0, 24.0), (16.0, 24.0), (56.0, 24.0)];
 
 #[gpui_kit::test]
@@ -286,7 +286,7 @@ fn the_threads_own_scroller_moves_the_rows_by_what_the_hand_moved_whatever_the_p
 #[gpui_kit::test]
 fn with_the_range_of_the_library_the_thread_jumps_by_its_padding(cx: &mut TestAppContext) {
     // The cause on the Thread itself: the range that the library's handler measures is the only difference, and the first event from the end then
-    // moves the rows by the padding of the list (S4 and S5: 40 points; 80 where the drawer of to-dos is open).
+    // moves the rows by the padding of the list (S4 and END; `TODOS_ROOM` more where the drawer of to-dos is open).
     //
     // Mended to the new fact (build308, F02). The handler of the Thread's list is the kit's `ScrollBounce` again, as for the bare list of the first
     // test of this file, and with it the first event moves the rows by the LARGER of the hand and the padding (40 for a hand of 8; 80 with the
@@ -295,7 +295,7 @@ fn with_the_range_of_the_library_the_thread_jumps_by_its_padding(cx: &mut TestAp
     // jump for the list running into its end), and that is the band's, not the range's (`thread_rubber_band` holds the band).
     let _library = scroller::library_range::ask();
     let _still = scroller::band_still::ask();
-    for (name, plus) in [("rec_short", S4 + S5), ("todos", S4 + S5 + TODOS_ROOM)] {
+    for (name, plus) in [("rec_short", S4 + END), ("todos", S4 + END + TODOS_ROOM)] {
         let opened = scene_named(name).open(cx, BIG);
         opened.put(cx, Start::End);
         let scan = opened.scan(cx, Wheel::Pixels(8.0));

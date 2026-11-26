@@ -87,9 +87,9 @@ impl Look {
     }
 
     /// How tall everything is that the list has to hold when the rows are alone in it: the rows, the `S4` that the list keeps over the first and the air under the last,
-    /// which is the `S5` of the list or, where a strip lies over it, the strip's reach.
+    /// which is the `END` of the list or, where a strip lies over it, the strip's reach.
     fn needs(&self) -> f32 {
-        self.rows() + S4 + S5.max(if self.strip { STRIP } else { 0.0 })
+        self.rows() + S4 + END.max(if self.strip { STRIP } else { 0.0 })
     }
 
     /// Whether the rows, the air and the strip fit the box: nothing is to scroll.

@@ -31,7 +31,7 @@
 //!
 //! The strip has no motion of its own and no height in the flow, so the box of the list keeps its height and the room under the end of the Thread is never asked to give
 //! anything up (`rest.rs`, `Room::give_up`): a chip that comes or goes moves no row, in a pane with room and in one without. It lies over the last points of the Thread's
-//! own room under its end (`S5`, 24, and `STRIP` is 27), and the strips that stand over the field in the flow (the tray of what runs, the notice of another branch, the line
+//! own room under its end (`END`, which is no less than `STRIP`, 27), and the strips that stand over the field in the flow (the tray of what runs, the notice of another branch, the line
 //! that goes on after a restart) are given `STRIP` more under them while it is there (`lift`). (When the row was in the flow it took its height from the box of the list in
 //! the frame in which its first chip came and gave it back in the frame in which its last went, and a pane without room rose by that height in a glide.)
 
@@ -76,8 +76,8 @@ pub(super) struct Foot {
 
 /// How tall the strip is: the box of the working line (`CHIP`, 26, which is the height of the row of Cursor's bar) and the point of the strip's own edge (its `border: 1px`).
 /// A chip (`PILL`, 24) stands in the middle of what is under that edge, with a point of air over it and under it, between the strip's line and the field's. It was `CHIP + 2`
-/// (28, a point and a half of air), a band 64 per cent of the one-row field's 44 that read as a second row; this is 61 per cent. The Thread keeps `S5` clear under its end, so
-/// the strip lies over the last 3 points of that air.
+/// (28, a point and a half of air), a band 64 per cent of the one-row field's 44 that read as a second row; this is 61 per cent. The Thread keeps `END` clear under its end, which
+/// is as much as the strip is high, so the strip lies over the last of that air and never over a row.
 pub(super) const STRIP: f32 = CHIP + 1.0;
 
 /// How far in from each end of the strip the first and the last of what it holds stand: 8, the `4px 8px` of the toggle that opens the list in Cursor's bar (it was 12, which kept

@@ -686,13 +686,13 @@ fn the_end_of_a_followed_turn_leaves_the_view_at_the_end_with_no_room(cx: &mut T
 
 // A LATE ANSWER (the agent thinks for 1.8 s before its first word, so the message has risen to its line and the page holds it there): the answer is whole in the room that the page
 // keeps under the message, and the turn ends in the breath after its words (where motion is wanted, before the pace that brings them into view, `reveal`, is done with them). Its last row,
-// with the line of its buttons in it, then ends in plain view but within the `S5` of air that the list keeps under it, so the line is under the strip that is docked on the field's top
+// with the line of its buttons in it, then ends in plain view but within the `END` of air that the list keeps under it, so the line is under the strip that is docked on the field's top
 // edge: the page took the end for one that is in sight and kept the room under it, and the list stood where it stood until a wheel step took it to the end (the pins of `last_row_air.rs`
 // say how much air the last row has when the list is at the end).
 
 /// What a Thread stands at when the turn of a late answer is over and all of its words are in view, in a pane `height` points tall.
 struct Late {
-    /// How far under the last row of the answer (its copy line is in the row) the foot of the list is: the air, of which the list keeps `S5` at the end.
+    /// How far under the last row of the answer (its copy line is in the row) the foot of the list is: the air, of which the list keeps `END` at the end.
     air: f32,
     /// Where the buttons under the answer end, and the foot of the list's box.
     buttons_end: Option<f32>,
@@ -735,7 +735,7 @@ fn after_a_late_answer(height: f32, cx: &mut TestAppContext) -> Late {
     }
 }
 
-/// An answer that comes late and is whole in the room under its message is followed to its end when its last row ends within the `S5` that the list keeps under it once the turn is over,
+/// An answer that comes late and is whole in the room under its message is followed to its end when its last row ends within the `END` that the list keeps under it once the turn is over,
 /// and its buttons are in plain sight; an answer that ends with that air has the page keep the message at its line and the room it did not use.
 /// Each pane is made as tall as the answer needs for its last row to end `air` points over the foot (a pane that is far taller says how tall the answer is), with the move of the message to its
 /// line off, as a script draws it, and on.
@@ -748,18 +748,18 @@ fn a_late_answer_whose_last_row_comes_into_the_air_of_the_list_as_the_turn_ends_
         for air in [2.0f32, 10.0, 22.0, 30.0, 40.0] {
             let late = after_a_late_answer((900.0 - (tall.air - air)).round(), cx);
             let mut wrong = Vec::new();
-            if air < S5 {
+            if air < END {
                 if !late.follows {
                     wrong.push("the list does not follow the end".to_string());
                 }
-                if late.air < S5 - 0.5 {
-                    wrong.push(format!("the last row has {} points under it at the foot, and the list keeps {}", late.air, S5));
+                if late.air < END - 0.5 {
+                    wrong.push(format!("the last row has {} points under it at the foot, and the list keeps {}", late.air, END));
                 }
             } else if !late.holds || (late.line - BLOCK_GAP).abs() > 1.0 || (late.air - air).abs() > 1.0 {
                 wrong.push(format!("the last row ends with the air that the list keeps, and the page keeps the message at its line and the list where it stands: holds {}, line {}, air {}", late.holds, late.line, late.air));
             }
-            if late.buttons_end.is_none_or(|end| end > late.foot - S5 + 0.5) {
-                wrong.push(format!("the buttons end at {:?}, under the air that the list keeps ({} over its foot)", late.buttons_end, late.foot - S5));
+            if late.buttons_end.is_none_or(|end| end > late.foot - END + 0.5) {
+                wrong.push(format!("the buttons end at {:?}, under the air that the list keeps ({} over its foot)", late.buttons_end, late.foot - END));
             }
             if late.pill {
                 wrong.push("the way back to the latest is drawn for a reader who watched the turn from the end".to_string());
@@ -963,11 +963,11 @@ fn burst(count: usize) -> String {
 }
 
 /// Whether the list stands as it should after an answer that is taller than the box: the page let go, the list follows its end, there is no room under it, and the
-/// last row is at the foot of the box less the `S5` that the list keeps under it and the line of the live work (`live_line::ROOM`).
+/// last row is at the foot of the box less the `END` that the list keeps under it and the line of the live work (`live_line::ROOM`).
 fn the_foot_is_followed(seen: &Seen, cx: &mut TestAppContext) -> Result<(), String> {
     let (held, follows, room, gap) = (seen.holds(cx), seen.follows(cx), seen.room(), seen.gap(cx));
     let no_room = room.is_none_or(|(_, height)| height <= 0.5);
-    let at_the_foot = gap.is_some_and(|gap| (-(S5 + 28.0 + 24.0)..=0.5).contains(&gap));
+    let at_the_foot = gap.is_some_and(|gap| (-(END + 28.0 + 24.0)..=0.5).contains(&gap));
     if held || !follows || !no_room || !at_the_foot {
         return Err(format!("holds {held}, follows {follows}, room {room:?}, the end of the answer {gap:?} from the foot"));
     }
