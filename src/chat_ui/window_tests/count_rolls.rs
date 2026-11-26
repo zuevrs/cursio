@@ -1,7 +1,7 @@
 //! The counts of a Thread at work roll to their next number (b2033, R02 of the study of how an agent's work is said; `gif_count_roll`; way A: the whole label rolls, one
-//! roll of a third of a second, held for at least `HOLD` from the last): the line of a run that goes on (`Explored 12 files` into `Explored 40 files`) and the time of the
-//! live line (`10s` into `11s`). A turn that is over has a plain line, and a number that did not change never rolls. The data is in `tests/count_rolls.rs`; a roll is told
-//! to a script by a second name on the box of the label, `-rolling`, for as long as it goes on.
+//! roll of a third of a second, held for at least `HOLD` from the last): the line of a run that goes on (`Explored 12 files` into `Explored 40 files`). The seconds of the live
+//! line, of a start and of a stop are no counts that roll: they change where they stand (`seconds_in_place.rs`). A turn that is over has a plain line, and a number that did not
+//! change never rolls. The data is in `tests/count_rolls.rs`; a roll is told to a script by a second name on the box of the label, `-rolling`, for as long as it goes on.
 
 use super::follow_and_line::began;
 use super::thought_line::{Drawn, at_rest, ended, message, tell};
@@ -96,31 +96,5 @@ fn a_run_that_is_loaded_with_its_turn_over_is_plain_words(cx: &mut TestAppContex
     .unwrap();
 }
 
-#[gpui_kit::test]
-fn the_time_of_the_line_rolls_to_its_next_second_when_the_hold_is_over(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
-    let at_send = vec![message("fix the build"), Event::Started, Event::Working { doing: None, secs: 0 }];
-    let (_guard, handle, terminal, view) = chat_window(cx, true, at_send);
-    cx.update_window(handle, |_, window, cx| {
-        at_rest(window, cx);
-        // The turn's clock reaches ten seconds, and the line says it from there.
-        tell(window, cx, &terminal, &view, vec![Event::Working { doing: None, secs: 10 }]);
-        let ten = frames_of(window, cx);
-        assert!(ten.contains_key("chat-live-time"), "the time is said from ten seconds: {:?}", names_of(&ten, "chat-live"));
-        assert!(!ten.contains_key("chat-live-time-rolling"), "its first number comes as it is");
-        // The next second comes after the 1.2 s that a count is held for: it rolls in.
-        widgets::advance_clock(Duration::from_millis(1300));
-        tell(window, cx, &terminal, &view, vec![Event::Working { doing: None, secs: 11 }]);
-        let eleven = frames_of(window, cx);
-        assert!(eleven.contains_key("chat-live-time-rolling"), "the next second rolls in once the 1.2 s are over: {:?}", names_of(&eleven, "chat-live"));
-        let after_roll = at(window, cx, 400);
-        assert!(after_roll.contains_key("chat-live-time") && !after_roll.contains_key("chat-live-time-rolling"), "and it stands still after the roll: {:?}", names_of(&after_roll, "chat-live"));
-        // A second that comes inside the hold waits for it: the line goes on saying the last number, and then rolls to the latest.
-        tell(window, cx, &terminal, &view, vec![Event::Working { doing: None, secs: 12 }]);
-        let held = at(window, cx, 300);
-        assert!(!held.contains_key("chat-live-time-rolling"), "a second that is 300 ms after the last roll is held: {:?}", names_of(&held, "chat-live"));
-        let later = at(window, cx, 1000);
-        assert!(later.contains_key("chat-live-time-rolling"), "and it rolls when the hold is over: {:?}", names_of(&later, "chat-live"));
-    })
-    .unwrap();
-}
+// The test that stood here pinned the ROLL of the time of the live line (`10s` into `11s`, held for 1.2 s). The time is plain words now and changes where it stands, a second at a
+// time (`seconds_in_place.rs`): a roll that a deliberate change took away is a pin of the old look, and it is deleted and not mended to something that is not a roll.

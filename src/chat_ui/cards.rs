@@ -426,7 +426,9 @@ impl RenderOnce for Starting {
                     .text_size(px(THREAD_ROW))
                     .text_color(dim(theme))
                     .child(widgets::spinner(crate::controls::ICON_SMALL, theme.working(), "chat-starting"))
-                    .child(SharedString::from(words)),
+                    // The words are set in digits of one width, so that the count that a long start has (`Starting omp… 14s`) changes where it stands, a second at a time, and moves nothing
+                    // beside it; it is plain text and rolls no more.
+                    .child(named(div().min_w_0().font_features(motion::tabular()).child(SharedString::from(words)), || "chat-starting-words".to_string())),
                 || "chat-starting".to_string(),
             )
         };

@@ -564,6 +564,8 @@ mod quiet_stopped_line;
 mod failed_turn_card;
 mod tabular_figures;
 mod count_rolls;
+// The seconds that a Thread at work counts (the time of the live line, the count of a start, the count of a Stop) change where they stand, a second at a time, and never roll.
+mod seconds_in_place;
 mod verb_entry;
 mod say_it_once;
 mod command_row_plain;

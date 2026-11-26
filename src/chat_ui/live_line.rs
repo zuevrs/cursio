@@ -1076,12 +1076,13 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
         .when_some(line.tries.clone(), |this, tries| {
             this.child(named(counts(div().flex_none()).child(SharedString::from(format!("\u{b7} {tries}"))), || "chat-live-tries".to_string()))
         })
-        // How long the turn has gone on rolls to its next number (`motion::Rolling`, a count: only a number that moved makes it roll). Its box is also named by
-        // its words, so that a script reads how long a stop has been counted (`chat-live-time-4s`).
+        // How long the turn has gone on is plain words in digits of one width, which change where they stand once a second and roll no more: a time that rolled each second asked
+        // for a look at the line all the time (`motion::Rolling` stays for the counts of rows). Its box is also named by its words, so that a script reads how long a stop has been
+        // counted (`chat-live-time-4s`).
         .when_some(line.time.clone(), |this, time| {
             let says = crate::probe::slug(&time, || "time".to_string());
-            let rolling = motion::Rolling::new("chat-live-time-roll", SharedString::from(format!("\u{b7} {time}")), THREAD_ROW, dim(theme)).count().natural().probe("chat-live-time");
-            this.child(named(div().flex_none().child(rolling), move || format!("chat-live-time-{says}")))
+            let words = counts(div().flex_none()).child(SharedString::from(format!("\u{b7} {time}")));
+            this.child(named(named(words, || "chat-live-time".to_string()), move || format!("chat-live-time-{says}")))
         })
         // A narrow pane cuts these words with an ellipsis and never wraps them: the line is one line.
         .when_some(line.quiet.clone(), |this, quiet| {
@@ -1097,7 +1098,7 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
         // A Stop that the agent has not heard: in the warning ink, which reads as text (`legible`), cut by an ellipsis in a narrow pane as the others are.
         .when_some(line.not_stopped.clone(), |this, not_stopped| {
             let says = crate::graphemes::head(&crate::probe::slug(&not_stopped, || "not-stopped".to_string()), 64).to_string();
-            let words = div().min_w_0().truncate().text_color(legible(theme.warn, theme)).child(SharedString::from(format!("\u{b7} {not_stopped}")));
+            let words = counts(div().min_w_0().truncate()).text_color(legible(theme.warn, theme)).child(SharedString::from(format!("\u{b7} {not_stopped}")));
             this.child(named(named(words, || "chat-live-not-stopped".to_string()), move || format!("chat-live-not-stopped-says-{says}")))
         })
         .when(line.stop, |this| this.child(div().flex_none().ml(px(S1)).child(stop_button(theme, view, cx))))

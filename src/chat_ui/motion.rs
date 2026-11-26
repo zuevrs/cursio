@@ -379,9 +379,6 @@ pub(super) struct Rolling {
     colour: gpui_kit::Hsla,
     /// The words are a count (`Roll::say_count`): the digits stand each in the same width (`tabular`), and the line rolls only where a number changed.
     count: bool,
-    /// The line is as wide as its words and no wider, one flex item among others (the time at the end of the live line), where a line that is
-    /// not has the width it is given and is cut with an ellipsis where that is less than its words.
-    natural: bool,
     /// The name that a script finds the line by, on its box (it stands for the roll too).
     probe: Option<String>,
     /// The words shimmer while the line stands at rest (the status of a subagent at work, Cursor's `shimmer`): this tells the shimmer from the others of the window.
@@ -390,7 +387,7 @@ pub(super) struct Rolling {
 
 impl Rolling {
     pub(super) fn new(id: impl Into<ElementId>, words: impl Into<SharedString>, size: f32, colour: gpui_kit::Hsla) -> Self {
-        Self { id: id.into(), words: words.into(), size, colour, count: false, natural: false, probe: None, shimmer: None }
+        Self { id: id.into(), words: words.into(), size, colour, count: false, probe: None, shimmer: None }
     }
 
     /// The words shimmer while the line is at rest (a roll to new words is plain), where motion is wanted: the sweep of `widgets::Shimmer`, named `id`.
@@ -405,12 +402,6 @@ impl Rolling {
         self
     }
 
-    /// The line is as wide as its words (a flex item that is never cut).
-    pub(super) fn natural(mut self) -> Self {
-        self.natural = true;
-        self
-    }
-
     /// The name of the line's box for a script.
     pub(super) fn probe(mut self, name: impl Into<String>) -> Self {
         self.probe = Some(name.into());
@@ -420,11 +411,10 @@ impl Rolling {
 
 impl RenderOnce for Rolling {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let (size, colour, count, natural) = (self.size, self.colour, self.count, self.natural);
-        let shimmer = self.shimmer.clone().filter(|_| !count && !natural);
+        let (size, colour, count) = (self.size, self.colour, self.count);
+        let shimmer = self.shimmer.clone().filter(|_| !count);
         let line = move |words: &str| {
-            let line = div().text_size(px(size)).text_color(colour);
-            let line = if natural { line.flex_none().whitespace_nowrap() } else { line.min_w_0().truncate() };
+            let line = div().text_size(px(size)).text_color(colour).min_w_0().truncate();
             let line = if count { line.font_features(tabular()) } else { line };
             line.child(SharedString::from(words.to_string()))
         };
@@ -473,10 +463,10 @@ impl RenderOnce for Rolling {
                 // from under it, a whole line each (translateY from 100% to 0 and from 0 to -100%).
                 let room = div().relative().overflow_hidden().h(px(height));
                 let room = if count {
-                    // A count is a flex item among others (the time at the end of the live line, the words of a fold line before its chevron): the new words
+                    // A count is a flex item among others (the words of a fold line before its chevron): the new words
                     // stand in the flow, so that the box is as wide as they are and nothing beside it moves for the roll, and the old ones hang over them.
-                    let room = if natural { room.flex_none() } else { room.min_w_0() };
-                    room.child(line(leaving).absolute().left_0().w_full().top(px(-way * height)).opacity(1.0 - way))
+                    room.min_w_0()
+                        .child(line(leaving).absolute().left_0().w_full().top(px(-way * height)).opacity(1.0 - way))
                         .child(line(coming).relative().top(px((1.0 - way) * height)).opacity(way))
                 } else {
                     room.min_w_0()

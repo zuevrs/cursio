@@ -103,7 +103,7 @@ impl PlatformTextSystem for Figures {
 }
 
 /// A window test over the text system of `Figures`, run as `#[gpui_kit::test]` runs one.
-fn over_figures(name: &'static str, body: fn(&mut TestAppContext)) {
+pub(super) fn over_figures(name: &'static str, body: fn(&mut TestAppContext)) {
     gpui_kit::run_test(
         1,
         &[],
@@ -212,8 +212,8 @@ fn the_time_of_the_line_counts_in_one_width_for_all_of_the_seconds_that_have_two
     let (_guard, handle, terminal, view) = chat_window(cx, true, at_send());
     drawn(cx, handle, &view);
     let mut widths: Vec<(u64, f32)> = Vec::new();
-    // The turn's clock is told a second at a time, each a third of a second more than the hold of a line that counts after the one before: every look finds the number
-    // changed and the hold over, so what is drawn is the number of that second.
+    // The turn's clock is told a second at a time, and every look is drawn after the number changed, so what is drawn is the number of that second (the time is plain words that
+    // change where they stand: the hold that a count that rolls waits for is not in it any more).
     for secs in 12..=57u64 {
         crate::widgets::advance_clock(Duration::from_millis(1300));
         hear(cx, handle, &terminal, &view, vec![Event::Working { doing: None, secs }]);
