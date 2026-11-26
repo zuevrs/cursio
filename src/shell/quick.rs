@@ -327,12 +327,14 @@ impl Shell {
         self.command(Command::Dictate, window, cx);
     }
 
-    /// Words that were dictated, typed in the field of the bar when the bar asked for them and is up. Whether they were.
-    pub(super) fn quick_dictated(&mut self, words: &str, cx: &mut Context<Self>) -> bool {
+    /// Words that were dictated, typed in the field of the bar when the bar asked for them and is up. A send word that ends them is not typed (`voice.send_words`, as in a pane) and sends what the
+    /// bar holds as Return does; the switch that presses Return after every dictation is the panes' and is not asked here. Whether they were taken.
+    pub(super) fn quick_dictated(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let heard = crate::dictation::typing(words, false, &self.config.voice.send_words);
         let Some(panel) = &self.quick.panel else {
-            // The bar was put away while it listened, and the last of what it heard comes now: it is for the draft that was kept.
+            // The bar was put away while it listened, and the last of what it heard comes now: it is for the draft that was kept. A bar that is gone sends nothing: a send word is left out.
             if self.quick.capture.words_go_to_draft() {
-                self.quick.draft.dictate(words);
+                self.quick.draft.dictate(&heard.text);
                 return true;
             }
             return false;
@@ -341,8 +343,17 @@ impl Shell {
             return false;
         }
         let (handle, view) = (panel.handle, panel.view.clone());
-        let text = quick_entry::dictated(&view.read(cx).text(cx), words);
+        let text = quick_entry::dictated(&view.read(cx).text(cx), &heard.text);
         let _ = handle.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_text(&text, window, cx)));
+        if heard.send {
+            // The field tells the bar what was typed in the effects that follow this call, and a change of the field puts away the line that the bar says: the send comes after
+            // them, so that a send that cannot be done keeps its line.
+            cx.defer_in(window, |this, window, cx| {
+                let Some(view) = this.quick.panel.as_ref().map(|panel| panel.view.clone()) else { return };
+                let (target, (text, chips)) = (view.read(cx).target(), view.read(cx).draft(cx));
+                this.send_quick(&target, &text, &chips, false, window, cx);
+            });
+        }
         true
     }
 
@@ -520,3 +531,6 @@ impl Shell {
         out
     }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+mod dictation_tests;

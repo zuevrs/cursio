@@ -4684,7 +4684,7 @@ impl Shell {
     /// front, whether the window is there or not.
     fn type_dictated(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
         // The quick-entry bar asked for the dictation and is up: what is said is typed in its field.
-        if self.quick_dictated(words, cx) {
+        if self.quick_dictated(words, window, cx) {
             return;
         }
         // The welcome covers the panes: what is said while it is in front is not typed into a pane that nobody can see (where it could
