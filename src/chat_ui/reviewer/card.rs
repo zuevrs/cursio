@@ -28,8 +28,10 @@ pub(in crate::chat_ui) enum Act {
     Open,
     /// Quotes the findings in the field.
     Send,
-    /// Puts the card away; a review that is still reading is stopped.
+    /// Puts the card away.
     Dismiss,
+    /// The button of a review that is still reading: it is stopped, its pane is closed and its card put away.
+    Stop,
 }
 
 /// How a review that reads goes on, as the window tells it to the card: how many seconds it is since the press, and whether the reviewer's pane is up (the card says `Starting` until it is).
@@ -170,14 +172,19 @@ fn one(card: &Verdict, open: bool, going: Option<Going>, main: &str, theme: Them
             move || format!("chat-review-words-{id}"),
         )
     });
-    let more = card.answer().is_some_and(has_more);
-    let mut actions = vec![button(format!("chat-review-dismiss-{id}"), tr!("Dismiss").to_string(), Act::Dismiss, id, theme, view)];
-    if more {
-        actions.push(button(format!("chat-review-open-{id}"), if open { tr!("Close") } else { tr!("Open") }.to_string(), Act::Open, id, theme, view));
-    }
-    if card.answer().is_some() && !main.is_empty() {
-        actions.push(button(format!("chat-review-send-{id}"), tr_f!("Send to {main}", main = main), Act::Send, id, theme, view));
-    }
+    // The foot says what its button does: a review that reads has ONE, `Stop`; an answer has `Dismiss`, `Open` and `Send to`; a review that could not be done has `Dismiss`.
+    let actions = if card.state == State::Reading {
+        vec![button(format!("chat-review-stop-{id}"), tr!("Stop").to_string(), Act::Stop, id, theme, view)]
+    } else {
+        let mut actions = vec![button(format!("chat-review-dismiss-{id}"), tr!("Dismiss").to_string(), Act::Dismiss, id, theme, view)];
+        if card.answer().is_some_and(has_more) {
+            actions.push(button(format!("chat-review-open-{id}"), if open { tr!("Close") } else { tr!("Open") }.to_string(), Act::Open, id, theme, view));
+        }
+        if card.answer().is_some() && !main.is_empty() {
+            actions.push(button(format!("chat-review-send-{id}"), tr_f!("Send to {main}", main = main), Act::Send, id, theme, view));
+        }
+        actions
+    };
     // The name, then what counts after it (the seconds and the mark of a review that reads), in one row of the head's own height: where they go the name does not move.
     let named_row = div().flex().items_center().gap(px(S1)).child(div().min_w_0().child(anatomy::head(&theme, title, None::<gpui_kit::Div>))).children(after_name);
     let head = div().flex().flex_col().gap(px(HEAD_LINES_GAP)).child(named_row).children(line);
