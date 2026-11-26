@@ -23,7 +23,7 @@ use crate::theme::typical_desktop;
 type Seen = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
 
 /// A Thread in `dir` that read one file and is over: the row says `Files 1` and nothing else.
-fn read_one_file(dir: &Path) -> Vec<Event> {
+pub(super) fn read_one_file(dir: &Path) -> Vec<Event> {
     vec![
         Event::Hello { who: "Cursor Agent".into(), cwd: dir.to_string_lossy().into_owned(), ready: true, session: Some("s-files-chip-ink".into()) },
         Event::User { text: "look at it".into(), queued: false, files: Vec::new() },
@@ -76,22 +76,27 @@ fn alike(a: gpui_kit::Rgba, b: gpui_kit::Rgba) -> bool {
     (a.r - b.r).abs() <= 0.01 && (a.g - b.g).abs() <= 0.01 && (a.b - b.b).abs() <= 0.01 && (a.a - b.a).abs() <= 0.01
 }
 
-/// The pointer goes to the middle of `at` and the window is drawn twice, as GPUI needs to take a hover into the next frame.
+/// The pointer goes to the middle of `at` and the window is drawn twice, as GPUI needs to take a hover into the next frame, and once more after the motion clock has gone past the time that the
+/// wash of the chip takes to come up (`controls::fade_hover`; the way up is read in `foot_chip_fade`): what is read is the wash that has come.
 fn point_at(window: &mut Window, cx: &mut App, at: (f32, f32, f32, f32)) {
     let position = gpui_kit::point(px(at.0 + at.2 / 2.0), px(at.1 + at.3 / 2.0));
     window.dispatch_event(gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position, pressed_button: None, modifiers: gpui_kit::Modifiers::none() }), cx);
     for _ in 0..2 {
         window.render_frame(cx);
     }
+    crate::widgets::advance_clock(std::time::Duration::from_millis(600));
+    window.render_frame(cx);
 }
 
-/// The pointer goes far from the chip, into the top left corner of the window, and the window is drawn twice.
+/// The pointer goes far from the chip, into the top left corner of the window, and the window is drawn twice and once more after the wash of the chip has had its time to go down.
 fn point_away(window: &mut Window, cx: &mut App) {
     let position = gpui_kit::point(px(2.0), px(2.0));
     window.dispatch_event(gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position, pressed_button: None, modifiers: gpui_kit::Modifiers::none() }), cx);
     for _ in 0..2 {
         window.render_frame(cx);
     }
+    crate::widgets::advance_clock(std::time::Duration::from_millis(600));
+    window.render_frame(cx);
 }
 
 fn chip_box(seen: &Seen, look: &str) -> (f32, f32, f32, f32) {
