@@ -17,7 +17,7 @@ impl Workspace {
     /// A folder to open as a tab, or a file to show.
     pub fn open_from_outside(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> Said {
         if self.machine.is_some() {
-            return Said::Refused(format!("this window shows another Computer: a path of {} is not opened in it", crate::this_computer::in_a_sentence()));
+            return Said::Refused(tr_f!("this window shows another Computer: a path of {} is not opened in it", crate::this_computer::in_a_sentence()));
         }
         let home = crate::procinfo::home();
         let shown = projects::shown(path, home.as_deref());
@@ -36,7 +36,7 @@ impl Workspace {
                 if self.preview_subject().is_some_and(|(looked_at, _)| looked_at == path) {
                     Said::Shown
                 } else {
-                    Said::Refused(format!("{shown}: it cannot be shown in the viewer"))
+                    Said::Refused(tr_f!("{shown}: it cannot be shown in the viewer", shown = shown))
                 }
             }
         }

@@ -165,7 +165,7 @@ impl Workspace {
             if forward { self.nav.history.forward(&now, usable) } else { self.nav.history.back(&now, usable) }
         };
         let Some(place) = found else {
-            self.say_here(if forward { "Nothing to go forward to" } else { "Nothing to go back to" }.to_string(), false, cx);
+            self.say_here(if forward { tr!("Nothing to go forward to") } else { tr!("Nothing to go back to") }.to_string(), false, cx);
             return;
         };
         self.go_to_place(place, window, cx);

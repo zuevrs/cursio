@@ -185,10 +185,10 @@ impl Workspace {
         }
         let why = match &project {
             Ok(project) if project.without_commits() => sentence(worktree::NO_COMMITS),
-            _ => "This folder is not a git repository, so there is no worktree to make.".to_string(),
+            _ => tr!("This folder is not a git repository, so there is no worktree to make.").to_string(),
         };
         for id in refused {
-            self.say_why(id, format!("{why} This Thread works in the folder itself."), false, cx);
+            self.say_why(id, tr_f!("{why} This Thread works in the folder itself.", why = why), false, cx);
         }
         cx.notify();
     }
@@ -387,7 +387,7 @@ impl Workspace {
             // is not started.
             let made = match plan.project.setup.clone().or_else(|| own.clone()) {
                 Some(command) if !job.asked() => {
-                    let _ = this.update(cx, |this, cx| this.isolation_says(token, format!("Running the setup: {command}"), cx));
+                    let _ = this.update(cx, |this, cx| this.isolation_says(token, tr_f!("Running the setup: {command}", command = command), cx));
                     let (again, stop, own) = (plan.clone(), job.clone(), own.clone());
                     cx.background_executor().spawn(async move { worktree::make_setup_with(&again, made, own.as_deref(), &stop) }).await
                 }
@@ -446,7 +446,7 @@ impl Workspace {
     fn isolation_failed(&mut self, token: u64, problem: String, cx: &mut Context<Self>) {
         let Some((id, making)) = self.isolation_done(token) else { return };
         if making.stop.asked() {
-            let said = if problem == sentence(worktree::STOPPED_FIRST) { "Stopped: nothing was made.".to_string() } else { format!("Stopped. {problem}") };
+            let said = if problem == sentence(worktree::STOPPED_FIRST) { tr!("Stopped: nothing was made.").to_string() } else { tr_f!("Stopped. {problem}", problem = problem) };
             cx.emit(WorkspaceEvent::Tell(said));
         } else {
             self.say_why(id, problem, true, cx);
@@ -474,7 +474,7 @@ impl Workspace {
         // A setup that did not end well is no reason to undo the task: it is there, and what the setup said is kept.
         let mut told: Vec<String> = Vec::new();
         if let worktree::Setup::Failed { command, why, log } = &made.setup {
-            told.push(format!("The setup of {} did not end well ({command}: {why}). What it said is in {}.", plan.name, log.display()));
+            told.push(tr_f!("The setup of {} did not end well ({command}: {why}). What it said is in {}.", plan.name, log.display(), command = command, why = why));
         } else if let Some(note) = made.notes.first() {
             told.push(note.clone());
         }
@@ -499,10 +499,10 @@ impl Workspace {
         });
         let Some((command, log_who)) = from else { return };
         let command = command.or_else(|| source.as_ref().and_then(|source| source.product.chat(None)));
-        let who = if log_who.is_empty() { source.as_ref().map(|source| source.product.name().to_string()).unwrap_or_else(|| "This agent".to_string()) } else { log_who };
+        let who = if log_who.is_empty() { source.as_ref().map(|source| source.product.name().to_string()).unwrap_or_else(|| tr!("This agent").to_string()) } else { log_who };
         let Some(command) = command else {
-            self.say_why(id, format!("{who} cannot be started again here"), true, cx);
-            self.notice_asking(format!("The worktree {} is made, and {who} could not be started in it", plan.name), notice::Action::RemoveWorktree(made.path.clone()), window, cx);
+            self.say_why(id, tr_f!("{who} cannot be started again here", who = who), true, cx);
+            self.notice_asking(tr_f!("The worktree {} is made, and {who} could not be started in it", plan.name, who = who), notice::Action::RemoveWorktree(made.path.clone()), window, cx);
             return;
         };
         // The pane that was left lets go of the draft it saved as it went (`replace_chat_in_pane`): the words of the first message went on with the Thread.

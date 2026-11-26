@@ -512,7 +512,7 @@ impl Workspace {
             name if name.trim().is_empty() => wait.name.clone(),
             name => name,
         };
-        let title = format!("Limit reset: {name}");
+        let title = tr_f!("Limit reset: {name}", name = name);
         let title = match &self.machine {
             Some(machine) => format!("{machine} \u{b7} {title}"),
             None => title,
@@ -522,7 +522,7 @@ impl Workspace {
             pane: id,
             kind: Kind::Reset,
             title,
-            body: "It stopped at its limit and can go on".to_string(),
+            body: tr!("It stopped at its limit and can go on").to_string(),
         };
         let all = self.stopped_with(&wait.thread, cx).len();
         cx.emit(WorkspaceEvent::LimitReset { note, thread: wait.thread, all });

@@ -73,14 +73,14 @@ pub(in crate::workspace) fn foot_words(column: super::Column, look: Option<rail:
     use crate::elapsed::{ago, span};
     let secs = secs?;
     Some(match (column, look) {
-        (_, Some(rail::Look::Error)) => format!("stopped {}", ago(secs)),
-        (Column::NeedsInput, Some(rail::Look::Waiting)) => format!("waiting for {}", span(secs)),
+        (_, Some(rail::Look::Error)) => tr_f!("stopped {}", ago(secs)),
+        (Column::NeedsInput, Some(rail::Look::Waiting)) => tr_f!("waiting for {}", span(secs)),
         // An agent at work says so in whatever tray its card stands in (a pane that rang puts it in the first, with what wants a look): it
         // is not `Done`, which is what the last arm says.
-        (Column::Working, _) | (_, Some(rail::Look::Working)) => format!("running {}", span(secs)),
+        (Column::Working, _) | (_, Some(rail::Look::Working)) => tr_f!("running {}", span(secs)),
         // Under a minute there is nothing to say of how long (as the tip of a tab in the rail has it): the word alone.
         (_, Some(rail::Look::Idle)) if secs < 60 => rail::Look::Idle.word().to_string(),
-        (_, Some(rail::Look::Idle)) => format!("{} for {}", rail::Look::Idle.word(), span(secs)),
+        (_, Some(rail::Look::Idle)) => tr_f!("{} for {}", rail::Look::Idle.word(), span(secs)),
         (Column::NeedsInput | Column::ReviewReady | Column::IdleDone, _) => format!("{} {}", rail::Look::Done.word(), ago(secs)),
     })
 }
@@ -91,7 +91,7 @@ pub(in crate::workspace) fn foot_words(column: super::Column, look: Option<rail:
 /// to add a plan to.
 pub(in crate::workspace) fn foot_with_plan(words: String, plan: Option<(usize, usize)>) -> String {
     match plan {
-        Some((done, of)) if !words.is_empty() => format!("{words} \u{b7} Plan {done}/{of}"),
+        Some((done, of)) if !words.is_empty() => tr_f!("{words} \u{b7} Plan {done}/{of}", words = words, done = done, of = of),
         _ => words,
     }
 }
@@ -99,7 +99,7 @@ pub(in crate::workspace) fn foot_with_plan(words: String, plan: Option<(usize, u
 /// What a card or a row says in place of the state's word for a helper at work that has shown nothing for `minutes` whole minutes (the server
 /// says it from 15, `server_quiet`): `Quiet 15 min`. It says only what is known. A script that shortened the limit sees `Quiet` for none.
 pub(in crate::workspace) fn quiet_words(minutes: u64) -> String {
-    if minutes == 0 { "Quiet".to_string() } else { format!("Quiet {minutes} min") } // words-allow: the owner's own words, `Quiet 15 min`: whole minutes of silence the server measured, not an `elapsed` span // words-allow: the owner's own words, `Quiet 15 min`: whole minutes of silence the server measured, not an `elapsed` span
+    if minutes == 0 { tr!("Quiet").to_string() } else { tr_f!("Quiet {minutes} min", minutes = minutes) } // words-allow: the owner's own words, `Quiet 15 min`: whole minutes of silence the server measured, not an `elapsed` span // words-allow: the owner's own words, `Quiet 15 min`: whole minutes of silence the server measured, not an `elapsed` span
 }
 
 /// What a card or a row says in place of the state's word for a helper whose Worktree changed a file that another helper's did too (the server
@@ -110,7 +110,7 @@ pub(in crate::workspace) fn same_file_words(name: &str) -> String {
     let one: String = name.trim().chars().map(|letter| if letter.is_control() { ' ' } else { letter }).collect();
     let head = crate::graphemes::head(&one, MOST);
     let cut = if head.len() < one.len() { "\u{2026}" } else { "" };
-    format!("Same file as {head}{cut}")
+    tr_f!("Same file as {head}{cut}", head = head, cut = cut)
 }
 
 /// The line of a grown card that says which file: `Both changed src/x.rs`, the path from its end when it is long.
@@ -119,7 +119,7 @@ pub(in crate::workspace) fn same_file_detail(path: &str) -> String {
     let one: String = path.chars().map(|letter| if letter.is_control() { '?' } else { letter }).collect();
     let tail = crate::graphemes::tail(&one, MOST);
     let cut = if tail.len() < one.len() { "\u{2026}" } else { "" };
-    format!("Both changed {cut}{tail}")
+    tr_f!("Both changed {cut}{tail}", cut = cut, tail = tail)
 }
 
 /// The word that a card of a family says at the end of its title for how its own agent stands, because its tray is its family's and not

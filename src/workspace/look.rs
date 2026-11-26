@@ -312,7 +312,7 @@ impl Workspace {
     fn say_no_look(&mut self, id: &'static str, cx: &mut Context<Self>) {
         // The row of a file that has a mistake and no look from before is no look to keep: what is wrong in it is said again.
         if let Some(mistake) = theme::custom::mistake_of(id) {
-            self.say_here(format!("{}.toml: {}", mistake.stem, mistake.text), true, cx);
+            self.say_here(tr_f!("{}.toml: {}", mistake.stem, mistake.text), true, cx);
         } else if let Some(gone) = self.look.known.iter().find(|known| known.id == id) {
             // A row that was chosen in the moment between the file going and the picker being told: nothing is changed, and it is said why.
             self.say_here(format!("{}.", gone_words(&[gone])), true, cx);
@@ -448,7 +448,7 @@ impl Workspace {
         }
         if !gone.is_empty() && (wore || picker) {
             let said = match back.filter(|_| wore) {
-                Some(own) => format!("{}. The window is back in {own}.", gone_words(&gone)),
+                Some(own) => tr_f!("{}. The window is back in {own}.", gone_words(&gone), own = own),
                 None => format!("{}.", gone_words(&gone)),
             };
             self.say_here(said, false, cx);
@@ -640,9 +640,9 @@ fn gone_words(gone: &[&Scheme]) -> String {
     let names: Vec<&str> = gone.iter().take(GONE_NAMED).map(|scheme| scheme.name).collect();
     match gone.len() {
         0 => String::new(),
-        1 => format!("The look {} is gone: its file is no longer in the folder of looks", names[0]),
-        2 => format!("The looks {} and {} are gone: their files are no longer in the folder of looks", names[0], names[1]),
-        more => format!("The looks {}, {} and {} more are gone: their files are no longer in the folder of looks", names[0], names[1], more - GONE_NAMED),
+        1 => tr_f!("The look {} is gone: its file is no longer in the folder of looks", names[0]),
+        2 => tr_f!("The looks {} and {} are gone: their files are no longer in the folder of looks", names[0], names[1]),
+        more => tr_f!("The looks {}, {} and {} more are gone: their files are no longer in the folder of looks", names[0], names[1], more - GONE_NAMED),
     }
 }
 
@@ -655,14 +655,14 @@ pub(super) fn theme_rows() -> Vec<Entry> {
         let said = mistake.text.clone();
         let own = mistake.id.and_then(|id| entries.iter_mut().find(|entry| entry.choice == Choice::Scheme(id)));
         match own {
-            Some(entry) if mistake.kept => entry.detail = Some(format!("{said}; the look is as it was ({}.toml)", mistake.stem)),
+            Some(entry) if mistake.kept => entry.detail = Some(tr_f!("{said}; the look is as it was ({}.toml)", mistake.stem, said = said)),
             _ => entries.push(Entry {
                 // A name that is no id (capitals, a space) is no word to choose a look by: its row has the id of no look, and choosing it
                 // says the mistake again.
                 choice: Choice::Scheme(mistake.id.unwrap_or("")),
                 title: mistake.stem.clone(),
                 detail: Some(said),
-                keywords: format!("theme colour color scheme mistake {}", mistake.stem),
+                keywords: tr_f!("theme colour color scheme mistake {}", mistake.stem),
                 urgent: false,
                 tint: None,
                 show: Show::Nothing,

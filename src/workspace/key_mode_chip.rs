@@ -18,7 +18,7 @@ impl Workspace {
         };
         let theme = self.theme;
         let by_escape = live::modes().named(&name).is_some_and(|mode| mode.until == modes::Ending::Escape);
-        let hint = if by_escape { "Esc leaves it, and so does a press on this chip" } else { "A press on this chip leaves it" };
+        let hint = if by_escape { tr!("Esc leaves it, and so does a press on this chip") } else { tr!("A press on this chip leaves it") };
         Some(
             probe::named(
                 controls::chip("key-mode-chip", name.clone(), theme)
@@ -26,7 +26,7 @@ impl Workspace {
                     .on(Tone::Ground)
                     .bright(true)
                     .max_w(px(WIDTH_MOST))
-                    .tooltip(widgets::tip_with(format!("Key mode: {name}"), hint.to_string(), theme))
+                    .tooltip(widgets::tip_with(tr_f!("Key mode: {name}", name = name), hint.to_string(), theme))
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
                         listen::leave_mode(cx);

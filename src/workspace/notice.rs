@@ -64,9 +64,9 @@ impl Action {
     /// The words on the button.
     pub fn label(&self) -> &'static str {
         match self {
-            Action::RemoveWorktree(_) => "Remove worktree",
-            Action::UndoArchive { .. } | Action::UndoArchiveMany { .. } | Action::UndoBranches { .. } | Action::UndoKeys { .. } => "Undo",
-            Action::CancelClone(_) => "Stop",
+            Action::RemoveWorktree(_) => tr!("Remove worktree"),
+            Action::UndoArchive { .. } | Action::UndoArchiveMany { .. } | Action::UndoBranches { .. } | Action::UndoKeys { .. } => tr!("Undo"),
+            Action::CancelClone(_) => tr!("Stop"),
         }
     }
 
