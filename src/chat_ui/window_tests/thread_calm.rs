@@ -62,11 +62,12 @@ fn a_thread_that_cannot_keep_copies_of_the_files_has_no_note_row_and_no_word_in_
     assert!(!on_lines.iter().any(|line| line.starts_with("quiet ")), "{on_lines:?}");
 }
 
-/// The word of undo is in neither the row over the field nor the strip under it (fix227, the owner's A612: mended to the new fact; it was the last chip of the row from fix186 t4,
-/// b770, and a chip of the strip, beside the Tools chip, before that): the strip has the Tools chip and no word of undo, and there is no row, for the Thread has nothing else to
-/// say there. (The test of the card that a press on the word opened went with the card.)
+/// The word of undo is in neither the row over the field nor the foot row under it (fix227, the owner's A612: mended to the new fact; it was the last chip of the row from fix186 t4,
+/// b770, and a chip of the strip, beside the Tools chip, before that): the foot row has the Tools chip and no word of undo, and there is no row, for the Thread has nothing else to
+/// say there. (The test of the card that a press on the word opened went with the card.) Mended to the new fact (the Tools chip is a chip of the foot row, and no strip hangs under it):
+/// the chip stood in a strip under the foot row.
 #[gpui_kit::test]
-fn the_word_of_what_is_off_is_in_neither_the_row_over_the_field_nor_the_strip_under_it(cx: &mut TestAppContext) {
+fn the_word_of_what_is_off_is_in_neither_the_row_over_the_field_nor_the_foot_row_under_it(cx: &mut TestAppContext) {
     let mut said = a_turn();
     said.insert(0, Event::Quiet { key: QuietKey::Undo, quiet: Some(undo_off()) });
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
@@ -77,8 +78,9 @@ fn the_word_of_what_is_off_is_in_neither_the_row_over_the_field_nor_the_strip_un
                 cx.notify();
             });
             let boxes = drawn_boxes(window, cx);
-            let (tools, bar) = (boxes["chat-footer-tools"], boxes["chat-footer-bar"]);
-            assert!(tools.1 >= bar.1 - 1.0, "the strip has the Tools chip: {tools:?} in {bar:?}");
+            let (tools, line) = (boxes["chat-footer-tools"], boxes["chat-foot-line"]);
+            assert!(tools.1 >= line.1 - 1.0 && tools.1 + tools.3 <= line.1 + line.3 + 1.0, "the foot row has the Tools chip: {tools:?} in {line:?}");
+            assert!(!boxes.contains_key("chat-footer-bar"), "and no strip hangs under it: {:?}", names_with(&boxes, "chat-foot"));
             assert!(!boxes.contains_key("chat-footer-undo"), "and no word of undo: {:?}", boxes.keys().collect::<Vec<_>>());
             assert!(!boxes.contains_key("chat-foot-chip-undo") && !boxes.contains_key("chat-foot-row"), "no chip for it over the field, and no row, which it was the only chip of: {:?}", names_with(&boxes, "chat-foot"));
         })

@@ -1805,13 +1805,10 @@ impl ChatView {
         acts
     }
 
-    /// The strip under the field, with no card and no rule: where the session is when it is on another computer and what it is given
-    /// (the Cursio tools, allowed tools). How full the context is is not here: the ring is in the bar of the card (`slots`).
-    /// Empty on this Mac when nothing optional is active.
-    pub(super) fn footer_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let theme = self.theme;
+    /// What the strip rule says of this Thread now (`strip::strip_items`), and the servers of tools that the session has used: the chips of the foot row (`given_entries`) and the strip
+    /// under it (`footer_bar`) are made from it. None where the Thread has no conversation.
+    fn strip_now(&mut self, cx: &mut Context<Self>) -> Option<(Vec<super::strip::StripItem>, Vec<String>)> {
         let Surroundings { mcp_servers, link } = self.surroundings(cx)?;
-        let dim = dim(theme);
         let other_servers = mcp_servers.iter().filter(|server| server.as_str() != "cursio mcp").count();
         let facts = super::strip::StripFacts {
             local: self.local,
@@ -1823,12 +1820,68 @@ impl ChatView {
             other_servers,
             quiet: self.terminal.read(cx).chat().map(|log| log.quiet.iter().map(|(key, _)| *key).collect()).unwrap_or_default(),
         };
-        let items = super::strip::strip_items(&facts);
+        Some((super::strip::strip_items(&facts), mcp_servers))
+    }
+
+    /// The chips of what the Thread was given that the foot row has (`strip::stands`): the Cursio tools. Each is a control of the row after the chip of the place the Thread runs at
+    /// (`slots::Slot::Given`), in the order of `strip::strip_items`, and a row of the overflow's list where the row has no room for it, so nothing the Thread was given is left unsaid and no
+    /// strip hangs under the row for it. Empty where the Thread has nothing of the kind.
+    pub(super) fn given_entries(&mut self, cx: &mut Context<Self>) -> Vec<slots::Entry> {
+        let Some((items, servers)) = self.strip_now(cx) else {
+            return Vec::new();
+        };
+        let mut entries = Vec::new();
+        for item in items {
+            let super::strip::Stands::FootRow(place) = super::strip::stands(&item) else {
+                continue;
+            };
+            if item == super::strip::StripItem::Tools {
+                entries.push(self.tools_entry(place, servers.clone(), cx));
+            }
+        }
+        entries
+    }
+
+    /// The Tools chip as a control of the foot row: the wrench and its word in the ink of the chips of the line (`field::foot_ink`), with the tip and the list of servers that it has always
+    /// had, and the same list as a row of the overflow's list where the row has no room for it. It is a stop of the Tab key.
+    fn tools_entry(&self, place: usize, servers: Vec<String>, cx: &mut Context<Self>) -> slots::Entry {
+        let theme = self.theme;
+        let words = self.tools.clone().unwrap_or_else(|| tr!("off for this Thread").to_string());
+        let button = Button::new("chat-footer-tools-pill")
+            .custom(field::foot_variant(theme, cx))
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(field::FOOT_CHIP))
+            .px(px(S2))
+            .rounded(px(design::R_SMALL))
+            .text_size(px(META))
+            .tab_stop(true)
+            .key_context(crate::controls::stop_context("chat-footer-tools"))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(S1))
+                    .child(field::foot_picture(assets::WRENCH, crate::controls::ICON_SMALL, theme))
+                    .child(field::foot_words(tr!("Tools")).min_w_0().truncate()),
+            );
+        let button = field::foot_chip(button, theme);
+        let menu = tools_menu(servers.clone(), self.card_theme.clone());
+        let chip = named(
+            widgets::list_button("chat-footer-tools", button, Anchor::BottomLeft, menu, widgets::tip_with(tr!("Cursio tools").to_string(), words, theme)),
+            || "chat-footer-tools".to_string(),
+        );
+        slots::Entry::new(slots::Slot::Given(place), chip.into_any_element()).listed(tools_menu(servers, self.card_theme.clone()))
+    }
+
+    /// The strip under the foot row, with no card and no rule: what the foot row cannot say. What the Thread was given is a chip of the foot row (`given_entries`), and how full the context is
+    /// is the ring in it (`slots`); the strip has the computer of a Thread that is not on this Mac, and the subscription. Empty where there is nothing of the kind.
+    pub(super) fn footer_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = self.theme;
+        let (items, _) = self.strip_now(cx)?;
+        let dim = dim(theme);
         if self.local {
             forget_named("chat-footer-env");
-        }
-        if !items.contains(&super::strip::StripItem::Tools) {
-            forget_named("chat-footer-tools");
         }
         for key in [chat::QuietKey::Undo, chat::QuietKey::Tools, chat::QuietKey::ToolsHttp] {
             if !items.contains(&super::strip::StripItem::Quiet(key)) {
@@ -1837,6 +1890,9 @@ impl ChatView {
         }
         let mut chips: Vec<AnyElement> = Vec::with_capacity(items.len() + 1);
         for item in items {
+            if !matches!(super::strip::stands(&item), super::strip::Stands::Strip) {
+                continue;
+            }
             match item {
                 super::strip::StripItem::Computer { name, link } => {
                     let (ink, dot_color) = match link {
@@ -1866,34 +1922,8 @@ impl ChatView {
                     );
                     chips.push(chip.into_any_element());
                 }
-                super::strip::StripItem::Tools => {
-                    let words = self.tools.clone().unwrap_or_else(|| tr!("off for this Thread").to_string());
-                    let look = ButtonCustomVariant::new(cx).color(theme.chip).foreground(dim).hover(theme.pill_hover).active(crate::design::press(&theme));
-                    let button = Button::new("chat-footer-tools-pill")
-                        .custom(look)
-                        .compact()
-                        .with_size(Size::XSmall)
-                        .h(px(CHIP))
-                        .px(px(S2))
-                        .rounded(px(design::R_SMALL))
-                        .text_size(px(META))
-                        .tab_stop(true)
-                        .key_context(crate::controls::stop_context("chat-footer-tools"))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(S1))
-                                .child(glyph(assets::WRENCH, crate::controls::ICON_SMALL, dim))
-                                .child(tr!("Tools")),
-                        );
-                    let menu = tools_menu(mcp_servers.clone(), self.card_theme.clone());
-                    let chip = named(
-                        widgets::list_button("chat-footer-tools", button, Anchor::BottomLeft, menu, widgets::tip_with(tr!("Cursio tools").to_string(), words, theme)),
-                        || "chat-footer-tools".to_string(),
-                    );
-                    chips.push(chip.into_any_element());
-                }
+                // A chip of the foot row (`given_entries`), skipped above.
+                super::strip::StripItem::Tools => {}
                 super::strip::StripItem::Allowing(_) => {
                     if let Some(chip) = self.allow_chip(cx) {
                         chips.push(chip);

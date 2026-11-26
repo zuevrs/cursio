@@ -423,6 +423,7 @@ mod calls_grouped;
 mod govern_folder;
 mod govern_path;
 mod foot_undo;
+mod foot_row_chips;
 mod running_card;
 mod tray;
 mod secret_card;
