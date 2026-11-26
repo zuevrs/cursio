@@ -3,7 +3,8 @@
 //! The Tools chip, the chip of what was allowed for the session and the words of what the Thread has off (`No tools`) were a strip of their own under the foot row. A Thread that had none
 //! of them had no strip, so the foot of the Thread was one line high, and two lines high once one of them came: the field and the list moved when the agent was given its first tool. They
 //! are chips of the foot row now, after the chip of the place the Thread runs at, in the order that `strip::strip_items` gives them; where the row has no room for one it is a row of the list
-//! that the overflow opens, and what is left of the strip is a far computer whose link is not up. These tests read where each chip stands and how high the Thread is under its field. They pin no look: no size, no colour, no word. No agent runs: the Thread is told by hand.
+//! that the overflow opens, and what is left of the strip is a far computer whose link is not up. These tests read where each chip stands, and that what comes moves nothing of the field and
+//! of the list. They pin no look: no size, no colour, no word. No agent runs: the Thread is told by hand.
 
 use super::composer_and_bar::boxes_drawn;
 use super::edit_and_revert::{Boxes, click_named};
@@ -65,6 +66,13 @@ fn thread(cx: &mut TestAppContext) -> Made {
     (guard, handle, terminal, view)
 }
 
+/// A Thread that nobody has written to: its field is in the middle of the pane.
+fn empty_thread(cx: &mut TestAppContext) -> Made {
+    let (guard, handle, terminal, view) = slash_window(cx, vec![up()]);
+    on_main(&view, cx);
+    (guard, handle, terminal, view)
+}
+
 /// The view is told which tools the Thread has (`None`: it has none, and the Tools page's own are `None` too, so that nothing differs from the plain ones).
 fn give_tools(view: &Entity<ChatView>, cx: &mut TestAppContext, tools: Option<&str>) {
     view.update(cx, |view, cx| {
@@ -106,6 +114,11 @@ fn settled(window: &mut Window, cx: &mut App, width: f32, height: f32) -> Boxes 
     drawn(window, cx, width, height)
 }
 
+/// The box of `name` as the last frame laid it out, in whole and in part of a point (`probe::drawn_of`): the boxes of `probe::all` are whole points, and a move of a fraction is a move.
+fn exact(name: &str) -> Option<Square> {
+    crate::probe::drawn_of(name).map(|(x, y, w, h, ..)| (x, y, w, h))
+}
+
 /// The box of `name` among `boxes`; the test says what is not drawn.
 fn must(boxes: &Boxes, name: &str) -> Square {
     boxes.get(name).copied().unwrap_or_else(|| panic!("{name} is drawn: {:?}", names_with(boxes, "chat-")))
@@ -119,6 +132,11 @@ fn inside(one: Square, other: Square) -> bool {
 /// Whether two boxes are on one line: their middles are as high as each other, to a point.
 fn on_one_line(one: Square, other: Square) -> bool {
     ((one.1 + one.3 / 2.0) - (other.1 + other.3 / 2.0)).abs() <= 1.0
+}
+
+/// Whether two boxes are one box, to a hundredth of a point.
+fn the_same(one: Square, other: Square) -> bool {
+    (one.0 - other.0).abs() < 0.01 && (one.1 - other.1).abs() < 0.01 && (one.2 - other.2).abs() < 0.01 && (one.3 - other.3).abs() < 0.01
 }
 
 /// How high the pane is under the card of the field: the foot of the Thread, whatever stands in it.
@@ -276,4 +294,101 @@ fn a_thread_on_a_computer_whose_link_is_not_up_keeps_the_strip_with_the_computer
     terminal.update(cx, |terminal, _| terminal.lost = false);
     let back = cx.update_window(handle, |_, window, cx| settled(window, cx, 900.0, 700.0)).unwrap();
     assert!(!back.contains_key("chat-footer-bar") && !back.contains_key("chat-footer-env"), "the link is up again, and the strip is gone: {:?}", names_with(&back, "chat-foot"));
+}
+
+/// The boxes of the field, of the list of the Thread and of the middle of an empty one, as the last frame laid them out: what the arrival of a chip must not move.
+fn held() -> Vec<(&'static str, Square)> {
+    ["chat-field", "chat-transcript", "chat-state-room"].into_iter().filter_map(|name| exact(name).map(|one| (name, one))).collect()
+}
+
+/// Whether what `held` read is the same: the same things are drawn, each in the same place.
+fn nothing_moved(before: &[(&'static str, Square)], now: &[(&'static str, Square)]) -> bool {
+    before.len() == now.len() && before.iter().zip(now).all(|((then, one), (name, other))| then == name && the_same(*one, *other))
+}
+
+#[gpui_kit::test]
+fn nothing_moves_when_the_view_is_told_the_tools_of_a_thread_in_a_wide_pane_or_a_narrow_one(cx: &mut TestAppContext) {
+    for (what, made) in [("a Thread that has had a turn", thread as fn(&mut TestAppContext) -> Made), ("a Thread that nobody wrote to", empty_thread)] {
+        let (_guard, handle, _terminal, view) = made(cx);
+        for width in [900.0, 520.0, 300.0, 220.0] {
+            give_tools(&view, cx, None);
+            let before = cx
+                .update_window(handle, |_, window, cx| {
+                    settled(window, cx, width, 700.0);
+                    held()
+                })
+                .unwrap();
+            assert!(before.iter().any(|(name, _)| *name == "chat-field"), "{what}, {width}: the field is drawn: {before:?}");
+            // The view is told the tools: the first frame that has the chip, and the frames that settle after it.
+            let (first, settled_with) = cx
+                .update_window(handle, |_, window, cx| {
+                    view.update(cx, |view, cx| {
+                        view.tools = Some(TOOLS.to_string());
+                        view.plain_tools = None;
+                        cx.notify();
+                    });
+                    crate::probe::forget();
+                    window.render_frame(cx);
+                    let first = held();
+                    settled(window, cx, width, 700.0);
+                    (first, held())
+                })
+                .unwrap();
+            assert!(nothing_moved(&before, &first), "{what}, {width}: the field and the list stand where they stood in the first frame of the chip: {before:?} then {first:?}");
+            assert!(nothing_moved(&before, &settled_with), "{what}, {width}: and where they stood when it has come: {before:?} then {settled_with:?}");
+            // And the chip goes, as it came: nothing moves then either.
+            let (gone_first, gone) = cx
+                .update_window(handle, |_, window, cx| {
+                    view.update(cx, |view, cx| {
+                        view.tools = None;
+                        cx.notify();
+                    });
+                    crate::probe::forget();
+                    window.render_frame(cx);
+                    let first = held();
+                    settled(window, cx, width, 700.0);
+                    (first, held())
+                })
+                .unwrap();
+            assert!(nothing_moved(&before, &gone_first), "{what}, {width}: nor in the first frame without it: {before:?} then {gone_first:?}");
+            assert!(nothing_moved(&before, &gone), "{what}, {width}: nor once it has gone: {before:?} then {gone:?}");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn with_the_status_bar_off_the_chip_stands_alone_in_the_line_that_is_held_for_it_and_nothing_moves(cx: &mut TestAppContext) {
+    // The status bar is the chain, the chip of where the work will run and the chip of the place; the person turned it off, and the line has nothing else to say. The line is held whether
+    // anything stands in it or not (`field::FOOT_ROOM`), so the chip stands in it, alone, and the field and the list stay.
+    let (_guard, handle, _terminal, view) = thread(cx);
+    view.update(cx, |view, cx| view.set_show_status_bar(false, cx));
+    for width in [900.0, 300.0] {
+        give_tools(&view, cx, None);
+        let (empty, before) = cx
+            .update_window(handle, |_, window, cx| {
+                let boxes = settled(window, cx, width, 700.0);
+                (boxes, held())
+            })
+            .unwrap();
+        assert!(!empty.contains_key("chat-where") && !empty.contains_key("chat-place"), "{width}: the bar is off: {:?}", names_with(&empty, "chat-"));
+        assert!(!empty.contains_key(TOOLS_CHIP.0), "{width}: no tools, no chip: {:?}", names_with(&empty, "chat-"));
+        let (first, boxes, after) = cx
+            .update_window(handle, |_, window, cx| {
+                view.update(cx, |view, cx| {
+                    view.tools = Some(TOOLS.to_string());
+                    view.plain_tools = None;
+                    cx.notify();
+                });
+                crate::probe::forget();
+                window.render_frame(cx);
+                let first = held();
+                let boxes = settled(window, cx, width, 700.0);
+                (first, boxes, held())
+            })
+            .unwrap();
+        let (line, tools) = (must(&boxes, "chat-foot-line"), must(&boxes, TOOLS_CHIP.0));
+        assert!(inside(tools, line), "{width}: the chip stands in the foot line, though the line had no chip before it: {tools:?} in {line:?}");
+        assert!(!boxes.contains_key("chat-where") && !boxes.contains_key("chat-place") && !boxes.contains_key("chat-footer-bar"), "{width}: nothing else comes with it: {:?}", names_with(&boxes, "chat-"));
+        assert!(nothing_moved(&before, &first) && nothing_moved(&before, &after), "{width}: the field and the list do not move: {before:?} then {first:?} then {after:?}");
+    }
 }
