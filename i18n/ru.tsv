@@ -198,6 +198,11 @@ Show only online computers	Показывать только компьютер�
 Show every computer	Показывать все компьютеры
 {n} computer hidden	Скрыт {n} компьютер	Скрыто {n} компьютера	Скрыто {n} компьютеров
 change key	сменить клавишу
+# A key set on a command in the palette (b2510): the chip on the lit row, the line at the foot of the window with Undo, a press that is refused, and what the foot says while a key is recorded
+Set shortcut	Задать сочетание
+Remapped {command} to {keys}	Для команды «{command}» задано сочетание {keys}
+Taken by {command}	Занято командой «{command}»
+leave it	оставить как есть
 Go to recent tab	Перейти к недавней вкладке
 
 # The Browser pane's head (his A1039c, A1039d and A1041a, 2026-11-21): Select element with a Thread in the tab and with none, and a page that could not be reached

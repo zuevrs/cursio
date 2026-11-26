@@ -36,6 +36,8 @@ use search_words::{english_title, found_by, found_by_title};
 // The list that a plugin's question offers (`ui.pick`, b2918): its rows, its ticks and the answer it gives.
 mod plugin_pick;
 pub use plugin_pick::Pick;
+// A key set on a command where it stands in the list: the `Set shortcut` chip and `⌘↵` (b2510).
+mod key_recorder;
 
 // The palette in the language of the window: the English key of a row, the second match, and the words that stay English (`build302`).
 #[cfg(test)]
@@ -1353,8 +1355,8 @@ impl Command {
         crate::keymap::live::hint(self.bind_id()?)
     }
 
-    /// Whether the keys of this command can be changed on the Keyboard page: `⌘↵` on its row of the palette goes to the recorder of its key
-    /// (Rex Beta's `⌘↵`, `Change Keybinding`), as a pick of `Change keybinding...` does.
+    /// Whether the keys of this command can be changed on the Keyboard page: its lit row of the palette has the chip `Set shortcut`, and `⌘↵` records its key where the row stands
+    /// (Rex Beta's `⌘↵`, `Change Keybinding`); a pick of `Change keybinding...` goes to the page's recorder.
     pub(crate) fn has_rebindable_key(self) -> bool {
         self.bind_id().and_then(crate::keymap::table::row_of).is_some_and(|row| row.rebindable)
     }
@@ -3134,6 +3136,8 @@ pub enum PaletteEvent {
     DeleteLook(&'static str),
     /// The list that a plugin's question offers was answered (`Palette::picking`): the rows taken, and the words typed in place of a row when the question allowed them.
     Replied(crate::plugin_proto::prompt::PromptAnswer),
+    /// A key was set on a command where it stands in the list (`Palette::record_key`): what the file is to keep, what it kept, and the words that the line at the foot of the window says with Undo.
+    Remap { now: crate::keymap::remap::Lines, before: crate::keymap::remap::Lines, words: String },
 }
 
 impl EventEmitter<PaletteEvent> for Palette {}
@@ -3260,6 +3264,8 @@ pub struct Palette {
     /// Set when the entries are the recent paths (`Palette::recent_paths`, b3651): Control-R goes to the next row and Control-Shift-R to the previous one, as Cursor's recent files picker has it.
     /// Only while this list is open: in a pane Control-R is the shell's.
     recent_path_list: bool,
+    /// Set while a key is recorded for a command of the list, in place (`record_key`).
+    key_recording: Option<key_recorder::Recording>,
     _subscription: Subscription,
     /// What hears the Tab key before any key binding does (`tab_taken`): it lives as long as the palette.
     _tab: Subscription,
@@ -3568,6 +3574,7 @@ impl Palette {
             theme,
             width: MIN_WIDTH,
             mono: past.as_ref().map(|past| past.mono.clone()),
+            recording: None,
             palette: cx.weak_entity(),
         };
         let list = cx.new(|cx| ListState::new(rows, window, cx));
@@ -3579,6 +3586,10 @@ impl Palette {
         let tab = cx.intercept_keystrokes(move |event, window, cx| {
             let key = &event.keystroke;
             if window.window_handle() != mine {
+                return;
+            }
+            // While a key is recorded every press is the recorder's, Tab and Backspace too (`key_recorder`).
+            if this.update(cx, |palette, _| palette.key_recording.is_some()).unwrap_or(false) {
                 return;
             }
             let held = &key.modifiers;
@@ -3630,6 +3641,7 @@ impl Palette {
             listing: None,
             switcher: false,
             recent_path_list: false,
+            key_recording: None,
             _subscription: subscription,
             _tab: tab,
         };
@@ -4021,6 +4033,10 @@ impl Palette {
                     trailing,
                     probe: probe_name(&entry.choice, &mut counts),
                     tip: self.tip_of(entry).map(|tip| (SharedString::from(tip.label.clone()), SharedString::from(tip.body.clone()))),
+                    command: match &entry.choice {
+                        Choice::Command(command) => Some(*command),
+                        _ => None,
+                    },
                 }
             })
             .collect()
@@ -4036,6 +4052,11 @@ impl Palette {
     fn point_at(&mut self, row: usize, cx: &mut Context<Self>) {
         if self.selected != row {
             self.selected = row;
+            // A key that is recorded for a command is left when the pointer goes to another row.
+            let elsewhere = self.key_recording.as_ref().is_some_and(|now| !matches!(self.rows.get(row).map(|row| &row.entry.choice), Some(Choice::Command(command)) if *command == now.command));
+            if elsewhere {
+                self.stop_recording_key(cx);
+            }
             self.moved(cx);
             cx.notify();
         }
@@ -4103,10 +4124,8 @@ impl Palette {
                 self.set_query(&format!("{}{kept}", narrow.prefix().map(String::from).unwrap_or_default()), window, cx);
             }
             Choice::Prefix(narrow) => self.narrow_to(narrow, window, cx),
-            // `⌘↵` on a command that has a key to change is the pick of its row in `Change keybinding...`: the recorder of that key, which `Choice::Rebind` asks for.
-            Choice::Command(command) if alternate && command.has_rebindable_key() => {
-                cx.emit(PaletteEvent::Run { choice: Choice::Rebind(command), alternate: false, other: false })
-            }
+            // `⌘↵` on a command that has a key to change records the key where the row stands, as its `Set shortcut` chip does (b2510); the pick of the list `Change keybinding...` is the Keyboard page's recorder.
+            Choice::Command(command) if alternate && command.has_rebindable_key() => self.record_key(command, window, cx),
             choice => cx.emit(PaletteEvent::Run { choice, alternate, other }),
         }
     }
@@ -4906,6 +4925,8 @@ struct Line {
     probe: String,
     /// What it says when the pointer rests on it: a title and a line more.
     tip: Option<(SharedString, SharedString)>,
+    /// The command it is the row of: the one that a `Set shortcut` chip or a recorded key is for.
+    command: Option<Command>,
 }
 
 /// A scheme in little: its ground, and the colours it is known by. The picker's rows wear it as a tile, and the select of a look in the
@@ -5043,6 +5064,8 @@ struct Rows {
     width: f32,
     /// The font the commands are written in, when the commands that were run before are listed.
     mono: Option<SharedString>,
+    /// The command a key is being recorded for, and why the last press was refused.
+    recording: Option<(Command, Option<String>)>,
     palette: WeakEntity<Palette>,
 }
 
@@ -5222,6 +5245,20 @@ impl ListDelegate for Rows {
                     .into_any_element(),
             ),
             _ => None,
+        };
+        // A key that is being recorded for this row's command is a well that asks for the press, where the keys are; the lit row of a command that can be given a key has a quiet chip that begins it (b2510).
+        let recording = self.recording.as_ref().filter(|(command, _)| line.command == Some(*command));
+        let settable = chosen && self.recording.is_none() && line.command.is_some_and(|command| command.has_rebindable_key());
+        let trailing = match (recording, line.command) {
+            (Some((_, refused)), _) => Some(key_recorder::well(refused.as_deref(), &theme)),
+            (None, Some(command)) if settable => {
+                let chip = key_recorder::chip(row, command, cap_fill, quiet, self.palette.clone());
+                Some(match trailing {
+                    Some(shown) => div().flex().items_center().gap(px(controls::MD)).child(shown).child(chip).into_any_element(),
+                    None => chip,
+                })
+            }
+            _ => trailing,
         };
         // What it asks of the user, or the colour of its project, tints its icon.
         let hue: Option<Hsla> = if line.urgent { Some(theme.waiting) } else { line.tint };
@@ -5453,11 +5490,13 @@ impl Render for Palette {
             });
         }
         let (selected, any) = (self.selected, !self.rows.is_empty());
+        let recording = self.key_recording.as_ref().map(|now| (now.command, now.refused.clone()));
         self.list.update(cx, |list, cx| {
             let rows = list.delegate_mut();
             rows.theme = theme;
             rows.selected = selected;
             rows.width = width;
+            rows.recording = recording;
             let at = rows.at(selected);
             if any && list.selected_index().is_none_or(|ix| !ix.eq_row(at)) {
                 list.set_selected_index(Some(at), window, cx);
@@ -5497,7 +5536,10 @@ impl Render for Palette {
         let keys = self.footer_keys();
         // What the foot says, in the order it is drawn, each with how soon it goes in a narrow window (`foot`), and what the card's inside
         // has room for: with nothing listed there is nothing to move over, choose or run, so the one key that is of use is all it says.
-        let foot_hints: Vec<foot::Hint> = {
+        let foot_hints: Vec<foot::Hint> = if self.key_recording.is_some() {
+            // A key that is being recorded: Esc leaves it, and nothing else of the list is of use until it is.
+            vec![foot::Hint { keys: crate::design::keys_line::CLOSE.keys, what: tr_const!("leave it"), worth: 0 }]
+        } else {
             let mut hints = Vec::new();
             if !empty {
                 hints.push(foot::Hint { keys: crate::design::keys_line::CHOOSE.keys, what: crate::design::keys_line::CHOOSE.word, worth: 2 });
@@ -6190,6 +6232,7 @@ mod tests {
             trailing: Trailing::None,
             probe: String::new(),
             tip: None,
+            command: None,
         }
     }
 
@@ -7090,6 +7133,9 @@ mod ssh_config_row_tests;
 // `⌘↵` on the row of a command whose key can be changed asks for the recorder of that key, and the foot says so (Rex Beta's `⌘↵ Change Keybinding`).
 #[cfg(all(test, feature = "offscreen"))]
 mod rebind_foot_tests;
+// A key set on a command where the command stands in the list: `⌘↵`, the chip and the well, Esc, a refused press, and what the window is told (b2510).
+#[cfg(all(test, feature = "offscreen"))]
+mod key_recorder_tests;
 // `Change cursor style`, the neighbour of `Change cursor blink interval`: its title, the words that find it, and that it has no key and opens no list.
 #[cfg(test)]
 mod cursor_style_tests;

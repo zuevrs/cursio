@@ -140,6 +140,8 @@ impl Workspace {
                 PaletteEvent::DeleteLook(id) => this.ask_delete_look(id, window, cx),
                 // The list that a plugin's question offers was answered.
                 PaletteEvent::Replied(answer) => this.plugin_prompt_replied(answer.clone(), window, cx),
+                // A key was set on a command where it stands in the list: it is kept, and the line at the foot says so with Undo.
+                PaletteEvent::Remap { now, before, words } => this.key_remapped(now.clone(), before.clone(), words.clone(), window, cx),
             },
         ));
         self.palette = Some(palette);

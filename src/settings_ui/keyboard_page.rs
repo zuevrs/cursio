@@ -13,6 +13,7 @@ use crate::keymap::chord::{Chord, Mods};
 use crate::keymap::edit::{self, Heard, Token};
 use crate::keymap::listen;
 use crate::keymap::presets::{self, Preset, PrefixMove};
+use crate::keymap::remap;
 use crate::keymap::table::{self, Group, Row, row_of};
 use crate::keymap::taps::{self, Tap};
 use gpui_kit::Keystroke;
@@ -150,6 +151,16 @@ pub(super) struct Recording {
     pub chain: bool,
 }
 
+/// A key that was put on a command on this page, and the way back (`keymap::remap`): the row says what was done under its name and has Undo until the next edit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct KeysUndo {
+    pub id: &'static str,
+    /// What the line says, `Remapped New tab to ⌘T`: the words that the palette's line at the foot of the window says too.
+    pub words: String,
+    /// What the file kept for the commands that the edit changed, each as it was.
+    pub before: remap::Lines,
+}
+
 /// What the page holds besides the config: the recording, the question of a conflict, the notes under rows, and the keys that were warned of.
 #[derive(Default)]
 pub(super) struct KeysPage {
@@ -172,6 +183,8 @@ pub(super) struct KeysPage {
     pub preview: Option<&'static str>,
     /// The command whose row the pointer is on (the id of the prefix for its row): only that row draws its `+` (`key_add`).
     pub pointed: Option<&'static str>,
+    /// The last key that was put on a command here: its row says so with Undo, until a recording begins or the keys are put back some other way.
+    pub undo: Option<KeysUndo>,
 }
 
 impl SettingsView {
@@ -233,6 +246,13 @@ impl SettingsView {
         if !row.rebindable {
             return Some((SharedString::from(tr!(FIXED)), theme.text_dim));
         }
+        // A key that was put on the command just now says so, with the Undo that stands beside its keys; what that key costs, when it costs something, follows.
+        let done = page.undo.as_ref().filter(|undo| undo.id == row.id).map(|undo| undo.words.as_str());
+        match (done, page.notes.get(row.id)) {
+            (Some(done), Some(note)) => return Some((SharedString::from(format!("{done}. {note}")), theme.warn)),
+            (Some(done), None) => return Some((SharedString::from(done.to_string()), theme.text_dim)),
+            _ => {}
+        }
         // At rest a row says what its keys do that is not plain: a key that waits for a longer one, or a sequence (k4 of `build184`).
         page.notes
             .get(row.id)
@@ -286,6 +306,12 @@ impl SettingsView {
             cluster = cluster.child(named(
                 widgets::button(SharedString::from(format!("key-cancel-{id}")), tr!("Cancel"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_cancel(cx))),
                 move || format!("key-cancel-{id}"),
+            ));
+        }
+        if self.keys_page.undo.as_ref().is_some_and(|undo| undo.id == id) && recording.is_none() && pending.is_none() {
+            cluster = cluster.child(named(
+                widgets::button(SharedString::from(format!("key-undo-{id}")), tr!("Undo"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_undo(cx))),
+                move || format!("key-undo-{id}"),
             ));
         }
         if edit::is_changed(row, &self.config.keys) && recording.is_none() && pending.is_none() {
@@ -485,6 +511,9 @@ impl SettingsView {
         for (id, note) in notes {
             out.push_str(&format!("  keys: note under {id}: {note}\n"));
         }
+        if let Some(undo) = &page.undo {
+            out.push_str(&format!("  keys: undo of {}: {}\n", undo.id, undo.words));
+        }
         out
     }
 
@@ -510,6 +539,7 @@ impl SettingsView {
         self.keys_page.pending = None;
         self.keys_page.tapped = None;
         self.keys_page.notes.clear();
+        self.keys_page.undo = None;
         let (this, window_handle) = (cx.weak_entity(), window.window_handle());
         self.keys_page.hold = Some(listen::hold(window_handle));
         // The press is ours before the keymap runs it: ⌘W recorded does not close anything.
@@ -676,7 +706,8 @@ impl SettingsView {
             return;
         }
         self.keys_stop(cx);
-        self.keys_commit(row, edit::with(&list, at, token), cx);
+        let put = token.clone();
+        self.keys_commit(row, edit::with(&list, at, token), Some(&put), cx);
     }
 
     /// A modifier was tapped twice for a command: it is put on it, or the page asks first when another command has it.
@@ -694,7 +725,8 @@ impl SettingsView {
             return;
         }
         self.keys_stop(cx);
-        self.keys_commit(row, edit::with(&list, at, token), cx);
+        let put = token.clone();
+        self.keys_commit(row, edit::with(&list, at, token), Some(&put), cx);
     }
 
     /// A shortcut was pressed for a command: it is put on it, or the page asks first when another command has it.
@@ -714,7 +746,7 @@ impl SettingsView {
             return;
         }
         self.keys_stop(cx);
-        self.keys_commit(row, edit::with(&list, at, token.clone()), cx);
+        self.keys_commit(row, edit::with(&list, at, token.clone()), Some(&token), cx);
         self.keys_warn(row.id, &token);
     }
 
@@ -727,9 +759,20 @@ impl SettingsView {
         }
     }
 
-    /// Writes a command's list of keys: nothing in the file when it is the table's own.
-    fn keys_commit(&mut self, row: &'static Row, list: Vec<Token>, cx: &mut Context<Self>) {
-        self.pick(Pick::Keys(vec![(row.id, edit::stored(row, &self.config.keys, &list))]), cx);
+    /// Writes a command's list of keys: nothing in the file when it is the table's own. `put` is the key that was put on the command, when one was (and not when one was taken away):
+    /// the row says so under its name with Undo, which writes what the file kept before.
+    fn keys_commit(&mut self, row: &'static Row, list: Vec<Token>, put: Option<&Token>, cx: &mut Context<Self>) {
+        let now = vec![(row.id, edit::stored(row, &self.config.keys, &list))];
+        self.keys_page.undo = put.map(|token| KeysUndo { id: row.id, words: remap::words(row, token), before: remap::before(&self.config.keys, &now) });
+        self.pick(Pick::Keys(now), cx);
+    }
+
+    /// The Undo beside a row that a key was put on: the commands the edit changed have the keys the file kept for them before.
+    fn keys_undo(&mut self, cx: &mut Context<Self>) {
+        let Some(undo) = self.keys_page.undo.take() else { return };
+        self.keys_page.notes.clear();
+        self.pick(Pick::Keys(undo.before), cx);
+        cx.notify();
     }
 
     /// Takes away the key that is being recorded over.
@@ -744,7 +787,7 @@ impl SettingsView {
         }
         let (Some(row), Some(at)) = (row_of(recording.id), recording.at) else { return };
         let list = edit::tokens_of(row, &self.config.keys);
-        self.keys_commit(row, edit::without(&list, at), cx);
+        self.keys_commit(row, edit::without(&list, at), None, cx);
     }
 
     /// The command keeps the key and takes it from the other one, which loses it.
@@ -759,6 +802,7 @@ impl SettingsView {
         let mine = edit::with(&edit::tokens_of(row, &self.config.keys), pending.at, pending.token.clone());
         let rows = vec![(other.id, edit::stored(other, &self.config.keys, &theirs)), (row.id, edit::stored(row, &self.config.keys, &mine))];
         self.keys_warn(row.id, &pending.token);
+        self.keys_page.undo = Some(KeysUndo { id: row.id, words: remap::words(row, &pending.token), before: remap::before(&self.config.keys, &rows) });
         self.pick(Pick::Keys(rows), cx);
     }
 
@@ -772,6 +816,7 @@ impl SettingsView {
     /// Puts one command's keys back as Cursio gives them.
     fn keys_reset(&mut self, id: &'static str, cx: &mut Context<Self>) {
         self.keys_page.notes.clear();
+        self.keys_page.undo = None;
         if id == PREFIX_ID {
             self.pick(Pick::KeymapPrefix(None), cx);
             return;
@@ -782,6 +827,7 @@ impl SettingsView {
     /// Puts every command's keys back: `[keys]` leaves the file.
     fn keys_restore_all(&mut self, cx: &mut Context<Self>) {
         self.keys_page.notes.clear();
+        self.keys_page.undo = None;
         self.keys_page.pending = None;
         self.pick(Pick::KeysRestore, cx);
         // The keys after the prefix are among the keys Cursio gives only while a prefix is set: with every key put back, there is none.
@@ -922,6 +968,7 @@ impl SettingsView {
         let Some(preset) = self.keys_page.preview.and_then(presets::by_id) else { return };
         let plan = presets::plan(preset, &self.config.keys);
         self.keys_page.preview = None;
+        self.keys_page.undo = None;
         self.keys_stop(cx);
         if plan.restore {
             self.pick(Pick::KeysRestore, cx);
