@@ -565,6 +565,8 @@ mod about_doors;
 mod notify_test_row;
 // The row `Filter` of Keyboard: a box that narrows the commands under it to those that have the words typed in it.
 mod keys_filter_rows;
+// A key typed into the row `Filter` (`cmd+k`): the commands that have it, in each place it is bound, and the line that says none does.
+mod keys_filter_chord;
 // The card `Ask first` of General: three switches that make a press that takes something away ask first.
 mod ask_first_rows;
 // `Rename` under the line of a computer of the list: the box, the pick that names both names, and the name that another computer has.

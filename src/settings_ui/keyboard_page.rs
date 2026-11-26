@@ -25,23 +25,36 @@ const KEY_WORDS: &str = "keyboard shortcut shortcuts key keys chord command bind
 /// The row that narrows the list of commands under it: a box to type in, first under `In the window`. Nothing is written: what is typed is the page's own and goes with the window,
 /// and an empty box is the whole list, as it always was.
 const FILTER_TITLE: &str = tr_const!("Filter");
-const FILTER_ABOUT: &str = tr_const!("Narrows the commands below to those with these words in their name or keys");
+const FILTER_ABOUT: &str = tr_const!("Narrows the commands below to those with these words in their name or keys. Type a key, such as cmd+k, to list what is bound to it");
 const FILTER_WORDS: &str = "keyboard shortcuts filter find narrow search list commands keys type";
 /// What the list says when the filter leaves no command.
 const FILTER_NONE: &str = tr_const!("No command has these words");
+/// And when what was typed is a key that no command has.
+const FILTER_NO_KEY: &str = tr_const!("No command has this key");
 /// How wide the box of the filter is, beside the words of its row.
 const FILTER_BOX: f32 = 220.0;
 
 /// The commands that the filter keeps when `typed` is in it: none of them narrowed (`None`) while nothing is typed, else the ids of those that have every word that was
 /// typed in their name, the name of their group, their id (`new-tab` is `new tab`) or the keys they have now, as the page says them; the prefix, the switch of its hints and the switch that keeps the last text of the palette are three of them (`PREFIX_ID`, `HINTS_ID`, `KEEPS_ID`).
 /// The words are matched as the search of the settings matches them (`settings_search::rank`), so that a filter and a search that are given the same words keep the same
-/// commands.
+/// commands. A key typed with a modifier (`cmd+k`, `⇧⌘P`: `Chord::typed`) keeps the commands whose row shows it, or a sequence that begins with it (a row shows the keys of its home context,
+/// not those that it has in a Thread or in the palette), and the prefix when it is the key of the prefix; where none has it the text is read as words, as anything else is.
 pub(super) fn narrowed(typed: &str, keys: &crate::config::KeysConfig) -> Option<std::collections::HashSet<&'static str>> {
     if typed.trim().is_empty() {
         return None;
     }
     // Every row of the table counts, the commands that only have a row made for them (`keymap/commands.rs`, b3549) as well: the page lists them under `More commands`.
     let all = table::all();
+    if let Some(chord) = Chord::typed(typed) {
+        let mut bound: std::collections::HashSet<&'static str> =
+            all.iter().filter(|row| edit::tokens_of(row, keys).iter().any(|token| begins_with(token, &chord))).map(|row| row.id).collect();
+        if keys.prefix.as_deref().and_then(Chord::parse).is_some_and(|prefix| prefix == chord) {
+            bound.insert(PREFIX_ID);
+        }
+        if !bound.is_empty() {
+            return Some(bound);
+        }
+    }
     let said: Vec<String> = all.iter().map(|row| edit::tokens_of(row, keys).iter().map(Token::glyphs).collect::<Vec<_>>().join(" ")).collect();
     let ids: Vec<String> = all.iter().map(|row| row.id.replace('-', " ")).collect();
     let mut entries: Vec<settings_search::Entry> = all
@@ -59,6 +72,15 @@ pub(super) fn narrowed(typed: &str, keys: &crate::config::KeysConfig) -> Option<
         _ => KEEPS_ID,
     };
     Some(hits.iter().map(|hit| all.get(hit.index).map_or_else(|| own(hit.index), |row| row.id)).collect())
+}
+
+/// Whether a key of a command is `chord`, or a sequence that begins with it, or the key after the prefix that is it.
+fn begins_with(token: &Token, chord: &Chord) -> bool {
+    match token {
+        Token::Chord(own) | Token::Chain(own) => own == chord,
+        Token::Sequence(chords) => chords.first() == Some(chord),
+        Token::Double(_) => false,
+    }
 }
 
 /// Key caps for a row that stands on a card of the page. The shared `controls::keys` fills a cap one step over what FLOATS (a tooltip, the footer of the
@@ -433,7 +455,8 @@ impl SettingsView {
     /// the line that puts every key back. What is typed in the filter keeps the commands that have its words (`narrowed`) and
     /// the heading of a group none of whose commands stay is not drawn; where none stays the list says so.
     pub(super) fn keyboard_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let kept = narrowed(self.keys_filter.read(cx).text(), &self.config.keys);
+        let typed = self.keys_filter.read(cx).text().to_string();
+        let kept = narrowed(&typed, &self.config.keys);
         let stays = |id: &str| kept.as_ref().is_none_or(|ids| ids.contains(id));
         let mut items: Vec<Item> = Vec::new();
         let mut listed = 0;
@@ -459,7 +482,7 @@ impl SettingsView {
             items.extend(rows.into_iter().map(|row| self.key_row(row, cx)));
         }
         if listed == 0 {
-            items.push(Item::About(tr!(FILTER_NONE)));
+            items.push(Item::About(if Chord::typed(&typed).is_some() { tr!(FILTER_NO_KEY) } else { tr!(FILTER_NONE) }));
         }
         items.extend(self.key_extra_items());
         items.push(Item::Break);
