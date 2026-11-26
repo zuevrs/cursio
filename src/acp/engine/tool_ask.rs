@@ -421,15 +421,11 @@ impl Engine {
         let Ok(message) = serde_json::from_str::<Value>(line) else {
             return None;
         };
-        let Some(card) = message.get("id").and_then(Value::as_str).filter(|id| id.starts_with(ID_PREFIX)) else {
-            return None;
-        };
+        let card = message.get("id").and_then(Value::as_str).filter(|id| id.starts_with(ID_PREFIX))?;
         if message.get("method").is_some() {
             return None;
         }
-        let Some(waiting) = self.tool_asks.remove(card) else {
-            return None;
-        };
+        let waiting = self.tool_asks.remove(card)?;
         let outcome = message.get("result").and_then(|result| result.get("outcome"));
         let said = match (&waiting.secret, outcome.and_then(|outcome| outcome.get("outcome")).and_then(Value::as_str)) {
             // The values that were typed are written to the file here, and only the names that were written come out.
