@@ -104,7 +104,7 @@ impl SettingsView {
         said += &format!("  tab numbers: {}\n", word(config.tab_numbers));
         said += &format!("  tab bounce: {}\n", word(config.tab_bounce));
         said += &format!("  tab status: {}\n", word(config.tab_status));
-        said += &format!("  tab words: {}\n", word(config.tab_words));
+        said += &format!("  tab words: {}\n", word(config.tab_words()));
         said
     }
 
@@ -149,7 +149,7 @@ impl SettingsView {
         let tabs_fill = self.switch("tabs-fill", config.tabs_fill, Pick::TabsFill, cx);
         let tab_numbers = self.switch("tab-numbers", config.tab_numbers, Pick::TabNumbers, cx);
         let tab_bounce = self.switch("tab-bounce", config.tab_bounce, Pick::TabBounce, cx);
-        let tab_words = self.switch("tab-words", config.tab_words, Pick::TabWords, cx);
+        let tab_words = self.switch("tab-words", config.tab_words(), Pick::TabWords, cx);
         let numbers = numbers_row();
         let middle = named(
             widgets::button("rail-position-middle", tr!("Middle"), Kind::Secondary, self.theme)

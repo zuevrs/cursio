@@ -629,7 +629,7 @@ pub enum Pick {
     TabBounce(bool),
     /// Whether a tab draws the mark of how its agent stands (`tab_status`, b3179: on unless the file says `false`).
     TabStatus(bool),
-    /// Whether a tab that is not in front says what its agent asks, in place of its title (`tab_words`: off unless the file says on).
+    /// Whether a tab that is not in front says what its agent asks, in place of its title (`tab_words`: on in a person's own window unless the file says off, b3914).
     TabWords(bool),
     /// One cell of the notification grid: whether a state of an agent is told the way the column says (`notifications.STATE_WAY`,
     /// `config::grid`).

@@ -2,7 +2,7 @@
 //! there when the item has no room, and a second capsule with the program's own line, which swaps to a new line over 0.35 s. Ours marked only (the dot, the ring, the dotted loader), and a person who
 //! wanted to know what a tab at work does rested on it for its card. This is the first capsule, after the title and before the x: the word of how the tab stands, in the colour of that state. The second
 //! has no room on a tab, which is at most 200 points wide and holds its marks, its title and the x: the program's line is said in the place of the title for five seconds when the agent asks
-//! (`tab_announce.rs`). It is the second thing the switch `tab_words` turns on, and it is off at first. A pinned tab is its mark and nothing else, a tab that is being renamed has the field, and a tab
+//! (`tab_announce.rs`). It is the second thing the switch `tab_words` turns on, and it is on at first in a person's own window. A pinned tab is its mark and nothing else, a tab that is being renamed has the field, and a tab
 //! that says a line has no capsule while it does.
 
 use super::*;
@@ -69,7 +69,7 @@ pub(super) struct Capsule {
 impl Workspace {
     /// What the capsule on the chip of tab `tab` says, when the switch is on, the tab has something to say (`status` is the mark that most wants a look) and `room` is true. A pinned tab says nothing.
     pub(super) fn tab_capsule(&self, tab: &Tab, status: Option<mark::Status>, room: bool) -> Option<Capsule> {
-        if !self.config.tab_words || tab.pinned || !room {
+        if !self.config.tab_words() || tab.pinned || !room {
             return None;
         }
         let status = status?;
