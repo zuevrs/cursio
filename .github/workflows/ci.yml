@@ -206,22 +206,18 @@ jobs:
       # That action is a container, which a Mac cannot run. Our own Mac installs cargo-deny itself, once, and keeps it: the newest 0.18.x,
       # the line that the action's v2 gave (deny.toml names no version). One that is on the Mac already is used as it is, and the log says
       # which. A newer line is a deliberate step: change the number here and look at what deny.toml needs. The step runs what the action
-      # runs: `cargo deny --all-features check`.
+      # runs, `cargo deny --all-features check`, through release/runner/deny_check.sh: this Mac's route to GitHub drops now and then (one
+      # drop failed a run with `failed to fetch advisory database`), so the crates and the advisory database are fetched first, up to three
+      # times, and the check itself is then OFFLINE and never fetches a fourth time. When every try failed it says so in a warning and
+      # judges on the copy that is on the disk: a NEW advisory in it still fails the job. (GitHub's own machines run the action above, a
+      # container with no place for a loop.)
       - name: cargo-deny (our own Mac)
         if: runner.environment == 'self-hosted'
         shell: bash
         run: |
           command -v cargo-deny > /dev/null 2>&1 || cargo install --locked cargo-deny --version '^0.18'
           cargo deny --version
-          # The advisory database comes from GitHub over this Mac's route, which drops now and then (one drop failed a run once: `failed to
-          # fetch advisory database`): the fetch alone is tried up to three times, twenty seconds apart. The check below still judges, so a
-          # NEW advisory fails the job. (GitHub's own machines run the action above, a container with no place for a loop.)
-          for try in 1 2 3; do
-            cargo deny fetch && break
-            echo "::warning::cargo deny fetch failed (try $try of 3)"
-            [ "$try" = 3 ] || sleep 20
-          done
-          cargo deny --all-features check
+          bash release/runner/deny_check.sh
       - name: Let the Mac go
         if: always() && runner.environment == 'self-hosted'
         run: bash release/runner/wait_quiet.sh release
