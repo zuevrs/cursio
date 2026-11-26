@@ -301,8 +301,8 @@ impl Places {
     pub(super) fn look(&self, agent: welcome::Agent) -> Look {
         let can = can_of(agent);
         let skill = skill_agent(agent)
-            .and_then(|who| self.folders.skills_dir(who))
-            .map(|dir| library_skills::state_in(&self.library, &dir, SKILL));
+            .filter(|who| self.folders.skills_dir(*who).is_some())
+            .map(|who| library_skills::state_for(&self.library, &self.folders, who, SKILL));
         Look { hooks: can.hooks.then(|| self.hooks(agent)), skill }
     }
 
@@ -355,7 +355,7 @@ impl Before {
             agent,
             who,
             folder: who.map(|who| was(places.folders.folder(who).to_path_buf())),
-            skill_was: skills.as_deref().is_some_and(|dir| library_skills::state_in(&places.library, dir, SKILL) != Has::Not),
+            skill_was: who.filter(|_| skills.is_some()).is_some_and(|who| library_skills::state_for(&places.library, &places.folders, who, SKILL) != Has::Not),
             skills: skills.map(was),
             hooks_none: matches!(places.hooks(agent), Hooks::Open | Hooks::Absent),
             backup_was: hooks_file.as_deref().is_some_and(|file| crate::install::backup_path(file).exists()),
