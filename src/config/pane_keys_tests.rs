@@ -60,9 +60,9 @@ fn the_reference_has_a_row_for_autobalance_that_says_what_opens_and_closes_do_an
 }
 
 #[test]
-fn fade_inactive_is_none_unless_the_file_says_a_word_of_the_four() {
-    assert_eq!(Config::default().fade_inactive, FadeInactive::None);
-    assert_eq!(Config::parse("").unwrap().fade_inactive, FadeInactive::None);
+fn fade_inactive_is_both_unless_the_file_says_a_word_of_the_four() {
+    assert_eq!(Config::default().fade_inactive, FadeInactive::Both);
+    assert_eq!(Config::parse("").unwrap().fade_inactive, FadeInactive::Both);
     for (word, mode) in [("none", FadeInactive::None), ("surface", FadeInactive::Surface), ("content", FadeInactive::Content), ("both", FadeInactive::Both)] {
         assert_eq!(Config::parse(&format!("fade_inactive = \"{word}\"")).unwrap().fade_inactive, mode);
         assert_eq!(mode.word(), word);
@@ -74,7 +74,7 @@ fn fade_inactive_is_none_unless_the_file_says_a_word_of_the_four() {
 #[test]
 fn fade_amount_is_a_number_held_to_its_range_and_the_page_lights_the_step_nearest_to_it() {
     assert_eq!(Config::default().fade_amount, FADE_DEFAULT);
-    assert_eq!(Config::parse("fade_amount = 0.3").unwrap().fade_amount, 0.3);
+    assert_eq!(Config::parse("fade_amount = 0.5").unwrap().fade_amount, 0.5);
     assert!(Config::parse("fade_amount = \"lots\"").is_err());
     assert_eq!(fade_amount_of(0.3), 0.3);
     let (least, most) = (super::pane_look::FADE_LEAST, super::pane_look::FADE_MOST);
@@ -83,7 +83,7 @@ fn fade_amount_is_a_number_held_to_its_range_and_the_page_lights_the_step_neares
     for not_a_number in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
         assert_eq!(fade_amount_of(not_a_number), FADE_DEFAULT, "{not_a_number}");
     }
-    assert_eq!((fade_step(0.29), fade_step(0.31), fade_step(0.7), fade_step(0.01)), (0.2, 0.4, 0.6, 0.2));
+    assert_eq!((fade_step(0.24), fade_step(0.26), fade_step(0.4), fade_step(0.7), fade_step(0.01)), (0.2, 0.3, 0.3, 0.6, 0.2), "the old default 0.4 still lights Medium");
     assert_eq!(fade_step(f32::NAN), FADE_DEFAULT);
 }
 
@@ -93,7 +93,7 @@ fn the_fade_and_the_window_fade_are_said_in_the_template_in_comments_that_are_th
         let line: String = TEMPLATE.lines().filter(|line| line.starts_with(&format!("# {key} "))).map(|line| format!("{}\n", &line[2..])).collect();
         assert_eq!(line.lines().count(), 1, "{key}");
         let config = Config::parse(&line).unwrap();
-        assert_eq!((config.fade_inactive, config.fade_amount, config.fade_window_inactive), (FadeInactive::None, FADE_DEFAULT, false), "{key}: the template's line is the default");
+        assert_eq!((config.fade_inactive, config.fade_amount, config.fade_window_inactive), (FadeInactive::Both, FADE_DEFAULT, false), "{key}: the template's line is the default");
         assert!(!TEMPLATE.lines().any(|line| line.starts_with(&format!("{key} "))), "{key}: nothing is written until the person chooses");
     }
 }
@@ -124,7 +124,7 @@ fn the_reference_has_a_row_for_each_key_of_the_fade_that_says_what_it_does_and_w
         assert!(row.contains(word), "the row of fade_inactive does not say {word}: {row}");
     }
     let row = row_of("fade_amount");
-    for word in ["`0.4`", "`0.1`", "`0.8`", "does nothing"] {
+    for word in ["`0.3`", "`0.1`", "`0.8`", "does nothing"] {
         assert!(row.contains(word), "the row of fade_amount does not say {word}: {row}");
     }
     let row = row_of("fade_window_inactive");

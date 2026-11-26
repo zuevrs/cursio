@@ -3,15 +3,15 @@
 
 use serde::Deserialize;
 
-/// Which part of a pane that does not have the keyboard fades (`fade_inactive`). `none` is the default and draws every pane as it is; `surface` fades the
-/// pane's frame, its head and the tone it stands on; `content` fades what the program or the Thread shows; `both` does both.
+/// Which part of a pane that does not have the keyboard fades (`fade_inactive`). `both` is the default, as Rex Beta's is; `surface` fades the pane's frame, its head and the tone
+/// it stands on; `content` fades what the program or the Thread shows; `both` does both; `none` draws every pane as it is.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum FadeInactive {
-    #[default]
     None,
     Surface,
     Content,
+    #[default]
     Both,
 }
 
@@ -41,12 +41,12 @@ impl FadeInactive {
 pub const FADE_LEAST: f32 = 0.1;
 pub const FADE_MOST: f32 = 0.8;
 
-/// What `fade_amount` is when the file does not say.
-pub const FADE_DEFAULT: f32 = 0.4;
+/// What `fade_amount` is when the file does not say: Rex Beta's own, so that a pane that is not in front keeps seven tenths of itself.
+pub const FADE_DEFAULT: f32 = 0.3;
 
-/// The three steps that Settings offers for `fade_amount`, with their names. The file may say any number from `FADE_LEAST` to `FADE_MOST`; the page lights
+/// The three steps that Settings offers for `fade_amount`, with their names; `Medium` is the default. The file may say any number from `FADE_LEAST` to `FADE_MOST`; the page lights
 /// the step that is nearest to it (`fade_step`), as it does for the scroll speed.
-pub const FADE_STEPS: [(&str, f32); 3] = [("Light", 0.2), ("Medium", 0.4), ("Strong", 0.6)];
+pub const FADE_STEPS: [(&str, f32); 3] = [("Light", 0.2), ("Medium", 0.3), ("Strong", 0.6)];
 
 /// The amount that a window uses for what the file says: held to the range, and the default for what is not a number (TOML has `nan`).
 pub fn fade_amount_of(said: f32) -> f32 {

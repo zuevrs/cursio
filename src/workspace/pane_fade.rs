@@ -16,7 +16,7 @@ use crate::config::FadeInactive;
 use std::time::{Duration, Instant};
 
 /// How long a pane takes to go from clear to faded, or back: one short fade, about 120 ms (A669, `build201_tabs_calm` t3: a keyboard move inside a tab is quiet; it
-/// was 180 ms beside a strip that is gone). With the settings at their defaults no pane fades at all.
+/// was 180 ms beside a strip that is gone). With the settings at their defaults a pane that is not in front fades, in both parts, by 0.3.
 pub(super) const FADE_TIME: Duration = Duration::from_millis(120);
 
 /// How much of a pane is taken away, from 0 (all of it is drawn) up to the amount of the setting.
@@ -51,7 +51,7 @@ pub(super) struct Rule {
 }
 
 impl Rule {
-    /// Whether anything is to fade at all: with the default settings nothing is, and the frame does not look.
+    /// Whether anything is to fade at all: with `fade_inactive = "none"` and the window's fade off nothing is, and the frame does not look.
     pub(super) fn is_off(&self) -> bool {
         self.mode == FadeInactive::None && !self.window
     }
