@@ -541,6 +541,10 @@ pub(super) const MOST_WAITING: usize = 16 << 20;
 /// What each line said to an agent costs besides its text: its end, and what holds it while it waits.
 const PER_LINE: usize = 64;
 
+/// How long the end of a call of Cursio's own tool waits for the lines that stand before it to be written to the agent (`Out::Answer`): an agent that does not
+/// read is not waited for longer than this.
+const ANSWER_AFTER_WRITES: Duration = Duration::from_secs(1);
+
 /// What is said to an agent on its way to the thread that writes it, and how much of it waits there. The engine's loop is not to
 /// wait for an agent (a write that waited for room would stop the keys, the clock and Stop), and it is not to fill the memory
 /// for one that does not read either: a line that finds `MOST_WAITING` or more waiting is given back, so that the one who said
@@ -593,6 +597,12 @@ impl Outbox {
             self.waiting.fetch_sub(cost, Ordering::AcqRel);
             failed.0
         })
+    }
+
+    /// How much of what was handed over is not written to the agent yet: nothing when all of it is. What must not come to the agent before the lines that
+    /// stand before it (the end of a call of Cursio's own tool, after a Stop's cancel) looks at it.
+    fn still_to_write(&self) -> Arc<AtomicUsize> {
+        self.waiting.clone()
     }
 
     #[cfg(test)]
@@ -1721,6 +1731,24 @@ fn run(mut options: Options) -> i32 {
                     }
                     None => {
                         let _ = tx.send(Ev::CommandsEnded { found: 0 });
+                    }
+                },
+                // The end of a call of Cursio's own tool: given when the list comes to it, so after the lines that stood before it were handed to the agent.
+                // It reaches the agent by the Thread's address and not by its input, so a Stop's `session/cancel` is to be written first: an agent that reads
+                // the end of its call before the cancel may end its turn as one that went well. This loop does not wait for the writing, a thread of its own
+                // does (`Out::Answer`).
+                Out::Answer { reply, said } => match agent.as_ref().map(|agent| agent.to.still_to_write()) {
+                    Some(still) if still.load(Ordering::Acquire) > 0 => {
+                        std::thread::spawn(move || {
+                            let until = Instant::now() + ANSWER_AFTER_WRITES;
+                            while still.load(Ordering::Acquire) > 0 && Instant::now() < until {
+                                std::thread::sleep(Duration::from_millis(1));
+                            }
+                            let _ = reply.send(said);
+                        });
+                    }
+                    _ => {
+                        let _ = reply.send(said);
                     }
                 },
                 Out::Told(told) => {

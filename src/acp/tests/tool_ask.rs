@@ -169,6 +169,29 @@ fn stopping_the_turn_takes_the_card_away_and_the_call_returns_cancelled() {
 }
 
 #[test]
+fn a_stop_tells_the_agent_to_stop_before_the_call_of_a_question_is_ended() {
+    let mut thread = thread();
+    thread.at_work();
+    let call = thread.calls(colour());
+    the_ask(&thread.takes());
+    // The program applies what the engine returns one item after the other; here the Stop is worked out and nothing of it is applied yet. The call must not
+    // have been ended by now: an agent that reads the end of its call before `session/cancel` can end its turn as one that went well, and the Stop is told as `fine`.
+    let input = serde_json::to_string(&chat::Input::Cancel).expect("JSON");
+    thread.talk.now += Duration::from_millis(50);
+    let outs = thread.talk.engine.on(Ev::Key(Key::Chat(input)), thread.talk.now);
+    assert!(outs.iter().any(|out| matches!(out, Out::Agent(line) if line.contains("session/cancel"))), "the Stop tells the agent: {outs:?}");
+    let patience = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_millis(400));
+    while !call.is_finished() && std::time::Instant::now() < patience {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!call.is_finished(), "the call was ended while the Stop was still being worked out, before the agent was told to stop");
+    thread.talk.absorb(outs);
+    let (failed, said) = Thread::result_of(call);
+    assert!(failed, "{said}");
+    assert_eq!(said, Value::String("ask_user_question: cancelled (the turn was stopped before the person answered)".into()));
+}
+
+#[test]
 fn a_call_that_the_client_takes_back_takes_its_card_away_too() {
     let mut thread = thread();
     thread.at_work();
