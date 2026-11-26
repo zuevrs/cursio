@@ -5298,6 +5298,9 @@ pub struct Config {
     /// `preserveInput`). Off unless the file says `true`: the palette opens empty, as it always did. What is kept stays in the window's memory and is never written to a file. Settings, Keyboard has the
     /// switch `Keep the last text in the palette`.
     pub palette_keeps_text: bool,
+    /// Whether the one search also lists the panes of a tab that has several, a row for each, to go straight to one (`palette_panes`; Rex Beta lists every session, block and reporting process in one place).
+    /// Off unless the file says `true`: the palette lists the tabs and their projects only, as it always did. Settings, Keyboard has the switch `Show panes in the palette`.
+    pub palette_panes: bool,
     /// With `theme = "auto"`, the look worn while the system is light, and the one worn while it is dark: the id of a named look, as
     /// `theme` says it. The window follows the system between the two while it is open; a side not said (or an id that is no scheme) is
     /// Cursio's own for it, so with neither said it follows between Cursio's own two. A named `theme` ignores both.
@@ -5752,6 +5755,7 @@ impl Default for Config {
             keymap_prefix: None,
             chain_hints: true,
             palette_keeps_text: false,
+            palette_panes: false,
             theme_light: ThemeChoice::Auto,
             theme_dark: ThemeChoice::Auto,
             terminal_command: String::new(),
@@ -6929,6 +6933,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether the palette (the one search, Command-P) opens with the words that were in it the last time, selected so that the first letter you type takes their place. false opens it empty. What is
 # kept stays in the open window and is never written to a file. Settings, Keyboard, "Keep the last text in the palette" writes this.
 # palette_keeps_text = false
+
+# Whether the palette (the one search, Command-P) also lists the panes of a tab that has several, a row for each, found by the name of the pane, its agent, its folder or its project, and listed under # with the tabs.
+# false lists the tabs only. Settings, Keyboard, "Show panes in the palette" writes this.
+# palette_panes = false
 
 # [font]
 # The family of the panes. Left out, it is SF Mono where this Mac has it and Menlo where it has not; a family named here stays.
@@ -12024,6 +12032,10 @@ mod thread_density_tests;
 // `palette_keeps_text` (b3632): the palette that opens with the words of the last time, off unless the file says `true`; the key, what Settings writes, the template and the reference.
 #[cfg(test)]
 mod palette_keeps_text_tests;
+
+// `palette_panes`: the palette that lists the panes of a tab that has several, off unless the file says `true`; the key, what Settings writes, the template and the reference.
+#[cfg(test)]
+mod palette_panes_tests;
 
 // `install_updates` (b3517): the update that goes by itself, off unless the file says `true`; the key, what Settings writes, the template and the reference.
 #[cfg(test)]

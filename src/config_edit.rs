@@ -863,6 +863,8 @@ pub enum Pick {
     /// Whether a Thread that is started where no project is works in a folder of its own (`scratch_threads`, b3799): written both ways, as the other switches are, so that a press says the word
     /// that the file keeps whatever the window's default is (on in a person's own window, off where a script drives it).
     ScratchThreads(bool),
+    /// Whether the palette lists the panes of a tab that has several, a row for each (`palette_panes`, `workspace/palette.rs`).
+    PalettePanes(bool),
 }
 
 /// What the name or the logo of a project writes: the words, trimmed, in the table of the project; no words, or nothing but blanks, take the key out (the project is then as it was
@@ -1371,6 +1373,7 @@ impl Pick {
             Pick::DrawVisuals(on) => one("", "draw_visuals", Setting::Bool(*on)),
             Pick::ShowTips(on) => one("", "show_tips", Setting::Bool(*on)),
             Pick::ScratchThreads(on) => one("", "scratch_threads", Setting::Bool(*on)),
+            Pick::PalettePanes(on) => one("", "palette_panes", Setting::Bool(*on)),
             Pick::ShowStatusBar(on) => one("", "show_status_bar", Setting::Bool(*on)),
             Pick::SceneFollow { plugin, follow } => vec![Change::SetPluginSetting {
                 id: plugin.clone(),
