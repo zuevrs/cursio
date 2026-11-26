@@ -460,6 +460,8 @@ mod sidebar;
 #[cfg(feature = "gui")]
 mod sidebar_nest;
 #[cfg(feature = "gui")]
+mod strip_nest;
+#[cfg(feature = "gui")]
 mod speech;
 #[cfg(feature = "gui")]
 mod summon;

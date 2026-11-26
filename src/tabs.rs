@@ -319,12 +319,15 @@ pub fn label_of(name: &str) -> (String, f32) {
     (shown, width)
 }
 
-/// What the strip of tabs shows: a tab, or one chip for a run of the tabs of a project that is folded.
+/// What the strip of tabs shows: a tab, one chip for a run of the tabs of a project that is folded, or the chip after a Manager's tab that stands for its helpers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Item {
     Tab(usize),
     /// The tabs (by their places) that the chip stands for, and the project they are of.
     Folded { root: PathBuf, tabs: Vec<usize> },
+    /// The chip after the tab `head` of a Manager whose helpers have tabs in the strip (`strip_nest.rs`): it says how many there are and how many ask, and opens a list of them. `tabs` are the
+    /// places of the helpers' tabs that stand behind it and are no chip of the row now (the quiet ones, while the line of helpers is folded); a helper that is in the strip stands where its tab is.
+    Helpers { head: usize, tabs: Vec<usize> },
 }
 
 /// What the strip shows, given the project of each tab, the tab in front (which is never folded away:
@@ -373,8 +376,35 @@ pub fn strip_items_in(scope: Option<&Path>, projects: &[Option<&Path>], pinned: 
 pub fn slot_of(items: &[Item], ix: usize) -> Option<usize> {
     items.iter().position(|item| match item {
         Item::Tab(at) => *at == ix,
-        Item::Folded { tabs, .. } => tabs.contains(&ix),
+        Item::Folded { tabs, .. } | Item::Helpers { tabs, .. } => tabs.contains(&ix),
     })
+}
+
+/// `items` with the chips of the helpers of Managers: for each of `nests` (the place of the Manager's tab, and the places of the helpers' tabs that stand behind its chip) whose Manager has a tab
+/// of its own in the row, a chip after that tab, and the tabs behind it taken out of the row. A Manager that is no tab of the row (its project is folded into a chip, or the scope leaves it
+/// out) has no chip, and its helpers stand where they stood.
+pub fn with_helper_chips(items: Vec<Item>, nests: &[(usize, Vec<usize>)]) -> Vec<Item> {
+    let shown = |ix: usize| items.iter().any(|item| matches!(item, Item::Tab(at) if *at == ix));
+    let live: Vec<&(usize, Vec<usize>)> = nests.iter().filter(|(head, _)| shown(*head)).collect();
+    if live.is_empty() {
+        return items;
+    }
+    let mut out = Vec::with_capacity(items.len() + live.len());
+    for item in &items {
+        let Item::Tab(ix) = item else {
+            out.push(item.clone());
+            continue;
+        };
+        if live.iter().any(|(_, behind)| behind.contains(ix)) {
+            continue;
+        }
+        out.push(item.clone());
+        if let Some((head, behind)) = live.iter().find(|(head, _)| head == ix) {
+            let behind: Vec<usize> = behind.iter().copied().filter(|at| at != head && shown(*at)).collect();
+            out.push(Item::Helpers { head: *head, tabs: behind });
+        }
+    }
+    out
 }
 
 /// The tab that going `delta` tabs on from `from` comes to, round the row, the ones that are folded away
@@ -1012,6 +1042,8 @@ mod strip_loop_tests;
 // What is a name and what every session of an agent says in its title (build225 item 3).
 #[cfg(test)]
 mod default_title_tests;
+#[cfg(test)]
+mod helper_chip_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

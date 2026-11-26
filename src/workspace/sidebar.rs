@@ -125,7 +125,8 @@ fn side_mark(row: &Row, status: Option<mark::Status>, number: Option<gpui_kit::A
 /// The menu of a tab, open where it was asked for; or, with no tab, the list of the tabs that were closed lately (a right click on
 /// a `+`), which is no tab's and so does not go when a tab does.
 pub(super) struct TabMenu {
-    tab: Option<u64>,
+    /// The tab the menu is of, which the menu goes with.
+    pub(super) tab: Option<u64>,
     /// What the layer it is drawn in is called: the menu of a tab, the list of the closed ones, the bar's own menu.
     pub(super) layer: &'static str,
     /// Where, across the window and down it.

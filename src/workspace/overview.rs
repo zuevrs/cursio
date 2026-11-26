@@ -62,6 +62,8 @@ mod hjkl_tests;
 /// The roster of a Terminal Manager's helpers in the head of its pane, with `Beside`, `To tab` and `Close done` (b1692).
 #[cfg(all(test, feature = "offscreen"))]
 mod roster_card_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_helpers_tests;
 /// Where a card lies once the pull request of its branch is one of the facts: the one function that says it (`classify_tab` is its first step).
 mod placing;
 

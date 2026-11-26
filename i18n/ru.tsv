@@ -3408,3 +3408,7 @@ Show beside its Manager	Показать рядом с Менеджером
 Close done helpers	Закрыть завершённых помощников
 Helpers	Помощники
 The agents it started. A press opens the list	Агенты, которых он запустил. Нажатие открывает список
+# src/workspace/strip_helpers.rs: the chip of a Manager's helpers in the strip of tabs, and the list that it opens
+Show the helpers of this Manager	Показать помощников этого Менеджера
+Show quiet helpers in the strip	Показать спокойных помощников на полосе
+Put quiet helpers away	Убрать спокойных помощников с полосы

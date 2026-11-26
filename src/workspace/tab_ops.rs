@@ -1174,8 +1174,8 @@ impl Workspace {
                 ghost.above = anchor.as_ref().and_then(|(_, _, above)| *above);
             }
         }
-        // Nothing for motion that is not wanted, for the overview (which has its own way of going), or for the last tab.
-        if !widgets::moves() || self.overview.is_some() || self.tabs.len() < 2 {
+        // Nothing for motion that is not wanted, for the overview (which has its own way of going), for the last tab, or for a tab that stands behind its Manager's chip and has no chip of its own to narrow away.
+        if !widgets::moves() || self.overview.is_some() || self.tabs.len() < 2 || self.tab_behind_chip(ix) {
             return;
         }
         let Some(row) = rows.get(ix).cloned() else {
