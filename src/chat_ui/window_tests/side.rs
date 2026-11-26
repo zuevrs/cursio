@@ -23,6 +23,8 @@ mod node_words;
 mod typed_btw;
 mod hides_mid_answer;
 mod add_to_thread;
+// The card that is asked for again lists the newest five questions that were answered before (b2432).
+mod earlier_exchanges;
 mod fork_from_a_side;
 mod link_in_a_side;
 // The head of the card says that the side may not have the newest words while the Thread works (b2430).
