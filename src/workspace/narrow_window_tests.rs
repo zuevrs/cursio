@@ -195,7 +195,14 @@ fn a_window_made_narrow_and_wide_again_keeps_the_panes_their_drafts_their_places
     for width in WIDTHS {
         draw_at(cx, handle, width);
         let now = kept(cx, &ws);
-        assert_eq!(now, before, "at {width} points the panes are the same panes and keep what was in them");
+        // Mended to the new fact (his A1089a, rule 8): the work panel is half of the room beside the list and the Thread is as wide as it leaves it, so the Thread is a width at each of these that it
+        // never was before, and the item at the top of the reader (a number that the rows' heights decide) is the one of 1280 within one item and not always the same one: 9 at 1280 and 10 at 860.
+        // The panes, the words, the menu and the reader's being away from the end are what the window keeps, and are compared as they were.
+        assert_eq!((&now.panes, &now.draft, &now.hidden_draft, now.menu_open), (&before.panes, &before.draft, &before.hidden_draft, before.menu_open), "at {width} points the panes are the same panes and keep what was in them");
+        assert!(
+            now.place.zip(before.place).is_some_and(|(at, was)| at.abs_diff(was) <= 1),
+            "at {width} points the reader of the Thread is still away from its end, at the item it was at or beside it: {now:?} {before:?}"
+        );
         panels.push(drawn_panels(cx, &ws));
     }
     // The rules did act on the way, or the run above proves nothing: the window said what it drew at each width.
@@ -205,7 +212,8 @@ fn a_window_made_narrow_and_wide_again_keeps_the_panes_their_drafts_their_places
     let column = |cx: &mut TestAppContext, width: f32| cx.update(|cx| ws.read(cx).side_width(width));
     assert!(!panels[0].contains("no room") && column(cx, WIDTHS[0]) > 0.0, "1280: the column and both panels are drawn: {panels:?}");
     assert!(panels[0].contains("sessions in the list"), "1280: the Sessions are in the list, no panel beside the panes: {panels:?}");
-    assert!(!panels[1].contains("no room") && panels[1].contains("sessions in the list") && column(cx, WIDTHS[1]) > 0.0, "860: the column and the files fit now that no Sessions panel takes room: {panels:?}");
+    // Mended to the new fact (his A1089a, rule 8): the panel is half of the room and is never under 324 beside panes of 320, which with the column is a window of 900, so at 860 it has no room.
+    assert!(panels[1].contains("sessions in the list") && panels[1].contains("files no room") && column(cx, WIDTHS[1]) > 0.0, "860: the files have no room beside the column, the Sessions are still in the list: {panels:?}");
     assert!(panels[2].contains("sessions in the list") && panels[2].contains("files no room") && column(cx, WIDTHS[2]) > 0.0, "600: the files gave way, the Sessions are still in the list and the column stays: {panels:?}");
     assert!(panels[3].contains("sessions closed") && panels[3].contains("files no room") && column(cx, WIDTHS[3]) == 0.0, "420: the column and the files are gone and no card was asked for: {panels:?}");
     assert_eq!(panels[4], panels[0], "1280 again: all that was put away is back");

@@ -899,8 +899,8 @@ pub(super) fn head_fit_with(width: f32, digits: usize, chip: bool, extra: f32) -
 /// What one tool of the head takes: an icon button of the window, 24 points (`controls::ICON_BUTTON`).
 pub(super) const HEAD_TOOL: f32 = controls::ICON_BUTTON;
 
-/// The tools that the head of the files has, in the order they are kept in: find a file, a new file, a new folder. The last goes first.
-pub(super) const HEAD_TOOLS: usize = 3;
+/// The tools that the head of the panel has, in the order they are kept in: find a file, and the `...` of the panel (`panel_menu.rs`; a new file and a new folder are lines of it). The last goes first.
+pub(super) const HEAD_TOOLS: usize = 2;
 
 /// What `tools` of them take of the head: a box each, with no gap between the switch and the first (the last word of the switch has its own room
 /// round it, and so has the glyph of a tool in its box). None take nothing.

@@ -32,7 +32,7 @@ fn rows_of(boxes: &BTreeMap<String, [f32; 4]>) -> Rows {
 
 /// The panel `width` points wide, settled (it eases in and out in about 200 ms of the window's own clock), and its rows read.
 fn read_at(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, width: f32) -> Rows {
-    view.update(cx, |ws, _| ws.files.width = Some(width));
+    view.update(cx, |ws, _| ws.files.width = Some(files_panel::Made::Points(width)));
     for _ in 0..2 {
         crate::widgets::advance_clock(std::time::Duration::from_millis(400));
         spots(cx, handle, "change-");
@@ -94,11 +94,12 @@ fn the_command_writes_the_key_and_the_rows_have_their_glyphs_at_once_and_going_b
 }
 
 #[gpui_kit::test]
-fn colour_puts_the_glyph_before_the_name_and_moves_the_name_by_it_and_by_nothing_else_at_300_410_and_700_points(cx: &mut TestAppContext) {
+fn colour_puts_the_glyph_before_the_name_and_moves_the_name_by_it_and_by_nothing_else_at_324_410_and_700_points(cx: &mut TestAppContext) {
     let (_guard, handle, view) = window(cx, five);
     // 16 points of glyph, and the gap that the row puts between what stands in it.
     let moves = crate::controls::ICON + crate::design::SM;
-    for width in [300.0, 410.0, 700.0] {
+    // Mended to the new fact (his A1089a, rule 8): the panel is never under 324 points (`PANEL_LEAST`), where the narrowest read here was 300.
+    for width in [324.0, 410.0, 700.0] {
         view.update(cx, |ws, cx| ws.apply_config(&Config::default(), cx));
         let calm = read_at(cx, handle, &view, width);
         view.update(cx, |ws, cx| ws.apply_config(&Config { file_icons: FileIcons::Colour, ..Config::default() }, cx));

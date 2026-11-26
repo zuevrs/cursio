@@ -323,8 +323,8 @@ mod tests {
     #[test]
     fn the_close_of_the_files_head_is_drawn_only_where_the_head_has_room_for_it_beside_the_switch() {
         // The card at its least with the menu's button over it (the bar's last button and its rim) keeps the way, and so does the card with nothing over it.
-        assert!(dock_close_fits(files_panel::CHANGES_LEAST, 0.0, 0.0));
-        assert!(dock_close_fits(files_panel::CHANGES_LEAST, design::rhythm::CONTROL + design::rhythm::BETWEEN_BUTTONS, 0.0));
+        assert!(dock_close_fits(crate::workspace::PANEL_LEAST, 0.0, 0.0));
+        assert!(dock_close_fits(crate::workspace::PANEL_LEAST, design::rhythm::CONTROL + design::rhythm::BETWEEN_BUTTONS, 0.0));
         // The least of the head is the width at which it just does, and a point under it does not.
         assert!(dock_close_fits(DOCK_HEAD_LEAST, 0.0, 0.0) && !dock_close_fits(DOCK_HEAD_LEAST - 1.0, 0.0, 0.0));
         // What the buttons lie over is taken off, and the tabs of plugins that stand in the switch keep their room first.
@@ -335,7 +335,7 @@ mod tests {
     /// His A899e: the cross of the Files head is the one way where no button of the bar is over the head, and the bar's Files button is the way where one is.
     #[test]
     fn the_files_head_has_a_cross_of_its_own_only_where_the_bars_files_button_is_not_over_it() {
-        let wide = files_panel::CHANGES_LEAST + 100.0;
+        let wide = crate::workspace::PANEL_LEAST + 100.0;
         // Nothing of the bar over the head: the cross is the way.
         assert!(dock_close_drawn(wide, 0.0, 0.0, false));
         // The bar's buttons are over the head and its Files button is drawn: the head has no cross of its own.
@@ -354,6 +354,6 @@ mod tests {
         // The head's real need is above the number it was first laid to.
         const { assert!(DOCK_HEAD_LEAST > 150.0) };
         // A card at its least has room over for the one menu's button.
-        const { assert!(files_panel::CHANGES_LEAST > DOCK_HEAD_LEAST + design::rhythm::CONTROL) };
+        const { assert!(crate::workspace::PANEL_LEAST > DOCK_HEAD_LEAST + design::rhythm::CONTROL) };
     }
 }

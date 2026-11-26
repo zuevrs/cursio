@@ -89,7 +89,7 @@ fn restored_scene(cx: &mut TestAppContext, dir: &Path) -> Scene {
     let at = dir.to_path_buf();
     let mut tab = saved_tab(NodeState::Leaf { pane: 30, cwd: Some(at.display().to_string()) }, 30);
     tab.name = Some("restored".to_string());
-    tab.panel = Some(PanelState { width: Some(380.0), page: None });
+    tab.panel = Some(PanelState { width: Some(380.0), ratio: None, page: None });
     let state = State { server_id: 999_999, active: 0, tabs: vec![tab], files: true, ..State::default() };
     crate::notify::pretend_active(Some(true));
     let (guard, handle, view) = window(cx, move |window, cx| {

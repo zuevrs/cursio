@@ -201,6 +201,7 @@ impl Workspace {
                 FilesPanel {
                     open: files.open,
                     width: files.width,
+                    tree_width: files.tree_width,
                     viewer_width: state.viewer_width,
                     side_card: Rc::new(Cell::new(state.side_card)),
                     sessions,

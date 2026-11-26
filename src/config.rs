@@ -8192,9 +8192,13 @@ impl TabState {
 /// made, and which page it showed. Each part is read alone: a width that is not a number costs the width and not the page.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct PanelState {
-    /// How wide it was made, in points, once its edge was taken; none is the width it begins with.
+    /// How wide it was made, in points, once its edge was taken, in a layout from before the panel took a share of the room: read as the width it begins with, and
+    /// written only while the tab has no `ratio` (`workspace::files_panel::Made`).
     #[serde(default, deserialize_with = "or_none", skip_serializing_if = "Option::is_none")]
     pub width: Option<f32>,
+    /// What share of the room beside the list the panel was made, once its edge was taken; none is half.
+    #[serde(default, deserialize_with = "or_none", skip_serializing_if = "Option::is_none")]
+    pub ratio: Option<f32>,
     /// The page: `changes`, `branch` (the Changes of the branch against its base) or `staged`, or a plugin's tab (`plugin:ID:PANEL`); none
     /// is the files, and so is a word that this build does not know.
     #[serde(default, deserialize_with = "or_none", skip_serializing_if = "Option::is_none")]
@@ -8652,9 +8656,17 @@ pub struct State {
     /// before the sessions had a panel of their own it is the one card, which `files_view` says was at the sessions.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub files: bool,
-    /// How wide it was made, once it was taken by its edge.
+    /// How wide it was made in points, once it was taken by its edge, in a layout from before the panel took a share of the room. It is read as the width the panel
+    /// begins with and turned into `files_ratio` at the first frame that knows its room (`workspace::files_panel::Made`), and it is written only until then.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files_width: Option<f32>,
+    /// What share of the room beside the list (the panes and the panel together) the panel was made, once its edge was taken: 0.5 is half, as it begins. A ratio that is
+    /// not a number between 0 and 1 is none.
+    #[serde(default, deserialize_with = "or_none", skip_serializing_if = "Option::is_none")]
+    pub files_ratio: Option<f32>,
+    /// How wide the tree of the Files tab was made in points, once its own edge was taken; none is the width it begins with.
+    #[serde(default, deserialize_with = "or_none", skip_serializing_if = "Option::is_none")]
+    pub files_tree_width: Option<f32>,
     /// How wide a file that is read beside its Thread was made, once the divider between them was taken: the file's width, in points.
     /// Not said: the file has its share of the pane (`workspace::file_beside`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -10715,6 +10727,8 @@ mod tests {
             rail_sort: Some("order".into()),
             files: true,
             files_width: Some(310.0),
+            files_ratio: Some(0.4),
+            files_tree_width: Some(260.0),
             viewer_width: Some(512.0),
             files_view: Some("changes".into()),
             projects: vec!["/Users/me/code/app".into(), "/Users/me/code/other".into()],
@@ -10907,13 +10921,19 @@ mod tests {
         assert!(!serde_json::to_string(&State { rail_sort: None, ..state.clone() }).unwrap().contains("rail_sort"));
         assert!(text.contains(r#""files":true"#));
         assert!(text.contains(r#""files_width":310.0"#));
+        // MENDED to the new fact (his A1089a, rule 8): the work panel's width is kept as a share of the room and the tree's column in its Files tab as points, beside the older key.
+        assert!(text.contains(r#""files_ratio":0.4"#));
+        assert!(text.contains(r#""files_tree_width":260.0"#));
         assert!(text.contains(r#""viewer_width":512.0"#));
         assert!(text.contains(r#""files_view":"changes""#));
         assert!(text.contains(r#""projects":["/Users/me/code/app","/Users/me/code/other"]"#));
         // Not shown is not written, and a layout without the field is read as that.
-        assert!(!serde_json::to_string(&State { files: false, files_width: None, files_view: None, ..state.clone() }).unwrap().contains("files"));
+        // MENDED to the new fact (his A1089a, rule 8): the share and the tree's width are keys that begin with `files` too, so a layout with the panel shut keeps none of the three.
+        assert!(!serde_json::to_string(&State { files: false, files_width: None, files_ratio: None, files_tree_width: None, files_view: None, ..state.clone() }).unwrap().contains("files"));
         // A width that was never chosen is not written, and nor is a view that was not.
         assert!(!serde_json::to_string(&State { files_width: None, ..state.clone() }).unwrap().contains("files_width"));
+        assert!(!serde_json::to_string(&State { files_ratio: None, ..state.clone() }).unwrap().contains("files_ratio"));
+        assert!(!serde_json::to_string(&State { files_tree_width: None, ..state.clone() }).unwrap().contains("files_tree_width"));
         assert!(!serde_json::to_string(&State { files_view: None, ..state.clone() }).unwrap().contains("files_view"));
         // The width of a file read beside its Thread is written when it was made, and not when it was not.
         assert!(!serde_json::to_string(&State { viewer_width: None, ..state.clone() }).unwrap().contains("viewer_width"));

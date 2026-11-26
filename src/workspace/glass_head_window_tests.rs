@@ -130,7 +130,7 @@ fn with_two_panes_the_buttons_are_over_the_head_of_the_one_at_the_right_only(cx:
 }
 
 /// Files open: the card of Files is the one at the window's right edge, the buttons stand over ITS head, and the pane keeps the whole of its own. The head of Files keeps what
-/// `DOCK_HEAD_LEAST` says at every width the card has (240 at its least, 280 as it begins, and wider): nothing of it (the switch, the way to put it away) is under the buttons, and
+/// `DOCK_HEAD_LEAST` says at every width the card has (its least, `PANEL_LEAST`, and wider): nothing of it (the switch, the way to put it away) is under the buttons, and
 /// where the card is too narrow to spare their room they go to the one menu (which stands in the foot of the list, not over a head).
 #[gpui_kit::test]
 fn with_files_open_the_buttons_are_over_the_head_of_the_files_card_and_the_pane_keeps_its_head(cx: &mut TestAppContext) {
@@ -140,10 +140,10 @@ fn with_files_open_the_buttons_are_over_the_head_of_the_files_card_and_the_pane_
         }
         let size = (1180.0, 760.0);
         for light in [false, true] {
-            for width in [files_panel::CHANGES_LEAST, 280.0, 420.0] {
+            for width in [PANEL_LEAST, 420.0, 520.0] {
                 let look = format!("{name} {} with the card {width} wide", if light { "Light" } else { "Dark" });
                 let (_guard, handle, view) = open_scene(cx, scene_named("one pane, Files dock at right"), style, light, size);
-                cx.update_window(handle, |_, _, cx| view.update(cx, |ws, _| ws.files.width = Some(width))).unwrap();
+                cx.update_window(handle, |_, _, cx| view.update(cx, |ws, _| ws.files.width = Some(files_panel::Made::Points(width)))).unwrap();
                 resize(cx, handle, size);
                 let seen = spots(cx, handle, "");
                 let (pane, dock, over, under_pane, under_dock, left, away) = cx.update(|cx| {
@@ -171,7 +171,7 @@ fn with_files_open_the_buttons_are_over_the_head_of_the_files_card_and_the_pane_
                     None => assert!(away.contains(&"files"), "{look}: no button of the bar is over the head, and Files has its line in the one menu: {away:?}"),
                 }
                 let (first, _) = span(&group);
-                for name in ["card-files", "card-changes", "files-search", "files-new-file", "files-new-folder", "files-close"] {
+                for name in ["card-files", "card-changes", "files-search", "files-more", "files-close"] {
                     if let Some(spot) = seen.get(name) {
                         assert!(spot[0] + spot[2] <= first + SAME, "{look}: {name} of the card of Files {spot:?} ends at {} and the bar's buttons begin at {first}", spot[0] + spot[2]);
                     }
@@ -287,7 +287,7 @@ fn newer() -> update_notice::Newer {
 /// switch, the way to put it away, the mark, the bar's buttons) share any area at any width of the window, and the way to put the card away is drawn only where nothing is over it.
 #[gpui_kit::test]
 fn with_updates_known_nothing_over_the_head_of_the_files_card_lies_over_another_control(cx: &mut TestAppContext) {
-    const HEAD: [&str; 11] = ["card-files", "card-changes", "files-search", "files-new-file", "files-new-folder", "files-close", "update-mark", "palette", "bar-board", "files", "bar-more"];
+    const HEAD: [&str; 10] = ["card-files", "card-changes", "files-search", "files-more", "files-close", "update-mark", "palette", "bar-board", "files", "bar-more"];
     let mut checked = 0;
     for (name, style) in LOOKS {
         if style == InterfaceStyle::Glass && !crate::theme::glass_supported() {

@@ -347,36 +347,6 @@ impl Workspace {
         self.machine.is_none() && self.files.tree.is_some()
     }
 
-    /// The button of one of them for the head of the files, a picture with its words in the tooltip: lit while the line that names that kind of thing is open. Its picture is
-    /// drawn only while the pointer is on the panel (`group`, the panel's own, `shown_with`; the button itself is always there to be pressed), except while its line is open or
-    /// the keyboard is on it, when there is a reason to see it.
-    pub(super) fn new_button(&self, make: Make, group: &'static str, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let open = self.files.card.new_entry.as_ref().is_some_and(|open| open.make == make);
-        let (id, icon, label, example) = match make {
-            Make::File => ("files-new-file", assets::FILE_PLUS, tr!("New file"), tr!("Name it from the project folder: src/notes.md")),
-            Make::Folder => ("files-new-folder", assets::FOLDER_PLUS, tr!("New folder"), tr!("Name it from the project folder: src/utils")),
-        };
-        let kept = open || self.card_stop_handle(id, cx).is_focused(window);
-        let button = probe::named(
-            controls::icon_button(id, icon, theme)
-                .selected(open)
-                .when(!kept, |button| button.shown_with(group))
-                .tooltip(widgets::tip(label, Some(example), None, theme))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.new_open(make, window, cx))),
-            move || id.to_string(),
-        );
-        self.card_stop(
-            id,
-            button,
-            controls::RADIUS,
-            window,
-            cx,
-            move |this, window, cx| this.new_open(make, window, cx),
-        )
-        .into_any_element()
-    }
-
     /// The line where the name of the new file or folder is typed, under the files, with why a name was refused when one was.
     pub(super) fn new_row(&self, window: &Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let open = self.files.card.new_entry.as_ref()?;
@@ -841,12 +811,11 @@ mod tests {
         assert!(!outside.join("new.txt").exists());
     }
 
-    /// design65 (his A949j): the foot of the files, with its hint and its two buttons (`foot_with_new`, `HINT_FROM`), is gone; the buttons are in the head, two of the three tools
-    /// that it keeps in the order they give way in. The panel as it begins (`FILES_WIDTH`, 280) has room for all three, and the least it is made (240) for two.
+    /// design65 (his A949j): the foot of the files, with its hint and its two buttons (`foot_with_new`, `HINT_FROM`), is gone. Mended to the new fact (his A1089a, rule 8): the head has two tools,
+    /// find a file and the `...` (a new file and a new folder are lines of its menu), and both are there at the least the panel is made (`PANEL_LEAST`).
     #[test]
-    fn the_buttons_that_make_something_are_tools_of_the_head_and_the_panel_as_it_begins_holds_all_three() {
-        assert_eq!(card::head_tools(FILES_WIDTH, 0.0, card::HEAD_TOOLS, true), card::HEAD_TOOLS);
-        assert!(card::head_tools(crate::workspace::files_panel::CHANGES_LEAST, 0.0, card::HEAD_TOOLS, true) >= 2, "find a file and a new file at the least width");
+    fn the_head_of_the_panel_holds_both_its_tools_at_the_least_the_panel_is_made() {
+        assert_eq!(card::head_tools(PANEL_LEAST, 0.0, card::HEAD_TOOLS, true), card::HEAD_TOOLS);
         assert_eq!(card::head_tools(card::HEAD_BARE, 0.0, card::HEAD_TOOLS, true), 0, "with room for the switch and the cross only, no tool is drawn");
     }
 }

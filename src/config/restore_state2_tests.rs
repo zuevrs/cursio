@@ -95,7 +95,7 @@ fn expected(commit: &str, state: &State) {
             assert_eq!(colours, [(APP, "coral"), (DOCS, "teal")]);
         }
         "1dbe68d4" => {
-            assert_eq!(at(1).panel, Some(PanelState { width: Some(420.0), page: Some("changes".into()) }));
+            assert_eq!(at(1).panel, Some(PanelState { width: Some(420.0), ratio: None, page: Some("changes".into()) }));
             assert_eq!(at(0).panel, None);
         }
         "e2a0eb96" => assert_eq!(state.muted, [3]),

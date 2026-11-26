@@ -608,6 +608,12 @@ mod look_hand_tests;
 mod panel_memory;
 #[cfg(all(test, feature = "offscreen"))]
 mod panel_memory_tests;
+// The width of the work panel as a share of the room, the tree's own column and what a layout keeps of both (way B of the sessions study, his A1089a): the sums with no window.
+#[cfg(all(test, feature = "offscreen"))]
+mod panel_width_tests;
+// The window that reads that width: the ways into the panel, the share that a first frame makes of a width in points, the window too narrow to hold it.
+#[cfg(all(test, feature = "offscreen"))]
+mod panel_width_window_tests;
 // The keys of the window after the panel beside the panes was used with the mouse (b568).
 #[cfg(all(test, feature = "offscreen"))]
 mod page_keys_tests;
@@ -1271,6 +1277,8 @@ mod close_window_key_tests;
 mod go_to_directory;
 #[cfg(all(test, feature = "offscreen"))]
 mod go_to_directory_tests;
+// The `...` in the head of the work panel: a new file or folder, and the panel over the whole window and back.
+mod panel_menu;
 // The panel of the files and the changes that fills the window (b3556), over the panes that stay where they are laid out.
 mod files_fill;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1686,16 +1694,23 @@ pub(crate) fn lights_fit(middle: f32, size: crate::sidebar::reveal::LightsSize) 
 const INSET: f32 = 12.0;
 /// Space between neighbouring panes; a divider lives in it.
 const GAP: f32 = 8.0;
-/// How wide the files' panel (at the right of the panes) is, until it is taken by the edge. 280 since `b868`: it was 244, and MonoCode's is 288 and
-/// Zeron's 286, the two other GPUI apps with a files and changes panel. A width that a person made with the edge is kept as it was made.
-const FILES_WIDTH: f32 = 280.0;
-/// The least a head of a card is laid out for (the panel at the right has its own least, `files_panel::CHANGES_LEAST`): what the tests of the head and of the width of the panel measure by.
+/// What share of the room beside the list (the panes and the panel together) the work panel at the right is given until it is taken by its edge: half, as Cursor's
+/// `glass/editorPanelRatio` begins (`files_panel::wanted_width`). A share the person made with the edge is kept as it was made.
+const PANEL_SHARE: f32 = 0.5;
+/// The least the work panel is made, and the width it is put away under (`files_panel::fit_docks_for`): the panel keeps its share until it cannot keep this beside the least of the panes,
+/// which is a window 900 wide with the list shown.
+const PANEL_LEAST: f32 = 324.0;
+/// How wide the tree of the Files tab is until its own edge is taken, Cursor's `fileTreeSidebarWidth`, and the range its edge moves it in (`files_panel::tree_width`).
+const TREE_WIDTH: f32 = 220.0;
+const TREE_LEAST: f32 = 180.0;
+const TREE_MOST: f32 = 460.0;
+/// The least that is kept at the right of the tree when its edge is taken: what the file will be read in (a later pack moves it in) is never pushed out of the panel.
+const TREE_BESIDE_LEAST: f32 = 96.0;
+/// The least a head of a card is laid out for (the panel at the right has its own least, `PANEL_LEAST`): what the tests of the head and of the width of the panel measure by.
 #[cfg(test)]
 const FILES_LEAST: f32 = 180.0;
-/// The most, of the width of the window, that the panel is made.
-const FILES_MOST: f32 = 0.5;
 /// The least the panes are left beside the panel: a window too narrow for that puts the panel away (see
-/// `files_panel::fit_docks`).
+/// `files_panel::fit_docks_for`).
 const PANES_LEAST: f32 = 320.0;
 /// How often the folders that are open are read again, for changes.
 const FILES_EVERY: Duration = Duration::from_secs(2);
@@ -2273,7 +2288,8 @@ struct Projects {
 #[derive(Default)]
 struct Dock {
     open: bool,
-    width: Option<f32>,
+    width: Option<files_panel::Made>,
+    tree_width: Option<f32>,
 }
 
 /// What the sessions of the project keep of themselves: whether the group `Earlier` of the list is open, which is the one flag that the list, its drawer and the card that the strip opens
@@ -2305,10 +2321,14 @@ struct FilesPanel {
     looks: files_list::Looks,
     /// Reads the open folders again now and then, for as long as they are shown.
     watch: Option<Task<()>>,
-    /// How wide the panel at the right is, once it was taken by its edge.
-    width: Option<f32>,
+    /// How wide the panel at the right is, once it was taken by its edge: a share of the room (`files_panel::Made`).
+    width: Option<files_panel::Made>,
     /// Its edge is being dragged.
     resizing: bool,
+    /// How wide the tree of the Files tab is, once its own edge was taken: none is `TREE_WIDTH`.
+    tree_width: Option<f32>,
+    /// The edge of the tree is being dragged.
+    tree_resizing: bool,
     /// How wide the file that is read beside its Thread is, once the divider between them was taken (`file_beside`): none is its share.
     viewer_width: Option<f32>,
     /// Where the pointer was when the divider between the Thread and the file was last pressed, and how wide the file was: a drag of the
@@ -3354,6 +3374,8 @@ impl Render for Workspace {
         let chrome = self.chrome_frame(window, cx);
         // The files and the changes take the right of what is left (beside the sidebar when it is at the right: from the window's edge, the list, then the panel), and the panes what is
         // left: a panel that is open and has no room is not drawn (see `fit_docks`). The sessions have no panel: where they are shown is `sessions_door`.
+        // A width in points that a layout from before the share kept is a share of this room from now on.
+        self.settle_made_width(f32::from(viewport.width));
         let files_width = self.files_dock(f32::from(viewport.width));
         self.files.drawn.set(files_width);
         self.files.pop.door.set(self.sessions_door(f32::from(viewport.width)));
@@ -3602,6 +3624,7 @@ impl Render for Workspace {
                 this.drag_divider(event, cx);
                 this.drag_float(event, window, cx);
                 this.drag_docks(event, f32::from(crate::scale::viewport(window).width), cx);
+                this.drag_tree(event, f32::from(crate::scale::viewport(window).width), cx);
                 this.drag_sidebar(event, f32::from(crate::scale::viewport(window).width), cx);
                 this.browser_drag(event);
             }))
@@ -3612,8 +3635,8 @@ impl Render for Workspace {
                         this.touch(cx);
                         cx.notify();
                     }
-                    // The edge of the panel is let go.
-                    if std::mem::take(&mut this.files.resizing) {
+                    // The edge of the panel, and the edge of the tree inside it, are let go.
+                    if std::mem::take(&mut this.files.resizing) | std::mem::take(&mut this.files.tree_resizing) {
                         this.touch(cx);
                         cx.notify();
                     }

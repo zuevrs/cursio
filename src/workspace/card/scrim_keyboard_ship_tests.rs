@@ -44,8 +44,10 @@ fn a_press_beside_the_sheet_of_a_pull_request_does_not_put_it_away_and_the_keybo
     let _scaled = Scaled;
     let (_guard, handle, workspace, _told) = scene(cx);
     let sheet = open_the_sheet(cx, handle, &workspace);
-    // The panes are beside the sheet, which is over the panel at the right. A press on a pane puts the keyboard in it.
-    press_at(cx, handle, MouseButton::Left, 700.0, 400.0);
+    // The panes are beside the sheet, which is over the panel at the right. A press on a pane puts the keyboard in it. Mended to the new fact (his A1089a, rule 8): the panel is half of the room,
+    // so the point (700, 400) is no longer on the pane in every window: the press is in the middle of the pane's own column, under its head.
+    let head = spots(cx, handle, "pane-head-1").get("pane-head-1").copied().expect("the pane's head is drawn");
+    press_at(cx, handle, MouseButton::Left, head[0] + head[2] / 2.0, head[1] + 300.0);
     assert!(sheet.stands(cx, &workspace), "a press beside the sheet put it away: it is not a layer that a press beside it closes");
     let here = at(cx, handle, &workspace, &sheet.held);
     assert!(!here.in_layer && here.in_pane, "the keyboard is not where the press was, in the pane: {here:?}");

@@ -28,6 +28,10 @@ use std::time::Duration;
 
 // ---- the geometry, with no window ----------------------------------------------------------------------------------------------------------
 
+/// A width to lay the panel out at: the sums of this file do not depend on which, so it is one that the panel can have in the windows of its tables (the panel itself begins as half of its
+/// room, `files_panel::wanted_width`).
+const PANEL: f32 = 400.0;
+
 /// The one gutter of the Glass, in points (`design::GLASS_GUTTER`).
 const GUTTER: f32 = crate::design::GLASS_GUTTER;
 
@@ -56,7 +60,7 @@ fn before(window: (f32, f32), left: f32, top: f32, files: f32) -> (Rect, Option<
 fn a_list_at_the_left_lays_the_window_out_as_it_did_before_the_list_had_a_side() {
     for width in [410.0, 700.0, 1440.0] {
         for list in [0.0, model::LEAST, model::WIDTH, model::MOST] {
-            for files in [0.0, FILES_WIDTH, 410.25] {
+            for files in [0.0, PANEL, 410.25] {
                 let cards = room((width, 900.0), model::edges(list, TabsSide::Left), BAR_HEIGHT, files, GROUND, files_at(TabsSide::Left));
                 let (panes, panel) = before((width, 900.0), list, BAR_HEIGHT, files);
                 let said = format!("{width} wide, list {list}, panel {files}");
@@ -73,7 +77,7 @@ fn a_list_at_the_left_lays_the_window_out_as_it_did_before_the_list_had_a_side()
 #[test]
 fn a_list_at_the_right_stands_from_the_windows_edge_alone_and_the_files_panel_goes_to_the_left_of_the_panes() {
     let (window, list) = ((1440.0, 900.0), 240.0);
-    let files = FILES_WIDTH;
+    let files = PANEL;
     let cards = room(window, model::edges(list, TabsSide::Right), BAR_HEIGHT, files, GROUND, FilesAt::Left);
     let files_rect = cards.files.expect("the Files panel is drawn");
     // From the window's left edge: the Files panel, the panes, and then the list, which ends at the window's right edge.
@@ -97,7 +101,7 @@ fn a_list_at_the_right_stands_from_the_windows_edge_alone_and_the_files_panel_go
 fn the_files_panel_takes_the_same_room_at_either_edge_of_the_panes() {
     let (window, list) = ((1440.0, 900.0), 240.0);
     for (edges, margins) in [(model::edges(0.0, TabsSide::Left), GROUND), (model::edges(list, TabsSide::Left), GROUND), (model::edges(list, TabsSide::Right), GROUND), (model::edges(list, TabsSide::Right), Margins::of(true, model::edges(list, TabsSide::Right)))] {
-        for files in [FILES_WIDTH, 300.5] {
+        for files in [PANEL, 300.5] {
             let (at_right, at_left) = (room(window, edges, BAR_HEIGHT, files, margins, FilesAt::Right), room(window, edges, BAR_HEIGHT, files, margins, FilesAt::Left));
             let said = format!("{edges:?} {files:?}");
             assert_eq!(at_right.panes.w, at_left.panes.w, "the panes are as wide at either edge: {said}");
@@ -118,7 +122,7 @@ fn the_pointer_that_takes_the_files_edge_makes_the_panel_as_wide_as_the_room_say
         let edges = model::edges(list, side);
         let at = files_at(side);
         // A panel of this width is laid out by `room`; the pointer on the edge that faces the panes must give the same width back.
-        for files in [200.0, FILES_WIDTH, 417.25] {
+        for files in [200.0, PANEL, 417.25] {
             let cards = room((width, 900.0), edges, BAR_HEIGHT, files, margins, at);
             let panel = cards.files.expect("the panel is drawn");
             let pointer = match at {
@@ -177,7 +181,7 @@ fn nothing_overlaps_and_nothing_leaves_the_window_at_410_700_and_1440_points_wit
         let mut by_side = Vec::new();
         for side in [TabsSide::Left, TabsSide::Right] {
             let taken = model::edges(list, side);
-            let files = files_panel::fit_docks(width - taken.list(), Some(FILES_WIDTH));
+            let files = files_panel::fit_docks(width - taken.list(), Some(PANEL));
             let cards = room((width, 900.0), taken, BAR_HEIGHT, files, GROUND, files_at(side));
             let mut spans = vec![("panes", cards.panes.x, cards.panes.right())];
             spans.extend(cards.files.map(|rect| ("files", rect.x, rect.right())));
@@ -216,7 +220,7 @@ fn the_files_panel_gives_way_and_the_list_never_does_at_either_side() {
     for side in [TabsSide::Left, TabsSide::Right] {
         for (width, want) in [(410.0, false), (700.0, false), (960.0, true), (1440.0, true)] {
             let taken = model::edges(model::width(width, true, None), side);
-            let files = files_panel::fit_docks(width - taken.list(), Some(FILES_WIDTH));
+            let files = files_panel::fit_docks(width - taken.list(), Some(PANEL));
             assert_eq!(files > 0.0, want, "{side:?} at {width}: files {files}");
             let cards = room((width, 900.0), taken, BAR_HEIGHT, files, GROUND, files_at(side));
             assert!(cards.panes.w >= PANES_LEAST - 0.001, "{side:?} at {width}: the panes keep {PANES_LEAST} points at the least, they have {}", cards.panes.w);
@@ -231,7 +235,7 @@ fn on_a_mac_the_cards_keep_the_gutter_of_8_and_touch_the_list() {
     let window = (1440.0, 900.0);
     let list = 240.0;
     let at_left = model::edges(list, TabsSide::Left);
-    let cards = room(window, at_left, BAR_HEIGHT, FILES_WIDTH, Margins::of(true, at_left), FilesAt::Right);
+    let cards = room(window, at_left, BAR_HEIGHT, PANEL, Margins::of(true, at_left), FilesAt::Right);
     let files = cards.files.expect("the Files panel is drawn");
     assert_eq!(cards.panes.x, list, "the panes touch the list's edge: the column is the ground");
     assert_eq!(files.x, cards.panes.right() + GUTTER, "the gutter between the panes and the Files panel");
@@ -242,7 +246,7 @@ fn on_a_mac_the_cards_keep_the_gutter_of_8_and_touch_the_list() {
     // A list at the right is the same seen in a mirror: the card at the window's left edge keeps the gutter, and the panes touch the list. Mended to the new fact (build314, his A914e,
     // rule 8): the Files panel stood between the panes and the list, with its right side on the list's edge; it is at the left of the panes now, and the list has the right edge to itself.
     let at_right = model::edges(list, TabsSide::Right);
-    let mirrored = room(window, at_right, BAR_HEIGHT, FILES_WIDTH, Margins::of(true, at_right), FilesAt::Left);
+    let mirrored = room(window, at_right, BAR_HEIGHT, PANEL, Margins::of(true, at_right), FilesAt::Left);
     let files = mirrored.files.expect("drawn");
     assert_eq!(files.x, GUTTER, "the Files panel is the first card at the window's left edge and keeps the gutter");
     assert_eq!(mirrored.panes.x, files.right() + GUTTER, "and the panes a gutter after the Files panel");
@@ -252,8 +256,8 @@ fn on_a_mac_the_cards_keep_the_gutter_of_8_and_touch_the_list() {
     let whole = room(window, away, GUTTER, 0.0, Margins::of(true, away), FilesAt::Right);
     assert_eq!(whole.panes, Rect::new(GUTTER, GUTTER, window.0 - 2.0 * GUTTER, window.1 - 2.0 * GUTTER));
     // The same window on a ground (the rim of 12 that every window had before Rex's gutter, and a window of Windows until build324) is what it always was.
-    let ground = room(window, at_left, BAR_HEIGHT, FILES_WIDTH, Margins::of(false, at_left), FilesAt::Right);
-    assert_eq!(ground, room(window, at_left, BAR_HEIGHT, FILES_WIDTH, GROUND, FilesAt::Right));
+    let ground = room(window, at_left, BAR_HEIGHT, PANEL, Margins::of(false, at_left), FilesAt::Right);
+    assert_eq!(ground, room(window, at_left, BAR_HEIGHT, PANEL, GROUND, FilesAt::Right));
     assert_eq!(ground.panes.x, list + INSET);
 }
 
@@ -264,7 +268,7 @@ fn on_a_mac_nothing_overlaps_and_nothing_leaves_the_window_with_either_side() {
         for side in [TabsSide::Left, TabsSide::Right] {
             let taken = model::edges(list, side);
             let margins = Margins::of(true, taken);
-            let files = files_panel::fit_docks_with(width - taken.list(), margins, Some(FILES_WIDTH));
+            let files = files_panel::fit_docks_with(width - taken.list(), margins, Some(PANEL));
             let cards = room((width, 900.0), taken, BAR_HEIGHT, files, margins, files_at(side));
             let mut spans = vec![("panes", cards.panes.x, cards.panes.right())];
             spans.extend(cards.files.map(|rect| ("files", rect.x, rect.right())));

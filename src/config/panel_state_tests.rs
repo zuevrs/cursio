@@ -35,7 +35,7 @@ fn names(state: &State) -> Vec<Option<&str>> {
 fn a_panel_is_written_with_what_is_not_the_beginning_and_a_tab_that_has_none_says_nothing() {
     let text = layout(Some(json!({ "width": 380.0, "page": "branch" })));
     let state = load("written", &text);
-    assert_eq!(state.tabs[0].panel, Some(PanelState { width: Some(380.0), page: Some("branch".into()) }));
+    assert_eq!(state.tabs[0].panel, Some(PanelState { width: Some(380.0), ratio: None, page: Some("branch".into()) }));
     assert_eq!(state.tabs[1].panel, None, "a tab that says nothing has none");
     let again = serde_json::to_value(&state).unwrap();
     assert_eq!(again["tabs"][0]["panel"], json!({ "width": 380.0, "page": "branch" }));
@@ -61,7 +61,9 @@ fn a_panel_that_this_build_cannot_read_costs_the_panel_and_not_the_tab() {
         json!("wide"),
         json!(5),
         json!(true),
-        json!([1, 2, 3]),
+        // Mended to the new fact (his A1089a, rule 8): a list of three reads as the three keys of the panel one after the other (width, share, page) since the share became the second, so the list that
+        // cannot be read is one of four.
+        json!([1, 2, 3, 4]),
         json!(null),
         json!({ "width": "wide" }),
         json!({ "width": [1], "page": {} }),
@@ -84,9 +86,9 @@ fn a_panel_that_this_build_cannot_read_costs_the_panel_and_not_the_tab() {
 #[test]
 fn a_part_of_a_panel_that_cannot_be_read_costs_that_part() {
     let state = load("parts", &layout(Some(json!({ "width": "wide", "page": "changes" }))));
-    assert_eq!(state.tabs[0].panel, Some(PanelState { width: None, page: Some("changes".into()) }), "the page stays when the width is no number");
+    assert_eq!(state.tabs[0].panel, Some(PanelState { width: None, ratio: None, page: Some("changes".into()) }), "the page stays when the width is no number");
     let state = load("parts", &layout(Some(json!({ "width": 410.0, "page": 7 }))));
-    assert_eq!(state.tabs[0].panel, Some(PanelState { width: Some(410.0), page: None }), "the width stays when the page is no word");
+    assert_eq!(state.tabs[0].panel, Some(PanelState { width: Some(410.0), ratio: None, page: None }), "the width stays when the page is no word");
 }
 
 #[test]
@@ -116,5 +118,38 @@ fn a_hundred_tabs_with_a_panel_each_come_back_each_with_its_own() {
         let panel = tab.panel.clone().unwrap();
         assert_eq!(panel.width, Some(200.0 + n), "tab {n}");
         assert_eq!(panel.page.as_deref(), Some(if ix % 2 == 1 { "changes" } else { "branch" }), "tab {n}");
+    }
+}
+
+/// His A1089a: the panel's width is a share of the room (`ratio`), and the key of points is what a layout from before has. A tab's panel and the window's own are written with the share only, a layout
+/// that has both is read with both (the window decides which it takes), and a share or a tree width that is no number costs that key and nothing else. The shares here are ones that a number of four
+/// bytes holds exactly (a quarter, three eighths): 0.42 is another number once it has been through one.
+#[test]
+fn the_share_of_the_room_is_written_without_the_width_in_points_and_a_bad_one_costs_only_itself() {
+    let text = layout(Some(json!({ "ratio": 0.375, "page": "branch" })));
+    let state = load("ratio", &text);
+    assert_eq!(state.tabs[0].panel, Some(PanelState { width: None, ratio: Some(0.375), page: Some("branch".into()) }));
+    let again = serde_json::to_value(&state).unwrap();
+    assert_eq!(again["tabs"][0]["panel"], json!({ "ratio": 0.375, "page": "branch" }), "the share is written and no width in points beside it");
+    // The window's share and its tree: written when they were made, and read back.
+    let text = json!({ "server_id": 7, "active": 0, "tabs": [], "files": true, "files_ratio": 0.25, "files_tree_width": 260.0 }).to_string();
+    let state = load("window", &text);
+    assert_eq!((state.files_ratio, state.files_tree_width, state.files_width), (Some(0.25), Some(260.0), None));
+    let again = serde_json::to_value(&state).unwrap();
+    assert_eq!((&again["files_ratio"], &again["files_tree_width"]), (&json!(0.25), &json!(260.0)));
+    assert!(again.get("files_width").is_none(), "no width in points is written once there is a share: {again}");
+    // A layout that says nothing of either writes neither.
+    let state = load("none", &json!({ "server_id": 7, "active": 0, "tabs": [], "files": true }).to_string());
+    let again = serde_json::to_value(&state).unwrap();
+    assert!(again.get("files_ratio").is_none() && again.get("files_tree_width").is_none(), "{again}");
+    // What cannot be read costs that key: the layout, the page and the other key are as they were.
+    for bad in [json!("half"), json!([0.4]), json!({ "a": 1 }), json!(null), json!(true)] {
+        let text = json!({ "server_id": 7, "active": 0, "tabs": [], "files": true, "files_ratio": bad, "files_tree_width": bad, "files_width": 310.0 }).to_string();
+        let state = load("bad", &text);
+        assert_eq!((state.files, state.files_width), (true, Some(310.0)), "{bad}: the rest of the layout is read");
+        assert_eq!((state.files_ratio, state.files_tree_width), (None, None), "{bad}: and the keys that are no number are none");
+        let panel = layout(Some(json!({ "ratio": bad, "page": "changes" })));
+        let state = load("bad-panel", &panel);
+        assert_eq!(state.tabs[0].panel, Some(PanelState { width: None, ratio: None, page: Some("changes".into()) }), "{bad}: the page stays when the share is no number");
     }
 }

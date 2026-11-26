@@ -6,9 +6,6 @@ use crate::keymap::live::tip_keys;
 /// How tall the head of the panel at the right is: it is ONE row, the switch between the files and the changes at the left and the tools and the way to put the panel away at the right.
 pub(super) const DOCK_HEAD: f32 = 36.0;
 
-/// The group that the card of Files and Changes is: what the icons of its head that are drawn only while the pointer is on the card (`IconButton::shown_with`) wait for.
-const FILES_CARD: &str = "files-card";
-
 /// How wide and where the side panel's box is drawn when `done` of its `design::motion::SIDEBAR` opening has gone by: it grows
 /// from the edge of the window it sits on (`from_left`: the left one, where the list is at the right), while the panes under it are resized once to their final place.
 pub(super) fn eased_dock_box(from_left: bool, rect: Rect, done: f32) -> (f32, f32) {
@@ -140,8 +137,6 @@ impl Workspace {
         let outlined = self.card_has_outline();
         div()
             .id(id)
-            // What the quiet icons of the head of Files wait for (`FILES_CARD`).
-            .when(id == "files", |card| card.group(FILES_CARD))
             // What F6 reads to tell which area has the keyboard (`focus_areas.rs`).
             .key_context("FilesPanel")
             .absolute()
@@ -162,7 +157,7 @@ impl Workspace {
     }
 
     /// The icon in the head that opens the search of the files: the field is the row under the head (`search_well`), and every key that opened the search before opens it now
-    /// (`find_file`). It is lit while that row is open, it is always drawn (the two that make something new are drawn while the pointer is on the card), and it is a stop of the Tab
+    /// (`find_file`). It is lit while that row is open, it is always drawn (on the Changes tab too: it opens the Files tab at the search), and it is a stop of the Tab
     /// key as the field's own place was.
     fn find_tool(&self, open: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
@@ -221,6 +216,11 @@ impl Workspace {
         let Some(tree) = self.files.tree.as_ref() else { return };
         let branch = tree.branch().map(|branch| format!(" {branch}")).unwrap_or_default();
         out.push_str(&format!("files root: {}{branch} ({})\n", self.project_name(""), if self.files.card.tree_folded { "folded" } else { "open" }));
+        // The tree has a column of its own in the Files tab while no search is on (`files_split`): how wide it is drawn.
+        let panel = self.files.drawn.get();
+        if panel > 0.0 && self.files_query(cx).is_empty() {
+            out.push_str(&format!("files tree: {:.0} wide\n", files_panel::tree_width(self.files.tree_width, panel)));
+        }
         // The line of a folder with nothing in it (`empty_folder`), which the body says when there are no rows and no search is on.
         if self.files_query(cx).is_empty() && !self.files.card.tree_folded && !(self.files.list.is_some() && self.files.list_rows > 0) {
             out.push_str("files state: Nothing here yet\n");
@@ -281,12 +281,15 @@ impl Workspace {
         let files_away = self.bar_away.borrow().contains(&"files");
         let shown = plugin_panels::tabs_in_switch(rect.w - under_group, &tabs);
         let extra = plugin_panels::switch_extra(&tabs, shown);
-        // The tools of the head belong to the tree: find a file and, where one can be made here, a new file and a new folder. They keep their room before the count and the chip
-        // (`card::head_tools`) and the rest of the head is laid out with what is left; the switch and the way to put the panel away are never given up for them.
+        // The tools of the head are the search sign (with a folder to look in) and the `...`, quiet icons at its right end. They keep their room before the count and the chip
+        // (`card::head_tools`; the `...` is the one that gives way first) and the rest of the head is laid out with what is left; the switch and the way to put the panel away are never given up for them.
         let in_tree = tree.is_some() && view == card::View::Files;
-        let wanted = if !in_tree { 0 } else if self.can_make() { card::HEAD_TOOLS } else { 1 };
+        let wanted = if tree.is_some() { card::HEAD_TOOLS } else { 1 };
         let close_drawn = super::head_row::dock_close_drawn(rect.w, under_group, extra, files_away);
         let tools = card::head_tools(rect.w - under_group, extra, wanted, close_drawn);
+        // The search sign is the first tool, and is there only where there is a folder to look in.
+        let find_drawn = tree.is_some() && tools > 0;
+        let more_drawn = tools > usize::from(tree.is_some());
         let fit = card::head_fit_with(rect.w - under_group - card::head_tools_room(tools), digits, self.files.card.ship.pr().is_some(), extra);
         // The field of the search is the row under the head while it has the keyboard or holds words, and is folded into the icon of the head otherwise.
         let field = self.files.search.clone().filter(|_| in_tree);
@@ -307,16 +310,15 @@ impl Workspace {
             .child(div().flex_1().min_w_0())
             // The pull request of the branch, when it has one: its number and how its checks stand.
             .children(self.ship_chip(cx).filter(|_| fit.chip))
-            // The tools of the tree, quiet icons that stand together at the right of the head: find a file (always drawn), a new file and a new folder (drawn while the pointer is on the panel).
+            // The tools, quiet icons that stand together at the right of the head: find a file, and the `...` with what is done to the panel (`panel_menu.rs`).
             .when(tools > 0, |header| {
                 header.child(
                     div()
                         .flex_none()
                         .flex()
                         .items_center()
-                        .child(self.find_tool(search_open, window, cx))
-                        .when(tools > 1, |row| row.child(self.new_button(super::files_choice::Make::File, FILES_CARD, window, cx)))
-                        .when(tools > 2, |row| row.child(self.new_button(super::files_choice::Make::Folder, FILES_CARD, window, cx))),
+                        .when(find_drawn, |row| row.child(self.find_tool(search_open, window, cx)))
+                        .when(more_drawn, |row| row.child(self.more_tool(rect, window, cx))),
                 )
             })
             // Not where the bar's Files button is over the head: it puts the panel away from right there, and a cross beside it would be a second way to do one thing (his A899e). Nor where the room is taken
@@ -396,6 +398,9 @@ impl Workspace {
             };
             failed.named("state-files-failed")
         });
+        // The Files tab at rest has the tree in a column of its own (`files_split`); the results of a search and the states that have no tree take the whole tab.
+        let split = in_tree && !searching;
+        let tree_w = files_panel::tree_width(self.files.tree_width, rect.w);
         let body = match tree {
             _ if view == card::View::Plugin => self.plugin_body(cx),
             _ if view == card::View::Changes => self.card_changes(rect.w, rect.h, window, cx),
@@ -514,7 +519,7 @@ impl Workspace {
                         menu: Rc::new(move |path, dir, at, window, cx| {
                             this.update(cx, |this, cx| this.open_files_menu(path, dir, at, window, cx)).ok();
                         }),
-                        width: rect.w,
+                        width: if split { tree_w } else { rect.w },
                         icons: self.config.file_icons,
                     };
                     let tree_box = div()
@@ -556,6 +561,7 @@ impl Workspace {
                     .into_any_element(),
             },
         };
+        let body = if split { self.files_split(body, tree_w, cx) } else { body };
         let mut body_box = div().flex_1().min_h_0().flex().flex_col().child(body);
         // Where the Changes view says one sentence in place of its list, the body of the card holds the list's keyboard handle, and Escape gives the
         // keyboard back to the pane. A handle that no element holds is no keyboard at all (the window has no key context and every key of it is
@@ -574,7 +580,7 @@ impl Workspace {
         // Where there is no room for the find tool (the narrowest panel under the bar's buttons) its stop is not drawn, and F6 puts the keyboard where the tool would have been
         // (`focus_files_panel`, for a folder with no rows): the body holds the handle then, a stop of no Tab, and Enter or Space on it finds a file as the tool does. Only while it is
         // the one that has the keyboard: a key of the field that is typed in is not for it.
-        if in_tree && tools == 0 {
+        if in_tree && !find_drawn {
             let handle = self.card_stop_handle("files-search", cx);
             body_box = body_box.key_context(controls::stop_context("files-search")).track_focus(&handle).on_key_down(cx.listener({
                 let handle = handle.clone();
@@ -621,6 +627,64 @@ impl Workspace {
                 let (x, w) = eased_dock_box(grows_from_left, rect, done);
                 card.left(px(x)).w(px(w))
             },
+        )
+    }
+
+    /// The Files tab at rest: the tree in a column of its own at the left, `width` wide, with the edge that is taken to make the column wider or narrower (`render_tree_edge`), and the rest
+    /// of the tab at its right. A file is not read in that part yet: it opens over the panes as it did, and the part stays empty.
+    fn files_split(&self, tree: gpui_kit::AnyElement, width: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        div()
+            .flex_1()
+            .min_h_0()
+            .relative()
+            .flex()
+            .flex_row()
+            .child(div().w(px(width)).flex_none().min_h_0().flex().flex_col().child(tree))
+            .child(self.render_tree_edge(width, cx))
+            .child(div().id("files-read").flex_1().min_w_0())
+            .into_any_element()
+    }
+
+    /// The edge of the tree inside the Files tab, one hairline between the tree and the rest of the tab that thickens when it is pointed at or taken: it is taken to make the tree wider
+    /// or narrower (`drag_tree`, between `TREE_LEAST` and `TREE_MOST`), and clicked twice to give it its width back.
+    fn render_tree_edge(&self, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let (name, resizing) = ("files-tree-edge", self.files.tree_resizing);
+        let group = SharedString::from(name);
+        probe::named(
+            div()
+                .id(name)
+                .group(group.clone())
+                .absolute()
+                .left(px(width - 5.0))
+                .top_0()
+                .w(px(10.0))
+                .h_full()
+                .flex()
+                .justify_center()
+                .cursor_col_resize()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        if event.click_count >= 2 {
+                            this.files.tree_width = None;
+                            this.files.tree_resizing = false;
+                            this.touch(cx);
+                        } else {
+                            this.files.tree_resizing = true;
+                        }
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    div()
+                        .w(px(if resizing { 3.0 } else { 1.0 }))
+                        .h_full()
+                        .rounded_full()
+                        .bg(if resizing { theme.text_faint } else { design::line(&theme, Tone::Panel) })
+                        .group_hover(group, |style| style.w(px(3.0)).bg(theme.text_faint)),
+                ),
+            move || name.to_string(),
         )
     }
 
