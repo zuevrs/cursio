@@ -9,7 +9,8 @@ name: Windows
 #   release/windows/ratchet.sh compares them with the three numbers of .github/windows-errors.txt (the errors of headless and window; the
 #   test code is held at 0 errors, and the third number is how many tests are ignored on Windows, each with its reason): a number that
 #   grows is a red job, a number that falls is told and the file is lowered. Until the numbers are 0 0 0 the job holds the line; it does
-#   not say Windows works.
+#   not say Windows works. The same job also MEASURES the two shapes for aarch64-pc-windows-msvc (a PC with an Arm chip) and tells the
+#   numbers on the job's page: how far the code is from a native Arm64 build. Nothing holds that line yet and no step of it stops the job.
 # * windows, the build and the check on a real Windows machine. DORMANT: it does not run until the repository variable
 #   CI_WINDOWS_RUNS_ON names a machine, a JSON list of runner labels, for example ["self-hosted","windows","cursio-pc"] (the small
 #   Windows 11 PC, set up by release/windows/setup_pc.ps1, docs/WINDOWS_PC.md) or ["windows-2025"] (GitHub's own, once its billing works).
@@ -62,7 +63,7 @@ jobs:
         if: runner.environment == 'github-hosted'
         with:
           toolchain: ${{ env.RUST_VERSION }}
-          targets: x86_64-pc-windows-msvc
+          targets: x86_64-pc-windows-msvc, aarch64-pc-windows-msvc
       # Our own Mac: its toolchain is the machine's own (the linux job of ci.yml says why the action is not used there). Cargo goes
       # through mbx as the local gate does, and the Windows target is added the way the Linux one is.
       - name: This Mac's build tools and the Windows target
@@ -77,6 +78,9 @@ jobs:
             echo "::warning::there is no mbx shim at $shim: the check goes on with plain cargo"
           fi
           rustup target add x86_64-pc-windows-msvc
+          # The Arm64 line is only measured: a machine that cannot add its library (the way of README.md, WIN_SYSROOT, is for it) says so
+          # and the x64 line goes on.
+          rustup target add aarch64-pc-windows-msvc || echo "::warning::the Arm64 Windows target could not be added: its two steps will say so and stop there"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: runner.environment == 'github-hosted'
         with:
@@ -95,6 +99,21 @@ jobs:
         id: tests
         continue-on-error: true
         run: bash release/windows/check.sh tests
+      # The same two shapes for the Arm64 target, MEASURED and not held: no step here stops the job and the ratchet below does not read them.
+      # check.sh writes their text to a folder with the target's name (target/windows-check-aarch64-pc-windows-msvc); the x64 text in
+      # target/windows-check is what the ratchet reads. The number is told on the page of the job, release/windows/README.md says what it means.
+      - name: Arm64, headless shape (measured, not held)
+        env:
+          WIN_TARGET: aarch64-pc-windows-msvc
+        run: |
+          line=$(bash release/windows/check.sh headless) || true
+          echo "Arm64 (aarch64-pc-windows-msvc), not held: ${line:-no number, the log of this step says why}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Arm64, window shape (measured, not held)
+        env:
+          WIN_TARGET: aarch64-pc-windows-msvc
+        run: |
+          line=$(bash release/windows/check.sh window) || true
+          echo "Arm64 (aarch64-pc-windows-msvc), not held: ${line:-no number, the log of this step says why}" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The numbers must not grow
         run: bash release/windows/ratchet.sh
       - name: What cargo said
@@ -103,6 +122,13 @@ jobs:
         with:
           name: windows-check-output
           path: target/windows-check/windows-*.txt
+      - name: What cargo said for Arm64
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-check-output-arm64
+          path: target/windows-check-aarch64-pc-windows-msvc/windows-*.txt
+          if-no-files-found: ignore
       - name: Let the Mac go
         if: always() && runner.environment == 'self-hosted'
         run: bash release/runner/wait_quiet.sh release
