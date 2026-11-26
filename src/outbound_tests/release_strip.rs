@@ -85,3 +85,28 @@ fn release_md_says_what_a_built_program_must_not_carry_and_how_to_look() {
         assert!(words.contains(needle), "the section does not say {needle}:\n{words}");
     }
 }
+
+/// The release workflow looks at the built program for the folder of the account that built it, and ends the run on a mention (b1910). The flag of the
+/// Build step and the strip of `bundle.sh` keep the folder out, and no test fails when a later change takes either away; the step reads the program that is
+/// signed next, and the programs for Linux inside the app, before any draft is made. `release/check_home_test.sh` runs the script with stand-in programs.
+#[test]
+fn the_release_workflow_ends_the_run_when_a_built_program_names_the_builders_folder() {
+    let workflow = read(".github/workflows/release.yml");
+    let lines = code(&workflow);
+    let look = lines.iter().position(|line| *line == "bash release/check_home.sh \"$app\"").expect("the release workflow runs release/check_home.sh on the app");
+    let head = lines[..look].iter().rposition(|line| line.starts_with("- name:")).expect("a step holds it");
+    assert_eq!(lines[head], "- name: Look at what was made", "the look is part of the step that looks at what was made");
+    let end = lines[look..].iter().position(|line| line.starts_with("- name:")).map_or(lines.len(), |next| look + next);
+    let step = &lines[head..end];
+    assert!(step.iter().any(|line| line.starts_with("set -euo pipefail")), "a failed look ends the step: {step:?}");
+    assert!(step.iter().position(|line| line.starts_with("codesign --verify")).is_some_and(|signed| signed < look - head), "the signature is verified, then the program is looked at: {step:?}");
+    assert!(!step.iter().any(|line| line.contains("continue-on-error") || (line.contains("|| true") && line.contains("check_home"))), "a mention must fail the run: {step:?}");
+
+    // The script counts every mention in the program and in each program for Linux, and its last word is the verdict.
+    let script = read("release/check_home.sh");
+    let body = code(&script);
+    assert!(body.iter().any(|line| line.contains("grep -a -o -F -- \"$home\"")), "the look is a fixed string, in the bytes as they are: {body:?}");
+    assert!(body.iter().any(|line| line.contains("Contents/MacOS/cursio")) && body.iter().any(|line| line.contains("Contents/Resources/remote")), "the program and the programs for Linux are both looked at");
+    assert_eq!(body.last(), Some(&"[ \"$bad\" = 0 ]"), "the script ends with the verdict, so that one mention fails the run");
+    assert!(read("docs/RELEASE.md").contains("release/check_home.sh"), "the page that says how to look names the script that does it");
+}

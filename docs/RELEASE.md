@@ -116,6 +116,8 @@ done
 
 A program with nothing under its line is clean. The strip does not take a path out of the program's data, and the flag does not take a symbol out: look after both. To see every home folder that a program names, whoever's it is: `LC_ALL=C grep -a -o -e '/Users/[A-Za-z0-9._-]*' -e '/home/[A-Za-z0-9._-]*' PROGRAM | sort | uniq -c`; the folders of an example in the program's own words are in that list, and are not the builder's. `sh release/bundle_arch_test.sh` shows each of these cases with stand-in programs: the flag, the strip, a `RUSTFLAGS` of the caller, and a bundle that is not a release.
 
+`sh release/check_home.sh Cursio.app` is the first look in one command, for the program and for the two programs for Linux computers, with `$HOME` as the folder: it counts every mention and ends with 1 when a program has one. The step `Look at what was made` of `release.yml` runs it on the app that was just built, so a run whose program names the folder stops there and no draft is made; `sh release/check_home_test.sh` shows its cases with stand-in programs.
+
 ## E. A dmg for Macs with an Intel processor
 
 Every release, every tag and every draft is the arm64 one, with the checks that it always had. A second dmg, `Cursio-X.Y.Z-x86_64.dmg`, is made only when somebody asks for it, and it is no part of a draft or of the five files above:

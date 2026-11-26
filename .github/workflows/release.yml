@@ -202,6 +202,10 @@ jobs:
           other=$(otool -L "$exe" | tail -n +2 | awk '{print $1}' | grep -v -e '^/System/' -e '^/usr/lib/' || true)
           [ -z "$other" ] || { echo "::error::the program links to libraries that are not the system's: $other"; exit 1; }
           codesign --verify --deep --strict --verbose=2 "$app"
+          # No program names the home folder of the account that built it: the flag of the Build step and the strip of bundle.sh keep it out,
+          # and no test fails when a later change takes either away (docs/RELEASE.md, "What a built program must not carry"). This looks at
+          # the program that is signed and shipped next, the programs for Linux computers too, and ends the run on a mention.
+          bash release/check_home.sh "$app"
           # The programs for Linux computers. A draft is not made without them unless CURSIO_LINUX is 0 on purpose.
           linux=$(ls "$app/Contents/Resources/remote" 2>/dev/null | sort | tr '\n' ' ' || true)
           if [ "${CURSIO_LINUX:-1}" != 0 ] && [ "$linux" != "cursio-linux-aarch64 cursio-linux-x86_64 " ]; then
