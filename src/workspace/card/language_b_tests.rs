@@ -96,7 +96,8 @@ fn is_a_name_for_a_machine(text: &str) -> bool {
 /// Texts that stay bare on purpose in the files of the slice, and where each stands: a variable of the environment that the window reads, the name of a probe, a key
 /// of the keymap's contexts, the shell line that resumes or forks an agent, the marker of a hand-off to an agent, the code that a plugin's failure is known by, and the
 /// name that a script finds a part of the window by. A move of the code fails here and does not pass for nothing.
-const BARE: [(&str, &str); 18] = [
+// `SessionsPanel` of `files_view.rs` is not listed any more: the panel at the left went (his A1089a) and its name with it, so the guard of that name has nothing to stand on.
+const BARE: [(&str, &str); 17] = [
     ("src/workspace/card.rs", "sessions-go-to-project"),
     ("src/workspace/card/feed_rows.rs", "sessions feed pane {manager}"),
     ("src/workspace/card/preview.rs", "VISUAL"),
@@ -106,7 +107,6 @@ const BARE: [(&str, &str); 18] = [
     ("src/workspace/card/ship_view.rs", "changes-go-to-project"),
     ("src/workspace/carry_on.rs", "{} --resume {id}{}"),
     ("src/workspace/carry_on.rs", "{} --fork {id}{}"),
-    ("src/workspace/files_view.rs", "SessionsPanel"),
     ("src/workspace/files_view.rs", "FilesPanel"),
     ("src/workspace/files_view.rs", "files-go-to-project"),
     ("src/workspace/files_view.rs", "files-update-there"),
@@ -158,7 +158,11 @@ fn a_text_that_a_const_keeps_is_the_key_in_every_language_and_is_looked_up_where
 
     let _speaking = i18n::forced::speak(Lang::Ru);
     assert_eq!(session_rows::BACK_WORD, "Active again", "the const stays the key: what a pin or a script compares it with is English in every language");
-    assert_eq!(tip(true, ""), "Снова активна: Её агент писал в неё после того, как вы её архивировали.", "where it is used the rows are found");
+    // The words are the table's (one row for each English text): the test says that the rows are found where the const is used, not which Russian word a row has (a word of the window is no pin).
+    let (back, why) = (i18n::text("Active again"), i18n::text("Its agent wrote to it after you archived it."));
+    assert_ne!(back, "Active again", "the table has a row for the word");
+    assert_ne!(why, "Its agent wrote to it after you archived it.", "the table has a row for the reason");
+    assert_eq!(tip(true, ""), format!("{back}: {why}"), "where it is used the rows are found");
     assert_eq!(tip(false, "3 turns"), "3 turns", "what the caller says is not looked up");
 }
 
