@@ -15,7 +15,7 @@
 //! no file of their own (Cursor Agent, OpenCode, dsh) said they had the last time they were asked: that is on the disk as they left it, and is read from there with the
 //! group shut (build164 s9). Asking them is the open group's, as it was the open panel's, and a shut group asks no agent.
 
-use super::session_rows::{Filter, Item, Sight, arrange_noted};
+use super::session_rows::{Filter, Item, Sight, arrange_noted, section_top_placed};
 use super::*;
 use crate::design;
 use crate::sidebar as model;
@@ -27,7 +27,8 @@ use model::EarlierRow;
 const LIST_EARLIER_FOR: Duration = Duration::from_secs(60);
 
 /// What the head of the list's body keeps at least between the word and the first row of sessions: the one row of the filter (its well and the air under it). The accounts'
-/// chips that stand under it where accounts are set up make it taller, which `earlier_section` is told of as a floor and its overscan covers.
+/// chips that stand under it where accounts are set up make it taller, which `earlier_section` is told of as a floor and its overscan covers for the rows that are built, and which
+/// `section_top_placed` measures for the fade and the turn to a row.
 const HEAD_FLOOR: f32 = crate::design::rhythm::CONTROL + crate::design::SM;
 
 /// What the group `Earlier` is in a frame: whether it is open, and how many sessions the project has to list and to count among the archived.
@@ -278,7 +279,8 @@ impl Workspace {
             return div().mx(px(SIDE)).child(self.sessions_nofolder(cx)).into_any_element();
         };
         let scroll_top = crate::scale::design((-f32::from(self.sidebar.scroll.offset().y)).max(0.0));
-        let sight = Sight { scroll_top, viewport_h: view, fade };
+        let placed = section_top_placed(above, HEAD_FLOOR, self.files.card.earlier_head_height());
+        let sight = Sight { scroll_top, viewport_h: view, fade, placed };
         // The rows tell the room they have from the width of the panel: the list's rows stand 8 points in from the column's edge, where the panel's stand 6 in, so
         // it is told 4 less. A tip that clears the panel at its right clears a list at the right edge at the left instead (`calm::beside` is told where the edge is).
         let rect = Rect::new(if self.list_at_right() { -width } else { 0.0 }, 0.0, width - 4.0, view);
@@ -307,8 +309,19 @@ impl Workspace {
         let head = self.sessions_head(&items, window, cx);
         // While rows are chosen the bar that does one thing to all of them stands between the head and the rows.
         let bar = self.sessions_chosen_bar(&root, cx);
+        // The body tracks a scroll handle that it never scrolls, for the places of its parts in the frame (`Card::earlier_head_height`).
         probe::named(
-            div().key_context("SessionsBody").w_full().flex_none().flex().flex_col().child(head).children(bar).child(probe::named(rows, || "card-sessions-list".to_string())),
+            div()
+                .id("sessions-body")
+                .track_scroll(&self.files.card.earlier_body)
+                .key_context("SessionsBody")
+                .w_full()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .child(head)
+                .children(bar)
+                .child(probe::named(rows, || "card-sessions-list".to_string())),
             || "side-earlier-body".to_string(),
         )
         .into_any_element()

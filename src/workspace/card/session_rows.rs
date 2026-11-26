@@ -246,6 +246,9 @@ pub(super) struct Sight {
     pub viewport_h: f32,
     /// Which edges of the list's window fade: the rows of the group near such an edge are as clear as the rows of the tabs (`sidebar_fade.rs`).
     pub fade: crate::workspace::sidebar::fade::Fade,
+    /// How far down the list's content the first row of the section stands, as the last frame drew what is over it (`section_top_placed`): the fade and the turn to a row that a key
+    /// walked to count the rows from it. Which rows are built goes by `above`, the least, so a measure that is wrong moves a fade and never leaves a gap.
+    pub placed: f32,
 }
 
 /// The part of the section of the earlier sessions that is seen, as the top and the bottom of it counted from the top of the section, in
@@ -273,6 +276,31 @@ pub(super) fn scroll_to_show(scroll_top: f32, viewport: f32, top: f32, height: f
         Some(top + height - viewport)
     } else {
         None
+    }
+}
+
+/// The tallest head, with its bar of chosen rows, that is believed when it is measured: one as tall as a list was not a head that the group drew.
+const MOST_HEAD: f32 = 1000.0;
+
+/// How far down the list's content the first row of the section stands. `above` is where it stands when the head over the rows is as short as it can be, `floor` tall (the
+/// filter and nothing else); `head` is how tall what stands over the rows was drawn in the last frame (`Card::earlier_head_height`). The chips of the accounts and the bar of
+/// the chosen rows make the head taller, and the rows stand lower by what it has more. None, a head under the least and one that no head can be are not believed: `above` stands.
+pub(super) fn section_top_placed(above: f32, floor: f32, head: Option<f32>) -> f32 {
+    match head {
+        Some(head) if head > floor && head < MOST_HEAD => above + (head - floor),
+        _ => above,
+    }
+}
+
+impl Card {
+    /// How tall what stands over the first row in the body of the open group of the list of tabs was drawn in the last frame, in design points: the head with the filter and the
+    /// chips of the accounts, and the bar of the chosen rows. The body is a column and its parts are drawn one under the other, so it is how far apart the highest and the lowest
+    /// top of its parts are (the rows are the lowest; a mark of a scripted run stands at the top with the head), which holds at any scroll and needs no place in the window.
+    /// None until a frame drew the body.
+    pub(super) fn earlier_head_height(&self) -> Option<f32> {
+        let tops: Vec<f32> = (0..).map_while(|ix| self.earlier_body.bounds_for_item(ix)).map(|bounds| f32::from(bounds.top())).collect();
+        let (highest, lowest) = (tops.iter().copied().fold(f32::MAX, f32::min), tops.iter().copied().fold(f32::MIN, f32::max));
+        (tops.len() > 1).then(|| crate::scale::design(lowest - highest))
     }
 }
 
@@ -1523,6 +1551,9 @@ impl Workspace {
                 (scroll_top, viewport_h)
             }
         };
+        if let Some(sight) = sight {
+            card.fade_placed.set(sight.placed);
+        }
         let overscan = 2.0 * row_h;
         // The pinned ones first (a quiet pin stands before their title), then the others newest first, as one run of rows of one height, or, where the list is in
         // groups, a head over each group with its rows under it (`earlier_layout`): the rows out of sight are a space, not rows. Only the first of the others show until
@@ -1554,7 +1585,7 @@ impl Workspace {
             && let Some(row_ix) = pick.checked_sub(running_len).filter(|row_ix| *row_ix < row_total)
             && let Some(entry_ix) = layout.entry_of_row(row_ix)
             && let Some(above) = above
-            && let Some(to) = scroll_to_show(scroll_top, viewport_h, above + room_of(0, entry_ix), room_of(entry_ix, entry_ix + 1))
+            && let Some(to) = scroll_to_show(scroll_top, viewport_h, sight.map_or(above, |sight| sight.placed) + room_of(0, entry_ix), room_of(entry_ix, entry_ix + 1))
         {
             let offset = gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-to * crate::scale::factor()));
             if sight.is_some() {
@@ -1584,10 +1615,10 @@ impl Workspace {
                     let entry_ix = first + local;
                     let row_focused = ringed && card.session_pick == running_len + row_ix;
                     let row = self.session_row(row_ix, &items[at], &rows[at], now, rect, row_focused, window, cx);
-                    // The group of the list of tabs fades its rows at an edge of the list as the rows of the tabs do. `above` is where the section begins at least, and the place
+                    // The group of the list of tabs fades its rows at an edge of the list as the rows of the tabs do. `sight.placed` is where the first row stands, and the place
                     // and the height of a row are counted by the entries (`room_of`), so the head of a group and the line of a note are in the sum.
                     list = list.child(match (sight, above) {
-                        (Some(sight), Some(above)) => sight.fade.wrap(above + room_of(0, entry_ix), room_of(entry_ix, entry_ix + 1), row),
+                        (Some(sight), Some(_)) => sight.fade.wrap(sight.placed + room_of(0, entry_ix), room_of(entry_ix, entry_ix + 1), row),
                         _ => row,
                     });
                     row_ix += 1;
@@ -3001,6 +3032,9 @@ mod session_flat_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_head_tests.rs"]
 mod session_head_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_placed_tests.rs"]
+mod session_placed_tests;
 
 #[cfg(test)]
 #[path = "session_dsh_tests.rs"]
