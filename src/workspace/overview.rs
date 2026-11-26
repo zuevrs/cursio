@@ -59,6 +59,9 @@ mod close_ask_tests;
 /// H, J, K and L in the overview go where the arrows go.
 #[cfg(all(test, feature = "offscreen"))]
 mod hjkl_tests;
+/// The roster of a Terminal Manager's helpers in the head of its pane, with `Beside`, `To tab` and `Close done` (b1692).
+#[cfg(all(test, feature = "offscreen"))]
+mod roster_card_tests;
 /// Where a card lies once the pull request of its branch is one of the facts: the one function that says it (`classify_tab` is its first step).
 mod placing;
 

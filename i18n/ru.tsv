@@ -3402,3 +3402,9 @@ Copy Diagnostics	Скопировать диагностику
 Copy diagnostics	Скопировать диагностику
 Copied the diagnostics	Диагностика скопирована
 copy diagnostics diagnose what happened typing keys keyboard focus events log issue bug report paste clipboard cursio	скопировать диагностика диагноз что случилось печать клавиши нажатия клавиатура фокус события журнал проблема ошибка отчёт вставить буфер обмена cursio
+# src/workspace/roster_card.rs and src/family.rs: the roster chip in the head of a Terminal Manager, and the doors Beside and To tab
+Beside	Рядом
+Show beside its Manager	Показать рядом с Менеджером
+Close done helpers	Закрыть завершённых помощников
+Helpers	Помощники
+The agents it started. A press opens the list	Агенты, которых он запустил. Нажатие открывает список

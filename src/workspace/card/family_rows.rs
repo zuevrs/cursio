@@ -36,6 +36,10 @@ enum FamilyDo {
     Wake(crate::wire::WakeMode),
     /// The agent of the row is taken out into a window of its own (`workspace/agent_window.rs`).
     MoveToWindow,
+    /// The helper's pane is brought beside its Manager, into the Manager's tab (`bring_beside`).
+    Beside,
+    /// The helper's pane is taken out of the Manager's tab into a tab of its own (`break_pane_out`).
+    ToTab,
 }
 
 /// The three lines of a helper's menu that say when its Manager is told of it, and the key each is known by to a script.
@@ -91,10 +95,7 @@ impl Workspace {
     /// the parent was told of it (`asked`), else as it says it of itself. A pane stays listed while it is there, also when it is no agent
     /// (any more): a shell that was typed in has let go of what it said, and it is a pane that was started all the same.
     pub(in crate::workspace) fn chat_family(&self, chat: PaneId, cx: &gpui_kit::App) -> family::Bar {
-        let mut relations: Vec<(u32, Option<u32>)> = self.panes.keys().map(|id| (*id, self.session.parent_pane(*id))).collect();
-        // The panes are kept in a map that has no order: two rows that stand alike keep the order the panes were started in, not the map's.
-        relations.sort_unstable_by_key(|(id, _)| *id);
-        let started: Vec<u32> = crate::wire::subtree_panes(chat, &relations).into_iter().skip(1).collect();
+        let started = self.started_by(chat);
         // A start of this chat that the caps refused is said over the roster, also when it has started nothing yet.
         let refused = asked::refusal_of(chat).map(|message| family::refusal_note(&message));
         if started.is_empty() {
@@ -134,7 +135,16 @@ impl Workspace {
             })
             .collect();
         let starting = self.starting_helpers(&kids, cx);
-        family::Bar::new(kids, refused).with_cost(self.family_cost(&[chat], &agents, cx)).with_starting(starting)
+        let doors: Vec<(u32, family::Door)> = kids.iter().filter_map(|kin| Some((kin.pane, self.helper_door(kin.pane)?))).collect();
+        family::Bar::new(kids, refused).with_cost(self.family_cost(&[chat], &agents, cx)).with_starting(starting).with_doors(doors)
+    }
+
+    /// The panes of this window that the pane `chat` began, and the panes those began in turn, in the order they were started in (the panes are kept in a map that has no order, so
+    /// two that stand alike are told apart by the number they were given, which counts up).
+    pub(in crate::workspace) fn started_by(&self, chat: PaneId) -> Vec<u32> {
+        let mut relations: Vec<(u32, Option<u32>)> = self.panes.keys().map(|id| (*id, self.session.parent_pane(*id))).collect();
+        relations.sort_unstable_by_key(|(id, _)| *id);
+        crate::wire::subtree_panes(chat, &relations).into_iter().skip(1).collect()
     }
 
     /// The helpers among `kids` whose Thread is on its way up (`ChatLog::is_starting`) and has been for `family::STARTING_AFTER`, as the row says it, each with the first install
@@ -357,6 +367,12 @@ impl Workspace {
         if begun_by.is_some() {
             lines.push((tr!("Open parent").to_string(), "parent", FamilyDo::OpenParent));
         }
+        // The doors of the roster's rows (`Door`): a helper with a tab of its own is brought beside its Manager, one beside it is taken out into a tab.
+        match self.helper_door(pane) {
+            Some(door @ family::Door::Beside) => lines.push((door.tip().to_string(), "beside", FamilyDo::Beside)),
+            Some(door @ family::Door::ToTab) => lines.push((door.tip().to_string(), "to-tab", FamilyDo::ToTab)),
+            None => {}
+        }
         // Whether it was looked at: the same two lines as the menu of the row's pane (`read_marks.rs`).
         match self.read_mark_of(pane, cx) {
             Some(super::read_marks::Mark::Read) => lines.push((tr!("Mark as read").to_string(), "mark-read", FamilyDo::MarkRead)),
@@ -433,6 +449,8 @@ impl Workspace {
             FamilyDo::MoveToWindow => {
                 self.move_pane_to_window(pane, window, cx);
             }
+            FamilyDo::Beside => self.bring_beside(pane, window, cx),
+            FamilyDo::ToTab => self.break_pane_out(pane, window, cx),
             // The server ends the pane and every pane that descends from it, the children first; each one is taken out of its tab here.
             FamilyDo::End => {
                 for id in self.session.close_subtree(pane) {
