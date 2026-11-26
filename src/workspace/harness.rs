@@ -588,6 +588,8 @@ impl Workspace {
         });
         // The scope of the strip and what it leaves out, and the chip's menu while it is open.
         out.push_str(&self.scope_report(cx));
+        // The chips of the helpers of Managers in the strip, and the list of one while it is open.
+        out.push_str(&self.strip_helpers_report(cx));
         // The notice that a newer Cursio is out, when there is one: a script waits for this line and not for a guess of how long a start takes.
         if let Some(line) = self.describe_update(cx) {
             out.push_str(&line);

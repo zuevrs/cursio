@@ -66,6 +66,8 @@ fn a_manager_says_how_many_helpers_it_has_in_words_for_one_and_for_many() {
 fn the_tab_of_a_helper_has_no_branch_sign_and_its_name_follows_its_mark_as_in_every_tab(cx: &mut TestAppContext) {
     let (_guard, handle, view, _clock) = strip(cx, &[MANAGER, SCOUT, NOTES]);
     began_by(cx, &view, MANAGER, &[SCOUT]);
+    // Mended to the new fact (b1693): a helper that is quiet has its tab behind its Manager's chip in the strip, so the line of helpers is opened by hand for the tab to stand there.
+    cx.update(|cx| view.update(cx, |ws, cx| ws.toggle_family((None, MANAGER), true, cx)));
     // The window still knows that the second tab was begun by the first: that is what the sign said, and what the card of the tab says in words.
     let who = cx.update(|cx| view.read(cx).tab_started_by(1, cx));
     assert_eq!(who.as_deref(), Some(format!("tab {MANAGER}").as_str()), "the model knows whose the tab is");

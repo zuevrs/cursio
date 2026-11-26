@@ -72,6 +72,7 @@ mod ask_first;
 mod ask_first_tests;
 mod tab_title;
 mod strip_hold;
+mod strip_helpers;
 mod pane_place;
 mod tasks;
 mod move_pane;
@@ -2705,6 +2706,9 @@ pub struct Workspace {
     spare: Rc<Cell<f32>>,
     /// The width that the tabs keep after one was closed by its x, until the pointer leaves the strip (`strip_hold.rs`).
     strip_hold: strip_hold::Hold,
+    /// The Managers whose helpers have tabs in the strip, and which of those tabs stand behind the Manager's chip, as the last frame found them (`strip_helpers.rs`): by the numbers of the tabs, so
+    /// that what the keys ask (`tab_folded`) and what the strip draws (`strip_items`) are told by one answer.
+    strip_nests: Vec<crate::strip_nest::Nest>,
     /// Where a pane that is carried to the strip or the list would put its tab, and what the last frame drew of the two rows to tell it by (`pane_place.rs`).
     pane_place: pane_place::PanePlace,
     /// Whether the last frame folded the strip to no width (`tabs::strip_is_folded`): the room it measured then has a gap in it that
@@ -3206,6 +3210,8 @@ impl Render for Workspace {
         // The tab in front is always in the strip: a tab that came to the front from another project (a notification, the palette, the Board, a hook) takes the strip's scope
         // to its project, and a scope that has no tab left is every project again (`strip_scope.rs`). Before the strip's room is asked, which reads what the scope leaves.
         self.settle_scope(cx);
+        // The tabs of a Manager's helpers that are quiet stand behind one chip after its tab: which they are is worked out once for the frame, before anything asks what the strip shows.
+        self.refresh_strip_nests(window, cx);
         // The strip of tabs is laid out by the room the last frame found for it, and
         // that room changes with what is laid out (the button that lists the tabs
         // is there or not, and its number is wider): when it did, once more.

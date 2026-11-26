@@ -544,8 +544,11 @@ impl Workspace {
             // When there are more tabs than the strip shows, they are of one width, so that it shows whole tabs, and not a piece of
             // one at its edge.
             let room = self.strip_room();
-            // What the strip has: the tabs, and a chip for each project whose tabs are folded.
+            // What the strip has: the tabs, a chip for each project whose tabs are folded, and a chip after the tab of each Manager whose helpers have tabs.
             let items = self.strip_items();
+            // The chips of a Manager's helpers are small and take room of their own and no cell of a tab: the tabs share what is left.
+            let helper_chips = items.iter().filter(|item| matches!(item, tabs::Item::Helpers { .. })).count();
+            let room = (room - self.helper_chips_room(&items)).max(0.0);
             // The pinned tabs are small and stand before the strip that moves: its room is for the others.
             let pinned_items = items.iter().filter(|item| matches!(item, tabs::Item::Tab(ix) if self.tabs[*ix].pinned)).count();
             // A tab that was just closed still has its room while it narrows: the others keep their width until it is gone, and
@@ -554,12 +557,12 @@ impl Workspace {
             // The list of all tabs takes room from the strip while it stands, and what the strip does with that room must not depend on
             // whether it stood in the last frame: `strip_cell` judges by the room the strip has without the list.
             let chip = self.chip_room();
-            let cell = tabs::strip_cell(room, if self.strip_listed.get() { chip } else { 0.0 }, chip, items.len() - pinned_items + going);
+            let cell = tabs::strip_cell(room, if self.strip_listed.get() { chip } else { 0.0 }, chip, items.len() - pinned_items - helper_chips + going);
             // With `tabs_fill` the tabs that fit stretch to share the room, all of one width (`tabs::fill_width`); a tab that is being renamed is as
             // wide as a name needs, and what it takes is not the others' to fill. Tabs that do not fit are in cells as ever.
             let fill = (self.config.tabs_fill && cell.is_none())
                 .then(|| {
-                    let count = items.len() - pinned_items + going;
+                    let count = items.len() - pinned_items - helper_chips + going;
                     let renamed = self.renaming.as_ref().is_some_and(|renaming| self.tabs.iter().any(|tab| tab.id == renaming.tab && !tab.pinned));
                     if renamed { tabs::fill_width(room - RENAMING_MOST - tabs::GAP, count - 1) } else { tabs::fill_width(room, count) }
                 })
@@ -598,6 +601,9 @@ impl Workspace {
                     tabs::Item::Tab(ix) => *ix,
                     tabs::Item::Folded { root, tabs: members } => {
                         return self.folded_chip(root, members, cell, cx);
+                    }
+                    tabs::Item::Helpers { head, .. } => {
+                        return self.helpers_chip(*head, chip_h, cx);
                     }
                 };
                 let tab = &self.tabs[ix];
@@ -682,7 +688,7 @@ impl Workspace {
                     .filter(|_| !carrying)
                     .and_then(|prior| match &items[prior] {
                         tabs::Item::Tab(before) if self.tabs[*before].pinned == tab.pinned => Some(*before == self.active || self.is_chosen(self.tabs[*before].id)),
-                        tabs::Item::Folded { .. } if !tab.pinned => Some(false),
+                        tabs::Item::Folded { .. } | tabs::Item::Helpers { .. } if !tab.pinned => Some(false),
                         _ => None,
                     })
                     .map(|before_picked| tab_divider(&theme, chip_h, before_picked || active || selected));
@@ -972,6 +978,7 @@ impl Workspace {
                 match item {
                     tabs::Item::Tab(ix) => (self.tabs[*ix].id, self.tabs[*ix].pinned),
                     tabs::Item::Folded { tabs: members, .. } => (self.tabs[members[0]].id, false),
+                    tabs::Item::Helpers { head, .. } => (self.tabs[*head].id, false),
                 }
             };
             let mut pinned_row: Vec<gpui_kit::AnyElement> = Vec::new();
@@ -1005,11 +1012,15 @@ impl Workspace {
                 }
                 if !pinned {
                     strip_items_vec.push(item.clone());
+                    // The chip of a Manager's helpers is no tab: a pane that is carried over it has no tab to stand before.
                     let tab = match item {
-                        tabs::Item::Tab(ix) => *ix,
-                        tabs::Item::Folded { tabs: members, .. } => members[0],
+                        tabs::Item::Tab(ix) => Some(*ix),
+                        tabs::Item::Folded { tabs: members, .. } => Some(members[0]),
+                        tabs::Item::Helpers { .. } => None,
                     };
-                    strip_chips.push(pane_place::Chip { slot: row.len(), item: at, tab });
+                    if let Some(tab) = tab {
+                        strip_chips.push(pane_place::Chip { slot: row.len(), item: at, tab });
+                    }
                 }
                 row.push(chip);
             }
@@ -1030,6 +1041,7 @@ impl Workspace {
                     .position(|item| match item {
                         tabs::Item::Tab(ix) => *ix == self.active,
                         tabs::Item::Folded { tabs: members, .. } => members.contains(&self.active),
+                        tabs::Item::Helpers { .. } => false,
                     })
                     .unwrap_or(0);
                 let shown = tabs::shown_in_strip(&pins, front, room, 1.0);
@@ -1075,7 +1087,7 @@ impl Workspace {
             // hole between. A strip that is folded takes a gap back and a lone tab's chip takes its room, and the room that was measured
             // then is not the one the strip would have: `strip_is_folded` takes both out, so that what the strip draws never changes
             // what it is judged by (it stood and folded on every other frame, for ever, when it did).
-            let lone = strip_items_vec.len() == 1;
+            let lone = strip_items_vec.iter().filter(|item| !matches!(item, tabs::Item::Helpers { .. })).count() == 1;
             let no_room = tabs::strip_is_folded(self.strip_folded.get(), lone, self.strip_room_real(), crate::scale::factor(), crate::scale::lens(controls::SM), self.chip_room_real());
             self.strip_folded.set(no_room);
             // More tabs than the strip shows: a way to all of them, by name. A strip with tabs and no room for one says them by the chip as
@@ -1710,9 +1722,15 @@ impl Workspace {
         self.tab_group(tab).map(Path::to_path_buf)
     }
 
-    /// Whether the tab at `ix` is out of the strip: its project is folded, or the strip's scope is another project (`strip_scope.rs`), and it is not the one in front and not pinned.
-    /// The keys that count the tabs of the strip (⌘1 to ⌘9, the next and the one before) and the notices that bring a tab ask this one question.
+    /// Whether the tab at `ix` is out of the strip: its project is folded, or the strip's scope is another project (`strip_scope.rs`), or it is a helper that is quiet and stands behind its
+    /// Manager's chip (`strip_helpers.rs`), and it is not the one in front and not pinned. The keys that count the tabs of the strip (⌘1 to ⌘9, the next and the one before) and the notices that
+    /// bring a tab ask this one question.
     pub(super) fn tab_folded(&self, ix: usize) -> bool {
+        self.tab_left_out(ix) || self.tab_behind_chip(ix)
+    }
+
+    /// Whether the project of the tab at `ix` is folded, or the strip's scope is another project's, and it is not the one in front and not pinned.
+    pub(super) fn tab_left_out(&self, ix: usize) -> bool {
         ix != self.active
             && !self.tabs.get(ix).is_some_and(|tab| tab.pinned)
             && match &self.strip_scope {
@@ -1728,7 +1746,8 @@ impl Workspace {
         let roots: Vec<Option<&Path>> =
             self.tabs.iter().map(|tab| if tab.pinned { None } else { self.tab_group(tab) }).collect();
         let pinned: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
-        tabs::strip_items_in(self.strip_scope.as_deref(), &roots, &pinned, self.active, |root| self.folded.contains(root))
+        let items = tabs::strip_items_in(self.strip_scope.as_deref(), &roots, &pinned, self.active, |root| self.folded.contains(root));
+        tabs::with_helper_chips(items, &self.helper_chips())
     }
 
     /// Brings the chip of the tab at `ix` into view in the strip (the chip that stands for it, if it is folded). A tab the scope leaves out is nowhere in it.
