@@ -5327,6 +5327,14 @@ impl Server {
                     client.reply(&Reply::Error { pane: Some(pane), message });
                 }
             },
+            Request::ReadAt { pane, ago_ms } => match self.read_at(pane, ago_ms) {
+                Ok(text) => {
+                    client.reply(&Reply::Text { pane, text });
+                }
+                Err(message) => {
+                    client.reply(&Reply::Error { pane: Some(pane), message });
+                }
+            },
             Request::Rename { pane, name } => match self.rename(pane, name) {
                 Ok(()) => {
                     client.reply(&Reply::Ok);
@@ -7241,6 +7249,11 @@ mod scroll_setting_tests;
 #[path = "server_tape_tests.rs"]
 mod tape_tests;
 
+/// `Request::ReadAt` as the server answers it: the screen of an agent's pane as it stood, and the reason when there is none to give.
+#[cfg(test)]
+#[path = "server_read_at_tests.rs"]
+mod read_at_tests;
+
 /// A start that names a parent the server never gave (b177): the number is taken as this server's own pane, and the caps, the report and
 /// the idempotence key all follow it. Why `cursio agent start|spawn|tab new --machine` do not send the number of a pane of this computer.
 #[cfg(test)]
@@ -7940,7 +7953,7 @@ fn answers(request: &Request, reply: &Reply) -> bool {
             | (Request::OpenTab(_), Reply::TabOpened { .. })
             | (Request::ShowTab { .. }, Reply::TabShown { .. })
             | (Request::Notify { .. }, Reply::Banner { .. })
-            | (Request::Read { .. }, Reply::Text { .. })
+            | (Request::Read { .. } | Request::ReadAt { .. }, Reply::Text { .. })
             | (Request::RunSchedule { .. }, Reply::Text { .. })
             | (Request::PluginRunCommand { .. }, Reply::Text { .. })
             | (Request::PluginListTools, Reply::PluginTools { .. })

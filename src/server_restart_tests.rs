@@ -117,10 +117,20 @@ fn a_refusal_is_told_to_the_one_who_asked_with_the_number_of_the_pane_and_the_co
 fn the_greeting_says_restart_the_request_needs_that_word_and_a_pane_that_was_restarted_says_where_it_came_from() {
     // Mended in build109 (t5) to the new fact: the list of words gained `notify` after `restart` (`server_banner_tests.rs` and `wire.rs` pin that word on its own);
     // and in build214 (t3) `wake_mode` after `notify` (`server_wake_mode_tests.rs`); and `plugin_remove` after `wake_mode` for taking a plugin away
-    // (`plugin_cmd_remove_tests.rs`); and `away` after it for who else is attached (b3716: `wire/away_tests.rs`); and, mended in b2918 to the new fact, `plugin_prompts` last for the questions that plugins ask.
+    // (`plugin_cmd_remove_tests.rs`); and `away` after it for who else is attached (b3716: `wire/away_tests.rs`); and, mended in b2918 to the new fact, `plugin_prompts` after that for the questions that plugins ask;
+    // and `read_at` last for the screen of an earlier time (b1704: `server_read_at_tests.rs`).
     assert_eq!(
         wire::reads(),
-        vec!["float".to_string(), "restart".to_string(), "notify".to_string(), "wake_mode".to_string(), "plugin_remove".to_string(), "away".to_string(), "plugin_prompts".to_string()]
+        vec![
+            "float".to_string(),
+            "restart".to_string(),
+            "notify".to_string(),
+            "wake_mode".to_string(),
+            "plugin_remove".to_string(),
+            "away".to_string(),
+            "plugin_prompts".to_string(),
+            "read_at".to_string()
+        ]
     );
     assert_eq!(Request::Restart { pane: 1 }.needs_read(), Some(wire::READS_RESTART));
     assert_eq!(Request::Float { pane: 1, on: true }.needs_read(), Some(wire::READS_FLOAT), "the word before it is still asked for");

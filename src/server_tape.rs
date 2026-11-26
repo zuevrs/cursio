@@ -1,5 +1,5 @@
 //! The server's side of the tape of an agent's pane (`pane_tape`): which panes have one, what is put on it as the pane prints and is resized,
-//! and what the saving thread does about the tapes every second.
+//! what the saving thread does about the tapes every second, and the answer to `Request::ReadAt` (the screen as it stood, built again from it).
 //!
 //! Only the standalone server has tapes (its saving thread is what begins them): a server inside a window is private to it and nothing of it
 //! outlives the window. A pane is taped while an agent is in it and not a Thread (a Thread's pane prints nothing that is a screen). The tape of
@@ -23,6 +23,17 @@ fn now_ms() -> u64 {
         }
     }
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_millis() as u64).unwrap_or(0)
+}
+
+impl Server {
+    /// The screen of pane `id` as it stood `ago_ms` before now, built again from its tape (`Request::ReadAt`). The pane is let go of before the segment is read and
+    /// played again: that takes as long as it takes, and the program goes on printing meanwhile.
+    pub(super) fn read_at(&self, id: u32, ago_ms: u64) -> Result<String, String> {
+        let pane = self.pane(id).ok_or("no such pane")?;
+        let found = lock(&pane.inner).tape.find(now_ms(), ago_ms);
+        let hit = found.map_err(|missing| missing.words(id))?;
+        hit.screen().ok_or_else(|| format!("the tape of pane {id} cannot be read for that time: its file is gone or damaged"))
+    }
 }
 
 impl PaneInner {

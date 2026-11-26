@@ -9,21 +9,21 @@ use super::*;
 use crate::atomic_file::kit;
 use crate::pane_tape::{self, Missing};
 
-const SECOND: u64 = 1_000;
-const MINUTE: u64 = 60 * SECOND;
+pub(super) const SECOND: u64 = 1_000;
+pub(super) const MINUTE: u64 = 60 * SECOND;
 
-fn set_clock(ms: u64) {
+pub(super) fn set_clock(ms: u64) {
     CLOCK.with(|clock| clock.set(Some(ms)));
 }
 
 /// A pane where a person typed a plain shell and no agent was started: it is not an agent's until a program in it says so.
-fn shell_pane(server: &Server, id: u32) -> (Arc<Pane>, mpsc::Receiver<Vec<u8>>) {
+pub(super) fn shell_pane(server: &Server, id: u32) -> (Arc<Pane>, mpsc::Receiver<Vec<u8>>) {
     let inputs = server.add_test_shell(id);
     (server.pane(id).expect("the pane was added"), inputs)
 }
 
 /// A pane that has an agent in it, as far as the server can tell: a shell in which the foreground program is one.
-fn agent_pane(server: &Server, id: u32) -> (Arc<Pane>, mpsc::Receiver<Vec<u8>>) {
+pub(super) fn agent_pane(server: &Server, id: u32) -> (Arc<Pane>, mpsc::Receiver<Vec<u8>>) {
     let (pane, inputs) = shell_pane(server, id);
     lock(&pane.inner).process = "claude".into();
     (pane, inputs)

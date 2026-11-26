@@ -34,8 +34,9 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               own code, or with 124 when --timeout ran out, and then the command is ended and its pane closed. --json
                               prints one line with the keys `exit`, `output`, `truncated` and `timed_out`. A command that asks for more
                               power than its Manager has is refused whole (exit 5), as `spawn` refuses it
-       cursio read PANE [-n|--lines LINES]
-                              what a pane shows (with -n: its last lines)
+       cursio read PANE [-n|--lines LINES | --at AGO]
+                              what a pane shows (with -n: its last lines; with --at 10m, 90s, 2h or 1h30m: the screen as it stood
+                              that long ago, from the tape that the session server keeps of a pane an agent is in, up to an hour back)
        cursio send PANE [--no-enter] [--when idle|now] [--force] [--] TEXT...
                               type text into a pane and press Return
                               (TEXT of - is read from standard input). --when idle waits to type it until the agent in
@@ -141,7 +142,7 @@ Cursio is a terminal cockpit and session server for coding agents. Any outer cod
 ## 1. Identity, Pane Discovery & Reading (`whoami`, `list`, `ps`, `read`)
 - `cursio whoami [--json]`: Show which pane this agent runs in (`$CURSIO_PANE`), its name, task, parent pane, helpers, subagent depth, and what is left of the cap on agents each.
 - `cursio list [--json]` (or `cursio ps [--json]`): List all running panes, their foreground program, working directory, agent state (`working`, `waiting`, `done`, `error`), `parent`, `children`, and subagents.
-- `cursio read <pane> [-n <lines>]`: Read the visible screen (or last `<lines>` of scrollback) of `<pane>` (by numeric ID or name prefix).
+- `cursio read <pane> [-n <lines> | --at <ago>]`: Read the visible screen (or last `<lines>` of scrollback) of `<pane>` (by numeric ID or name prefix). `--at 10m` (`90s`, `2h`, `1h30m`) is the screen as it stood that long ago, to see what a helper did while nobody looked: it is kept for a pane that an agent is in, for the last hour.
 
 ## 2. Sending Input & Answering Prompts (`send`, `keys`, `answer`)
 - `cursio send <pane> [--no-enter] [--] <text...>`: Type text into `<pane>` and press Return (`-` reads stdin).
@@ -1996,13 +1997,19 @@ pub fn launch(line: &mut Line, launch: Launch) -> Result<u32, String> {
 }
 
 fn read(rest: &[String]) -> Done {
-    let args = Args::read(rest, &[], &["-n", "--lines"])?;
+    let args = Args::read(rest, &[], &["-n", "--lines", "--at"])?;
     let lines = args
         .number(&["-n", "--lines"])?
         .map_or(0, |number| number as usize);
+    let ago_ms = read_ago(&args)?;
     let mut line = connect(false)?;
     let pane = target(&mut line, args.words.first())?;
-    match line.call(&Request::Read { pane, lines, marked: false }).map_err(io)? {
+    let request = match ago_ms {
+        None => Request::Read { pane, lines, marked: false },
+        Some(_) if !line.serves(crate::wire::READS_READ_AT) => return Err(OLDER_SERVER_FOR_READ_AT.into()),
+        Some(ago_ms) => Request::ReadAt { pane, ago_ms },
+    };
+    match line.call(&request).map_err(io)? {
         Reply::Text { text, .. } => {
             print!("{text}");
             Ok(0)
@@ -2011,6 +2018,21 @@ fn read(rest: &[String]) -> Done {
         _ => Err("the server answered something else".into()),
     }
 }
+
+/// What `cursio read PANE --at 10m` asks for, in milliseconds before now: the time is written `90s`, `10m`, `2h` or `1h30m`, and goes with no `-n`, which says how many lines and not when.
+/// Looked at before any server is asked.
+fn read_ago(args: &Args) -> Result<Option<u64>, String> {
+    let Some(text) = args.option(&["--at"]) else { return Ok(None) };
+    if args.option(&["-n", "--lines"]).is_some() {
+        return Err("--at gives the screen as it stood, whole: it does not go with -n".into());
+    }
+    crate::pane_tape::parse_ago(text).map(|seconds| Some(seconds * 1000))
+}
+
+/// What `read --at` says to a server that was started by a build before it: that server cannot read the request and would hang up (it said no `read_at` in its welcome), and it keeps no
+/// tape. That is told in words, the server is not broken: it is old.
+const OLDER_SERVER_FOR_READ_AT: &str = "the session server was started by an older Cursio that does not know `read --at`. \
+     Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again";
 
 fn parse_when_idle(args: &Args) -> Result<bool, String> {
     match args.option(&["--when"]).map(str::trim) {
@@ -5219,6 +5241,11 @@ mod notify_tests;
 #[cfg(test)]
 #[path = "control/notify_start_tests.rs"]
 mod notify_start_tests;
+
+/// What the command line says of `cursio read PANE --at 10m`: the times it takes and refuses before any server is asked, the request it makes of them, and where the usage and the skill say it.
+#[cfg(test)]
+#[path = "control/read_at_tests.rs"]
+mod read_at_tests;
 
 #[cfg(test)]
 mod text_folding_tests;

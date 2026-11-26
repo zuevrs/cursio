@@ -191,7 +191,10 @@ fn the_last_window_going_away_ends_the_question_with_no_client_and_another_windo
 #[test]
 fn the_questions_have_their_own_word_in_the_greeting_and_a_window_needs_it() {
     assert_eq!(wire::READS_PLUGIN_PROMPTS, "plugin_prompts");
-    assert_eq!(wire::reads().last().map(String::as_str), Some("plugin_prompts"), "the word is the newest of the list, as every new one is");
+    // Mended in b1704 to the new fact: `read_at` came after it, so it is no longer the last of the list, and it still stands after every word that came before it.
+    let reads = wire::reads();
+    let place = |word: &str| reads.iter().position(|read| read == word).expect("a word of the greeting");
+    assert!(place("away") < place("plugin_prompts") && place("plugin_prompts") < place("read_at"), "every new word is put at the end of the list: {reads:?}");
     assert_eq!(Request::PluginPrompts.needs_read(), Some("plugin_prompts"));
     assert_eq!(Request::PluginPromptAnswer { prompt: 1, answer: PromptAnswer::Cancelled }.needs_read(), Some("plugin_prompts"));
     assert!(Request::PluginPrompts.is_plugin(), "a server that runs no plugins is not asked");

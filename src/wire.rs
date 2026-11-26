@@ -780,6 +780,10 @@ pub enum Request {
     /// answer that reaches the server is the answer, and the windows are told to close the question (`Reply::PluginPromptClosed`); one that comes after is dropped. Only a server that said `plugin_prompts` in
     /// `Welcome::reads` can read it.
     PluginPromptAnswer { prompt: u64, answer: crate::plugin_proto::prompt::PromptAnswer },
+    /// What the screen of `pane` looked like `ago_ms` milliseconds ago, built again from the tape that the server keeps of a pane that an agent is in (`cursio read PANE --at 10m`). Answered
+    /// with `Text`; `Error` for a pane that is not there, one with no tape, and a time that the tape does not reach (it says how far back it goes). Only a server that said `read_at` in
+    /// `Welcome::reads` can read it.
+    ReadAt { pane: u32, ago_ms: u64 },
 }
 
 /// A request from the command line or a tool to start several programs at once as one tab.
@@ -853,6 +857,7 @@ impl Request {
             Request::PluginRemove { .. } => Some(READS_PLUGIN_REMOVE),
             Request::Away { .. } => Some(READS_AWAY),
             Request::PluginPrompts | Request::PluginPromptAnswer { .. } => Some(READS_PLUGIN_PROMPTS),
+            Request::ReadAt { .. } => Some(READS_READ_AT),
             _ => None,
         }
     }
@@ -872,6 +877,8 @@ pub const READS_PLUGIN_REMOVE: &str = "plugin_remove";
 pub const READS_AWAY: &str = "away";
 /// A server that says this reads `Request::PluginPrompts` and `Request::PluginPromptAnswer`, and asks the windows that said the first the questions of plugins (b2918).
 pub const READS_PLUGIN_PROMPTS: &str = "plugin_prompts";
+/// A server that says this reads `Request::ReadAt` (`cursio read PANE --at 10m`, the screen of an agent's pane as it stood, from its tape).
+pub const READS_READ_AT: &str = "read_at";
 
 /// All of them: what a server of this build says.
 pub fn reads() -> Vec<String> {
@@ -883,6 +890,7 @@ pub fn reads() -> Vec<String> {
         READS_PLUGIN_REMOVE.to_string(),
         READS_AWAY.to_string(),
         READS_PLUGIN_PROMPTS.to_string(),
+        READS_READ_AT.to_string(),
     ]
 }
 
@@ -2133,6 +2141,7 @@ mod tests {
             }),
             Request::Read { pane: 5, lines: 40, marked: false },
             Request::Read { pane: 5, lines: 0, marked: true },
+            Request::ReadAt { pane: 5, ago_ms: 600_000 },
             Request::Rename { pane: 5, name: Some("build".into()) },
             Request::Rename { pane: 5, name: None },
             Request::Say {

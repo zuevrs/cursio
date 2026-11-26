@@ -219,7 +219,7 @@ pub const VERBS: &[Verb] = &[
     verb("whoami", "which pane this is, its parent and children, and what is left of the caps", &[], &["--json"], More::Nothing),
     verb("spawn", "start a pane", &[], &["--name", "--cwd", "--run", "--idem", "--same-folder", "--json"], More::Nothing),
     verb("run", "run a command in a pane of its own and say what it wrote", &[], &["--timeout", "--cwd", "--same-folder", "--json"], More::Nothing),
-    verb("read", "what a pane shows", &[], &["-n", "--lines"], More::Nothing),
+    verb("read", "what a pane shows", &[], &["-n", "--lines", "--at"], More::Nothing),
     verb("send", "type text into a pane and press Return", &[], &["--no-enter", "--when", "--force"], More::Nothing),
     verb("keys", "press keys in a pane", &[], &["--when", "--force"], More::Nothing),
     verb("answer", "what the agent in a pane is asking, or answer it", &[], &["--label"], More::Nothing),

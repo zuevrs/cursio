@@ -43,6 +43,8 @@ fn later() -> Vec<(Request, &'static str)> {
         (Request::TurnRelease { pane: 1 }, "none"),
         // b3716: a window says it is away only to a server that said `away`, and by saying it once says that it reads `Reply::Attached`.
         (Request::Away { away: true }, "away"),
+        // b1704: `cursio read PANE --at 10m` asks a server that said `read_at`, which is the one that keeps a tape.
+        (Request::ReadAt { pane: 1, ago_ms: 600_000 }, "read_at"),
     ]);
     later
 }
