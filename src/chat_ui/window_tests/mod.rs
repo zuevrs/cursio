@@ -642,8 +642,10 @@ mod one_list_tabs;
 mod live_line_rows;
 // The pitch under the batch line, 36 points, and the same room from the first frame of the line to the last (his A987a, b2492).
 mod live_line_pitch;
-// The running mark of six dots in front of the words of the live line (his A991e).
+// The running mark in front of the words of the live line, now the creature of the app's mark (his A991e).
 mod live_line_mark;
+// The mark of work is the creature of the app's mark, alive in one loop of two seconds at the most.
+mod creature_loop;
 // The quiet of a start is six seconds, longer than the starts that a person's own window has (his A998d, fix478): nothing of it is told in the first six, the line comes with its count.
 mod start_quiet_six;
 // The card of a long command that is at work follows the line that is being written, and a command that is over is cut at its head.

@@ -260,8 +260,8 @@ pub struct Pill {
     _watch: Subscription,
 }
 
-/// How often the loader of the rail is drawn again: it steps every 175 ms (`widgets::dot_grid_at`), and a beat that came more often would cost more than it
-/// shows.
+/// How often the creature of the rail is drawn again: its eyes change a few times in a loop of under two seconds (`work_motion::eyes_at`), and a beat that came more often would cost
+/// more than it shows.
 const TICK: Duration = Duration::from_millis(80);
 
 impl Pill {

@@ -36,9 +36,9 @@
 //! were words about work that the person had just ended.
 //!
 //! Its look is Cursor's (his A987a, b2490 to b2493): it is silent where a row that is drawn says the work already (`Facts::carried`) and under the agent's own text
-//! (`Facts::writes`), and keeps its room all the same; it stands `ROOM` (36 points) under the top of the last row's box, in `THREAD_ROW` (14 points) and the dim ink; a mark of six dots
-//! turns in front of its words while it speaks (`work_motion::line_mark`) and on no other row; and each word stays `HOLD` (1200 ms) before the next replaces it, rolling in over
-//! `ROLL` (300 ms).
+//! (`Facts::writes`), and keeps its room all the same; it stands `ROOM` (36 points) under the top of the last row's box, in `THREAD_ROW` (14 points) and the dim ink; the creature
+//! of the app's mark is alive in front of its words while it speaks (`work_motion::line_mark`) and on no other row; and each word stays `HOLD` (1200 ms) before the next replaces it, rolling in
+//! over `ROLL` (300 ms). The seconds are no word that rolls: they change where they stand, once a second, in digits of one width.
 
 use super::*;
 
@@ -1066,7 +1066,7 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
         .pl(px(super::user_box::TEXT_IN))
         .text_size(px(THREAD_ROW))
         .text_color(dim(theme))
-        // The mark of six dots that turns in front of the words while the line speaks, and on no other row (`work_motion::line_mark`, his A991e).
+        // The creature of the app's mark, alive in front of the words while the line speaks, and on no other row (`work_motion::line_mark`, his A991e).
         .child(crate::work_motion::line_mark(dim(theme)))
         .child(verb)
         .when(!line.rest.is_empty(), |this| {

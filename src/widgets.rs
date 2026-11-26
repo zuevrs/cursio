@@ -1979,76 +1979,8 @@ pub fn shimmer_phase(elapsed: Duration) -> f32 {
     (cycle / 0.9).min(1.0)
 }
 
-/// The eight 3x3 row-major bitmask frames of Cursor's sine dot-grid loader (`ui-dot-grid-loader`, `shape = "sine_3x3"`).
-pub const DOT_GRID_FRAMES: [u16; 8] = [189, 220, 90, 78, 45, 291, 306, 433];
-
-/// Which of the eight 3x3 dot-grid bitmasks is shown at `elapsed` since the motion clock began, stepping once every `Dur::DOT_STEP` (175 ms).
-pub fn dot_grid_frame(elapsed: Duration) -> u16 {
-    let step = (elapsed.as_millis() / Dur::DOT_STEP.as_millis()) as usize;
-    DOT_GRID_FRAMES[step % DOT_GRID_FRAMES.len()]
-}
-
-/// Which of the nine dots (row-major `0..9`) of the 3x3 dot-grid loader are lit at `elapsed`.
-pub fn dot_grid_lit(elapsed: Duration) -> [bool; 9] {
-    let mask = dot_grid_frame(elapsed);
-    std::array::from_fn(|ix| (mask & (1 << ix)) != 0)
-}
-
-#[derive(IntoElement)]
-struct DotGrid {
-    size: f32,
-    colour: gpui_kit::Hsla,
-    id: ElementId,
-}
-
-/// The nine dots of the loader as they stand at `elapsed` into the motion clock: the lit ones in `colour`, the rest in a faint shade of it.
-fn grid_at(size: f32, colour: gpui_kit::Hsla, elapsed: Duration) -> Div {
-    let lit = dot_grid_lit(elapsed);
-    let cell = (size / 6.0).round().max(2.0);
-    let gap = (size / 6.0).round().max(1.0);
-    let dim = colour.opacity(0.22);
-    div()
-        .size(px(size))
-        .flex_none()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(gap))
-        .children((0..3).map(|row| {
-            div().flex().items_center().justify_center().gap(px(gap)).children((0..3).map(|col| {
-                let on = lit[row * 3 + col];
-                div().size(px(cell)).rounded_full().bg(if on { colour } else { dim })
-            }))
-        }))
-}
-
-impl RenderOnce for DotGrid {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        if !moves() {
-            return still_dot(self.size, self.colour);
-        }
-        let grid = grid_at(self.size, self.colour, clock_elapsed());
-        // A run that steps motion by hand draws a frame at each step, and a timer of the wall clock would be nobody's time there.
-        if step_mode() {
-            return grid.into_any_element();
-        }
-        // The grid changes 5.7 times a second and a display refreshes 60 or 120: a timer asks for the next frame (`Motion::DOT_FPS`), and not
-        // the refresh, for as long as the grid is on the screen.
-        let cycle = Dur::DOT_STEP * DOT_GRID_FRAMES.len() as u32;
-        grid.with_animation(self.id, Animation::new(cycle).repeat().with_max_fps(Motion::paced(Motion::DOT_FPS)), |grid, _| grid).into_any_element()
-    }
-}
-
-/// A 3x3 grid of dots that steps through Cursor's eight sine frames every `Dur::DOT_STEP` (175 ms, 1400 ms a cycle) from `widgets::now()`
-/// while an agent is at work. Where motion is not wanted (see `moves`) it is the same still dot that `spinner` draws.
-pub fn dot_grid(size: f32, colour: gpui_kit::Hsla, id: impl Into<ElementId>) -> AnyElement {
-    DotGrid { size, colour, id: id.into() }.into_any_element()
-}
-
-/// The still dot of an agent at work: a dot of `0.45` of `size`, in `colour`, in the same `size` box as the grid, so that a mark may stop and start
-/// again and nothing beside it moves. It is what the grid is where motion is not wanted (see `moves`), and what a mark is while the Thread in front
-/// already tells the work by its one moving line (`work_motion`).
+/// The still dot of an agent at work: a dot of `0.45` of `size`, in `colour`, in a box of `size`, so that a mark may stop and start again and nothing beside it moves. It is what the
+/// arc (`spinner`) is where motion is not wanted (see `moves`).
 pub fn still_dot(size: f32, colour: gpui_kit::Hsla) -> AnyElement {
     still_dot_in(size, colour).into_any_element()
 }
@@ -2056,12 +1988,6 @@ pub fn still_dot(size: f32, colour: gpui_kit::Hsla) -> AnyElement {
 /// `still_dot` before it is an element, for what draws it pulsing (`quiet`).
 pub fn still_dot_in(size: f32, colour: gpui_kit::Hsla) -> Div {
     div().size(px(size)).flex_none().flex().items_center().justify_center().child(dot(colour, (size * 0.45).round()))
-}
-
-/// The grid at the moment `elapsed` of its own cycle and asking for no frame: for a place that keeps a timer of its own (the rail's pill redraws
-/// itself at each of its beats), so that one mark has one clock.
-pub fn dot_grid_at(size: f32, colour: gpui_kit::Hsla, elapsed: Duration) -> AnyElement {
-    grid_at(size, colour, elapsed).into_any_element()
 }
 
 /// How far something has come, as a ring of this size: `percent` of it is drawn in `color`, clockwise from the top, over a faint
@@ -2433,11 +2359,8 @@ impl Motion {
     /// How many times a second what pulses or turns is drawn (`pulse`): the rate of film, 22 steps in a breath of 900 ms. A display that
     /// refreshes 120 times a second is not asked for 120.
     pub const PULSE_FPS: f32 = 24.0;
-    /// How many times a second a frame is asked for the grid of dots (`dot_grid`), which changes once in each `Dur::DOT_STEP`: twice in each
-    /// step, so that a step is never more than a twelfth of a second late.
-    pub const DOT_FPS: f32 = 12.0;
 
-    /// The frames a second that a loop whose full pace is `full` (`PULSE_FPS`, `DOT_FPS`, the shimmer's) is asked for on this machine: all of them on power, half on
+    /// The frames a second that a loop whose full pace is `full` (`PULSE_FPS`, the shimmer's) is asked for on this machine: all of them on power, half on
     /// the battery, a quarter in Low Power Mode and where the system says it is hot (`pace`). Every loop that never ends asks through this, so no two are at two paces.
     pub fn paced(full: f32) -> f32 {
         pace::paced(full)
@@ -2515,7 +2438,6 @@ impl Dur {
     pub const HOLD: Duration = crate::design::motion::HOLD;
     /// How long a button says that it did what it was pressed for (`Copied`) before it is the button again. A dwell, not a move.
     pub const CONFIRM: Duration = crate::design::motion::CONFIRM;
-    pub const DOT_STEP: Duration = crate::design::motion::DOT_STEP;
 }
 
 /// `n` milliseconds, for a test that sets the time of what it tests: the files of the chat write no number of milliseconds of their own.
@@ -2555,8 +2477,8 @@ mod tests {
         );
         assert_eq!((ms(Dur::DRAWER), ms(Dur::SHIMMER), ms(Dur::HOLD)), (250, 1000, 1200));
         assert_eq!(
-            [dm::AT_ONCE, dm::DOT_STEP, dm::TIP_DELAY, dm::CONFIRM].map(ms),
-            [0, 175, 500, 1600],
+            [dm::AT_ONCE, dm::TIP_DELAY, dm::CONFIRM].map(ms),
+            [0, 500, 1600],
             "extra duration tokens in design::motion"
         );
         for t in [0.0_f32, 0.25, 0.5, 0.75, 1.0] {
@@ -2658,27 +2580,8 @@ mod tests {
         assert!((shimmer_phase(ms(1450)) - 0.5).abs() < 1e-5, "periodic in subsequent cycles");
     }
 
-    #[test]
-    fn dot_grid_lit_set_steps_every_175ms_and_repeats_at_1400ms() {
-        let lit0 = dot_grid_lit(ms(0));
-        let lit1 = dot_grid_lit(ms(175));
-        let lit2 = dot_grid_lit(ms(350));
-        let lit8 = dot_grid_lit(ms(1400));
-        assert_ne!(lit0, lit1, "0 ms and 175 ms have different lit sets");
-        assert_ne!(lit1, lit2, "175 ms and 350 ms have different lit sets");
-        assert_ne!(lit0, lit2, "0 ms and 350 ms have different lit sets");
-        assert_eq!(lit0, lit8, "1400 ms (8 * 175 ms) repeats frame 0");
-        assert_eq!(
-            lit0,
-            [true, false, true, true, true, true, false, true, false],
-            "frame 0 (189 = 0b010111101) lights [0, 2, 3, 4, 5, 7]"
-        );
-        for (step, &mask) in DOT_GRID_FRAMES.iter().enumerate() {
-            let t = ms(step as u64 * 175);
-            assert_eq!(dot_grid_frame(t), mask, "step {step} at {t:?}");
-            assert_eq!(dot_grid_frame(t + ms(174)), mask, "holds through end of step {step}");
-        }
-    }
+    // The test that stood here pinned the frames of the dotted loader (eight 3x3 masks, a step each 175 ms). The loader is gone: the mark that tells work is the creature of the app's mark
+    // (`work_motion`), whose loop is read there, as a sequence. A pin of the look of a picture that a deliberate change took away is deleted and not mended.
 
     #[test]
     fn a_colour_mixed_with_another_goes_from_the_one_to_the_other() {

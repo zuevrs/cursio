@@ -1,5 +1,5 @@
-//! How often what never ends asks for a frame (F09). The breathing dot, the word that shimmers, the grid of dots and the ripples of the empty
-//! window each ask a timer for their next frame, 24 times a second (12 for the grid), for as long as they are on the screen and an agent works. On a
+//! How often what never ends asks for a frame (F09). The breathing dot, the word that shimmers, the creature of the mark and the ripples of the empty
+//! window each ask a timer for their next frame, 24 times a second, for as long as they are on the screen and an agent works. On a
 //! Mac that runs on its battery, that is in Low Power Mode or that has told the system it is hot, that is a cost whose use nobody sees, so those loops
 //! ask for fewer frames: half of them on the battery, a quarter in Low Power Mode and where the system itself says that it is under thermal strain
 //! (`Serious` or `Critical`). The loops are still the same loops, and the one pace is worked out here for all of them, so that two of them are never at

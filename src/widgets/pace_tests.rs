@@ -1,5 +1,5 @@
-//! The pace of what never ends (F09): the breathing dot, the word that shimmers, the grid of dots and the ripples of the empty window ask a timer for
-//! their next frame at 24 a second (12 for the grid), and on a Mac that runs on its battery, that is in Low Power Mode or that says it is hot they ask
+//! The pace of what never ends (F09): the breathing dot, the word that shimmers, the creature of the mark and the ripples of the empty window ask a timer for
+//! their next frame at 24 a second, and on a Mac that runs on its battery, that is in Low Power Mode or that says it is hot they ask
 //! for fewer: 24, 12, 6. A test never reads the machine that it runs on (`pace::assume` says what machine it is on), so what it pins does not depend on
 //! the Mac it runs on.
 
@@ -22,22 +22,20 @@ fn hot() -> Machine {
 
 #[test]
 fn on_power_every_loop_keeps_the_whole_of_its_pace() {
-    for full in [Motion::PULSE_FPS, Motion::DOT_FPS, shimmer::SHIMMER_FPS] {
+    for full in [Motion::PULSE_FPS, shimmer::SHIMMER_FPS] {
         assert_eq!(pace::pace_for(full, Machine::default()), full);
     }
 }
 
 #[test]
 fn on_the_battery_a_loop_asks_for_half_of_its_frames() {
-    assert_eq!(pace::pace_for(Motion::PULSE_FPS, on_battery()), 12.0, "the dot and the shimmer: 24 become 12");
-    assert_eq!(pace::pace_for(Motion::DOT_FPS, on_battery()), 6.0, "the grid of dots: 12 become 6");
+    assert_eq!(pace::pace_for(Motion::PULSE_FPS, on_battery()), 12.0, "the dot, the creature and the shimmer: 24 become 12");
 }
 
 #[test]
 fn in_low_power_mode_or_where_the_machine_is_hot_a_loop_asks_for_a_quarter() {
     for machine in [low_power(), hot(), Machine { battery: true, low_power: true, hot: true }] {
         assert_eq!(pace::pace_for(Motion::PULSE_FPS, machine), 6.0, "{machine:?}: 24 become 6, and the battery under it makes no eighth");
-        assert_eq!(pace::pace_for(Motion::DOT_FPS, machine), 3.0, "{machine:?}: 12 become 3");
     }
 }
 
@@ -53,7 +51,7 @@ fn every_loop_that_never_ends_asks_through_the_pace_of_the_machine_it_is_on() {
         let _on = pace::assume(machine);
         assert_eq!(super::pulse().max_fps, Some(pulse), "the breathing dot on {machine:?}");
         assert_eq!(shimmer_pace().max_fps, Some(shimmer_fps), "the shimmer on {machine:?}");
-        assert_eq!(Motion::paced(Motion::DOT_FPS), pulse / 2.0, "the grid of dots on {machine:?}");
+        assert_eq!(Motion::paced(Motion::PULSE_FPS), pulse, "the creature of the mark on {machine:?}");
     }
     assert_eq!(super::pulse().max_fps, Some(24.0), "and a test that has not said what machine it is on is on power");
 }
@@ -89,7 +87,7 @@ fn no_loop_asks_for_its_frames_at_a_pace_of_its_own() {
     }
     let own: Vec<_> = asks.iter().filter(|(_, _, through)| !through).collect();
     assert!(own.is_empty(), "a loop that asks a timer for its frames asks through `Motion::paced`, so that a Mac that saves power slows it: {own:?}");
-    assert!(asks.len() >= 4, "the four loops are found (the dot, the shimmer, the grid and the ripples): {asks:?}");
+    assert!(asks.len() >= 4, "the four loops are found (the dot, the shimmer, the creature and the ripples): {asks:?}");
 }
 
 #[test]

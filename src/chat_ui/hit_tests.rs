@@ -35,7 +35,7 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("chat-error-after-*", "how long the turn ran, in quiet words after the sentence of its failure (`after 3m 12s`, b2035): text to read, the line round it has the buttons"),
     ("chat-error-says-*", "the sentence of a failure on the line of its turn, where the card over the field does not say it (b3988): text to read"),
     ("work-still-*", "a mark that tells work, as one dot that stands still (`work_motion::dots`: the pill's, a tab's, a head's), 12 across: a picture to look at, and what it stands in takes the press"),
-    ("work-turning-*", "a mark that tells work, as the grid of dots that turns (`work_motion::dots`), the box of the dot that stands still: a picture to look at"),
+    ("work-turning-*", "a mark that tells work, as the creature that is alive (`work_motion::dots`), the box of the one that stands still: a picture to look at"),
     ("chat-head-*", "the mark and name of the agent over its turn (`chat-head-ROW-AGENT`, 20 high): words to read, so that a script can tell who said a turn"),
     // Added with the lines that wait being taken by hand (build316 item 7, b2065): the sign is a drawing, the whole line (`queue-line-N`) is what the hand takes.
     ("chat-queue-grip-*", "the sign at the head of a line that waits (the arrow, and the grip in its place while the pointer is on the line), 16 across: a picture of what the line is, and the whole line takes the drag"),

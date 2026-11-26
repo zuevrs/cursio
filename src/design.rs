@@ -963,7 +963,6 @@ pub mod motion {
     pub const STRIP: Duration = ms(120);
     pub const HOLD: Duration = ms(1200);
     pub const CONFIRM: Duration = ms(1600);
-    pub const DOT_STEP: Duration = ms(175);
     pub const TIP_DELAY: Duration = ms(500);
 
     /// A cubic Bezier `cubic-bezier(x1, y1, x2, y2)` going from `(0, 0)` to `(1, 1)`.
