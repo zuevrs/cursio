@@ -43,6 +43,10 @@
 //! And the rows over the one at the top are kept as tall as they are when the reader is about to climb into them (`keep_fresh`). The list measures a row over the top once and goes by what
 //! it kept, so a row that was measured in the first frame of a move (a run that opens, a card) or before it changed held that height until the reader reached it, and the page jumped by the
 //! difference in the frame in which he did (`window_tests/scroll_walks.rs`).
+//!
+//! And the scrollbar knows how tall the Thread is (`hints`, b2477). The list counts the rows that it has measured and no others, so the content that the thumb of a Thread of thousands of
+//! rows stands for was a few screens tall and grew as the reader climbed; the heights that rows had when they were drawn are kept by the width of the pane and the scrollbar is told those, and
+//! the mean of them for the rows that were never drawn. The list is not told: no row, no page and no jump of it moves by this (`window_tests/scroll_walks/thumb.rs`).
 
 use gpui_kit::base::motion::{Transition, transition};
 use gpui_kit::base::{ScrollBounce, ScrollBounceMotion, ScrollbarHandle};
@@ -64,9 +68,15 @@ use std::time::{Duration, Instant};
 use super::scroll_jumps::{Hand, Jumps};
 use super::scroll_log;
 
+pub(in crate::chat_ui) mod hints;
 pub(in crate::chat_ui) mod jump;
 pub(in crate::chat_ui) mod reflow;
 pub(in crate::chat_ui) mod wheel;
+
+#[cfg(test)]
+mod hints_tests;
+
+use hints::{Hints, Spot};
 use jump::{Pager, Way};
 use reflow::Reflow;
 use wheel::{Landing, Room, Wheel};
@@ -183,6 +193,8 @@ pub struct MessageScrollerState {
     jumps: Jumps,
     /// The rows that the Thread said changed, and until when each is measured again in every frame (`keep_fresh`).
     settling: Vec<(Range<usize>, Instant)>,
+    /// What the scrollbar knows of the heights of the rows that were drawn (`hints`): shared with the mark that reads the list after each frame and with the handle that the scrollbar reads.
+    hints: Rc<RefCell<Hints>>,
 }
 
 impl MessageScrollerState {
@@ -201,7 +213,8 @@ impl MessageScrollerState {
             });
         });
 
-        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0, blank: 0.0, pager: Pager::default(), jumps: Jumps::default(), settling: Vec::new() }
+        let hints = Rc::new(RefCell::new(Hints::new(item_count)));
+        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0, blank: 0.0, pager: Pager::default(), jumps: Jumps::default(), settling: Vec::new(), hints }
     }
 
     /// How many times the rows were changed. A row number read at one generation is good at that generation only.
@@ -237,12 +250,24 @@ impl MessageScrollerState {
         (height, height + f32::from(self.list_state.max_offset_for_scrollbar().y))
     }
 
-    /// How tall the box of the list was laid out, and how tall the content is that its scrollbar measures (`Thumb`: the rows without the blank under their end): the
-    /// library draws a thumb where the second is the taller.
+    /// How tall the box of the list was laid out, and how tall the content is that its scrollbar measures (`Thumb`: the rows without the blank under their end, and the
+    /// heights that were drawn for the rows that the list has not measured, `hints`): the library draws a thumb where the second is the taller.
     #[cfg(test)]
     pub(in crate::chat_ui) fn thumb(&self) -> (f32, f32) {
-        let (viewport, content) = self.extent();
+        let (viewport, content, _) = hints::numbers(&self.list_state, &self.hints.borrow());
         (viewport, thumb_content(viewport, content, self.blank))
+    }
+
+    /// How far the scrollbar says the list stands in the content that `thumb` gives, in points.
+    #[cfg(test)]
+    pub(in crate::chat_ui) fn thumb_offset(&self) -> f32 {
+        hints::numbers(&self.list_state, &self.hints.borrow()).2
+    }
+
+    /// The scrollbar's own handle for the list as of its last frame, which a test drags the way a hand does (the library's scrollbar calls these).
+    #[cfg(test)]
+    pub(in crate::chat_ui) fn thumb_handle(&self) -> impl ScrollbarHandle + use<> {
+        Thumb { list: self.list_state.clone(), blank: self.blank, hand: self.jumps.hand(), hints: self.hints.clone() }
     }
 
     /// The list has `item_count` rows, and follows its end.
@@ -254,6 +279,7 @@ impl MessageScrollerState {
         self.settling.clear();
         self.wheel.cancel();
         self.reflow.borrow_mut().clear();
+        self.hints.borrow_mut().reset(item_count);
         cx.notify();
     }
 
@@ -271,6 +297,7 @@ impl MessageScrollerState {
         if count != old_range.len() {
             self.wheel.rows_moved_from(old_range.start);
         }
+        self.hints.borrow_mut().splice(old_range.clone(), count);
         self.list_state.splice(old_range, count);
         self.generation += 1;
 
@@ -679,6 +706,9 @@ fn thumb_content(viewport: f32, content: f32, blank: f32) -> f32 {
 /// room that lets a message stand at the top of a short Thread, or an answer's end rest above the foot). The blank is no Thread. Counted, it made the content of a Thread
 /// that fits in its box taller than the box, and the library's thumb came up at the side whenever the page moved the list to the message just sent, though everything was
 /// in sight (the owner's A979k, `window_tests/short_thread_scrollbar.rs`). The page, the wheel and the pill read the list itself and keep the blank in their reckoning.
+///
+/// Where some row of the list was never drawn at this width, the list's content is short of it and the thumb is too long and moves as rows are drawn, so the numbers are the heights that
+/// the rows were drawn at and the mean of them for the rest (`hints`). The list is not told them: it keeps its rows, its place and its moves as it did.
 #[derive(Clone)]
 struct Thumb {
     list: ListState,
@@ -686,6 +716,15 @@ struct Thumb {
     blank: f32,
     /// Where what the hand gives is counted (`scroll_jumps`).
     hand: Hand,
+    /// The heights of the rows that were drawn.
+    hints: Rc<RefCell<Hints>>,
+}
+
+impl Thumb {
+    /// The box of the list, the content that the scrollbar measures before the blank is taken off, and how far the list stands in it (`hints::numbers`).
+    fn numbers(&self) -> (f32, f32, f32) {
+        hints::numbers(&self.list, &self.hints.borrow())
+    }
 }
 
 impl ScrollbarHandle for Thumb {
@@ -694,25 +733,43 @@ impl ScrollbarHandle for Thumb {
     }
 
     fn offset(&self) -> Point<Pixels> {
-        self.list.scroll_px_offset_for_scrollbar()
+        let (_, _, offset) = self.numbers();
+        point(px(0.), px(-offset))
     }
 
+    /// The list is put where the thumb says. Where the numbers are the hints', that is a row and a distance into it (or the end, which the list follows), since the list's own way from
+    /// a place of the scrollbar to a row counts the rows that it has measured and so cannot reach one that was never drawn; elsewhere it is the list's own.
     fn set_offset(&self, offset: Point<Pixels>) {
-        self.hand.give(f32::from(self.list.scroll_px_offset_for_scrollbar().y - offset.y));
-        self.list.set_offset_from_scrollbar(offset);
+        let to = -f32::from(offset.y);
+        let spot = hints::spot(&self.list, &self.hints.borrow(), to);
+        match spot {
+            Some(spot) => {
+                let (_, _, from) = self.numbers();
+                self.hand.give(to - from);
+                match spot {
+                    Spot::End => self.list.set_offset_from_scrollbar(point(px(0.), px(-hints::BEYOND))),
+                    Spot::Row { item, inset } => self.list.scroll_to(ListOffset { item_ix: item, offset_in_item: px(inset) }),
+                }
+            }
+            None => {
+                self.hand.give(f32::from(self.list.scroll_px_offset_for_scrollbar().y - offset.y));
+                self.list.set_offset_from_scrollbar(offset);
+            }
+        }
     }
 
     fn content_size(&self) -> Size<Pixels> {
-        let viewport = self.list.viewport_bounds().size;
-        let content = viewport.height + self.list.max_offset_for_scrollbar().y;
-        Size { width: viewport.width, height: px(thumb_content(f32::from(viewport.height), f32::from(content), self.blank)) }
+        let (viewport, content, _) = self.numbers();
+        Size { width: self.list.viewport_bounds().size.width, height: px(thumb_content(viewport, content, self.blank)) }
     }
 
     fn start_drag(&self) {
+        hints::hold(&self.list, &mut self.hints.borrow_mut());
         ScrollbarHandle::start_drag(&self.list);
     }
 
     fn end_drag(&self) {
+        self.hints.borrow_mut().release();
         ScrollbarHandle::end_drag(&self.list);
     }
 }
@@ -924,9 +981,9 @@ impl RenderOnce for MessageScroller {
             window.request_animation_frame();
         }
         let glide_state = self.state.clone();
-        let (list_state, scrolled_up, reflow, hand) = {
+        let (list_state, scrolled_up, reflow, hand, hints) = {
             let state = self.state.read(cx);
-            (state.list_state.clone(), state.is_scrolled_up(), state.reflow.clone(), state.jumps.hand())
+            (state.list_state.clone(), state.is_scrolled_up(), state.reflow.clone(), state.jumps.hand(), state.hints.clone())
         };
         let show_jump_button = self.jump_button && scrolled_up;
         let jump_button_visibility = if self.jump_button {
@@ -1012,6 +1069,8 @@ impl RenderOnce for MessageScroller {
             // The mark that reads the heights of the rows before the list forgets them stands before the list: it is prepared first, and knows the new width.
             .child(reflow::probe((root_id.clone(), "reflow").into(), list_state.clone(), reflow, self.padding.0))
             .child(list)
+            // The mark that keeps the heights that the list measured for the scrollbar (`hints`) stands after the list: it is prepared once the rows are laid out.
+            .child(hints::watch(list_state.clone(), hints.clone()))
             .when_some(log, |this, path| this.child(wheel_log(path)))
             .child(wheel_glide(glide_state, padded.clone()));
 
@@ -1026,7 +1085,7 @@ impl RenderOnce for MessageScroller {
             // ancestor scroller, and draws the rows out past an end for a pad that goes on past it, over the range that `Padded` gives it, padding and all. Where
             // motion is not wanted it only stops at the ends.
             .child(ScrollBounce::new((root_id.clone(), "bounce"), &padded, rows).enabled(band_on).motion(band()))
-            .vertical_scrollbar(&Thumb { list: list_state.clone(), blank, hand });
+            .vertical_scrollbar(&Thumb { list: list_state.clone(), blank, hand, hints });
 
         div()
             .id(root_id.clone())
