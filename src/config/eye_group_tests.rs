@@ -10,6 +10,8 @@ const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
 
 #[test]
 fn it_is_session_unless_the_file_says_needs_you_and_each_word_reads_back() {
+    // Mended to the new fact (his b4160): `session` is what a window that a script drives and a unit test give; a person's own window has `needs_you` until the file says (`activity_default_tests`).
+    let _script = OwnWindow::scripted();
     assert_eq!(Config::default().eye_group, EyeGroup::Session);
     assert_eq!(Config::parse("").unwrap().eye_group, EyeGroup::Session);
     for (word, group) in [("session", EyeGroup::Session), ("needs_you", EyeGroup::NeedsYou)] {
@@ -23,6 +25,8 @@ fn it_is_session_unless_the_file_says_needs_you_and_each_word_reads_back() {
 
 #[test]
 fn a_word_that_is_not_one_of_the_two_is_a_mistake_of_the_file_and_the_rest_is_kept() {
+    // The key that is left out has the word of the window that is held: the old one here (`activity_default_tests` holds a person's own window).
+    let _script = OwnWindow::scripted();
     for word in ["needs you", "NeedsYou", "needs-you", "Session", "priority", "", "yes", "1", "state", "needs"] {
         assert!(Config::parse(&format!("eye_group = \"{word}\"")).is_err(), "{word:?}");
     }
@@ -62,10 +66,11 @@ fn the_menu_of_the_eye_writes_one_key_at_the_top_and_nothing_else_moves() {
 
 #[test]
 fn the_template_names_the_key_at_its_default_among_the_keys_at_the_top() {
-    let line = "# eye_group = \"session\"";
+    // Mended to the new fact (his b4160): the template names the word that a person's own window has until the file says, which is now `needs_you`.
+    let line = "# eye_group = \"needs_you\"";
     assert_eq!(TEMPLATE.lines().filter(|template| *template == line).count(), 1, "{line}");
-    assert_eq!(Config::parse(&line[2..]).unwrap().eye_group, EyeGroup::Session);
-    assert_eq!(Config::parse("eye_group = \"needs_you\"").unwrap().eye_group, EyeGroup::NeedsYou, "and the other word is read");
+    assert_eq!(Config::parse(&line[2..]).unwrap().eye_group, EyeGroup::NeedsYou);
+    assert_eq!(Config::parse("eye_group = \"session\"").unwrap().eye_group, EyeGroup::Session, "and the other word is read");
     let at = |key: &str| TEMPLATE.lines().position(|line| line.starts_with(key)).unwrap();
     assert!(at("# tabs_hide") < at("# eye_group"), "it follows the keys of the tabs that stand at the top");
     assert!(at("# eye_group") < at("# [terminal]"), "and it is a key of the top, not of a table");
@@ -88,5 +93,6 @@ fn the_reference_says_what_the_ordering_does_and_does_not_do() {
     ] {
         assert!(row.contains(word), "the row of eye_group in REFERENCE.md does not say {word}");
     }
-    assert!(row.contains("| `\"session\"` |"), "the default is written in the row");
+    // Mended to the new fact (his b4160): the default that the row writes is the word of a person's own window.
+    assert!(row.contains("| `\"needs_you\"` |"), "the default is written in the row");
 }
