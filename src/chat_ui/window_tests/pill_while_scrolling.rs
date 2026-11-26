@@ -8,6 +8,8 @@
 //! for forty, goes down to the end, up again, and reads along the end once more; a second run does it with the notches of a mouse wheel. In each frame the window says what the kit was
 //! told (`jump_button`): from the frame that sees the hand's move until the end of the list is within `RETAKE` points, the pill is offered in EVERY frame, and it never flips in a frame in
 //! which neither the box, nor the rows, nor the place of the list changed; within `RETAKE` points of the end, and while no hand has moved the list, it is not offered.
+//!
+//! The same run holds one thing more that Cursor does: the follow of the end is let go of by the reader's hand and by nothing that the window does.
 
 use super::scroll_scan::*;
 use super::*;
@@ -299,4 +301,84 @@ fn the_pill_is_offered_in_every_frame_while_the_notches_of_a_mouse_wheel_take_a_
         verdict.flips.len(),
         by_phase(&run.beats, &verdict.flips),
     );
+}
+
+/// Where the list is anchored: the row at its top and how far into it.
+fn anchor_of(opened: &Opened, cx: &mut TestAppContext) -> (usize, f32) {
+    cx.update(|cx| {
+        let at = opened.view.read(cx).list.read(cx).logical_scroll_top();
+        (at.item_ix, f32::from(at.offset_in_item))
+    })
+}
+
+#[gpui_kit::test]
+fn the_follow_is_let_go_of_by_the_hand_and_taken_again_by_the_hand_that_comes_down_to_the_end(cx: &mut TestAppContext) {
+    let opened = start(cx);
+    let mut run = Run::new(&opened);
+    run.hold(cx, "writing", 12);
+    assert!(run.beats.last().is_some_and(|beat| !beat.told), "no hand has moved the list: the page's own, and no way back");
+    // One step of the wheel takes the list from where the page put it; the row at its top stays there while the answer grows for forty frames, and the way back is up in all of them.
+    run.wheel(cx, "one step", 40.0);
+    let anchor = anchor_of(&opened, cx);
+    for k in 0..40 {
+        let beat = run.frame(cx, "held", true);
+        let now = anchor_of(&opened, cx);
+        assert!(!beat.following, "frame {k}: the list does not follow the answer that grows under a reader who went up");
+        assert!(beat.told, "frame {k}: the way back is up");
+        assert!(now.0 == anchor.0 && (now.1 - anchor.1).abs() <= 1.0, "frame {k}: the first row in view is where it was: {anchor:?} then {now:?}");
+    }
+    // The hand goes down to the end: the list follows again, and the way back is gone.
+    for _ in 0..40 {
+        if run.beats.last().is_some_and(|beat| beat.following) {
+            break;
+        }
+        run.wheel(cx, "down", -60.0);
+    }
+    for k in 0..10 {
+        let beat = run.frame(cx, "followed", true);
+        assert!(beat.following, "frame {k} at the end: the list follows again");
+        assert!(!beat.told, "frame {k} at the end: the way back is gone");
+    }
+}
+
+/// The box of the window is `by` points taller (shorter where it is negative), and nothing is drawn: the dock over the field that comes or goes does that to the box of the list.
+fn box_changes(opened: &Opened, cx: &mut TestAppContext, by: f32) {
+    cx.update_window(opened.handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(BIG.0), px(BIG.1 + by)));
+        window.bounds_changed(cx);
+    })
+    .expect("the window is open");
+}
+
+#[gpui_kit::test]
+fn what_the_window_does_to_the_list_neither_lets_go_of_the_follow_nor_takes_it_again(cx: &mut TestAppContext) {
+    // A turn at work whose answer the list follows: nobody sent the message from here, so no page holds.
+    let scene = Scene { name: "pill_follow", history: finished(TURNS), later: Vec::new(), front: true, find: false };
+    let opened = scene.open(cx, BIG);
+    hears(cx, &opened, vec![user("Go through the rows"), Event::Started, said(format!("It begins here. {}", "word ".repeat(30)), true)]);
+    opened.settle(cx, 600);
+    let mut run = Run::new(&opened);
+    // Rows that grow under a list that follows its end do not let it go, and a box that is taller or shorter for a few frames does not either.
+    run.hold(cx, "grows while it follows", 40);
+    for (k, by) in [120.0, -120.0, -60.0, 60.0, 0.0].into_iter().enumerate() {
+        box_changes(&opened, cx, by);
+        let beat = run.frame(cx, "box changes while it follows", true);
+        assert!(beat.following && !beat.told, "box {k} ({by:+}): the list follows its end still and no way back is offered");
+        run.hold(cx, "settles while it follows", 6);
+    }
+    assert!(run.beats.iter().all(|beat| beat.following && !beat.told), "nothing that the window did took the list from its end, or offered the way back");
+    // A reader who went far up stands where he is under rows that grow and a box that changes: the list does not take the end again, and the row at its top stays.
+    for _ in 0..8 {
+        run.wheel(cx, "up in a run", 100.0);
+    }
+    run.hold(cx, "far above the end", 10);
+    let anchor = anchor_of(&opened, cx);
+    run.hold(cx, "grows while he is up", 40);
+    for (k, by) in [120.0, -120.0, 0.0].into_iter().enumerate() {
+        box_changes(&opened, cx, by);
+        let beat = run.frame(cx, "box changes while he is up", true);
+        let now = anchor_of(&opened, cx);
+        assert!(!beat.following && beat.told, "box {k} ({by:+}): the list does not follow, and the way back is offered");
+        assert!(now.0 == anchor.0 && (now.1 - anchor.1).abs() <= 1.0, "box {k} ({by:+}): the first row in view is where it was: {anchor:?} then {now:?}");
+    }
 }
