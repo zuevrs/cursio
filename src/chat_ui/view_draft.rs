@@ -159,6 +159,7 @@ impl ChatView {
             self.small_menu_retheme(cx);
         }
         self.side_retheme(theme, cx);
+        self.btw_retheme(theme, cx);
         cx.notify();
     }
 
@@ -255,6 +256,10 @@ impl ChatView {
         }
         // Where the keyboard is in the field of the card of a side, the words are its question and not the message of the Thread.
         if self.side_type_text(text, window, cx) {
+            return;
+        }
+        // And in the field of the card of a side question of omp.
+        if self.btw_type_text(text, window, cx) {
             return;
         }
         // Where the keyboard is in the field of a card that asks, the words are for it.

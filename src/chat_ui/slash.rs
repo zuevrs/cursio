@@ -328,8 +328,12 @@ impl ChatView {
     /// `/btw question` and `/side question` (b2426): the card of the side opens with the words as its question (`ask_beside`), and the field is spent as a message that was sent
     /// spends it. Where no side can be asked of this Thread the Thread says why in one quiet line (the key says the same words in the window's line), and the words stay in the
     /// field, since nothing was done with them.
+    ///
+    /// `/btw` in a Thread of omp is omp's own side question (b2395): its panel opens (`ask_btw`) and omp answers from the session as it stands. `/side`, the key and the menu of
+    /// the pane, and every other agent's Thread, keep the card of a side that is a fork.
     fn run_side(&mut self, words: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        match self.ask_beside(words, window, cx) {
+        let asked = if btw_panel::typed_btw(text) && self.btw_in_reach(cx) { self.ask_btw(words, window, cx) } else { self.ask_beside(words, window, cx) };
+        match asked {
             Ok(()) => self.spent(text, window, cx),
             Err(line) => self.quiet_once(&line, cx),
         }

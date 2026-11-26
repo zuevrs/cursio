@@ -836,3 +836,5 @@ mod ask_altgr;
 mod ask_min_ticks;
 // The card of the windows that the agent looks at while it works with a computer (his A1105): what the Thread hands it of the conversation, and what it draws of it.
 mod computer_card;
+// The panel of omp's own side question (`/btw`, b2395): what the card sends to omp and shows of its answers, and that the card of a side is what it was.
+mod btw_panel;

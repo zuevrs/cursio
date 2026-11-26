@@ -123,6 +123,29 @@ Open the skills of this agent	Открыть навыки этого агент�
 The side could not be opened. Try again in a moment.	Не удалось открыть побочный вопрос. Попробуйте ещё раз через минуту.
 not now	сейчас нельзя
 
+# The card of omp's own side question (`/btw` in a Thread of omp: src/chat_ui/btw_panel/, src/acp/engine/btw.rs), asked for since b2395; the first six are the card of a side's words too
+Uses this Thread's context. Nothing is added to it.	Использует контекст этого Треда. В него ничего не добавляется.
+Waiting for the answer…	Ждём ответ…
+Commands are not run on the side. Ask in words.	Команды в побочном вопросе не выполняются. Спросите словами.
+Add to the Thread	Добавить в Тред
+Esc	Esc
+Send	Отправить
+Ask a follow-up	Задать уточняющий вопрос
+Stopped.	Остановлено.
+The session ended before the answer did.	Сессия закончилась раньше, чем пришёл ответ.
+New question	Новый вопрос
+Earlier	Ранее
+Earlier questions	Прошлые вопросы
+The answer failed: {why}	Ответ не получен: {why}
+The answer failed.	Ответ не получен.
+The earlier questions could not be listed: {why}	Не удалось показать прошлые вопросы: {why}
+omp is not ready yet. Ask again in a moment.	omp ещё не готов. Спросите ещё раз через минуту.
+omp's side questions are not available in this Thread.	Побочные вопросы omp в этом Треде недоступны.
+That topic is gone.	Этой темы больше нет.
+omp did not take the question.	omp не принял вопрос.
+omp did not take the question: {why}	omp не принял вопрос: {why}
+This omp has no side questions. They came with omp 18.13.	В этом omp нет побочных вопросов. Они появились в omp 18.13.
+
 # The words of the commands of the window's own that were written without `tr!` beside them (src/chat_ui/slash.rs, b2590)
 Plan mode on.	Режим Plan включён.
 Plan mode off.	Режим Plan выключен.

@@ -37,6 +37,8 @@ const REPEAT: &str = ".repeat()";
 /// ("tab 3"; `-` for nothing) and the reason.
 const MOVES: &[(&str, &str, &str, &str)] = &[
     ("src/chat_states.rs", "spinner 1", "-", "the wait of a session that loads, which says that it loads: no agent is at work in it"),
+    // The panel of a side question (`/btw` in an omp Thread) pulses as the side Thread's card does: its waiting line while omp has not begun to write, and the agent's mark in its head while an answer is on its way.
+    ("src/chat_ui/btw_panel/card.rs", "breathing 2", "-", "the panel of a side question is asked on the side of a Thread, as the side Thread's card is: its waiting line and its agent mark pulse while an answer is on its way"),
     ("src/chat_ui/cards.rs", "spinner 1", "-", "the card of an agent that is on its way up: a start, with no live line yet, and the pill's own start is the other"),
     ("src/chat_ui/isolation.rs", "spinner 1", "-", "a worktree that is being made for the Thread: a job of the machine and not the agent's work"),
     // MENDED to the new fact (his A991e): the live line has the mark of six dots in front of its words, a second thing that moves in the line's own place and in no other row.

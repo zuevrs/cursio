@@ -734,6 +734,37 @@ pub enum Event {
         #[serde(default)]
         table: Vec<ModelEfforts>,
     },
+    /// One question of a side topic of omp (`/btw`, `btw::Log`), as omp's record of the topic says it: the topic's id, which question of it this is (0 is the opening one), what was
+    /// asked and what has been answered so far, and how far it has come. Told again with every change of the record (started, ended, stopped, failed), and the question that
+    /// is told for a number the window has takes its place. `at` is when the topic began, in milliseconds since 1970, where omp said. No part of the conversation: the Thread has
+    /// neither the question nor the answer, and none of it is kept for a window that comes later (omp keeps the topics, and `Input::ReadBtw` asks for them).
+    BtwTurn {
+        topic: String,
+        turn: usize,
+        question: String,
+        answer: String,
+        status: btw::Status,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<u64>,
+    },
+    /// Words that omp wrote to the answer that is being written, for the topic: they go to the end of its newest answer. Not kept for a window that comes later.
+    BtwDelta { topic: String, text: String },
+    /// The topics that omp keeps for this session, as `Input::ReadBtw` asked: their ids, the newest first (each was told in a `BtwTurn` before this), or why omp could not
+    /// list them (an omp that has no `get_btw_history` answers so). Not kept for a window that comes later.
+    BtwHistory {
+        order: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
+    },
+    /// A question that omp did not take (`Input::Btw`), and why: an omp that is older than 18.13.0 has no side questions, the topic may be gone, or the model could not be
+    /// reached. `topic` is the topic that the question went on from, none for one that began a topic. Not kept for a window that comes later.
+    BtwRefused {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        topic: Option<String>,
+        why: String,
+    },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -1290,6 +1321,22 @@ pub enum Input {
     /// always was, and a program that does not know the field reads the input without it.
     #[serde(skip)]
     Placed { at: usize, input: Box<Input> },
+    /// A side question of omp (`/btw`): omp answers it from the session as it stands, with no tool run and nothing added to the session, and the answer comes back as
+    /// `Event::BtwTurn` and `Event::BtwDelta`. `topic` is the topic that the question goes on from (omp's id of it), none for one that begins a topic. Only omp's bridge takes it;
+    /// any other Thread is told `Event::BtwRefused` at once.
+    Btw {
+        question: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        topic: Option<String>,
+    },
+    /// Stop the answer of a side question that is being written (`btw_cancel`): the one of this topic, or the one that is at work where none is named. What was written stays.
+    BtwCancel {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        topic: Option<String>,
+    },
+    /// The panel of the side questions opened: omp lists the topics it keeps for the session (`get_btw_history`), and they come back as `Event::BtwTurn` for each and then
+    /// `Event::BtwHistory`. Only omp's bridge takes it.
+    ReadBtw,
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -1996,6 +2043,8 @@ pub struct ChatLog {
     pub tree: Option<Tree>,
     /// What omp said of the providers it can sign in to the last time it was asked (`Event::LoginProviders`); none before it is asked.
     pub login_providers: Option<LoginProviders>,
+    /// What omp has told of the side questions of the session (`Event::BtwTurn` and the others); nothing before the panel is opened.
+    pub btw: btw::Log,
     /// The provider made a request fail and omp waits to ask again (`omp_rpc::RetryNotice`): the working line says so while this is some.
     /// The notice itself comes as a thought (or as a note) and is never kept as one; the next thing the agent says or does clears it.
     pub retry: Option<crate::acp::omp_rpc::RetryNotice>,
@@ -3044,6 +3093,11 @@ impl ChatLog {
             Event::Failure { failure } => self.record_failure(failure),
             Event::Recommended { values } => self.recommended = values,
             Event::Efforts { table } => self.efforts = table,
+            // The side questions of omp are the panel's, and no row of the Thread (`btw::Log`).
+            Event::BtwTurn { topic, turn, question, answer, status, why, at } => self.btw.turn(&topic, btw::Turn { n: turn, question, answer, status, why }, at),
+            Event::BtwDelta { topic, text } => self.btw.delta(&topic, &text),
+            Event::BtwHistory { order, why } => self.btw.listed(order, why),
+            Event::BtwRefused { topic, why } => self.btw.refuse(topic, why),
             Event::Later { id, count, title } => match self.later.iter_mut().find(|(known, ..)| *known == id) {
                 Some(held) => *held = (id, count, title),
                 None => self.later.push((id, count, title)),
@@ -4177,6 +4231,11 @@ mod report_item_tests;
 mod mounts;
 #[cfg(test)]
 mod mounts_tests;
+
+/// The side questions of omp (`/btw`): what a window is told of them and what a Thread's log keeps, as data (`Event::BtwTurn`, `Input::Btw`).
+pub mod btw;
+#[cfg(test)]
+mod btw_tests;
 
 /// What an agent's program says to its own runtime (the facts of a device, the echo of a hook, a body of JSON, an id) is no row of a Thread: kept, by the form of the line.
 pub mod quiet;

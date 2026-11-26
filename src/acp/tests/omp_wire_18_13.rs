@@ -115,10 +115,10 @@ fn the_frames_of_a_side_question_are_read_and_told_to_the_window_as_updates_and_
 fn the_answers_to_them_are_left_alone_until_a_window_asks_for_them() {
     // The replies of 18.13.0 for the two groups that a window will need first (rpc-types.ts, `RpcResponse`). A sign-out that omp HAS done is not among them any
     // more: since build72_omp_windows_2 (q1) it makes the bridge read the models again, and the next test says so (r110 mend; the failed one stays left alone).
+    // MENDED to the new fact (b2395): the replies of `btw` and `get_btw_history` are read now, for the window has a panel of side questions that sends them; what they make is
+    // pinned in `omp_btw.rs`. The reply of `btw_cancel` says only that a stop was taken, which the panel does not need, and stays left alone.
     let replies = [
-        r#"{"id":"rpc_1","type":"response","command":"btw","success":true,"data":{"record":{"id":"r-1","question":"why?"}}}"#,
         r#"{"id":"rpc_2","type":"response","command":"btw_cancel","success":true,"data":{"cancelled":true}}"#,
-        r#"{"id":"rpc_3","type":"response","command":"get_btw_history","success":true,"data":{"records":[]}}"#,
         r#"{"id":"rpc_4","type":"response","command":"get_logout_accounts","success":true,"data":{"accounts":[{"credentialId":7,"label":"me@example.com"}]}}"#,
         r#"{"id":"rpc_6","type":"response","command":"logout","success":false,"error":"no such credential","code":"not_found"}"#,
     ];

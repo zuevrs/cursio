@@ -1,0 +1,301 @@
+//! The panel of a side question of omp (`/btw`, b2395), in a window: typed in a Thread of omp over its own protocol it opens a card in which the question goes to omp
+//! (`Input::Btw`) and not to a forked side, the answer is drawn as the log is told it (`Event::BtwTurn`, `BtwDelta`), Stop, a follow-up, a new question and the earlier topics
+//! are what the card sends and shows, and nothing of it is the Thread's. The rules of what the card shows are data in `chat_ui/btw_panel/model_tests.rs`; here is what the
+//! window does with them. No omp runs: the Thread is told by hand, and what is said to omp is read from what the Thread asked to say.
+
+use super::edit_and_revert::click_named;
+use super::side::{Boxes, Standing, drawn, open, thread};
+use super::*;
+use crate::chat::btw::Status;
+use crate::chat::Input;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+const QUESTION: &str = "which file starts it?";
+const IS_OLD: &str = "This omp has no side questions. They came with omp 18.13.";
+
+/// A Thread of omp over its own protocol (`--omp-rpc`), asked something and answered, in a window that has a way to start the card of a side.
+fn omp_thread(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, Rc<RefCell<Standing>>) {
+    let (guard, handle, terminal, view, standing) = thread(cx, true);
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.started_as("\"$CURSIO_BIN\" acp --name omp --omp-rpc -- omp");
+            terminal.hears(&[Event::Hello { who: "omp".into(), cwd: super::side::work_folder(), ready: true, session: Some("s1".into()) }], cx);
+        });
+    });
+    (guard, handle, terminal, view, standing)
+}
+
+fn send(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, text: &str) {
+    cx.update_window(handle, |_, window, cx| write_and_send(view, text, window, cx)).expect("the window is open");
+}
+
+fn draft(cx: &mut TestAppContext, view: &Entity<ChatView>) -> String {
+    cx.update(|cx| view.read(cx).draft(cx))
+}
+
+fn is_open(cx: &mut TestAppContext, view: &Entity<ChatView>) -> bool {
+    cx.update(|cx| view.read(cx).btw_is_open())
+}
+
+/// What omp's side questions have told the Thread, as the program tells it.
+fn hear(cx: &mut TestAppContext, terminal: &Entity<Terminal>, told: Vec<Event>) {
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&told, cx);
+            cx.notify();
+        })
+    });
+}
+
+fn turn(topic: &str, n: usize, question: &str, answer: &str, status: Status) -> Event {
+    Event::BtwTurn { topic: topic.into(), turn: n, question: question.into(), answer: answer.into(), status, why: None, at: Some(10) }
+}
+
+/// The questions that the card shows, with their answers and how far each has come.
+fn shown(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<(String, String, &'static str)> {
+    cx.update(|cx| view.read(cx).btw_card_entity().map(|card| card.read(cx).turns_shown(cx)).unwrap_or_default())
+}
+
+fn earlier(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<(String, &'static str)> {
+    cx.update(|cx| view.read(cx).btw_card_entity().map(|card| card.read(cx).earlier_shown(cx)).unwrap_or_default())
+}
+
+fn press_named(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+    cx.update_window(handle, |_, window, cx| click_named(window, cx, name)).expect("the window is open");
+}
+
+fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        window.press(keys, cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
+/// Types as the input method would, where the keyboard is, and presses Return.
+fn ask(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, words: &str) {
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_text(words, window, cx))).expect("the window is open");
+    press(cx, handle, "enter");
+}
+
+/// The panel is open over a Thread of omp with a question that has been answered in the topic `t1`.
+fn answered(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    let (guard, handle, terminal, view, _standing) = omp_thread(cx);
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts in main.rs.", Status::Complete)]);
+    (guard, handle, terminal, view)
+}
+
+#[gpui_kit::test]
+fn a_typed_btw_in_a_thread_of_omp_opens_the_panel_and_asks_omp_a_side_question_and_not_a_forked_side(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
+    let had = cx.update(|cx| terminal.read(cx).chat().expect("a conversation").describe());
+    forget_told();
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    assert!(is_open(cx, &view), "the panel is open");
+    assert!(!cx.update(|cx| view.read(cx).side_is_open()), "and no card of a side");
+    let said = said_so();
+    assert!(said.contains(&Input::Btw { question: QUESTION.into(), topic: None }), "the question goes to omp, as one that begins a topic: {said:?}");
+    assert!(said.contains(&Input::ReadBtw), "the topics that omp keeps are asked for when the panel opens: {said:?}");
+    assert!(said.iter().all(|input| !matches!(input, Input::Say { .. })), "nothing is said to the model: {said:?}");
+    assert_eq!(draft(cx, &view), "", "the words left the Thread's field, as a message that was sent does");
+    assert_eq!(cx.update(|cx| terminal.read(cx).chat().expect("a conversation").describe()), had, "the Thread has neither the question nor the answer");
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), String::new(), "waiting")], "the question is on the card from the press");
+}
+
+#[gpui_kit::test]
+fn a_bare_btw_opens_the_panel_for_a_question_and_the_keyboard_is_in_its_field(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view, _standing) = omp_thread(cx);
+    forget_told();
+    send(cx, handle, &view, "/btw");
+    assert!(is_open(cx, &view));
+    assert!(said_so().iter().all(|input| !matches!(input, Input::Btw { .. })), "nothing was asked: {:?}", said_so());
+    // What is typed next is the card's, and Return asks it.
+    ask(cx, handle, &view, QUESTION);
+    assert_eq!(draft(cx, &view), "", "the Thread's field has none of it");
+    assert!(said_so().contains(&Input::Btw { question: QUESTION.into(), topic: None }), "{:?}", said_so());
+}
+
+#[gpui_kit::test]
+fn the_answer_is_drawn_as_the_log_is_told_it_and_the_button_is_the_stop_until_it_ends(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "", Status::Running)]);
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), String::new(), "waiting")], "omp has the topic and no word of the answer yet");
+    hear(cx, &terminal, vec![Event::BtwDelta { topic: "t1".into(), text: "It starts ".into() }, Event::BtwDelta { topic: "t1".into(), text: "in main.rs.".into() }]);
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), "It starts in main.rs.".to_string(), "writing")]);
+    let boxes = drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(boxes.contains_key("btw-stop") && !boxes.contains_key("btw-send"), "an answer is on its way: the square, not the arrow: {:?}", names(&boxes));
+    assert!(boxes.contains_key("btw-question-0") && boxes.contains_key("btw-answer-0"), "{:?}", names(&boxes));
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts in main.rs.", Status::Complete)]);
+    assert_eq!(shown(cx, &view)[0].2, "done");
+    let boxes = drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(boxes.contains_key("btw-send") && !boxes.contains_key("btw-stop"), "the answer is over: the arrow is back: {:?}", names(&boxes));
+    assert!(boxes.contains_key("btw-copy") && boxes.contains_key("btw-new"), "and the answer can be copied and another asked: {:?}", names(&boxes));
+}
+
+fn names(boxes: &Boxes) -> Vec<&String> {
+    boxes.keys().filter(|name| name.starts_with("chat-btw") || name.starts_with("btw-")).collect()
+}
+
+#[gpui_kit::test]
+fn the_square_stops_the_topic_that_is_at_work_once_and_escape_stops_it_and_closes_the_card(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts ", Status::Running)]);
+    drawn(cx, handle, &view, 860.0, 700.0);
+    forget_told();
+    press_named(cx, handle, "btw-stop");
+    assert_eq!(said_so(), [Input::BtwCancel { topic: Some("t1".into()) }], "the stop names the topic that is shown");
+    // From the press until the answer is over a second press says nothing more.
+    drawn(cx, handle, &view, 860.0, 700.0);
+    press_named(cx, handle, "btw-stop");
+    assert_eq!(said_so().len(), 1, "asked once: {:?}", said_so());
+    // omp ends the answer with what was written, and the arrow is back.
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts ", Status::Cancelled)]);
+    assert_eq!(shown(cx, &view)[0].2, "stopped");
+    // Another question is at work: Escape stops it and closes the card, and never goes on to the Thread under it.
+    ask(cx, handle, &view, "and the tests?");
+    hear(cx, &terminal, vec![turn("t1", 1, "and the tests?", "", Status::Running)]);
+    forget_told();
+    press(cx, handle, "escape");
+    assert!(!is_open(cx, &view), "the card is closed");
+    assert_eq!(said_so(), [Input::BtwCancel { topic: Some("t1".into()) }], "the answer that was on its way is stopped, for omp would hold up the Thread's next message with it");
+}
+
+#[gpui_kit::test]
+fn escape_on_a_card_that_is_not_at_work_closes_it_and_stops_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = answered(cx);
+    forget_told();
+    press(cx, handle, "escape");
+    assert!(!is_open(cx, &view));
+    assert!(said_so().is_empty(), "{:?}", said_so());
+}
+
+#[gpui_kit::test]
+fn a_question_written_in_the_card_goes_on_from_the_topic_that_is_shown_and_a_new_question_begins_one(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = answered(cx);
+    forget_told();
+    ask(cx, handle, &view, "and the tests?");
+    assert!(said_so().contains(&Input::Btw { question: "and the tests?".into(), topic: Some("t1".into()) }), "{:?}", said_so());
+    let now = shown(cx, &view);
+    assert_eq!((now.len(), now[0].0.as_str(), now[1].0.as_str(), now[1].2), (2, QUESTION, "and the tests?", "waiting"), "the topic stays and the new question is under it at once");
+    hear(cx, &terminal, vec![turn("t1", 1, "and the tests?", "In tests/.", Status::Complete)]);
+    let now = shown(cx, &view);
+    assert_eq!((now.len(), now[1].1.as_str(), now[1].2), (2, "In tests/.", "done"), "omp's record is the row now, and the question is not shown twice");
+    // `New question`: nothing is shown, and what is written begins a topic.
+    drawn(cx, handle, &view, 860.0, 700.0);
+    press_named(cx, handle, "btw-new");
+    assert!(shown(cx, &view).is_empty());
+    forget_told();
+    ask(cx, handle, &view, "something else?");
+    assert!(said_so().contains(&Input::Btw { question: "something else?".into(), topic: None }), "{:?}", said_so());
+}
+
+#[gpui_kit::test]
+fn the_topics_before_this_one_are_listed_and_a_press_on_one_shows_it(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
+    hear(cx, &terminal, vec![turn("t0", 0, "an old question", "an old answer", Status::Complete), Event::BtwHistory { order: vec!["t0".into()], why: None }]);
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts in main.rs.", Status::Complete)]);
+    assert_eq!(earlier(cx, &view), [("an old question".to_string(), "done")]);
+    drawn(cx, handle, &view, 860.0, 700.0);
+    press_named(cx, handle, "btw-earlier");
+    let boxes = drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(boxes.contains_key("btw-earlier-0"), "the list is open: {:?}", names(&boxes));
+    press_named(cx, handle, "btw-earlier-0");
+    assert_eq!(shown(cx, &view), [("an old question".to_string(), "an old answer".to_string(), "done")], "the topic that was pressed is shown");
+    assert_eq!(earlier(cx, &view), [(QUESTION.to_string(), "done")], "and the one that was shown is among the earlier ones now");
+}
+
+#[gpui_kit::test]
+fn a_question_that_omp_did_not_take_says_why_and_try_again_asks_it_again(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    hear(cx, &terminal, vec![Event::BtwRefused { topic: None, why: IS_OLD.into() }]);
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), String::new(), "refused")]);
+    let boxes = drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(boxes.contains_key("btw-failed-0") && boxes.contains_key("btw-retry"), "{:?}", names(&boxes));
+    forget_told();
+    press_named(cx, handle, "btw-retry");
+    assert_eq!(said_so(), [Input::Btw { question: QUESTION.into(), topic: None }], "the same question is asked again");
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), String::new(), "waiting")], "and is waited for, with the failure gone");
+}
+
+#[gpui_kit::test]
+fn copy_puts_the_answer_on_the_clipboard_and_add_to_the_thread_quotes_it_into_the_threads_field_and_sends_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = answered(cx);
+    drawn(cx, handle, &view, 860.0, 700.0);
+    press_named(cx, handle, "btw-copy");
+    assert_eq!(cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text())).as_deref(), Some("It starts in main.rs."));
+    forget_told();
+    press_named(cx, handle, "btw-add");
+    assert_eq!(draft(cx, &view), crate::chat_msgs::quote("It starts in main.rs."), "the answer is a draft that the person edits");
+    assert!(said_so().is_empty(), "the button sends nothing: {:?}", said_so());
+    assert!(is_open(cx, &view), "and the card stays");
+}
+
+#[gpui_kit::test]
+fn side_keeps_the_card_of_a_side_in_a_thread_of_omp_and_a_btw_over_it_puts_that_card_out_of_sight(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view, _standing) = omp_thread(cx);
+    forget_told();
+    send(cx, handle, &view, "/side which file starts it?");
+    assert!(cx.update(|cx| view.read(cx).side_is_open()), "`/side` is the card of a side, as it was");
+    assert!(!is_open(cx, &view));
+    assert!(said_so().iter().all(|input| !matches!(input, Input::Btw { .. })), "{:?}", said_so());
+    // `/btw` over it: the two stand in one place, so the card of the side goes out of sight, and the panel is the one that is in it.
+    send(cx, handle, &view, "/btw and the other one?");
+    assert!(is_open(cx, &view));
+    assert!(cx.update(|cx| view.read(cx).side_is_hidden()), "the side is kept, out of sight");
+    // The key that asks on the side brings the card of the side back, and the panel goes.
+    assert!(open(cx, handle, &view));
+    assert!(!is_open(cx, &view), "the panel is not over the card of the side");
+    assert!(!cx.update(|cx| view.read(cx).side_is_hidden()));
+}
+
+#[gpui_kit::test]
+fn a_thread_of_omp_that_is_not_ready_says_so_in_one_quiet_line_and_the_words_stay_in_the_field(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
+    hear(cx, &terminal, vec![Event::Hello { who: "omp".into(), cwd: super::side::work_folder(), ready: false, session: Some("s1".into()) }]);
+    forget_told();
+    let typed = format!("/btw {QUESTION}");
+    send(cx, handle, &view, &typed);
+    assert!(!is_open(cx, &view));
+    assert!(said_so().is_empty(), "{:?}", said_so());
+    assert_eq!(draft(cx, &view), typed, "nothing was done with the words: they stay");
+    assert_eq!(cx.update(|cx| quiet_notes(&terminal, cx)), ["omp is not ready yet. Ask again in a moment."]);
+}
+
+#[gpui_kit::test]
+fn a_thread_of_another_agent_has_no_panel_and_its_btw_is_the_card_of_a_side_as_it_was(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view, _standing) = thread(cx, true);
+    forget_told();
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    assert!(!is_open(cx, &view), "no panel in a Thread that is not omp's");
+    assert!(cx.update(|cx| view.read(cx).side_is_open()), "the card of a side, as it was");
+    assert!(said_so().iter().all(|input| !matches!(input, Input::Btw { .. } | Input::ReadBtw)), "{:?}", said_so());
+}
+
+#[gpui_kit::test]
+fn a_thread_of_omp_that_was_started_with_no_flag_has_the_panel_too_for_that_is_how_the_window_starts_omp(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
+    // The line that the window starts omp with names no protocol: `cursio acp` drives omp over its own protocol by default, and the Thread is omp's by its name.
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.started_as("\"$CURSIO_BIN\" acp --name omp -- omp")));
+    forget_told();
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    assert!(is_open(cx, &view));
+    assert!(!cx.update(|cx| view.read(cx).side_is_open()));
+    assert!(said_so().contains(&Input::Btw { question: QUESTION.into(), topic: None }), "{:?}", said_so());
+}
+
+#[gpui_kit::test]
+fn the_card_is_drawn_in_a_wide_pane_and_in_a_narrow_one(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts in main.rs, in `fn main`.", Status::Complete)]);
+    let wide = drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(wide.contains_key("chat-btw-card") && wide.contains_key("chat-btw-field") && wide.contains_key("chat-btw-title"), "{:?}", names(&wide));
+    let narrow = drawn(cx, handle, &view, 400.0, 600.0);
+    assert!(narrow.contains_key("chat-btw-card") && narrow.contains_key("chat-btw-field"), "{:?}", names(&narrow));
+}
