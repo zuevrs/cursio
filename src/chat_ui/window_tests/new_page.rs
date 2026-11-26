@@ -187,7 +187,7 @@ impl Seen {
     }
 
     fn pill_allowed(&self, cx: &mut TestAppContext) -> bool {
-        cx.update(|cx| self.view.read(cx).pill_allowed())
+        cx.update(|cx| self.view.read(cx).pill_allowed(cx))
     }
 }
 

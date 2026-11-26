@@ -23,7 +23,7 @@ mod going_back;
 mod language_thread_a;
 mod new_page;
 mod pill_record;
-mod pill_settles;
+mod pill_by_distance;
 mod thoughts_off;
 mod page_fold;
 mod thoughts_and_permissions;
