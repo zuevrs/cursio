@@ -1041,6 +1041,22 @@ pub(super) fn details_of(content: &[Value], diff_shown: bool) -> Vec<Detail> {
     details
 }
 
+/// What a tool of a server printed as JSON on one line, set out over lines (`json_fold::spread`), so that a card of the window can fold it into entries that open. A text that is
+/// not one object or list of JSON, or would not fit the lines of a card, is left as it was said.
+fn spread_json(content: &mut [Value]) {
+    for entry in content {
+        if text(entry, "type") != Some("content") {
+            continue;
+        }
+        let Some(block) = entry.get_mut("content") else { continue };
+        if !matches!(text(block, "type"), Some("text") | None) {
+            continue;
+        }
+        let Some(spread) = text(block, "text").and_then(crate::json_fold::spread) else { continue };
+        block["text"] = Value::String(spread);
+    }
+}
+
 /// The lines of one `diff` block: from the exact patch of its file where it carries one that is read (`air::diff_patch_of`, `patch::lines`), which tells where in the file the first of them
 /// is, and from the text of its snippet where it does not. A block whose patch is not read has text fields that a bridge puts in to satisfy the schema, and they say nothing, so it is
 /// the name of a file with no lines and never an empty file.
@@ -1803,6 +1819,9 @@ impl Transcript {
             // A change that was asked about was printed with the question, so the screen leaves it out here (`diff_shown`). The card of a window is
             // gone when the person answers, and the finished row is the one place where he can see what was changed and open it: when the edit was
             // made, the window has the change too (b729). One that was refused changed nothing, and its row says no more than the screen does.
+            if child::is_mcp(&tool.title, tool.name.as_deref()) {
+                spread_json(&mut shown.content);
+            }
             let on_screen = details_of(&shown.content, tool.diff_shown);
             let in_window = (tool.diff_shown && parent_ok).then(|| details_of(&shown.content, false));
             // What a card leaves out of what was printed can be had by opening it.

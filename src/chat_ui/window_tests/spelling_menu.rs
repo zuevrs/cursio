@@ -1,0 +1,172 @@
+//! The right-click menu of the field of a Thread (b1695, `spelling.rs`): the guesses of a spell checker for the word at the cursor, or for the word that is selected, over the field's own lines, and what a
+//! press on a guess does to the field. The checker is one that the test sets up (`spelling::use_in_test`), so that no checker of the system is asked.
+
+use super::*;
+use crate::chat_ui::spelling::{self, Line, Respell, Speller};
+use gpui_kit::component::native_menu::NativeMenu;
+use std::ops::Range;
+use std::rc::Rc;
+
+struct Fake;
+
+impl Speller for Fake {
+    fn guesses(&self, text: &str, word: Range<usize>) -> Option<Vec<String>> {
+        match &text[word] {
+            "teh" => Some(["the", "tech", "ten", "tea", "tee", "tel", "tex"].map(String::from).to_vec()),
+            "recieve" => Some(vec!["receive".to_string()]),
+            "zzyzx" => Some(Vec::new()),
+            _ => None,
+        }
+    }
+}
+
+/// A checker that keeps what it was asked.
+struct Records(std::cell::RefCell<Vec<(String, Range<usize>)>>);
+
+impl Speller for Records {
+    fn guesses(&self, text: &str, word: Range<usize>) -> Option<Vec<String>> {
+        self.0.borrow_mut().push((text.to_string(), word));
+        None
+    }
+}
+
+/// What the field holds, with `selected` of it selected (an empty range is the cursor).
+fn holds(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, text: &str, selected: Range<usize>) {
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.composer.update(cx, |input, cx| {
+                input.set_value(text, window, cx);
+                input.set_selected_range(selected, cx);
+            })
+        })
+    })
+    .expect("the window is open");
+}
+
+fn menu_lines(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<Line> {
+    cx.update(|cx| spelling::lines(view.read(cx).composer.read(cx), &Fake))
+}
+
+fn own(copyable: bool) -> Vec<Line> {
+    vec![Line::Cut { off: !copyable }, Line::Copy { off: !copyable }, Line::Paste { off: false }, Line::Rule, Line::SelectAll]
+}
+
+fn guess(from: usize, to: usize, was: &str, with: &str) -> Line {
+    Line::Guess(Respell { from, to, was: was.to_string(), with: with.to_string() })
+}
+
+/// A word that the checker does not know gets its guesses (the five best) over the field's own lines, with a line between; the cursor in a word that is fine, or in a name, leaves the menu the field's own.
+#[gpui_kit::test]
+fn the_guesses_of_the_word_at_the_cursor_stand_over_the_fields_own_lines(cx: &mut TestAppContext) {
+    let _speller = spelling::use_in_test(Rc::new(Fake));
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    holds(cx, handle, &view, "I recieve teh files", 11..11);
+    let mut want: Vec<Line> = ["the", "tech", "ten", "tea", "tee"].iter().map(|with| guess(10, 13, "teh", with)).collect();
+    want.push(Line::Rule);
+    want.extend(own(false));
+    assert_eq!(menu_lines(cx, &view), want, "five guesses, the best first, and not the sixth");
+    assert_eq!(spelling::MOST_GUESSES, 5);
+
+    holds(cx, handle, &view, "I recieve teh files", 5..5);
+    let mut want = vec![guess(2, 9, "recieve", "receive"), Line::Rule];
+    want.extend(own(false));
+    assert_eq!(menu_lines(cx, &view), want, "the word where the cursor is, and not the one before or after it");
+
+    holds(cx, handle, &view, "I recieve teh files", 16..16);
+    assert_eq!(menu_lines(cx, &view), own(false), "`files` is spelled well: the menu is the field's own");
+    holds(cx, handle, &view, "I recieve teh_files", 15..15);
+    assert_eq!(menu_lines(cx, &view), own(false), "a name with an underscore is not asked about");
+    holds(cx, handle, &view, "", 0..0);
+    assert_eq!(menu_lines(cx, &view), own(false), "an empty field");
+}
+
+/// The checker is handed the text around the word and the place of the word in it, and not the word alone: it finds the language of a text from what it is given.
+#[gpui_kit::test]
+fn the_checker_is_handed_the_text_around_the_word_and_the_place_of_the_word_in_it(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    let asked = Records(Default::default());
+    holds(cx, handle, &view, "Fix the build. I recieve teh files. Then stop.", 26..26);
+    cx.update(|cx| spelling::lines(view.read(cx).composer.read(cx), &asked));
+    assert_eq!(*asked.0.borrow(), vec![("Fix the build. I recieve teh files. Then stop.".to_string(), 25..28)]);
+    holds(cx, handle, &view, "teh", 1..1);
+    cx.update(|cx| spelling::lines(view.read(cx).composer.read(cx), &asked));
+    assert_eq!(asked.0.borrow().last(), Some(&("teh".to_string(), 0..3)), "a field of one word is handed over as it is");
+}
+
+/// A word that the checker does not know and has nothing for says so, in a line that is greyed.
+#[gpui_kit::test]
+fn a_word_with_no_guess_says_so_in_a_line_that_is_greyed(cx: &mut TestAppContext) {
+    let _speller = spelling::use_in_test(Rc::new(Fake));
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    holds(cx, handle, &view, "zzyzx", 2..2);
+    let mut want = vec![Line::NoGuesses, Line::Rule];
+    want.extend(own(false));
+    assert_eq!(menu_lines(cx, &view), want);
+}
+
+/// A selection that is exactly one word asks about that word, with Cut and Copy on; a selection of more is the field's own menu with those two on.
+#[gpui_kit::test]
+fn a_selected_word_gets_its_guesses_and_a_longer_selection_does_not(cx: &mut TestAppContext) {
+    let _speller = spelling::use_in_test(Rc::new(Fake));
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    holds(cx, handle, &view, "I recieve teh files", 10..13);
+    let mut want: Vec<Line> = ["the", "tech", "ten", "tea", "tee"].iter().map(|with| guess(10, 13, "teh", with)).collect();
+    want.push(Line::Rule);
+    want.extend(own(true));
+    assert_eq!(menu_lines(cx, &view), want, "the double-click on a word and the right-click on it");
+    holds(cx, handle, &view, "I recieve teh files", 2..13);
+    assert_eq!(menu_lines(cx, &view), own(true), "two words are no word");
+}
+
+/// A field that cannot be typed in has no guesses, and Cut and Paste are greyed as the kit greys them.
+#[gpui_kit::test]
+fn a_field_that_cannot_be_typed_in_has_no_guesses(cx: &mut TestAppContext) {
+    let _speller = spelling::use_in_test(Rc::new(Fake));
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    holds(cx, handle, &view, "I recieve teh files", 11..11);
+    cx.update(|cx| view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_disabled(true, cx))));
+    assert_eq!(
+        menu_lines(cx, &view),
+        vec![Line::Cut { off: true }, Line::Copy { off: true }, Line::Paste { off: true }, Line::Rule, Line::SelectAll],
+        "nothing can be changed, so nothing is offered to change"
+    );
+}
+
+/// A press on a guess writes it over the word, puts the cursor after it, and does nothing when the word is no longer where the menu saw it or when the line was the greyed one.
+#[gpui_kit::test]
+fn a_press_on_a_guess_writes_it_over_the_word_and_a_stale_press_does_nothing(cx: &mut TestAppContext) {
+    let _speller = spelling::use_in_test(Rc::new(Fake));
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    holds(cx, handle, &view, "I recieve teh files", 11..11);
+    let press = |cx: &mut TestAppContext, respell: Respell| {
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.respell(&respell, window, cx))).expect("the window is open");
+    };
+    let state = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).composer.read(cx).value().to_string());
+    let cursor = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).composer.read(cx).cursor());
+
+    press(cx, Respell { from: 10, to: 13, was: "teh".into(), with: "the".into() });
+    assert_eq!((state(cx), cursor(cx)), ("I recieve the files".to_string(), 13), "written over the word, and the cursor is after it");
+
+    press(cx, Respell { from: 10, to: 13, was: "teh".into(), with: "tea".into() });
+    assert_eq!(state(cx), "I recieve the files", "the field no longer holds `teh` there");
+    press(cx, Respell { from: 2, to: 9, was: "recieve".into(), with: String::new() });
+    assert_eq!(state(cx), "I recieve the files", "the greyed line is never pressed, and if it were nothing is written");
+    press(cx, Respell { from: 2, to: 99, was: "recieve".into(), with: "receive".into() });
+    assert_eq!(state(cx), "I recieve the files", "a place that is not in the field");
+    press(cx, Respell { from: 2, to: 9, was: "recieve".into(), with: "receive".into() });
+    assert_eq!(state(cx), "I receive the files");
+}
+
+/// The menu that the field's right-click asks for is the one these lines make, and it is not empty: the whole way from the field's state to the menu of the system, as far as the system's own menu
+/// can be run in a test.
+#[gpui_kit::test]
+fn the_fields_menu_builder_reads_the_field_when_it_is_asked(cx: &mut TestAppContext) {
+    let _speller = spelling::use_in_test(Rc::new(Fake));
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    holds(cx, handle, &view, "I recieve teh files", 11..11);
+    let build = cx.update(|cx| spelling::menu_of(view.read(cx).composer.clone()));
+    let menu = cx.update_window(handle, |_, window, cx| build(NativeMenu::new(), window, cx)).expect("the window is open");
+    assert!(!menu.is_empty());
+    assert!(spelling::native(Vec::new()).is_empty(), "no lines, no menu");
+    assert!(!spelling::native(own(false)).is_empty());
+}

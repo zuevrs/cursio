@@ -373,6 +373,10 @@ mod cold_ask;
 mod compact_offer;
 // The budget of a Task (b1721): the agent is stopped when the Task has cost what it may, and one card over the field says so with `Add`.
 mod budget_guard;
+// The result of a tool of a server that is one JSON object or list, as lines that open and shut (b1695): the lines are `json_fold`'s.
+mod json_tree;
+// What the right-click menu of the field offers for the word at the cursor that the spell checker of the system does not know (b1695).
+mod spelling;
 // `Resume at 18:40` on the limit line and what the line shows while it waits (b2064); the window's side is `workspace/limit_go_on/hand.rs`.
 mod resume_at;
 pub use resume_at::{ResumeState, Said};

@@ -851,3 +851,7 @@ mod computer_card;
 mod btw_panel;
 // A Task that has cost its budget: the agent is stopped once, one card over the field says so, nothing is sent until `Add` gives the Task room, and what was added holds for the Task (b1721).
 mod task_budget;
+// The result of a tool of a server that is JSON: a tree whose entries open, its first level open at rest, and nothing folded that is not one object or list (b1695).
+mod json_fold;
+// The right-click menu of the field: the guesses of the spell checker for the word at the cursor, `No Guesses Found`, and the field's own lines under them (b1695).
+mod spelling_menu;

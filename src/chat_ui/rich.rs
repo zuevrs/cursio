@@ -1625,7 +1625,9 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
         ),
     };
     let (kept, left) = counted(tool, lines);
-    let all = Some((opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left), MOST_DETAIL));
+    // A result that is one object or list of JSON is a tree whose entries open (`json_tree`), and is not the lines that it was printed in, so it has no way to more of them.
+    let folded = if names.is_none() && !computer { json_tree::value_of(tool) } else { None };
+    let all = if folded.is_some() { None } else { Some((opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left), MOST_DETAIL)) };
     // A row that says `Asking you` always opens, to the names it hides, also when the call has printed nothing yet.
     let parts = Parts { verb, object, chips: Vec::new(), usual: (names.is_some() || turn::opens(&tool.details)).then_some(false), line: None };
     let whole = tool.whole.clone();
@@ -1633,6 +1635,9 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
         look,
         parts,
         |all_open| {
+            if let Some(value) = &folded {
+                return Some(json_tree::tree(value, (ix, look.root), look.theme, look.mono, look.view, cx));
+            }
             let mut source: Vec<Detail> = plain(if all_open && !whole.is_empty() { &whole } else { lines });
             // The line of names is one more line than the call printed, so the room at rest grows by it and no printed line is lost to it.
             let room = if all_open { usize::MAX } else { MOST_DETAIL + usize::from(names.is_some()) };

@@ -1000,6 +1000,7 @@ impl ChatView {
             .on_action(cx.listener(|_, _: &crate::actions::SelectAllText, window, cx| {
                 window.dispatch_action(Box::new(gpui_kit::component::input::SelectAll), cx);
             }))
+            .on_action(cx.listener(|this, action: &spelling::Respell, window, cx| this.respell(action, window, cx)))
             // The smallest size is the one that has nothing above and below the text; the line is `field::LINE`, not the kit's 20 points.
             .child(
                 Textarea::new(&self.composer)
@@ -1010,7 +1011,9 @@ impl ChatView {
                     .text_size(px(PROSE))
                     .line_height(px(field::LINE))
                     // What was chosen from the list of an `@` is one piece of the words, drawn as a chip (`view_chips`).
-                    .token(view_chips::chip_drawer(self.theme, cx.entity().downgrade(), self.field_chips.tips())),
+                    .token(view_chips::chip_drawer(self.theme, cx.entity().downgrade(), self.field_chips.tips()))
+                    // The menu of the right button: the guesses of the spell checker for the word at the cursor over the field's own lines (`spelling`).
+                    .context_menu(spelling::menu_of(self.composer.clone())),
             )
             // The quiet `Tab` key at the end of the first line while a prediction of the agent stands in the empty field (`suggest.rs`).
             .relative()
