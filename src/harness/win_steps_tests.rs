@@ -16,10 +16,12 @@ const HELD: &str = "a scripted run only sets the flag, as on a Mac: an adapter i
 const FLAG: &str = "a scripted run only sets the flag, as on a Mac, and the drop-down window and the Spaces that it is for are a Mac's: nothing on Windows moves";
 
 /// Every step of the harness, in order of name, with `works` or why not.
-const STEPS: [(&str, &str); 117] = [
+const STEPS: [(&str, &str); 118] = [
     ("action", WORKS),
     ("active", WORKS),
     ("answer_paths", WORKS),
+    // Mended to the new fact (b3827): the table is 118 rows, not 117, with the step `answer_save`, a queue of the process like `answer_paths` that nothing of the system takes part in.
+    ("answer_save", WORKS),
     ("attach", WORKS),
     ("banner", WORKS),
     ("bell", WORKS),
