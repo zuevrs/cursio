@@ -1118,6 +1118,12 @@ impl Library {
         self.root.join("installed.toml")
     }
 
+    /// Where the library notes the skills that OpenCode was given without a link of its own, because Claude Code's link of them stands and OpenCode reads that folder too
+    /// (`library_skills::Step::Cover`): the person's tick for OpenCode, kept apart from what the disk shows.
+    pub fn covered_file(&self) -> PathBuf {
+        self.root.join("opencode-covered.txt")
+    }
+
     // -- prompts
 
     pub fn prompt_file(&self, name: &str) -> PathBuf {

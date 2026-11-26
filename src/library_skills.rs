@@ -37,6 +37,15 @@ pub enum Step {
     Refuse { skill: String, why: String, cause: Refusal },
     /// A link that led to the library of an earlier window, which is gone, is made again to this library's copy (`earlier_library`).
     Relink { skill: String, link: PathBuf, target: PathBuf },
+    /// OpenCode reads Claude Code's folder of skills as well as its own (`vendors::customize`: the readers of `~/.claude/skills`) and logs a skill that stands in both as a duplicate at
+    /// every start. While Claude Code's link of a skill stands, OpenCode is given none of its own and the library notes that it was given the skill (`Library::covered_file`).
+    Cover { skill: String },
+    /// The note of `Cover` goes: OpenCode is taken off the skill while Claude Code's link stands.
+    Uncover { skill: String },
+    /// Claude Code is given a skill that OpenCode has a link of its own to: that link is taken away and the skill is noted, as `Cover` does.
+    GiveWay { skill: String, link: PathBuf },
+    /// Claude Code's link of a skill is taken away and OpenCode was relying on it: OpenCode's own link is made, and the note goes.
+    PutBack { skill: String, link: PathBuf, target: PathBuf },
 }
 
 /// What would be done for one agent.
@@ -56,7 +65,7 @@ pub struct Plan {
 impl Plan {
     /// Whether anything would change.
     pub fn changes(&self) -> bool {
-        self.steps.iter().any(|step| matches!(step, Step::Link { .. } | Step::Unlink { .. } | Step::Relink { .. }))
+        self.steps.iter().any(|step| matches!(step, Step::Link { .. } | Step::Unlink { .. } | Step::Relink { .. } | Step::GiveWay { .. } | Step::PutBack { .. }))
     }
 
     /// Whether the plan leaves something of the agent's own where a skill would have been put (`Refusal::LeftAlone`): no fault, and nothing is done for that skill. The cause is typed,
@@ -73,7 +82,7 @@ impl Plan {
         }
         for step in &self.steps {
             match step {
-                Step::Link { link, .. } | Step::Unlink { link, .. } | Step::Relink { link, .. } => out.push(link.clone()),
+                Step::Link { link, .. } | Step::Unlink { link, .. } | Step::Relink { link, .. } | Step::GiveWay { link, .. } | Step::PutBack { link, .. } => out.push(link.clone()),
                 _ => {}
             }
         }
@@ -83,6 +92,7 @@ impl Plan {
     /// The dry run: what would be done, line by line, and nothing is.
     pub fn text(&self) -> Vec<Line> {
         let title = self.agent.title();
+        let open = Agent::OpenCode.title();
         let mut out = Vec::new();
         if let Some(note) = &self.note {
             out.push(Line::said(format!("{title}: {note}")));
@@ -102,6 +112,14 @@ impl Plan {
                 }
                 Step::Keep { skill, why } => Line::said(format!("{title}: {skill}: {why}")),
                 Step::Refuse { skill, why, .. } => Line::failed(format!("{title}: {skill}: {why}")),
+                Step::Cover { skill } => Line::said(format!("{title}: {skill}: would be given by Claude Code's link, which it reads too: none of its own would be made")),
+                Step::Uncover { skill } => Line::said(format!("{title}: {skill}: would no longer be given to it: Claude Code's link stays")),
+                Step::GiveWay { skill, link } => {
+                    Line::said(format!("{open}: {skill}: would take away its own link {}: it reads Claude Code's, which is being made", shown(link)))
+                }
+                Step::PutBack { skill, link, target } => {
+                    Line::said(format!("{open}: {skill}: would link {} -> {}: Claude Code's link, which gave it, is going", shown(link), shown(target)))
+                }
             });
         }
         out
@@ -290,13 +308,98 @@ pub fn install(library: &Library, agent: Agent, folders: &Folders, names: &[Stri
     apply(&plan)
 }
 
-/// How a skill stands with each agent that is here and reads skills.
+/// How a skill stands with each agent that is here and reads skills (`state_for`).
 pub fn chips(library: &Library, folders: &Folders, name: &str) -> Vec<(Agent, State)> {
     Agent::all()
         .iter().copied()
         .filter(|agent| agent.has_skills() && folders.here(*agent))
-        .filter_map(|agent| Some((agent, state_in(library, &folders.skills_dir(agent)?, name))))
+        .filter(|agent| folders.skills_dir(*agent).is_some())
+        .map(|agent| (agent, state_for(library, folders, agent, name)))
         .collect()
+}
+
+/// How a skill stands with an agent as the person sees it: what `state_in` finds in the agent's own folder, except that OpenCode, which reads Claude Code's folder as well, has a
+/// skill that Claude Code's link gives it for as long as the note of `Step::Cover` stands.
+pub fn state_for(library: &Library, folders: &Folders, agent: Agent, name: &str) -> State {
+    let own = folders.skills_dir(agent).map_or(State::Not, |dir| state_in(library, &dir, name));
+    if agent == Agent::OpenCode && own == State::Not && covered(library).iter().any(|have| have == name) && claude_has(library, folders, name) {
+        return State::Installed;
+    }
+    own
+}
+
+/// Whether Claude Code is here and has the library's link of the skill, which OpenCode reads.
+fn claude_has(library: &Library, folders: &Folders, name: &str) -> bool {
+    folders.here(Agent::Claude) && folders.skills_dir(Agent::Claude).is_some_and(|dir| state_in(library, &dir, name) == State::Installed)
+}
+
+/// The skills that OpenCode was given without a link of its own (`Step::Cover`).
+fn covered(library: &Library) -> Vec<String> {
+    let text = std::fs::read_to_string(library.covered_file()).unwrap_or_default();
+    text.lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string).collect()
+}
+
+/// Notes that OpenCode was given the skill without a link of its own, or drops the note. The file goes when no note is left in it.
+fn mark(library: &Library, name: &str, on: bool) -> std::io::Result<()> {
+    let mut names = covered(library);
+    if on == names.iter().any(|have| have == name) {
+        return Ok(());
+    }
+    names.retain(|have| have != name);
+    if on {
+        names.push(name.to_string());
+        names.sort();
+    }
+    let file = library.covered_file();
+    if names.is_empty() {
+        return match std::fs::remove_file(&file) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        };
+    }
+    if let Some(parent) = file.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    crate::atomic_file::write(&file, format!("{}\n", names.join("\n")).as_bytes(), crate::atomic_file::Mode::Usual)
+}
+
+/// Drops the notes of skills that are going out of the library, so that taking Claude Code's link away does not give OpenCode a link to a skill that is leaving.
+fn unmark(library: &Library, names: &[String]) {
+    for name in names {
+        let _ = mark(library, name, false);
+    }
+}
+
+/// The step that makes OpenCode's own link where Claude Code's is going and OpenCode relied on it: none where nothing was noted, the library has no such skill, or OpenCode has
+/// something of its own in the place.
+fn put_back(library: &Library, folders: &Folders, name: &str) -> Option<Step> {
+    if !folders.here(Agent::OpenCode) || library.skill(name).is_err() || !covered(library).iter().any(|have| have == name) {
+        return None;
+    }
+    let dir = folders.skills_dir(Agent::OpenCode)?;
+    (state_in(library, &dir, name) == State::Not).then(|| Step::PutBack { skill: name.to_string(), link: dir.join(name), target: target_of(library, name) })
+}
+
+/// The step that takes OpenCode's own link of a skill away where Claude Code's is being made: none where OpenCode has no link of the library's.
+fn give_way(library: &Library, folders: &Folders, name: &str) -> Option<Step> {
+    if !folders.here(Agent::OpenCode) {
+        return None;
+    }
+    let dir = folders.skills_dir(Agent::OpenCode)?;
+    (state_in(library, &dir, name) == State::Installed).then(|| Step::GiveWay { skill: name.to_string(), link: dir.join(name) })
+}
+
+/// A step of another agent's plan that is done to OpenCode's folder, as a plan of OpenCode's own: its lines are worded with OpenCode's name.
+fn opencode_plan(library: &Library, step: Step) -> Plan {
+    Plan { agent: Agent::OpenCode, dir: None, make_dir: false, steps: vec![step], note: None, library: library.clone() }
+}
+
+/// The note of `Cover`, made or dropped after the step that goes with it was done: nothing is noted for a step that failed. The line that says why the note could not be written.
+fn note_after(library: &Library, skill: &str, on: bool, done: &[Line]) -> Option<Line> {
+    if done.iter().any(|line| line.bad) {
+        return None;
+    }
+    mark(library, skill, on).err().map(|error| Line::failed(format!("{}: {skill}: {}", Agent::OpenCode.title(), crate::io_words::cannot("write", shown(&library.covered_file()), &error))))
 }
 
 /// What would be done to put the skills `names` in the agent's folder, or (with `remove`) take them out of it.
@@ -311,6 +414,7 @@ pub fn skills_plan(library: &Library, agent: Agent, folders: &Folders, names: &[
         return plan;
     }
     plan.make_dir = !dir.is_dir();
+    let noted = if agent == Agent::OpenCode { covered(library) } else { Vec::new() };
     for name in names {
         let skill = name.clone();
         let link = dir.join(name);
@@ -322,8 +426,15 @@ pub fn skills_plan(library: &Library, agent: Agent, folders: &Folders, names: &[
         let target = target_of(library, name);
         // A copy that Cursio made where a link could not be made is Cursio's as a link is, and a stale one is put right by being made again.
         let stale_copy = matches!(state, State::Different(_)) && copied(&link, &target) == Copied::Stale;
+        let has_link = state == State::Installed;
+        let covers = !remove
+            && agent == Agent::OpenCode
+            && matches!(state, State::Installed | State::Not)
+            && library.skill(name).is_ok()
+            && claude_has(library, folders, name);
         let step = if remove {
             match state {
+                State::Not if noted.contains(name) => Step::Uncover { skill },
                 State::Not => Step::Keep { skill, why: "not there".to_string() },
                 _ if library.is_our_link(&link) || stale_copy => Step::Unlink { skill, link },
                 State::Different(_) => {
@@ -335,6 +446,11 @@ pub fn skills_plan(library: &Library, agent: Agent, folders: &Folders, names: &[
             Step::Refuse { skill, why: "there is no such skill in the library".to_string(), cause: Refusal::Fault }
         } else {
             match state {
+                State::Installed if covers => {
+                    plan.steps.push(Step::Unlink { skill: skill.clone(), link });
+                    Step::Cover { skill }
+                }
+                State::Not if covers => Step::Cover { skill },
                 State::Installed => Step::Keep { skill, why: "already linked".to_string() },
                 State::Not if earlier_library(&link, name) == Earlier::Gone => Step::Relink { skill, link, target },
                 State::Not => Step::Link { skill, link, target },
@@ -346,7 +462,18 @@ pub fn skills_plan(library: &Library, agent: Agent, folders: &Folders, names: &[
                 }
             }
         };
+        let unlinked = matches!(step, Step::Unlink { .. });
+        let will_have = matches!(step, Step::Link { .. } | Step::Relink { .. }) || (has_link && matches!(step, Step::Keep { .. }));
         plan.steps.push(step);
+        if remove && agent == Agent::OpenCode && unlinked && noted.contains(name) {
+            plan.steps.push(Step::Uncover { skill: name.clone() });
+        }
+        if remove && agent == Agent::Claude && unlinked {
+            plan.steps.extend(put_back(library, folders, name));
+        }
+        if !remove && agent == Agent::Claude && will_have {
+            plan.steps.extend(give_way(library, folders, name));
+        }
     }
     plan.dir = Some(dir);
     plan
@@ -421,6 +548,24 @@ pub fn apply(plan: &Plan) -> Vec<Line> {
                     }
                 });
             }
+            Step::Cover { skill } => out.push(match mark(&plan.library, skill, true) {
+                Ok(()) => Line::said(format!("{title}: {skill}: Claude Code's link of it gives it to {title} too: none of its own is made")),
+                Err(error) => Line::failed(format!("{title}: {skill}: {}", crate::io_words::cannot("write", shown(&plan.library.covered_file()), &error))),
+            }),
+            Step::Uncover { skill } => out.push(match mark(&plan.library, skill, false) {
+                Ok(()) => Line::said(format!("{title}: {skill}: no longer given to {title}: Claude Code's link stays")),
+                Err(error) => Line::failed(format!("{title}: {skill}: {}", crate::io_words::cannot("write", shown(&plan.library.covered_file()), &error))),
+            }),
+            Step::GiveWay { skill, link } => {
+                let mut lines = apply(&opencode_plan(&plan.library, Step::Unlink { skill: skill.clone(), link: link.clone() }));
+                lines.extend(note_after(&plan.library, skill, true, &lines));
+                out.extend(lines);
+            }
+            Step::PutBack { skill, link, target } => {
+                let mut lines = apply(&opencode_plan(&plan.library, Step::Link { skill: skill.clone(), link: link.clone(), target: target.clone() }));
+                lines.extend(note_after(&plan.library, skill, false, &lines));
+                out.extend(lines);
+            }
             Step::Keep { skill, why } => out.push(Line::said(format!("{title}: {skill}: {why}"))),
             Step::Refuse { skill, why, .. } => out.push(Line::failed(format!("{title}: {skill}: {why}"))),
         }
@@ -431,6 +576,7 @@ pub fn apply(plan: &Plan) -> Vec<Line> {
 /// Takes the links to a skill away from every agent, before the skill is taken out of the library: a link to a copy
 /// that is gone would only be in the way.
 pub fn forget(library: &Library, folders: &Folders, name: &str) -> Vec<Line> {
+    unmark(library, &[name.to_string()]);
     let mut out = Vec::new();
     for agent in Agent::all().iter().copied().filter(|agent| agent.has_skills() && folders.here(*agent)) {
         let plan = skills_plan(library, agent, folders, &[name.to_string()], true);
@@ -455,6 +601,7 @@ pub fn forget_plugin_skills(library: &Library, folders: &Folders, plugin_id: &st
             }
         }
         if !names.is_empty() {
+            unmark(library, &names);
             let plan = skills_plan(library, agent, folders, &names, true);
             out.extend(apply(&plan).into_iter().filter(|line| !line.bad));
         }
@@ -486,6 +633,7 @@ pub fn prune_disabled_plugin_skills(library: &Library, folders: &Folders) -> Vec
             }
         }
         if !names.is_empty() {
+            unmark(library, &names);
             let plan = skills_plan(library, agent, folders, &names, true);
             out.extend(apply(&plan).into_iter().filter(|line| !line.bad));
         }
@@ -495,6 +643,9 @@ pub fn prune_disabled_plugin_skills(library: &Library, folders: &Folders) -> Vec
 
 #[cfg(test)]
 mod copy_tests;
+
+#[cfg(test)]
+mod opencode_reads_claude_tests;
 
 #[cfg(test)]
 mod earlier_library_tests;
