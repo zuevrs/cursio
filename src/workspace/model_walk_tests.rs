@@ -183,6 +183,7 @@ const THE_SAME_PANEL: &str = "opens the sessions that the walk's `Sessions` open
 const NEEDS_TWO_AGENTS: &str = "needs two tabs that have an agent in them; the panes of the walk are stand-ins that run none, so the command would only do nothing";
 const A_WINDOW_OF_ITS_OWN: &str = "takes the agent in front out into a second window, which the walk's one window does not have, and needs an agent that runs, which its stand-in panes are not";
 const A_GLANCE: &str = "shows what the window keeps away at rest for a few seconds, and a clock and a timer of the window's own end it: the walk's window hides nothing at the top, and a drawing that comes and goes is no part of the model";
+const A_TASK_RUN: &str = "types the project's command into a new tab of a task's Worktree, which is a real program with a port; the walk has no task and starts no program";
 const A_MUTE: &str = "mutes the tab in front or lets it speak again: what a muted tab holds back is told to the system (a banner, a sound, the Dock's number), which the walk has no ears for, and no check of it reads the arrangement";
 
 /// Every command, and whether the walk draws it. No `_` arm: a new `Command` is placed here before it compiles.
@@ -303,6 +304,7 @@ fn part_of(command: Command) -> Part {
         // The link to the file that is looked at, on the page of the host of the remote: the walk opens no file.
         CopyRemoteLink => Part::Out(THE_LINK_OF_A_FILE),
         // Git, GitHub, a project's state.
+        RunTask | TestTask | BuildTask | StopTaskRun => Part::Out(A_TASK_RUN),
         NewTask | ArchiveTask | ClearBuildOutput | CleanUpBranches | Commit | Push | CreatePullRequest | StageAll | AskCommit | AskCommitPush | AskPullRequest
         | AskReview | AskFixComments | AskConflicts | HandOffIssue | HandOffIssueHere | OpenRepository | SessionNote | ShowMoreLines | NextUnviewed | PreviousFile | MarkAllViewed
         | ClearViewed | OpenFileAtRevision => Part::Out(GIT),

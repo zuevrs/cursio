@@ -322,7 +322,8 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
 
 /// The picture of a line that only the head has. `pane_view`, `managers` and the carry lines make these rows and know no pictures; the menu gives
 /// the ones that are an act a picture of the window's own set, so that a line that is not of the screen's menu is not the one without it. What is a
-/// fact (a branch, a status, a count of subagents) and what has no settled picture has none, and the menu keeps its place free.
+/// fact (a branch, a status, a count of subagents) and what has no settled picture has none, and the menu keeps its place free. `Stop task run` is of the second kind on purpose: a stop is
+/// the one square of `controls::stop_mark`, which a button draws, and no menu row draws another.
 fn head_line_icon(key: &str) -> Option<&'static str> {
     Some(match key {
         "find-in-thread" => assets::SEARCH,
@@ -330,6 +331,9 @@ fn head_line_icon(key: &str) -> Option<&'static str> {
         "export-thread" | "export-thread-markdown" => assets::FILE_TEXT,
         "notices" => assets::BELL,
         "services" => assets::PLUG,
+        "task-run" => assets::PLAY,
+        "task-test" => assets::CHECK,
+        "task-build" => assets::WRENCH,
         "agent-settings" | "omp-settings" => assets::SETTINGS,
         "processes" => assets::LIST,
         "form-screen" => assets::TERMINAL,

@@ -211,6 +211,11 @@ pub(super) enum HeaderMenuDo {
     ExportThreadMarkdown,
     /// Brings the `New` line of the Thread in the pane back over the work of its last turn (`workspace/thread_unread.rs`, b3289): a line of the head menu of a Thread that has work that was looked at.
     MarkThreadUnread,
+    /// Starts the dev command, the tests or the build of the Task that the pane's folder is in, in a tab of their own (`workspace/tasks/run.rs`, b1720): a line of the head menu of a pane in a Task
+    /// whose project has the command.
+    RunTask(crate::worktree::run::Action),
+    /// Ends the dev server that `RunTask` started for the pane's Task: a line of the same menu while the server is up.
+    StopTaskRun,
 }
 
 /// The name of the head menu's line for an agent's settings: omp's keeps the name that its scripts click, and the pages that read the
@@ -1025,6 +1030,7 @@ impl Workspace {
         if services {
             rows.push(("Services\u{2026}".to_string(), "services".to_string(), HeaderMenuDo::Services, true));
         }
+        rows.extend(self.task_run_rows(id, cx));
         if let Some(count) = running.as_ref().map(|running| running.count).or(thread_running) {
             // The count is a bare number after the name: the line says what it is, and the head says it with its word.
             rows.push((format!("{} \u{b7} {}", crate::words_running::PROCESSES.name, count), "processes".to_string(), HeaderMenuDo::Processes, true));
@@ -1215,6 +1221,8 @@ impl Workspace {
             HeaderMenuDo::ExportThread => self.export_thread(id, window, cx),
             HeaderMenuDo::ExportThreadMarkdown => self.export_thread_markdown(id, window, cx),
             HeaderMenuDo::MarkThreadUnread => self.mark_thread_unread(id, cx),
+            HeaderMenuDo::RunTask(action) => self.run_task_of_pane(id, action, window, cx),
+            HeaderMenuDo::StopTaskRun => self.stop_task_of_pane(id, cx),
         }
         cx.notify();
     }

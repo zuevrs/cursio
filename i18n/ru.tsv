@@ -3504,3 +3504,26 @@ The folders to go to are {}'s: a window of another computer lists none.	Папк
 The recent paths are {}'s: a window of another computer lists none.	Недавние пути — те, что запомнил {}: окно другого компьютера их не показывает.
 The recent folders are {}'s: a window of another computer lists none.	Недавние папки — те, что запомнил {}: окно другого компьютера их не показывает.
 {} has no session with that number, so nothing was opened.	{}: сессии с таким номером нет, поэтому ничего не открыто.
+# Run it: Run, Test and Build for a Task, each with a port of its own (src/worktree/run.rs, src/workspace/tasks/run.rs; the palette and the pane menu)
+Run task	Запустить задачу
+Test task	Запустить тесты задачи
+Build task	Собрать задачу
+Stop task run	Остановить запуск задачи
+Starts the dev command in the task's Worktree on a port of its own, and opens the Browser on it	Запускает команду разработки в рабочем дереве задачи на собственном порту и открывает на нём Браузер
+run task dev server start serve preview port localhost browser worktree npm pnpm yarn cargo open	запустить задача сервер разработки dev старт порт localhost браузер рабочее дерево npm pnpm yarn cargo открыть
+test task tests check worktree run jest pytest cargo npm	тест тесты проверка задача рабочее дерево запуск jest pytest cargo npm
+build task compile bundle release worktree run cargo npm make	сборка собрать задача компиляция рабочее дерево запуск cargo npm make
+stop task run dev server end kill quit port ctrl c worktree	остановить стоп задача запуск сервер завершить убить порт ctrl c рабочее дерево
+There is no dev command in this project: a script, target or service named dev, start or serve gives one	В этом проекте нет команды разработки: её задаёт скрипт, цель или служба с именем dev, start или serve
+There is no test command in this project: a script, target or service named test gives one	В этом проекте нет команды проверки: её задаёт скрипт, цель или служба с именем test
+There is no build command in this project: a script, target or service named build gives one	В этом проекте нет команды сборки: её задаёт скрипт, цель или служба с именем build
+This tab is not in a task that Cursio made.	Эта вкладка не в задаче, созданной в Cursio.
+No port is free for this task's run	Для запуска этой задачи нет свободного порта
+Started {service} in {task} on port {port}	Запущено {service} в задаче {task} на порту {port}
+Restarted {service} in {task} on port {port}	Перезапущено {service} в задаче {task} на порту {port}
+Started {service} in {task}	Запущено {service} в задаче {task}
+Restarted {service} in {task}	Перезапущено {service} в задаче {task}
+Nothing runs in {task} from here	В задаче {task} отсюда ничего не запущено
+Stopped {service} in {task}	Остановлено {service} в задаче {task}
+{task} is up on port {port}: opened in the Browser	Задача {task} запущена на порту {port}: открыта в Браузере
+{task} is up on port {port}: open localhost:{port} in the Browser	Задача {task} запущена на порту {port}: откройте localhost:{port} в Браузере
