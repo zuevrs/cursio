@@ -1783,7 +1783,6 @@ Previous match	Предыдущее совпадение
 Shift Enter	Shift Enter
 Next match	Следующее совпадение
 Enter	Enter
-Esc	Esc
 # src/workspace/card/preview/go_to.rs
 Go to line (1 to {count})	Перейти к строке (от 1 до {count})
 A line from 1 to {count}	Строка от 1 до {count}
@@ -1823,7 +1822,6 @@ Yesterday	Вчера
 This month	В этом месяце
 Active again	Снова активные
 Archived	Архивные
-Earlier	Раньше
 Ungrouped	Без группы
 # src/workspace/card/session_hidden.rs
 {count} hidden	Скрыто: {count}
@@ -2568,7 +2566,6 @@ Review the work. Opens the Board with these agents in front.	Проверить 
 Confirm	Подтвердить
 Stop all	Остановить всех
 Stop	Остановить
-Send	Отправить
 # src/chat_ui/helper_intro.rs
 Helper of	Помощник агента
 Brief from {name}	Задание от {name}
