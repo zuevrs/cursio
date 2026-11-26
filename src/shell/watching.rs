@@ -46,14 +46,14 @@ pub(super) struct Watching {
     menus: HashMap<rail::Key, FarMenu>,
     /// A pane to bring to the front when its computer is open.
     reveal: Option<(String, u32)>,
-    /// A choice of the new tab's page that waits for the Computer it was aimed at to be open (`Shell::start_on`).
+    /// A start that waits for the Computer it names to be open (`Shell::start_on`).
     start: Option<(String, PageStart)>,
     /// How many asks were made, for tests.
     asks: u32,
 }
 
-/// What a cell of a new tab's page that was aimed at a Computer asks that Computer's window to start: the cell (an agent's id, or the Terminal's), the folder chosen for it (none: where the
-/// shell begins) and the words typed on the page.
+/// What a Computer's window is asked to start when it is gone to for a start: what is chosen (`agent_list::NEW_THREAD`, `NEW_TAB`, an agent's id or the Terminal's), the folder for it (none:
+/// where the shell begins) and the words that came with it.
 pub(super) struct PageStart {
     pub(super) id: String,
     pub(super) folder: Option<std::path::PathBuf>,
@@ -591,7 +591,7 @@ impl Shell {
         self.show(window, cx);
     }
 
-    /// A cell of a new tab's page that was aimed at the Computer `name` was chosen (`WorkspaceEvent::StartOnComputer`): that Computer comes to the front and the tab the cell names is
+    /// The Computer `name` is gone to for a start (`WorkspaceEvent::StartOnComputer`): that Computer comes to the front and what is chosen is
     /// started in its own window. One that is open starts it at once; one that is being reached or is not open is opened (the window connects, as it does for a chip) and the choice waits
     /// for it (`connected`); one that cannot be reached is shown as it is, and nothing is started. A name that is no Computer of the settings is no place to start in.
     pub(super) fn start_on(&mut self, name: &str, start: PageStart, window: &mut Window, cx: &mut Context<Self>) {

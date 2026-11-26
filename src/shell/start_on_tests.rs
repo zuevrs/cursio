@@ -1,4 +1,4 @@
-//! A cell of the new tab's page that was aimed at a Computer starts THERE (`Shell::start_on`, from `WorkspaceEvent::StartOnComputer`, the owner's A979i): a Computer that is
+//! A start that names a Computer happens THERE (`Shell::start_on`, from `WorkspaceEvent::StartOnComputer`, the owner's A979i): a Computer that is
 //! open comes to the front and its own window makes the tab; one that is being reached waits for it, and the tab is made the moment it is there; one that cannot be
 //! reached is shown as it is, and nothing waits on for the next. The shell is GPUI's test platform over sessions that are closed (as `far_tabs_tests`), so nothing is
 //! started or reached: a computer is "reached" by handing the shell its connection as ssh would.
@@ -17,9 +17,12 @@ struct Opened {
 
 /// The shell of a person who keeps the vertical list, with this Mac's window only.
 fn opened(cx: &mut TestAppContext) -> Opened {
+    opened_with(cx, Config { tabs: TabsLayout::Vertical, ..Config::default() })
+}
+
+fn opened_with(cx: &mut TestAppContext, config: Config) -> Opened {
     let guard = crate::probe::lock_window();
     crate::welcome_ui::stand_in_agents(Vec::new());
-    let config = Config { tabs: TabsLayout::Vertical, ..Config::default() };
     let (handle, shell) = cx.update(|cx| {
         gpui_kit::init(cx);
         gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
@@ -118,4 +121,23 @@ fn a_choice_aimed_at_a_computer_that_is_being_reached_waits_for_it_and_one_that_
     asked(cx, &o, "next-box");
     answered(cx, &o, "next-box", true);
     assert_eq!(tabs_of(cx, &o, 4), base, "a Computer that opens later has only what it opens with");
+}
+
+#[gpui_kit::test]
+fn new_tab_on_a_computer_comes_as_a_choice_that_names_no_agent_and_its_window_makes_the_tab_that_its_plus_makes(cx: &mut TestAppContext) {
+    let config = Config { tabs: TabsLayout::Vertical, new_tab: Some(crate::config::NewTabOpens::Terminal), ..Config::default() };
+    let o = opened_with(cx, config);
+    asked(cx, &o, "build-box");
+    answered(cx, &o, "build-box", true);
+    let before = tabs_of(cx, &o, 1);
+    // `New tab on build-box`: no agent, no folder and no words (`agent_list::NEW_TAB`).
+    start(cx, &o, "build-box", crate::chat_ui::agent_list::NEW_TAB, None, "");
+    assert_eq!(front(cx, &o), 1, "the Computer is in front");
+    assert_eq!(tabs_of(cx, &o, 1), before + 1, "and its own window made the tab that its plus makes");
+    // A Computer that is being reached is waited for, as it is for a cell: it opens with what it opens with, and the tab is made the moment it is there.
+    asked(cx, &o, "slow-box");
+    start(cx, &o, "slow-box", crate::chat_ui::agent_list::NEW_TAB, None, "");
+    assert_eq!(front(cx, &o), 2, "the window is on the Computer while it is reached");
+    answered(cx, &o, "slow-box", true);
+    assert_eq!(tabs_of(cx, &o, 2), before + 1, "its window made the tab when it was there");
 }

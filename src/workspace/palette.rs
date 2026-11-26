@@ -1015,7 +1015,7 @@ impl Workspace {
             Choice::Schedule(name) => self.run_schedule(name, cx),
             Choice::Revision { path, rev } => self.preview_open_at(&path, &rev, window, cx),
             Choice::Machine(name) => cx.emit(WorkspaceEvent::OpenMachine(name)),
-            // `New Thread on computer...` (b3539): that computer comes to the front and the Thread is started in its window, as a cell of a new tab's page that was aimed at it is (`Shell::start_on`).
+            // `New Thread on computer...` (b3539): that computer comes to the front and the Thread is started in its window, as `New tab on <Computer>` at its heading starts a tab (`Shell::start_on`).
             Choice::ThreadOn(computer) => cx.emit(WorkspaceEvent::StartOnComputer { computer, id: crate::chat_ui::agent_list::NEW_THREAD.to_string(), folder: None, words: String::new() }),
             // Written into the config first, and then gone to: the window takes the events in this order.
             Choice::SshHost(name) => {

@@ -115,14 +115,14 @@ fn page_window(cx: &mut TestAppContext, list: AgentList, width: f32, height: f32
 }
 
 #[gpui_kit::test]
-fn the_page_is_one_column_a_little_above_the_middle_with_the_gaps_of_the_scale_and_its_chips_at_the_left_of_the_grid(cx: &mut TestAppContext) {
+fn the_page_is_one_column_a_little_above_the_middle_with_the_gaps_of_the_scale_and_its_chip_at_the_left_of_the_grid(cx: &mut TestAppContext) {
     let (_guard, _handle, view, boxes) = page_window(cx, the_list(), 1024.0, 760.0);
     let (page, title, quiet) = (at(&boxes, "chat-start-page"), at(&boxes, "chat-start-title"), at(&boxes, "chat-start-quiet"));
-    let (chips_folder, chips_where, hint) = (at(&boxes, "chat-new-folder"), at(&boxes, "chat-new-where"), at(&boxes, "chat-start-hint"));
+    let (chips_folder, hint) = (at(&boxes, "chat-new-folder"), at(&boxes, "chat-start-hint"));
     assert_eq!((page.0, page.1, page.2, page.3), (0.0, 0.0, 1024.0, 760.0), "the page fills the pane");
     let cells = TILES.map(|name| at(&boxes, name));
-    // The order of the column, top to bottom: the title, its quiet line, the row of chips, the cells, the hint, and the gaps between them are rungs of the scale: 8, 24, 16 and 24.
-    assert!(chips_folder.1 == chips_where.1 && bottom(cells[0]) <= hint.1, "the chips in one row, the cells over the hint: {chips_folder:?} {chips_where:?} {cells:?} {hint:?}");
+    // The order of the column, top to bottom: the title, its quiet line, the chip, the cells, the hint, and the gaps between them are rungs of the scale: 8, 24, 16 and 24.
+    assert!(bottom(cells[0]) <= hint.1, "the cells over the hint: {chips_folder:?} {cells:?} {hint:?}");
     for (what, got, want) in [
         ("under the title", quiet.1 - bottom(title), 8.0),
         ("from the quiet line to the chips", chips_folder.1 - bottom(quiet), 24.0),
@@ -131,9 +131,9 @@ fn the_page_is_one_column_a_little_above_the_middle_with_the_gaps_of_the_scale_a
     ] {
         assert!((got - want).abs() <= 0.5, "the gap {what} is {want}, not {got}");
     }
-    // The type's boxes: a title of 28 over a line of 16, chips of 28, and one line of the hint as high as its key caps (18).
+    // The type's boxes: a title of 28 over a line of 16, a chip of 28, and one line of the hint as high as its key caps (18).
     assert!((title.3 - 28.0).abs() <= 0.5 && (quiet.3 - 16.0).abs() <= 0.5 && (hint.3 - 18.0).abs() <= 0.5, "the lines of the head and of the hint: {title:?} {quiet:?} {hint:?}");
-    assert!((chips_folder.3 - 28.0).abs() <= 0.5 && (chips_where.3 - 28.0).abs() <= 0.5, "chips are 28 high: {chips_folder:?} {chips_where:?}");
+    assert!((chips_folder.3 - 28.0).abs() <= 0.5, "the chip is 28 high: {chips_folder:?}");
     // One column, centred: the title, its line and the hint are across the middle of the pane, and the cells are ONE grid: four of 136 by 72 with 12 points between them.
     for (name, one) in [("title", title), ("quiet line", quiet), ("hint", hint)] {
         assert!((middle(one) - 512.0).abs() <= 1.5, "{name} is across the middle: {one:?}");
@@ -143,9 +143,8 @@ fn the_page_is_one_column_a_little_above_the_middle_with_the_gaps_of_the_scale_a
     assert!(cells.iter().all(|cell| (cell.2 - 136.0).abs() <= 0.5 && (cell.3 - 72.0).abs() <= 0.5), "each cell is 136 by 72, the Terminal's too: {cells:?}");
     assert!(cells.windows(2).all(|pair| (pair[1].0 - (pair[0].0 + pair[0].2) - 12.0).abs() <= 0.5 && (pair[1].1 - pair[0].1).abs() <= 0.5), "one row, in order, 12 points apart: {cells:?}");
     assert!((row.1 - row.0 - 580.0).abs() <= 0.5, "four cells and three gaps are 580 wide: {cells:?}");
-    // The chips stand at the grid's left edge, 8 points apart, and are not centred on their own.
-    assert!((chips_folder.0 - cells[0].0).abs() <= 0.5, "the first chip starts where the grid does: {chips_folder:?} {cells:?}");
-    assert!((chips_where.0 - (chips_folder.0 + chips_folder.2) - 8.0).abs() <= 0.5, "8 points between the two chips: {chips_folder:?} {chips_where:?}");
+    // The chip stands at the grid's left edge and is not centred on its own.
+    assert!((chips_folder.0 - cells[0].0).abs() <= 0.5, "the chip starts where the grid does: {chips_folder:?} {cells:?}");
     // A little above the middle of the pane: its middle is over the pane's, by a few points and not by many.
     let column_middle = (title.1 + bottom(hint)) / 2.0;
     assert!(column_middle < 380.0 && 380.0 - column_middle <= 40.0, "the column's middle {column_middle} is a little over the pane's 380");
@@ -541,18 +540,18 @@ fn every_tile_is_a_stop_of_the_tab_key_and_is_named_for_a_script(cx: &mut TestAp
         assert!(boxes.contains_key(name), "{name}: {:?}", start_names(&boxes));
     }
     assert!(!boxes.contains_key("chat-start-grid"), "the old grid's name is gone: the page is the one component");
-    // Tab walks the page in the order it is drawn in. Mended to the new fact (build321_new_tab_pickers_work, his A931d): the two chips are buttons now (the folder's and the
-    // Computer's), so they are stops of the Tab key, and they stand over the tiles, so they come first.
+    // Tab walks the page in the order it is drawn in. Mended to the new fact (build321_new_tab_pickers_work, his A931d): the chip is a button (the folder's), so it is a stop of
+    // the Tab key, and it stands over the tiles, so it comes first.
     page_has_the_keyboard(cx, handle, &view);
     let mut stops = Vec::new();
-    for _ in 0..TILES.len() + 2 {
+    for _ in 0..TILES.len() + 1 {
         cx.simulate_keystrokes(handle, "tab");
         let at = cx.update_window(handle, |_, window, _| crate::controls::stop_here(window)).unwrap();
         stops.push(at.unwrap_or_default());
     }
-    let mut want = vec!["chat-new-folder", "chat-new-where"];
+    let mut want = vec!["chat-new-folder"];
     want.extend(TILES);
-    assert_eq!(stops, want, "Tab goes from chip to chip and then from tile to tile, in the order of the page");
+    assert_eq!(stops, want, "Tab goes from the chip to the tiles, and from tile to tile, in the order of the page");
 }
 
 #[gpui_kit::test]

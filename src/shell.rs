@@ -104,7 +104,7 @@ mod tab_mute_tests;
 mod far_tabs;
 #[cfg(all(test, feature = "offscreen"))]
 mod far_tabs_tests;
-// A cell of the new tab's page that was aimed at a Computer starts there (`start_on`, the owner's A979i).
+// A start that names a Computer happens there (`start_on`, the owner's A979i).
 #[cfg(all(test, feature = "offscreen"))]
 mod start_on_tests;
 // The sheet that edits a colour scheme, and the window as its preview (`build185_rex_theme_editor`).
@@ -849,7 +849,7 @@ impl Shell {
                 });
                 // Its tabs are known now: the list of the window in front has them under the computer's heading.
                 self.publish_far_tabs(Some(ix), cx);
-                // A choice of a new tab's page that was aimed at this computer while it was being reached (`start_on`): the computer comes to the front and the tab is made in its window.
+                // A start that named this computer while it was being reached (`start_on`): the computer comes to the front and the tab is made in its window.
                 if let Some(start) = self.far.take_start(name) {
                     self.select(ix, window, cx);
                     workspace.update(cx, |workspace, cx| workspace.start_choice(&start.id, start.folder, &start.words, window, cx));

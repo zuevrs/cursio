@@ -421,6 +421,13 @@ impl Workspace {
         }
     }
 
+    /// `New tab on <Computer>` (the plus at the heading of the computer at `ix`): that computer is gone to, and its own window makes the tab that its plus makes
+    /// (`WorkspaceEvent::StartOnComputer`, `Shell::start_on`, `Workspace::start_choice`). A computer is a place that a person goes to, and the page of a new tab asks nothing about where.
+    pub(super) fn new_tab_on_computer(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(chip) = self.machines.read(cx).chips.get(ix).cloned() else { return };
+        cx.emit(WorkspaceEvent::StartOnComputer { computer: chip.name.to_string(), id: crate::chat_ui::agent_list::NEW_TAB.to_string(), folder: None, words: String::new() });
+    }
+
     /// A row of the computer at `ix` was pressed: that computer comes to the front and the tab is gone to. While its link is down the press goes no
     /// further than the computer, as the press on its heading does.
     pub(in crate::workspace) fn far_row_pressed(&mut self, ix: usize, tab: u64, cx: &mut Context<Self>) {

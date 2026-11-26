@@ -13,15 +13,13 @@ use super::agent_switch::{agent_for_new_thread, as_asked, has_spare_agent, same_
 use super::*;
 use crate::catalogue::{self, Kind as EntryKind};
 use crate::chat_ui::agent_list;
-use crate::chat_ui::start_page::{self, Chips, PageAim, PageEvent, Sources, StartPage};
+use crate::chat_ui::start_page::{self, Chips, PageEvent, Sources, StartPage};
 use crate::far::Question;
 use super::agent_switch::is_a_row;
 
 /// The page of the window that has no tab, which the window holds from its first frame as such, with what it hears of it.
 pub(super) struct EmptyPage {
     pub(super) page: Entity<StartPage>,
-    /// Where the page is aimed, as the page of a tab is (`aim_empty_page`): the Computer that what is chosen on it is started on, and the folder of it that was chosen. None while it is for this Mac.
-    aim: Option<PageAim>,
     _heard: Subscription,
 }
 
@@ -177,10 +175,6 @@ impl Workspace {
     /// same pane (`pick_agent`, which notes the choice as the agent last used in the folder, and keeps what was typed as the draft of the Thread that follows); with ⌥ a new tab
     /// is made for it in the folder of this one and the page stays as it is.
     pub(super) fn page_pick(&mut self, pane: PaneId, id: &str, alt: bool, window: &mut Window, cx: &mut Context<Self>) {
-        // A page that is aimed at a Computer starts there, whatever the tile (`page_starts_on_computer`).
-        if self.page_starts_on_computer(pane, id, alt, window, cx) {
-            return;
-        }
         if !alt {
             self.pick_agent(pane, id, false, window, cx);
             return;
@@ -240,75 +234,35 @@ impl Workspace {
         let page = cx.new(|_| StartPage::new(theme, focus, sources, 0.0));
         let heard = cx.subscribe_in(&page, window, |this, _, event: &PageEvent, window, cx| match event {
             PageEvent::Chose { id, alt, text } => this.empty_chose(id, *alt, text, window, cx),
-            // The two chips: their lists open under them (`page_pickers`). The window with no tab has no pane, and a folder chosen there makes its first tab in that folder.
+            // The chip's list opens under it (`page_pickers`). The window with no tab has no pane, and a folder chosen there makes its first tab in that folder.
             PageEvent::Folder { at } => this.open_picker(None, super::page_pickers::Picker::Folder, *at, window, cx),
-            PageEvent::Where { at } => this.open_picker(None, super::page_pickers::Picker::Place, *at, window, cx),
         });
-        self.empty_page = Some(EmptyPage { page: page.clone(), aim: None, _heard: heard });
+        self.empty_page = Some(EmptyPage { page: page.clone(), _heard: heard });
         page
     }
 
-    /// What the page of the window with no tab says of where its first tab will run: the start folder, and this Mac (or the computer in front); where the page is aimed at a Computer
-    /// (`aim_empty_page`), that Computer and its folder.
+    /// What the page of the window with no tab says of where its first tab will run: the start folder.
     pub(super) fn empty_chips(&self) -> Chips {
-        if let Some(aim) = self.empty_aim() {
-            return start_page::aimed_chips(aim, self.this_mac_label());
-        }
-        start_page::chips_for(super::start_directory().as_deref(), None, self.machine.clone(), self.this_mac_label())
-    }
-
-    /// Where the page of the window with no tab is aimed: none while it is for this Mac.
-    pub(super) fn empty_aim(&self) -> Option<&PageAim> {
-        self.empty_page.as_ref()?.aim.as_ref()
-    }
-
-    /// A place was chosen in the list under the chip of the page of the window with no tab, in a window of this Mac: the page is aimed at that Computer, or (for This Mac) at this Mac again, as
-    /// the page of a tab is (`aim_page`). Nothing moves: the window is not taken to the Computer and no tab is made, the chip says that Computer, the folders are its own and the cells of
-    /// agents stop saying how an agent stands on this Mac; what is chosen on the page is started there (`empty_chose`). The Computer it was aimed at before keeps the folder that was chosen for it.
-    pub(super) fn aim_empty_page(&mut self, name: String, mac: bool, cx: &mut Context<Self>) {
-        let Some(held) = self.empty_page.as_mut() else { return };
-        let aim = (!mac).then(|| {
-            let kept = held.aim.clone().filter(|aim| aim.computer == name);
-            kept.unwrap_or(PageAim { computer: name, folder: None })
-        });
-        held.aim = aim.clone();
-        held.page.update(cx, |page, cx| {
-            page.set_aimed(aim.is_some(), cx);
-            cx.notify();
-        });
-        cx.notify();
-    }
-
-    /// The folder that was chosen under the chip of the page of the window with no tab while it is aimed at a Computer: the Computer's own, which is only noted on the page. Whether the page
-    /// was aimed (a page that is not has its folder make the first tab, `aim_at_folder`).
-    pub(super) fn aim_empty_page_at_folder(&mut self, dir: PathBuf, cx: &mut Context<Self>) -> bool {
-        let Some(held) = self.empty_page.as_mut() else { return false };
-        let Some(aim) = held.aim.as_mut() else { return false };
-        aim.folder = Some(dir);
-        held.page.update(cx, |_, cx| cx.notify());
-        cx.notify();
-        true
+        start_page::chips_for(super::start_directory().as_deref(), None)
     }
 
     /// A tile was chosen on the page of the window with no tab: the tab it names is made, in the start folder, and what was typed is in the field of its Thread. A tab that
-    /// cannot be made says so in the window's own line. Where the page is aimed at a Computer what it names is started THERE, in the folder that was chosen for it, with what was typed
-    /// (`WorkspaceEvent::StartOnComputer`, as the page of a tab says it): this window stays as it is, with no tab. The Browser is this Mac's whatever the page is aimed at.
+    /// cannot be made says so in the window's own line.
     fn empty_chose(&mut self, id: &str, _alt: bool, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if id != agent_list::BROWSER
-            && let Some(aim) = self.empty_aim().cloned()
-        {
-            cx.emit(WorkspaceEvent::StartOnComputer { computer: aim.computer, id: id.to_string(), folder: aim.folder, words: text.to_string() });
-            return;
-        }
         self.start_choice(id, super::start_directory(), text, window, cx);
     }
 
-    /// The tab that tile `id` names is made in `cwd`, and what was typed is in the field of its Thread: the way of the window with no tab, and of a page of this Mac that was aimed at this
-    /// Computer, whose choice the shell brings here (`Shell::start_on`). A tab that cannot be made says so in the window's own line.
+    /// The tab that tile `id` names is made in `cwd`, and what was typed is in the field of its Thread: the way of the window with no tab, and of a Computer's window that the shell brings
+    /// to the front for a choice that names it (`Shell::start_on`). A tab that cannot be made says so in the window's own line.
     pub(crate) fn start_choice(&mut self, id: &str, cwd: Option<PathBuf>, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         // `New Thread on computer...` (b3539) names no agent: the window of the computer starts the Thread that its own New Thread starts, with the agent that it takes.
         if id == agent_list::NEW_THREAD {
             self.new_chat(window, cx);
+            return;
+        }
+        // `New tab on <Computer>` names nothing either: the tab is what the plus of this window makes.
+        if id == agent_list::NEW_TAB {
+            self.open_new_tab(window, cx);
             return;
         }
         // The window of a Computer starts an agent THERE, so the agent is judged by the programs that Computer has and not by those of this Mac (`found` is what this Mac has, in every
