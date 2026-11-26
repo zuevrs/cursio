@@ -150,7 +150,7 @@ impl Workspace {
     /// The group of lines under the row of a tab: a column of quiet lines, indented to where the row's title starts, one for each busy pane. A group that is going (the panes
     /// stopped, so the row no longer has lines) is drawn from the lines the list kept of it, for as long as it has any clearness (`MorphMemory::lines_of`). While the group is
     /// on its way in or out it is a box as tall as `parts` says and as clear, cut at its end: the lines come out from under the name, and the rows after it slide.
-    pub(super) fn side_each(&self, row: &Row, parts: &Parts, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn side_each(&self, row: &Row, parts: &Parts, beside: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let ix = row.place;
         let kept;
         let shown: &[Each] = if model::each_of(row).is_empty() {
@@ -159,15 +159,16 @@ impl Workspace {
         } else {
             model::each_of(row)
         };
-        let lines: Vec<gpui_kit::AnyElement> = shown.iter().enumerate().map(|(n, each)| self.side_each_line(row, n, each, window, cx)).collect();
+        let lines: Vec<gpui_kit::AnyElement> = shown.iter().enumerate().map(|(n, each)| self.side_each_line(row, n, each, beside, window, cx)).collect();
         let group = div().w_full().flex_none().flex().flex_col().children(lines);
         let group = if parts.moving { group.h(px(parts.each_height)).overflow_hidden().opacity(parts.each_clear) } else { group };
         probe::named(group, move || format!("side-each-{ix}")).into_any_element()
     }
 
     /// One line of the group: the dot, what the pane is, how it stands. A press picks the tab and gives the pane the keyboard; a tab carried over
-    /// the line is told to the list as it is over the row of its tab (below its middle, so that a drop is after the tab).
-    fn side_each_line(&self, row: &Row, n: usize, each: &Each, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// the line is told to the list as it is over the row of its tab (below its middle, so that a drop is after the tab). `beside` is what `side_row` says of it: the card of a line of the list
+    /// stands beside the list.
+    fn side_each_line(&self, row: &Row, n: usize, each: &Each, beside: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (ix, id, pane) = (row.place, row.tab, each.pane);
         // Whether the pointer is on the line: the x of a line is built for as long as it is, and not before, as the x of a row is.
@@ -187,6 +188,7 @@ impl Workspace {
         // What the tab knows of its panes is the card that opens when a line is rested on, as it is for the row (never while a menu of the tabs is open).
         let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some();
         let card = (!menu_open).then(|| self.facts_card(ix, each.title.clone(), Some(each.words.clone()), cx)).flatten().map(|build| self.counted_card(build));
+        let (card, listed) = if beside { (None, card.map(|build| Rc::new(build) as beside_card::Build)) } else { (card, None) };
         // The line of a pane that stands in the tab in front, whose Thread has its live line up, is told by that line: its loader stands still (A829).
         let mark = match each.status {
             Some(status) => mark::alone_in(status, row.front && self.pane_line_up(pane, cx), theme, ("side-each-mark", u64::from(pane) as usize)),
@@ -244,23 +246,17 @@ impl Workspace {
             }))
             .children(close)
             .when_some(card, |this, card| this.hoverable_tooltip(card));
-        // The pointer is told by the box that holds the line, which is the line's own: the line itself keeps the tone that it takes when it is pointed at.
-        div()
-            .id(("side-each-pointer", u64::from(pane)))
-            .w_full()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .on_hover(move |now, _, cx| {
-                pointed.update(cx, |pointed, cx| {
-                    if *pointed != *now {
-                        *pointed = *now;
-                        cx.notify();
-                    }
-                });
-            })
-            .child(probe::named(line, move || format!("side-each-{ix}-{n}")))
-            .into_any_element()
+        // The pointer is told by the box that holds the line, which is the line's own: the line itself keeps the tone that it takes when it is pointed at. The same box tells the window
+        // where the pointer rests, for the card that stands beside the list (`beside_card.rs`).
+        self.beside_box(
+            div().id(("side-each-pointer", u64::from(pane))).w_full().flex_none().flex().flex_col(),
+            beside_card::Key::Line(u64::from(pane)),
+            pointed,
+            listed,
+            cx,
+        )
+        .child(probe::named(line, move || format!("side-each-{ix}-{n}")))
+        .into_any_element()
     }
 
     /// The palette command: the other of the two, saved like the switch of Settings, Rail.

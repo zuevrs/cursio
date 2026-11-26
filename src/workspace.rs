@@ -57,6 +57,8 @@ pub(crate) mod sidebar_swipe;
 mod pinch_zoom;
 // The window's width follows the tab list's while the switch `window_follows_list` is on (his A1046a).
 mod sidebar_width;
+// The card of a row of the list stands beside the list, level with the row, and not at the pointer (`card_beside_sidebar`, b1706).
+mod beside_card;
 // The wheel over the list walks the tabs while the switch `tabs_wheel` is on (b1850, B3).
 mod sidebar_wheel;
 // The word `hidden` of `tabs_hide`: the tabs that no pointer brings (his A1046b).
@@ -245,6 +247,9 @@ mod agent_page_doors_tests;
 mod agent_switch_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_menu_card_tests;
+// The card of a row of the list stands beside the list (`beside_card.rs`, b1706).
+#[cfg(all(test, feature = "offscreen"))]
+mod beside_card_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod close_leaks_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -3215,6 +3220,8 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::frame_log::count("workspace");
+        // The rows of the list say, as they are drawn, which of them have a card to stand beside it (`beside_card.rs`).
+        self.sidebar.beside.begin_frame();
         // How the panes, the line round the pane in front and the list of tabs move is this window's word (`animation_style`), said before anything of them is laid out.
         crate::design::springs::set_style(self.config.animation_style);
         self.note_full_screen(window, cx);
@@ -3860,6 +3867,10 @@ impl Render for Workspace {
         }
         // The sessions of the project as a card, from the clock of the tabs along the top (`sessions_door.rs`): over the panes as the card of the eye is.
         if let Some(card) = self.render_sessions_card((f32::from(viewport.width), f32::from(viewport.height)), window, cx) {
+            root = root.child(card);
+        }
+        // The card of the row of the list that the pointer rests on, at the side of the list (`beside_card.rs`): over the panes and the drawer, under the menus.
+        if let Some(card) = self.render_beside_card(window, cx) {
             root = root.child(card);
         }
         // The question that the first run of a line of a key that runs a program asks (`key_run.rs`): over the panes, under the menus.
