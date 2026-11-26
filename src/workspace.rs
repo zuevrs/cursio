@@ -146,6 +146,8 @@ mod issue_chips;
 // The notes of the card of an update, picked from the changelog that the build carries (b1584).
 mod whats_new_notes;
 mod whats_new;
+// The question about a default key that moved: one card for each move, one at a time (his b4153).
+mod moved_keys;
 mod split_motion;
 mod pane_ring;
 mod pr_loop;
@@ -812,6 +814,9 @@ mod eye_group_tests;
 // The menu of the funnel for a person who has not chosen: both words stand and the new default is ticked (his b4160).
 #[cfg(all(test, feature = "offscreen"))]
 mod activity_default_tests;
+// The cards that ask about a default key that moved: once for a move, one at a time, behind what is new (his b4153).
+#[cfg(all(test, feature = "offscreen"))]
+mod moved_keys_tests;
 
 // The home that a window test has of its own (`t4`, b644).
 #[cfg(all(test, feature = "offscreen"))]

@@ -3740,3 +3740,7 @@ Changed {n} file	Изменён {n} файл	Изменено {n} файла	И�
 Pull request {number}: {title}	Пулл-реквест {number}: {title}
 Checks passed on pull request {number}	Проверки пулл-реквеста {number} пройдены
 {failed} of {total} checks failed on pull request {number}	Не прошли проверки пулл-реквеста {number}: {failed} из {total}
+{action} now uses {new}. Keep {old} instead?	{action}: теперь {new}. Оставить {old}?
+Keep {old}	Оставить {old}
+Use {new}	Использовать {new}
+{action} gives up {old}.	У «{action}» не останется {old}.

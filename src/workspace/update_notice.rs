@@ -359,6 +359,8 @@ pub(super) struct Notice {
     pub(super) covered: bool,
     /// The card that says Cursio was updated (`whats_new.rs`), while it is up: none when no card is due or it was put away.
     pub(super) whats_new: Option<super::whats_new::WhatsNew>,
+    /// The default keys that moved and are to be put to the person, one card at a time, and what the file says was asked (`moved_keys.rs`).
+    pub(super) moved_keys: super::moved_keys::State,
     /// The program that asks (`curl`), as `update_check_with` was given it: what `Check for Updates` runs (`update_now.rs`).
     pub(super) program: Option<OsString>,
     /// When the last look that a press of `Check for Updates` asked began (seconds since 1970): a second press within a minute asks nothing.
@@ -406,6 +408,7 @@ impl Default for Notice {
             waiting: false,
             covered: false,
             whats_new: None,
+            moved_keys: Default::default(),
             program: None,
             pressed: None,
             said: None,
@@ -579,6 +582,7 @@ impl Workspace {
         if crate::widgets::deterministic_clock() {
             let kept = Record::load(&path);
             self.update_learn(kept.clone(), false, cx);
+            self.moved_keys_learn();
             self.whats_new_learn(cx);
             let asked = match &repo {
                 Some(repo) => update_check::check_on(self.config.update_channel(), &program, repo, kept, update_check::now()),
@@ -600,6 +604,7 @@ impl Workspace {
                 let now = update_check::now();
                 this.update.waiting = this.config.check_updates() && ((repo.is_some() && update_check::due(&kept, now)) || update_check::agents::due(&kept, now));
                 this.update_learn(kept, false, cx);
+                this.moved_keys_learn();
                 this.whats_new_learn(cx);
             });
             if started.is_err() {
@@ -1135,6 +1140,10 @@ impl Workspace {
         // while it is up.
         if self.update.whats_new.is_some() {
             return self.render_whats_new(size, window, cx);
+        }
+        // The question about a default key that moved is about the same thing as what is new: what the version that was just started did. It comes after it, one card at a time (`moved_keys.rs`).
+        if !self.update.moved_keys.due.is_empty() {
+            return self.render_moved_keys(size, window, cx);
         }
         let card = self.update_card_now(cx)?;
         // The card is drawn for the first time now: what it speaks of is kept as shown once the frame is done.
