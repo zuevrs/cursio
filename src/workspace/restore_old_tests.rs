@@ -8,9 +8,11 @@ use super::popover_kit::window;
 use super::*;
 use gpui_kit::TestAppContext;
 
-/// What `docks_saved` makes of each layout of the last weeks: `(the sessions are open, (the panel at the right is open, its width))`, as the person had left them. Layouts that say
-/// nothing of the panels have both shut. The width that the panel at the left had is read and let go (his A1089a: the panel is a group of the list now), so it is not asked. A width of the panel at the
-/// right is a width in points (`Made::Points`): the share of the room is what a layout of this build keeps, and the first frame turns the old width into one.
+/// What `docks_saved` makes of each layout of the last weeks: `(the sessions are open, (the panel at the right is open, its width))`. The sessions are shut at every start whatever the layout
+/// says (his A1089a: they are plain rows of the list now, and the card of the strip is for the moment it is asked for), so the first of the pair is false for every layout, also for one that
+/// left them open; the key and the width that the panel at the left had are read and let go. The panel at the right opens as the person had left it, and layouts that say nothing of the
+/// panels have both shut. A width of the panel at the right is a width in points (`Made::Points`): the share of the room is what a layout of this build keeps, and the first frame turns
+/// the old width into one.
 #[test]
 fn the_panels_of_every_older_layout_open_as_they_were_left() {
     for (commit, text) in crate::config::restore_state_tests::HISTORY {
@@ -22,12 +24,12 @@ fn the_panels_of_every_older_layout_open_as_they_were_left() {
             // One card with three views: the files at the right.
             "f67faee5" => (false, (true, points(340.0))),
             "c3e730be" => (false, (true, points(300.0))),
-            // The same card, which showed the sessions: they are open now (a group of the list), and the width the card had is let go.
-            "9019b275" => (true, (false, None)),
-            // The sessions got their own panel, the files and the changes kept theirs.
-            "8b049152" => (true, (true, points(320.0))),
-            "21e5b05d" => (true, (true, None)),
-            "ae3cb676" => (true, (true, points(380.0))),
+            // The same card, which showed the sessions: it is no panel at the right, the width it had is let go, and the sessions are shut like at every start.
+            "9019b275" => (false, (false, None)),
+            // The sessions got their own panel once, the files and the changes kept theirs: what the layout said of the sessions is read and let go.
+            "8b049152" => (false, (true, points(320.0))),
+            "21e5b05d" => (false, (true, None)),
+            "ae3cb676" => (false, (true, points(380.0))),
             _ => (false, (false, None)),
         };
         assert_eq!(said, left, "{commit}");
