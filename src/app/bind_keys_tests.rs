@@ -168,8 +168,10 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // `Palette > Input`, put after the field's last line of keys where `field_keys_as` binds them: 316 + 2 = 318 on the stack, and the last line is still the one that it always was, two places later.
     // Mended again to the new fact in the key of the funnel of the tab list (b2515): two lines more, `alt-cmd-i` for Show only what the agents do in the Workspace and its quiet line in the Palette, each put
     // beside Show the board's where the table binds them: 318 + 2 = 320 on the stack, and the line that closes the offer is two places later (line 310 of the file).
+    // Mended again to the new fact in b4180 (the key back from the field of a Thread): one line more, `alt-shift-tab` for Go back from the field in the context of the Thread, put after End's two where the
+    // table binds it: 320 + 1 = 321 on the stack, and the line that closes the offer is one place later (line 311 of the file).
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 320);
+    assert_eq!(lines.len(), 321);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[310], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[311], "escape\tcursio::OfferClose\tOffering > Input");
 }

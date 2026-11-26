@@ -17,6 +17,7 @@ home	cursio::ThreadStart	Chat
 cmd-shift-up	cursio::ThreadStart	Chat
 end	cursio::ThreadEnd	Chat
 cmd-shift-down	cursio::ThreadEnd	Chat
+alt-shift-tab	cursio::ChatFieldBack	Chat
 cmd-shift-up	cursio::SelectLastOutput	Terminal
 cmd-shift-c	cursio::CopyLastOutput	Terminal
 cmd-shift-down	cursio::SelectBlockOutput	Terminal

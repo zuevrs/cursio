@@ -100,6 +100,8 @@ pub static ENTRIES: &[Entry] = &[
     keys("thread-page-down", &[at(CHAT, &["pagedown"])]),
     keys("thread-start", &[at(CHAT, &["home"])]),
     keys("thread-end", &[at(CHAT, &["end"])]),
+    // Alt-Shift-Tab is the switcher that Windows keeps for itself (`SYSTEM` in `windows_tests`) and Control-Shift-Tab is the list of the least recent agents (rule 5), so a PC has no free chord for it here.
+    no_key("chat-field-back", #[cfg(test)] "alt-shift-tab is the switcher that windows keeps for itself and control-shift-tab is the list of the least recent agents so a person gives it a key on the keyboard page"),
     keys("select-last-output", &[at(TERMINAL, &["ctrl-alt-up"])]),
     keys("copy-last-output", &[at(TERMINAL, &["ctrl-shift-u"])]),
     keys("select-block-output", &[at(TERMINAL, &["ctrl-alt-down"])]),

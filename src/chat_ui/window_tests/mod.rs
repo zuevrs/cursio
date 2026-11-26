@@ -760,6 +760,8 @@ mod user_open_box;
 mod compact_offer;
 // The keyboard among the lines that wait: Up from the field, the arrows, Escape, Right, Command-Backspace and Enter, through the window's own keymap.
 mod queue_walk_keys;
+// The key back from the field of a Thread, Option-Shift-Tab, which goes to the stop before the field whatever the agent lists (b4180, his A1131b).
+mod field_back;
 // The box that the Link button opens for the address when none is copied, in the bar's place with the keyboard in its line, and the paste of an address over selected words (b3279).
 mod link_editor;
 // Return in a list of the field: Shift and Return (and Return where Command and Return sends) begin the next item as one step of undo, and the key that sends still sends (b3280).

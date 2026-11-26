@@ -1,7 +1,8 @@
 //! The key that steps the mode of an agent from the field of the Thread (b3576; Cursor has it as its key for the mode): Shift-Tab asks the agent for the next mode of its list, going round to the
 //! first after the last, and asks the agent as the menu does (`ChatView::set`), so what comes back is what the chips already take and the note in the Thread says it as the menu's pick would.
 //!
-//! The key is the Thread's only where there is something to step: an agent that lists no mode leaves Shift-Tab to the window (it moves the keyboard back, as it did). The mode that asks about
+//! The key is the Thread's only where there is something to step: an agent that lists no mode leaves Shift-Tab to the window (it moves the keyboard back, as it did). For every agent, with modes or
+//! none, the keyboard goes back from the field with Option-Shift-Tab (`field_back`, the row `chat-field-back` of the keymap). The mode that asks about
 //! nothing (`ModeKind::FullAccess`) is never stepped into, so that a key that is pressed again and again, and without looking, never takes the questions away; it is taken from the menu only.
 
 use super::*;
@@ -34,5 +35,11 @@ impl ChatView {
         let (id, value) = (control.id.clone(), row.value.clone());
         self.access_pick(id, value, Some(called), cx);
         true
+    }
+
+    /// Option-Shift-Tab in the field: the keyboard goes to the stop before it, which is the last chip over the field and, where there is none, the strip of the person's messages. It is what Shift-Tab did for
+    /// every agent before it became the key of the mode, and a permission that waits is a stop of the same walk.
+    pub(super) fn field_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus_prev(cx);
     }
 }

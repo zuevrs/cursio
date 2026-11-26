@@ -878,6 +878,8 @@ impl ChatView {
                     cx.propagate();
                 }
             }))
+            // Option-Shift-Tab goes back from the field whatever the agent lists (`key_steps::field_back`): Shift-Tab is the mode's key where there is a mode to step.
+            .on_action(cx.listener(|this, _: &crate::actions::ChatFieldBack, window, cx| this.field_back(window, cx)))
             // The keys that bring back what was sent, and the paste of a picture, are asked before the
             // field is: it would move its caret, or take the paste for words, once they got to it.
             .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
