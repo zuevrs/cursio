@@ -15,11 +15,11 @@ const VOICE: &str = "Dictation is a Mac's alone: the step runs, and the window d
 const HELD: &str = "a scripted run only sets the flag, as on a Mac: an adapter is held on a Unix socket, so nothing is held on Windows and every Thread starts cold";
 const FLAG: &str = "a scripted run only sets the flag, as on a Mac, and the drop-down window and the Spaces that it is for are a Mac's: nothing on Windows moves";
 const ASKED: &str = "ssh is never asked through the window on Windows (BatchMode stays there), so no card of a question stands up to be typed in: the step says so and goes on";
-
+const GPU_CARD: &str = "the step runs, but the GPU card reads a Mac's own registry and says on Windows that this system does not tell which programs use the GPU, whatever the step gives";
 const FILE_ADDRESS: &str = "the step gives each path as the address `file://` and the path that a Mac's Services menu hands over, and a Windows path is not read in that form, so no file is found";
 
 /// Every step of the harness, in order of name, with `works` or why not.
-const STEPS: [(&str, &str); 121] = [
+const STEPS: [(&str, &str); 124] = [
     ("action", WORKS),
     ("active", WORKS),
     ("answer_paths", WORKS),
@@ -48,6 +48,10 @@ const STEPS: [(&str, &str); 121] = [
     ("ctlscroll", WORKS),
     ("dclick", WORKS),
     ("describe", WORKS),
+    // Mended to the new fact (b1708): the table is 123 rows, not 118, with three steps that give the Diagnostics page's cards an event, a reading of the GPU and a request for the console; each is read from what it calls, not run on Windows.
+    ("diagconsole", WORKS),
+    ("diagevent", WORKS),
+    ("diaggpu", GPU_CARD),
     ("dpi", WORKS),
     ("drag", WORKS),
     ("drop", WORKS),
@@ -101,7 +105,7 @@ const STEPS: [(&str, &str); 121] = [
     ("scrollpx", WORKS),
     ("selection", WORKS),
     ("serve", WORKS),
-    // Mended to the new fact (b2582): the table is 120 rows, not 118, with two steps that hand over what the Services menu gives: words go the road of a prompt's link, files are `file:` addresses of a Mac.
+    // The two steps of the same fact (b2582) that hand over what the Services menu gives: words go the road of a prompt's link, files are `file:` addresses of a Mac.
     ("services_ask", WORKS),
     ("services_attach", FILE_ADDRESS),
     ("settingsagent", WORKS),

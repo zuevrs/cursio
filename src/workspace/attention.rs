@@ -369,6 +369,9 @@ impl Workspace {
             return;
         };
         self.note_diary_agent(id, status.state, cx);
+        if was != Some(status.state) {
+            crate::diag_live::events::record(crate::diag_live::events::Kind::Agent, &format!("{}: {}", self.pane_name(id, cx), status.state.word()));
+        }
         // What the notification says is what every place says of the agent (`activity`): what it asks, how its turn ended, what failed.
         match notify::agent_kind(status.state) {
             Some(Kind::Waiting) => {

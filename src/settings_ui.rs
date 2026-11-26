@@ -166,6 +166,8 @@ mod computer_rename;
 mod computer_rename_tests;
 // The page of what `cursio doctor` and `cursio plugin doctor` say, in the window, with the button that copies it for an issue (b2609).
 mod diagnostics_page;
+// The live cards of that page: the events of the window, the GPU share of each program, the connections to the session servers and a console that asks the session server one question (b1708).
+mod diagnostics_live;
 // The page `macOS permissions`: what Cursio asks macOS for, whether it has it, and the button that opens the pane where it is switched on (b2608).
 mod permissions_page;
 // The page `Places`: the places of the window that a plugin may fill, written from the table that the host checks a plugin against (b2703).
@@ -1704,6 +1706,7 @@ impl SettingsView {
         }
         if page == Page::Diagnostics {
             self.diagnostics_look(cx);
+            self.live_resume(cx);
         }
         if page == Page::Tools && self.tools_busy.is_none() {
             // What an agent has of the tools may have been changed from outside.
@@ -1878,6 +1881,9 @@ impl SettingsView {
             }
             // The Plugins page makes its fields when the page opens and keeps them: the one that installs and one for each text setting.
             for field in self.plugins.install_field.iter().chain(self.plugins.fields.values()) {
+                field.update(cx, |field, cx| field.set_theme(theme, cx));
+            }
+            if let Some(field) = self.console_field() {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
             }
             cx.notify();
@@ -4160,7 +4166,7 @@ impl SettingsView {
             Page::Rail => self.rail_items(cx),
             Page::Subscriptions => self.subscription_items(cx),
             Page::About => self.about_items(cx),
-            Page::Diagnostics => self.diagnostics_items(cx),
+            Page::Diagnostics => self.diagnostics_items(window, cx),
             Page::Permissions => self.permissions_items(cx),
             Page::Places => self.places_items(cx),
             Page::Accounts => self.accounts_items(cx),

@@ -278,6 +278,8 @@ pub(crate) fn unix_now() -> i64 {
 
 /// One thing that happened to the window, written now. A line that cannot be written is let go.
 pub fn note(words: &str) {
+    #[cfg(feature = "gui")]
+    crate::diag_live::events::record(crate::diag_live::events::Kind::Window, words);
     let path = WRITES_TO.get().cloned().unwrap_or_else(path);
     let _ = add(&path, &line_of(unix_now(), words));
 }

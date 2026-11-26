@@ -300,6 +300,8 @@ mod tsp_view;
 #[cfg(feature = "gui")]
 mod design;
 #[cfg(feature = "gui")]
+mod diag_live;
+#[cfg(feature = "gui")]
 mod assets;
 #[cfg(feature = "gui")]
 mod blocks;

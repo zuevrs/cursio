@@ -510,6 +510,8 @@ mod limit_near_row;
 mod agents_outdated_gemini;
 // The Diagnostics page: its row in the list, what it says before the look at the computer and after it, the copy of the report, the folder of the logs and the plugins (b2609).
 mod diagnostics;
+// The live cards of the Diagnostics page: closed at first, the events, the GPU share, the connections and the console of the session server (b1708).
+mod diagnostics_live;
 // The row `Empty Thread background`: five choices as a chip and a list, and a press on one writes its word (b2636).
 mod thread_background_row;
 // The page `macOS permissions`: a row for each of Screen Recording, Accessibility, Microphone and Notifications, how macOS stands, and the button that asks and opens the pane (b2608).

@@ -1126,6 +1126,7 @@ impl Session {
             backs: Mutex::new(std::collections::VecDeque::new()),
             received: AtomicU64::new(0),
         });
+        standing::enter(&shared);
         Session::listen(&shared, open.reader)?;
         // The managers and any parent with children that were there already: what their panes did is asked for, and told as it goes on.
         let mut feed_heads: Vec<u32> = lock(&shared.managers)
@@ -1983,13 +1984,15 @@ fn tell(shared: &Shared, condition: Condition) {
     if condition != Condition::Up {
         say_quiet(shared, false);
     }
-    bring_news(shared, News::Link(condition));
+    bring_news(shared, News::Link(condition.clone()));
+    standing::changed(shared, &condition);
 }
 
 /// Says that the computer does not answer, or that it does again, when that is not what was said last (`News::Quiet`).
 fn say_quiet(shared: &Shared, quiet: bool) {
     if shared.feel.quiet.swap(quiet, Ordering::AcqRel) != quiet {
         bring_news(shared, News::Quiet(quiet));
+        standing::quiet(shared, quiet);
     }
 }
 
@@ -2800,6 +2803,14 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
         }
     }
 }
+
+/// The sessions of this process as the rows of the Diagnostics page, and what the stream of events is told of them (`links_now`).
+#[path = "session_standing.rs"]
+mod standing;
+
+pub(crate) use standing::links_now;
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) use standing::{stand_in_condition, stand_in_session};
 
 /// What the end of a test does to the session that it made (`ends_with_the_test`).
 #[cfg(test)]
