@@ -40,6 +40,7 @@ pub(super) fn lead_of(page: Page) -> &'static str {
         Page::Permissions => tr!("What macOS lets Cursio do, and what stops working where it does not."),
         Page::Places => tr!("Where a plugin may put something in the window, what it may put there, and the limits that hold it."),
         Page::Accounts => tr!("Each agent's accounts in the order they are tried, with how much of its limits each has used."),
+        Page::PcSetup => tr!("Check this PC step by step and copy what is missing, so that a Mac can open tabs and agents on it."),
     }
 }
 

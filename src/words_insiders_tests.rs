@@ -68,6 +68,7 @@ const ALLOWED: &[(&str, &str, usize, &str)] = &[
     ("src/highlight/code.rs", "protocol", 2, "the keywords of the Swift language, for colouring code in a Thread's code block: they are code and not words of the window"),
     ("src/mcp.rs", "http", 1, "a tool's note for the agent (`An address: http, https, file, or about`): the schemes, read by the agent"),
     ("src/mcp_http/wire.rs", "http", 1, "what the address answers a client that did not ask in HTTP/1: the client reads it, a person does not"),
+    ("src/pc_setup/texts.rs", "protocol", 1, "the parameter `-Protocol` of the command that makes the firewall rule for ssh, in a PowerShell command that a person copies and pastes: PowerShell's own word, not a sentence of the window"),
     ("src/plugin_host.rs", "protocol", 2, "the number of a plugin's protocol, for the person who writes the plugin (`protocol` is the key of its first line)"),
     ("src/plugin_install.rs", "protocol", 1, "the same sentence, when a plugin is installed"),
     ("src/switch_timeline.rs", "initialize", 1, "the name of a stage in the timing table of `cursio doctor` (`adapter answered initialize`): a person who measures a slow start reads it"),

@@ -46,9 +46,10 @@ fn the_about_page_is_the_last_of_the_list_so_that_the_place_a_person_kept_is_whe
     // Mended again to the new fact (b2703): the page of the places that a plugin may fill stands right after the plugins, so the list has nineteen slots, Diagnostics is the eighteenth and
     // About the nineteenth, and Plugins is still the fifteenth from zero.
     // Mended again to the new fact (b2756): the Accounts page stands right after the page of the plans, so the list has twenty slots and About is the twentieth, and Plugins is the sixteenth from zero.
-    assert_eq!(Page::ALL.len(), 20);
+    // Mended again to the new fact (b2449): the page `Set up this PC` stands right after the Computers, so the list has twenty-one slots and Plugins is the seventeenth from zero.
+    assert_eq!(Page::ALL.len(), 21);
     // The pages that were there before it keep their places among themselves (a place is kept by its number).
-    assert_eq!(Page::ALL.iter().position(|page| *page == Page::Plugins), Some(16));
+    assert_eq!(Page::ALL.iter().position(|page| *page == Page::Plugins), Some(17));
     assert_eq!((Page::About.title(), Page::About.name().as_str()), ("About", "about"));
     // It is a group of its own, and the group has no word over it: About and the Diagnostics page that stands over it (b2609: the group had About alone, and the count was 1).
     assert!(Page::ALL.iter().filter(|page| page.group() == Page::About.group()).count() == 2);

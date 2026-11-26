@@ -48,6 +48,10 @@ A login that prints text (an `echo` in `~/.zshenv`, a message of the day, `Last 
 
 The connection is then ended at once with `that computer prints text when a login begins (a line in ~/.zshenv or ~/.zprofile): Cursio cannot talk through it`, and not after the 25 seconds that a computer that says nothing is given. Print such text only when the shell is interactive (`[[ -o interactive ]]` in zsh).
 
+## A Windows PC as a computer
+
+A Windows PC can be one of the computers too. On that PC, Settings has the page **Set up this PC**, which checks four things while it is open: where Cursio is, OpenSSH Server running with port 22 let in on a network that Windows calls Private, the Mac's key in the file that the server reads with the access list it asks for, and the name and the address to type on the Mac. What is missing comes as commands with **Copy**, to paste into a PowerShell that you opened yourself with Run as administrator. Cursio changes nothing on the PC and asks for no rights of its own. On the Mac you add the PC in Settings, Computers, and put the `command` line that the page shows into its entry in `config.toml`.
+
 ## When it drops
 
 A computer that drops comes back by itself. Cursio tries again after 1, 2, 4 ... up to 30 seconds, and a connection that goes silent is cut after 25 seconds. While it is away the chip says Reconnecting, the panes are veiled, and typing is refused, never sent late. What no waiting mends (a refused login, an unknown host key, no Cursio there) is said once.

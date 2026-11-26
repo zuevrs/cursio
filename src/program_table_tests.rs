@@ -101,6 +101,7 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     // `build202_win_left_after_build199`, x1: the folder link that a PC without Developer Mode may make.
     ("src/os_fs.rs", 1, "root", "`junction` runs the command interpreter (`os_shell::cmd_program`: the whole path that `ComSpec` names, else `cmd.exe` of the system folder) with `/D /C mklink /J LINK TARGET`, each path one word: a directory junction needs no privilege, which a symbolic link does"),
     ("src/outside.rs", 1, "find", "`proc_by_ps` runs `agents::on_path(\"ps\")` to say what a process is"),
+    ("src/pc_setup/probe.rs", 1, "root", "`run` starts what its caller passes: `gather` gives `whoami.exe` (twice) and the PowerShell of Windows, each at its way in the system folder that `SystemRoot` names (`C:\\Windows\\System32` when it names none), with no window, and the PowerShell with a script of Cursio's own that only reads"),
     ("src/plugin_build.rs", 1, "named", "`build_plugin_dir` runs the build line of a plugin's own manifest (`cargo build --release` where it names none), in the plugin's folder"),
     ("src/plugin_host.rs", 1, "named", "`apply_effects` runs the program that a plugin asked the host to run, in the plugin's folder and with a scrubbed environment"),
     ("src/plugin_install.rs", 1, "git", "`run_git_command` runs `disk::git()`, and nothing where none was found (it was the bare name `git` until fix114)"),

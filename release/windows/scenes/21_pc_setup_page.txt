@@ -1,0 +1,21 @@
+# Scene 21: the page Set up this PC over the PC that runs it (b2449): nothing is given to it, so what it says is what the program found by looking at this PC (the service, the port, the networks, the firewall rule, the key file). The text and the picture are what a person sees there.
+#@ size 1180 1300
+#@ config theme = "dark"
+wait 1500
+wait_for dump 20000 project>
+key ctrl-,
+wait 1500
+ctl page-set-up-this-pc
+wait 1500
+describe {{OUT}}\describe_looking.txt
+render {{OUT}}\pc_setup_looking.png 202020
+wait_for describe 45000 pc-setup cursio:
+frame
+frame
+describe {{OUT}}\describe_found.txt
+controls {{OUT}}\controls_found.txt
+render {{OUT}}\pc_setup_found.png 202020
+ctl pc-setup-check-again
+wait 3000
+describe {{OUT}}\describe_again.txt
+render {{OUT}}\pc_setup_again.png 202020

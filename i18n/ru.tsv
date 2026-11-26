@@ -3531,3 +3531,70 @@ Stopped {service} in {task}	Остановлено {service} в задаче {ta
 Stopped selecting an element	Выбор элемента остановлен
 Finding the earlier messages…	Ищем прежние сообщения…
 {who} did not say in time which earlier messages this screen had, so this Thread starts a new one.	{who} не успел сказать, какие сообщения были на этом экране, поэтому этот Тред начинает новый.
+# The words of the page `Set up this PC` that a Windows PC shows (src/settings_ui/pc_setup_page.rs, page_leads.rs): the four steps, what each finds, and the commands' captions (b2449)
+Your Mac reaches this PC over ssh, so four things have to be right here, and each is checked while this page is open. What is missing comes as commands to copy into a PowerShell that you open yourself with Run as administrator. Cursio changes nothing on this PC.	Ваш Mac подключается к этому ПК по ssh, поэтому здесь должны быть в порядке четыре вещи, и каждая проверяется, пока открыта эта страница. Чего не хватает, приходит командами: скопируйте их в PowerShell, который вы сами открыли через «Запуск от имени администратора». Cursio ничего не меняет на этом ПК.
+This PC	Этот ПК
+Looking at this PC…	Смотрим на этот ПК…
+All four steps are ready: add this PC on the Mac with the two things of step 4.	Все четыре шага готовы: добавьте этот ПК на Mac с помощью двух вещей из шага 4.
+Some of this PC could not be checked.	Не всё на этом ПК удалось проверить.
+Where Cursio is	Где находится Cursio
+The Mac starts Cursio on this PC with this command.	Mac запускает Cursio на этом ПК этой командой.
+OpenSSH Server and port 22	OpenSSH Server и порт 22
+The Mac gets in over ssh: the service has to run, and the firewall has to let it in on the network of this PC.	Mac входит по ssh: служба должна работать, а брандмауэр — пускать его в сеть этого ПК.
+The Mac's key	Ключ Mac
+The key lets the Mac in without a password, and only administrators may touch the file it is in.	Ключ пускает Mac без пароля, а файл, в котором он лежит, могут менять только администраторы.
+On the Mac	На Mac
+Type these two things on the Mac once steps 1 to 3 are ready.	Введите эти две вещи на Mac, когда шаги 1–3 готовы.
+Paste into a PowerShell opened with Run as administrator:	Вставьте в PowerShell, открытый через «Запуск от имени администратора»:
+In the box of Add a computer, on the Computers page:	В поле «Добавить компьютер» на странице «Компьютеры»:
+Or, where the Mac cannot find the name of this PC, its address:	Или, если Mac не находит имя этого ПК, его адрес:
+In the config file (Open config file, at the left), in the entry of that Computer:	В файле настроек (Open config file, слева), в записи этого компьютера:
+The name of this PC and the place of Cursio could not be read, so there is nothing to type yet.	Имя этого ПК и место Cursio прочитать не удалось, так что вводить пока нечего.
+To do	Нужно сделать
+Not sure	Неясно
+Waiting	Ждёт
+Everyone	Все
+Users	Пользователи
+Authenticated Users	Прошедшие проверку
+another account	другая учётная запись
+The launcher of Cursio is here, and follows updates	Запускающий файл Cursio здесь, и он следует за обновлениями
+Cursio runs from this program	Cursio запущен из этой программы
+Where Cursio is on this PC could not be read	Не удалось прочитать, где на этом ПК находится Cursio
+OpenSSH Server is not installed	OpenSSH Server не установлен
+OpenSSH Server is installed, and stopped	OpenSSH Server установлен, но остановлен
+OpenSSH Server runs, but is turned off at start	OpenSSH Server работает, но при запуске Windows выключен
+OpenSSH Server runs, but only starts by hand	OpenSSH Server работает, но запускается только вручную
+OpenSSH Server runs, and starts with Windows	OpenSSH Server работает и запускается вместе с Windows
+OpenSSH Server could not be read	Не удалось прочитать состояние OpenSSH Server
+Port 22 answers: {banner}	Порт 22 отвечает: {banner}
+Something that is not ssh answers on port 22	На порту 22 отвечает что-то, что не ssh
+Nothing answers on port 22	На порту 22 никто не отвечает
+sshd_config may name another port.	В sshd_config может быть указан другой порт.
+Port 22 could not be asked	Порт 22 проверить не удалось
+This PC is on {name}, a Private network	Этот ПК в частной сети «{name}»
+This PC is on {name}, a network of a domain	Этот ПК в доменной сети «{name}»
+{name} is a Public network, and the firewall does not let ssh in on it	«{name}» — общедоступная сеть, и брандмауэр не пускает по ней ssh
+This PC is on {name}, a Public network, and the firewall rule lets ssh in on it too	Этот ПК в общедоступной сети «{name}», и правило брандмауэра пускает ssh и по ней
+This PC is not connected to a network	Этот ПК не подключён ни к одной сети
+The networks of this PC could not be read	Не удалось прочитать сети этого ПК
+The firewall rule for ssh is on	Правило брандмауэра для ssh включено
+The firewall rule for ssh could not be read	Не удалось прочитать правило брандмауэра для ssh
+The firewall has no rule for ssh	В брандмауэре нет правила для ssh
+The firewall rule for ssh is turned off	Правило брандмауэра для ssh выключено
+The firewall rule for ssh does not hold for networks of a domain	Правило брандмауэра для ssh не действует в доменных сетях
+The firewall rule for ssh does not hold for Private networks	Правило брандмауэра для ssh не действует в частных сетях
+The key file of the administrators	Файл ключей администраторов
+The key file of this account	Файл ключей этой учётной записи
+The key file is not there yet	Файла ключей ещё нет
+The key file has no key in it	В файле ключей нет ни одного ключа
+{n} key is in the file	В файле {n} ключ	В файле {n} ключа	В файле {n} ключей
+The key file is there, and this window may not read it	Файл ключей есть, но это окно не может его прочитать
+The key file could not be read	Не удалось прочитать файл ключей
+Only administrators and SYSTEM can open the key file	Файл ключей могут открыть только администраторы и SYSTEM
+This window could not open it, which is what the list is for.	Это окно не смогло его открыть — как раз для этого и нужен список доступа.
+Other accounts can open the key file, and sshd refuses a file like that	Файл ключей могут открыть другие учётные записи, а такой файл sshd не принимает
+Who can open the key file could not be read	Не удалось прочитать, кто может открыть файл ключей
+{n} step needs something from you	{n} шагу нужно ваше участие	{n} шагам нужно ваше участие	{n} шагам нужно ваше участие
+Put the line that `cat ~/.ssh/id_ed25519.pub` prints on the Mac where {word} stands, before you press Enter.	Вместо {word} вставьте строку, которую на Mac печатает `cat ~/.ssh/id_ed25519.pub`, прежде чем нажать Enter.
+Set up this PC	Настройка этого ПК
+Check this PC step by step and copy what is missing, so that a Mac can open tabs and agents on it.	Проверьте этот ПК шаг за шагом и скопируйте то, чего не хватает, чтобы Mac мог открывать на нём вкладки и агентов.
