@@ -89,6 +89,11 @@ It would have {tools} tools, which it finds when it needs them	Будет инс
 Show Sessions	Показать сессии
 Hide Sessions	Скрыть сессии
 
+# The past sessions of the list of tabs (his A1089a, the form `sessions_way`): the switch that stands in the funnel's menu of the list's foot (src/workspace/sidebar.rs, eye-menu-past) and the line of
+# the strip's chip menu that opens them as a card (src/workspace/strip_scope.rs)
+Past sessions	Прежние сессии
+Past sessions…	Прежние сессии…
+
 # What a Thread says of a file that was written whole in a turn when the turn is undone: it is left as it is, or it is taken away and that fails (src/chat_tools.rs, b2595)
 {path} was written whole in this turn, and what it held before is not in the changes: it is left as it is	{path} записан целиком за этот ход, а то, что в нём было раньше, не сохранилось в изменениях: он оставлен как есть
 Taking {path} away failed: {why}	Не удалось убрать {path}: {why}
