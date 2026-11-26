@@ -514,6 +514,30 @@ pub(super) fn tip_of_row(back: bool, title: String, more: &str, cold: bool) -> (
     (label, crate::chat_states::cold::with_clause(&hint, cold))
 }
 
+/// What the card of a session of one of dsh's workers says before a press (b3972): opening it here takes the worker's write lock, and nothing on the disk says whether the
+/// superagent that started the worker still runs it, so the card says what it costs that superagent where it does.
+const WORKER_OPEN: &str = tr_const!("A superagent that runs this worker waits while it is open here");
+
+/// Whether a row is a session of one of dsh's workers: dsh's own, in a linked worktree of the project, which is where a superagent starts each worker (`card::dsh_worker_rows`).
+/// `in_a_copy` is whether the row's folder is such a worktree (`Workspace::copy_name_of`); the list of every folder asks for none, so it has no clause.
+pub(super) fn is_worker_row(seen: &Seen, in_a_copy: bool) -> bool {
+    in_a_copy
+        && match seen {
+            Seen::File(past) => past.product == sessions::Product::Dsh,
+            Seen::Said(told) => sessions::Product::named(&told.agent) == Some(sessions::Product::Dsh),
+        }
+}
+
+/// The hint of a card with the clause of a worker's session last, as a sentence, as `chat_states::cold::with_clause` puts its own: the thing to know before pressing. The hint of a
+/// row that is no worker's is returned as it is.
+pub(super) fn with_worker_clause(hint: &str, worker: bool) -> String {
+    if !worker {
+        return hint.to_string();
+    }
+    let clause = format!("{}.", tr!(WORKER_OPEN));
+    if hint.is_empty() { clause } else { format!("{hint} {clause}") }
+}
+
 impl Workspace {
     /// How long ago the session `session` was last written to, as the Sessions list already knows it (`b1425`, `chat_states::cold`): no file is read for it. None where
     /// the list has not been read, has no such session, or says it was written later than now.
@@ -1960,6 +1984,7 @@ impl Workspace {
                     row
                 } else {
                     let (label, hint) = tip_of_row(back, tip, &hint, cold);
+                    let hint = with_worker_clause(&hint, is_worker_row(seen, copy.is_some()));
                     let card = widgets::tip_facts_of(label, facts, Some(hint).filter(|hint| !hint.is_empty()), cut, theme);
                     row.tooltip(calm::beside(rect.x + rect.w, card))
                 }
@@ -2962,6 +2987,11 @@ mod session_head_tests;
 #[cfg(test)]
 #[path = "session_dsh_tests.rs"]
 mod session_dsh_tests;
+
+// The card of a dsh worker's session says what an open here costs the superagent that may still run it (b3972).
+#[cfg(test)]
+#[path = "session_worker_clause_tests.rs"]
+mod session_worker_clause_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_resume_tests.rs"]

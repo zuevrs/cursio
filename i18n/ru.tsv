@@ -3412,3 +3412,5 @@ The agents it started. A press opens the list	Агенты, которых он 
 Show the helpers of this Manager	Показать помощников этого Менеджера
 Show quiet helpers in the strip	Показать спокойных помощников на полосе
 Put quiet helpers away	Убрать спокойных помощников с полосы
+# What the card of a dsh worker's session says before a press (src/workspace/card/session_rows.rs, b3972)
+A superagent that runs this worker waits while it is open here	Суперагент, который запустил этого воркера, ждёт, пока он открыт здесь
