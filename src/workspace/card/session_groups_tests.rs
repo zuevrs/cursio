@@ -120,8 +120,23 @@ fn status_is_whether_the_session_came_back_was_archived_or_is_an_earlier_one() {
     archived.phase = Phase::Archived;
     let rest = [back, row(1, "a", 20, "/w"), archived];
     let layout = layout(&input(&[], &rest, 12, &by(GroupBy::Status)));
-    let labels: Vec<&str> = layout.sections.iter().map(|section| section.label.as_str()).collect();
-    assert_eq!(labels, ["Active again", "Earlier", "Archived"]);
+    // The groups are told by their ids, in this order. The pin of their headings' words is DELETED (`Earlier` is `Past sessions` now): a heading's word is the look, and what this says is the order.
+    assert_eq!(ids(&layout), ["status:back", "status:earlier", "status:archived"]);
+}
+
+#[test]
+fn the_group_of_the_past_sessions_is_called_what_the_funnels_line_for_them_is_called() {
+    // The sessions that are over have one name wherever they are named: the heading of their group under Group by Status and the line of `Keep in the list` that switches them are one text
+    // of the table, in each language. No word is pinned; what is read is that the two say the same.
+    use crate::workspace::sidebar::{Keep, keep_lines};
+    let rest = [row(0, "a", 10, "/w")];
+    let heading = || layout(&input(&[], &rest, 12, &by(GroupBy::Status))).sections.iter().find(|section| section.id == "status:earlier").map(|section| section.label.clone());
+    let funnel = || keep_lines(false, false, true, None).into_iter().find(|line| line.keep == Keep::Past).map(|line| line.label.to_string());
+    assert!(heading().is_some() && funnel().is_some(), "the group and the line are there");
+    assert_eq!(heading(), funnel(), "the group is called what the switch of it is called");
+
+    let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+    assert_eq!(heading(), funnel(), "and so it is in Russian");
 }
 
 #[test]
