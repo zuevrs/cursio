@@ -255,6 +255,9 @@ actions!(
         CopyDiagnostics,
         // A line of the menu on the app's icon that only names the lines under it (`dock_menu`, b2579): nothing in the program hears it, so the system draws the line dim and it cannot be pressed.
         DockHeading,
+        // Option-Shift-Tab in the field of the Thread: the keyboard goes back to the stop before the field, the chips over it and then the strip of the person's messages, whichever the agent is and
+        // whether it lists modes or none (`chat_ui/key_steps.rs`; the row `chat-field-back`). Shift-Tab is the key of the agent's mode where it lists one (`CycleMode`).
+        ChatFieldBack,
     ]
 );
 

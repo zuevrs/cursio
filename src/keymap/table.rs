@@ -154,6 +154,9 @@ pub static ROWS: &[Row] = &[
     // shows a Thread or a Terminal, so the two contexts never hold the keyboard together.
     row("thread-start", tr_const!("Go to the start of the Thread"), Group::GoTo, || Box::new(ThreadStart), &[at(CHAT, &["home", "cmd-shift-up"])]),
     row("thread-end", tr_const!("Go to the end of the Thread"), Group::GoTo, || Box::new(ThreadEnd), &[at(CHAT, &["end", "cmd-shift-down"])]),
+    // The key back from the field of a Thread to the chips over it and the strip of the person's messages (`chat_ui/key_steps.rs`): Shift-Tab is the agent's mode where it lists one (b3576), and Control-Shift-Tab
+    // is the list of the least recent agents (`least-recent-agents`), so it is Option-Shift-Tab, which no row of this table, no key of the fields (`app.rs`) and no key of the system has on a Mac.
+    row("chat-field-back", tr_const!("Go back from the field to the chips and your messages"), Group::GoTo, || Box::new(ChatFieldBack), &[at(CHAT, &["alt-shift-tab"])]),
     row("select-last-output", tr_const!("Select the output of the last command"), Group::Terminal, || Box::new(SelectLastOutput), &[at(TERMINAL, &["cmd-shift-up"])]),
     row("copy-last-output", tr_const!("Copy the output of the last command"), Group::Terminal, || Box::new(CopyLastOutput), &[at(TERMINAL, &["cmd-shift-c"])]),
     row("select-block-output", tr_const!("Select the output of the command under the pointer"), Group::Terminal, || Box::new(SelectBlockOutput), &[at(TERMINAL, &["cmd-shift-down"])]),
