@@ -38,7 +38,8 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     ("src/chat_states.rs", "spinner 1", "-", "the wait of a session that loads, which says that it loads: no agent is at work in it"),
     // The panel of a side question (`/btw` in an omp Thread) pulses as the side Thread's card does: its waiting line while omp has not begun to write, and the agent's mark in its head while an answer is on its way.
     ("src/chat_ui/btw_panel/card.rs", "breathing 2", "-", "the panel of a side question is asked on the side of a Thread, as the side Thread's card is: its waiting line and its agent mark pulse while an answer is on its way"),
-    ("src/chat_ui/cards.rs", "spinner 1", "-", "the card of an agent that is on its way up: a start, with no live line yet, and the pill's own start is the other"),
+    // MENDED to the new fact: the eye under a turn that is being reviewed carries the creature that tells work (it asks the rule as the card of that review does), so the file asks for the place of a review.
+    ("src/chat_ui/cards.rs", "spinner 1", "review 1", "the card of an agent that is on its way up: a start, with no live line yet, and the pill's own start is the other; the eye under a turn that a review is reading carries the creature of that review"),
     ("src/chat_ui/isolation.rs", "spinner 1", "-", "a worktree that is being made for the Thread: a job of the machine and not the agent's work"),
     // MENDED to the new fact: the creature of the app's mark is in front of the live line's words, a second thing that moves in the line's own place and in no other row of a Thread.
     ("src/chat_ui/live_line.rs", "mark 1, shimmer 1", "line 1", "the live line: the one thing that moves for the Thread in front, its verb swept and the creature of the mark before the words"),
