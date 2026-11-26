@@ -710,7 +710,7 @@ mod tests {
         let off = StripFacts { quiet: vec![QuietKey::Undo], ..local_facts() };
         assert_eq!(strip_items(&off), Vec::new(), "the word of undo is not under the field, and it has no chip over it either: it is not said in the footer");
         let tools_off = StripFacts { quiet: vec![QuietKey::Tools], ..local_facts() };
-        assert_eq!(strip_items(&tools_off), vec![StripItem::Quiet(QuietKey::Tools)], "the other words are a strip");
+        assert_eq!(strip_items(&tools_off), vec![StripItem::Quiet(QuietKey::Tools)], "the other words are items of the rule (`stands` says where each is drawn)");
         let all = StripFacts {
             local: false,
             machine: Some("prod".into()),
