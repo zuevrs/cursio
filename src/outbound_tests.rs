@@ -6,6 +6,7 @@
 //! stand-in that the test wrote itself.
 
 mod hosts;
+mod luau_words;
 mod plugins;
 mod places;
 mod programs;
