@@ -282,6 +282,11 @@ impl Workspace {
     /// window is brought to the front (one place holds a session). The agent's tab goes with it where it was the tab's only pane, and the tab that comes to the front is the one that
     /// closing it would bring.
     pub(in crate::workspace) fn move_pane_to_window(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.move_pane_to_window_at(id, None, window, cx)
+    }
+
+    /// The same, with the window's top left corner at `at` in the screen's points (a tab that is torn out, `tab_tear.rs`); where none is said it stands down and to the right of this one.
+    pub(in crate::workspace) fn move_pane_to_window_at(&mut self, id: PaneId, at: Option<gpui_kit::Point<Pixels>>, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.raise_agent_window(id, cx) {
             return true;
         }
@@ -294,7 +299,10 @@ impl Workspace {
         if !self.panes.get(&id).is_some_and(|pane| pane.browser.is_none()) {
             return false;
         }
-        let setup = self.agent_setup(window, cx);
+        let mut setup = self.agent_setup(window, cx);
+        if let Some(corner) = at {
+            setup.bounds.origin = corner;
+        }
         let Some((carried, at)) = self.release_pane(id, window, cx) else {
             return false;
         };

@@ -127,6 +127,8 @@ mod pane_keys;
 mod glide;
 mod drop_preview;
 mod tab_gap;
+// A tab torn out into a window of its own, and the picture of the window while it is carried (`tabs::tear`).
+mod tab_tear;
 // A tab carried to the top or the foot of the list of the vertical tabs scrolls it, as it scrolls the strip (b1850, D8).
 mod sidebar_pull;
 mod park;
@@ -309,6 +311,8 @@ mod drop_preview_tests;
 mod drop_window_tests;
 #[cfg(test)]
 mod tab_gap_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_tear_window_tests;
 #[cfg(test)]
 mod park_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -2853,6 +2857,10 @@ pub struct Workspace {
     drop_look: drop_preview::Look,
     /// The gap that the strip opens while a tab is carried over it, and for the moment after, when it closes where nothing moved.
     tab_gap: Option<tab_gap::Gap>,
+    /// Whether the tab that is carried would be torn out into a window of its own where the pointer is (`tab_tear.rs`): the root works it out in every move of the drag, and the picture that follows the pointer reads it.
+    tear_flag: Rc<Cell<bool>>,
+    /// The room that the panes had in the last frame, which a tab that is not in front is offered to (`render_tab_offer`) and so is not torn out over.
+    pane_room: Cell<Rect>,
     /// The panes that are parked, oldest first: each is in `panes` and runs on, and is in no tab (`park`). Not the "parked" of the Board's lanes
     /// (`ship.rs`) or of the Thread's list (`chat_ui/list_slots.rs`).
     parked_panes: Vec<PaneId>,
@@ -3469,6 +3477,7 @@ impl Render for Workspace {
             self.put_down_pane();
             self.end_tab_gap();
             self.spring.stop();
+            self.tear_flag.set(false);
         }
         let focused = self.tabs[self.active].focused;
         let layout = self.layout.clone();
@@ -3500,6 +3509,14 @@ impl Render for Workspace {
             .on_drag_move::<card::DraggedSession>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<card::DraggedSession>, _, cx| {
                 this.session_over(event.event.position, cx);
             }))
+            // A tab that is carried far from its row is torn out into a window of its own where nothing takes it (`tab_tear.rs`): the picture says it while it is carried, and a drop that no place took, or a
+            // release outside the window, makes the window.
+            .on_drag_move::<DraggedTab>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedTab>, window, cx| {
+                let id = event.drag(cx).id;
+                this.tear_aim(id, event.event.position, window, cx);
+            }))
+            .on_drop(cx.listener(|this, carried: &DraggedTab, window, cx| this.tear_drop(carried, window, cx)))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, event: &gpui_kit::MouseUpEvent, window, cx| this.tear_release(event, window, cx)))
             // A key typed while a float is over the pane that has the keyboard: the float turns see-through over where the person types.
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 this.float_key(cx);
@@ -3753,6 +3770,7 @@ impl Render for Workspace {
         // While a pane is carried: where it would land, said by one box over the panes.
         layer.extend(self.drop_preview(window));
         // While a tab is carried: the panes offer to take it in (`Move into current tab`).
+        self.pane_room.set(area);
         layer.extend(self.render_tab_offer(area, cx));
         // The pocket that a carried pane parks in, and the pile of the parked ones, or the hand that fans them.
         layer.extend(self.render_park(area, window, cx));

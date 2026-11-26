@@ -275,6 +275,8 @@ impl Workspace {
             carrying: None,
             drop_look: Default::default(),
             tab_gap: None,
+            tear_flag: Default::default(),
+            pane_room: Default::default(),
             parked_panes: Vec::new(),
             park: Default::default(),
             float: Default::default(),
