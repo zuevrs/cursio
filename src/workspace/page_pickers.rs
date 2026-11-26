@@ -1,7 +1,7 @@
-//! The two lists that the chips of a new tab open: the recent folders under the chip with the folder, and This Mac and the Computers under the chip that says where the work
-//! runs (`build321_new_tab_pickers_work`, the owner's A931d: «эти кнопки директории и машины они вообще хоть где то работают? у меня нигде не кликаются»). The two chips stand
-//! on the page of a new tab (`chat_ui::start_page`), on the page of the window with no tab and in the row over the field of an empty Thread (`chat_ui::newroom`), and each press
-//! comes here with the place under the chip.
+//! The two lists that the chips of a new tab's room open: the recent folders under the chip with the folder, and This Mac and the Computers under the chip that says where the work
+//! runs (`build321_new_tab_pickers_work`, the owner's A931d: «эти кнопки директории и машины они вообще хоть где то работают? у меня нигде не кликаются»). The chip with the folder
+//! stands on the page of a new tab (`chat_ui::start_page`), on the page of the window with no tab and in the row over the field of an empty Thread (`chat_ui::newroom`); the chip that
+//! says where the work runs stands in that row and at the foot of a Thread (`chat_ui::branch_chip`), and each press comes here with the place under the chip.
 //!
 //! A list is the library's menu (`PopupMenu`) in the slot of the tab's menu (`show_tab_menu`, which also gives the keyboard back to the chip when the list goes), so the keys move
 //! over the rows, a press on a row is the choice and puts the list away, and the layer is named for the list (`chat-new-folder-menu`, `chat-new-where-menu`), which is what a script
@@ -12,17 +12,12 @@
 //!   a Thread in `isolation`), and under a page it is the Thread that a new Thread takes in that folder, with the page shown over it again. No second tab is made. The window with no
 //!   tab makes its first one there;
 //! * `Choose folder…` is the chooser of this Mac, and a Computer's window has no such line (its folders are its own, and are listed from what it told);
-//! * a Computer, pressed on a PAGE, only AIMS the page (`PageAim`, kept by the page's Thread): the chip says that Computer, the list under the folder chip is the folders its tabs are
-//!   in (and no `Choose folder…`), the cells stop saying how an agent stands on this Mac, and the window stays where it is. What is started from the page (a cell, Return, the Terminal)
-//!   is what goes there (`page_starts_on_computer`): the window goes to the Computer, the tab is made in its own window and the page's tab goes. Pressed in the row over the
-//!   field of an empty Thread (`newroom`), where the Thread has begun already, a Computer is gone to as the palette's `Switch to` goes to it, and the tab that was made for nothing
-//!   yet goes, so that no empty tab is left behind; `Add another computer` is the Computers page of Settings.
+//! * a Computer, pressed in the row over the field of an empty Thread (`newroom`), where the Thread has begun already, is gone to as the palette's `Switch to` goes to it, and the tab
+//!   that was made for nothing yet goes, so that no empty tab is left behind; `Add another computer` is the Computers page of Settings.
 
 use super::agent_switch::{agent_for_new_thread, as_asked, said_something};
 use super::*;
 use crate::catalogue;
-use crate::chat_ui::agent_list;
-use crate::chat_ui::start_page::PageAim;
 use crate::design;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{AnyElement, Pixels, Point, WeakEntity, relative};
@@ -264,8 +259,8 @@ fn place_menu(menu: PopupMenu, lines: &[PlaceLine], me: &WeakEntity<Workspace>, 
 }
 
 impl Workspace {
-    /// The chip with the folder, or the chip that says where the work runs, was pressed in `pane` (the new tab's page, or the row over the field of an empty Thread; none for the page of
-    /// the window with no tab): its list opens under the chip, `at` being the foot of what was pressed in the window's own points, kept inside the pane. The keyboard goes to the list
+    /// The chip with the folder (on the new tab's page or in the row over the field of an empty Thread), or the chip that says where the work runs (in that row and at the foot of a Thread),
+    /// was pressed in `pane` (none for the page of the window with no tab): its list opens under the chip, `at` being the foot of what was pressed in the window's own points, kept inside the pane. The keyboard goes to the list
     /// and comes back to the chip when it is put away.
     pub(super) fn open_picker(&mut self, pane: Option<PaneId>, which: Picker, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (left, right) = self.room_of(pane, window);
@@ -280,7 +275,7 @@ impl Workspace {
                 ("chat-new-folder-menu", PopupMenu::build(window, cx, move |menu, _, _| folder_menu(menu, &lines, &me, pane, theme, width)))
             }
             Picker::Place => {
-                let lines = self.place_plan(pane, cx);
+                let lines = self.place_plan(cx);
                 ("chat-new-where-menu", PopupMenu::build(window, cx, move |menu, _, _| place_menu(menu, &lines, &me, pane, theme, width)))
             }
         };
@@ -307,12 +302,6 @@ impl Workspace {
     /// The lines of the list of folders now: what was worked in lately here (on a Computer, what it told), the folder the pane is in as the chip's own (the folder of the first tab
     /// of a window with no tab).
     pub(super) fn folder_plan(&self, pane: Option<PaneId>, cx: &gpui_kit::App) -> Vec<FolderLine> {
-        // A page that is aimed at a Computer lists that Computer's folders: the ones its tabs are in, as it told them to the list of tabs (what this window knows of it), with the one that was
-        // chosen ticked, and no chooser (that is this Mac's). A Computer that tells none has none to list, and the list says so.
-        if let Some(aim) = self.aim_of(pane, cx) {
-            let known: Vec<PathBuf> = self.machines.read(cx).tabs_of(&aim.computer).iter().filter_map(|row| row.project.clone()).collect();
-            return folder_lines(&known, aim.folder.as_deref(), None, false);
-        }
         let local = self.machine.is_none();
         let home = if local { crate::procinfo::home() } else { self.projects.far_home.clone() };
         // The projects that were taken out of the list (`removed`, Settings, Projects) are not among the folders it offers.
@@ -331,10 +320,9 @@ impl Workspace {
     }
 
     /// The lines of the list of places now: This Mac, the Computers the person has (open or not) in the order Settings keeps them in, and the way to add one.
-    /// The tick is where the work will run: the Computer that the page of `pane` is aimed at, else the window's own place.
-    pub(super) fn place_plan(&self, pane: Option<PaneId>, cx: &gpui_kit::App) -> Vec<PlaceLine> {
-        let aimed = self.aim_of(pane, cx).map(|aim| aim.computer);
-        let here = aimed.as_deref().or(self.machine.as_deref());
+    /// The tick is where the work runs: the window's own place.
+    pub(super) fn place_plan(&self, cx: &gpui_kit::App) -> Vec<PlaceLine> {
+        let here = self.machine.as_deref();
         let machines = self.machines.read(cx);
         let words = self.this_mac_label();
         let own = machines.chips.iter().find(|chip| !chip.is_remote()).map_or_else(|| words.clone(), |chip| chip.name.to_string());
@@ -372,19 +360,6 @@ impl Workspace {
     /// and the page is shown over it again; any other Thread goes on with its own agent. With no pane (the window with no tab) the first tab is made there, as a page. A folder of this Mac
     /// that is gone, or cannot be read, is said in one line and nothing is changed; a folder is remembered as a project as `Open Folder…` remembers it.
     pub(super) fn aim_at_folder(&mut self, pane: Option<PaneId>, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        // The folder of a page that is aimed at a Computer is that Computer's: it is only noted on the page (the Thread under it is this Mac's and is not started again), and the tab that
-        // starts there begins in it. The page of the window with no tab is the same: it has no Thread under it, and no first tab is made here for a folder of a Computer.
-        if pane.is_none() && self.aim_empty_page_at_folder(dir.clone(), cx) {
-            return;
-        }
-        if let Some(page) = pane
-            && let Some(chat) = self.panes.get(&page).filter(|held| held.page).and_then(|held| held.chat.clone())
-            && let Some(mut aim) = chat.read(cx).page_aim().cloned()
-        {
-            aim.folder = Some(dir);
-            chat.update(cx, |chat, cx| chat.aim_page(Some(aim), cx));
-            return;
-        }
         let local = self.machine.is_none();
         let home = if local { crate::procinfo::home() } else { self.projects.far_home.clone() };
         if local && let Some(trouble) = super::project_follow::folder_trouble(&dir) {
@@ -445,65 +420,12 @@ impl Workspace {
         agent_for_new_thread(&merged.entries, named.as_deref(), last, self.projects.agents.latest(), &state_of).cloned()
     }
 
-    /// The page in `pane` and where it is aimed: none for a pane that is no page (or a page of a Computer's own window, which has none), and for a page that is for this Mac.
-    fn page_aim(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<PageAim> {
-        let held = self.panes.get(&pane).filter(|held| held.page)?;
-        held.chat.as_ref()?.read(cx).page_aim().cloned()
-    }
-
-    /// Where the page that the chips of `pane` are on is aimed: the page of the pane's Thread, or, for no pane, the page of the window with no tab (`aim_empty_page`).
-    fn aim_of(&self, pane: Option<PaneId>, cx: &gpui_kit::App) -> Option<PageAim> {
-        match pane {
-            Some(id) => self.page_aim(id, cx),
-            None => self.empty_aim().cloned(),
-        }
-    }
-
-    /// A place was chosen in the list of a PAGE: the page is aimed there, or at this Mac again, and nothing else moves (the window stays on the page, no tab opens or goes). The Computer it was
-    /// aimed at before keeps the folder that was chosen for it.
-    fn aim_page(&mut self, pane: PaneId, name: String, mac: bool, cx: &mut Context<Self>) {
-        let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone()) else { return };
-        let aim = (!mac).then(|| {
-            let kept = chat.read(cx).page_aim().filter(|aim| aim.computer == name).cloned();
-            kept.unwrap_or(PageAim { computer: name, folder: None })
-        });
-        chat.update(cx, |chat, cx| chat.aim_page(aim, cx));
-        cx.notify();
-    }
-
-    /// A cell of the page of `pane` was chosen while the page is aimed at a Computer: what it names is started THERE. The window is told (`WorkspaceEvent::StartOnComputer`, which the shell
-    /// answers by bringing that Computer to the front, opening it first when it is not open, and starting the tab in its own window, in the folder that was chosen, with the words that
-    /// were typed), and the page's tab goes as the tab made for nothing goes when a Computer is gone to (`untouched_tab_of`), if another tab stays. With ⌥ the page stays as it was, aimed
-    /// as it is. The Browser is this Mac's whatever the page is aimed at, so its cell is not taken here. Whether the choice was taken.
-    pub(super) fn page_starts_on_computer(&mut self, pane: PaneId, id: &str, alt: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if id == agent_list::BROWSER {
-            return false;
-        }
-        let Some(aim) = self.page_aim(pane, cx) else { return false };
-        let words = self.panes.get(&pane).and_then(|held| held.chat.clone()).map(|chat| chat.update(cx, |chat, _| chat.take_page_words())).unwrap_or_default();
-        let made_for_nothing = (!alt && self.tabs.len() > 1).then(|| self.untouched_tab_of(pane, cx)).flatten();
-        cx.emit(WorkspaceEvent::StartOnComputer { computer: aim.computer, id: id.to_string(), folder: aim.folder, words });
-        if let Some(ix) = made_for_nothing {
-            self.close_tab_at(ix, window, cx);
-        }
-        true
-    }
-
-    /// A place was chosen in the list: the list goes first. On a PAGE the place only AIMS it (`aim_page`). In the row over the field of an empty Thread, where the Thread has begun and the choice
-    /// moves it: where the work runs already, nothing else is done; else the window goes to that place as the palette's `Switch to` goes to it, and the tab that was made for nothing yet
-    /// (a Thread that has said nothing and has no words in its field) goes, if another tab stays: no empty tab is left behind. A Computer's window never closes its tab for this (the last
-    /// tab of a Computer's window ends the connection).
+    /// A place was chosen in the list: the list goes first. In the row over the field of an empty Thread, where the Thread has begun and the choice moves it: where the work runs
+    /// already, nothing else is done; else the window goes to that place as the palette's `Switch to` goes to it, and the tab that was made for nothing yet (a Thread that has said
+    /// nothing and has no words in its field) goes, if another tab stays: no empty tab is left behind. A Computer's window never closes its tab for this (the last tab of a Computer's
+    /// window ends the connection).
     fn picked_place(&mut self, pane: Option<PaneId>, name: String, mac: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.close_tab_menu(window, cx);
-        if let Some(page) = pane.filter(|id| self.machine.is_none() && self.panes.get(id).is_some_and(|held| held.page)) {
-            self.aim_page(page, name, mac, cx);
-            return;
-        }
-        // The page of the window with no tab, in a window of this Mac, is aimed as the page of a tab is: the window does not go to the Computer, there is no tab to take away.
-        if pane.is_none() && self.machine.is_none() {
-            self.aim_empty_page(name, mac, cx);
-            return;
-        }
         let here = self.machine.as_deref();
         if (mac && here.is_none()) || here == Some(name.as_str()) {
             return;

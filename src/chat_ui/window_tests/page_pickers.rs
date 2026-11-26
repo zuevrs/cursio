@@ -1,6 +1,6 @@
-//! The two chips of the new tab's page and of the row over an empty Thread's field are controls now (`page_pickers`, `build321_new_tab_pickers_work`, the owner's A931d: they had a
+//! The chip of the new tab's page and the two chips of the row over an empty Thread's field are controls (`page_pickers`, `build321_new_tab_pickers_work`, the owner's A931d: they had a
 //! hairline and a caret and no press at all): a press hands the window the foot of the chip it was made on (`ChatEvent::FolderMenu`, `ChatEvent::PlaceMenu`), Return and Space on a
-//! chip that has the ring are the same press and choose no tile, and Tab comes to the chips before the tiles. The lists are the window's own (`workspace::page_pickers_tests`).
+//! chip that has the ring are the same press and choose no tile, and Tab comes to the chip of the page before the tiles. The lists are the window's own (`workspace::page_pickers_tests`).
 
 use super::edit_and_revert::{Boxes, click_named};
 use super::menus_and_slash::slash_window;
@@ -93,47 +93,41 @@ fn has_the_keyboard(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Ent
 }
 
 /// Each press that was told is the foot of the chip it was made on: its left edge, and a little under its bottom.
-fn assert_under(told: &[(String, i32, i32)], names: [&str; 2], chips: [(f32, f32, f32, f32); 2]) {
+fn assert_under(told: &[(String, i32, i32)], names: &[&str], chips: &[(f32, f32, f32, f32)]) {
     assert_eq!(told.iter().map(|(word, ..)| word.as_str()).collect::<Vec<_>>(), names, "{told:?}");
     for ((word, x, y), chip) in told.iter().zip(chips) {
         assert!((*x as f32 - chip.0).abs() <= 1.5, "{word}: at the left edge of its chip: {x} for {chip:?}");
-        assert!(*y as f32 >= bottom(chip) - 0.5 && *y as f32 <= bottom(chip) + 6.0, "{word}: under its chip: {y} for {chip:?}");
+        assert!(*y as f32 >= bottom(*chip) - 0.5 && *y as f32 <= bottom(*chip) + 6.0, "{word}: under its chip: {y} for {chip:?}");
     }
 }
 
 #[gpui_kit::test]
-fn a_press_on_a_chip_of_the_page_hands_the_window_the_foot_of_that_chip_and_chooses_no_tile(cx: &mut TestAppContext) {
+fn a_press_on_the_chip_of_the_page_hands_the_window_the_foot_of_that_chip_and_chooses_no_tile(cx: &mut TestAppContext) {
     let (_guard, handle, view, boxes) = page_window(cx, 900.0, 700.0);
     let (seen, _listening) = watch(&view, cx);
-    let chips = [at(&boxes, "chat-new-folder"), at(&boxes, "chat-new-where")];
-    for name in ["chat-new-folder", "chat-new-where"] {
-        cx.update_window(handle, |_, window, cx| click_named(window, cx, name)).unwrap();
-        cx.run_until_parked();
-    }
-    assert_under(&seen.borrow(), ["folder", "place"], chips);
+    let chip = at(&boxes, "chat-new-folder");
+    assert!(!boxes.contains_key("chat-new-where"), "a new tab asks nothing about where, so the page has no chip for the place");
+    cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-new-folder")).unwrap();
+    cx.run_until_parked();
+    assert_under(&seen.borrow(), &["folder"], &[chip]);
 }
 
 #[gpui_kit::test]
-fn tab_comes_to_the_chips_before_the_tiles_and_return_and_space_on_a_chip_are_the_press_and_choose_no_tile(cx: &mut TestAppContext) {
+fn tab_comes_to_the_chip_before_the_tiles_and_return_and_space_on_it_are_the_press_and_choose_no_tile(cx: &mut TestAppContext) {
     let (_guard, handle, view, boxes) = page_window(cx, 900.0, 700.0);
     let (seen, _listening) = watch(&view, cx);
-    let chips = [at(&boxes, "chat-new-folder"), at(&boxes, "chat-new-where")];
+    let chip = at(&boxes, "chat-new-folder");
     has_the_keyboard(cx, handle, &view);
-    for want in ["chat-new-folder", "chat-new-where"] {
-        tap(cx, handle, "tab");
-        assert_eq!(stop(cx, handle), want, "Tab comes to the chips first, in the order they stand in");
-    }
+    tap(cx, handle, "tab");
+    assert_eq!(stop(cx, handle), "chat-new-folder", "Tab comes to the chip first");
     tap(cx, handle, "tab");
     assert!(stop(cx, handle).starts_with("chat-start-tile-"), "and then to the tiles: {}", stop(cx, handle));
     tap(cx, handle, "shift-tab");
-    tap(cx, handle, "shift-tab");
     assert_eq!(stop(cx, handle), "chat-new-folder");
     tap(cx, handle, "enter");
-    assert_eq!(seen.borrow().iter().map(|(word, ..)| word.as_str()).collect::<Vec<_>>(), ["folder"], "Return on a chip is a press on it and picks no tile: {:?}", seen.borrow());
-    tap(cx, handle, "tab");
-    assert_eq!(stop(cx, handle), "chat-new-where");
+    assert_eq!(seen.borrow().iter().map(|(word, ..)| word.as_str()).collect::<Vec<_>>(), ["folder"], "Return on the chip is a press on it and picks no tile: {:?}", seen.borrow());
     tap(cx, handle, "space");
-    assert_under(&seen.borrow(), ["folder", "place"], chips);
+    assert_under(&seen.borrow(), &["folder", "folder"], &[chip, chip]);
 }
 
 #[gpui_kit::test]
@@ -146,7 +140,7 @@ fn the_chips_of_the_row_over_the_field_of_an_empty_thread_hand_the_window_the_sa
         cx.update_window(handle, |_, window, cx| click_named(window, cx, name)).unwrap();
         cx.run_until_parked();
     }
-    assert_under(&seen.borrow(), ["folder", "place"], chips);
+    assert_under(&seen.borrow(), &["folder", "place"], &chips);
     // By key: Tab walks the stops of the window until it comes to a chip; Return opens the folder's list, Space the place's.
     seen.borrow_mut().clear();
     has_the_keyboard(cx, handle, &view);
@@ -163,5 +157,5 @@ fn the_chips_of_the_row_over_the_field_of_an_empty_thread_hand_the_window_the_sa
         tap(cx, handle, key);
         assert_eq!(seen.borrow().last().map(|(told, ..)| told.as_str()), Some(word), "{key} on {name}: {:?}", seen.borrow());
     }
-    assert_under(&seen.borrow(), ["folder", "place"], chips);
+    assert_under(&seen.borrow(), &["folder", "place"], &chips);
 }

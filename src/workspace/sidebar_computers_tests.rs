@@ -376,6 +376,64 @@ fn the_heading_of_a_computer_that_is_not_in_front_folds_by_its_chevron_and_what_
     assert!(dump(cx, &view).contains("tab 0: api |"));
 }
 
+/// What the list asks of the shell for a start (`WorkspaceEvent::StartOnComputer`), as `computer | id | folder | words`.
+fn listen_for_starts(cx: &mut TestAppContext, view: &Entity<Workspace>) -> (Asked, gpui_kit::Subscription) {
+    let asked: Asked = Rc::default();
+    let seen = asked.clone();
+    let sub = cx.update(|cx| {
+        cx.subscribe(view, move |_, event: &WorkspaceEvent, _| {
+            if let WorkspaceEvent::StartOnComputer { computer, id, folder, words } = event {
+                seen.borrow_mut().push(format!("{computer} | {id} | {folder:?} | {words:?}"));
+            }
+        })
+    });
+    (asked, sub)
+}
+
+/// Whether the plus of the heading at `ix` is built while the pointer is on that heading.
+fn plus_is_built(cx: &mut TestAppContext, handle: AnyWindowHandle, ix: usize) -> bool {
+    let (x, y) = middle_of(cx, handle, &format!("side-machine-{ix}"));
+    point_at(cx, handle, x, y);
+    spots(cx, handle, "side-machine-").contains_key(&format!("side-machine-new-{ix}"))
+}
+
+#[gpui_kit::test]
+fn the_heading_of_a_computer_has_a_plus_under_the_pointer_that_asks_for_a_new_tab_on_it_and_is_not_a_press_on_the_heading(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = open(cx, &[(FRONT, "mine")], false);
+    add(cx, &view, "studio", Status::Ready, vec![told("studio", 0, "api", Look::Working, None)]);
+    // At rest the heading has no plus; under the pointer it has one.
+    assert!(!spots(cx, handle, "side-machine-").contains_key("side-machine-new-1"));
+    assert!(plus_is_built(cx, handle, 1), "the plus is built while the pointer is on the heading");
+    let (starts, _heard) = listen_for_starts(cx, &view);
+    let (asked, _listening) = listen(cx, &view);
+    click(cx, handle, "side-machine-", "side-machine-new-1");
+    assert_eq!(*starts.borrow(), [r#"studio | new-tab | None | """#], "the window of that computer is asked for a tab, with no agent, no folder and no words");
+    assert!(asked.borrow().is_empty(), "the plus is not a press on the heading, which would go to the computer or fold it: {:?}", asked.borrow());
+    assert!(!machines_of(cx, &view).read_with(cx, |machines, _| machines.is_folded("studio")), "and folds nothing");
+    // This Mac's own heading has it too: a computer is a place to go to, this one as the others.
+    assert!(plus_is_built(cx, handle, 0), "the heading of this Mac has the plus");
+    click(cx, handle, "side-machine-", "side-machine-new-0");
+    assert_eq!(starts.borrow().len(), 2, "{:?}", starts.borrow());
+    assert!(starts.borrow()[1].ends_with(" | new-tab | None | \"\""), "{:?}", starts.borrow());
+}
+
+#[gpui_kit::test]
+fn a_computer_that_cannot_be_reached_has_no_plus_for_a_new_tab_and_one_that_is_being_reached_has_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = open(cx, &[(FRONT, "mine")], false);
+    add(cx, &view, "studio", Status::Ready, vec![told("studio", 0, "api", Look::Working, None)]);
+    for (status, built) in [
+        (Status::Ready, true),
+        (Status::Connecting, true),
+        (Status::Failed, false),
+        (Status::Reconnecting(2), false),
+        (Status::Stuck("sign in"), false),
+        (Status::Ready, true),
+    ] {
+        say(cx, &view, "studio", status);
+        assert_eq!(plus_is_built(cx, handle, 1), built, "{status:?}: a new tab can be asked of a computer that is reached or being reached, and of none that is down");
+    }
+}
+
 #[gpui_kit::test]
 fn what_a_window_tells_again_unchanged_draws_nothing_again_and_a_closed_computer_is_forgotten(cx: &mut TestAppContext) {
     let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));

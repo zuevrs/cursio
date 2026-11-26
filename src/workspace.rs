@@ -714,12 +714,12 @@ mod agent_terminal_tests;
 // The new tab's page: the window's list for its tiles, what a tile does, the tab's name and mark, and the page of the window with no tab (`design32_new_tab_start_page`).
 #[cfg(all(test, feature = "offscreen"))]
 mod start_page_tests;
-// The two chips of a new tab open their lists: the folders that were worked in lately, This Mac and the Computers, and what a choice does to the tab (`page_pickers`).
+// The chip of a new tab's page opens its list of folders, the list of places stands under the chip of a Thread's row, and what a choice does to the tab (`page_pickers`).
 #[cfg(all(test, feature = "offscreen"))]
 mod page_pickers_tests;
-// The page of the window with no tab aims at a Computer as a page of a tab does, and the window of a Computer judges an agent by what that Computer has.
+// A start in the window of a Computer: the page of the window with no tab starts here, `New tab on <Computer>` makes the tab the plus makes there, and the window of a Computer judges an agent by what that Computer has.
 #[cfg(all(test, feature = "offscreen"))]
-mod page_aim_empty_tests;
+mod start_there_tests;
 // The command that takes the window to full screen and back: its row of the palette and its line of the View menu, each in the words of what a press does now.
 #[cfg(all(test, feature = "offscreen"))]
 mod full_screen_tests;
@@ -2249,8 +2249,9 @@ pub enum WorkspaceEvent {
     AgentCatalogue,
     /// The settings are to be opened at the Subscriptions page: what each agent says of its plan, and what the agents used (the palette's row, the `...` menu's line).
     Subscriptions,
-    /// A cell of the new tab's page was chosen while the page was aimed at a Computer (`page_pickers`): the Computer comes to the front, opened first when it is not, and the tab that the cell
-    /// names (`id`: an agent's id, or the Terminal's) is made in its own window, in `folder` (none: where its shell begins) with the `words` that were typed on the page.
+    /// A Computer is gone to for a start (`New Thread on computer...` of the palette, `New tab on <Computer>` at its heading in the list): the Computer comes to the front, opened first when it
+    /// is not, and what `id` names (`agent_list::NEW_THREAD`, `agent_list::NEW_TAB`, an agent's id or the Terminal's) is made in its own window, in `folder` (none: where its shell begins)
+    /// with the `words` that came with it.
     StartOnComputer { computer: String, id: String, folder: Option<PathBuf>, words: String },
     /// A door of a Thread, or of the agent's own screen (`/settings`, the row of the list under the field, the row of the head's menu, the row of the palette), asked for the settings of
     /// an agent: Settings open on the page of that agent, over the window, with the Thread in front (where there is one) said to the page (`Shell::open_agent_settings`).

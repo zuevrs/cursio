@@ -1,13 +1,13 @@
-//! The page of the window with no tab aims at a Computer as the page of a tab does (`page_pickers`: a press on a Computer in the list under the chip of the place only AIMS the page, and a
-//! cell that is chosen on it is started on that Computer), and the window of a Computer judges an agent that it is told to start by what that Computer has, not by what this Mac has.
+//! A start in the window of a Computer (Rex's way, `b2365`: a new tab asks nothing about where, and a Computer is a place that a person goes to). The page of a window with no tab starts
+//! HERE whatever Computer is open and has no chip for one; `New tab on <Computer>` (`agent_list::NEW_TAB`) makes in the window of that Computer the tab that its own plus makes; and the
+//! window of a Computer judges an agent that it is told to start by what that Computer has, not by what this Mac has.
 //! No agent runs: the panes are stand-ins whose session is closed, the catalogue is the config's own (`own_catalogue`: Alpha and Beta, whose program is here, and Delta, whose program
 //! is nowhere), and the Computer is a far end in the same process (`Far::over` joined to `far::serve_in` by two pipes) that says it has the programs the test gives it.
 
-use super::agent_door_tests::window_of;
+use super::agent_door_tests::{begins_a_thread, window_of};
 use super::agent_switch_tests::own_catalogue;
 use super::door_tests::{quiet_workspace, tab_of};
-use super::page_pickers::{FolderLine, PlaceLine};
-use super::popover_kit::{arrived, click, window};
+use super::popover_kit::{drawn, click, window};
 use super::sidebar::computers_tests::{add, told};
 use super::*;
 use crate::agent_sheet::test_home::TestHome;
@@ -60,16 +60,14 @@ fn emptied(cx: &mut TestAppContext) -> Scene {
     (guard, handle, ws)
 }
 
-/// What the window told while a test ran: `open NAME` for a place that was gone to, `start NAME CELL FOLDER` for a cell that was started on a Computer, `tell WORDS` for its own line.
+/// What the window told while a test ran: `open NAME` for a place that was gone to, `start NAME CELL` for a start that was asked of a Computer, `tell WORDS` for its own line.
 fn watch(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> (Rc<RefCell<Vec<String>>>, gpui_kit::Subscription) {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let kept = seen.clone();
     let listening = cx.update(|cx| {
         cx.subscribe(ws, move |_, event: &WorkspaceEvent, _| match event {
             WorkspaceEvent::OpenMachine(name) => kept.borrow_mut().push(format!("open {name}")),
-            WorkspaceEvent::StartOnComputer { computer, id, folder, words } => {
-                kept.borrow_mut().push(format!("start {computer} {id} {}{}", folder.as_deref().map(|dir| dir.display().to_string()).unwrap_or_default(), if words.is_empty() { String::new() } else { format!(" said {words}") }))
-            }
+            WorkspaceEvent::StartOnComputer { computer, id, .. } => kept.borrow_mut().push(format!("start {computer} {id}")),
             WorkspaceEvent::Tell(words) => kept.borrow_mut().push(format!("tell {words}")),
             _ => {}
         })
@@ -77,31 +75,9 @@ fn watch(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> (Rc<RefCell<Vec<Str
     (seen, listening)
 }
 
-/// What the page of the window with no tab says of where its first tab will run, as it draws its two chips.
-fn chips(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> crate::chat_ui::start_page::Chips {
-    cx.update(|cx| ws.read(cx).empty_chips())
-}
-
-fn machine_of(line: &PlaceLine) -> Option<String> {
-    match line {
-        PlaceLine::Machine { name, .. } => Some(name.clone()),
-        _ => None,
-    }
-}
-
-fn folders_of(lines: &[FolderLine]) -> Vec<(PathBuf, bool)> {
-    lines
-        .iter()
-        .filter_map(|line| match line {
-            FolderLine::Folder { dir, ticked, .. } => Some((dir.clone(), *ticked)),
-            _ => None,
-        })
-        .collect()
-}
-
 #[gpui_kit::test]
-fn a_computer_pressed_on_the_page_of_a_window_with_no_tab_only_aims_the_page_and_a_cell_chosen_on_it_starts_on_that_computer(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("aim-empty");
+fn the_page_of_a_window_with_no_tab_has_no_chip_for_a_computer_and_a_cell_chosen_on_it_starts_here_whatever_computer_is_open(cx: &mut TestAppContext) {
+    let _drafts = crate::scrollsave::use_test_draft_dir("start-here-empty");
     let (_guard, handle, ws) = emptied(cx);
     // A Computer that is open, as the list of tabs has it from its window: two tabs, in two folders of its own.
     add(
@@ -114,52 +90,15 @@ fn a_computer_pressed_on_the_page_of_a_window_with_no_tab_only_aims_the_page_and
     frames(cx, handle);
     let (seen, _listening) = watch(cx, &ws);
     assert_eq!(tabs(cx, &ws), 0, "the window has no tab");
-    assert_eq!(chips(cx, &ws).computer, None, "while the page is for this Mac the chip says this Mac");
+    assert_eq!(drawn(cx, handle, "chat-new-"), ["chat-new-folder"], "the page asks for the folder and for nothing else: a Computer is gone to, not aimed at");
+    assert!(drawn(cx, handle, "chat-start-dot-").contains(&"chat-start-dot-alpha".to_string()), "and a ready agent has its dot: the page is for this Mac");
 
-    // A press on the Computer in the list of places AIMS the page: the window does not go to the Computer, and no tab is made.
-    click(cx, handle, "chat-new-", "chat-new-where");
-    arrived(cx, handle, "chat-new-where");
-    let lines = cx.update(|cx| ws.read(cx).place_plan(None, cx));
-    let target = lines.iter().filter_map(machine_of).position(|name| name == "build-box").expect("the Computer is listed");
-    click(cx, handle, "chat-new-where", &format!("chat-new-where-row-{target}"));
-    cx.run_until_parked();
-    frames(cx, handle);
-    assert!(seen.borrow().is_empty(), "the window stays where it is: {:?}", seen.borrow());
-    assert_eq!(tabs(cx, &ws), 0, "and still has no tab");
-
-    // The chip says that Computer and its folder (`~`: where its shell begins, until one is chosen), the list of places ticks it, and the folders are its own.
-    let chip = chips(cx, &ws);
-    assert_eq!((chip.computer.as_deref(), chip.folder.as_str(), chip.branch), (Some("build-box"), "~", None));
-    let lines = cx.update(|cx| ws.read(cx).place_plan(None, cx));
-    let ticked: Vec<String> = lines.iter().filter(|line| matches!(line, PlaceLine::Machine { ticked: true, .. })).filter_map(machine_of).collect();
-    assert_eq!(ticked, ["build-box"], "where the work will run is the one that is ticked: {lines:?}");
-    let lines = cx.update(|cx| ws.read(cx).folder_plan(None, cx));
-    assert_eq!(folders_of(&lines), [(PathBuf::from("/srv/api"), false), (PathBuf::from("/srv/web"), false)], "{lines:?}");
-    assert!(!lines.contains(&FolderLine::Choose), "no chooser of this Mac's: {lines:?}");
-    click(cx, handle, "chat-new-", "chat-new-folder");
-    arrived(cx, handle, "chat-new-folder");
-    click(cx, handle, "chat-new-folder", "chat-new-folder-row-1");
-    cx.run_until_parked();
-    frames(cx, handle);
-    assert_eq!(chips(cx, &ws).folder, "web", "the folder chip says the folder that was chosen there");
-    assert_eq!(tabs(cx, &ws), 0, "a folder of the Computer makes no tab here");
-    assert!(seen.borrow().is_empty(), "and goes nowhere: {:?}", seen.borrow());
-
-    // The Terminal, started from the page, goes to that Computer, in that folder; this window is still the one with no tab.
+    // The Terminal, started from the page, starts here: the first tab is made in this window and no Computer is asked for anything.
     click(cx, handle, "chat-start-", "chat-start-tile-terminal");
     cx.run_until_parked();
     frames(cx, handle);
-    assert_eq!(*seen.borrow(), ["start build-box terminal /srv/web"]);
-    assert_eq!(tabs(cx, &ws), 0, "no tab is made here for it");
-
-    // A press on This Mac aims the page at this Mac again.
-    click(cx, handle, "chat-new-", "chat-new-where");
-    arrived(cx, handle, "chat-new-where");
-    click(cx, handle, "chat-new-where", "chat-new-where-row-0");
-    cx.run_until_parked();
-    frames(cx, handle);
-    assert_eq!(chips(cx, &ws).computer, None, "the chip says this Mac again");
-    assert_eq!(seen.borrow().len(), 1, "and nothing else was told: {:?}", seen.borrow());
+    assert!(seen.borrow().is_empty(), "nothing is told to the shell: {:?}", seen.borrow());
+    assert_eq!(tabs(cx, &ws), 1, "the first tab is made here");
 }
 
 /// A far end in this process for the Computer `name`, which says that these are the programs that are on it.
@@ -244,4 +183,39 @@ fn a_start_that_the_window_of_a_computer_is_asked_for_is_judged_by_the_programs_
 
     // Alpha is on this Mac and not on the Computer, so it is not started, and the window says so in its own line.
     assert_eq!(start(cx, "alpha"), (before + 1, Some((REFUSED.to_string(), true))), "no tab is made for an agent that the Computer has not");
+}
+
+#[gpui_kit::test]
+fn new_tab_on_a_computer_makes_in_its_window_the_tab_that_its_own_plus_makes(cx: &mut TestAppContext) {
+    let _drafts = crate::scrollsave::use_test_draft_dir("new-tab-there");
+    let home = TestHome::new("new-tab-there");
+    let (_guard, handle, ws) = window_of(cx, &home, &[(74, "claude")], true);
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            own_catalogue(ws);
+            ws.config.new_tab = Some(crate::config::NewTabOpens::Thread);
+        })
+    });
+    begins_a_thread(&ws, 74, "Alpha", &home, cx);
+    // The choice that `New tab on <Computer>` brings names no agent and no folder (`Shell::start_on`): the window of the Computer makes what its plus makes.
+    let start = |cx: &mut TestAppContext| {
+        handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.start_choice(crate::chat_ui::agent_list::NEW_TAB, None, "", window, cx))).expect("the window is open");
+        cx.run_until_parked();
+    };
+    let before = tabs(cx, &ws);
+    start(cx);
+    assert_eq!(tabs(cx, &ws), before + 1, "one tab is made, as the plus makes it");
+    assert!(cx.update(|cx| ws.read(cx).panes.values().all(|held| !held.page)), "no page is asked of the person: what a Thread of a Computer is made of is not known from here");
+    assert_eq!(said_in_front(cx, &ws), None, "and nothing is said against it");
+    // Where the setting says Terminal, the plus makes a shell, and so does this.
+    cx.update(|cx| ws.update(cx, |ws, _| ws.config.new_tab = Some(crate::config::NewTabOpens::Terminal)));
+    start(cx);
+    assert_eq!(tabs(cx, &ws), before + 2, "a second tab");
+    assert!(
+        cx.update(|cx| {
+            let ws = ws.read(cx);
+            ws.focused_pane().is_some_and(|pane| pane.terminal.read(cx).chat().is_none())
+        }),
+        "which is a shell"
+    );
 }

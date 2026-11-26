@@ -3472,3 +3472,4 @@ ssh needs an answer to go on	ssh нужен ваш ответ, чтобы про
 ssh shows this while it goes on	ssh показывает это, пока идёт подключение
 Answer what ssh asks	Ответить на вопрос ssh
 ssh is waiting for your answer	ssh ждёт вашего ответа
+New tab on {name}	Новая вкладка на {name}

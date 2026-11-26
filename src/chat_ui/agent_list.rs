@@ -52,6 +52,9 @@ pub(crate) const BROWSER_NOTE: &str = tr_const!("the web, in a tab that an agent
 /// What `New Thread on computer...` asks a window to start (b3539, `WorkspaceEvent::StartOnComputer`): no agent of the catalogue has this id. The window of that computer starts the Thread
 /// that its New Thread starts (`Workspace::start_choice`).
 pub(crate) const NEW_THREAD: &str = "new-thread";
+/// What `New tab on <Computer>`, the verb at the heading of a computer in the list, asks a window to start (`WorkspaceEvent::StartOnComputer`): no agent of the catalogue has this id. The window of
+/// that computer is brought to the front and makes the tab that its own plus makes (`Workspace::start_choice`).
+pub(crate) const NEW_TAB: &str = "new-tab";
 /// What the list says where no agent is here at all (and `Add an agent…` is the line under it).
 pub(crate) const NONE_HERE: &str = tr_const!("No agent is installed yet.");
 /// What a choice of the last line, `Add an agent…`, is told as (`PickAgent`): not the id of an agent, and no agent of the catalogue has it. The window opens

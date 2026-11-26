@@ -1,6 +1,6 @@
 //! The new tab's PAGE (`design32_new_tab_start_page`; the owner's words of 2026-11-11: «я не такие табы хотел. какой смысл их в треде рисовать ???», «как в tern: вкладка, а там
 //! плитки и выбираешь что»). A new tab is not a Thread with tiles drawn in its room: it is a page of its own, and what the person chooses on it is what runs in the tab.
-//! It is ONE column: the title `New tab` over one quiet line, two chips that say where it will run (the folder, and the Computer) and stand at the left edge of the grid under them, a cell for
+//! It is ONE column: the title `New tab` over one quiet line, a chip that says where it will run (the folder) and stands at the left edge of the grid under them, a cell for
 //! each agent that is here, one for the Browser and a last one for the Terminal (the two kinds of tab that are no agent's), and one quiet line of what the keys do. There is no field, no
 //! starters and no creature on it: nothing is written yet, and the first message is the person's to write in the Thread that the tab becomes.
 //!
@@ -18,14 +18,15 @@
 //! and the menu make, the first tab of a window, and the new pane of a split of a Thread) and the window with no tab at all (`Workspace::render_empty`). Each says
 //! where the cells and the chips come from (`Sources`) and hears `PageEvent::Chose`: the cell that was pressed, or that the ring was on at Return, or the Nth that a
 //! digit named, or the one that a typed or pasted letter went to, with the letters. What a choice does is the host's: a Thread puts the page away for the agent it is already
-//! (and the keyboard goes to its field), switches in its place for another (`Workspace::pick_agent`), or becomes a shell; the window with no tab opens a tab. The two chips are
-//! buttons too (`build321_new_tab_pickers_work`): a press, or Return or Space on one that has the ring, says `PageEvent::Folder` or `PageEvent::Where` with the foot of the chip,
-//! and the host opens the list under it (`workspace::page_pickers`). The chips stand before the cells in the order of the Tab key, and no digit or letter of the page is theirs.
+//! (and the keyboard goes to its field), switches in its place for another (`Workspace::pick_agent`), or becomes a shell; the window with no tab opens a tab. The chip is a
+//! button too (`build321_new_tab_pickers_work`): a press, or Return or Space on it while it has the ring, says `PageEvent::Folder` with the foot of the chip,
+//! and the host opens the list under it (`workspace::page_pickers`). The chip stands before the cells in the order of the Tab key, and no digit or letter of the page is its. The page
+//! asks nothing about WHERE it runs: a Computer is a place that a person goes to (`New tab on <Computer>`, the plus at its heading in the list of tabs), and its own window makes the tab.
 //!
 //! How it is cut for the pane (`Form`, `form_of`) is a function of the pane's own width and height and of nothing else, so a pane of a split is cut for itself and not for its window.
 //! The WIDTH gives how many cells stand in a row: as many as the column holds (four at most), in rows that are as even as they can be, and as many rows as that needs. The HEIGHT gives
-//! the rest, and nothing that is drawn is cut by the pane's foot: a page of 240 points or more has the head of two lines (the title over its quiet line, the chips under them) and, where
-//! it stands whole with them, the hint; a lower page, and a pane under 420 points wide whatever its height, has the title and the two chips on ONE line and no hint. Where even that is
+//! the rest, and nothing that is drawn is cut by the pane's foot: a page of 240 points or more has the head of two lines (the title over its quiet line, the chip under them) and, where
+//! it stands whole with them, the hint; a lower page, and a pane under 420 points wide whatever its height, has the title and the chip on ONE line and no hint. Where even that is
 //! too low for the cells, the column scrolls under the head, which stays.
 
 use super::agent_list::{self, AgentList, AgentRow};
@@ -52,7 +53,7 @@ pub(crate) const NEW_TAB: &str = tr_const!("New tab");
 // Everything that is drawn stands where one of these puts it. The type is a ladder of four steps and every gap is a rung of the spacing scale (`S1` 4, `S2` 8, `S3` 12, `S4` 16,
 // `S5` 24 of this module's parent); `the_numbers_of_the_page_are_the_rungs_of_a_ladder_and_add_up_to_its_block` pins them as data, with the block that they add up to.
 
-/// The type, in points: the title (the display step), the body (the names in the cells, the line under the title and the words of the two chips), the small (the hint) and the micro (the
+/// The type, in points: the title (the display step), the body (the names in the cells, the line under the title and the words of the chip), the small (the hint) and the micro (the
 /// word or the key at a cell's corner). The title is 1.85 times the body, a step that is seen at once: the page had 15 over 12, 1.25 times, which is not one.
 const TITLE: f32 = 24.0;
 const BODY: f32 = 13.0;
@@ -70,8 +71,7 @@ const GAP_CHIPS: f32 = S5;
 const GAP_GRID: f32 = S4;
 const GAP_CELLS: f32 = S3;
 const GAP_HINT: f32 = S5;
-/// Between the two chips, and between a chip's own parts (its picture, its words and its caret).
-const GAP_PICKERS: f32 = S2;
+/// Between a chip's own parts (its picture, its words and its caret).
 const CHIP_STEP: f32 = design::HALF;
 
 /// A cell of the grid, 136 by 72, with 12 round what is in it: the mark (28) at the top left, the name at the bottom left, how the agent stands at the top right.
@@ -96,14 +96,14 @@ const KEY_FITS: usize = 10;
 
 /// The narrowest pane that has a hint at all: under it the line does not stand in the page, and it is left out and never cut. The line of the hint is about 230 points wide.
 const HINT_FROM: f32 = 320.0;
-/// The narrowest pane that has the head of two lines; a narrower one has the title and the two chips on one line, whatever its height.
+/// The narrowest pane that has the head of two lines; a narrower one has the title and the chip on one line, whatever its height.
 const HEAD_FULL_FROM: f32 = 420.0;
 /// The lowest page that has the head of two lines and the hint; a lower one has the one-line head and no hint (it holds the head and the cells and little else).
 const ROOMY_FROM: f32 = 240.0;
 /// The widest the column of the page is, and how much room the cells keep at both sides of it.
 const COLUMN_MOST: f32 = 640.0;
 const AIR_SIDE: f32 = S4;
-/// How wide the one-line head is at the least: the title and the two chips of a folder with a short name.
+/// How wide the one-line head is at the least: the title and the chip of a folder with a short name.
 const LINE_HEAD_W: f32 = 360.0;
 /// The least room over the title: a page that is too low for its column keeps the title this far from its top.
 const PAD_LEAST: f32 = S4;
@@ -113,9 +113,9 @@ const LIFT: f32 = 24.0;
 /// How the head of the page stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Head {
-    /// The title over its quiet line, and under them the row of the two chips.
+    /// The title over its quiet line, and under them the row of the chip.
     Full,
-    /// The title and the two chips on ONE line, with no quiet line: what a low or a narrow pane has.
+    /// The title and the chip on ONE line, with no quiet line: what a low or a narrow pane has.
     Line,
 }
 
@@ -266,9 +266,6 @@ pub(crate) struct Tile {
     pub shell: bool,
     /// The Browser's tile, which has the globe and no agent behind it either: what it makes is the other kind of tab that is no agent's (`Workspace::open_browser_tab`).
     pub browser: bool,
-    /// How the agent stands is not known where the tile will start it (the page is aimed at a Computer, and what is installed and signed in there is not asked from here): the cell has
-    /// no dot, no word and no dim, for each of them says how the agent stands on THIS Mac.
-    pub unknown: bool,
 }
 
 /// What a quiet word of a row of the list of agents means, said as the first row of the tile's tip: the one thing that the person could do about the dim tile.
@@ -295,20 +292,7 @@ impl Tile {
     fn of_agent(row: &AgentRow) -> Tile {
         let says = reason_of(&row.word).map(str::to_string).into_iter().chain(row.tip_lines()).collect();
         // The list says a word only where there is something to do or something wrong; an agent that it says nothing of can be started, and the tile says nothing of it either.
-        Tile { id: row.id.clone(), name: row.name.clone(), lit: row.in_use, dim: !row.word.is_empty(), status: row.word.clone(), says, note: row.note.clone(), keys: None, shell: false, browser: false, unknown: false }
-    }
-
-    /// The tile as a page that is aimed at a Computer shows it: an agent's cell says nothing of how the agent stands (the word, the dim and the rows of its tip are what THIS Mac knows of it,
-    /// and a dot would say that it is ready where it is going to run), so it has no dot and no word. The Terminal and the Browser have no state to say and stay as they are.
-    fn without_state(mut self) -> Tile {
-        if self.is_agent() {
-            self.dim = false;
-            self.status.clear();
-            self.note.clear();
-            self.says.clear();
-            self.unknown = true;
-        }
-        self
+        Tile { id: row.id.clone(), name: row.name.clone(), lit: row.in_use, dim: !row.word.is_empty(), status: row.word.clone(), says, note: row.note.clone(), keys: None, shell: false, browser: false }
     }
 
     /// The tile `Browser`: a globe, the name, and one sentence in its tip. It has no key of its own (the palette's `New Browser tab` is its other way in) and is never lit: it is no
@@ -325,7 +309,6 @@ impl Tile {
             keys: None,
             shell: false,
             browser: true,
-            unknown: false,
         }
     }
 
@@ -347,7 +330,6 @@ impl Tile {
             keys,
             shell: true,
             browser: false,
-            unknown: false,
         }
     }
 
@@ -377,25 +359,23 @@ pub(crate) fn tiles(list: &AgentList) -> Vec<Tile> {
         .collect()
 }
 
-/// What the page shows of where it will run: the name of the folder, its branch where it is known, and the Computer (none for this Mac, which `this_mac` names).
+/// What the page shows of where it will run: the name of the folder, and its branch where it is known.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Chips {
     pub folder: String,
     pub branch: Option<String>,
-    pub computer: Option<String>,
-    pub this_mac: String,
 }
 
-/// The chips for a folder as the head says it (`~` for the home folder, the last word of the path otherwise): what the window with no tab gives the page.
-pub(crate) fn chips_for(dir: Option<&Path>, branch: Option<String>, computer: Option<String>, this_mac: String) -> Chips {
+/// The chip for a folder as the head says it (`~` for the home folder, the last word of the path otherwise): what the window with no tab gives the page.
+pub(crate) fn chips_for(dir: Option<&Path>, branch: Option<String>) -> Chips {
     let home = crate::os_paths::home_var().and_then(|home| home.into_string().ok());
     let full = dir.map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
     let folder = super::newroom::folder_of(&super::newroom::shown_path(&full, home.as_deref()));
-    Chips { folder, branch, computer, this_mac }
+    Chips { folder, branch }
 }
 
 /// Where a page gets what it draws. The host says, and the page asks at every frame (a closure over the window or over the Thread that holds it): the tiles (none where
-/// there is nothing to choose), the chips, and whether a menu of the pane is open (a tip that is on its way when one opens is not taken back by GPUI).
+/// there is nothing to choose), the chip, and whether a menu of the pane is open (a tip that is on its way when one opens is not taken back by GPUI).
 #[derive(Clone)]
 pub(crate) struct Sources {
     pub tiles: agent_list::AgentsSource,
@@ -411,8 +391,6 @@ pub(crate) enum PageEvent {
     /// The chip with the folder was pressed, or Return or Space came to it: the host opens the list of recent folders under it. `at` is the foot of the chip, in the window, where the
     /// list hangs from; the host keeps the list inside the pane (`Workspace::open_picker`).
     Folder { at: gpui_kit::Point<gpui_kit::Pixels> },
-    /// The chip that says where it runs, likewise: the host opens the list of Computers under it.
-    Where { at: gpui_kit::Point<gpui_kit::Pixels> },
 }
 
 impl EventEmitter<PageEvent> for StartPage {}
@@ -443,37 +421,25 @@ pub(crate) struct StartPage {
     stops: RefCell<HashMap<String, FocusHandle>>,
     /// How wide and how tall the page was in the last frame, in real points; zero before one.
     span: Rc<Cell<(f32, f32)>>,
-    /// Where the two chips stood in the last frame: the foot of each, where its list hangs from, for the mouse and for the keyboard alike.
+    /// Where the chip stood in the last frame: its foot, where the list hangs from, for the mouse and for the keyboard alike.
     at: Rc<ChipsAt>,
-    /// The page is aimed at a Computer (`ChatView::aim_page`): the cells of agents say nothing of how an agent stands (`Tile::without_state`).
-    aimed: bool,
 }
 
-/// The foot of each chip of the page as the last frame drew it, in the window (`corner`): where the list of folders and the list of Computers hang from.
+/// The foot of the chip of the page as the last frame drew it, in the window (`corner`): where the list of folders hangs from.
 #[derive(Default)]
 struct ChipsAt {
     folder: Cell<Option<gpui_kit::Point<gpui_kit::Pixels>>>,
-    place: Cell<Option<gpui_kit::Point<gpui_kit::Pixels>>>,
 }
 
 impl StartPage {
     /// A page whose pane is `around` points wider than it (`form_of`).
     pub(crate) fn new(theme: Theme, focus: FocusHandle, sources: Sources, around: f32) -> StartPage {
-        StartPage { theme, focus, sources, around, ring: None, stops: RefCell::default(), span: Rc::default(), at: Rc::default(), aimed: false }
+        StartPage { theme, focus, sources, around, ring: None, stops: RefCell::default(), span: Rc::default(), at: Rc::default() }
     }
 
     pub(crate) fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
-            cx.notify();
-        }
-    }
-
-    /// Whether the page is aimed at a Computer, which the cells of agents are drawn by. The host says it: a Thread that is the page (`ChatView::aim_page`), and the window with no tab
-    /// (`Workspace::aim_empty_page`).
-    pub(crate) fn set_aimed(&mut self, aimed: bool, cx: &mut Context<Self>) {
-        if self.aimed != aimed {
-            self.aimed = aimed;
             cx.notify();
         }
     }
@@ -496,7 +462,6 @@ impl StartPage {
         if tiles.is_empty() {
             return None;
         }
-        let tiles = if self.aimed { tiles.into_iter().map(Tile::without_state).collect() } else { tiles };
         let (pane, tall) = self.measure();
         let form = form_of(pane, tall, self.around, tiles.len());
         Some(Current { tiles, form })
@@ -608,9 +573,9 @@ impl StartPage {
     fn key_down(&mut self, event: &KeyDownEvent, window: &Window, cx: &mut Context<Self>) {
         let keys = &event.keystroke;
         let modifiers = keys.modifiers;
-        // A chip that has the keyboard (the Tab key came to it) is pressed by Return and Space as a click is, when the key comes up (`controls::key_stop`): the page does not take
+        // The chip, while it has the keyboard (the Tab key came to it), is pressed by Return and Space as a click is, when the key comes up (`controls::key_stop`): the page does not take
         // Return for the lit tile then, which would start an agent when a list was asked for.
-        if (keys.key == "enter" || keys.key == "space") && crate::controls::stop_here(window).is_some_and(|stop| CHIP_STOPS.contains(&stop.as_str())) {
+        if (keys.key == "enter" || keys.key == "space") && crate::controls::stop_here(window).is_some_and(|stop| stop == FOLDER_CHIP) {
             return;
         }
         // The keys that a PC person presses to paste come before the rule for Control, which lets every other chord of it go on to the keymap.
@@ -696,39 +661,30 @@ fn measured(span: &Rc<Cell<(f32, f32)>>, me: &WeakEntity<StartPage>) -> AnyEleme
     .into_any_element()
 }
 
-/// The names of the two chips, which are also what `controls::stop_here` says while the Tab key has one of them: the page leaves Return and Space to such a chip.
+/// The name of the chip, which is also what `controls::stop_here` says while the Tab key has it: the page leaves Return and Space to such a chip.
 pub(crate) const FOLDER_CHIP: &str = "chat-new-folder";
-pub(crate) const WHERE_CHIP: &str = "chat-new-where";
-const CHIP_STOPS: [&str; 2] = [FOLDER_CHIP, WHERE_CHIP];
 
-/// What the two chips of a frame need to be controls: the page that hears them, the handles of their stops of the Tab key (the same from one frame to the next, so that the keyboard stays on
-/// the chip) and where each stood in the last frame. The chips have no tip: a tip that is on its way when the list under a chip opens is not taken back by GPUI, and the caret says what a chip is.
+/// What the chip of a frame needs to be a control: the page that hears it, the handle of its stop of the Tab key (the same from one frame to the next, so that the keyboard stays on
+/// the chip) and where it stood in the last frame. The chip has no tip: a tip that is on its way when the list under it opens is not taken back by GPUI, and the caret says what a chip is.
 struct Wires<'a> {
     me: &'a WeakEntity<StartPage>,
     at: &'a Rc<ChipsAt>,
     folder: FocusHandle,
-    place: FocusHandle,
 }
 
-/// The two chips that say where it will run, as the row over the field of an empty Thread says it, with the names that row has (`chat-new-folder`, `chat-new-branch`, `chat-new-where`).
-/// Each has a hairline and a caret, as a control that opens a choice has, and is one: a press opens the list of recent folders or of Computers under it (`PageEvent::Folder`, `Where`), and the Tab
-/// key comes to each in the order they stand. A chip that is wider than the room shrinks and cuts its words, so none of it leaves a narrow pane.
+/// The chip that says where it will run, as the row over the field of an empty Thread says it, with the names that row has (`chat-new-folder`, `chat-new-branch`).
+/// It has a hairline and a caret, as a control that opens a choice has, and is one: a press opens the list of recent folders under it (`PageEvent::Folder`), and the Tab
+/// key comes to it before the cells. A chip that is wider than the room shrinks and cuts its words, so none of it leaves a narrow pane.
 fn pickers_row(chips: &Chips, theme: Theme, wires: Wires) -> Div {
     let (ink, faint) = (dim(theme), theme.text_faint);
     let word = |text: String| div().min_w_0().truncate().child(SharedString::from(text)).into_any_element();
-    let (place_glyph, place_words) = match &chips.computer {
-        Some(name) => (assets::SERVER, name.clone()),
-        None => (assets::LAPTOP, chips.this_mac.clone()),
-    };
     let mut folder = vec![glyph(assets::FOLDER, crate::controls::ICON_SMALL, ink).into_any_element(), word(chips.folder.clone())];
     if let Some(branch) = chips.branch.clone() {
         folder.push(named(div().min_w_0().max_w(px(90.0)).truncate().text_color(faint).child(SharedString::from(branch)), || "chat-new-branch".to_string()).into_any_element());
     }
-    let place = vec![glyph(place_glyph, crate::controls::ICON_SMALL, ink).into_any_element(), word(place_words)];
-    let Wires { me, at, folder: folder_handle, place: place_handle } = wires;
+    let Wires { me, at, folder: folder_handle } = wires;
     let folder_chip = picker(FOLDER_CHIP, folder, theme, Wire { me: me.clone(), foot: Foot::of(at, |at| &at.folder), handle: folder_handle, event: |at| PageEvent::Folder { at } });
-    let place_chip = picker(WHERE_CHIP, place, theme, Wire { me: me.clone(), foot: Foot::of(at, |at| &at.place), handle: place_handle, event: |at| PageEvent::Where { at } });
-    div().min_w_0().flex().items_center().gap(px(GAP_PICKERS)).child(folder_chip).child(place_chip)
+    div().min_w_0().flex().items_center().child(folder_chip)
 }
 
 /// Where one chip stood in the last frame: a handle on its cell of `ChipsAt`, which the chip's own canvas writes and its press reads.
@@ -819,7 +775,7 @@ pub(crate) fn corner_of(tile: &Tile) -> Corner<'_> {
         Corner::Waits(&tile.status)
     } else if let Some(keys) = tile.keys.filter(|keys| keys.chars().count() <= KEY_FITS) {
         Corner::Key(keys)
-    } else if tile.is_agent() && !tile.unknown {
+    } else if tile.is_agent() {
         Corner::Ready
     } else {
         Corner::Empty
@@ -950,7 +906,7 @@ impl Render for StartPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The page and each cell are drawn again at every frame, and one that is gone leaves no box behind.
         forget_named("chat-start-");
-        for name in ["chat-new-folder", "chat-new-branch", "chat-new-where"] {
+        for name in ["chat-new-folder", "chat-new-branch"] {
             forget_named(name);
         }
         let theme = self.theme;
@@ -979,13 +935,13 @@ impl Render for StartPage {
         }
         let grid_w = grid_wide(form.per_row());
         let grid = div().flex_none().w(px(grid_w)).max_w_full().flex().flex_col().gap(px(GAP_CELLS)).children(rows);
-        let wires = Wires { me: &me, at: &self.at, folder: self.stop_handle(FOLDER_CHIP, cx), place: self.stop_handle(WHERE_CHIP, cx) };
+        let wires = Wires { me: &me, at: &self.at, folder: self.stop_handle(FOLDER_CHIP, cx) };
         let title = named(
             div().h(px(TITLE_H)).whitespace_nowrap().text_size(px(TITLE)).line_height(px(TITLE_H)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text).child(tr!(NEW_TAB)),
             || "chat-start-title".to_string(),
         );
-        // The head stands where it is, whatever the column does: the title, and in the one-line head the two chips beside it. The row of the chips under the quiet line is the
-        // first thing of the column that scrolls. Both heads stand at the grid's own left edge where the chips are, so that the chips and the first column of cells are one line.
+        // The head stands where it is, whatever the column does: the title, and in the one-line head the chip beside it. The row of the chip under the quiet line is the
+        // first thing of the column that scrolls. Both heads stand at the grid's own left edge where the chip is, so that the chip and the first column of cells are one line.
         let (head, chips_under) = match form.head {
             Head::Full => (
                 div()
@@ -1050,31 +1006,10 @@ impl Render for StartPage {
     }
 }
 
-/// Where a page that was aimed at a Computer will start what is chosen on it (`Workspace::picked_place`): the Computer, and the folder of it that was chosen under the folder chip (none
-/// until one is: the Computer's shell then begins where it begins). An aimed page has gone nowhere: the window is still on this Mac and the page is still in its tab, and the choice
-/// of a cell is what takes the work to the Computer.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct PageAim {
-    pub computer: String,
-    pub folder: Option<PathBuf>,
-}
-
-/// The chips of a page that is aimed at a Computer (`PageAim`): that Computer, and its folder (`~` until one is chosen: where its shell begins), and no branch, for what is known of a
-/// branch is this Mac's. The page of a Thread says it so (`ChatView::page_chips`), and so does the page of the window with no tab (`Workspace::empty_chips`).
-pub(crate) fn aimed_chips(aim: &PageAim, this_mac: String) -> Chips {
-    let folder = aim.folder.as_deref().map_or_else(|| "~".to_string(), |dir| super::newroom::folder_of(&dir.to_string_lossy()));
-    Chips { folder, branch: None, computer: Some(aim.computer.clone()), this_mac }
-}
-
 /// What a Thread holds while it is a page.
 pub(super) struct PageState {
     pub(super) page: Entity<StartPage>,
     _heard: Subscription,
-    /// Where the page is aimed, none while it is for this Mac.
-    aim: Option<PageAim>,
-    /// What was typed on an aimed page when a cell was chosen: it is not put in the field of the Thread under the page (that Thread is this Mac's and goes), the window takes it on
-    /// to the Thread that starts on the Computer (`ChatView::take_page_words`).
-    words: String,
 }
 
 impl ChatView {
@@ -1105,46 +1040,18 @@ impl ChatView {
         let page = cx.new(|_| StartPage::new(theme, focus, sources, AROUND));
         let heard = cx.subscribe_in(&page, window, |this, _, event: &PageEvent, window, cx| match event {
             PageEvent::Chose { id, alt, text } => this.page_chose(id.clone(), *alt, text.clone(), window, cx),
-            // The two chips are the window's to answer, as the same two chips in the row over the field are (`newroom`): the list opens under the chip, in this pane.
+            // The chip is the window's to answer, as the same chip in the row over the field is (`newroom`): the list opens under the chip, in this pane.
             PageEvent::Folder { at } => cx.emit(ChatEvent::FolderMenu(*at)),
-            PageEvent::Where { at } => cx.emit(ChatEvent::PlaceMenu(*at)),
         });
-        self.page = Some(PageState { page, _heard: heard, aim: None, words: String::new() });
+        self.page = Some(PageState { page, _heard: heard });
         cx.notify();
         true
     }
 
-    /// What the page shows of where the tab runs (`Chips`): the Thread's own folder, branch and Computer, as the row over its field says them. A page that is aimed at a Computer says
-    /// that Computer and its folder (`~` until one is chosen: where its shell begins), and no branch, for the Thread under the page is this Mac's and what it knows is not the Computer's.
+    /// What the page shows of where the tab runs (`Chips`): the Thread's own folder and branch, as the row over its field says them.
     pub(crate) fn page_chips(&self, cx: &App) -> Chips {
         let facts = self.room_facts(cx);
-        let Some(aim) = self.page_aim() else {
-            return Chips { folder: facts.folder, branch: facts.branch, computer: facts.computer, this_mac: facts.this_mac };
-        };
-        aimed_chips(aim, facts.this_mac)
-    }
-
-    /// Where the page is aimed: none while it is for this Mac, and for a Thread that is no page.
-    pub(crate) fn page_aim(&self) -> Option<&PageAim> {
-        self.page.as_ref()?.aim.as_ref()
-    }
-
-    /// The page is aimed at a Computer, or (with none) at this Mac again. Nothing moves: the chips say it, the lists under them are that Computer's, and the cells stop saying how an agent
-    /// stands on this Mac (`Tile::without_state`). Nothing happens where the Thread is no page.
-    pub(crate) fn aim_page(&mut self, aim: Option<PageAim>, cx: &mut Context<Self>) {
-        let Some(state) = self.page.as_mut() else { return };
-        if state.aim == aim {
-            return;
-        }
-        let aimed = aim.is_some();
-        state.aim = aim;
-        state.page.update(cx, |page, cx| page.set_aimed(aimed, cx));
-        cx.notify();
-    }
-
-    /// What was typed on the page when a cell of the aimed page was chosen, taken: it is for the Thread that starts on the Computer.
-    pub(crate) fn take_page_words(&mut self) -> String {
-        self.page.as_mut().map(|state| std::mem::take(&mut state.words)).unwrap_or_default()
+        Chips { folder: facts.folder, branch: facts.branch }
     }
 
     /// What a script reads of the page: see `StartPage::describe`. None where the Thread is no page.
@@ -1196,15 +1103,6 @@ impl ChatView {
     /// A tile was chosen on the page of this Thread. What was typed is in the field before anything else, whichever Thread it ends up in (`replace_pane` carries a draft over).
     /// The agent that this Thread is with already is no change: the page goes, and the keyboard is in the field. Any other choice, and ⌥ for the same one, is the window's.
     fn page_chose(&mut self, id: String, alt: bool, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        // A page that is aimed at a Computer never keeps its own Thread (that Thread is this Mac's, and the work is going elsewhere): every choice is the window's, and what was typed waits
-        // for the Thread that starts there. The Browser is this Mac's whatever the page is aimed at, so its cell goes the way it always went, with the words in the field.
-        if id != agent_list::BROWSER
-            && let Some(state) = self.page.as_mut().filter(|state| state.aim.is_some())
-        {
-            state.words = text;
-            cx.emit(ChatEvent::PagePick { id, alt });
-            return;
-        }
         let lit = self.page.as_ref().and_then(|state| state.page.read(cx).lit_id(cx));
         if !text.is_empty() {
             self.begin_with_words(text, window, cx);
@@ -1564,7 +1462,6 @@ mod tests {
             ("from the chips to the grid", GAP_GRID),
             ("between two cells", GAP_CELLS),
             ("from the grid to the hint", GAP_HINT),
-            ("between the two chips", GAP_PICKERS),
             ("round a cell's contents", CELL_PAD),
             ("at the side of a chip", CHIP_SIDE),
             ("at the side of the column", AIR_SIDE),
@@ -1631,7 +1528,7 @@ mod tests {
             if got < 3.0 {
                 misses.push_str(&format!("{:<18} the key of the Terminal on a cell at rest reads {got:.2}:1 (least 3)\n", scheme.name));
             }
-            // The two chips are cards too: their words in the quiet ink, their caret a mark, their hairline the same 1.25 : 1; and the hint's words are on the pane itself.
+            // The chip is a card too: its words in the quiet ink, its caret a mark, its hairline the same 1.25 : 1; and the hint's words are on the pane itself.
             for (reading, got, least) in [
                 ("the words of a chip", contrast(over(dim(theme), rest), rest), 4.5),
                 ("the caret of a chip", contrast(over(theme.text_faint, rest), rest), 3.0),

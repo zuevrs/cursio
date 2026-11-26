@@ -1763,7 +1763,7 @@ impl Workspace {
     /// The name of a computer, with its icon: the heading over its rows (`computers.rs`: the rows of every computer stand under its own heading).
     /// A press goes to the computer when it is not in front, as it always did, and folds the heading when it is; the chevron at the end, drawn for as
     /// long as the pointer is on the heading and not before, folds it for any computer, and a folded one says how many of its rows it put away
-    /// (`away`). A computer that cannot be reached has the alert sign where its icon stands (`machines::lead_of`), and then no dot at the far end,
+    /// (`away`). The plus after the chevron, drawn with it, is a new tab on that computer (`machine_new_tab_button`). A computer that cannot be reached has the alert sign where its icon stands (`machines::lead_of`), and then no dot at the far end,
     /// which would say it twice.
     fn side_machine(&self, ix: usize, first: bool, away: usize, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         use crate::machines::{Lead, Status};
@@ -1778,6 +1778,7 @@ impl Workspace {
         let pointed = window.use_keyed_state(("side-machine-pointed", ix), cx, |_, _| false);
         let under_pointer = *pointed.read(cx);
         let name = if chip.is_remote() { chip.name.to_string() } else { self.this_mac_label() };
+        let new_tab_tip = name.clone();
         let lead = crate::machines::lead_of(chip.status, chip.is_remote());
         // What ssh asks of a person while the computer is reached is what the computer waits for: the dot of a thing that needs the person, whatever else the heading says.
         let marker = match (lead, chip.status, chip.attention > 0 && !front) {
@@ -1861,6 +1862,7 @@ impl Workspace {
                         move || format!("side-machine-chevron-{ix}"),
                     ))
                 })
+                .when(under_pointer, |this| this.children(self.machine_new_tab_button(ix, &new_tab_tip, cx)))
                 .children(marker.map(|colour| probe::named(widgets::dot(colour, 7.0), move || format!("side-machine-dot-{ix}")))),
             move || format!("side-machine-{ix}"),
         )
@@ -2022,6 +2024,36 @@ impl Workspace {
                 })),
             move || format!("side-project-new-{at}"),
         )
+    }
+
+    /// The `+` at the end of a computer's heading, drawn while the pointer is on the heading and where the computer can take a tab (`Lead::Own`): a new tab on that computer
+    /// (`new_tab_on_computer`). A press on it is not a press on the heading, which goes to the computer or folds it. `name` is the computer's, for the tip.
+    fn machine_new_tab_button(&self, ix: usize, name: &str, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let theme = self.theme;
+        let chip = self.machines.read(cx).chips.get(ix)?.clone();
+        if matches!(crate::machines::lead_of(chip.status, chip.is_remote()), crate::machines::Lead::Alert(_)) {
+            return None;
+        }
+        Some(probe::named(
+            div()
+                .id(("side-machine-new", ix))
+                .flex_none()
+                .size(px(HEADING_PLUS))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(design::R_SMALL))
+                .cursor_pointer()
+                .hover(move |style| style.bg(controls::hover_fill(&theme)))
+                .tooltip(widgets::tip_of(tr_f!("New tab on {name}", name = widgets::tip_words(name, 40)), None, theme))
+                .child(glyph(assets::PLUS, controls::ICON_SMALL, theme.text_faint))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    // The heading under it goes to the computer or folds on a press: this one is not that.
+                    cx.stop_propagation();
+                    this.new_tab_on_computer(ix, cx);
+                })),
+            move || format!("side-machine-new-{ix}"),
+        ))
     }
 
     /// A new tab in the project whose folder is `root`: what the plus of the foot opens (`open_new_tab`: the page of tiles that a Thread begins with, or a Terminal where `new_tab`

@@ -168,9 +168,10 @@ fn a_new_tab_is_a_page_of_tiles_and_not_a_thread_with_tiles_drawn_in_it(cx: &mut
     let middle = |boxed: [f32; 4]| boxed[0] + boxed[2] / 2.0;
     assert!(((alpha[0] + shell[0] + shell[2]) / 2.0 - middle(page_box)).abs() < 2.0, "one centred column: the row of tiles is in the middle of the page");
     assert!(!drawn.contains_key("chat-start-tile-delta"), "an agent that is not here has no tile");
-    // The one row of two chips that say where it will run, with the names of the row over the field of an empty Thread.
+    // The one chip that says where it will run, with the name of the row over the field of an empty Thread. A Computer is a place that a person goes to (`New tab on <Computer>`), so
+    // the page asks nothing about it and has no chip for it.
     let chips = spots(cx, handle, "chat-new-");
-    assert!(chips.contains_key("chat-new-folder") && chips.contains_key("chat-new-where"), "the folder and the Computer: {:?}", chips.keys().collect::<Vec<_>>());
+    assert!(chips.contains_key("chat-new-folder") && !chips.contains_key("chat-new-where"), "the folder, and no Computer: {:?}", chips.keys().collect::<Vec<_>>());
     assert!(chips["chat-new-folder"][1] < alpha[1], "the chips stand over the tiles");
     assert!((chips["chat-new-folder"][0] - alpha[0]).abs() <= 0.5, "and at the left edge of the grid, the first column of cells");
     // Nothing of a Thread: no field, no starters, no creature, no keys of a conversation.
@@ -775,7 +776,7 @@ fn the_window_with_no_tab_shows_the_page_where_an_agent_is_here(cx: &mut TestApp
     }
     assert!(!spots(cx, handle, "empty-window").is_empty() && spots(cx, handle, "empty-new-tab").is_empty(), "the page is the window's whole word: the card's buttons are gone");
     let chips = spots(cx, handle, "chat-new-");
-    assert!(chips.contains_key("chat-new-folder") && chips.contains_key("chat-new-where"));
+    assert!(chips.contains_key("chat-new-folder") && !chips.contains_key("chat-new-where"));
     let described = cx.update(|cx| ws.read(cx).empty_page.as_ref().and_then(|held| held.page.read(cx).describe(cx)));
     // Mended with it (build294): four tiles in a row, `browser` before `terminal`.
     assert_eq!(described.as_deref(), Some("chips 4 hint | alpha lit ring | beta | browser | terminal"));
