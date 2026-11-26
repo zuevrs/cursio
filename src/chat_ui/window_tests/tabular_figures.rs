@@ -237,7 +237,7 @@ fn the_time_of_the_line_counts_in_one_width_for_all_of_the_seconds_that_have_two
 fn the_timer_of_a_subagent_is_set_in_tabular_figures_where_it_is_drawn() {
     // A subagent's row is drawn only with a running helper in the Thread; its timer is one line of `rich.rs`, which the lint reads: the digits that count there are the
     // digits of the pill and of the line.
-    let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/chat_ui/rich.rs")).expect("the source of the rows is there");
+    let source = std::fs::read_to_string(crate::testkit::tree::root().join("src/chat_ui/rich.rs")).expect("the source of the rows is there");
     let at = source.find("chat-subagent-time-").expect("the timer of a subagent is named");
     let before = &source[at.saturating_sub(600)..at];
     assert!(before.contains("motion::tabular()"), "the timer that counts seconds of a helper is set in tabular figures: {before}");

@@ -1,9 +1,8 @@
 //! What the page for other computers says about the programs for Linux that the copy of Cursio for Windows has, read against the script that makes the zip.
-use std::path::Path;
 
 /// A file of the repository, with one kind of line end.
 fn read(relative: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(relative);
+    let path = crate::testkit::tree::root().join(relative);
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{relative}: {error}")).replace("\r\n", "\n")
 }
 

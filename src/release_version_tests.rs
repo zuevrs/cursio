@@ -9,11 +9,11 @@
 //! scripts of `.par` read. Those scenes and scripts once held the number written by hand: they are read only where `.par` is, and each says `skipped`
 //! when it is not there.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// Where the repository is: the folder of `Cargo.toml`.
 fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    crate::testkit::tree::root().to_path_buf()
 }
 
 fn read(relative: &str) -> String {
@@ -253,7 +253,7 @@ const MENDED: &str = "build94_version_alpha2";
 
 /// The folder `.par` that sits next to this repository or above its worktree, when there is one (a checkout on GitHub has none).
 fn find_par() -> Option<PathBuf> {
-    Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().map(|folder| folder.join(".par")).find(|par| par.join("ui-kit/scenes").is_dir())
+    crate::testkit::tree::root().ancestors().map(|folder| folder.join(".par")).find(|par| par.join("ui-kit/scenes").is_dir())
 }
 
 /// The pre-release versions that a script holds in a line of code (a line that begins with `#` is a comment and may name them).

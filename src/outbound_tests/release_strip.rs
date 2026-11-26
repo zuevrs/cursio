@@ -3,10 +3,9 @@
 //! with stand-in programs by `release/bundle_arch_test.sh`: the flag, the strip, a `RUSTFLAGS` of the caller's, a bundle that is no release); and the
 //! page that says how to look at a built program says it. Nothing here builds or signs: the files are read as text.
 
-use std::path::Path;
 
 fn read(rel: &str) -> String {
-    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)).unwrap_or_else(|why| panic!("{rel} was not read: {why}"))
+    std::fs::read_to_string(crate::testkit::tree::root().join(rel)).unwrap_or_else(|why| panic!("{rel} was not read: {why}"))
 }
 
 /// The lines of a script that are not only a comment, trimmed.

@@ -3,7 +3,6 @@
 //! travels with the font. `NOTICES.md` holds each text whole; here the text is pinned by its length and a checksum, so that a licence that
 //! is shortened, reworded or dropped fails, and so does a folder of `assets/` that has a notice and no licence text.
 
-use std::path::Path;
 
 const NOTICES: &str = include_str!("../../NOTICES.md");
 const FONT_NOTICE: &str = include_str!("../../assets/fonts/NOTICE");
@@ -67,7 +66,7 @@ fn each_text_begins_and_ends_with_the_words_of_its_licence() {
 
 #[test]
 fn a_folder_of_assets_that_has_a_notice_has_the_text_of_its_licence_and_is_named_in_notices() {
-    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    let assets = crate::testkit::tree::root().join("assets");
     let mut checked = 0;
     for entry in std::fs::read_dir(&assets).expect("assets/").flatten() {
         let folder = entry.path();

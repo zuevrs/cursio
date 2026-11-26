@@ -3,11 +3,10 @@
 //! that puts the program where the updater does not look: a compiler sees none of them and a Mac can run none of them, so each fact is pinned
 //! here as text, and the tests of every system read it.
 
-use std::path::PathBuf;
 
 /// A file of the repository, as text.
 fn read(relative: &str) -> String {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(relative);
+    let path = crate::testkit::tree::root().join(relative);
     std::fs::read_to_string(&path).unwrap_or_else(|why| panic!("cannot read {relative}: {why}"))
 }
 

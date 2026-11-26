@@ -181,7 +181,7 @@ fn a_launcher_that_cannot_be_run_is_named_and_the_system_says_why_after_the_colo
 
 /// The command that the verb of the folder menu runs, as the Setup writes it for the key of the folder (`Directory\shell\Cursio\command`), with `{app}` and `%1` as Windows and Setup give them.
 fn command_of_the_folder_menu(app: &Path, folder: &str) -> String {
-    let script = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("release/windows/cursio.iss")).unwrap().replace("\r\n", "\n");
+    let script = std::fs::read_to_string(crate::testkit::tree::root().join("release/windows/cursio.iss")).unwrap().replace("\r\n", "\n");
     let line = script.lines().find(|line| line.contains("Software\\Classes\\Directory\\shell\\Cursio\\command")).expect("the Setup writes the command of the verb of the folder menu");
     // `ValueData: """{app}\cursio-launch.exe"" ""%1\."""`: a value in quotes, in which a quote is written twice.
     let quoted = line.split("ValueData: ").nth(1).expect("a value");

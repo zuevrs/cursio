@@ -2,11 +2,10 @@
 //! `windows.yml` stays dormant until a repository variable names a machine for it.
 
 use super::{read, unix};
-use std::path::PathBuf;
 
 #[test]
 fn no_workflow_runs_the_packaging_or_names_a_file_of_the_windows_release() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".github/workflows");
+    let dir = crate::testkit::tree::root().join(".github/workflows");
     let mut seen = 0;
     for entry in std::fs::read_dir(&dir).expect("the workflows are there") {
         let path = entry.expect("a workflow").path();

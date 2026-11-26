@@ -1516,7 +1516,7 @@ mod tests {
         let forbidden_raw = concat!("Sessions panel (", "\u{2318}\u{21e7}S)");
         let forbidden_escaped = concat!("Sessions panel (", "\\u{2318}\\u{21e7}S)");
         let forbidden_ticked = concat!("Sessions panel (`", "\u{2318}\u{21e7}S`)");
-        let mut stack = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")];
+        let mut stack = vec![crate::testkit::tree::root().join("src")];
         while let Some(dir) = stack.pop() {
             let entries = std::fs::read_dir(&dir).expect("read src dir");
             for entry in entries.flatten() {

@@ -1,9 +1,8 @@
 //! Which Windows the page for Windows says Cursio runs on, read against what the same page says has been run.
-use std::path::Path;
 
 /// The text of the page, with one kind of line end.
 fn page() -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/WINDOWS.md");
+    let path = crate::testkit::tree::root().join("docs/WINDOWS.md");
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("docs/WINDOWS.md: {error}")).replace("\r\n", "\n")
 }
 

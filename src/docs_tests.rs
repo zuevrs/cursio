@@ -34,7 +34,7 @@ fn verbs() -> BTreeSet<String> {
 }
 
 fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    crate::testkit::tree::root().to_path_buf()
 }
 
 /// The README and every file of `docs/`, with their paths.

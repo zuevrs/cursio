@@ -17,7 +17,7 @@ fn sources(dir: &Path, into: &mut Vec<PathBuf>) {
 
 #[test]
 fn no_drop_down_of_a_button_is_the_librarys_own_frame_any_more() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let root = crate::testkit::tree::root().join("src");
     let mut files = Vec::new();
     sources(&root, &mut files);
     assert!(files.len() > 500, "the sources were found: {}", files.len());

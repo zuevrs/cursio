@@ -157,7 +157,7 @@ fn uses_of_the_folders_name() -> Vec<(String, usize)> {
             }
         }
     }
-    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let base = crate::testkit::tree::root().join("src");
     let mut out = Vec::new();
     walk(&base, &base, &mut out);
     out

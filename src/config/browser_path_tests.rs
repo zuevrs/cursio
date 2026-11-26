@@ -22,7 +22,7 @@ fn it_is_not_set_unless_the_file_says_it_and_blanks_are_no_path() {
 
 #[test]
 fn the_files_of_the_older_builds_read_it_as_absent_and_are_read_as_they_were() {
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/config/fixtures");
+    let folder = crate::testkit::tree::root().join("src/config/fixtures");
     let mut read = 0;
     for entry in std::fs::read_dir(&folder).expect("the folder of the old config files") {
         let path = entry.unwrap().path();

@@ -108,7 +108,7 @@ fn while_a_review_is_reading_the_list_says_it_is_under_way_and_offers_nobody() {
 
 /// How many lines of the files of `src/` that are not tests have `needle` (a line that is a comment is not counted), by file.
 fn places_of(needle: &str) -> Vec<(String, usize)> {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root();
     let mut files = Vec::new();
     crate::inbound_doors_tests::walk(&root.join("src"), &mut files);
     let mut found = Vec::new();

@@ -7,7 +7,7 @@
 //! The files are read as text, with the few patterns that matter: no YAML crate is a dependency and the shape of the files is simple
 //! enough that a line reader is the whole parser. `outbound_tests::release` pins the other half (the actions, the token, the secrets).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 #[cfg(unix)]
 use std::process::Command;
 
@@ -15,7 +15,7 @@ use std::process::Command;
 mod ci_jobs_tests;
 
 fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
+    crate::testkit::tree::root().to_path_buf()
 }
 
 fn read(rel: &str) -> String {

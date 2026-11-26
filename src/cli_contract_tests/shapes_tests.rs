@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 /// The folder of the shape files.
 pub(crate) fn folder() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/cli_contract_tests/shapes")
+    crate::testkit::tree::root().join("src/cli_contract_tests/shapes")
 }
 
 /// Every shape file: its name without `.json`, and its text, in the order of the names.

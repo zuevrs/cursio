@@ -182,7 +182,7 @@ const KEPT_OUT_BY: &str = "#[cfg(any(test, feature = \"offscreen\"))]";
 
 #[test]
 fn the_strict_code_is_named_in_no_build_but_the_tests_and_the_scripted_app() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root();
     // The module itself.
     let acp = std::fs::read_to_string(root.join("src/acp.rs")).unwrap();
     let lines: Vec<&str> = acp.lines().collect();

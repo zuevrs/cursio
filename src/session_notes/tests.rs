@@ -226,7 +226,7 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
 /// line of this list, which is the moment to ask who it would tell.
 #[test]
 fn no_code_that_talks_to_an_agent_reads_the_notes() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let src = crate::testkit::tree::root().join("src");
     let mut files = Vec::new();
     sources(&src, &mut files);
     let name = |path: &Path| path.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");

@@ -3375,11 +3375,11 @@ mod icon_tests {
     #[test]
     fn a_picture_is_an_icon_of_the_set_and_not_a_letter_of_the_font() {
         let mut files = Vec::new();
-        sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        sources(&crate::testkit::tree::root().join("src"), &mut files);
         let mut offenders = Vec::new();
         for file in files {
             let source = std::fs::read_to_string(&file).unwrap();
-            let name = file.strip_prefix(env!("CARGO_MANIFEST_DIR")).unwrap().to_string_lossy().into_owned();
+            let name = file.strip_prefix(crate::testkit::tree::root()).unwrap().to_string_lossy().into_owned();
             // Tests may write what they like.
             let code = source.split("#[cfg(test)]").next().unwrap_or("");
             for (line, words) in given_words(code) {

@@ -204,7 +204,7 @@ pub(super) fn sources() -> Vec<(String, String)> {
             }
         }
     }
-    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let base = crate::testkit::tree::root().join("src");
     let mut files = Vec::new();
     walk(&base, &mut files);
     let mut found = Vec::new();

@@ -44,7 +44,7 @@ fn a_line_that_ends_in_cr_and_lf_is_found_with_its_number_and_a_bare_cr_or_a_lon
 
 #[test]
 fn no_file_of_the_source_has_a_line_that_ends_in_cr_and_lf() {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root().to_path_buf();
     let mut files = Vec::new();
     sources(&root.join("src"), &mut files);
     assert!(files.len() > 1000, "the walk of src/ found {} files: it is not looking where the source is", files.len());
@@ -84,7 +84,7 @@ fn attributes_of(names: &[&str], attributes: &[&str]) -> Option<Vec<(String, Str
         println!("SKIPPED: git is not here");
         return None;
     };
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root().to_path_buf();
     let mut command = std::process::Command::new(binary);
     crate::testkit::git::hermetic(&mut command);
     let Ok(ran) = command.arg("-C").arg(&root).arg("check-attr").args(attributes).arg("--").args(names).env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_INDEX_FILE").output() else {
@@ -109,7 +109,7 @@ fn attributes_of(names: &[&str], attributes: &[&str]) -> Option<Vec<(String, Str
 /// screens (`.raw`) are bytes that git never converts.
 #[test]
 fn the_pages_and_the_scripts_are_given_back_with_lf_as_the_source_is_and_the_recorded_screens_and_launchers_are_not() {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root().to_path_buf();
     let written = std::fs::read_to_string(root.join(".gitattributes")).expect(".gitattributes");
     let rules: Vec<&str> = written.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')).collect();
     let place = |rule: &str| rules.iter().position(|line| *line == rule).unwrap_or_else(|| panic!(".gitattributes has no line `{rule}`: {rules:?}"));
@@ -138,7 +138,7 @@ const LISTS_OF_TEST_MODULES: [&str; 4] =
 
 #[test]
 fn the_four_lists_of_test_modules_are_merged_by_union_in_the_tracked_gitattributes() {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root().to_path_buf();
     let written = std::fs::read_to_string(root.join(".gitattributes")).expect(".gitattributes");
     let rules: Vec<&str> = written.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')).collect();
     let mut faults = Vec::new();
@@ -163,7 +163,7 @@ fn the_four_lists_of_test_modules_are_merged_by_union_in_the_tracked_gitattribut
 /// takes the rule away again (`i18n/ru.tsv -merge`, `*.tsv merge=text`).
 #[test]
 fn the_table_of_russian_words_is_merged_by_union_in_the_tracked_gitattributes() {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root().to_path_buf();
     let written = std::fs::read_to_string(root.join(".gitattributes")).expect(".gitattributes");
     let rules: Vec<&str> = written.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')).collect();
     assert!(rules.contains(&"i18n/ru.tsv merge=union"), ".gitattributes has no line `i18n/ru.tsv merge=union`: two packs that each add a Russian row conflict where they should not");

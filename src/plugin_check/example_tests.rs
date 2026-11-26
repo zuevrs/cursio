@@ -7,7 +7,7 @@ use super::*;
 
 /// The folder `plugins/` of the repository.
 fn plugins() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins")
+    crate::testkit::tree::root().join("plugins")
 }
 
 /// The example plugin that gives each project its own ground.

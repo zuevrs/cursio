@@ -452,7 +452,7 @@ fn every_file_that_draws_a_row_of_the_library_lays_the_lift_over_its_chosen_tab(
         }
     }
     let mut files = Vec::new();
-    walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+    walk(&crate::testkit::tree::root().join("src"), &mut files);
     let mut rows = 0;
     for path in files {
         // This file names both words in its strings.

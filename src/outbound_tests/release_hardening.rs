@@ -2,10 +2,9 @@
 //! that were left: `L10` and `L11` as words of `docs/RELEASE.md` (`o8`), `L12` as a line of `release.yml` (`o9`)). Nothing here builds or
 //! signs: the files are read as text, as the other pins of this audit read them, and a line of them that moves is a new fact for the owner.
 
-use std::path::Path;
 
 fn read(rel: &str) -> String {
-    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)).unwrap_or_else(|why| panic!("{rel} was not read: {why}"))
+    std::fs::read_to_string(crate::testkit::tree::root().join(rel)).unwrap_or_else(|why| panic!("{rel} was not read: {why}"))
 }
 
 /// The section of a page that begins at the heading `## NAME`, up to the next heading of that level (or the end).

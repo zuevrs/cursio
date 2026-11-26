@@ -246,6 +246,6 @@ fn every_place_that_hands_a_path_to_the_mac_is_named_with_what_it_is_given() {
 fn every_row_of_the_map_says_why_the_mac_cannot_run_what_the_door_opens() {
     for (needle, file, _, why) in FILE_DOORS {
         assert!(why.len() > 30, "{needle} in {file}: a row says in words what it opens and why that does not run");
-        assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file).is_file(), "{file} is not a file of the code any more: take its row out");
+        assert!(crate::testkit::tree::root().join(file).is_file(), "{file} is not a file of the code any more: take its row out");
     }
 }

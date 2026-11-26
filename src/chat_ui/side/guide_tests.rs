@@ -6,7 +6,7 @@ use crate::chat_msgs::Action;
 
 /// The paragraphs of the guide that are about the side: from the line that opens with `*Ask on the side*` to the next heading.
 fn about_the_side() -> String {
-    let guide = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/GUIDE.md")).unwrap().replace("\r\n", "\n");
+    let guide = std::fs::read_to_string(crate::testkit::tree::root().join("docs/GUIDE.md")).unwrap().replace("\r\n", "\n");
     let from = guide.find("*Ask on the side*").expect("the guide says what Ask on the side is");
     let rest = &guide[from..];
     let to = rest.find("\n#").unwrap_or(rest.len());

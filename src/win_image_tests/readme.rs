@@ -4,7 +4,6 @@
 //! sentence about Windows and a link to it: the tests below were mended to that new place and say so on their lines.
 
 use super::{read, unix};
-use std::path::Path;
 
 const FOLDER_README: &str = "release/windows/README.md";
 
@@ -28,7 +27,7 @@ fn the_readme_of_the_folder_says_how_the_zip_is_made_on_the_test_pc_and_where_it
     // Every file that the section names is in the folder, and the table of the folder lists it.
     for file in ["package.ps1", "cursio.cmd", "cursio_launch.rs", "Read me first.txt", "cursio.iss"] {
         assert!(text.contains(&format!("| `{file}` |")), "{FOLDER_README} has no row for {file}");
-        assert!(Path::new(env!("CARGO_MANIFEST_DIR")).join("release/windows").join(file).is_file(), "{file} is not in release/windows");
+        assert!(crate::testkit::tree::root().join("release/windows").join(file).is_file(), "{file} is not in release/windows");
     }
 }
 

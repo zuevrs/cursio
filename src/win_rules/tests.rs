@@ -720,7 +720,7 @@ fn say(note: &str) {
 }
 
 fn root() -> &'static Path {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    crate::testkit::tree::root()
 }
 
 #[test]

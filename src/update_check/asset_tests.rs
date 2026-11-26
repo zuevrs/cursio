@@ -146,7 +146,7 @@ fn the_checksum_line_of_the_zip_is_read_as_the_checksum_line_of_the_dmg_is() {
 const RELEASE_YML: &str = ".github/workflows/release.yml";
 
 fn read(relative: &str) -> String {
-    std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(relative)).unwrap_or_else(|why| panic!("{relative} was not read: {why}"))
+    std::fs::read_to_string(crate::testkit::tree::root().join(relative)).unwrap_or_else(|why| panic!("{relative} was not read: {why}"))
 }
 
 /// The lines of a file that are not only a comment.

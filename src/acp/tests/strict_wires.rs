@@ -83,7 +83,7 @@ fn acp_wires() -> Vec<Cassette> {
 }
 
 fn traces_folder() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/vendors/traces")
+    crate::testkit::tree::root().join("src/vendors/traces")
 }
 
 /// The ACP traces of the golden corpus: a `NAME.jsonl` with a `NAME.expected` beside it (the `session.jsonl` files are agents' own stores, not

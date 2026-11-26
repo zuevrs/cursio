@@ -141,6 +141,6 @@ fn the_readme_of_the_folder_tells_of_the_launcher_and_the_console_once_and_as_th
     assert!(cmd.contains("start \"\" \"%ROOT%cursio-launch.exe\"") && text.contains("runs `start \"\" cursio-launch.exe`"), "cursio.cmd and the README do not say the same of a start with no words");
     for file in ["cursio.ico", "make_ico.ps1", "resource.rs", "cursio.manifest"] {
         assert!(text.contains(&format!("| `{file}` |")), "the table of release/windows/README.md has no row for {file}");
-        assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("release/windows").join(file).is_file(), "{file} is not in release/windows");
+        assert!(crate::testkit::tree::root().join("release/windows").join(file).is_file(), "{file} is not in release/windows");
     }
 }

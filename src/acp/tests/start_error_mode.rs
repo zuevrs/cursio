@@ -85,7 +85,7 @@ fn a_file_that_is_no_program_ends_the_start_in_words_of_cursio_and_not_in_a_wind
 /// `main` is what no test runs, so what it begins with is read from its source: the call is the first thing that it does, before a verb or a pipe or a server is looked at.
 #[test]
 fn main_asks_for_a_failure_as_a_code_before_it_does_anything_else() {
-    let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/main.rs")).expect("the source of main");
+    let source = std::fs::read_to_string(crate::testkit::tree::root().join("src/main.rs")).expect("the source of main");
     let body = source.split("\nfn main() {\n").nth(1).expect("`fn main` is in main.rs");
     let first = body.lines().map(str::trim).find(|line| !line.is_empty() && !line.starts_with("//")).expect("main does something");
     assert_eq!(first, "os_exec::fail_with_a_code_and_no_window();");

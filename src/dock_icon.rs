@@ -173,7 +173,7 @@ mod tests {
     fn a_dark_mac_gets_the_dark_icon_and_both_files_are_made_and_bundled_under_those_names() {
         assert_eq!(app_icon_for(false), "AppIcon");
         assert_eq!(app_icon_for(true), "AppIconDark");
-        let root = env!("CARGO_MANIFEST_DIR");
+        let root = crate::testkit::tree::root().to_str().expect("the tree is at a path that is text");
         let bundle = std::fs::read_to_string(format!("{root}/bundle.sh")).expect("bundle.sh");
         let put_icon = std::fs::read_to_string(format!("{root}/icon/put_icon.sh")).expect("icon/put_icon.sh");
         for dark in [false, true] {

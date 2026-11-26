@@ -24,7 +24,7 @@ const MADE: &str = "local-89edba1ae3aca6f4ce0dfb96ff0fc8fc1f290055be8952cf751a8c
 
 /// The lines of the capture, one JSON object each: the first is the handshake and the second the answer to `session/new`.
 fn capture() -> Vec<Value> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/vendors/traces/hermes/hermes_read.jsonl");
+    let path = crate::testkit::tree::root().join("src/vendors/traces/hermes/hermes_read.jsonl");
     let raw = std::fs::read_to_string(&path).unwrap_or_else(|why| panic!("the capture {}: {why}", path.display()));
     raw.lines().filter(|line| !line.trim().is_empty()).map(|line| serde_json::from_str(line).expect("a line of JSON")).collect()
 }

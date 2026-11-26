@@ -24,7 +24,9 @@ const PAGES: [Page; 12] = [
 ];
 
 /// Where the file is, for the test that makes it again.
-const TABLE_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/settings_ui/rows.tsv");
+fn table_path() -> std::path::PathBuf {
+    crate::testkit::tree::root().join("src/settings_ui/rows.tsv")
+}
 
 const HEADER: &str = "# The rows of the settings pages that the palette opens Settings at, by their names (`settings_ui/rows.rs`). Made from the rows that the pages list by the test\n\
 # `window_tests/setting_doors.rs`; when a page gains or loses a row, `CURSIO_BLESS=1 cargo test --locked --release --features offscreen setting_doors` makes it again.\n\
@@ -87,7 +89,7 @@ fn the_table_of_doors_is_what_the_pages_list(cx: &mut TestAppContext) {
     let wanted = wanted(cx);
     assert!(wanted.len() > 150, "the pages were read: {} rows", wanted.len());
     if std::env::var_os("CURSIO_BLESS").is_some_and(|word| word == "1") {
-        std::fs::write(TABLE_PATH, format!("{HEADER}{}\n", wanted.join("\n"))).expect("the table of doors is written");
+        std::fs::write(table_path(), format!("{HEADER}{}\n", wanted.join("\n"))).expect("the table of doors is written");
         return;
     }
     let want: BTreeSet<&str> = wanted.iter().map(String::as_str).collect();

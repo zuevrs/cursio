@@ -356,7 +356,7 @@ fn the_folder_menu_has_open_in_cursio_on_a_folder_and_on_its_background_and_the_
             // would escape the quote), and the program works `.` out of the path as `cursio .` does.
             assert_eq!(words, [format!("{APP}\\{STUB}"), format!("{folder}\\.")], "{key}: {command}");
         }
-        let here = env!("CARGO_MANIFEST_DIR");
+        let here = crate::testkit::tree::root().to_str().expect("the tree is at a path that is text");
         let word = command.replace("{app}", APP).replace(selected, here);
         let given = words_of(&word).pop().expect("the folder");
         assert!(!given.starts_with('-'), "the word would be read as an option: {given}");

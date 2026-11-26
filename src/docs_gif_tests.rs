@@ -13,7 +13,7 @@ const MAX_BYTES: u64 = 3 * 1024 * 1024;
 const MORE_FRAMES_THAN: usize = 10;
 
 fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    crate::testkit::tree::root().to_path_buf()
 }
 
 /// The README and every `docs/*.md`, as (path from the root of the repository, text).

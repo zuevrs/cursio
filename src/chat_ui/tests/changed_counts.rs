@@ -53,7 +53,7 @@ fn the_plus_is_drawn_in_the_green_of_added_lines_and_the_minus_in_the_red_of_del
 fn only_the_one_function_draws_a_count_of_changed_lines_so_the_card_and_the_row_say_it_alike() {
     // Every file of the chat's window but `rows.rs` formats no `+{added}` and no `−{removed}`: the rows of a tool, the head of the card and
     // the rows of its list call `rows::counts_line`, which is the only place that leaves out a part that is 0.
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/chat_ui");
+    let folder = crate::testkit::tree::root().join("src/chat_ui");
     let mut strays = Vec::new();
     for entry in std::fs::read_dir(&folder).expect("the folder of the chat's window") {
         let path = entry.expect("a file").path();

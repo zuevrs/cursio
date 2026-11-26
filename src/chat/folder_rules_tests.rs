@@ -144,7 +144,7 @@ fn read_sources() -> BTreeMap<String, String> {
             }
         }
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root();
     let mut sources = BTreeMap::new();
     walk(&root.join("src"), root, &mut sources);
     sources

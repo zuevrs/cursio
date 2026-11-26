@@ -2,10 +2,9 @@
 //! macOS 15 on Apple silicon, the window itself has been looked at on macOS 26, and on macOS 15 the checks ran without a window (offscreen). The README and the install
 //! page say it in ONE sentence each, next to the floor, so a page that goes on naming the floor but loses the sentence does not tell a stranger more than was checked.
 
-use std::path::PathBuf;
 
 fn read(relative: &str) -> String {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(relative);
+    let path = crate::testkit::tree::root().join(relative);
     std::fs::read_to_string(&path).unwrap_or_else(|why| panic!("cannot read {relative}: {why}"))
 }
 

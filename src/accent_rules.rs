@@ -150,7 +150,7 @@ fn check_file_lines(file: &str, lines: &[&str], wrong: &mut Vec<String>) -> usiz
 
 #[test]
 fn the_accent_is_for_what_you_can_press_and_its_budget_only_goes_down() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root();
     let mut files = Vec::new();
     sources(&root.join("src"), &mut files);
     let mut wrong = Vec::new();

@@ -301,7 +301,7 @@ fn settings_sources(root: &Path) -> Vec<PathBuf> {
 
 /// What `count` makes of each source of the settings window, by file, and only the files that have some.
 fn counted_by_file(count: fn(&str) -> usize) -> BTreeMap<String, usize> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::testkit::tree::root();
     let mut found = BTreeMap::new();
     for path in settings_sources(root) {
         let Ok(text) = fs::read_to_string(&path) else { continue };

@@ -61,7 +61,7 @@ fn held(place: &Place) -> Option<&'static str> {
 }
 
 fn src() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
+    crate::testkit::tree::root().join("src")
 }
 
 fn read(file: &str) -> String {
