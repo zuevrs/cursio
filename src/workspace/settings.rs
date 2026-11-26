@@ -713,6 +713,13 @@ impl Workspace {
                 chat.update(cx, |chat, cx| chat.set_calls(calls, cx));
             }
         }
+        if new.task_budget() != old.task_budget() {
+            // Every open Thread in a Task takes up what the Task may cost, and a Thread that is over the new number is stopped and asks, with no restart (`chat_ui/budget_guard.rs`).
+            let dollars = new.task_budget();
+            for chat in self.thread_views(cx) {
+                chat.update(cx, |chat, cx| chat.set_task_budget(dollars, cx));
+            }
+        }
         if new.hide_calls() != old.hide_calls() {
             // Every open Thread has rows for its calls, or has none of some, as the choice says, with no restart.
             let hide = new.hide_calls();

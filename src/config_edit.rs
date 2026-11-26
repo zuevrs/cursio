@@ -751,6 +751,8 @@ pub enum Pick {
     CaptureText(bool),
     /// The most Threads that may work at once on this computer (`max_working_threads`); none is no limit, and takes the key out of the file.
     MostWorking(Option<u32>),
+    /// What a Task may cost, in dollars, before its agent is stopped (`task_budget`); none is no budget, and takes the key out of the file.
+    TaskBudget(Option<u32>),
     /// Whether a reply draws the visuals that an agent wrote as a `visual` block (`draw_visuals`: off unless the file says on).
     DrawVisuals(bool),
     /// Whether the empty Thread has its quiet line of tips under the field (`show_tips`, on unless the file says off, b3395): written both ways, as the other switches are. The cross of the
@@ -1364,6 +1366,8 @@ impl Pick {
             Pick::OfferCompact(on) => one("", "offer_compact", Setting::Bool(*on)),
             Pick::MostWorking(Some(most)) => one("", "max_working_threads", Setting::Int(i64::from(*most))),
             Pick::MostWorking(None) => vec![Change::Unset { table: "", key: "max_working_threads" }],
+            Pick::TaskBudget(Some(dollars)) => one("", "task_budget", Setting::Int(i64::from(*dollars))),
+            Pick::TaskBudget(None) => vec![Change::Unset { table: "", key: "task_budget" }],
             Pick::DrawVisuals(on) => one("", "draw_visuals", Setting::Bool(*on)),
             Pick::ShowTips(on) => one("", "show_tips", Setting::Bool(*on)),
             Pick::ScratchThreads(on) => one("", "scratch_threads", Setting::Bool(*on)),

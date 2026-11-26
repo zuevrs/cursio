@@ -1201,8 +1201,10 @@ impl ChatView {
         let lost = self.lost_strip(asking.is_some(), cx).map(clear);
         // The one line that says a Claude Thread's prompt cache has expired and the next message reads the context again, only while it has (`cache_hint.rs`): told, never acted on.
         // The offer to compact a quiet Thread that holds a lot (`compact_offer.rs`, b2837): where it stands the plain line of the cache is not drawn, the card says the same and more.
-        let compact = self.compact_offer_strip(asking.is_some(), cx).map(clear);
-        let cache = self.cache_strip(asking.is_some(), cx).map(clear).filter(|_| compact.is_none());
+        // The spent budget of a Task (`budget_guard.rs`, b1721): nothing is sent while it stands, so the card that offers a message (`Compact`) and the line of the cache give way to it.
+        let budget = self.budget_strip(asking.is_some(), cx).map(clear);
+        let compact = self.compact_offer_strip(asking.is_some(), cx).map(clear).filter(|_| budget.is_none());
+        let cache = self.cache_strip(asking.is_some(), cx).map(clear).filter(|_| compact.is_none() && budget.is_none());
         // The question before a cold resume (`cold_ask.rs`, b2780): a Claude Thread that was quiet for hours was gone back to, and its first message reads it all again.
         let cold = self.cold_ask_strip(asking.is_some(), cx).map(clear);
         // The one line that says a NEW Thread's plan is full before the first message, with the button of the agent that is ready (`limit_ahead.rs`, b2853): told, and the press is the person's.
@@ -1216,6 +1218,7 @@ impl ChatView {
                 .flex()
                 .flex_col()
                 .children(asking.map(clear))
+                .children(budget)
                 .children(cold)
                 .children(continuing)
                 .children(leaving)

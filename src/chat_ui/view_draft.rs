@@ -712,6 +712,8 @@ impl ChatView {
         // What was said while the agent was on its way goes in the frame in which it is up, before anything below can return. What a Thread that
         // came before this one left waiting (`Try again`) is taken first, so that it goes the same way.
         self.adopt_pending_words(cx);
+        // What the Task has cost is looked at here too: an agent that was at work when the budget ran out is stopped in the moment its cost is told (`budget_guard.rs`).
+        self.budget_look(cx);
         // The question before a cold resume is decided here, before what waited can go (`cold_ask.rs`), from what the frames last told: the window is not asked from here.
         self.cold_look(false, cx);
         self.flush_held(cx);
@@ -1084,8 +1086,10 @@ impl ChatView {
     /// `send`, as the key that asked does it. Command and Return, while a turn is at work and the agent takes a message into it, sends the
     /// message in at once as `Send now` on a message that waits does; in every other state it is what Return is (`send_ways`).
     pub(super) fn send_with(&mut self, key: send_ways::SendKey, window: &mut Window, cx: &mut Context<Self>) {
-        // The question before a cold resume stands over the field: nothing is said until it is answered, and what was written stays in the field (`cold_ask.rs`).
-        if self.cold_ask_stands() {
+        // The question before a cold resume, or the spent budget of the Task, stands over the field: nothing is said until it is answered, and what was written stays in the field
+        // (`cold_ask.rs`, `budget_guard.rs`: the cost is read again here, for another Thread of the Task may have spent it since).
+        self.budget_look_again(cx);
+        if self.words_wait() {
             return;
         }
         // The goal is being written again (`edit_session`): what Send does here is make it again with these words.
@@ -1395,7 +1399,7 @@ impl ChatView {
     pub(super) fn tell(&mut self, input: &chat::Input, cx: &mut Context<Self>) -> bool {
         // The question before a cold resume stands over the field: no line of the person reaches the agent until it is answered, by whichever road it was sent. `send` has asked already and
         // `flush_held` asks again before the held lines go, so `Say again`, an offer or a slash line wait here as Return does (b2956); the sender keeps what it had.
-        if self.cold_ask_stands() && matches!(input, chat::Input::Say { .. } | chat::Input::SendNow { .. }) {
+        if self.words_wait() && matches!(input, chat::Input::Say { .. } | chat::Input::SendNow { .. }) {
             return false;
         }
         #[cfg(all(test, feature = "offscreen"))]

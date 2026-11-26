@@ -749,3 +749,5 @@ mod alt_click_row;
 mod sheet_room_drawn;
 // The row `Show agents that run outside Cursio` of the Rail page (his A1107a): off until the file says on, a press picks the other end, the sheet takes up a change, a search finds it, and Russian has its words.
 mod rail_outside_row;
+// The row `Task budget` of the Usage and limits page (b1721): off until a number is asked for, the steps, the minus that turns it off, and the search.
+mod task_budget_row;

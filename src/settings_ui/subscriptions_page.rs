@@ -33,6 +33,10 @@ pub(super) const SHOW_LEFT_WORDS: &str = "left remaining used percent bar bars p
 pub(super) const IN_LIST: &str = tr_const!("Show limits in the tab list");
 pub(super) const IN_LIST_ABOUT: &str = tr_const!("One quiet line at the foot of the list for each agent that has told its plan");
 pub(super) const IN_LIST_WORDS: &str = "limits limit plan usage bars bar meter foot bottom tab list sidebar quota five hour week month agent show hide";
+/// The row that sets what a Task may cost before its agent is stopped (`task_budget`, b1721): its title, the line under it and the words that find it.
+pub(super) const TASK_BUDGET: &str = tr_const!("Task budget");
+pub(super) const TASK_BUDGET_ABOUT: &str = tr_const!("Stops the agent of a Task when it has cost this much, for agents that say what they cost");
+pub(super) const TASK_BUDGET_WORDS: &str = "task budget cost spend spent limit dollars money price stop agent usage cap maximum";
 /// Said under the cards where the window in front is a Computer that is not this one: the plans are read from this computer's agents only.
 pub(super) const HERE_ONLY: &str = "Plan limits are only read on this computer.";
 
@@ -181,6 +185,17 @@ impl SettingsView {
         // The second switch, under the first: the line at the foot of the tab list says the same bars (`workspace/list_limits.rs`), so the row that turns it on and off is on the page of the plans.
         let in_list = self.switch("settings-limits-in-list", self.config.limits_in_list, Pick::LimitsInList, cx);
         items.push(self.row(tr!(IN_LIST), tr!(IN_LIST_ABOUT), IN_LIST_WORDS, in_list));
+        // The third row of the card: what a Task may cost before its agent is stopped (`task_budget.rs`). Off until a person sets a number; the stepper goes through `task_budget::STEPS`.
+        let budget = self.config.task_budget();
+        let budget_stepper = self.stepper(
+            "task-budget",
+            budget.map_or_else(|| tr!("Off").to_string(), crate::task_budget::dollars_said),
+            Some(Pick::TaskBudget(budget)),
+            budget.map(|_| Pick::TaskBudget(crate::task_budget::lower(budget))),
+            Some(Pick::TaskBudget(crate::task_budget::higher(budget))).filter(|up| *up != Pick::TaskBudget(budget)),
+            cx,
+        );
+        items.push(self.row(tr!(TASK_BUDGET), tr!(TASK_BUDGET_ABOUT), TASK_BUDGET_WORDS, budget_stepper));
         items.push(Item::Card { label: USED_LABEL, words: USED_WORDS, body: self.used_card(cx).into_any_element() });
         items
     }
@@ -240,6 +255,7 @@ impl SettingsView {
             told.iter().map(|(name, _)| *name).chain(unasked_agents(&said_names)).map(|name| (name, String::new(), PLAN_WORDS, None)).collect();
         found.push((SHOW_LEFT, SHOW_LEFT_ABOUT.to_string(), SHOW_LEFT_WORDS, None));
         found.push((tr!(IN_LIST), tr!(IN_LIST_ABOUT).to_string(), IN_LIST_WORDS, None));
+        found.push((tr!(TASK_BUDGET), tr!(TASK_BUDGET_ABOUT).to_string(), TASK_BUDGET_WORDS, None));
         found.push((USED_LABEL, String::new(), USED_WORDS, None));
         found
     }
