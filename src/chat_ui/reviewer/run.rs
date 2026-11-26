@@ -146,7 +146,8 @@ impl ChatView {
     }
 
     /// A review of the turn whose last answer is the row `ix` is begun with `candidate`: its card is put under the turn, reading, its pane is started as a side of this Thread, held to
-    /// reading, and the brief is made. Where it cannot be begun the card says why, and nothing is started.
+    /// reading, and the brief is made. Where it cannot be begun the card says why, and nothing is started. The card is seen to come: a Thread that follows its end keeps it (the list's
+    /// own), a reader who is a few points from the end is taken to it as a press on a row takes him (`near_end.rs`), and one who is further up is not moved.
     pub(super) fn begin_review(&mut self, ix: usize, candidate: Candidate, cx: &mut Context<Self>) {
         let Some(turn) = self.terminal.read(cx).chat().and_then(|log| TurnKey::of(&log.items, ix)) else { return };
         // ONE review at a time for a turn, and one card for each agent. The list says it and offers nobody it would refuse; this is what holds it where the list is not
@@ -156,6 +157,8 @@ impl ChatView {
             Asked::Done(done) if done.iter().any(|(agent, _)| *agent == candidate.id) => return,
             Asked::Done(_) | Asked::Not => {}
         }
+        // Where the reader is, is asked before the card is under the row: afterwards the row is taller and he is further from the end than he was.
+        let near = self.near_the_end(cx);
         // A card of this agent that says it could not review is taken by the new one, so that asking again does not leave a stack of them.
         self.reviewer.verdicts.clear_failed(turn, &candidate.id);
         let id = self.reviewer.verdicts.begin(turn, candidate.id.clone(), candidate.name.clone());
@@ -163,6 +166,7 @@ impl ChatView {
             self.reviewer.verdicts.fail(id, &why);
         }
         self.cards_changed(turn, cx);
+        self.keep_the_end(near, cx);
     }
 
     /// The pane of the reviewer, made as the Thread's side is, and the work of the brief.
