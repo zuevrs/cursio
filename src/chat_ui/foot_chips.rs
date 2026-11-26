@@ -72,6 +72,9 @@ pub(super) struct Foot {
     /// Whether the strip is drawn on the field (it is not where a list of names holds it back): the corners at the top of the field, and of the band that stands in its place
     /// where the program ended, are square then, for the strip has the round ones.
     pub docked: bool,
+    /// Whether the room of the strip is kept though none is drawn: a card whose chip stands aside, with no other chip to hold, stands on the field's top edge (`aside`), and what
+    /// stands over the field in the flow stays where it was when the card came.
+    pub reserved: bool,
 }
 
 /// How tall the strip is: the box of the working line (`CHIP`, 26, which is the height of the row of Cursor's bar) and the point of the strip's own edge (its `border: 1px`).
@@ -151,6 +154,11 @@ pub(super) fn forget_chips() {
 /// absolute, so it takes no room from the field or from the Thread.
 fn spot() -> Div {
     div().absolute().top(px(-STRIP)).left_0().right_0().h(px(STRIP))
+}
+
+/// The place of a card that has no strip under it: the field's top edge, with no height, so that the card that stands in it ends on that edge.
+fn on_the_field() -> Div {
+    div().absolute().top_0().left_0().right_0().h(px(0.0))
 }
 
 /// The strip over the field: its place, with the field's own fill (`fill`: the field's ground, and the step back that it takes while the agent works, `field::working`, so that the two are
@@ -349,8 +357,27 @@ impl ChatView {
             let line = pill.map(|pill| crate::probe::with_opacity(opacity, (0.0, 0.0), line(fill, edge, false).when(held_back, |line| line.invisible()).child(pill_slot(pill))));
             let docked = line.is_some() && !held_back;
             let card = error_card.map(|card| spot().child(self.card_shell(vec![card], list, cx)).into_any_element());
-            return Foot { line, card, docked };
+            return Foot { line, card, docked, reserved: false };
         }
+        // The card of the agents, which is the open state of its chip: it is asked for before the chips are drawn, for what it holds says whether its chip stands aside.
+        let agents_card: Option<Vec<AnyElement>> = if open == Some(Slot::Chip(Kind::Agents)) {
+            Some(self.subagents_roster(cx).into_iter().chain(self.family_bar(window, cx)).collect::<Vec<AnyElement>>()).filter(|parts| !parts.is_empty())
+        } else {
+            None
+        };
+        let boxed = agents_card.is_some();
+        // A card whose head is the name that its chip is (`Agents 1` and the head `1 agent started`; `Plan 2/5` and the head `Plan 2/5`) is the open state of that chip: while the
+        // card stands the chip does not, and the press on the head shuts the card. The room of the chip stays, so that the chips beside it do not move; and a strip that has no
+        // other chip is not drawn, the card ending on the field's top edge. The cards of the other chips have heads that say other words than their chips (`Queue 2` and `2 Queued`,
+        // `Running 1` and `Left running by the agent`, `Goal` and `Goal · Active`, `Files 3` and no head) and the chip stays beside them, lit.
+        let aside = if boxed {
+            Some(Kind::Agents)
+        } else if open == Some(Slot::Chip(Kind::Plan)) && plan.card.is_some() && facts.plan.is_some() {
+            Some(Kind::Plan)
+        } else {
+            None
+        };
+        let alone = aside.is_some() && pill.is_none() && row.more.is_none() && row.chips.iter().all(|chip| Some(chip.kind) == aside);
         // The first chip of the strip is the one that its dot and its words are named for (`chat-foot-first-mark`, `chat-foot-first-words`): where the working line leads the strip the
         // first thing of it is the line, and no chip is the first.
         let leads = pill.is_none();
@@ -358,15 +385,15 @@ impl ChatView {
             .chips
             .iter()
             .enumerate()
-            .map(|(ix, chip)| self.chip_element(chip, open == Some(Slot::Chip(chip.kind)), (leads && ix == 0).then_some(lead), &mut acts, cx))
+            .map(|(ix, chip)| {
+                let first = (leads && ix == 0).then_some(lead);
+                if aside == Some(chip.kind) { self.chip_aside(chip, first) } else { self.chip_element(chip, open == Some(Slot::Chip(chip.kind)), first, &mut acts, cx) }
+            })
             .collect();
         let more = row.more.map(|more| self.more_chip(more, open == Some(Slot::More), cx));
         let body: Option<Vec<AnyElement>> = match open {
             Some(Slot::Chip(Kind::Plan)) => plan.card.map(|card| vec![card]),
-            Some(Slot::Chip(Kind::Agents)) => {
-                let parts: Vec<AnyElement> = self.subagents_roster(cx).into_iter().chain(self.family_bar(window, cx)).collect();
-                (!parts.is_empty()).then_some(parts)
-            }
+            Some(Slot::Chip(Kind::Agents)) => agents_card,
             Some(Slot::Chip(Kind::Queue)) => self.queued_strip(cx).map(|strip| vec![strip]),
             Some(Slot::Chip(Kind::Files)) => self.suggestions_card(files, error, cx).map(|card| vec![card]),
             Some(Slot::More) => Some(vec![self.more_card(&row, &mut acts, cx)]),
@@ -377,16 +404,22 @@ impl ChatView {
         };
         // A piece that the row did not take, and the card of `+N` did not either, was not drawn: the names inside it are not to be believed (b708).
         acts.forget_unplaced();
-        // The card of the agents is the open state of its tab: it stands on the strip as one box with it (`boxed_card`), and the strip is joined to it. The cards of the
-        // other chips float over the strip as they always did.
-        let boxed = open == Some(Slot::Chip(Kind::Agents)) && body.is_some();
+        // The card of the agents stands on the strip as one box with it (`boxed_card`), and the strip is joined to it. The cards of the other chips float over the strip as
+        // they always did.
         let body = body.or_else(|| error_card.map(|card| vec![card]));
         // The card is in a box that is the strip's place, so that it stands over the strip as it stood over the row; it is no part of the strip, which is drawn after
-        // the field (see `Foot`).
+        // the field (see `Foot`). Where the strip is not drawn the box has no height and stands on the field's top edge.
         let card = body.map(|parts| {
             let shell = if boxed { self.boxed_card(parts, list, fill, edge, cx) } else { self.card_shell(parts, list, cx) };
-            spot().child(shell).into_any_element()
+            let place = if alone { on_the_field() } else { spot() };
+            place.child(shell).into_any_element()
         });
+        if alone {
+            // The strip is not drawn, so it is not known to be where it was: a press away from the card is a press away from all of it.
+            self.pills.foot.row_at.set(None);
+            forget_named("chat-foot-row");
+            return Foot { line: None, card, docked: boxed, reserved: true };
+        }
         let at = self.pills.foot.row_at.clone();
         let row_el = line(fill, edge, boxed)
             .id("chat-foot-row")
@@ -398,7 +431,28 @@ impl ChatView {
             .children(chips)
             .children(more);
         let row_el = named(row_el, || "chat-foot-row".to_string());
-        Foot { line: Some(crate::probe::with_opacity(opacity, (0.0, 0.0), row_el)), card, docked: !held_back }
+        Foot { line: Some(crate::probe::with_opacity(opacity, (0.0, 0.0), row_el)), card, docked: !held_back, reserved: false }
+    }
+
+    /// The chip of a card that stands (`aside` in `foot`): its room and nothing else. It is as wide as it was, with the words that were in it and the lead that it had as the first
+    /// chip, so that the chips beside it stay where they stood; it is not drawn, has no name and takes no press.
+    fn chip_aside(&self, chip: &Chip, first: Option<foot_row::Lead>) -> AnyElement {
+        let theme = self.theme;
+        let lead = first.unwrap_or(foot_row::Lead::NONE);
+        let dot = chip.dot.map(|dot| div().flex_none().child(widgets::dot(dot_ink(dot, theme), foot_row::DOT)));
+        div()
+            .flex_none()
+            .h(px(PILL))
+            .ml(px(lead.before))
+            .px(px(foot_row::SIDE))
+            .flex()
+            .items_center()
+            .gap(px(lead.gap))
+            .text_size(px(foot_row::LABEL))
+            .invisible()
+            .children(dot)
+            .child(SharedString::from(chip.text.clone()))
+            .into_any_element()
     }
 
     /// One chip of the row: a count that opens its card (`Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`), or the pill that says how the folder stands, which

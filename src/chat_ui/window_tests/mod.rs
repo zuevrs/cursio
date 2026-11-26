@@ -856,3 +856,5 @@ mod task_budget;
 mod json_fold;
 // The right-click menu of the field: the guesses of the spell checker for the word at the cursor, `No Guesses Found`, and the field's own lines under them (b1695).
 mod spelling_menu;
+// The card of the agents while it stands (his A1116): the strip does not draw the chip `Agents N`, the head of the card is its name and its press shuts it, and the chips that stay do not move.
+mod agents_card_without_chip;
