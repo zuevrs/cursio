@@ -26,7 +26,7 @@ pub struct AgentMenu {
 
 impl AgentMenu {
     /// Whether the table says nothing at all.
-    #[cfg(any(unix, test))] // no code of the app calls it on Windows, only its tests do
+    #[cfg(test)] // only its tests call it: no code of the app asks whether the whole table is empty
     pub fn is_empty(&self) -> bool {
         self.order.is_empty() && self.hidden.is_empty()
     }

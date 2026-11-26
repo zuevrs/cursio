@@ -1393,7 +1393,7 @@ pub struct Made {
 
 /// Makes the task: the worktree, the files, and (when it is asked for and the project says one) the setup. A setup
 /// that fails does not undo the task: it is made, and what the setup said is where its log is.
-#[cfg(any(unix, test))] // no code of the app calls it on Windows, only its tests do
+#[cfg(test)] // only its tests call it: the window makes a task in two parts, `make_files_unless` and `make_setup_with`
 pub fn make(plan: &Plan, run_setup: bool) -> Result<Made, String> {
     let made = make_files(plan)?;
     Ok(if run_setup { make_setup(plan, made) } else { made })
@@ -1489,14 +1489,14 @@ pub fn make_files_unless(plan: &Plan, stop: &Stop) -> Result<Made, String> {
 }
 
 /// The second part: what the project says to run in the new folder, if it says something.
-#[cfg(any(unix, test))] // no code of the app calls it on Windows, only its tests do
+#[cfg(test)] // as `make`
 pub fn make_setup(plan: &Plan, made: Made) -> Made {
     make_setup_unless(plan, made, &Stop::default())
 }
 
 /// `make_setup`, unless it is asked to stop: before it starts it is not run, and while it runs it is ended (`Setup::Stopped`).
 /// The task is made either way and is kept.
-#[cfg(any(unix, test))] // no code of the app calls it on Windows, only its tests do
+#[cfg(test)] // as `make`
 pub fn make_setup_unless(plan: &Plan, made: Made, stop: &Stop) -> Made {
     make_setup_with(plan, made, None, stop)
 }
