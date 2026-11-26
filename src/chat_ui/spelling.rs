@@ -235,7 +235,7 @@ mod mac {
     use super::Speller;
     use objc2::msg_send;
     use objc2::rc::Retained;
-    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    use objc2::runtime::{AnyObject, Bool};
     use objc2_foundation::{NSRange, NSString};
     use std::ops::Range;
 
@@ -250,7 +250,7 @@ mod mac {
             // before it is sent, the argument types are those of the header (`NSRange`, `NSInteger`, objects that may be nil, a place for the orthography to be written to), and the answers are read
             // as an array of results or of strings, or nil.
             unsafe {
-                let class = AnyClass::get(c"NSSpellChecker")?;
+                let class = objc2::class!(NSSpellChecker);
                 let checker: Option<Retained<AnyObject>> = msg_send![class, sharedSpellChecker];
                 let checker = checker?;
                 let checks: Bool = msg_send![&*checker, respondsToSelector: objc2::sel!(checkString:range:types:options:inSpellDocumentWithTag:orthography:wordCount:)];
