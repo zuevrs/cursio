@@ -705,15 +705,15 @@ impl Render for BtwCard {
         self.drawn = drawn;
         let rows = has_rows.then(|| {
             let inside = if showing_earlier { self.earlier(&body, cx) } else { self.turns(&body, cx) };
+            // The room round the rows is the column's and not the scroll box's: a scroll box counts its own padding once more in how far it can scroll when a child fills it (the
+            // mark of a control in a scripted build does), and a list that fits was moved up under the head by that much.
             let list = div()
                 .id("chat-btw-list")
                 .w_full()
                 .min_h_0()
                 .overflow_y_scroll()
                 .track_scroll(&self.scroll)
-                .px(px(anatomy::PAD))
-                .pb(px(anatomy::GAP))
-                .child(div().w_full().flex().flex_col().gap(px(S3)).children(inside));
+                .child(div().w_full().flex().flex_col().gap(px(S3)).px(px(anatomy::PAD)).pb(px(anatomy::GAP)).children(inside));
             let list = if sheet { list.flex_1() } else { list.flex_shrink_1() };
             named(list, || "chat-btw-answer".to_string())
         });
