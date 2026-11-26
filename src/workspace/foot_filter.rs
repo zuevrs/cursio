@@ -126,6 +126,12 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Whether the keyboard is in the filter of the foot: the filter is the list's own (it narrows the tabs and the past rows), so F6 goes on from it as it goes on from a tab
+    /// (`focus_areas::area_with_keyboard`).
+    pub(super) fn foot_has_keys(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        self.sidebar.foot.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window))
+    }
+
     /// What was typed is taken back and the keyboard is the pane's again.
     pub(super) fn foot_clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(field) = self.sidebar.foot.clone() {
