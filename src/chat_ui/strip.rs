@@ -100,6 +100,24 @@ pub(super) fn strip_items(facts: &StripFacts) -> Vec<StripItem> {
     items
 }
 
+/// Where an item of the strip rule is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stands {
+    /// A chip of the foot row under the field, after the chip of the place the Thread runs at (`slots::Slot::Given`), and a row of the overflow's list where the row has no room for it. The
+    /// number is its place among the chips of what the Thread was given, which is the order of `strip_items`.
+    FootRow(usize),
+    /// The strip of its own under the foot row.
+    Strip,
+}
+
+/// Where `item` is drawn: what the Thread was given is said in the foot row with the chips of where it works, and the strip under that row is left to what the foot row cannot say.
+pub(super) fn stands(item: &StripItem) -> Stands {
+    match item {
+        StripItem::Tools => Stands::FootRow(0),
+        StripItem::Computer { .. } | StripItem::Allowing(_) | StripItem::Quiet(_) => Stands::Strip,
+    }
+}
+
 /// What the line over the field says on top of what the conversation already shows. The plan and the changes of a turn are cards in
 /// the conversation; the line over the field stands in for the card only while the card cannot be seen, so that each is on screen once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -396,6 +414,14 @@ mod tests {
                 link: LinkState::Reconnecting,
             }]
         );
+    }
+
+    #[test]
+    fn the_tools_chip_stands_in_the_foot_row_and_the_other_items_stay_in_the_strip() {
+        assert_eq!(stands(&StripItem::Tools), Stands::FootRow(0));
+        for item in [StripItem::Computer { name: "build-box".into(), link: LinkState::Lost }, StripItem::Allowing(2), StripItem::Quiet(QuietKey::Tools)] {
+            assert_eq!(stands(&item), Stands::Strip, "{item:?}");
+        }
     }
 
     #[test]

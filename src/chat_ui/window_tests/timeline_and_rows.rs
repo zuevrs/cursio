@@ -390,8 +390,9 @@ fn a_local_chat_with_nothing_to_report_has_no_strip_and_a_remote_chat_draws_its_
         // sign in the head of the pane (`workspace::pane_view::find_tests`).
         assert!(!boxes.contains_key("chat-find-open"), "the Thread has no find button of its own: {:?}", boxes.keys().collect::<Vec<_>>());
 
-        // Table over config levels ("no key = on", explicit "panes", "none", and non-default "read").
-        for (toml_text, expect_strip) in [
+        // Table over config levels ("no key = on", explicit "panes", "none", and non-default "read"). Mended to the new fact (the Tools chip is a chip of the foot row, and no strip hangs under it):
+        // the chip stood in the strip, so the table said whether the strip was there.
+        for (toml_text, expect_chip) in [
             ("", false),
             ("chat_tools = \"panes\"", false),
             ("chat_tools = \"none\"", true),
@@ -406,8 +407,12 @@ fn a_local_chat_with_nothing_to_report_has_no_strip_and_a_remote_chat_draws_its_
                 cx.notify();
             });
             let boxes = drawn_boxes(window, cx);
-            assert_eq!(boxes.contains_key("chat-footer-bar"), expect_strip, "{toml_text:?}");
-            assert_eq!(boxes.contains_key("chat-footer-tools"), expect_strip, "{toml_text:?}");
+            assert!(!boxes.contains_key("chat-footer-bar"), "{toml_text:?}: no strip, whatever the level");
+            assert_eq!(boxes.contains_key("chat-footer-tools"), expect_chip, "{toml_text:?}");
+            if expect_chip {
+                let (tools, line) = (boxes["chat-footer-tools"], boxes["chat-foot-line"]);
+                assert!(tools.1 >= line.1 - 1.0 && tools.1 + tools.3 <= line.1 + line.3 + 1.0, "{toml_text:?}: the chip is in the foot row: {tools:?} in {line:?}");
+            }
         }
 
         // Restore plain tools and switch to remote.

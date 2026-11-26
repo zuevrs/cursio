@@ -1,0 +1,182 @@
+//! The chips of what an agent was given stand in the ONE foot row under the field, and no second strip hangs under it (his A1109: «не нравится что тулзы появляются почему то под строкой»).
+//!
+//! The Tools chip was a strip of its own under the foot row. A Thread that had no tools of its own had no strip, so the foot of the Thread was one line high, and two lines high once the agent
+//! was given its first tool. The chip is a chip of the foot row now, after the chip of the place the Thread runs at; where the row has no room for it, it is a row of the list that the overflow
+//! opens. These tests read where the chip stands and how high the Thread is under its field. They pin no look: no size, no colour, no word. No agent runs: the Thread is told by hand.
+
+use super::composer_and_bar::boxes_drawn;
+use super::edit_and_revert::{Boxes, click_named};
+use super::menus_and_slash::{names_with, slash_window};
+use super::*;
+use crate::chat::How;
+use crate::chat_ui::branch_chip::WhereNow;
+use std::rc::Rc;
+
+type Made = (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>);
+type Square = (f32, f32, f32, f32);
+
+/// What the Thread says of the tools that it was given, in the words of its tip: not the plain ones of the Tools page, so that the chip is wanted.
+const TOOLS: &str = "panes and tabs (read only)";
+
+/// Each of the chips of what the Thread was given: the name that it is drawn under in the foot row, and the name of what stands in the list of the overflow for it where the row has no
+/// room.
+const TOOLS_CHIP: (&str, &str) = ("chat-footer-tools", "chat-footer-tools-list");
+
+/// The widths of a pane from a wide one down to the narrowest that still draws the field.
+const WIDTHS: [f32; 9] = [900.0, 640.0, 520.0, 420.0, 360.0, 320.0, 280.0, 240.0, 200.0];
+
+/// An agent that is up in `/w` and has said nothing.
+fn up() -> Event {
+    Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }
+}
+
+/// One turn that is over: the field stands at the foot of the pane, and the foot row under it.
+fn a_turn() -> Vec<Event> {
+    vec![
+        up(),
+        Event::User { text: "tidy the notes".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "Done, nothing was left over.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 3 },
+    ]
+}
+
+/// The window tells the Thread that its folder is on a branch, so that the foot row has the chain of where it works and the chip of the place it runs at.
+fn on_main(view: &Entity<ChatView>, cx: &mut TestAppContext) {
+    view.update(cx, |view, _| view.set_where_source(Rc::new(|_: &gpui_kit::App| Some(WhereNow { branch: Some("main".into()), worktree: false }))));
+}
+
+/// A Thread that has had a turn and works in a folder on a branch, with nothing given to it that the Tools page does not give.
+fn thread(cx: &mut TestAppContext) -> Made {
+    let (guard, handle, terminal, view) = slash_window(cx, a_turn());
+    on_main(&view, cx);
+    (guard, handle, terminal, view)
+}
+
+/// The view is told which tools the Thread has (`None`: it has none, and the Tools page's own are `None` too, so that nothing differs from the plain ones).
+fn give_tools(view: &Entity<ChatView>, cx: &mut TestAppContext, tools: Option<&str>) {
+    view.update(cx, |view, cx| {
+        view.tools = tools.map(str::to_string);
+        view.plain_tools = None;
+        cx.notify();
+    });
+}
+
+/// The window `width` by `height` drawn until it settles, and the boxes of what is named in it.
+fn drawn(window: &mut Window, cx: &mut App, width: f32, height: f32) -> Boxes {
+    window.resize(gpui_kit::size(px(width), px(height)));
+    window.bounds_changed(cx);
+    for _ in 0..4 {
+        window.render_frame(cx);
+    }
+    crate::probe::forget();
+    window.render_frame(cx);
+    boxes_drawn()
+}
+
+/// `drawn` once the clock has gone past the glide of the field (200 ms), so that where the field stands is where it is laid out.
+fn settled(window: &mut Window, cx: &mut App, width: f32, height: f32) -> Boxes {
+    let _ = drawn(window, cx, width, height);
+    crate::widgets::advance_clock(std::time::Duration::from_millis(600));
+    drawn(window, cx, width, height)
+}
+
+/// The box of `name` among `boxes`; the test says what is not drawn.
+fn must(boxes: &Boxes, name: &str) -> Square {
+    boxes.get(name).copied().unwrap_or_else(|| panic!("{name} is drawn: {:?}", names_with(boxes, "chat-")))
+}
+
+/// Whether `one` stands inside `other`, to a point.
+fn inside(one: Square, other: Square) -> bool {
+    one.0 >= other.0 - 1.0 && one.0 + one.2 <= other.0 + other.2 + 1.0 && one.1 >= other.1 - 1.0 && one.1 + one.3 <= other.1 + other.3 + 1.0
+}
+
+/// Whether two boxes are on one line: their middles are as high as each other, to a point.
+fn on_one_line(one: Square, other: Square) -> bool {
+    ((one.1 + one.3 / 2.0) - (other.1 + other.3 / 2.0)).abs() <= 1.0
+}
+
+/// How high the pane is under the card of the field: the foot of the Thread, whatever stands in it.
+fn under_the_field(boxes: &Boxes) -> f32 {
+    let (pane, field) = (must(boxes, "chat"), must(boxes, "chat-field"));
+    pane.1 + pane.3 - (field.1 + field.3)
+}
+
+/// What the window draws with the list of the overflow open, in a window `width` wide: the dots are pressed as a hand presses them. None where the row has no dots.
+fn with_the_list_open(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) -> Option<Boxes> {
+    let shut = cx.update_window(handle, |_, window, cx| drawn(window, cx, width, 700.0)).unwrap();
+    shut.get("chat-more")?;
+    cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-more")).unwrap();
+    cx.run_until_parked();
+    Some(cx.update_window(handle, |_, window, cx| drawn(window, cx, width, 700.0)).unwrap())
+}
+
+/// A Thread as `made` makes it, drawn at each of `WIDTHS` in a window of its own (a list that was opened is kept by the library until it is dismissed, and a window that is made narrower
+/// under it is not the case that is asked about). Of each of `chips` that does not stand in the row at that width, the list of the overflow has its row, and the dots stand in the row:
+/// nothing that the Thread was given is lost where the room is short. A chip that stands in a narrow row stands in every wider one, and no width has a strip under the row.
+fn every_chip_is_in_the_row_or_in_the_list(cx: &mut TestAppContext, made: fn(&mut TestAppContext) -> Made, chips: &[(&str, &str)]) {
+    let mut stood: Vec<Vec<bool>> = Vec::new();
+    for width in WIDTHS {
+        let (_guard, handle, _terminal, _view) = made(cx);
+        let shut = cx.update_window(handle, |_, window, cx| drawn(window, cx, width, 700.0)).unwrap();
+        assert!(!shut.contains_key("chat-footer-bar"), "{width}: no strip stands under the foot row: {:?}", names_with(&shut, "chat-foot"));
+        let line = must(&shut, "chat-foot-line");
+        stood.push(chips.iter().map(|(chip, _)| shut.get(*chip).is_some_and(|one| inside(*one, line))).collect());
+        let behind: Vec<&(&str, &str)> = chips.iter().filter(|(chip, _)| !shut.contains_key(*chip)).collect();
+        if behind.is_empty() {
+            continue;
+        }
+        assert!(shut.get("chat-more").is_some_and(|dots| inside(*dots, line)), "{width}: the dots of the foot row stand where something is behind them: {:?}", names_with(&shut, "chat-"));
+        let open = with_the_list_open(cx, handle, width).expect("the dots are there");
+        for (chip, row) in behind {
+            assert!(open.contains_key(*row), "{width}: {chip} is not in the row, so its row is in the list of the overflow: {:?}", names_with(&open, "chat-"));
+            assert!(!open.contains_key(*chip), "{width}: the chip is not drawn where its row is in the list: {:?}", names_with(&open, "chat-footer"));
+        }
+    }
+    for (place, (chip, _)) in chips.iter().enumerate() {
+        assert!(stood.iter().any(|row| row[place]), "{chip} stands in the row of the widest pane: {stood:?}");
+        assert!(stood.iter().any(|row| !row[place]), "{chip} has no room in the row of the narrowest pane, which is where this test asks for its row of the list: {stood:?}");
+        for pair in stood.windows(2) {
+            assert!(pair[0][place] || !pair[1][place], "{chip} stands at a width and not at a wider one: {stood:?}");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_tools_chip_stands_in_the_foot_row_after_the_chip_of_the_place_and_no_strip_hangs_under_the_row(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = thread(cx);
+    give_tools(&view, cx, Some(TOOLS));
+    let boxes = cx.update_window(handle, |_, window, cx| settled(window, cx, 900.0, 700.0)).unwrap();
+    let (line, folder, place, tools) = (must(&boxes, "chat-foot-line"), must(&boxes, "chat-where"), must(&boxes, "chat-place"), must(&boxes, TOOLS_CHIP.0));
+    assert!(inside(tools, line), "the chip is a chip of the foot row: {tools:?} in {line:?}");
+    assert!(on_one_line(tools, folder), "it stands on the line of the folder's chip: {tools:?} {folder:?}");
+    assert!(place.0 + place.2 <= tools.0 + 0.5, "after the chip of the place the Thread runs at: {place:?} {tools:?}");
+    assert!(!boxes.contains_key("chat-footer-bar"), "no strip under the row: {:?}", names_with(&boxes, "chat-foot"));
+    // What the chip says and opens is what it was: the same name, and the list of servers under the same name.
+    cx.update_window(handle, |_, window, cx| click_named(window, cx, TOOLS_CHIP.0)).unwrap();
+    cx.run_until_parked();
+    let open = cx.update_window(handle, |_, window, cx| drawn(window, cx, 900.0, 700.0)).unwrap();
+    let list = must(&open, TOOLS_CHIP.1);
+    assert!(list.3 > 0.0, "a press on the chip opens the list of servers: {:?}", names_with(&open, "chat-footer-tools"));
+}
+
+#[gpui_kit::test]
+fn where_the_row_has_no_room_the_tools_chip_is_a_row_of_the_list_of_the_overflow_and_the_thread_is_as_high_under_the_field_as_without_it(cx: &mut TestAppContext) {
+    fn with_tools(cx: &mut TestAppContext) -> Made {
+        let made = thread(cx);
+        give_tools(&made.3, cx, Some(TOOLS));
+        made
+    }
+    every_chip_is_in_the_row_or_in_the_list(cx, with_tools, &[TOOLS_CHIP]);
+    // The foot of the Thread is ONE row high, in a wide pane and in a narrow one: what stands under the field is what stands there with no tools.
+    for width in [900.0, 240.0] {
+        let plain = {
+            let (_guard, handle, _terminal, _view) = thread(cx);
+            cx.update_window(handle, |_, window, cx| settled(window, cx, width, 700.0)).unwrap()
+        };
+        let (_guard, handle, _terminal, _view) = with_tools(cx);
+        let given = cx.update_window(handle, |_, window, cx| settled(window, cx, width, 700.0)).unwrap();
+        let (then, now) = (under_the_field(&plain), under_the_field(&given));
+        assert!((then - now).abs() <= 0.5, "{width}: under the field there is {now} points with the tools given and {then} without them: {:?}", names_with(&given, "chat-foot"));
+        assert!(!given.contains_key("chat-footer-bar"), "{width}: no strip under the row: {:?}", names_with(&given, "chat-foot"));
+    }
+}

@@ -13,7 +13,8 @@
 //! `+` at the left, the model's chip, the voice and the Send (or Stop) at the right, where the eye ends. The model is in the card, in the row of the words, and it says less before the
 //! words of the field have less than `field::TEXT_LEAST`: its mark, name and level, then its mark and level, then its mark alone (`Form`, `one_row`, `stacked_forms`); never the stacked
 //! card for one line of words. The FOOT LINE under the card is ONE line of 20 with its chips 20 high: the access chip, the chain of where the Thread works, the settings that are not
-//! the usual and the overflow at the left; how much of the plan is left and the ring of the context at the right (`Bar::new` with `foot`). Nothing in either wraps and nothing is made
+//! the usual, what the Thread was given (`Slot::Given`: the tools, after the chip of the place it runs at) and the overflow at the left; how much of the plan is left and the ring of the
+//! context at the right (`Bar::new` with `foot`). Nothing in either wraps and nothing is made
 //! smaller to fit: what does not fit the foot line goes behind the overflow, which opens the same menus as a list, and the order in which its controls are kept is the order in
 //! which they are missed least last (`Slot::keeping`).
 //!
@@ -99,6 +100,10 @@ pub(super) enum Slot {
     /// It stands after the chain and the chip of the isolation in the room that they leave when their words are whole, and is not drawn where there is none: it is no menu
     /// behind the overflow, for the head of the pane and the list of the new Thread's row have the way to the places too (`plan_with_bare`). (At the end of the list.)
     Place,
+    /// A chip of what the Thread was given, by its place among those chips (`strip::Stands::FootRow`): the Cursio tools, then what was allowed for the session and the words of what is off, in the
+    /// order of `strip::strip_items`. It stands after the chip of the place the Thread runs at, in the room that the chain, the isolation and the place leave when their words are whole, and where
+    /// there is none it is a row of the overflow's list, as the isolation is (`plan_with_bare`): what the Thread was given is never left unsaid for want of room. (At the end of the list.)
+    Given(usize),
 }
 
 impl Ord for Slot {
@@ -122,6 +127,7 @@ impl Slot {
             Slot::Where => (0, 2),
             Slot::Isolation => (0, 3),
             Slot::Place => (0, 4),
+            Slot::Given(place) => (0, 5 + place),
             Slot::Model => (1, 0),
             Slot::Left => (2, 0),
             Slot::Mode => (3, 0),
@@ -149,6 +155,7 @@ impl Slot {
             Slot::Where => (1, 0),
             Slot::Isolation => (1, 1),
             Slot::Place => (1, 2),
+            Slot::Given(place) => (1, 3 + place),
             Slot::Other(place) => (2, place),
             Slot::Plugin(place) => (3, place),
             Slot::More => (4, 0),
@@ -182,7 +189,7 @@ impl Slot {
             Slot::Ring => 5,
             Slot::Other(place) => 6 + place,
             // Never kept by this order either: they have what is over after the chain (`plan_with_bare`).
-            Slot::Isolation | Slot::Place => usize::MAX / 4,
+            Slot::Isolation | Slot::Place | Slot::Given(_) => usize::MAX / 4,
             // Never in the bar: where it would be kept makes no difference.
             Slot::Menu(place) => usize::MAX / 2 + place,
             Slot::Plugin(place) => PLUGINS_LAST + place,
@@ -272,44 +279,53 @@ pub(super) fn plan(width: f32, items: &[Item]) -> Plan {
 /// without it: `Plan::bare`), and only if that is not enough is its name cut with an ellipsis to the room that is left, and no less than
 /// `MODEL_LEAST`. The word goes after every other control has gone, and not before: a control that was kept is never brought back by it,
 /// so a bar that is narrowed only ever loses things.
+///
+/// The chips that stand after the chain are the last of the controls (`late`): where the work will run, the place it runs at and what the Thread was given. The chain does not give up its
+/// room for them, so the others are planned without them, and each stands after the chain, in the order of the bar, where the room that is left holds it whole. Where it does not hold one that
+/// has a menu (the isolation, what the Thread was given) it is a row of the overflow's list, which the others are planned with (the overflow takes its room, and the chips before it are asked
+/// again for the room that is left: a chip that stood is a row of the list if the dots took its room). The place has no list and is not drawn where there is no room.
 pub(super) fn plan_with_bare(width: f32, items: &[Item], bare: Option<f32>) -> Plan {
-    let wide_of = |slot: Slot| items.iter().find(|item| item.slot == slot).map(|item| item.width);
-    let (isolation, place) = (wide_of(Slot::Isolation), wide_of(Slot::Place));
-    if isolation.is_none() && place.is_none() {
+    let late = |slot: Slot| matches!(slot, Slot::Isolation | Slot::Place | Slot::Given(_));
+    let mut after: Vec<Item> = items.iter().filter(|item| late(item.slot)).copied().collect();
+    if after.is_empty() {
         return plan_core(width, items, bare);
     }
-    // The chip of where the work will run and the chip of the place it runs at are the last of the controls and the chain does not give up its room for them: the others are
-    // planned without them, and each stands after the chain where the room that is left holds it whole.
-    let others: Vec<Item> = items.iter().filter(|item| !matches!(item.slot, Slot::Isolation | Slot::Place)).copied().collect();
-    let mut plan = plan_core(width, &others, bare);
+    after.sort_by_key(|item| item.slot);
+    let others: Vec<Item> = items.iter().filter(|item| !late(item.slot)).copied().collect();
     let holds = |plan: &Plan, chip: f32| plan.rows.len() == 1 && plan.model.is_none() && !plan.bare && width - row_width(plan, items, bare) + EPS >= GAP + chip;
-    if let Some(chip) = isolation {
-        if holds(&plan, chip) {
-            if let Some(row) = plan.rows.first_mut() {
-                row.push(Slot::Isolation);
-                row.sort();
+    // What is a row of the overflow's list, as the menus that it is planned as: each is as wide as nothing, and a plan that has one has the overflow. They are named again for what they are.
+    let mut held_back: Vec<Slot> = Vec::new();
+    loop {
+        let menus = (0..held_back.len()).map(|number| Item { slot: Slot::Menu(usize::MAX / 4 + number), width: 0.0 });
+        let mut planned = others.clone();
+        planned.extend(menus);
+        let mut plan = plan_core(width, &planned, bare);
+        let mut turned_out = None;
+        for chip in after.iter().filter(|chip| !held_back.contains(&chip.slot)) {
+            if holds(&plan, chip.width) {
+                if let Some(row) = plan.rows.first_mut() {
+                    row.push(chip.slot);
+                    row.sort();
+                }
+            } else if chip.slot != Slot::Place {
+                turned_out = Some(chip.slot);
+                break;
             }
-        } else {
-            // Where the room does not hold it, it is a menu behind the overflow, which the others are planned with (the overflow takes its room).
-            let held_back = Slot::Menu(usize::MAX / 4);
-            let mut with_menu = others.clone();
-            with_menu.push(Item { slot: held_back, width: 0.0 });
-            plan = plan_core(width, &with_menu, bare);
-            for slot in plan.behind.iter_mut().filter(|slot| **slot == held_back) {
-                *slot = Slot::Isolation;
+        }
+        match turned_out {
+            Some(slot) => held_back.push(slot),
+            None => {
+                for (number, slot) in held_back.iter().enumerate() {
+                    let menu = Slot::Menu(usize::MAX / 4 + number);
+                    for behind in plan.behind.iter_mut().filter(|behind| **behind == menu) {
+                        *behind = *slot;
+                    }
+                }
+                plan.behind.sort();
+                return plan;
             }
-            plan.behind.sort();
         }
     }
-    // The place stands after them where the room holds it and is not drawn where it does not: it has no menu to be listed by.
-    if let Some(chip) = place
-        && holds(&plan, chip)
-        && let Some(row) = plan.rows.first_mut()
-    {
-        row.push(Slot::Place);
-        row.sort();
-    }
-    plan
 }
 
 /// How wide the one row of a plan is, the controls as wide as the plan makes them (the model cut or without its word, the chain cut) with the gaps between them.
@@ -412,9 +428,10 @@ fn plan_core(width: f32, items: &[Item], bare: Option<f32>) -> Plan {
     Plan { rows: vec![in_order(shown)], behind, model: cut, bare: without, chain }
 }
 
-/// How many controls a plan keeps in the bar: the overflow, the chain, the chip of the plan that is left and the chip of the place are not counted, for they stand where the rest leave room.
+/// How many controls a plan keeps in the bar: the overflow, the chain, the chip of the plan that is left, the chip of the place and the chips of what the Thread was given are not counted, for
+/// they stand where the rest leave room.
 fn kept_of(plan: &Plan) -> usize {
-    plan.rows.concat().into_iter().filter(|slot| !matches!(slot, Slot::More | Slot::Where | Slot::Left | Slot::Place)).count()
+    plan.rows.concat().into_iter().filter(|slot| !matches!(slot, Slot::More | Slot::Where | Slot::Left | Slot::Place | Slot::Given(_))).count()
 }
 
 /// Whether the chip of the access is drawn with its picture alone, `compact` points wide (`Entry::compact`): the bar keeps MORE of its controls with it so than with the words
@@ -1062,7 +1079,7 @@ impl ChatView {
     /// the one row and 0 under the stacked card.
     pub(super) fn foot_row(&mut self, can_compact: bool, inset: f32, frame: &Frame, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
-        for name in ["chat-usage", "chat-context-ring", "chat-more", "chat-plan-left", "chat-omp-settings", "composer-plugin-", "chat-where", "chat-above-branch", "chat-isolation", "chat-place"] {
+        for name in ["chat-usage", "chat-context-ring", "chat-more", "chat-plan-left", "chat-omp-settings", "composer-plugin-", "chat-where", "chat-above-branch", "chat-isolation", "chat-place", "chat-footer-tools"] {
             forget_named(name);
         }
         let Frame { setup, calm, .. } = frame;
@@ -1074,6 +1091,8 @@ impl ChatView {
             entries.extend(self.isolation_entry(cx));
             entries.extend(self.place_entry(cx));
         }
+        // What the Thread was given stands after them, and in the line of a person who turned the status bar off it stands alone: the line is held for it whether anything is in it or not.
+        entries.extend(self.given_entries(cx));
         entries.extend(self.settings_entries(cx, setup, calm).unwrap_or_default());
         entries.extend(self.plugin_entries(calm, cx));
         entries.extend(self.ring_entry(setup, calm, can_compact, cx));
@@ -1578,5 +1597,69 @@ mod tests {
         let items = foot_items(true);
         assert!(!plan(250.0, &items).shown().contains(&Slot::Place));
         assert!(!compact_helps(250.0, &items, 28.0, None), "the picture alone would bring in the place and nothing else, which is no gain of a control");
+    }
+
+    /// `foot_items(true)` with the chips of what the Thread was given after the place: the tools (60 wide), and what was allowed (70) where `count` is two.
+    fn given_items(count: usize) -> Vec<Item> {
+        let mut items = foot_items(true);
+        items.extend([60.0, 70.0].into_iter().take(count).enumerate().map(|(place, width)| Item { slot: Slot::Given(place), width }));
+        items
+    }
+
+    #[test]
+    fn the_chips_of_what_the_thread_was_given_stand_after_the_place_in_the_bar_and_in_the_foot_line() {
+        let mut slots = vec![Slot::Given(1), Slot::Place, Slot::Given(0), Slot::Isolation, Slot::Where, Slot::Mode];
+        slots.sort();
+        assert_eq!(slots, vec![Slot::Where, Slot::Isolation, Slot::Place, Slot::Given(0), Slot::Given(1), Slot::Mode], "the order of the type is the order of the bar");
+        slots.sort_by_key(|slot| slot.foot_order());
+        assert_eq!(
+            slots,
+            vec![Slot::Mode, Slot::Where, Slot::Isolation, Slot::Place, Slot::Given(0), Slot::Given(1)],
+            "the access, the chain, where the work will run, the place it runs at, and what the Thread was given"
+        );
+    }
+
+    #[test]
+    fn a_chip_of_what_the_thread_was_given_stands_where_the_room_holds_it_whole_and_is_a_row_of_the_overflow_where_it_does_not() {
+        // The access chip (120), the chain (90) and the place (80) with the two gaps between them are 298 points, and the tools (60) with the gap before them 64 more.
+        let items = given_items(1);
+        let whole = plan(362.0, &items);
+        assert_eq!(whole.rows, vec![vec![Slot::Where, Slot::Place, Slot::Given(0), Slot::Mode]], "it stands after the place in the order of the bar: {whole:?}");
+        assert_eq!(whole.behind, vec![], "{whole:?}");
+        // A point short it is a row of the list, and the dots stand for it; the place and the chain are as they were.
+        let short = plan(361.0, &items);
+        assert_eq!(short.rows, vec![vec![Slot::Where, Slot::Place, Slot::Mode, Slot::More]], "{short:?}");
+        assert_eq!((short.behind.clone(), short.chain), (vec![Slot::Given(0)], None), "{short:?}");
+        // At no width is it lost: it stands in the row or it is a row of the list.
+        for width in 100..700 {
+            let line = plan(width as f32, &items);
+            assert!(line.shown().contains(&Slot::Given(0)) != line.behind.contains(&Slot::Given(0)), "at {width} it stands or it is a row of the list: {line:?}");
+            assert!(!line.shown().contains(&Slot::Send), "at {width} the plan names no send for a line that has none: {line:?}");
+        }
+    }
+
+    #[test]
+    fn the_chips_of_what_the_thread_was_given_each_keep_their_place_and_the_first_that_has_no_room_is_the_first_row_of_the_list() {
+        let items = given_items(2);
+        // The tools (60) and what was allowed (70), each with the gap before it, after the 298 points of the others: 436.
+        let both = plan(436.0, &items);
+        assert_eq!(both.rows, vec![vec![Slot::Where, Slot::Place, Slot::Given(0), Slot::Given(1), Slot::Mode]], "{both:?}");
+        let one = plan(435.0, &items);
+        assert_eq!(one.rows, vec![vec![Slot::Where, Slot::Place, Slot::Given(0), Slot::Mode, Slot::More]], "the tools keep their place: {one:?}");
+        assert_eq!(one.behind, vec![Slot::Given(1)], "and what was allowed is a row of the list: {one:?}");
+        let none = plan(361.0, &items);
+        assert_eq!(none.behind, vec![Slot::Given(0), Slot::Given(1)], "neither has room, and the rows of the list are in the order of the chips: {none:?}");
+    }
+
+    #[test]
+    fn a_chip_that_stood_is_a_row_of_the_overflow_when_the_dots_that_a_chip_after_it_needs_take_its_room() {
+        // 290 points hold the isolation beside the chain and the access chip and neither the place nor the tools after it. The tools are a row of the list, and its dots take the room that
+        // the isolation had: it is a row of the list too, and the chain is whole.
+        let mut items = given_items(1);
+        items.push(Item { slot: Slot::Isolation, width: 60.0 });
+        let line = plan(290.0, &items);
+        assert_eq!(line.rows, vec![vec![Slot::Where, Slot::Mode, Slot::More]], "{line:?}");
+        assert_eq!(line.behind, vec![Slot::Isolation, Slot::Given(0)], "{line:?}");
+        assert_eq!(line.chain, None, "{line:?}");
     }
 }
