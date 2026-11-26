@@ -52,6 +52,8 @@ pub(in crate::workspace) struct PastBlock {
     /// How tall each row is: the row, the room of its quiet line where the list has one, and the note under it.
     heights: Vec<f32>,
     foot: Foot,
+    /// How many sessions the read kept where it was stopped by that number with more behind it: a quiet line under the rows says it (`cut_words`). None where nothing was left out.
+    cut: Option<usize>,
     /// How tall the block is as the list counts it, and as it is drawn.
     pub(in crate::workspace) height: f32,
 }
@@ -135,8 +137,9 @@ impl Workspace {
         } else {
             Foot::None
         };
-        let height = heights.iter().sum::<f32>() + if foot == Foot::None { 0.0 } else { super::FOLD_ROW_H };
-        Some(PastBlock { root, cached, rows: layout.rows, heights, foot, height })
+        let cut = self.read_cut(&root);
+        let height = heights.iter().sum::<f32>() + if foot == Foot::None { 0.0 } else { super::FOLD_ROW_H } + if cut.is_some() { super::CUT_ROW_H } else { 0.0 };
+        Some(PastBlock { root, cached, rows: layout.rows, heights, foot, cut, height })
     }
 
     /// How many sessions the project has put away that the rows would list, for the line `Show archived` of the funnel's menu. Zero while the sessions are not read.
@@ -197,7 +200,8 @@ impl Workspace {
             Foot::More(count) => format!(" | {count} more"),
             Foot::Fewer => " | fewer".to_string(),
         };
-        format!("  past: on | {} rows{foot}\n", block.rows.len())
+        let cut = block.cut.map(|bound| format!(" | {}", cut_words(bound))).unwrap_or_default();
+        format!("  past: on | {} rows{foot}{cut}\n", block.rows.len())
     }
 
     /// The place the rows of the Sessions list are heard in, a stop of the Tab key (`sessions-list`): the keys of the list (`sessions_list_key`) and the pointer's move (the buttons of the
@@ -262,6 +266,12 @@ impl Workspace {
             Foot::None => {}
             Foot::More(more) => list = list.child(fade.wrap(foot_top, super::FOLD_ROW_H, self.more_row(more, on_foot, cx))),
             Foot::Fewer => list = list.child(fade.wrap(foot_top, super::FOLD_ROW_H, self.fewer_row(on_foot, cx))),
+        }
+        // Under the rows and their foot: the list is the newest of what the files have, and says so where the read stopped at its bound.
+        if let Some(bound) = past.cut {
+            let cut_top = foot_top + if past.foot == Foot::None { 0.0 } else { super::FOLD_ROW_H };
+            let line = probe::named(super::cut_row(bound, self.theme), || "side-past-cut".to_string()).into_any_element();
+            list = list.child(fade.wrap(cut_top, super::CUT_ROW_H, line));
         }
         probe::named(div().w_full().flex_none().child(probe::named(list, || "card-sessions-list".to_string())), || "side-past".to_string()).into_any_element()
     }

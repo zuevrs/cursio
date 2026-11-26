@@ -3473,3 +3473,5 @@ ssh shows this while it goes on	ssh показывает это, пока идё
 Answer what ssh asks	Ответить на вопрос ssh
 ssh is waiting for your answer	ssh ждёт вашего ответа
 New tab on {name}	Новая вкладка на {name}
+# The line under the list of past sessions when the read stopped at its cap
+Newest {bound} shown	Показаны самые новые: {bound}

@@ -23,6 +23,11 @@ use std::collections::BTreeSet;
 /// a pin or a filter has something to work on.
 pub(super) const READ_PROJECT: usize = 200;
 pub(super) const READ_ALL: usize = 240;
+
+/// How many sessions a read keeps: the newest `READ_PROJECT` of a project, or the newest `READ_ALL` of all folders (`all`). The line `Newest {cap} shown` takes its number from here.
+pub(super) fn read_cap(all: bool) -> usize {
+    if all { READ_ALL } else { READ_PROJECT }
+}
 /// How many of the rows under the days show before "More sessions": a filter looks through all that were read.
 const SHOWN: usize = 12;
 /// How many rows one press of "More sessions" lists (b3722): Cursor's list lists eight at a time, and a project of two hundred sessions had
@@ -3040,6 +3045,11 @@ mod past_rows_archived_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "past_rows_door_tests.rs"]
 mod past_rows_door_tests;
+
+// The line under the past rows that says the read stopped at its cap.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "past_rows_cut_tests.rs"]
+mod past_rows_cut_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_no_title_tests.rs"]
