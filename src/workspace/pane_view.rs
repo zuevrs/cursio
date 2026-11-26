@@ -1353,7 +1353,7 @@ impl Workspace {
                         cx.stop_propagation();
                         this.wake_thread(id, cx);
                     }))
-                    .child("Asleep"),
+                    .child(tr!("Asleep")),
                 move || format!("pane-asleep-{id}"),
             ),
             head.0,
