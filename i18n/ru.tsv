@@ -1017,6 +1017,8 @@ There is no home folder to look in.	Нет домашней папки, где �
 History on disk	История на диске
 Keep each pane’s history on disk	Хранить историю каждой панели на диске
 Restores the last 5,000 lines after a restart; off deletes them	Восстанавливает последние 5000 строк после перезапуска; если выключено, они удаляются
+Keep a tape of each agent pane	Вести запись каждой панели с агентом
+Keeps the last hour of what an agent’s pane printed, up to 64 MB each, so the screen of ten minutes ago can be read back; off deletes the tapes	Хранит последний час того, что вывела панель агента, до 64 МБ на панель, чтобы можно было прочитать экран десятиминутной давности; если выключено, записи удаляются
 Show recently used paths	Показывать недавно использованные пути
 Insert recent path also lists the paths of the commands you ran, not only the folders of your panes	Вставка недавнего пути показывает и пути команд, которые вы запускали, а не только папки ваших панелей
 Carry on agents after a restart	Продолжать агентов после перезапуска

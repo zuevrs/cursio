@@ -331,6 +331,16 @@ pub const SWITCHES: &[Switch] = &[
         hand: Hand::Made,
     },
     Switch {
+        id: "pane-tape",
+        page: Page::Terminal,
+        named: "tape of agent panes",
+        words: "keep tape record replay agent panes output hour read at minutes ago screen past what happened",
+        on: |config| config.terminal.pane_tape,
+        pick: Pick::PaneTape,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
         id: "recent-paths",
         page: Page::Terminal,
         named: "recently used paths",
