@@ -530,6 +530,9 @@ mod tab_list_chip_tests;
 // The head of the list for a person who never opened Customize View: the layout button is in the calm set and keeps a door (`build149`, t1); the eye is not (design36).
 #[cfg(all(test, feature = "offscreen"))]
 mod calm_list_head_tests;
+// The key of the funnel of the tab list: Option-Command-I and, on a PC, Control-Shift-I (b2515).
+#[cfg(all(test, feature = "offscreen"))]
+mod activity_key_tests;
 // The Sessions and the Projects have no button where the list of tabs holds them, and keep it everywhere else (`build297_sessions_in_the_list`, his A857, R5).
 #[cfg(all(test, feature = "offscreen"))]
 mod chrome_doors_tests;
@@ -3532,6 +3535,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_open_recent_agents))
             .on_action(cx.listener(Self::on_open_least_recent_agents))
             .on_action(cx.listener(Self::on_show_all_tabs))
+            .on_action(cx.listener(Self::on_toggle_activity_filter))
             .on_action(cx.listener(Self::on_select_tab))
             .on_action(cx.listener(Self::on_next_pane))
             .on_action(cx.listener(Self::on_previous_pane))

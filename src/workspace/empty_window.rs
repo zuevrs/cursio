@@ -141,6 +141,7 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("NextSearchResult", "it goes through the lines that a search of a pane's folder found: there is no pane, and nothing was searched"),
     ("PreviousSearchResult", "it goes through the lines that a search of a pane's folder found: there is no pane, and nothing was searched"),
     ("OpenGallery", "it lists the pictures of the Thread in front: there is no pane, and so no Thread"),
+    ("ToggleActivityFilter", "it turns over the filter of the tab list, and the window with no tab has no tabs to filter (b2515)"),
     ("GlanceAtBar", "no list of tabs, strip of tabs or top buttons that hide is drawn in this window, so there is nothing to bring"),
     ("GlanceAtHeads", "there is no pane in this window, so there is no head to draw whole"),
     ("OpenBranchPicker", "the list of branches is the Changes panel's, and the panel is not drawn in this window"),

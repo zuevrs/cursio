@@ -483,6 +483,9 @@ Themed	В цвет темы
 Ink	Цвет текста
 Show activity in tabs	Показывать активность во вкладках
 The dot and the turning dots on a tab that say how its agent is	Точка и вращающиеся точки на вкладке показывают, как дела у её агента
+# The two titles of the palette's command for the funnel of the tab list (b2515), which its key in the table of keys asks for too
+Show only what the agents do in the tab list	Показывать в списке вкладок только то, что делают агенты
+Show every tab in the tab list	Показывать в списке вкладок все вкладки
 Tab icon tint	Оттенок значков вкладок
 Which colour the pictures on the tab icons are drawn in	Каким цветом рисуются картинки на значках вкладок
 Accent	Акцент

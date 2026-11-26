@@ -48,6 +48,7 @@ ctrl-cmd-shift-b	cursio::FocusBackInTab	Workspace
 cmd-shift-]	cursio::NextTab	Workspace
 cmd-shift-[	cursio::PreviousTab	Workspace
 cmd-shift-\	cursio::ShowAllTabs	Workspace
+alt-cmd-i	cursio::ToggleActivityFilter	Workspace
 ctrl-tab	cursio::OpenRecentAgents	Workspace
 ctrl-shift-tab	cursio::OpenLeastRecentAgents	Workspace
 alt-down	cursio::NextAgent	Workspace
@@ -222,6 +223,7 @@ cmd-shift-m	zed::NoAction	Palette
 cmd-shift-b	zed::NoAction	Palette
 cmd-shift-a	zed::NoAction	Palette
 cmd-shift-\	zed::NoAction	Palette
+alt-cmd-i	zed::NoAction	Palette
 cmd-shift-t	zed::NoAction	Palette
 alt-cmd-t	zed::NoAction	Palette
 alt-cmd-shift-n	zed::NoAction	Palette

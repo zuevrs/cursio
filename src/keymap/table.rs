@@ -215,6 +215,9 @@ pub static ROWS: &[Row] = &[
     row("go-to-recent-tab", tr_const!("Go to recent tab"), Group::Tabs, || Box::new(GoToRecentTab), &[at(WORKSPACE, &[])]),
     // The Board, on the key that a browser has for all its tabs at once; the id is what a person's keymap names, so it stays.
     row("show-all-tabs", tr_const!("Show the board"), Group::Tabs, || Box::new(ShowAllTabs), &[at(WORKSPACE, &["cmd-shift-\\"])]),
+    // The funnel of the tab list (Rex Beta's `Show Activity` has Control-I, b2515). Command-I is the Thread's Italic, so the Mac has Option-Command-I; a PC's Control-I is the program's in a pane, so it has
+    // Control-Shift-I (`windows.rs`). The key does something where the list stands at the side, and nothing else.
+    row("toggle-activity", tr_const!("Show only what the agents do in the tab list"), Group::Tabs, || Box::new(ToggleActivityFilter), &[at(WORKSPACE, &["alt-cmd-i"])]),
     row("next-pane", tr_const!("Next pane"), Group::Panes, || Box::new(FocusNextPane), &[at(WORKSPACE, &["cmd-]"])]),
     row("previous-pane", tr_const!("Previous pane"), Group::Panes, || Box::new(FocusPreviousPane), &[at(WORKSPACE, &["cmd-["])]),
     row("focus-pane-left", tr_const!("Focus the pane on the left"), Group::Panes, || Box::new(FocusPaneLeft), &[at(WORKSPACE, &["alt-cmd-left"])]),

@@ -1405,6 +1405,7 @@ impl Command {
             Command::FindFile => "find-file",
             Command::Projects => "go-to-project",
             Command::ShowAllTabs => "show-all-tabs",
+            Command::ToggleActivity => "toggle-activity",
             Command::GoToTab => "go-to-tab",
             Command::GoToSession => "go-to-session",
             Command::PreviousPrompt => "previous-prompt",
@@ -1552,7 +1553,6 @@ impl Command {
             | Command::ToggleEachProcess
             | Command::ToggleListModel
             | Command::ToggleFileIcons
-            | Command::ToggleActivity
             | Command::MinimizeFloatingPane
             | Command::MinimizeAllFloatingPanes
             | Command::NewFloatingPane

@@ -169,6 +169,8 @@ pub static ENTRIES: &[Entry] = &[
         "the apostrophe is the key of the 4 on a french keyboard which goes to tab 4 there so a person on another keyboard gives it one on the keyboard page",
     ),
     keys("show-all-tabs", &[at(WORKSPACE, &["ctrl-shift-\\"])]),
+    // Rex Beta's Control-I for the funnel of the tab list is a Tab character in a pane (rule 1), so it takes the Shift that every command here takes; Control-Shift-I was free.
+    keys("toggle-activity", &[at(WORKSPACE, &["ctrl-shift-i"])]),
     keys("next-pane", &[at(WORKSPACE, &["ctrl-shift-]"])]),
     keys("previous-pane", &[at(WORKSPACE, &["ctrl-shift-["])]),
     keys("focus-pane-left", &[at(WORKSPACE, &["alt-left"])]),
