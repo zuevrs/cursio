@@ -111,6 +111,9 @@ mod lit_row;
 mod selection_rows;
 mod theme_pair;
 mod visits;
+// What a person keeps of the settings from one opening to the next: where the page was scrolled to, the words of the search, the folds that were open, `This project`.
+mod memory;
+pub use memory::SettingsMemory;
 mod terminal_command_row;
 // The rows `Links that open apps` and `Trusted links` of the Terminal page (build186, l1).
 mod trusted_links;

@@ -7,7 +7,9 @@
 use super::*;
 use crate::config::State;
 use crate::session::Session;
+use crate::settings_ui::{CustomizeStand, SettingsMemory};
 use crate::shell::Shell;
+use std::path::PathBuf;
 use std::time::Duration;
 
 struct Shelled {
@@ -63,6 +65,51 @@ fn is_open(cx: &mut TestAppContext, o: &Shelled) -> bool {
     the_settings(cx, o).is_some()
 }
 
+/// The open settings, which a test that opens them must have.
+fn open_one(cx: &mut TestAppContext, o: &Shelled) -> Entity<SettingsView> {
+    the_settings(cx, o).expect("the settings are open")
+}
+
+/// How far the body of the page is scrolled, in points (zero at the top, below it negative).
+fn scrolled(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> f32 {
+    cx.update(|cx| f32::from(view.read(cx).scroll.offset().y))
+}
+
+fn scroll_to(cx: &mut TestAppContext, o: &Shelled, view: &Entity<SettingsView>, down: f32) {
+    cx.update_window(o.handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-down)));
+            cx.notify();
+        })
+    })
+    .expect("the window is open");
+    drawn(cx, o.handle);
+}
+
+fn searched(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> String {
+    cx.update(|cx| view.read(cx).search.read(cx).text().to_string())
+}
+
+/// The groups of advanced settings that are open, in order.
+fn folds_open(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Vec<&'static str> {
+    let mut open: Vec<&'static str> = cx.update(|cx| view.read(cx).expanded_advanced.iter().copied().collect());
+    open.sort_unstable();
+    open
+}
+
+fn page_of(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Page {
+    cx.update(|cx| view.read(cx).page)
+}
+
+/// The settings are on the Keyboard page, which is the longest list of rows that needs nothing from this Mac, and the page is longer than the window by this much.
+fn on_the_long_page(cx: &mut TestAppContext, o: &Shelled, view: &Entity<SettingsView>) {
+    click(cx, o.handle, "page-shortcuts");
+    drawn(cx, o.handle);
+    assert_eq!(page_of(cx, view), Page::Shortcuts);
+    let longest = cx.update(|cx| f32::from(view.read(cx).scroll.max_offset().y));
+    assert!(longest > 500.0, "the page is long enough to be scrolled a good way: {longest}");
+}
+
 #[gpui_kit::test]
 fn a_press_on_the_margin_leaves_the_settings_open_and_escape_the_button_and_the_key_put_them_away(cx: &mut TestAppContext) {
     let o = shelled(cx);
@@ -90,4 +137,115 @@ fn a_press_on_the_margin_leaves_the_settings_open_and_escape_the_button_and_the_
     assert!(is_open(cx, &o));
     key(cx, &o, "cmd-,");
     assert!(!is_open(cx, &o), "the key that opens them puts them away when the keyboard is in them");
+}
+
+#[gpui_kit::test]
+fn the_scroll_and_the_open_fold_come_back_with_the_next_opening_and_a_first_opening_has_none(cx: &mut TestAppContext) {
+    let o = shelled(cx);
+    key(cx, &o, "cmd-,");
+    let first = open_one(cx, &o);
+    drawn(cx, o.handle);
+    assert_eq!((page_of(cx, &first), scrolled(cx, &first), searched(cx, &first), folds_open(cx, &first)), (Page::General, 0.0, String::new(), Vec::new()), "a first opening has nothing kept");
+    on_the_long_page(cx, &o, &first);
+    scroll_to(cx, &o, &first, 420.0);
+    let at = scrolled(cx, &first);
+    assert!(at <= -400.0, "the page is scrolled: {at}");
+    // A fold that a person opened, as the press on its line does it.
+    cx.update_window(o.handle, |_, window, cx| first.update(cx, |view, cx| view.toggle_advanced("terminal", window, cx))).expect("the window is open");
+    assert_eq!(folds_open(cx, &first), ["terminal"]);
+    key(cx, &o, "cmd-,");
+    assert!(!is_open(cx, &o), "the key put them away");
+
+    key(cx, &o, "cmd-,");
+    let again = open_one(cx, &o);
+    drawn(cx, o.handle);
+    assert_ne!(again.entity_id(), first.entity_id(), "the settings were made again: what is the same comes from the window");
+    assert_eq!(page_of(cx, &again), Page::Shortcuts, "the page is where it was left");
+    assert_eq!(scrolled(cx, &again), at, "and it is scrolled as far as it was");
+    assert_eq!(folds_open(cx, &again), ["terminal"], "and the fold that was open is open");
+    assert_eq!(searched(cx, &again), "", "nothing was searched for");
+}
+
+#[gpui_kit::test]
+fn the_words_of_the_search_come_back_with_the_next_opening(cx: &mut TestAppContext) {
+    let o = shelled(cx);
+    key(cx, &o, "cmd-,");
+    let first = open_one(cx, &o);
+    drawn(cx, o.handle);
+    cx.update_window(o.handle, |_, window, cx| first.update(cx, |view, cx| view.type_search("font", window, cx))).expect("the window is open");
+    drawn(cx, o.handle);
+    assert_eq!(searched(cx, &first), "font");
+    // Escape would take the words away first; the button puts the settings away with them.
+    click(cx, o.handle, "settings-close");
+    settle(cx, &o);
+    assert!(!is_open(cx, &o));
+    key(cx, &o, "cmd-,");
+    let again = open_one(cx, &o);
+    drawn(cx, o.handle);
+    assert_eq!(searched(cx, &again), "font", "the words are in the search");
+    assert!(said(cx, &again).contains("search: \"font\""), "and the list is what they find: {}", said(cx, &again));
+}
+
+#[gpui_kit::test]
+fn the_place_of_one_page_is_not_put_on_another_that_the_settings_open_on_and_the_folds_are_kept(cx: &mut TestAppContext) {
+    let o = shelled(cx);
+    key(cx, &o, "cmd-,");
+    let first = open_one(cx, &o);
+    on_the_long_page(cx, &o, &first);
+    scroll_to(cx, &o, &first, 420.0);
+    cx.update_window(o.handle, |_, window, cx| first.update(cx, |view, cx| view.toggle_advanced("terminal", window, cx))).expect("the window is open");
+    key(cx, &o, "cmd-,");
+    assert!(!is_open(cx, &o));
+    // The palette's About Cursio: the settings open on another page than the one that was left.
+    crate::settings_ui::open_on_about();
+    key(cx, &o, "cmd-,");
+    let about = open_one(cx, &o);
+    drawn(cx, o.handle);
+    assert_eq!(page_of(cx, &about), Page::About);
+    assert_eq!(scrolled(cx, &about), 0.0, "how far another page was scrolled is not put on this one");
+    assert_eq!(folds_open(cx, &about), ["terminal"], "a fold that was open is open on whatever page: it is the window's");
+}
+
+#[gpui_kit::test]
+fn this_project_comes_back_for_the_project_it_meant_and_for_no_other(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Notifications, &Config::default());
+    let project = |name: &str| Some((PathBuf::from(format!("/work/{name}")), name.to_string()));
+    let scope = |cx: &mut TestAppContext| cx.update(|cx| (view.read(cx).scope, view.read(cx).front.as_ref().map(|front| front.name.clone())));
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.set_project(project("a"), cx);
+            view.choose_scope(project_scope::Scope::This, cx);
+        })
+    })
+    .expect("the window is open");
+    assert_eq!(scope(cx), (project_scope::Scope::This, Some("a".to_string())));
+    let kept = cx.update(|cx| SettingsMemory::of(view.read(cx), cx)).expect("the settings keep what was chosen");
+    // Opened again with another project in front, `This project` would write into a project that was not the one chosen: it is the general settings.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.choose_scope(project_scope::Scope::All, cx);
+            view.set_project(project("b"), cx);
+            view.restore(&kept, window, cx);
+        })
+    })
+    .expect("the window is open");
+    assert_eq!(scope(cx), (project_scope::Scope::All, Some("b".to_string())), "another project is in front: nothing is chosen for it");
+    // The same project in front: the choice is back.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.set_project(project("a"), cx);
+            view.restore(&kept, window, cx);
+        })
+    })
+    .expect("the window is open");
+    assert_eq!(scope(cx), (project_scope::Scope::This, Some("a".to_string())), "the project that was meant is in front: the choice is back");
+}
+
+#[gpui_kit::test]
+fn the_sheet_of_customize_keeps_nothing_for_the_settings(cx: &mut TestAppContext) {
+    let _stand = CustomizeStand::new("stay-open-sheet-keeps");
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    assert!(cx.update(|cx| SettingsMemory::of(view.read(cx), cx)).is_some(), "the settings keep their place");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_customize(None, None, window, cx))).expect("the window is open");
+    assert!(cx.update(|cx| SettingsMemory::of(view.read(cx), cx)).is_none(), "the sheet has no pages, no search of its own here and no folds: it keeps nothing");
 }

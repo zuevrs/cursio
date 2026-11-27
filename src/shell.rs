@@ -434,6 +434,9 @@ pub struct Shell {
     /// The settings, while they are open over the window.
     settings: Option<Entity<SettingsView>>,
     _settings_events: Option<Subscription>,
+    /// What a person kept of the settings when they were last put away (`SettingsMemory`: where the page was scrolled to, the words of the search, the folds that were open, the project
+    /// that `This project` meant), which the next opening gives to the view it makes. None until the settings have been put away once; a value of the running program only.
+    settings_memory: Option<crate::settings_ui::SettingsMemory>,
     /// The welcome, while it is open over the window.
     welcome: Option<Entity<WelcomeView>>,
     _welcome_events: Option<Subscription>,
@@ -669,6 +672,7 @@ impl Shell {
             rail_inbox: false,
             settings: None,
             _settings_events: None,
+            settings_memory: None,
             welcome: None,
             _welcome_events: None,
             sign_ins: Vec::new(),
@@ -1654,6 +1658,8 @@ impl Shell {
         let subscriptions = self.workspace().map(|workspace| workspace.read(cx).spend_source());
         // The Computer that the front tab runs on: what the sheet of Customize shows is this Mac's whichever it is, and says so.
         let computer = (self.active != 0).then(|| self.list[self.active].name.clone());
+        // What a person kept of the settings when they were last put away: the sheet of Customize is made again as it was asked for and has none of it.
+        let kept = if sheet.is_none() { self.settings_memory.clone() } else { None };
         let settings = cx.new(|cx| {
             let mut view = SettingsView::new(&config, theme, choice, window, cx);
             view.set_trouble(trouble, cx);
@@ -1670,6 +1676,10 @@ impl Shell {
             view.set_server(server, cx);
             // How many panes run: where a server outlives the window the same row says that `Quit` leaves them and what `Quit and End All Panes` does (b2275).
             view.set_panes_running(running, cx);
+            // The place on the page, the words of the search, the folds and `This project` as they were left: after the project in front is known, before the view is drawn.
+            if let Some(kept) = &kept {
+                view.restore(kept, window, cx);
+            }
             if let Some((sort, agent)) = sheet {
                 view.show_customize(sort, agent, window, cx);
                 view.customize_set_computer(computer, cx);
@@ -1714,9 +1724,15 @@ impl Shell {
     }
 
     fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.settings.take().is_none() {
+        let Some(settings) = self.settings.take() else {
             return;
+        };
+        // What a person kept in them is read before the view goes: the next opening makes a new one (`open_the_settings`) and gives it this, so a page that was put away by a click, an
+        // action of the window or the key is found as it was left. The page itself is kept by `last_page_idx`; the sheet of Customize keeps nothing.
+        if let Some(kept) = crate::settings_ui::SettingsMemory::of(settings.read(cx), cx) {
+            self.settings_memory = Some(kept);
         }
+        drop(settings);
         self._settings_events = None;
         // A look that the pointer was on, to show it, is not left on the window by the sheet going away.
         self.try_looks(None, window, cx);
