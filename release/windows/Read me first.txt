@@ -51,10 +51,12 @@ To update a Cursio that is already here:
 
 To remove it, in this order:
 
-  1. End its programs and the session server: quit with Quit and end all panes (Alt+Shift+Q), or, when no window is open and something
+  1. If you turned on Open Cursio at login (Settings, General), turn it off first. It is one value, named Cursio, in your own Run key of
+     the registry, and with this folder gone Windows would ask for a program that is not there every time you sign in.
+  2. End its programs and the session server: quit with Quit and end all panes (Alt+Shift+Q), or, when no window is open and something
      of it still runs, run  cursio.cmd --kill-server  in this folder. A folder cannot be deleted while a program of it runs.
-  2. Delete this folder.
-  3. If you put this folder on your PATH, take it off. In PowerShell this is one line, with the path of this folder in the first quotes,
+  3. Delete this folder.
+  4. If you put this folder on your PATH, take it off. In PowerShell this is one line, with the path of this folder in the first quotes,
      written as it is on your PATH (a program that is open keeps the old PATH until it is started again):
      $old = 'C:\Cursio'; $now = (Get-Item 'HKCU:\Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames'); Set-ItemProperty -Path 'HKCU:\Environment' -Name Path -Type ExpandString -Value (($now -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ne $old.TrimEnd('\') }) -join ';')
 
