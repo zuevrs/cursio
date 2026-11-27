@@ -71,7 +71,9 @@ fn rows() -> Vec<Row> {
         row(".bash_profile", "~/.bash_profile", None),
         Row { place: ".claude/settings.json", line: "statusline", says: "Claude Code's status line", way: Some("cursio hooks uninstall claude --usage") },
         row(".config/opencode/opencode.json", "Cursio's tools on an agent's list", Some("cursio mcp uninstall")),
-        row("ref refs/cursio/checkpoints/", "refs/cursio/checkpoints/", Some("cursio checkpoint prune --keep 0 --days 0")),
+        // The page says the verb in one span and the flags in another, because `cursio --help` has no line for the flags of `prune` (`cursio checkpoint --help` has them) and a text may
+        // not name in a `cursio ...` span a flag that the usage lacks.
+        row("ref refs/cursio/checkpoints/", "refs/cursio/checkpoints/", Some("--keep 0 --days 0")),
         row("app-worktrees/fix-login", "<project>-worktrees/<task>", Some("cursio worktree archive")),
         row("ref refs/heads/cursio/fix-login", "`cursio/<task>`", Some("cursio worktree archive")),
     ]
