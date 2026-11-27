@@ -790,6 +790,14 @@ pub enum Request {
     /// which names the run it means and may end or move any of them, and starts or takes up none. Answered with `Reply::Workflow` for the run the verb is about (or the list), `Error` for a refusal: the words of the refusal begin
     /// `refused:` when a rule held the command back. Only a server that said `workflow` in `Welcome::reads` can read it.
     Workflow { verb: WorkflowVerb, pane: Option<u32> },
+    /// What the tape of `pane` holds and, with `ago_ms`, the screen as it stood that long ago as a picture that a window draws again (the bar under a pane that goes back). With no time it is how far back the tape
+    /// reaches and when the program began to print after a quiet stretch. Always answered with `Tape`, which says in `said` what is the matter: an `Error` would reach the pane as a problem of its own. Only a server
+    /// that said `tape_at` in `Welcome::reads` can read it.
+    TapeAt {
+        pane: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ago_ms: Option<u64>,
+    },
 }
 
 /// What a `Request::Workflow` asks.
@@ -897,14 +905,6 @@ pub struct WorkflowRun {
     /// The words it ended with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub said: Option<String>,
-    /// What the tape of `pane` holds and, with `ago_ms`, the screen as it stood that long ago as a picture that a window draws again (the bar under a pane that goes back). With no time it is how far back the tape
-    /// reaches and when the program began to print after a quiet stretch. Always answered with `Tape`, which says in `said` what is the matter: an `Error` would reach the pane as a problem of its own. Only a server
-    /// that said `tape_at` in `Welcome::reads` can read it.
-    TapeAt {
-        pane: u32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        ago_ms: Option<u64>,
-    },
 }
 
 /// A request from the command line or a tool to start several programs at once as one tab.
