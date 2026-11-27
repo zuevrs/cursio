@@ -4331,15 +4331,19 @@ impl Palette {
                 command_key::Enter::Copy => self.copy(self.selected, window, cx),
                 command_key::Enter::Run { alternate, other } => self.run(self.selected, alternate, other, window, cx),
             },
-            ("up", ..) | ("p", true, ..) => self.step(-1, cx),
-            ("down", ..) | ("n", true, ..) => self.step(1, cx),
+            ("up", ..) => self.step(-1, cx),
+            ("down", ..) => self.step(1, cx),
+            // Control-P and Control-N are the arrows' rows, but not with Alt too: that is AltGr on a PC, and the key under it types a letter (`ń` of a Polish keyboard, `}` of a Czech
+            // and a Hungarian one) that is the field's to take, as Control-J and Control-K below leave it.
+            ("p", true, ..) if !m.alt => self.step(-1, cx),
+            ("n", true, ..) if !m.alt => self.step(1, cx),
             // Control-J and Control-K are the row below and the row above as Control-N and Control-P are (b4151). The window's keymap may give either key another job, and the field's own
             // line of keys has the two as no action (`app::field_keys_as`), so that whatever the key is bound to elsewhere does not run while the keyboard is in the palette.
             ("j", true, false, false) if !m.alt => self.step(1, cx),
             ("k", true, false, false) if !m.alt => self.step(-1, cx),
             // Cursor's `Ctrl+R` and `Ctrl+Shift+R` while its recent files picker is open (b3651): the next and the previous row. Only in the list of the recent paths.
-            ("r", true, false, false) if self.recent_path_list => self.step(1, cx),
-            ("r", true, false, true) if self.recent_path_list => self.step(-1, cx),
+            ("r", true, false, false) if self.recent_path_list && !m.alt => self.step(1, cx),
+            ("r", true, false, true) if self.recent_path_list && !m.alt => self.step(-1, cx),
             // A Tab with no other key held never gets here: `tab_taken` has it before any key binding. These are the ones that have a key with it.
             ("tab", _, _, false) => self.step(1, cx),
             ("tab", _, _, true) => self.step(-1, cx),
@@ -7272,6 +7276,9 @@ mod rebind_foot_tests;
 // A key set on a command where the command stands in the list: `⌘↵`, the chip and the well, Esc, a refused press, and what the window is told (b2510).
 #[cfg(all(test, feature = "offscreen"))]
 mod key_recorder_tests;
+// The character that the AltGr key of a PC types is text in a list of the palette, and no Control-N or Control-P.
+#[cfg(all(test, feature = "offscreen"))]
+mod altgr_tests;
 // `Change cursor style`, the neighbour of `Change cursor blink interval`: its title, the words that find it, and that it has no key and opens no list.
 #[cfg(test)]
 mod cursor_style_tests;
