@@ -81,9 +81,14 @@ fn valid_id(id: &str) -> bool {
     id.len() >= 16 && id.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | ':'))
 }
 
-/// The title that a cell says: none for a dash or for nothing; the characters that a line cannot hold are left out, and a long one is cut at a whole character cluster.
+/// The title that a cell says: none for a dash or for nothing; the characters that a line cannot hold and the ones that turn it round are left out, a line or paragraph separator is a blank
+/// (as `wire::tidy` makes it), and a long one is cut at a whole character cluster.
 fn title_of(cell: &str) -> Option<String> {
-    let cleaned: String = cell.chars().filter(|ch| !ch.is_control()).collect();
+    let cleaned: String = cell
+        .chars()
+        .filter(|ch| !ch.is_control() && !crate::wire::is_turning(*ch))
+        .map(|ch| if matches!(ch, '\u{2028}' | '\u{2029}') { ' ' } else { ch })
+        .collect();
     let cleaned = cleaned.trim();
     if cleaned.is_empty() || cleaned.chars().all(|ch| matches!(ch, '\u{2014}' | '\u{2013}' | '-')) {
         return None;
@@ -323,3 +328,6 @@ pub(crate) fn add_screen_sessions(said: &mut Vec<Said>, argv: &[String], root: &
         }
     }
 }
+
+#[cfg(test)]
+mod text_folding_tests;
