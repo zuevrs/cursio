@@ -48,7 +48,12 @@ pub(super) fn look(rows: &[Row], words: &str, options: Options) -> Found {
     }
     let mut found = Found::default();
     for (line, row) in rows.iter().enumerate() {
-        for bytes in matcher.spans(&row.text) {
+        let mut places = matcher.spans(&row.text);
+        // A line that says the words with a letter written the other way (a letter and its mark apart) has no place of its own: the whole line is lit, as the find of a terminal does.
+        if places.is_empty() && matcher.says(&row.text) {
+            places.push(0..row.text.len());
+        }
+        for bytes in places {
             if found.hits.len() == MOST {
                 found.more = true;
                 return found;
