@@ -24,6 +24,43 @@ use std::sync::Arc;
 /// How tall the one quiet line of a computer with nothing to list is, and the one under the last computer that says how many were left out.
 pub(super) const QUIET: f32 = 28.0;
 
+/// The section `Disconnected` at the foot of the list (`computers_disconnected`, b4147): the gap above its heading, as a computer's heading has one over it, the heading, and a row for each
+/// computer when it is open.
+pub(super) const DISCONNECTED_GAP: f32 = 14.0;
+pub(super) const DISCONNECTED_HEAD: f32 = MACHINE;
+pub(super) const DISCONNECTED_ROW: f32 = QUIET;
+
+/// What the section `Disconnected` holds now: the computers of the file that were disconnected and that this window holds nothing of, and whether its heading is open. It is shut at first,
+/// with its heading alone; open, it has a row for each computer with a `Connect`. A computer that the window holds has its own heading in the list, so it is never a row here, whatever the file
+/// says for a moment.
+pub(super) struct Disconnected {
+    /// The computers it lists, in the order that Settings, Computers keeps them.
+    pub(super) names: Vec<String>,
+    /// Whether the heading is open.
+    pub(super) open: bool,
+}
+
+impl Disconnected {
+    pub(super) fn of(config: &crate::config::Config, held: &[String], open: bool) -> Disconnected {
+        let listed = crate::machines::presence::listed(&config.computers_disconnected, &config.machines);
+        let names = crate::machine_order::sorted(listed, &config.machine_order, |machine| machine.name.trim())
+            .into_iter()
+            .map(|machine| machine.name.trim().to_string())
+            .filter(|name| !held.iter().any(|held| held == name))
+            .collect();
+        Disconnected { names, open }
+    }
+
+    /// How much of the list it takes: nothing with no computer, the heading alone while it is shut, and a row for each computer when it is open.
+    pub(super) fn height(&self) -> f32 {
+        match (self.names.len(), self.open) {
+            (0, _) => 0.0,
+            (_, false) => DISCONNECTED_GAP + DISCONNECTED_HEAD,
+            (rows, true) => DISCONNECTED_GAP + DISCONNECTED_HEAD + rows as f32 * DISCONNECTED_ROW,
+        }
+    }
+}
+
 /// Whether the list leaves a computer out while the switch `Only online` is on (his A1046c): one that is not connected, unless it is the computer in front or its window has rows in the list. A link that dropped
 /// keeps its rows (`Machines::tabs_of`), so a computer that was in use does not vanish from under its tabs; one that is still being reached, or could not be, has no window and no rows, and is left out.
 /// With the switch off nothing is left out.
@@ -471,6 +508,81 @@ impl Workspace {
         .into_any_element()
     }
 
+    /// The section `Disconnected` as it stands now, for the height of the list and for its draw.
+    pub(super) fn disconnected_section(&self, cx: &gpui_kit::App) -> Disconnected {
+        Disconnected::of(&self.config, &self.remote_computer_names(cx), self.sidebar.disconnected_open)
+    }
+
+    /// The section `Disconnected` at the foot of the list: its heading, which opens and shuts it, and, while it is open, a row for each computer with a `Connect` that asks the shell for it
+    /// (`WorkspaceEvent::OpenMachine`, which takes the name off the list and connects, as the line `Connect to NAME` of the palette does).
+    pub(super) fn side_disconnected(&self, section: &Disconnected, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        if section.names.is_empty() {
+            return Vec::new();
+        }
+        let theme = self.theme;
+        let chevron = if section.open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT };
+        let count = section.names.len();
+        let heading = probe::named(
+            div()
+                .id("side-disconnected")
+                .mx(px(SIDE))
+                .mt(px(DISCONNECTED_GAP))
+                .px(px(controls::MD))
+                .h(px(DISCONNECTED_HEAD))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(9.0))
+                .rounded(px(design::R_CONTROL))
+                .cursor_pointer()
+                .hover_tone(&theme, Tone::Ground)
+                .pressed_tone(&theme, Tone::Ground)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.sidebar.disconnected_open = !this.sidebar.disconnected_open;
+                    cx.notify();
+                }))
+                .child(glyph(chevron, controls::ICON, theme.text_faint))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(13.0))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(theme.text_dim)
+                        .child(SharedString::from(tr!("Disconnected"))),
+                )
+                .child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(count.to_string()))),
+            || "side-disconnected".to_string(),
+        )
+        .into_any_element();
+        let mut out = vec![heading];
+        if section.open {
+            for (ix, name) in section.names.iter().enumerate() {
+                let asked = name.clone();
+                out.push(probe::named(
+                    div()
+                        .id(("side-disconnected-row", ix))
+                        .mx(px(SIDE))
+                        .px(px(controls::MD))
+                        .h(px(DISCONNECTED_ROW))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(9.0))
+                        .child(div().flex_1().min_w_0().truncate().text_size(px(13.0)).text_color(theme.text_dim).child(SharedString::from(name.clone())))
+                        .child(probe::named(
+                            controls::chip(("side-disconnected-connect", ix), tr!("Connect"), theme)
+                                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(WorkspaceEvent::OpenMachine(asked.clone())))),
+                            move || format!("side-disconnected-connect-{ix}"),
+                        )),
+                    move || format!("side-disconnected-{ix}"),
+                ).into_any_element());
+            }
+        }
+        out
+    }
+
     /// The name of one of the projects of a computer that is not in front, small and quiet as the headings of the list are. It folds nothing and is
     /// carried nowhere: the folds of the projects and their moves are the window's own, on its own computer.
     fn side_far_heading(&self, ix: usize, n: usize, name: &str, far: &Far) -> gpui_kit::AnyElement {
@@ -625,3 +737,8 @@ mod ssh_config_command_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "eye_computers_tests.rs"]
 mod eye_computers_tests;
+
+// The section `Disconnected` at the foot of the list: shut with its heading alone, a row and a `Connect` for each computer when it is open, and the length of the list that counts it (b4147).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "sidebar_disconnected_tests.rs"]
+mod disconnected_tests;

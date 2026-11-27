@@ -2041,10 +2041,25 @@ impl SettingsView {
         items
     }
 
+    /// Whether the file lists the computer as disconnected (`computers_disconnected`, b4147): nothing of it is held, so what it said when it was last asked is not what it says now.
+    pub(super) fn is_disconnected(&self, name: &str) -> bool {
+        crate::machines::presence::is_in(&self.config.computers_disconnected, name)
+    }
+
+    /// `Disconnect` under a computer's line: the list of the disconnected with its name on it is picked, and the window lets the computer go as it takes the file up. The entry stays.
+    fn disconnect_machine(&mut self, name: &str, cx: &mut Context<Self>) {
+        let list = crate::machines::presence::with(&self.config.computers_disconnected, name);
+        self.pick(Pick::ComputersDisconnected(list), cx);
+    }
+
     /// How a computer of the list stands, in a word, in what colour of the word and of the dot that says it before the word is read.
     /// A computer that was never asked has neither: it has a `Check` where the word would be.
     pub(super) fn standing_of(&self, name: &str) -> Option<(String, Hsla, Hsla)> {
         let theme = self.theme;
+        // A computer that was disconnected holds nothing, whatever it said when it was last asked.
+        if self.is_disconnected(name) {
+            return Some((tr!("Disconnected").to_string(), theme.text_faint, theme.text_faint));
+        }
         Some(match self.standing.get(name)? {
             Standing::Trying => (tr!("Checking\u{2026}").to_string(), theme.text_dim, theme.text_faint),
             Standing::Installing => (tr!("Installing\u{2026}").to_string(), theme.text_dim, theme.text_faint),
@@ -2063,6 +2078,10 @@ impl SettingsView {
     pub(super) fn computer_told(&self, machine: &MachineConfig) -> Option<Told> {
         let theme = self.theme;
         let (name, host) = (machine.name.trim(), machine.host.as_str());
+        // Nothing is said under the line of a computer that was disconnected: it is not asked of anything, and what it said before is old.
+        if self.is_disconnected(name) {
+            return None;
+        }
         let said = |sentence: String, color: Hsla| Told { sentence, color, mend: None, how: None, details: None };
         Some(match self.standing.get(name)? {
             Standing::Trying => said(tr_f!("Asking {host}\u{2026}", host = host), theme.text_dim),
@@ -2253,16 +2272,17 @@ impl SettingsView {
     fn computer_unfolded(&self, ix: usize, name: &str, told: Option<&Told>, strip_tries: bool, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let standing = self.standing.get(name);
-        let reached = matches!(standing, Some(Standing::Reached(_)));
-        let failed = matches!(standing, Some(Standing::Failed(_)));
+        let disconnected = self.is_disconnected(name);
+        let reached = !disconnected && matches!(standing, Some(Standing::Reached(_)));
+        let failed = !disconnected && matches!(standing, Some(Standing::Failed(_)));
         let asking = self.asking(name);
         let same_build = reached && matches!(self.builds.get(name), Some(remote::Build::Same));
         let details = told.and_then(|told| told.details.clone());
         let details_open = self.computers.details_open.contains(name);
         let menu_at = self.computers.menu.as_ref().filter(|(open, _)| open == name).map(|(_, at)| *at);
         let menu_open = menu_at.is_some();
-        let (try_name, open_name, forget_name, more_name, details_name, rename_name) =
-            (name.to_string(), name.to_string(), name.to_string(), name.to_string(), name.to_string(), name.to_string());
+        let (try_name, open_name, forget_name, more_name, details_name, rename_name, disconnect_name) =
+            (name.to_string(), name.to_string(), name.to_string(), name.to_string(), name.to_string(), name.to_string(), name.to_string());
         let line_of = |text: SharedString, color: Hsla| div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(text);
         div()
             .flex_none()
@@ -2358,6 +2378,13 @@ impl SettingsView {
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_renaming(&rename_name, window, cx))),
                         move || format!("rename-machine-{ix}"),
                     ))
+                    .when(!disconnected, |row| {
+                        row.child(named(
+                            widgets::button(("disconnect-machine", ix), tr!("Disconnect"), Kind::Secondary, theme)
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.disconnect_machine(&disconnect_name, cx))),
+                            move || format!("disconnect-machine-{ix}"),
+                        ))
+                    })
                     .child(div().flex_1())
                     .child(named(
                         controls::icon_button(("forget-machine", ix), assets::CLOSE, theme)
@@ -2376,9 +2403,11 @@ impl SettingsView {
         let theme = self.theme;
         let name = machine.name.trim().to_string();
         let standing = self.standing.get(&name);
-        let reached = matches!(standing, Some(Standing::Reached(_)));
-        let failed = matches!(standing, Some(Standing::Failed(_)));
-        let missing = matches!(standing, Some(Standing::Failed(why)) if remote::is_missing(why));
+        // A computer that was disconnected is neither ready nor failed here, and nothing asks it anything: its line has `Connect` in place of `Check`.
+        let disconnected = self.is_disconnected(&name);
+        let reached = !disconnected && matches!(standing, Some(Standing::Reached(_)));
+        let failed = !disconnected && matches!(standing, Some(Standing::Failed(_)));
+        let missing = !disconnected && matches!(standing, Some(Standing::Failed(why)) if remote::is_missing(why));
         let asking = self.asking(&name);
         if reached {
             crate::wake::clear_sent(&name);
@@ -2401,6 +2430,7 @@ impl SettingsView {
         let state = self.standing_of(&name);
         let dot = state.as_ref().map_or(theme.text_faint, |(_, _, dot)| *dot);
         let try_name = name.clone();
+        let connect_name = name.clone();
         let line = self
             .computer_line(
                 Line {
@@ -2413,12 +2443,19 @@ impl SettingsView {
                 },
                 cx,
             )
-            .when(standing.is_none(), |line| {
+            .when(standing.is_none() && !disconnected, |line| {
                 line.child(div().flex_none().flex().items_center().child(named(
                     widgets::button(("try-machine", ix), tr!("Check"), Kind::Secondary, theme)
                         .disabled(asking)
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.try_machine(&try_name, cx))),
                     move || format!("try-machine-{ix}"),
+                )))
+            })
+            .when(disconnected, |line| {
+                line.child(div().flex_none().flex().items_center().child(named(
+                    widgets::button(("connect-machine", ix), tr!("Connect"), Kind::Secondary, theme)
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenMachine(connect_name.clone())))),
+                    move || format!("connect-machine-{ix}"),
                 )))
             });
         // The line is the thing that is taken by hand to put the computers in another order (`computer_order.rs`); this Mac's line is not.

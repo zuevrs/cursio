@@ -2298,6 +2298,9 @@ pub enum Choice {
     /// Go to this pane of a tab that has several (`palette_panes`): the tab comes forward with the pane focused, as the pane of a notification does. Never kept among what was picked lately
     /// (`key` is none): a pane is a thing of now.
     Pane(u32),
+    /// Disconnect the computer of this name (`computers_disconnected`, b4147): its panes are let go of as removing it lets them go, and its entry stays, with a `Connect` in the closed section at the
+    /// foot of the list of the tabs. Found by the one search as a computer is, and never kept among what was picked lately (`key` is none): what a press does depends on how the link stands now.
+    Disconnect(String),
 }
 
 impl Choice {
@@ -2318,7 +2321,7 @@ impl Choice {
             | Choice::ThreadSettings => Kind::Command,
             Choice::Tab(_) => Kind::Tab,
             Choice::Pane(_) => Kind::Pane,
-            Choice::Machine(_) | Choice::SshHost(_) => Kind::Computer,
+            Choice::Machine(_) | Choice::SshHost(_) | Choice::Disconnect(_) => Kind::Computer,
             Choice::Setup(_) => Kind::Setup,
             Choice::Project(_) => Kind::Project,
             Choice::Session(_) => Kind::Session,
@@ -2372,9 +2375,9 @@ impl Choice {
     }
 
     /// A switch of a page that the palette made a command of: found by typing, never listed at rest (the list of commands is the one a person
-    /// knows, and the groups say how many more there are).
+    /// knows, and the groups say how many more there are). So is the line that disconnects a computer: the computers listed at rest are the ones to go to.
     fn quiet_at_rest(&self) -> bool {
-        matches!(self, Choice::Setting { .. } | Choice::SettingRow { .. })
+        matches!(self, Choice::Setting { .. } | Choice::SettingRow { .. } | Choice::Disconnect(_))
     }
 
     /// What `set ` lists: the switches of the pages, and the commands written by hand that are one (`Command::is_setting`).
@@ -2498,6 +2501,26 @@ impl Entry {
             keywords: found_by_title(keywords, &title, sentence, &[("shown", &shown)]),
             title,
             detail: Some(host.unwrap_or(crate::this_computer::in_a_sentence()).to_string()),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+            logo: None,
+        }
+    }
+
+    /// `Disconnect NAME` (`computers_disconnected`, b4147): lets go of a computer over ssh that is open and keeps its entry, which the list of the tabs then has under `Disconnected`. It is found as a
+    /// computer is, by the word and by its name, and it is never among what the palette lists at rest.
+    pub fn disconnect(name: &str) -> Entry {
+        let title = tr_f!("Disconnect {name}", name = name);
+        let mut keywords = found_by(tr_const!("disconnect machine computer remote ssh server host"));
+        keywords.push(' ');
+        keywords.push_str(name);
+        Entry {
+            choice: Choice::Disconnect(name.to_string()),
+            keywords: found_by_title(keywords, &title, tr_const!("Disconnect {name}"), &[("name", &name)]),
+            title,
+            detail: Some(tr_const!("Its entry stays; what runs there carries on").to_string()),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -4716,6 +4739,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::PluginPanel { plugin, panel } => return format!("palette-plugin-panel-{plugin}-{panel}"),
         // `ctl palette-thread-settings`: not counted among the commands either.
         Choice::ThreadSettings => return "palette-thread-settings".to_string(),
+        // `ctl palette-disconnect-studio`: by the computer's name (b4147).
+        Choice::Disconnect(name) => return format!("palette-disconnect-{}", crate::probe::slug(name, || "computer".to_string())),
         // `ctl palette-set-told-bell`: by the name the page gives the switch; not counted among the commands either.
         Choice::Setting { id, .. } => return format!("palette-set-{id}"),
         // `ctl palette-setting-row-terminal-ligatures`: by the page and the title of the row; not counted among the commands either.
@@ -4968,6 +4993,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Command(_) | Choice::Rebind(_) | Choice::KeyHelp(_) => assets::ZAP,
         Choice::Tab(_) | Choice::Pane(_) | Choice::History(_) | Choice::Closed(_) => assets::PROMPT,
         Choice::Machine(_) | Choice::SshHost(_) | Choice::ThreadOn(_) => assets::SERVER,
+        Choice::Disconnect(_) => assets::PLUG,
         Choice::Schedule(_) => assets::PLAY,
         Choice::Revision { .. } => assets::HISTORY,
         Choice::Teach(_) | Choice::Switch { .. } => assets::BOT,
@@ -7318,3 +7344,6 @@ mod five_commands_tests;
 // The palette's one line for the capsule of Back and Forward (`Show back and forward buttons` and `Hide back and forward buttons`, b4145): its words in each state, that it has no key of its own and that it is in the list once.
 #[cfg(test)]
 mod nav_buttons_tests;
+// The palette's line `Disconnect NAME` (`computers_disconnected`, b4147): its words, where it is found, that it is quiet at rest, and the name a script presses it by.
+#[cfg(test)]
+mod disconnect_tests;

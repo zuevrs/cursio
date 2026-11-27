@@ -241,12 +241,22 @@ impl Shell {
 
     // ---- the config says which ---------------------------------------------------------------------------------------
 
+    /// The computers whose agents the window asks about by itself: each that says `watch = true` in its entry, less the ones that were disconnected (`computers_disconnected`, b4147), of which
+    /// nothing is asked.
+    pub(super) fn wanted_watches(config: &crate::config::Config) -> Vec<String> {
+        config
+            .machines
+            .iter()
+            .filter(|machine| machine.watch && !crate::machines::presence::is_in(&config.computers_disconnected, &machine.name))
+            .map(|machine| machine.name.clone())
+            .collect()
+    }
+
     /// Puts what is watched in order with the config: a computer that has `watch = true` is asked, and one that had it and has
     /// not any more is let go of.
     pub(super) fn sync_watches(&mut self, window: &Window, cx: &mut Context<Self>) {
         let now = Instant::now();
-        let wanted: Vec<String> =
-            self.config.machines.iter().filter(|machine| machine.watch).map(|machine| machine.name.clone()).collect();
+        let wanted = Self::wanted_watches(&self.config);
         self.far.watches.retain(|watch| wanted.contains(&watch.name));
         for name in wanted {
             if !self.far.watches.iter().any(|watch| watch.name == name) {

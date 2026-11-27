@@ -782,6 +782,8 @@ mod put_away_row;
 mod nav_buttons_row;
 // A number pulled sideways (b4157): a step for each six points, Shift and Option, the ends of the range, a press that does not move, Escape, and a stepper with no walk.
 mod number_drag;
+// `Disconnect` and `Connect` on the Computers page (b4147): the button under a held computer's line, the word and the `Connect` of one on the list of the disconnected, and what each press asks for.
+mod computers_disconnect;
 // The strip of three sample tabs over the rows of the tab switches (b4156), on the Appearance page and on the Rail page: a row or a column by where the tabs stand, and the sign of work, the word,
 // the x and the stack of cards by the switches.
 mod tab_strip;

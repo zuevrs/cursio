@@ -108,6 +108,9 @@ mod tab_mute_tests;
 mod far_tabs;
 #[cfg(all(test, feature = "offscreen"))]
 mod far_tabs_tests;
+// A computer that was disconnected is let go of with its tabs, is not opened by anything that runs by itself, and is asked of nothing; its entry stays (`computers_disconnected`, b4147).
+#[cfg(all(test, feature = "offscreen"))]
+mod disconnect_tests;
 // A start that names a Computer happens there (`start_on`, the owner's A979i).
 #[cfg(all(test, feature = "offscreen"))]
 mod start_on_tests;
@@ -751,7 +754,15 @@ impl Shell {
 
     /// Brings a machine to the front, connecting to it first when it is not
     /// open. With `front` false it is only opened.
+    ///
+    /// A computer that was disconnected (`computers_disconnected`, b4147) is opened only by a person's word: with `front` true its name is taken off the list, the file is saved
+    /// and it is connected as any other is; with `front` false, which is every way in that nobody asked for, nothing happens and nothing is written.
     pub fn open_machine(&mut self, name: &str, front: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(pick) = self.connect_pick(name)
+            && (!front || !self.picks(&[pick], window, cx))
+        {
+            return;
+        }
         if let Some(ix) = self.list.iter().position(|machine| machine.name == name) {
             if front {
                 if matches!(self.list[ix].slot, Slot::Failed(_)) {
@@ -955,6 +966,28 @@ impl Shell {
         self.machines
             .update(cx, |machines, cx| machines.set_status(&name, Status::Connecting, cx));
         cx.notify();
+    }
+
+    /// What takes the computer called `name` off the list of the disconnected (`computers_disconnected`, b4147): the list without it, found as the file finds a computer. None for a computer
+    /// that is not on the list, which is every computer that nobody disconnected.
+    fn connect_pick(&self, name: &str) -> Option<Pick> {
+        machines::presence::is_in(&self.config.computers_disconnected, name)
+            .then(|| Pick::ComputersDisconnected(machines::presence::without(&self.config.computers_disconnected, name)))
+    }
+
+    /// Lets go of every computer that the file lists as disconnected, as removing it lets go of it: its window, its chip and its tabs in the list go, and what runs there carries on. Its entry
+    /// stays. This Mac is never one of them, and a computer that is not open has nothing to let go of.
+    fn let_go_of_the_disconnected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let names: Vec<String> = self
+            .list
+            .iter()
+            .skip(1)
+            .filter(|machine| machines::presence::is_in(&self.config.computers_disconnected, &machine.name))
+            .map(|machine| machine.name.clone())
+            .collect();
+        for name in names {
+            self.let_go(&name, window, cx);
+        }
     }
 
     /// Lets go of the machine of that name, if it is open.
@@ -2070,13 +2103,15 @@ impl Shell {
         if new.voice != old.voice {
             self.voice.reconfigure(new.voice.clone());
         }
-        if new.machines != old.machines {
+        if new.machines != old.machines || new.computers_disconnected != old.computers_disconnected {
             let known = new
                 .machines
                 .iter()
                 .map(|machine| Known { name: machine.name.clone().into(), host: machine.host.clone().into() })
                 .collect();
             self.machines.update(cx, |machines, cx| machines.set_known(known, cx));
+            // A computer that the file now says was disconnected is let go of (`computers_disconnected`, b4147) before what is watched is put in order, so that nothing of it is asked.
+            self.let_go_of_the_disconnected(window, cx);
             self.sync_watches(window, cx);
         }
         self.reset_shortcuts(&old, cx);

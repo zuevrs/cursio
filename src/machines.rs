@@ -892,6 +892,12 @@ mod ssh_seam_tests;
 #[cfg(test)]
 mod language_tests;
 
+/// Whether the window holds a computer over ssh, and what `Disconnect` and `Connect` do to one (`computers_disconnected`, b4147).
+pub mod presence;
+
+#[cfg(test)]
+mod presence_tests;
+
 /// Reads the files of ssh again, and gives what is kept after it. For a thread that is not the window's.
 pub fn read_ssh_hosts() -> Vec<SshHost> {
     KEPT_HOSTS.refresh_with(ssh_hosts);
