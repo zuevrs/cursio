@@ -21,6 +21,9 @@ pub mod programs_first;
 pub mod process_counts;
 pub mod release_server;
 pub mod script_interpreters;
+/// An agent that answers `session/list` late, never, or ends before it does (the lookup of a switch to a Thread waits on one; a Unix only: the agents are shell scripts).
+#[cfg(unix)]
+pub mod slow_list;
 pub mod text_folding_pairs;
 
 mod fuzz;

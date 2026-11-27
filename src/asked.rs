@@ -28,11 +28,11 @@ pub const EVERY: Duration = Duration::from_secs(600);
 /// (it may have to be fetched first).
 pub const WITHIN_AUTO: Duration = Duration::from_secs(30);
 pub const WITHIN_CLICK: Duration = Duration::from_secs(120);
-/// How long an agent has to answer `session/list` while a pane is switching from Terminal to Thread.
-#[cfg(not(test))]
-pub const WITHIN_SWITCH: Duration = Duration::from_secs(3);
-#[cfg(test)]
-pub const WITHIN_SWITCH: Duration = Duration::from_secs(30);
+/// The most that a pane switching from an agent's own screen to its Thread waits for the agent to say which conversation the screen was in. It is a ceiling
+/// and not a budget: the wait ends at the answer, or when the agent ends, and only an agent that says nothing is waited for to the end of it. It is ONE value, the
+/// same in a test build as in the app (it was three seconds in the app and thirty in a test, so no test met the cut that a real `agy acp`, which
+/// signs in before it answers, met at 3.1 s: his A1135b); a test that must see the wait run out says its own shorter time (`lookup_ceiling` in `workspace/forms.rs`).
+pub const WITHIN_SWITCH: Duration = Duration::from_secs(20);
 /// How many agents are asked at the same time.
 pub const AT_ONCE: usize = 3;
 /// The most that is read of what an agent printed.
