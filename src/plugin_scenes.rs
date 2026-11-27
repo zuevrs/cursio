@@ -7,6 +7,7 @@
 //! The server of a computer with no window has the data types (the manifest's `[[backgrounds]]` is read and checked by every build) and no use for the rest.
 
 use crate::plugin_host::{ApprovalStore, discover_one, is_valid_plugin_id, places};
+use crate::plugin_included::Roots;
 use crate::plugin_proto::{
     MAX_BACKGROUND_LAYERS, MAX_LAYER_DEPTH, MAX_PARALLAX, MAX_PICTURE_BYTES, MAX_SCENE_BYTES, PluginBackgroundLayer, PluginBackgroundSpec, PluginManifest, PluginSettingSpec, SettingKind,
 };
@@ -366,7 +367,7 @@ pub fn read_pack(manifest: &PluginManifest, dir: &Path) -> Found {
 /// a plugin gives scenes while it is on AND its `plugin.toml` is as it was approved (and the program it names, where it has one), which is when it would run (`Engine::sync`), and none in safe
 /// mode. The plugins come in the order of their ids. A folder that is not a plugin's id, a plugin that is not there or whose manifest does not read gives nothing and stops nothing.
 /// No program runs and nothing goes over a wire: the folder is read where the window is, and a window that shows another Computer asks this and not that Computer. The window itself asks
-/// `scenes_with`, which also reads the step of the person's file; this is the same reading with no step said, for the tests of the reading.
+/// `scenes_in`, which also reads the step of the person's file and the folder of the app's plugins; this is the same reading with no step said and no folder of the app's, for the tests of the reading.
 #[cfg(test)]
 pub fn scenes_on(plugins_dir: &Path, enabled: &[String], approvals: &ApprovalStore, safe_mode: bool) -> Found {
     scenes_with(plugins_dir, enabled, approvals, safe_mode, &|_| None)
@@ -374,8 +375,15 @@ pub fn scenes_on(plugins_dir: &Path, enabled: &[String], approvals: &ApprovalSto
 
 /// The same, with what the person lets each plugin's scenes make of their shift: `chosen` says, for a plugin's id, the word of its `parallax` setting that the person's file holds (`[plugin.ID]`), if it
 /// holds one. Where it holds none, or one that is not among the steps the plugin offers (`FollowSetting`), the plugin's own `[[settings]]` say what the setting begins as, and `normal` where it declares none.
-/// The window reads this word itself, so no program of the plugin is asked, and each scene carries what its plugin offers for the row of Settings.
+/// The window reads this word itself, so no program of the plugin is asked, and each scene carries what its plugin offers for the row of Settings. Only the person's own folder is read here; the window
+/// asks `scenes_in`, which reads the app's too.
+#[cfg(test)]
 pub fn scenes_with(plugins_dir: &Path, enabled: &[String], approvals: &ApprovalStore, safe_mode: bool, chosen: &dyn Fn(&str) -> Option<String>) -> Found {
+    scenes_in(&Roots::of(plugins_dir), enabled, approvals, safe_mode, chosen)
+}
+
+/// The same, from the two places that plugins are in: the person's own folder, and the app's after it (`plugin_included`), where a folder of the person's with the name of one of the app's is the plugin.
+pub fn scenes_in(roots: &Roots, enabled: &[String], approvals: &ApprovalStore, safe_mode: bool, chosen: &dyn Fn(&str) -> Option<String>) -> Found {
     let mut found = Found::default();
     if safe_mode {
         return found;
@@ -384,7 +392,7 @@ pub fn scenes_with(plugins_dir: &Path, enabled: &[String], approvals: &ApprovalS
     ids.sort();
     ids.dedup();
     for id in ids {
-        let plugin = discover_one(id, &plugins_dir.join(id));
+        let plugin = discover_one(id, &roots.folder(id));
         let Ok(manifest) = &plugin.manifest else { continue };
         if manifest.backgrounds.is_empty() || !approvals.is_approved(id, plugin.manifest_sha256.as_deref(), plugin.run_sha256.as_deref()) {
             continue;
@@ -421,12 +429,14 @@ pub fn scenes_may_differ(old: &crate::config::Config, new: &crate::config::Confi
 /// never that Computer's server, so no code and no picture of a foreign machine is read.
 #[cfg(feature = "gui")]
 pub fn here(config: &crate::config::Config) -> Vec<std::sync::Arc<SceneData>> {
-    // The usual window has no plugin on, and then nothing is read from the disk at all.
-    if config.plugins.enabled.is_empty() {
+    let roots = Roots::here();
+    let on = crate::plugin_included::on(config, &roots);
+    // A window with no plugin on reads nothing from the disk beyond the names of the folders.
+    if on.is_empty() {
         return Vec::new();
     }
     let approvals = ApprovalStore::load(&crate::config::data_dir());
-    let found = scenes_with(&crate::config::plugins_dir(), &config.plugins.enabled, &approvals, crate::plugin_host::is_safe_mode(), &|id| parallax_word(config, id));
+    let found = scenes_in(&roots, &on, &approvals, crate::plugin_host::is_safe_mode(), &|id| parallax_word(config, id));
     // A scene that is left out says why for whoever runs with `CURSIO_LOG=1` (`logging`): a plugin's author has nowhere else to look.
     for left_out in &found.skipped {
         log::info!("the scene `{}/{}` is left out: {}", left_out.plugin, left_out.scene, left_out.why);

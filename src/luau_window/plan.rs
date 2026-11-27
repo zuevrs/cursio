@@ -20,7 +20,7 @@ pub struct Wanted {
     /// This computer's folder of plugins, and its folder of data (where the approvals, the logs and the pictures of plugins are).
     pub plugins_dir: PathBuf,
     pub data_dir: PathBuf,
-    /// The ids that this computer's file turns on (`[plugins] enabled`).
+    /// The ids that this computer's file turns on (`[plugins] enabled`), and the plugins that come with the app unless the file turns them off (`[plugins] disabled`).
     pub enabled: Vec<String>,
     pub safe_mode: bool,
     /// The Cursio that is running, which a plugin may name as the oldest that it needs.
@@ -34,7 +34,7 @@ impl Wanted {
         Wanted {
             plugins_dir: crate::config::plugins_dir(),
             data_dir: crate::config::data_dir(),
-            enabled: config.plugins.enabled.clone(),
+            enabled: crate::plugin_included::on(config, &crate::plugin_included::Roots::here()),
             safe_mode: crate::plugin_host::is_safe_mode(),
             running: needs::RUNNING.to_string(),
         }
@@ -71,7 +71,7 @@ pub fn plan(wanted: &Wanted, approvals: ApprovalStore) -> Plan {
     ids.sort();
     ids.dedup();
     for id in ids {
-        let dir = wanted.plugins_dir.join(id);
+        let dir = crate::plugin_included::Roots::of(&wanted.plugins_dir).folder(id);
         let found = discover_one(id, &dir);
         let Ok(manifest) = &found.manifest else { continue };
         if !manifest.is_luau() {

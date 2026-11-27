@@ -151,4 +151,4 @@ Project Grounds 0.1.0 (project-grounds): Luau code, which runs in the window and
 ok
 ```
 
-On a Cursio that reads this kind, install the folder with `cursio plugin install plugins/project-grounds`, turn it on with `cursio plugin enable project-grounds`, and pick one of its scenes in the row `Empty Thread background`. The choice by project is the code's part: the window starts the code, and nothing in the window asks it for a ground yet, so the scene is the one that you pick in the row.
+A Cursio from the app bundle lists the plugin in Settings, Plugins as `Included` and turns it on at the first start, and its scenes are in the row `Empty Thread background`. You can turn it off there, which writes its id under `disabled` in `[plugins]` of your config file, and it comes back only when you turn it on. On any other build, install the folder with `cursio plugin install plugins/project-grounds`, turn it on with `cursio plugin enable project-grounds`, and pick one of its scenes in the row. The choice by project is the code's part: the window starts the code, and nothing in the window asks it for a ground yet, so the scene is the one that you pick in the row.

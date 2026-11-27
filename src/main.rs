@@ -124,6 +124,7 @@ mod plugin_build;
 mod plugin_check;
 mod plugin_cmd;
 mod plugin_host;
+mod plugin_included;
 mod plugin_install;
 mod plugin_proto;
 mod plugin_scaffold;

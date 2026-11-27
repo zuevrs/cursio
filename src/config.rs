@@ -4606,12 +4606,14 @@ pub const BROWSER_ZOOM_LEAST: u32 = 50;
 pub const BROWSER_ZOOM_MOST: u32 = 300;
 
 /// Which plugins are enabled (`[plugins] enabled = ["id", ...]`) and which catalog indices
-/// (`[plugins] catalogs = ["owner/repo", "/path/to/catalog"]`) are searched.
+/// (`[plugins] catalogs = ["owner/repo", "/path/to/catalog"]`) are searched. A plugin that comes with the app is on
+/// without being named; `disabled` names the ones that the person turned off (`plugin_included`).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct PluginsConfig {
     pub enabled: Vec<String>,
     pub catalogs: Vec<String>,
+    pub disabled: Vec<String>,
 }
 
 /// Per-plugin configuration in `[plugin.<id>]`: granted environment variable names (`env = [...]`),
@@ -6369,6 +6371,11 @@ impl Config {
             *id = id.trim().to_string();
             crate::plugin_host::is_valid_plugin_id(id) && enabled_plugins.insert(id.clone())
         });
+        let mut disabled_plugins = std::collections::HashSet::new();
+        config.plugins.disabled.retain_mut(|id| {
+            *id = id.trim().to_string();
+            crate::plugin_host::is_valid_plugin_id(id) && disabled_plugins.insert(id.clone())
+        });
         // The master switch of remote control (`build105`, t6): off shuts the two caps that every reader takes from these fields (the server at
         // each request, the command line and the window each from their own reading of the file), so each refuses in the words it has when the
         // cap itself is off; `chat_tools()` shuts the third. The file keeps the person's own words for when the switch is turned back on.
@@ -6430,9 +6437,9 @@ impl Config {
         config
     }
 
-    /// Set of enabled plugin IDs from `[plugins] enabled`.
+    /// Set of enabled plugin IDs: `[plugins] enabled`, and the plugins that come with the app unless `[plugins] disabled` names them.
     pub fn enabled_plugins_set(&self) -> std::collections::HashSet<String> {
-        self.plugins.enabled.iter().cloned().collect()
+        crate::plugin_included::on(self, &crate::plugin_included::Roots::here()).into_iter().collect()
     }
 
     /// Per-plugin user config (`env` + `settings`) converted for `plugin_host`.
@@ -8006,10 +8013,13 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # runs in its own supervised process and stays off until you enable and approve
 # it (`cursio plugin list`, `cursio plugin enable <id>`, or Settings -> Plugins).
 # Per-plugin tables under `plugin.<id>` pass settings and the names of any
-# environment variables (`env`) that plugin is allowed to read.
+# environment variables (`env`) that plugin is allowed to read. A plugin that comes
+# with Cursio needs no enabling: it is on until you turn it off, which writes its id
+# under `disabled`.
 # [plugins]
 # enabled = []
 # catalogs = []
+# disabled = []
 # [plugin.example]
 # watch = false
 

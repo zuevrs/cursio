@@ -118,6 +118,47 @@ fn shown_number(value: &Value) -> String {
 pub(super) const LEAD: &str =
     tr_const!("Cursio's own plugins: small programs that add commands, chips and tabs to Cursio. An agent can write one for you. The plugins that agents install for themselves are in Customize.");
 
+/// What a plugin declares, as the lines that stand under its name in the card that turns it on and in the card of a plugin that comes with Cursio, which asks nothing: the words that are only
+/// declared, and the places of the window that it may fill, each with quieter words that say whether Cursio keeps it. A line is there only where the plugin declares something for it; `ids` are
+/// the names that a script clicks or reads them by.
+fn declared_lines(theme: Theme, plugin: &PluginSummary, ids: [String; 2]) -> Vec<AnyElement> {
+    let [declares_id, places_id] = ids;
+    let mut lines = Vec::new();
+    let unkept = crate::plugin_host::needs::not_enforced(&plugin.capabilities);
+    if !unkept.is_empty() {
+        // What it says it uses, and in quieter words that nothing of it is checked.
+        lines.push(
+            named(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(6.0))
+                    .child(SharedString::from(tr_f!("Declares: {}", unkept.join(", "))))
+                    .child(div().text_color(theme.text_faint).child(SharedString::from(crate::plugin_host::needs::NOT_ENFORCED))),
+                move || declares_id,
+            )
+            .into_any_element(),
+        );
+    }
+    if crate::plugin_host::needs::declares_places(&plugin.capabilities) {
+        // The one word that Cursio keeps (b2702): the places it may fill, said from the table that the host checks, and in quieter words that this one is enforced.
+        let places = crate::plugin_host::places::words_of_places().into_iter().map(|what| tr!(what)).collect::<Vec<_>>().join(", ");
+        lines.push(
+            named(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(6.0))
+                    .child(SharedString::from(format!("{}: {places}", tr!("Places"))))
+                    .child(div().text_color(theme.text_faint).child(SharedString::from(tr!(crate::plugin_host::needs::ENFORCED)))),
+                move || places_id,
+            )
+            .into_any_element(),
+        );
+    }
+    lines
+}
+
 impl SettingsView {
     /// The window says what the plugins are (and whether the server hosts them at all).
     pub fn set_plugins(&mut self, list: Vec<PluginSummary>, known: bool, cx: &mut Context<Self>) {
@@ -166,7 +207,11 @@ impl SettingsView {
         if on && self.plugins.list.iter().any(|plugin| plugin.id == id && plugin.cannot_turn_on.is_some()) {
             return;
         }
-        if on {
+        // A plugin that comes with Cursio is turned on at once: it is part of what was installed, and its card says what it declares.
+        if on && self.plugins.list.iter().any(|plugin| plugin.id == id && plugin.included) {
+            self.plugins.asking = None;
+            self.plugin_do(PluginDo::Enable(id.to_string()), cx);
+        } else if on {
             self.plugins.asking = Some(id.to_string());
             self.plugins.removing = None;
             self.scroll.set_offset(point(px(0.0), px(0.0)));
@@ -278,6 +323,17 @@ impl SettingsView {
             ));
             if let Some(words) = &plugin.cannot_turn_on {
                 out.push_str(&format!("  plugin {} cannot turn on: {words}\n", plugin.id));
+            }
+            // What a plugin that comes with Cursio shows in place of the card that asks: the word, and what it declares.
+            if plugin.included {
+                out.push_str(&format!("  plugin {} included: yes, enabled {}\n", plugin.id, if plugin.enabled { "yes" } else { "no" }));
+                let unkept = crate::plugin_host::needs::not_enforced(&plugin.capabilities);
+                if !unkept.is_empty() {
+                    out.push_str(&format!("  plugin {} declares: {} ({})\n", plugin.id, unkept.join(", "), crate::plugin_host::needs::NOT_ENFORCED));
+                }
+                if crate::plugin_host::needs::declares_places(&plugin.capabilities) {
+                    out.push_str(&format!("  plugin {} places: {} ({})\n", plugin.id, crate::plugin_host::places::words_of_places().join(", "), crate::plugin_host::needs::ENFORCED));
+                }
             }
         }
         if let Some(asking) = &self.plugins.asking {
@@ -500,31 +556,7 @@ impl SettingsView {
                         .text_color(theme.text_dim)
                         .when_some(plugin.build_words.as_deref(), |lines, words| lines.child(line("plugin-confirm-build", tr!("Build"), words)))
                         .when_some(plugin.came_from.as_deref(), |lines, words| lines.child(line("plugin-confirm-from", tr!("From"), words)))
-                        .when(!crate::plugin_host::needs::not_enforced(&plugin.capabilities).is_empty(), |lines| {
-                            // What it says it uses, and in quieter words that nothing of it is checked.
-                            lines.child(named(
-                                div()
-                                    .flex()
-                                    .flex_wrap()
-                                    .gap(px(6.0))
-                                    .child(SharedString::from(tr_f!("Declares: {}", crate::plugin_host::needs::not_enforced(&plugin.capabilities).join(", "))))
-                                    .child(div().text_color(theme.text_faint).child(SharedString::from(crate::plugin_host::needs::NOT_ENFORCED))),
-                                || "plugin-confirm-declares".to_string(),
-                            ))
-                        })
-                        .when(crate::plugin_host::needs::declares_places(&plugin.capabilities), |lines| {
-                            // The one word that Cursio keeps (b2702): the places it may fill, said from the table that the host checks, and in quieter words that this one is enforced.
-                            let places = crate::plugin_host::places::words_of_places().into_iter().map(|what| tr!(what)).collect::<Vec<_>>().join(", ");
-                            lines.child(named(
-                                div()
-                                    .flex()
-                                    .flex_wrap()
-                                    .gap(px(6.0))
-                                    .child(SharedString::from(format!("{}: {places}", tr!("Places"))))
-                                    .child(div().text_color(theme.text_faint).child(SharedString::from(tr!(crate::plugin_host::needs::ENFORCED)))),
-                                || "plugin-confirm-places".to_string(),
-                            ))
-                        })
+                        .children(declared_lines(theme, plugin, ["plugin-confirm-declares".to_string(), "plugin-confirm-places".to_string()]))
                         // A plugin that checks the end of a turn says what that lets it do and what it never does (b1508): it may hold Done with a reason, and allows nothing.
                         .when(plugin.checks_turns, |lines| lines.child(named(div().child(crate::turn_check::CHECKS_TURNS_LINE), || "plugin-confirm-checks".to_string()))),
                 )
@@ -582,6 +614,27 @@ impl SettingsView {
                 .bg(tint.opacity(0.14))
                 .child(SharedString::from(words))
         });
+        // A plugin that comes with Cursio says so in a quiet capsule of its own, before its status: where it comes from is no state of it.
+        let included = plugin.included.then(|| {
+            named(
+                div()
+                    .flex_none()
+                    .h(px(20.0))
+                    .px(px(8.0))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .text_size(px(11.5))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(theme.text_dim)
+                    .bg(theme.text_faint.opacity(0.14))
+                    .child(SharedString::from(tr!("Included"))),
+                {
+                    let name = format!("plugin-included-{id}");
+                    move || name
+                },
+            )
+        });
         let title = div()
             .flex()
             .items_center()
@@ -590,6 +643,7 @@ impl SettingsView {
             .when(!plugin.version.is_empty(), |row| {
                 row.child(div().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(plugin.version.clone())))
             })
+            .children(included)
             .children(pill);
         let head_id = id.clone();
         let head = named(
@@ -666,6 +720,7 @@ impl SettingsView {
                 move || name
             },
         );
+        // A plugin that comes with Cursio has no Remove: its folder is the app's, so only the switch is the person's, and where that leaves no button the row has no empty place for one.
         let buttons = div()
             .flex_none()
             .flex()
@@ -673,8 +728,13 @@ impl SettingsView {
             .gap(px(controls::XS))
             .when(offers_reload, |buttons| buttons.child(reload))
             .when(offers_logs, |buttons| buttons.child(logs))
-            .child(remove);
-        let (beside, under) = if Self::plugins_stacked(window) { (None, Some(buttons)) } else { (Some(buttons), None) };
+            .when(!plugin.included, |buttons| buttons.child(remove));
+        let any_button = offers_reload || offers_logs || !plugin.included;
+        let (beside, under) = match (any_button, Self::plugins_stacked(window)) {
+            (false, _) => (None, None),
+            (true, true) => (None, Some(buttons)),
+            (true, false) => (Some(buttons), None),
+        };
         let mut card = controls::settings_group()
             .gap(px(controls::SM))
             .p(px(controls::MD))
@@ -683,6 +743,11 @@ impl SettingsView {
             .border_1()
             .border_color(if failed { theme.danger.opacity(0.7) } else { gpui_kit::transparent_black() })
             .child(div().w_full().flex().items_center().gap(px(controls::MD)).child(head).children(beside).child(toggle));
+        // A plugin that comes with Cursio is turned on without a card that asks, so its card says what it declares, as the card that asks would.
+        let declared = if plugin.included { declared_lines(theme, plugin, [format!("plugin-declares-{id}"), format!("plugin-places-{id}")]) } else { Vec::new() };
+        if !declared.is_empty() {
+            card = card.child(div().pl(px(44.0)).flex().flex_col().gap(px(2.0)).text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).children(declared));
+        }
         // What went wrong, whole, under the name (the pill says only that it did); what a plugin that changed has to say.
         if let Some(line) = plugin_words::failure_line(&plugin.status) {
             card = card.child(div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.danger).child(SharedString::from(line)));
