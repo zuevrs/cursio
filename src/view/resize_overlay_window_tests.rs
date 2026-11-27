@@ -69,7 +69,8 @@ fn a_picture_on_a_row_stands_as_far_off_its_line_as_the_rows_are_in_the_same_fra
                 apart.push((step, lines, picture));
             }
         }
-        assert!(moved, "the rows were drawn off their lines at some frame of the drag, or there is nothing to follow");
+        // A console has no history to pull down (`os_pty::resize_grid`): a taller pane on Windows gains blank rows under the last line and no row is drawn off its line, so there the picture has nothing to follow.
+        assert!(moved || cfg!(windows), "the rows were drawn off their lines at some frame of the drag, or there is nothing to follow");
         assert!(apart.is_empty(), "(frame, the rows' offset, the picture's offset) where the picture was not as far off its line as the rows of the same frame: {apart:?}");
     });
 }
