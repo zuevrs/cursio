@@ -697,3 +697,52 @@ fn a_cursor_that_is_inside_the_screen_is_not_moved_and_a_screen_that_is_not_in_t
     keep_in_grid(&mut term);
     assert_eq!(cursor(&term), at(-500, 99), "a cursor that nobody uses is not looked at");
 }
+
+/// What the AltGr key of a PC keyboard says to the window: Control and Alt held together, and the character that the key makes on the layout in `key_char`.
+fn altgr(key: &str, typed: &str) -> gpui_kit::Keystroke {
+    gpui_kit::Keystroke { modifiers: gpui_kit::Modifiers { control: true, alt: true, ..Default::default() }, key: key.into(), key_char: Some(typed.into()) }
+}
+
+#[test]
+fn the_character_that_altgr_types_is_a_letter_of_a_search_and_of_a_find_on_a_pc() {
+    // A German keyboard types `{` with AltGr and the 7, and a Polish one types `ł` with AltGr and the L.
+    crate::keymap::windows::as_a_pc(|| {
+        let (mut term, mut state) = begun(40, 5, "if (a) {\r\nk\u{142}os\r\n");
+        press(&mut state, &mut term, "g g /");
+        state.press(&mut term, &Press::of(&altgr("7", "{")));
+        assert_eq!(state.status(&term).typing, Some((Way::Forward, "{".to_string())), "the line of the search has the character that AltGr typed");
+        press(&mut state, &mut term, "enter");
+        assert_eq!(cursor(&term), at(0, 7), "the search found the brace");
+
+        press(&mut state, &mut term, "j 0 f");
+        state.press(&mut term, &Press::of(&altgr("l", "\u{142}")));
+        assert_eq!(cursor(&term), at(1, 1), "a find looks for the character that AltGr typed");
+    });
+}
+
+#[test]
+fn altgr_with_the_c_types_a_letter_in_the_line_of_a_search_and_does_not_give_it_up_on_a_pc() {
+    // A Polish keyboard types `ć` with AltGr and the C; Control-C gives the line of a search up, and AltGr is not that Control.
+    crate::keymap::windows::as_a_pc(|| {
+        let (mut term, mut state) = begun(40, 5, "ma \u{107}a\r\n");
+        press(&mut state, &mut term, "g g /");
+        state.press(&mut term, &Press::of(&altgr("c", "\u{107}")));
+        assert_eq!(state.status(&term).typing, Some((Way::Forward, "\u{107}".to_string())), "the line is still open, with the letter in it");
+        press(&mut state, &mut term, "enter");
+        assert_eq!(cursor(&term), at(0, 3), "the letter is found");
+    });
+}
+
+#[test]
+fn control_and_alt_that_type_nothing_and_a_macs_control_with_option_are_read_as_they_were() {
+    crate::keymap::windows::as_a_pc(|| {
+        let chord = gpui_kit::Keystroke { modifiers: gpui_kit::Modifiers { control: true, alt: true, ..Default::default() }, key: "7".into(), key_char: None };
+        let press = Press::of(&chord);
+        assert_eq!((press.ctrl, press.other), (true, true), "Control and Alt that type nothing are a chord");
+        let control = Press::of(&gpui_kit::Keystroke::parse("ctrl-u").expect("a keystroke"));
+        assert_eq!((control.ctrl, control.other), (true, false), "Control alone is Control");
+    });
+    // A Mac says Control with Option for a chord, whatever Option types.
+    let press = Press::of(&altgr("7", "{"));
+    assert_eq!((press.ctrl, press.other), (true, true));
+}

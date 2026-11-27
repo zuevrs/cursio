@@ -232,7 +232,8 @@ impl Press {
         if chord.mods.shift && symbol.chars().count() == 1 && symbol.chars().all(|c| c.is_ascii_alphabetic()) {
             symbol = symbol.to_ascii_uppercase();
         }
-        Press { symbol, ctrl: chord.mods.ctrl, other: chord.mods.alt || chord.mods.cmd, text: keystroke.key_char.clone() }
+        // The AltGr key of a PC says Control and Alt, and types a character: that is text for a search or a find, and no Control (Control-C would give the line of the search up).
+        Press { symbol, ctrl: chord.mods.ctrl && !altgr_types(keystroke), other: chord.mods.alt || chord.mods.cmd, text: keystroke.key_char.clone() }
     }
 
     /// A key with nothing held, by its symbol (`h`, `G`, `$`, `enter`).
@@ -254,6 +255,18 @@ impl Press {
         let first = chars.next()?;
         (chars.next().is_none() && !first.is_control()).then_some(first)
     }
+}
+
+/// Whether a press is the AltGr key of a PC keyboard typing a character: Windows says AltGr as Control and Alt held together, and the character that the key makes on the layout
+/// (`{` and `@` on a German one, `ł` and `ć` on a Polish one) is the press's `key_char`. A Mac says Control with Option for a chord, so only a PC reads it so.
+fn altgr_types(keystroke: &gpui_kit::Keystroke) -> bool {
+    let held = &keystroke.modifiers;
+    crate::keymap::windows::windows_keys()
+        && held.control
+        && held.alt
+        && !held.platform
+        && !held.function
+        && keystroke.key_char.as_deref().is_some_and(|typed| typed.chars().any(|ch| !ch.is_control() && !ch.is_whitespace()))
 }
 
 fn lookup(press: &Press) -> Option<Action> {
