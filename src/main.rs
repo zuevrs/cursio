@@ -1338,6 +1338,9 @@ mod glimpse;
 // The menu on the app's icon (`b2579`): the Dock menu of a Mac and the Jump List of Windows, with New Thread and New Terminal, the agents that wait and the recent projects.
 #[cfg(feature = "gui")]
 mod dock_menu;
+// What Spotlight is given of the Threads of this Mac, and what a press on a result of it does (`b2583`).
+#[cfg(all(feature = "gui", target_os = "macos"))]
+mod spotlight;
 // The `cursio://` links that the system hands to the app (`b3637`): the words of a prompt for a new Thread, a pull request to review, and an MCP server for the form of Customize that adds one.
 #[cfg(feature = "gui")]
 mod deeplink;

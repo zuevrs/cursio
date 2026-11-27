@@ -154,6 +154,11 @@ pub fn run() {
     // A folder was dropped on the Dock icon, or given to the app by Finder or by `open -a Cursio FOLDER`: it is queued for the window,
     // which opens it as `cursio PATH` does (`open_paths.rs`).
     application.on_open_urls(|urls| crate::open_paths::hand_over_urls(&urls));
+    // A press on a result of Spotlight (`spotlight`, b2583) comes to the application's delegate, which GPUI makes when the application runs and which does not know of it: the method that answers is added to its class now.
+    #[cfg(target_os = "macos")]
+    if !scripted {
+        crate::spotlight::hear_selection();
+    }
     application.run(move |cx| {
         gpui_kit::init(cx);
         // Windows posts a banner only for a program that has told GPUI who it is (`os_identity`): told here, before any window could ask for one.
@@ -351,6 +356,9 @@ pub fn run() {
             // A window that does not answer for five seconds has the stacks of the process sampled before a person quits it (`hang_watchdog.rs`, b2026).
             #[cfg(target_os = "macos")]
             crate::hang_watchdog::start(cx);
+            // The Threads are given to the index of Spotlight a little after the start, and again whenever the list has changed (`spotlight.rs`, b2583).
+            #[cfg(target_os = "macos")]
+            crate::spotlight::keep(cx);
         }
         // Where the session server could not be reached the programs end with the window, and the window says so once (`connect_or_inside`).
         if no_server.is_some() {
