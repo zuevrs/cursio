@@ -797,12 +797,16 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The chats are told which buttons plugins put in the footers of their fields, now that the list is another.
-    fn plugin_composers_follow(&mut self, cx: &mut Context<Self>) {
+    /// The chats are told which buttons plugins put in the footers of their fields and which lines they put under them, now that the list is another or a line is.
+    pub(super) fn plugin_composers_follow(&mut self, cx: &mut Context<Self>) {
         let actions = composer_actions_of(&self.plugins);
+        let lines = self.composer_lines();
         let chats: Vec<Entity<ChatView>> = self.panes.values().filter_map(|pane| pane.chat.clone()).collect();
         for chat in chats {
-            chat.update(cx, |chat, cx| chat.set_plugin_actions(actions.clone(), cx));
+            chat.update(cx, |chat, cx| {
+                chat.set_plugin_actions(actions.clone(), cx);
+                chat.set_plugin_lines(lines.clone(), cx);
+            });
         }
     }
 
@@ -833,6 +837,26 @@ impl Workspace {
                 view.look,
                 if view.picture.is_some() { " picture=kept" } else { "" },
                 view.command.as_ref().map(|command| format!(" command={command}")).unwrap_or_default()
+            ));
+        }
+        // The lines under the fields and the items of the head's menu (`composer.line`, `pane.menu`), one for each running plugin that put one, as the Threads and the menu draw them.
+        for view in self.place_lines() {
+            out.push_str(&format!(
+                "plugin place {}: {} \"{}\" look {:?}{}\n",
+                crate::plugin_proto::PLACE_COMPOSER_LINE,
+                view.plugin,
+                view.label,
+                view.look,
+                view.command.as_ref().map(|command| format!(" command={command}")).unwrap_or_default()
+            ));
+        }
+        for view in self.place_items() {
+            out.push_str(&format!(
+                "plugin place {}: {} \"{}\" command={}\n",
+                crate::plugin_proto::PLACE_PANE_MENU,
+                view.plugin,
+                view.label,
+                view.command.as_deref().unwrap_or_default()
             ));
         }
         for row in self.plugin_rows() {

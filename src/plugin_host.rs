@@ -190,12 +190,18 @@
 //! - The node `image` of a panel's document (or of a fence's or an `open`'s) is a picture: `{ k: "image", p: { src | data, alt?, w?, h? } }` (`w` and `h` are points; with one of them the
 //!   other follows the picture's proportions, with none the picture is drawn at its own size, brought down to 240 points on its longer side; no side is more than 640). A document with a
 //!   picture that is refused is refused whole (a budget refusal for a cap, a bad document for the rest) and the panel keeps the last good one.
-//! - `ui.place.set { place, data }` fills a place of the window (a plugin that declared `places`: see above). The one place that a call fills, `pane.chip`, is a chip next to the title of a pane's head, the same on every head of the window:
+//! - `ui.place.set { place, data }` fills a place of the window (a plugin that declared `places`: see above). The places that a call fills are the rows of `places::TABLE` that are `Fill::Call`, and
+//!   each row says which keys of `data` it draws and what it needs at the least: data that does not fit is `bad_params` with the reason, at once (`Place::fit`), and is never held. `pane.chip` is a chip next to the
+//!   title of a pane's head, the same on every head of the window:
 //!   `data` is `{ text?, icon?, tone?, command?, tip?, picture? }` with at least one of `text`, `icon` and `picture`; `tone` is a word that `ui.rail.set` takes (`neutral`, `accent`, `good` or `ok`, `warn` or `warning`, `bad` or `error`, `info`), `command` the id of one of the
 //!   plugin's commands (a press runs it for the pane whose head it is on), `icon` a name that a pane action's icon may be, `picture` a picture as above. `data` of null takes the chip away. At
 //!   most ten sets a second go out for a place and the newest wins (a set that comes sooner waits for its turn and is checked then, as a panel's document is); an unknown place is `bad_params`.
 //!   The chip goes to every window as `Reply::PluginPlace`, and to a window that joins later; it is taken away when the plugin stops. A window that shows another Computer shows no chip: the
 //!   plugins that it would hear are the other machine's, and nothing of a foreign machine's plugins is drawn.
+//! - `composer.line` (b2607) is one quiet line under the field of every Thread, in the strip that holds what the Thread says of itself: `data` is `{ text, icon?, tone?, command?, tip? }` and no picture
+//!   (a line is words), and a press on it runs `command` for the pane. `pane.menu` is an item in the menu of every pane's head: `data` is `{ text, command }`, and a press runs `command` for that pane.
+//!   Each plugin has one of each, they are held and sent as a chip is, they go to the windows as the chip does and are drawn only for plugins that run, and a window that shows another Computer draws
+//!   neither (`workspace::plugin_places`). What a window draws of a place is what the place's row says it takes: the plugin's code has no part in it.
 //!
 //! ## Luau plugins (what a plugin may be made of, b2707)
 //!
@@ -1646,7 +1652,8 @@ impl PluginSlot {
     /// A plugin fills a place of the window, or takes what it put there away (`ui.place.set`). The first set, and any that comes after a quiet tenth of a second, is read and sent at
     /// once, and what is wrong with it is the plugin's answer; one that comes sooner is held for its turn (the newest wins), read when it is sent, and a chip that is then not taken is
     /// only told by a toast. A plugin that did not declare `places` is refused every set, taking a chip away too, with `permission_denied` and the words that say what to write
-    /// (`places::check_call`: it is asked first, so that the answer is the same whatever place is named); a place that a call does not fill (`places::TABLE`) is refused at once.
+    /// (`places::check_call`: it is asked first, so that the answer is the same whatever place is named); a place that a call does not fill (`places::TABLE`) is refused at once, and so
+    /// is data that the place cannot show (`Place::fit`: a key it does not draw, or too little of what it needs), which is the plugin's answer and is never held.
     fn set_place(&mut self, place: &str, data: Option<&PlaceSpec>, now: Instant, effects: &mut Vec<EngineEffect>) -> Result<(), (String, String)> {
         if let Err(denied) = places::check_call(self.manifest.as_ref().ok(), place) {
             if !std::mem::replace(&mut self.place_denial_logged, true) {
@@ -1654,8 +1661,14 @@ impl PluginSlot {
             }
             return Err((denied.code().to_string(), denied.words()));
         }
-        if !places::Place::by_call().any(|row| row.id == place) {
+        let Some(row) = places::Place::by_call().find(|row| row.id == place) else {
             return Err((ERR_BAD_PARAMS.to_string(), places::Place::not_by_call(place)));
+        };
+        // What the place draws and needs is its own row's rule, asked at once and before the hold: data that a place cannot show is refused where the plugin reads why, not later.
+        if let Some(spec) = data
+            && let Err(why) = row.fit(spec)
+        {
+            return Err((ERR_BAD_PARAMS.to_string(), why));
         }
         let flow = self.places.entry(place.to_string()).or_default();
         if flow.last_sent.is_some_and(|at| now.saturating_duration_since(at) < PLACE_HOLD) {
@@ -5149,6 +5162,9 @@ mod places_tests;
 // The permission that the places ask, and the table that holds them (b2702).
 #[cfg(test)]
 mod places_guard_tests;
+// The line under the field and the item in a pane's menu (b2607): the keys that each place takes, the permission asked first, the turn that each place has.
+#[cfg(test)]
+mod places_line_menu_tests;
 // The kind `luau` (b2707): what its manifest may say, the files that its approval pins, and what its slot does while no engine is built in.
 #[cfg(test)]
 mod luau_kind_tests;

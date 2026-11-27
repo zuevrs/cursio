@@ -1813,6 +1813,10 @@ pub const PLACE_PANE_CHIP: &str = "pane.chip";
 /// The ground behind an empty Thread, which a plugin fills with scenes of its manifest and not with `ui.place.set` (b2697). Every place has its row in `plugin_host::places::TABLE`,
 /// which is the one list of places (the permission that each asks, the shape and the limits); a place that comes after these is added at the end of that table.
 pub const PLACE_THREAD_BACKGROUND: &str = "thread.background";
+/// The line under the field of a Thread: one quiet line of words (an icon, a tone, a tip, and a command that a press runs for the pane), the same under the field of every Thread (b2607).
+pub const PLACE_COMPOSER_LINE: &str = "composer.line";
+/// An item in the menu of a pane's head: its words and the command that a press runs for that pane, the same in the menu of every head (b2607).
+pub const PLACE_PANE_MENU: &str = "pane.menu";
 /// The longest words of a chip as the host passes them on (the window cuts them to the room of the head and says them whole in the tooltip).
 pub const MAX_PLACE_WORDS: usize = 120;
 /// The longest words of the tooltip of a chip.
@@ -1820,8 +1824,10 @@ pub const MAX_PLACE_TIP: usize = 200;
 /// The longest name of an icon, and of a command, in a chip.
 pub const MAX_PLACE_NAME: usize = 64;
 
-/// What a plugin says of a chip in `ui.place.set` (its `data`), as `HostCall::from_rpc` read it. The picture is still the plugin's own word: the host reads it when the chip
-/// is sent (`Engine`), as it checks a panel's document then, so that a plugin that sets a chip many times a second is not read that many times a second.
+/// What a plugin says of a place in `ui.place.set` (its `data`), as `HostCall::from_rpc` read it: the keys that any place takes, each of the right kind. Which of them a place takes and
+/// which it needs is the place's row of `plugin_host::places::TABLE` (`Place::fit`), asked by the host after the permission, so that the answer of a plugin that may not fill places
+/// is the same whatever it sends. The picture is still the plugin's own word: the host reads it when the chip is sent (`Engine`), as it checks a panel's document then, so that a
+/// plugin that sets a chip many times a second is not read that many times a second.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlaceSpec {
     pub text: String,
@@ -1833,14 +1839,14 @@ pub struct PlaceSpec {
 }
 
 impl PlaceSpec {
-    /// The chip that `data` says. The words are made fit to be put in front of a person (one line, no control characters: `program_status::shown`) and cut to their caps, and a chip that
-    /// says nothing (no words, no icon, no picture) is no chip: taking one away is `data` of null.
+    /// The data that `data` says. The words are made fit to be put in front of a person (one line, no control characters: `program_status::shown`) and cut to their caps. Data that says
+    /// nothing is not refused here: whether a place can show it is the place's own rule (`Place::fit`), and taking what a plugin put in a place away is `data` of null.
     pub fn read(fields: &serde_json::Map<String, Value>) -> Result<PlaceSpec, String> {
         let words = |key: &str, most: usize| -> Result<String, String> {
             match fields.get(key) {
                 None | Some(Value::Null) => Ok(String::new()),
                 Some(Value::String(text)) => Ok(crate::program_status::shown(text, most)),
-                Some(_) => Err(format!("`{key}` of a chip is text")),
+                Some(_) => Err(format!("`{key}` is text")),
             }
         };
         let tone = match fields.get("tone").filter(|value| !value.is_null()) {
@@ -1850,14 +1856,10 @@ impl PlaceSpec {
         let picture = match fields.get("picture") {
             None | Some(Value::Null) => None,
             Some(Value::Object(spec)) => Some(spec.clone()),
-            Some(_) => return Err("`picture` of a chip is an object with `src` or `data`".to_string()),
+            Some(_) => return Err("`picture` is an object with `src` or `data`".to_string()),
         };
         let command = Some(words("command", MAX_PLACE_NAME)?).filter(|command| !command.is_empty());
-        let spec = PlaceSpec { text: words("text", MAX_PLACE_WORDS)?, icon: words("icon", MAX_PLACE_NAME)?, tone, command, tip: words("tip", MAX_PLACE_TIP)?, picture };
-        if spec.text.is_empty() && spec.icon.is_empty() && spec.picture.is_none() {
-            return Err("a chip has `text`, an `icon` or a `picture`; to take it away send `data` as null".to_string());
-        }
-        Ok(spec)
+        Ok(PlaceSpec { text: words("text", MAX_PLACE_WORDS)?, icon: words("icon", MAX_PLACE_NAME)?, tone, command, tip: words("tip", MAX_PLACE_TIP)?, picture })
     }
 
     /// The chip as a window is told it: its picture, when it has one, read from the plugin's `folder` (or decoded from its bytes), checked and kept in `keep_in`
@@ -1871,8 +1873,8 @@ impl PlaceSpec {
     }
 }
 
-/// The chip of the place `pane.chip` as a window is told it (`Reply::PluginPlace`): the words are the plugin's own, and the picture is a file that the host checked and kept
-/// (`picture::Picture`), never what the plugin wrote.
+/// What a plugin put in a place that `ui.place.set` fills (`pane.chip`, `composer.line`, `pane.menu`), as a window is told it (`Reply::PluginPlace`): the words are the plugin's own,
+/// and the picture, which only a chip may have, is a file that the host checked and kept (`picture::Picture`), never what the plugin wrote.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaceChip {
     #[serde(default)]

@@ -3,7 +3,7 @@
 //! `tests/places.rs`.
 
 use super::*;
-use crate::plugin_host::places::{Limit, PERMISSION};
+use crate::plugin_host::places::{Limit, PERMISSION, Take};
 use crate::settings_kit_rules as rules;
 
 /// The names of the places in a plan, in order: a heading that stands over a line about the place (the cards of limits have a heading and no line).
@@ -81,7 +81,7 @@ fn a_row_added_to_the_table_is_on_the_page_with_its_own_numbers_and_no_line_of_t
     fn pockets() -> Vec<Limit> {
         vec![Limit { what: "Pockets of a badge", amount: Amount::Count(3) }, Limit { what: "Words of a badge", amount: Amount::Letters(1) }]
     }
-    let badge = Place { id: "tab.badge", what: "a badge on a tab", fill: Fill::Call, shape: "{ text }", rule: "It is short.", limits: pockets, permission: PERMISSION };
+    let badge = Place { id: "tab.badge", what: "a badge on a tab", fill: Fill::Call, shape: "{ text }", take: Take::NOTHING, rule: "It is short.", limits: pockets, permission: PERMISSION };
     let table = [places::BACKGROUND, places::PANE_CHIP, badge];
     let plan = plan_of(&table);
     assert_eq!(places_named(&plan), ["thread.background", "pane.chip", "tab.badge"], "the new place has its block, after the others");
@@ -116,7 +116,7 @@ fn whatever_the_number_of_limits_of_a_place_every_card_of_the_page_has_two_rows_
     let makers: [fn() -> Vec<Limit>; 10] =
         [limits_of::<0>, limits_of::<1>, limits_of::<2>, limits_of::<3>, limits_of::<7>, limits_of::<8>, limits_of::<9>, limits_of::<16>, limits_of::<17>, limits_of::<30>];
     for limits in makers {
-        let place = Place { id: "tab.badge", what: "a badge on a tab", fill: Fill::Call, shape: "{ text }", rule: "It is short.", limits, permission: PERMISSION };
+        let place = Place { id: "tab.badge", what: "a badge on a tab", fill: Fill::Call, shape: "{ text }", take: Take::NOTHING, rule: "It is short.", limits, permission: PERMISSION };
         let plan = plan_of(&[place]);
         let count = limits().len();
         assert_eq!(rows_of(&plan).len(), 4 + count, "{count} limits: a row for each, and none twice");

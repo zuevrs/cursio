@@ -2441,6 +2441,10 @@ the ground behind an empty Thread	фон за пустым Тредом
 A scene is whole or it is left out, and its pictures are files of the plugin's own folder.	Сцена берётся целиком или отбрасывается, а её картинки — файлы из собственной папки плагина.
 a chip by the title of each pane's head	метка у названия в шапке каждой панели
 It has at least one of text, icon and picture, and a picture is a file of the plugin's own folder or its bytes, never an address.	В ней есть хотя бы одно из: текст, значок, картинка; картинка — это файл из собственной папки плагина или его байты, но не адрес.
+a line under the field of each Thread	строка под полем каждого Треда
+It is one line of words with no picture; a press on it runs the plugin's own command for the pane, and a Thread with nothing said in it shows none.	Это одна строка текста без картинки; нажатие на неё запускает команду плагина для панели, а в Треде, где ещё ничего не сказано, её нет.
+an item in the menu of each pane's head	пункт в меню шапки каждой панели
+It has words and the plugin's own command, which a press runs for the pane whose menu it is in.	В нём есть текст и команда плагина; нажатие запускает её для панели, в чьём меню пункт.
 Scenes of a plugin	Сцены плагина
 Name of a scene	Имя сцены
 Layers of a scene	Слои сцены
@@ -2456,6 +2460,15 @@ Tip of the chip	Подсказка метки
 Name of an icon or a command	Имя значка или команды
 Size of the chip's picture	Размер картинки метки
 Pixels of the chip's picture	Пиксели картинки метки
+Lines of a plugin	Строки плагина
+Changes of the line	Изменения строки
+Words of the line	Текст строки
+Tip of the line	Подсказка строки
+Name of the line's icon or command	Имя значка или команды строки
+Items of a plugin	Пункты плагина
+Changes of the item	Изменения пункта
+Words of the item	Текст пункта
+Name of the item's command	Имя команды пункта
 # src/proc_list.rs
 Includes Cursio's helper	Включает помощника Cursio
 # src/project.rs

@@ -22,11 +22,9 @@ fn enable_says_which_places_a_plugin_may_fill_and_that_the_word_is_enforced_and_
     let lines = enable_lines(&manifest(run, "capabilities = [\"panes.read\", \"places\"]\n"), &dir, None, "none");
     let said = lines.join("\n");
     assert_eq!(line(&lines, "Declares:"), Some("Declares: panes.read (declared, not enforced)"), "the word that is kept is not among those that are not\n{said}");
-    assert_eq!(
-        line(&lines, "Places:"),
-        Some("Places: the ground behind an empty Thread, a chip by the title of each pane's head (declared, enforced)"),
-        "the places are the rows of the table\n{said}"
-    );
+    // Mended to the new fact (b2607): the table has two rows more, so the literal sentence that stood here (a pin of the words of the line) is deleted; the line is the table's own words in its order.
+    let words = plugin_host::places::TABLE.iter().map(|place| place.what).collect::<Vec<_>>().join(", ");
+    assert_eq!(line(&lines, "Places:"), Some(format!("Places: {words} (declared, enforced)").as_str()), "the places are the rows of the table\n{said}");
     let at = |start: &str| lines.iter().position(|line| line.starts_with(start));
     assert!(at("Declares:") < at("Places:") && at("Places:") < at("Env:"), "after what is only declared, before what it is given\n{said}");
 

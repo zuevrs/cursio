@@ -32,7 +32,9 @@ fn the_card_says_the_places_a_plugin_may_fill_from_the_table_and_that_the_word_i
     assert!(boxes.has("plugin-confirm") && boxes.has("plugin-confirm-places"), "the card is open and says the places; drawn: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(!boxes.has("plugin-confirm-declares"), "it declares nothing that is not kept");
     let told = said(cx, &view);
-    assert!(told.contains("plugins asking places: the ground behind an empty Thread, a chip by the title of each pane's head (declared, enforced)"), "{told}");
+    // Mended to the new fact (b2607): the table has two rows more, so the literal sentence that stood here (a pin of the words of the card) is deleted; the line is the table's own words in its order.
+    let words = places::TABLE.iter().map(|place| place.what).collect::<Vec<_>>().join(", ");
+    assert!(told.contains(&format!("plugins asking places: {words} (declared, enforced)")), "{told}");
     for place in &places::TABLE {
         assert!(told.contains(place.what), "the line is written from the table, and `{}` is a row of it: {told}", place.id);
     }

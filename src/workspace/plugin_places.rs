@@ -1,20 +1,36 @@
-//! The places of the window that plugins fill (`ui.place.set`): today the one chip next to the title of a pane's head, `pane.chip`.
+//! The places of the window that plugins fill (`ui.place.set`): the chip next to the title of a pane's head (`pane.chip`), the line under the field of a Thread (`composer.line`, drawn by
+//! the Thread: `chat_ui::plugin_line`) and the item in the menu of a pane's head (`pane.menu`, b2607).
 //!
 //! The server tells every window what a plugin put in a place (`Reply::PluginPlace`), and tells a window that joins what stands. This window keeps it by plugin and place, and draws
 //! it where the place is: the chip is the plugin's, the same on the head of every pane, and a click runs the plugin's command for the pane whose head it is in
-//! (`run_plugin_command_in`). Two rules stand here. A window that shows ANOTHER Computer draws none of it: the look of a window is made by the plugins of the computer the
+//! (`run_plugin_command_in`); the line is handed to every Thread (`composer_lines`, with the buttons of the composers), and the item is one more row of the menu (`place_menu_rows`).
+//! What a place draws of the data is what its row of `plugin_host::places::TABLE` says it takes, and the window does not trust the host for it: a picture is looked for only
+//! where the place has one, and a line or an item with no words is not drawn. Two rules stand here. A window that shows ANOTHER Computer draws none of it: the look of a window is made by the plugins of the computer the
 //! person sits at, and nothing of a foreign machine's plugins is drawn (so no picture of it is read). And a picture is drawn only from the host's own folder of checked pictures
 //! (`picture::is_kept`), through `picture_cache::source`, so that a path that was put in a chip by anything else is never opened.
 
 use super::plugins::{chip_ink, cut, icon_of, look_of};
 use super::*;
 use crate::design;
-use crate::plugin_proto::{MAX_PLACE_WORDS, PLACE_PANE_CHIP, PlaceChip, PluginStatus, PluginSummary, Tone as PluginTone, picture};
+use crate::chat_ui::PluginLine;
+use crate::plugin_proto::{
+    MAX_PLACE_WORDS, MAX_SHOWN_CONTROLS, PLACE_COMPOSER_LINE, PLACE_PANE_CHIP, PLACE_PANE_MENU, PlaceChip, PluginStatus, PluginSummary, Tone as PluginTone, picture,
+};
 use gpui_kit::{ObjectFit, StyledImage as _, img};
 use std::collections::BTreeMap;
 
 /// The most letters of a chip's words that the head draws: a longer word is cut with an ellipsis, and the chip's tooltip has it whole.
 pub(crate) const PLACE_LETTERS: usize = 24;
+
+/// The most letters of a line's words that the strip under the field draws: a longer line is cut with an ellipsis, and its tooltip has it whole.
+pub(crate) const LINE_LETTERS: usize = 60;
+
+/// The most lines that the strip under a field draws: the lines of the first three plugins that put one. The strip is ONE row that holds what the Thread says of itself first, so a fourth
+/// line would only be cut off at its end.
+pub(crate) const MAX_SHOWN_LINES: usize = 3;
+
+/// The most letters of an item's words that the menu of a head draws (the same as a button's title there: `plugins::buttons_of`).
+pub(crate) const ITEM_LETTERS: usize = 60;
 
 /// The side of the picture of a chip, in points.
 const PLACE_PICTURE: f32 = 14.0;
@@ -27,9 +43,10 @@ pub(crate) struct Places {
 
 impl Places {
     /// Keeps what a plugin put in a place, or takes it away (none). Whether anything changed: a window that is told the same chip again is not drawn again. A place
-    /// that this window has no use for is not kept, so that a server cannot make it hold more than the chips of the places it draws.
+    /// that this window has no use for is not kept (the places that a call fills, `places::TABLE`, are the ones it draws), so that a server cannot make it hold more than
+    /// the data of the places it draws.
     pub(crate) fn set(&mut self, plugin: String, place: String, chip: Option<PlaceChip>) -> bool {
-        if place != PLACE_PANE_CHIP {
+        if !crate::plugin_host::places::Place::by_call().any(|row| row.id == place) {
             return false;
         }
         let key = (plugin, place);
@@ -107,14 +124,77 @@ impl PlaceView {
             true,
         ))
     }
+
+    /// The line of the pane's menu for an item that a plugin put there (`pane.menu`): its words and the plugin's name beside them, and a press runs the command for the pane. Its key,
+    /// which scripts know it by (`ctl pane-menu-item-ID`), does not begin with `plugin-` as the lines of a plugin's buttons and chip do (`plugin-ID-ACTION`): a button whose action is
+    /// called `menu` is not given the item's name.
+    pub(super) fn item_row(&self) -> Option<(String, String, pane_view::HeaderMenuDo, bool)> {
+        let command = self.command.clone()?;
+        Some((
+            format!("{} \u{b7} {}", self.label, self.plugin_name),
+            format!("item-{}", self.plugin),
+            pane_view::HeaderMenuDo::Plugin { plugin: self.plugin.clone(), action: command },
+            true,
+        ))
+    }
+
+    /// The line as the Thread is told of it: what the strip draws, in the tone that the plugin chose, and the command that a press runs.
+    fn as_line(&self) -> PluginLine {
+        PluginLine {
+            plugin: self.plugin.clone(),
+            plugin_name: self.plugin_name.clone(),
+            words: self.label.clone(),
+            tip: self.tip.clone(),
+            icon: self.icon,
+            look: self.look,
+            command: self.command.clone(),
+        }
+    }
+}
+
+/// The views that the running plugins have in `place`, in the order of the plugins and no more than `most` (a plugin that is off, failed or waits for approval has none: it cannot answer a
+/// press), each made by `view` from what it put there.
+fn views_in(plugins: &[PluginSummary], places: &Places, place: &str, most: usize, view: impl Fn(&PluginSummary, &PlaceChip) -> Option<PlaceView>) -> Vec<PlaceView> {
+    plugins
+        .iter()
+        .filter(|plugin| plugin.status == PluginStatus::Running)
+        .filter_map(|plugin| places.chip(&plugin.id, place).and_then(|chip| view(plugin, chip)))
+        .take(most)
+        .collect()
+}
+
+/// The lines that the running plugins put under the field of a Thread, in the order of the plugins, the first `MAX_SHOWN_LINES` of them.
+pub(crate) fn lines_of(plugins: &[PluginSummary], places: &Places) -> Vec<PlaceView> {
+    views_in(plugins, places, PLACE_COMPOSER_LINE, MAX_SHOWN_LINES, line_view_of)
+}
+
+/// The items that the running plugins put in the menu of a pane's head, in the order of the plugins, the first twelve of them (`MAX_SHOWN_CONTROLS`, as the buttons are).
+pub(crate) fn items_of(plugins: &[PluginSummary], places: &Places) -> Vec<PlaceView> {
+    views_in(plugins, places, PLACE_PANE_MENU, MAX_SHOWN_CONTROLS, item_view_of)
 }
 
 /// The chip of `plugin` as the head draws it, or none where it has nothing to draw: no words, no icon and no picture that this window may draw.
 pub(crate) fn view_of(plugin: &PluginSummary, chip: &PlaceChip) -> Option<PlaceView> {
-    let picture = chip.picture.as_ref().filter(|picture| picture::is_kept(&picture.file)).map(|picture| picture.file.clone());
+    view_cut(plugin, chip, PLACE_LETTERS, true)
+}
+
+/// The line of `plugin` as the strip under the field draws it, or none where it has nothing to draw: a line is words (the host holds it to that, and this window does not take its word
+/// for it), and a picture that came with it is not looked at.
+pub(crate) fn line_view_of(plugin: &PluginSummary, chip: &PlaceChip) -> Option<PlaceView> {
+    view_cut(plugin, chip, LINE_LETTERS, false).filter(|view| !view.label.is_empty())
+}
+
+/// The item of `plugin` as the menu of a head draws it, or none where it has nothing to draw: an item is words and a command that a press runs, so one with neither is no row.
+pub(crate) fn item_view_of(plugin: &PluginSummary, chip: &PlaceChip) -> Option<PlaceView> {
+    view_cut(plugin, chip, ITEM_LETTERS, false).filter(|view| !view.label.is_empty() && view.command.is_some())
+}
+
+/// What a place draws of `chip`, with its words cut to `letters`; `pictures` is whether the place has a picture at all (only the chip's head does).
+fn view_cut(plugin: &PluginSummary, chip: &PlaceChip, letters: usize, pictures: bool) -> Option<PlaceView> {
+    let picture = chip.picture.as_ref().filter(|picture| pictures && picture::is_kept(&picture.file)).map(|picture| picture.file.clone());
     let icon = (!chip.icon.trim().is_empty()).then(|| icon_of(&chip.icon));
     let full = cut(&chip.text, MAX_PLACE_WORDS);
-    let label = cut(&chip.text, PLACE_LETTERS);
+    let label = cut(&chip.text, letters);
     if label.is_empty() && icon.is_none() && picture.is_none() {
         return None;
     }
@@ -137,11 +217,43 @@ pub(crate) fn view_of(plugin: &PluginSummary, chip: &PlaceChip) -> Option<PlaceV
 }
 
 impl Workspace {
-    /// A plugin filled a place of the window, or took what it put there away (`Reply::PluginPlace`): the heads are drawn again when it changed what they show.
+    /// A plugin filled a place of the window, or took what it put there away (`Reply::PluginPlace`): the heads are drawn again when it changed what they show, and the Threads are told
+    /// of the lines when the place was the line under the field.
     pub(super) fn plugin_place(&mut self, plugin: String, place: String, chip: Option<PlaceChip>, cx: &mut Context<Self>) {
+        let under_the_field = place == PLACE_COMPOSER_LINE;
         if self.plugin_state.places.set(plugin, place, chip) {
+            if under_the_field {
+                self.plugin_composers_follow(cx);
+            }
             cx.notify();
         }
+    }
+
+    /// The lines that plugins put under the field of every Thread (`composer.line`): the running plugins' lines in the order of the plugins. None in a window that shows another Computer,
+    /// for the same reason as the chip's.
+    pub(super) fn place_lines(&self) -> Vec<PlaceView> {
+        if self.machine.is_some() {
+            return Vec::new();
+        }
+        lines_of(&self.plugins, &self.plugin_state.places)
+    }
+
+    /// The same, as the Threads are told of them (`ChatView::set_plugin_lines`).
+    pub(super) fn composer_lines(&self) -> Vec<PluginLine> {
+        self.place_lines().iter().map(PlaceView::as_line).collect()
+    }
+
+    /// The items that plugins put in the menu of a pane's head (`pane.menu`): one for each running plugin that put one. None in a window that shows another Computer.
+    pub(super) fn place_items(&self) -> Vec<PlaceView> {
+        if self.machine.is_some() {
+            return Vec::new();
+        }
+        items_of(&self.plugins, &self.plugin_state.places)
+    }
+
+    /// The same, as lines of that menu: the plugin's name beside the words, and a press runs the command for the pane whose menu it is.
+    pub(super) fn place_menu_rows(&self) -> Vec<(String, String, pane_view::HeaderMenuDo, bool)> {
+        self.place_items().iter().filter_map(PlaceView::item_row).collect()
     }
 
     /// The chip that a plugin put next to the title of a pane's head, which is the chip of the first running plugin that put one (the order of the plugins), the same on every head.

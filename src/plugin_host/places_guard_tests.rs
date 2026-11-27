@@ -81,10 +81,11 @@ fn a_place_that_a_manifest_fills_is_not_set_with_a_call_and_the_answer_says_wher
 
 // ---- the table is the one list ------------------------------------------------------------------------
 
+// Mended to the new fact (b2607): the table has two rows more, the line under the field and the item of a pane's menu, added at the end.
 #[test]
-fn the_table_has_the_background_and_the_chip_in_that_order_each_asking_a_word_that_cursio_keeps() {
+fn the_table_has_the_background_the_chip_the_line_and_the_menu_item_in_that_order_each_asking_a_word_that_cursio_keeps() {
     let ids: Vec<&str> = TABLE.iter().map(|place| place.id).collect();
-    assert_eq!(ids, ["thread.background", "pane.chip"], "a place that comes later is added at the end");
+    assert_eq!(ids, ["thread.background", "pane.chip", "composer.line", "pane.menu"], "a place that comes later is added at the end");
     for place in &TABLE {
         assert!(!place.what.is_empty() && !place.shape.is_empty() && !place.rule.is_empty(), "{}: a place says what it is, its shape and its rule", place.id);
         let limits = (place.limits)();
@@ -103,8 +104,9 @@ fn the_table_has_the_background_and_the_chip_in_that_order_each_asking_a_word_th
 fn the_places_that_a_call_takes_are_exactly_the_rows_that_say_they_are_filled_by_a_call() {
     let t0 = Instant::now();
     let (mut engine, _scratch) = running_demo("guard-rows", t0);
+    // Mended to the new fact (b2607): each place takes its own keys, and `{ text, command }` is what every place that a call fills takes.
     for (turn, place) in TABLE.iter().enumerate() {
-        let answer = set(&mut engine, place.id, json!({ "text": "x" }), t0 + Duration::from_secs(turn as u64 + 1));
+        let answer = set(&mut engine, place.id, json!({ "text": "x", "command": "go" }), t0 + Duration::from_secs(turn as u64 + 1));
         let taken = error_of(&answer).is_none();
         assert_eq!(taken, place.fill == Fill::Call, "{}: taken by a call exactly when its row says so: {answer:?}", place.id);
     }
@@ -127,7 +129,7 @@ fn every_id_of_a_place_that_the_protocol_names_has_its_row_and_no_row_stands_for
     let mut named_sorted = named.clone();
     named_sorted.sort();
     assert_eq!(named_sorted, ids, "the places that `plugin_proto` names and the rows of `places::TABLE` are the same list");
-    assert_eq!(named.len(), 2, "the background and the chip");
+    assert_eq!(named.len(), 4, "the background, the chip, the line under the field and the item of a pane's menu");
 }
 
 // ---- what the card and the terminal say ---------------------------------------------------------------
@@ -140,11 +142,9 @@ fn parsed(extra: &str) -> PluginManifest {
 fn the_turn_on_says_the_places_from_the_table_and_declares_only_the_words_that_are_not_kept() {
     let both = parsed("capabilities = [\"panes.read\", \"places\", \"ui.panel\"]\n");
     assert_eq!(needs::declares_line(&both).as_deref(), Some("Declares: panes.read, ui.panel"), "the word that Cursio keeps is not said as one that it does not");
-    assert_eq!(
-        needs::places_line(&both).as_deref(),
-        Some("Places: the ground behind an empty Thread, a chip by the title of each pane's head"),
-        "the places are the rows of the table, in its order"
-    );
+    // The words of the line are the table's own, one for each row in its order (b2607: the literal sentence that stood here is deleted, a pin of a word of the window that two more rows changed).
+    let said = TABLE.iter().map(|place| place.what).collect::<Vec<_>>().join(", ");
+    assert_eq!(needs::places_line(&both), Some(format!("Places: {said}")), "the places are the rows of the table, in its order");
     let only = parsed("capabilities = [\"places\"]\n");
     assert_eq!(needs::declares_line(&only), None, "a plugin that declares only the places has nothing that is not kept");
     assert!(needs::places_line(&only).is_some());

@@ -119,6 +119,7 @@ impl Workspace {
                 chat.set_machine(self.machine.clone(), cx);
                 chat.set_this_mac(&self.this_mac_label(), cx);
                 chat.set_plugin_actions(super::plugins::composer_actions_of(&self.plugins), cx);
+                chat.set_plugin_lines(self.composer_lines(), cx);
             });
             let focused = cx.subscribe_in(&chat, window, move |this, _, event: &ChatEvent, window, cx| match event {
                 ChatEvent::Focused => this.note_focus(id, cx),

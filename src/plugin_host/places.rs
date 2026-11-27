@@ -1,8 +1,9 @@
 //! The places of the window that a plugin may fill, said ONCE (b2702, b2703): one row for each place, with how a plugin fills it, the shape of what it gives, the limits that hold it and the
 //! permission that it must have declared.
 //!
-//! A place is somewhere in the window that shows what a plugin GAVE (a chip, a scene) and never what a plugin drew or computed: the data is read and checked by the host or by the window
-//! and the plugin's program has no part in how it looks. This table is what the host checks a plugin against at each `ui.place.set` and at each read of a plugin's scenes, the Turn on card
+//! A place is somewhere in the window that shows what a plugin GAVE (a chip, a line, an item of a menu, a scene) and never what a plugin drew or computed: the data is read and checked by the
+//! host or by the window and the plugin's program has no part in how it looks. A place that a call fills says which keys of the data it draws and which it needs (`Take`, `Place::fit`), so
+//! that a line with a picture or an item with no command is refused where the plugin can read why. This table is what the host checks a plugin against at each `ui.place.set` and at each read of a plugin's scenes, the Turn on card
 //! and `cursio plugin enable` say the places from it, and the page of Settings that lists the places is written from the same rows, so that no place can be filled without being said,
 //! checked and listed (`places_guard_tests` pins that every place the host takes has its row, and that every row is one that the host takes).
 //!
@@ -13,8 +14,8 @@
 
 use super::*;
 use crate::plugin_proto::{
-    ERR_PERMISSION_DENIED, MAX_BACKGROUNDS, MAX_BACKGROUND_LAYERS, MAX_BACKGROUND_NAME, MAX_LAYER_DEPTH, MAX_PARALLAX, MAX_PICTURE_BYTES, MAX_PICTURE_PATH, MAX_PLACE_NAME, MAX_PLACE_TIP, MAX_PLACE_WORDS, MAX_SCENE_BYTES, PLACE_PANE_CHIP,
-    PLACE_THREAD_BACKGROUND, picture,
+    ERR_PERMISSION_DENIED, MAX_BACKGROUNDS, MAX_BACKGROUND_LAYERS, MAX_BACKGROUND_NAME, MAX_LAYER_DEPTH, MAX_PARALLAX, MAX_PICTURE_BYTES, MAX_PICTURE_PATH, MAX_PLACE_NAME, MAX_PLACE_TIP, MAX_PLACE_WORDS, MAX_SCENE_BYTES, PLACE_COMPOSER_LINE,
+    PLACE_PANE_CHIP, PLACE_PANE_MENU, PLACE_THREAD_BACKGROUND, PlaceSpec, picture,
 };
 
 /// The word of `capabilities` that lets a plugin fill the places of the table.
@@ -57,6 +58,70 @@ pub struct Limit {
     pub amount: Amount,
 }
 
+/// One key of the `data` of `ui.place.set`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    Text,
+    Icon,
+    Tone,
+    Command,
+    Tip,
+    Picture,
+}
+
+impl Key {
+    /// Every key there is, in the order that a shape lists them.
+    pub const ALL: [Key; 6] = [Key::Text, Key::Icon, Key::Tone, Key::Command, Key::Tip, Key::Picture];
+
+    /// The name that a plugin writes.
+    pub fn name(self) -> &'static str {
+        match self {
+            Key::Text => "text",
+            Key::Icon => "icon",
+            Key::Tone => "tone",
+            Key::Command => "command",
+            Key::Tip => "tip",
+            Key::Picture => "picture",
+        }
+    }
+
+    /// Whether `spec` gives the key a value: words that are not empty, a tone, a command, a picture.
+    pub fn is_given(self, spec: &PlaceSpec) -> bool {
+        match self {
+            Key::Text => !spec.text.is_empty(),
+            Key::Icon => !spec.icon.is_empty(),
+            Key::Tone => spec.tone.is_some(),
+            Key::Command => spec.command.is_some(),
+            Key::Tip => !spec.tip.is_empty(),
+            Key::Picture => spec.picture.is_some(),
+        }
+    }
+}
+
+/// What the data of a place must have at the least.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Needs {
+    /// Every one of these keys.
+    All(&'static [Key]),
+    /// At least one of these keys.
+    OneOf(&'static [Key]),
+}
+
+/// What a place that `ui.place.set` fills takes of `data`: the keys that it draws, the least that it needs, and the sentence that says what is missing. A key that is given and is not
+/// among `keys` is refused, so that a plugin is never told that something was shown which the place does not draw (`Place::fit`).
+#[derive(Clone, Copy, Debug)]
+pub struct Take {
+    pub keys: &'static [Key],
+    pub needs: Needs,
+    /// What the place has, in the words that a plugin's author reads when data lacks it: English, as every answer of the host is.
+    pub lacks: &'static str,
+}
+
+impl Take {
+    /// What a place that no call fills takes: nothing.
+    pub const NOTHING: Take = Take { keys: &[], needs: Needs::All(&[]), lacks: "" };
+}
+
 /// One place of the window that a plugin may fill.
 #[derive(Clone, Copy)]
 pub struct Place {
@@ -67,6 +132,8 @@ pub struct Place {
     pub fill: Fill,
     /// The shape of the data, as a plugin writes it: code, which is said as it is in every language.
     pub shape: &'static str,
+    /// What a call may give it: the keys, the least, and the words for what is missing. The shape is written from it by hand and `places_guard_tests` pins that the two agree.
+    pub take: Take,
     /// What the shape cannot say, in one sentence.
     pub rule: &'static str,
     /// What holds it, from the constants that the host holds.
@@ -81,6 +148,7 @@ pub const BACKGROUND: Place = Place {
     what: tr_const!("the ground behind an empty Thread"),
     fill: Fill::Manifest("[[backgrounds]]"),
     shape: "{ id, name, layers = [{ picture, depth }], parallax = { x, y }, reduced_motion }",
+    take: Take::NOTHING,
     rule: tr_const!("A scene is whole or it is left out, and its pictures are files of the plugin's own folder."),
     limits: background_limits,
     permission: PERMISSION,
@@ -92,13 +160,46 @@ pub const PANE_CHIP: Place = Place {
     what: tr_const!("a chip by the title of each pane's head"),
     fill: Fill::Call,
     shape: "{ text?, icon?, tone?, command?, tip?, picture? }",
+    take: Take {
+        keys: &[Key::Text, Key::Icon, Key::Tone, Key::Command, Key::Tip, Key::Picture],
+        needs: Needs::OneOf(&[Key::Text, Key::Icon, Key::Picture]),
+        lacks: "a chip has `text`, an `icon` or a `picture`",
+    },
     rule: tr_const!("It has at least one of text, icon and picture, and a picture is a file of the plugin's own folder or its bytes, never an address."),
     limits: chip_limits,
     permission: PERMISSION,
 };
 
-/// Every place there is, the first the background and the second the chip; a place that comes later is added at the end.
-pub static TABLE: [Place; 2] = [BACKGROUND, PANE_CHIP];
+/// The line under the field of a Thread (b2607): one quiet line of words in the strip where the Thread keeps what it says about itself, never a picture.
+pub const COMPOSER_LINE: Place = Place {
+    id: PLACE_COMPOSER_LINE,
+    what: tr_const!("a line under the field of each Thread"),
+    fill: Fill::Call,
+    shape: "{ text, icon?, tone?, command?, tip? }",
+    take: Take {
+        keys: &[Key::Text, Key::Icon, Key::Tone, Key::Command, Key::Tip],
+        needs: Needs::All(&[Key::Text]),
+        lacks: "a line has `text`",
+    },
+    rule: tr_const!("It is one line of words with no picture; a press on it runs the plugin's own command for the pane, and a Thread with nothing said in it shows none."),
+    limits: line_limits,
+    permission: PERMISSION,
+};
+
+/// An item in the menu of a pane's head (b2607): the words of a row and the command that a press on it runs for the pane.
+pub const PANE_MENU: Place = Place {
+    id: PLACE_PANE_MENU,
+    what: tr_const!("an item in the menu of each pane's head"),
+    fill: Fill::Call,
+    shape: "{ text, command }",
+    take: Take { keys: &[Key::Text, Key::Command], needs: Needs::All(&[Key::Text, Key::Command]), lacks: "an item has `text` and a `command`" },
+    rule: tr_const!("It has words and the plugin's own command, which a press runs for the pane whose menu it is in."),
+    limits: menu_limits,
+    permission: PERMISSION,
+};
+
+/// Every place there is, in the order they came: the background, the chip, the line and the menu's item; a place that comes later is added at the end.
+pub static TABLE: [Place; 4] = [BACKGROUND, PANE_CHIP, COMPOSER_LINE, PANE_MENU];
 
 fn background_limits() -> Vec<Limit> {
     let mib = |bytes: u64| bytes >> 20;
@@ -126,6 +227,25 @@ fn chip_limits() -> Vec<Limit> {
     ]
 }
 
+fn line_limits() -> Vec<Limit> {
+    vec![
+        Limit { what: tr_const!("Lines of a plugin"), amount: Amount::Count(1) },
+        Limit { what: tr_const!("Changes of the line"), amount: Amount::PerSecond(1000 / PLACE_HOLD.as_millis() as u64) },
+        Limit { what: tr_const!("Words of the line"), amount: Amount::Letters(MAX_PLACE_WORDS as u64) },
+        Limit { what: tr_const!("Tip of the line"), amount: Amount::Letters(MAX_PLACE_TIP as u64) },
+        Limit { what: tr_const!("Name of the line's icon or command"), amount: Amount::Letters(MAX_PLACE_NAME as u64) },
+    ]
+}
+
+fn menu_limits() -> Vec<Limit> {
+    vec![
+        Limit { what: tr_const!("Items of a plugin"), amount: Amount::Count(1) },
+        Limit { what: tr_const!("Changes of the item"), amount: Amount::PerSecond(1000 / PLACE_HOLD.as_millis() as u64) },
+        Limit { what: tr_const!("Words of the item"), amount: Amount::Letters(MAX_PLACE_WORDS as u64) },
+        Limit { what: tr_const!("Name of the item's command"), amount: Amount::Letters(MAX_PLACE_NAME as u64) },
+    ]
+}
+
 impl Place {
     /// The place that has this name, if there is one.
     pub fn by_id(id: &str) -> Option<&'static Place> {
@@ -135,6 +255,26 @@ impl Place {
     /// The places that a plugin fills with `ui.place.set`, in the order of the table.
     pub fn by_call() -> impl Iterator<Item = &'static Place> {
         TABLE.iter().filter(|place| place.fill == Fill::Call)
+    }
+
+    /// Whether `spec` is what this place takes (b2607): no key that it does not draw, and what it needs at the least. What a plugin is told says which place and which keys, so that
+    /// it is mended by reading it; the sentence of what a place has ends with how the plugin takes it away, because data that says nothing is no data.
+    pub fn fit(&self, spec: &PlaceSpec) -> Result<(), String> {
+        let take = &self.take;
+        if let Some(key) = Key::ALL.into_iter().find(|key| key.is_given(spec) && !take.keys.contains(key)) {
+            let names: Vec<String> = take.keys.iter().map(|key| format!("`{}`", key.name())).collect();
+            let listed = match names.split_last() {
+                Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+                Some((last, _)) => last.clone(),
+                None => String::new(),
+            };
+            return Err(format!("`{}` takes {listed}, and no `{}`", self.id, key.name()));
+        }
+        let enough = match take.needs {
+            Needs::All(keys) => keys.iter().all(|key| key.is_given(spec)),
+            Needs::OneOf(keys) => keys.iter().any(|key| key.is_given(spec)),
+        };
+        if enough { Ok(()) } else { Err(format!("{}; to take it away send `data` as null", take.lacks)) }
     }
 
     /// What `ui.place.set` is told of a place that it does not take: a name that is none of the places, or one that is filled by a table of the manifest.
