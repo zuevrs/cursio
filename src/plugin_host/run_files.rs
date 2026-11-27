@@ -11,7 +11,8 @@
 //! The digest is asked for every two seconds for every plugin (`discover_one` runs at each look of the host), and a built program is
 //! megabytes, so a file that has been left alone is not read again: what was read is kept with the file's stamp (device, inode, size,
 //! times of writing and of change). A person can set the time of writing back, but not the time of change, so a file that was written
-//! again is read again whatever its times say. A file that changed less than two seconds ago is never kept, so that a write that comes
+//! again is read again whatever its times say, where the system names its files (a Unix). Where it does not (Windows: `os_fs` has no device and no inode, and its time of change is its time
+//! of writing, which can be put back) the stamp stands for nothing, and the file is read at each look (`Stamp::names_a_file`). A file that changed less than two seconds ago is never kept, so that a write that comes
 //! in the same tick as the read cannot hide behind the stamp of the read.
 
 use std::collections::{BTreeMap, HashSet};
@@ -53,6 +54,12 @@ impl Stamp {
             written: (meta.mtime(), meta.mtime_nsec()),
             changed: (meta.ctime(), meta.ctime_nsec()),
         }
+    }
+
+    /// Whether the system says which file this is: a Unix gives the device and the inode, which are the same through a link and are another when a file is made anew. Windows gives neither (`os_fs` has both as 0) and
+    /// its time of change is its time of writing, so there is nothing in the stamp that a person cannot put back, and what was read of a file cannot be kept by it.
+    fn names_a_file(&self) -> bool {
+        self.inode != 0
     }
 
     /// Whether the file was left alone for `AT_REST_SECS` before `now`, by the later of its two times (a time ahead of the clock is not rest).
@@ -230,15 +237,22 @@ fn digest_at(run: &[String], dir: &Path, now: SystemTime, max_read: u64) -> Opti
 /// The digest of one file: of its bytes, or of its size and times when it is over `max_read`, or a word when it is gone or cannot be read
 /// (each of those is a change from what it was). The files of a Luau plugin are pinned with it too (`luau_files`), so that one cache holds what was read.
 pub(super) fn file_digest(path: &Path, now: SystemTime, max_read: u64) -> String {
+    file_digest_by(path, now, max_read, Stamp::of)
+}
+
+/// `file_digest` with the stamp that a system gives a file, as a function: a test says what a Windows gives (`Stamp::of` is this system's own).
+fn file_digest_by(path: &Path, now: SystemTime, max_read: u64, stamp_of: fn(&std::fs::Metadata) -> Stamp) -> String {
     let Ok(meta) = std::fs::metadata(path) else {
         return "gone".to_string();
     };
-    let stamp = Stamp::of(&meta);
-    if let Some((_, digest)) = kept().get(path).filter(|(seen, _)| *seen == stamp) {
-        return digest.clone();
+    let stamp = stamp_of(&meta);
+    // What was read stands for the file only where the stamp names it. Elsewhere a file that is written again with its time of writing put back has the same stamp (b4314), so it is read at each look.
+    let remembered = if stamp.names_a_file() { kept().get(path).filter(|(seen, _)| *seen == stamp).map(|(_, digest)| digest.clone()) } else { None };
+    if let Some(digest) = remembered {
+        return digest;
     }
     let digest = if stamp.len > max_read { stamp.words() } else { read_digest(path).unwrap_or_else(|| "unreadable".to_string()) };
-    if stamp.at_rest(now) {
+    if stamp.names_a_file() && stamp.at_rest(now) {
         let mut kept = kept();
         if kept.len() >= KEPT_AT_MOST {
             kept.clear();
@@ -368,7 +382,32 @@ mod tests {
         assert_ne!(digest(&run, &dir), Some(first), "what the link leads to is what runs, so what it leads to is what is pinned");
     }
 
-    #[cfg_attr(windows, ignore = "a file written again with its old time of writing put back is taken for the same file on Windows")]
+    /// What a Windows tells of a file (`os_fs`): no device and no inode, and as the time of change the time of writing, which anybody can put back.
+    fn windows_stamp(meta: &std::fs::Metadata) -> Stamp {
+        let written = Stamp::of(meta).written;
+        Stamp { dev: 0, inode: 0, len: meta.len(), written, changed: written }
+    }
+
+    /// A file written again with the same size and the time of writing put back (b4314), as a Windows tells it: nothing in what the system says of the file tells the two apart, so what was
+    /// read of it cannot stand for it, and the file is read at each look.
+    #[test]
+    fn where_the_system_names_no_file_one_that_was_written_again_with_its_time_put_back_is_read_again() {
+        let dir = folder("run-files-unnamed");
+        let path = dir.join("run.sh");
+        std::fs::write(&path, "echo one\n").unwrap();
+        let written = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let before = READS.with(|reads| reads.get());
+        let now = later();
+        let first = file_digest_by(&path, now, MAX_READ, windows_stamp);
+        std::fs::write(&path, "echo two\n").unwrap();
+        std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_modified(written).unwrap();
+        let second = file_digest_by(&path, now, MAX_READ, windows_stamp);
+        assert_ne!(second, first, "a file that was written again is another program whatever its time of writing says");
+        assert_eq!(READS.with(|reads| reads.get()) - before, 2, "it was read at the second look and not remembered");
+    }
+
+    /// A Windows names no file, so what was read is not kept there (the test above, and the one below that reads the file as this system tells it): this one is of a system that does.
+    #[cfg(unix)]
     #[test]
     fn a_file_that_was_left_alone_is_read_once_and_one_that_was_written_again_is_read_again_with_its_old_times_put_back() {
         let dir = folder("run-files-kept");
@@ -395,6 +434,24 @@ mod tests {
         assert_eq!(reads() - before, 2);
     }
 
+    /// The same fault as this system really tells a file: written again with the same size and its time of writing put back, a file is read again (a Unix has the time of change to tell it by, a
+    /// Windows reads at each look), so that an approval is never kept for a program that is not the one that was approved.
+    #[test]
+    fn a_file_that_was_written_again_with_its_time_put_back_is_read_again_on_every_system() {
+        let dir = folder("run-files-put-back");
+        let path = dir.join("run.sh");
+        std::fs::write(&path, "echo one\n").unwrap();
+        let run = words(&["sh", "run.sh"]);
+        let written = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let now = later();
+        let first = digest_at(&run, &dir, now, MAX_READ).unwrap();
+        std::thread::sleep(Duration::from_millis(30));
+        std::fs::write(&path, "echo two\n").unwrap();
+        std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_modified(written).unwrap();
+        let second = digest_at(&run, &dir, now, MAX_READ).unwrap();
+        assert_ne!(second, first, "a file that was written again is another program whatever its time of writing says");
+    }
+
     #[test]
     fn a_file_that_changed_a_moment_ago_is_never_kept() {
         let dir = folder("run-files-racy");
@@ -408,7 +465,9 @@ mod tests {
         assert_eq!(READS.with(|reads| reads.get()) - before, 2, "what was written in the last two seconds is read each time");
         let _ = digest_at(&run, &dir, moment + Duration::from_secs(3), MAX_READ);
         let _ = digest_at(&run, &dir, moment + Duration::from_secs(3), MAX_READ);
-        assert_eq!(READS.with(|reads| reads.get()) - before, 3, "and once it has been left alone for two seconds it is read once more and kept");
+        // Where the system names its files the second of these looks finds what the first read kept; where it does not (`Stamp::names_a_file`) nothing is kept and each look reads.
+        let names_files = Stamp::of(&std::fs::metadata(dir.join("run.sh")).unwrap()).names_a_file();
+        assert_eq!(READS.with(|reads| reads.get()) - before, if names_files { 3 } else { 4 }, "and once it has been left alone for two seconds it is read once more and, where files are named, kept");
     }
 
     #[test]

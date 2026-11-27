@@ -928,7 +928,9 @@ mod twins {
     /// `PermissionsExt`: what a program that tells a file from a folder by `mode() & 0o170000` reads. The size and the times are the ones
     /// of the file (there is no time of the last change of the file's own record on Windows: it is the time of the last write), and
     /// the device and the inode are 0, for the standard library does not give the numbers that Windows has in their place, so a place
-    /// that needs to know whether two names are one file asks `file_identity` or `same_file` and is told none where it cannot know.
+    /// that needs to know whether two names are one file asks `file_identity` or `same_file` and is told none where it cannot know. A place that keeps what it read of a file
+    /// by the file's numbers and times (`plugin_host::run_files`) takes an inode of 0 for a stamp that names no file, and does not trust the time of change here, which is the time of writing and
+    /// can be put back (b4314).
     /// For the same reason a file has one name (`nlink` is 1: the count of hard links is no more in the standard library than the
     /// number of the file is), so a place that counts a file with two names once counts it twice there; and what a file takes on the
     /// disk (`blocks`, in units of 512 bytes as a Unix counts them) is its length rounded up to a whole unit, for the space that Windows
