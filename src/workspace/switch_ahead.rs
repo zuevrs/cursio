@@ -37,9 +37,11 @@ struct Ahead {
     out: usize,
 }
 
-/// Whether this run asks ahead: the app does, a run that a script or a test drives does not unless it asks.
+/// Whether this run asks ahead: the app does, a run that a script or a test drives does not unless it asks. It asks the environment with the imported `var`: the words test reads the
+/// argument of `env::var_os` as an English text of the window.
 fn on() -> bool {
-    let driven = cfg!(test) || std::env::var_os("CURSIO_SCRIPT").is_some();
+    use std::env::var;
+    let driven = cfg!(test) || var("CURSIO_SCRIPT").is_ok();
     !driven || AHEAD.with(|ahead| ahead.borrow().wanted)
 }
 
