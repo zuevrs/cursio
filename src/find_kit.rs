@@ -313,7 +313,7 @@ pub enum Bar {
     Thread,
     /// The bar under the head of a change that is looked at over the panes (b3573).
     Diff,
-    /// The row of the find in a file that is read over the panes (`workspace/card/preview/find.rs`).
+    /// The row of the find in a file that is read in the panel (`workspace/card/preview/find.rs`).
     File,
 }
 

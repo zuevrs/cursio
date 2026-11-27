@@ -1,7 +1,8 @@
-//! A file of the project, read over the panes. A click on a file in the Files panel that has not changed opens it here, in the
-//! place where a change is looked at (`render_peek`): the name and the folder, how big it is, and the text with the numbers
+//! A file of the project, read in the panel: at the right of the tree in the Files tab, in the slot `files-read` (`files_view::files_split`), where every way in puts it (a click in the tree, a
+//! path pressed in a Thread or in a terminal's output, a line of the one search, a file asked for from outside): the name and the folder, how big it is, and the text with the numbers
 //! of its lines in the mono font. It is only read: the head has the one button that adds the file to a prompt, the three dots for
-//! the rest (open it in an editor, show it in Finder, copy its path), and Esc, or the cross, puts it away.
+//! the rest (open it in an editor, show it in Finder, copy its path), and Esc, or the cross, puts it away. The panel is shown on its Files tab when a file is asked for, and the file takes
+//! no room from the panes: the Thread beside the panel is never covered.
 //!
 //! What is read is bounded (`disk::glance`): the first 2 MB, and of them the first 20,000 lines, with a line that says so. A
 //! picture is shown as one, on this computer. What is not text is a card with what is known of it. On another computer the
@@ -9,7 +10,7 @@
 //! of tabs) is shown as a table (`table`, which is made by `crate::table_file`): its head stays at the top, the numbers are at the right
 //! edge of their column, the first 2,000 rows and 50 columns are kept and the rest is told in one line, and a file of more than 20 MB is
 //! read by its head. `Show as text` is always at its foot, and the text of such a file has `Show as table`. A PDF of this computer is shown as its
-//! pages, drawn by the system (`pages`, which is made with `crate::pdf_pages`): one column that scrolls, each page at the width of the card, a
+//! pages, drawn by the system (`pages`, which is made with `crate::pdf_pages`): one column that scrolls, each page at the width of the file, a
 //! quiet `Page 3 of 12` at the foot, the first 50 pages with the rest told in one line, and a file that has a password or is damaged says so by its name.
 //!
 //! The text is coloured as the language of the file says (`crate::highlight`), and the numbers of its lines can be clicked: a click
@@ -48,7 +49,7 @@ mod find;
 #[cfg(test)]
 mod page_table_tests;
 #[cfg(all(test, feature = "offscreen"))]
-mod beside_tests;
+mod in_panel_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_beside_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -486,7 +487,7 @@ fn app_name(app: &str) -> &'static str {
 }
 
 impl Workspace {
-    /// Whether a file is looked at, for the render.
+    /// Whether a file is looked at: it is read in the panel, at the right of the tree (`render_preview`).
     pub(in crate::workspace) fn previewing(&self) -> bool {
         self.files.card.preview.is_some()
     }
@@ -496,13 +497,7 @@ impl Workspace {
         self.files.card.preview.as_ref().map(|preview| preview.path.clone())
     }
 
-    /// Whatever is looked at is put away but the file: what shutting the Files panel does when the file is still beside its Thread.
-    pub(in crate::workspace) fn put_away_but_the_file(&mut self) {
-        self.files.card.peek = None;
-    }
-
-    /// The Thread that asked for the file that is looked at, while its pane is there and still shows a Thread: the pane the file is read
-    /// beside, and the one that `Add to prompt` writes to.
+    /// The Thread that asked for the file that is looked at, while its pane is there and still shows a Thread: the pane that `Add to prompt` writes to.
     pub(in crate::workspace) fn preview_asker(&self) -> Option<PaneId> {
         let asker = self.files.card.preview.as_ref()?.asker?;
         self.panes.get(&asker).is_some_and(|pane| pane.shows_chat()).then_some(asker)
@@ -577,9 +572,9 @@ impl Workspace {
         } else {
             (Shown::Reading, 0, Some(self.preview_read(&root, &rel, &path, Form::Natural, cx)))
         };
-        // The Thread that had the keys when the file was asked for is the one it is read beside: a second file asked for by another
-        // Thread goes to that one, and one asked for with the keys in a Terminal covers the panes as it always did.
+        // The Thread that had the keys when the file was asked for is the one that `Add to prompt` writes to, wherever the file is read (in the panel).
         let asker = self.tabs.get(self.active).map(|tab| tab.focused).filter(|id| self.panes.get(id).is_some_and(|pane| pane.shows_chat()));
+        let file = path.clone();
         self.files.card.put_away();
         self.files.card.preview = Some(Preview {
             root,
@@ -605,6 +600,8 @@ impl Workspace {
             aids: aids::Aids::default(),
             finding: None,
         });
+        // The panel is the one place a file is read in: it is shown on its Files tab, with the tree taken to the file (`files_for_file`).
+        self.files_for_file(&file, window, cx);
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);
         // A file opened is a place of its own for Back and Forward (`nav_history.rs`).
@@ -945,7 +942,12 @@ impl Workspace {
             size_said(preview.size),
             if preview.far { ", on another computer" } else { "" },
         ));
-        self.describe_viewer(out);
+        // Where the file is read: in the panel, as wide as the last frame drew the panel, the tree and the file (the tree is 0 where the tab shows the file alone), or not drawn
+        // (the panel has no room, or shows another tab, or the words of a search take the tab).
+        match self.files.read_seen.get() {
+            Some(seen) => out.push_str(&format!("viewer: in the panel | panel {:.0} | tree {:.0} | file {:.0}\n", seen.panel, seen.tree, seen.file)),
+            None => out.push_str("viewer: not drawn\n"),
+        }
         self.preview_describe_at(out);
         if let Shown::Table { table, read } = preview.file() {
             table::describe(table, *read, out);
@@ -1345,8 +1347,9 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// The place a file is read in, over the panes where a change is looked at.
-    pub(in crate::workspace) fn render_preview(&self, area: Rect, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// The file that is read, drawn in the room it is given at the right of the tree in the Files tab of the panel (`files_view::files_split`): its head, the bars that are open and its body, on
+    /// the panel's own fill. Only the size of `room` is read, the file stands where the tab puts it.
+    pub(in crate::workspace) fn render_preview(&self, room: Rect, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(preview) = self.files.card.preview.as_ref() else {
             return div().into_any_element();
@@ -1371,7 +1374,7 @@ impl Workspace {
             Shown::Reading | Shown::Said(_) | Shown::Plugin(_) => None,
         };
         // The head holds a name, a size, one button, the three dots and the cross: it goes to pictures only under 520 points.
-        let compact = area.w < 520.0;
+        let compact = room.w < 520.0;
         let local = !preview.far;
         // The lines that are picked count only where their numbers are shown.
         let picked = match preview.file() {
@@ -1517,13 +1520,13 @@ impl Workspace {
                 ))))
                 .into_any_element(),
             Shown::Image => card(assets::FILE_IMAGE, name.clone(), tr_f!("A picture \u{b7} {size}", size = size_said(preview.size))),
-            Shown::Table { table, read } => self.preview_table(preview, table, *read, area.w, size, window, cx),
-            Shown::Pdf(pdf) => self.preview_pdf(preview, pdf, area, window, cx),
+            Shown::Table { table, read } => self.preview_table(preview, table, *read, room.w, size, window, cx),
+            Shown::Pdf(pdf) => self.preview_pdf(preview, pdf, room, window, cx),
             Shown::Text { rows, count, cut, page, .. } => {
                 if rows.is_empty() {
                     div().p(px(8.0)).child(said(tr!("The file is empty."), theme)).into_any_element()
                 } else if let (Page::Rendered, Some(text)) = (preview.page, page) {
-                    self.preview_page(text.clone(), preview, area.w, window, cx)
+                    self.preview_page(text.clone(), preview, room.w, window, cx)
                 } else {
                     let height = (size * 1.5).round();
                     let digits = rows.len().to_string().len().max(2) as f32;
@@ -1532,8 +1535,8 @@ impl Workspace {
                     // Who wrote each line goes between its number and its text, while the column is on and git has said.
                     let blamed = preview.blame_lines(shown.len());
                     let since = blame::now();
-                    // The colours are fitted to what the card is filled with, as the chat's are to its blocks.
-                    let palette = highlight::palette_on(&theme, theme.overlay);
+                    // The colours are fitted to what the panel is filled with, as the chat's are to its blocks.
+                    let palette = highlight::palette_on(&theme, design::fill(&theme, Tone::Panel));
                     // The places of the find that are lit in the lines that are drawn, and the one that is looked at.
                     let lit = preview.finding.as_ref().filter(|_| preview.finds_in()).map(|finding| (finding.found.clone(), finding.at));
                     let this = cx.entity();
@@ -1580,7 +1583,7 @@ impl Workspace {
                                     .font_family(mono.clone())
                                     .text_size(px(size))
                                     // The lines that are picked take the tone of a choice that is made.
-                                    .when(on, |row| row.bg(design::selected(&theme, Tone::Floating)))
+                                    .when(on, |row| row.bg(design::selected(&theme, Tone::Panel)))
                                     .child(number)
                                     .children(who)
                                     .child(
@@ -1642,27 +1645,25 @@ impl Workspace {
         // The bar that asks for a line, when it is open (`go_to`): a row of its own under the head.
         let go_bar = self.preview_go_to_bar(cx);
         let find_bar = self.page_find_bar(cx);
-        // With its line and its lift and round at all four corners, or, read beside a Thread on a sheet, with the corners that are the sheet's and neither of its own (`preview_shape`).
-        let shape = self.preview_shape(area);
-        let file_card = widgets::card_of(theme, crate::design::CARD);
-        let file_card = if shape.alone { file_card } else { crate::workspace::sheet_look::rounded_by(file_card, shape.radii).shadow(Vec::new()) };
+        // The file has no card of its own: the panel is the card, and the file stands on its fill, with the hairline of the tree's edge between them.
         div()
             .id("preview")
-            .absolute()
-            .left(px(area.x))
-            .top(px(area.y))
-            .w(px(area.w))
-            .h(px(area.h))
-            .occlude()
+            .size_full()
+            .flex()
+            .flex_col()
             .track_focus(&self.peek_focus)
             .key_context(crate::keymap::table::PEEK_CONTEXT)
             .on_action(cx.listener(|this, _: &crate::actions::AddToPrompt, window, cx| this.preview_add_key(window, cx)))
             .on_action(cx.listener(|this, _: &crate::actions::SelectAllText, _, cx| this.preview_select_all(cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.preview_key(event, window, cx)))
-            .child(widgets::arrive(
-                file_card.size_full().flex().flex_col().child(header).children(go_bar).children(find_bar).children(lines_find_bar).children(note).children(not_pdf).children(at_line).child(body),
-                "preview-card",
-            ))
+            .child(header)
+            .children(go_bar)
+            .children(find_bar)
+            .children(lines_find_bar)
+            .children(note)
+            .children(not_pdf)
+            .children(at_line)
+            .child(body)
             .into_any_element()
     }
 }

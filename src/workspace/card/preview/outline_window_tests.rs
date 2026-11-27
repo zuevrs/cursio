@@ -1,12 +1,17 @@
 //! The list of headings beside a long Markdown page (`outline.rs`, b3389), in a window of GPUI's test platform: that a page of more than three screens has it at
 //! the right of the page, that a short page, a card that is narrow and the text as it is written have none, and that a press on a row of it takes the page to
-//! the heading. The files are made by the test in a folder of its own and the pane is a Terminal that nothing runs in, so the viewer covers it.
+//! the heading. The files are made by the test in a folder of its own and the pane is a Terminal that nothing runs in. The page is read in the panel, at the right of the tree, and a
+//! page wants 900 points of the file's column before it gives the list a column of its own (`outline::FROM_WIDTH`): the panel is made as wide as the window lets it go, in a window
+//! of `WIDE` points, which leaves the file a column of 1036.
 
-use super::table_tests::{Folder, Opened, ask, at, boxes, open, said};
+use super::table_tests::{Folder, Opened, ask, at, boxes, open_wide, said};
 use super::*;
 use crate::workspace::popover_kit::click;
 use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
+
+/// The width of the windows of these tests: with the panel as wide as it goes the file's column is 1036 points.
+const WIDE: f32 = 1600.0;
 
 /// A title, a line of words and then `parts` sections of a heading and a paragraph of many lines each: many screens of a window, however little room a
 /// letter takes in the window of the test.
@@ -49,7 +54,7 @@ fn rows(found: &super::table_tests::Boxes) -> usize {
 fn a_page_of_more_than_three_screens_has_the_list_of_its_headings_at_its_right(cx: &mut TestAppContext) {
     let folder = Folder::new("outline-long");
     let path = folder.write("guide.md", guide(40));
-    let opened = open(cx, (1400.0, 800.0), &folder.0);
+    let opened = open_wide(cx, (WIDE, 800.0), &folder.0);
     ask(cx, &opened, path);
     as_page(cx, &opened);
     let page = at(&boxes(cx, &opened, "file-preview-page"), "file-preview-page");
@@ -57,7 +62,7 @@ fn a_page_of_more_than_three_screens_has_the_list_of_its_headings_at_its_right(c
     let list = at(&found, "file-preview-outline");
     assert_eq!(rows(&found), 41, "a row for the title and one for each of the forty parts: {:?}", found.keys().collect::<Vec<_>>());
     assert!(page[0] + page[2] <= list[0] + 0.5, "the page ends where the list begins: page {page:?}, list {list:?}");
-    assert!(list[0] + list[2] <= 1400.0 + 0.5, "the list is inside the window: {list:?}");
+    assert!(list[0] + list[2] <= WIDE + 0.5, "the list is inside the window: {list:?}");
     let (first, last) = (at(&found, "file-preview-outline-0"), at(&found, "file-preview-outline-40"));
     assert!(first[0] >= list[0] && first[1] >= list[1] - 0.5, "the first row is in the list: {first:?} in {list:?}");
     assert!(last[1] > first[1], "the rows go down the list in the order of the page: {first:?} then {last:?}");
@@ -69,7 +74,7 @@ fn a_short_page_a_narrow_card_and_the_text_as_it_is_written_have_no_list(cx: &mu
     let long = folder.write("guide.md", guide(40));
     let short = folder.write("short.md", "# Short\n\n## One\n\nwords\n\n## Two\n\nwords\n\n## Three\n\nwords\n");
     // A page of one screen, however many headings it has.
-    let opened = open(cx, (1400.0, 800.0), &folder.0);
+    let opened = open_wide(cx, (WIDE, 800.0), &folder.0);
     ask(cx, &opened, short);
     as_page(cx, &opened);
     assert!(boxes(cx, &opened, "file-preview-outline").is_empty(), "a page that is one screen has no list");
@@ -80,7 +85,7 @@ fn a_short_page_a_narrow_card_and_the_text_as_it_is_written_have_no_list(cx: &mu
     // The same file as a page has it...
     as_page(cx, &opened);
     assert!(boxes(cx, &opened, "file-preview-outline").contains_key("file-preview-outline"), "the page of it has a list");
-    // ...and the window made narrower, the card has too little room to give a column to it.
+    // ...and the window made narrower, the file has too little room to give a column to it.
     let (_, handle, _) = &opened;
     cx.update_window(*handle, |_, window, cx| {
         window.resize(gpui_kit::size(gpui_kit::px(800.0), gpui_kit::px(800.0)));
@@ -88,7 +93,7 @@ fn a_short_page_a_narrow_card_and_the_text_as_it_is_written_have_no_list(cx: &mu
     })
     .unwrap();
     let found = boxes(cx, &opened, "file-preview-outline");
-    assert!(found.is_empty(), "a card of 800 points keeps its room for the page: {found:?}");
+    assert!(found.is_empty(), "a file in a window of 800 points keeps its room for the page: {found:?}");
     assert!(boxes(cx, &opened, "file-preview-page").contains_key("file-preview-page"), "and the page is there");
 }
 
@@ -97,7 +102,7 @@ fn a_press_on_a_row_of_the_list_takes_the_page_to_its_heading_and_the_first_row_
     let folder = Folder::new("outline-press");
     let path = folder.write("guide.md", guide(40));
     // A window tall enough for the whole list: the rows are in sight, each where a click on it lands.
-    let opened = open(cx, (1400.0, 1300.0), &folder.0);
+    let opened = open_wide(cx, (WIDE, 1300.0), &folder.0);
     ask(cx, &opened, path);
     as_page(cx, &opened);
     let page = across(cx, &opened);

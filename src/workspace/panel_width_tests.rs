@@ -24,8 +24,8 @@ struct Laid {
     panes: f32,
     /// The width of the panel as it is drawn: 0 where it is shut or has no room.
     panel: f32,
-    /// The tree's column in the Files tab, none on the other tabs and where there is no panel.
-    tree: Option<f32>,
+    /// The Files tab shows the tree: false on the other tabs and where there is no panel.
+    tree: bool,
     /// The panel is open and has no room, so it hides itself.
     hides: bool,
     /// The panes are under the panel, which fills the window and leaves the list: the width of what it fills.
@@ -45,7 +45,7 @@ fn laid(window: f32, list: bool, open: Open) -> Laid {
     Laid {
         panes,
         panel,
-        tree: (panel > 0.0 && open == Open::Files).then(|| tree_width(None, panel)),
+        tree: panel > 0.0 && open == Open::Files,
         hides: wanted.is_some() && panel == 0.0,
         fills: files_fill_of(open, &cards),
     }
@@ -60,25 +60,26 @@ fn files_fill_of(open: Open, cards: &tabs_side::Room) -> Option<f32> {
 /// (8 at the list's side, 8 and 8 along the top), the panel is half of it rounded to a point, and the Thread keeps 320 at the least, which the panel gives up width for down to its own least (324).
 #[test]
 fn the_panes_and_the_panel_in_five_windows_with_the_list_and_with_the_strip_shut_on_files_on_changes_and_full_width() {
-    // (window, list, the room, the panel as it is drawn, the panes beside it, the tree in the Files tab)
-    let table: [(f32, bool, f32, f32, f32, f32); 8] = [
-        (900.0, true, 652.0, 324.0, 320.0, 220.0),
-        (900.0, false, 884.0, 442.0, 434.0, 220.0),
-        (1280.0, true, 1032.0, 516.0, 508.0, 220.0),
-        (1280.0, false, 1264.0, 632.0, 624.0, 220.0),
-        (1600.0, true, 1352.0, 676.0, 668.0, 220.0),
-        (1600.0, false, 1584.0, 792.0, 784.0, 220.0),
+    // (window, list, the room, the panel as it is drawn, the panes beside it). The tree's own width in the Files tab was a column of this table (220 in every window with a panel):
+    // it is gone with that size, rule 8, because the tab of the panel at its least (324) is the tree's whole, a file taking the tab instead (`files_columns`); that the Files tab has the tree is kept.
+    let table: [(f32, bool, f32, f32, f32); 8] = [
+        (900.0, true, 652.0, 324.0, 320.0),
+        (900.0, false, 884.0, 442.0, 434.0),
+        (1280.0, true, 1032.0, 516.0, 508.0),
+        (1280.0, false, 1264.0, 632.0, 624.0),
+        (1600.0, true, 1352.0, 676.0, 668.0),
+        (1600.0, false, 1584.0, 792.0, 784.0),
         // One point short of the least Thread beside the least panel with the list: the panel hides, and the list stays.
-        (899.0, true, 651.0, 0.0, 651.0, 0.0),
-        (700.0, true, 452.0, 0.0, 452.0, 0.0),
+        (899.0, true, 651.0, 0.0, 651.0),
+        (700.0, true, 452.0, 0.0, 452.0),
     ];
-    for (window, list, room, panel, panes, tree) in table {
+    for (window, list, room, panel, panes) in table {
         let at = format!("{window} wide with {}", if list { "the list" } else { "the strip" });
-        assert_eq!(laid(window, list, Open::Shut), Laid { panes: room, panel: 0.0, tree: None, hides: false, fills: None }, "{at}, shut: the Thread has the room");
+        assert_eq!(laid(window, list, Open::Shut), Laid { panes: room, panel: 0.0, tree: false, hides: false, fills: None }, "{at}, shut: the Thread has the room");
         let hides = panel == 0.0;
-        let files = Laid { panes, panel, tree: (!hides).then_some(tree), hides, fills: None };
+        let files = Laid { panes, panel, tree: !hides, hides, fills: None };
         assert_eq!(laid(window, list, Open::Files), files, "{at}, on the Files");
-        assert_eq!(laid(window, list, Open::Changes), Laid { tree: None, ..files }, "{at}, on the Changes: the same panel, with no tree column");
+        assert_eq!(laid(window, list, Open::Changes), Laid { tree: false, ..files }, "{at}, on the Changes: the same panel, with no tree column");
         // Full width: the panel and the room beside it are one, and the list stays where it is (the room is the window less the list, whatever the panel was).
         assert_eq!(laid(window, list, Open::Full).fills, (!hides).then_some(room), "{at}, full width");
     }
@@ -187,9 +188,12 @@ fn the_tree_is_220_until_its_edge_is_taken_and_stays_in_its_range_and_leaves_the
     assert_eq!(tree_width(Some(100.0), 516.0), TREE_LEAST);
     assert_eq!(tree_width(Some(300.0), 516.0), 300.0);
     assert_eq!(tree_width(Some(900.0), 1000.0), TREE_MOST);
-    // The panel as narrow as it goes keeps TREE_BESIDE_LEAST at the right of the tree, and the tree as it begins is still 220 there.
-    assert_eq!(tree_width(Some(400.0), PANEL_LEAST), PANEL_LEAST - TREE_BESIDE_LEAST);
-    assert_eq!(tree_width(None, PANEL_LEAST), TREE_WIDTH);
+    // The panel as narrow as the two stand side by side in (`COLUMNS_LEAST`) keeps TREE_BESIDE_LEAST at the right of the tree, and the tree as it begins is still 220 there.
+    assert_eq!(tree_width(Some(400.0), COLUMNS_LEAST), COLUMNS_LEAST - TREE_BESIDE_LEAST);
+    assert_eq!(tree_width(None, COLUMNS_LEAST), TREE_WIDTH);
+    // Under it the two do not stand side by side (`files_columns`: one of them has the tab), and the sum leaves the tree its least.
+    assert_eq!(tree_width(Some(400.0), PANEL_LEAST), TREE_LEAST);
+    assert_eq!(tree_width(None, PANEL_LEAST), TREE_LEAST);
     // A panel too narrow for the least of both has the tree at its least.
     assert_eq!(tree_width(Some(400.0), 200.0), TREE_LEAST);
 }

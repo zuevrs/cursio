@@ -1,13 +1,12 @@
-//! The change and the file that are looked at (`peek.rs`, `card/preview.rs`) are a card over the panes, or over the right of the pane of a Thread
-//! that asked for the file (`file_beside.rs`). The card has no listener of a press, so no press can put it away: Esc and its cross do, and
-//! whichever way it goes, the keyboard is back in the pane and no shortcut is dead. See `scrim_keyboard_tests.rs`.
+//! The change that is looked at (`peek.rs`) is a card over the panes, and the file (`card/preview.rs`) is read in the panel, at the right of the tree. Neither has a listener of a press
+//! that puts it away: Esc and its cross do, and whichever way it goes, the keyboard is back in the pane and no shortcut is dead. See `scrim_keyboard_tests.rs`.
 
 use super::scrim_keyboard_tests::{Layer, back_to_the_pane, drawn, press_at, put_the_sessions_card_away};
 use super::panel_foot_tests::Scaled;
 use super::scene_tests::{press, scene};
 use super::*;
 use crate::disk::Change;
-use crate::workspace::popover_kit::click;
+use crate::workspace::popover_kit::{click, spots};
 use gpui_kit::{AnyWindowHandle, MouseButton, TestAppContext};
 
 /// What a program that began a conversation would have told: pane 1 is a Thread once it has heard it.
@@ -39,8 +38,8 @@ fn open_the_change(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: 
     layer
 }
 
-/// A file of the project, over the panes, or beside the Thread of pane 1 when that is one that has the room. The file is not on the disk,
-/// which the card says. It has the keyboard. The Sessions card is put away first, as for the change.
+/// A file of the project, read in the panel at the right of the tree. The file is not on the disk, which the panel says. It has the keyboard. The Sessions card is put away first, as for
+/// the change.
 fn open_the_file(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) -> Layer {
     put_the_sessions_card_away(cx, handle, workspace);
     cx.update_window(handle, |_, window, cx| {
@@ -56,6 +55,13 @@ fn open_the_file(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &E
     let layer = Layer { held, stands: |ws| ws.previewing() };
     layer.has_the_keyboard(cx, handle, workspace, "the file that is looked at");
     layer
+}
+
+/// A point at the foot of the file that is read in the panel, under what it shows: a part of the file where nothing is drawn, as the middle of the change's card was.
+fn foot_of_the_file(cx: &mut TestAppContext, handle: AnyWindowHandle) -> (f32, f32) {
+    let seen = spots(cx, handle, "files-read");
+    let [x, y, w, h] = *seen.get("files-read").unwrap_or_else(|| panic!("the file is read in the panel: {:?}", seen.keys().collect::<Vec<_>>()));
+    (x + w / 2.0, y + h - 40.0)
 }
 
 #[gpui_kit::test]
@@ -79,8 +85,9 @@ fn the_file_that_is_looked_at_stays_for_a_press_on_it_and_is_put_away_by_esc_and
     let _scaled = Scaled;
     let (_guard, handle, workspace, _told) = scene(cx);
     let file = open_the_file(cx, handle, &workspace);
-    // A press on it, where nothing is drawn, is not a press that it listens for: it stays, with the keyboard in it.
-    press_at(cx, handle, MouseButton::Left, 700.0, 400.0);
+    // A press on it, where nothing is drawn, is not a press that it listens for to put it away: it stays, with the keyboard in it.
+    let (x, y) = foot_of_the_file(cx, handle);
+    press_at(cx, handle, MouseButton::Left, x, y);
     file.has_the_keyboard(cx, handle, &workspace, "the file that is looked at after a press on it");
     press(cx, handle, "escape");
     file.is_gone(cx, handle, &workspace, "Esc in the file that is looked at");
@@ -91,7 +98,7 @@ fn the_file_that_is_looked_at_stays_for_a_press_on_it_and_is_put_away_by_esc_and
 }
 
 #[gpui_kit::test]
-fn the_file_beside_a_thread_stays_for_a_press_on_the_thread_and_is_put_away_by_esc_and_its_cross_with_the_keyboard_in_the_pane(cx: &mut TestAppContext) {
+fn the_file_in_the_panel_stays_for_a_press_on_the_thread_and_is_put_away_by_esc_and_its_cross_with_the_keyboard_in_the_pane(cx: &mut TestAppContext) {
     let _scaled = Scaled;
     let (_guard, handle, workspace, _told) = scene(cx);
     // Pane 1 is a Thread: what a program that began a conversation tells makes it one.
@@ -105,19 +112,20 @@ fn the_file_beside_a_thread_stays_for_a_press_on_the_thread_and_is_put_away_by_e
     assert!(workspace.read_with(cx, |ws, _| ws.panes[&1].shows_chat()), "pane 1 is a Thread");
     for way in ["escape", "the cross"] {
         let file = open_the_file(cx, handle, &workspace);
-        let beside = workspace.read_with(cx, |ws, _| ws.files.beside_seen.get()).expect("the file is read beside the Thread that asked for it");
-        // A press on the Thread, at the left of its pane: the file is beside it and stays.
-        press_at(cx, handle, MouseButton::Left, beside.thread.x + 60.0, beside.thread.y + 60.0);
-        assert!(file.stands(cx, &workspace), "a press on the Thread put the file beside it away");
+        // A press on the Thread, at the left of its pane: the file is in the panel beside it and stays.
+        let thread = workspace.read_with(cx, |ws, _| ws.layout.panes.iter().find(|(pane, _)| *pane == 1).map(|(_, rect)| *rect)).expect("the Thread is laid out");
+        press_at(cx, handle, MouseButton::Left, thread.x + 60.0, thread.y + 60.0);
+        assert!(file.stands(cx, &workspace), "a press on the Thread put the file in the panel away");
         // A press on the file, where nothing is drawn, takes the keyboard back; then it is put away.
-        press_at(cx, handle, MouseButton::Left, beside.file.x + beside.file.w / 2.0, beside.file.y + beside.file.h - 40.0);
-        file.has_the_keyboard(cx, handle, &workspace, "the file beside a Thread after a press on it");
+        let (x, y) = foot_of_the_file(cx, handle);
+        press_at(cx, handle, MouseButton::Left, x, y);
+        file.has_the_keyboard(cx, handle, &workspace, "the file in the panel after a press on it");
         if way == "escape" {
             press(cx, handle, "escape");
         } else {
             click(cx, handle, "preview-", "preview-close");
         }
-        file.is_gone(cx, handle, &workspace, &format!("{way} in the file beside a Thread"));
+        file.is_gone(cx, handle, &workspace, &format!("{way} in the file in the panel"));
         back_to_the_pane(cx, handle, &workspace);
     }
 }

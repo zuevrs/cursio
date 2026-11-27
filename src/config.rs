@@ -5021,7 +5021,7 @@ pub struct Config {
     /// Whether a new Task starts with a Worktree (`task_worktree`: `ask` unless the file says otherwise, `always`, `never`; see `TaskWorktree`). Settings, Projects
     /// has the same row, beside the folder, the cloning and the clean-up that belong to it.
     pub task_worktree: TaskWorktree,
-    /// The editor that "Open in Editor" (the palette, the Files panel, the head of a file that is read over the panes) opens a
+    /// The editor that "Open in Editor" (the palette, the Files panel, the head of a file that is read in the panel) opens a
     /// folder or a file in: `cursor`, `vscode`, `vscode-insiders`, `windsurf`, `zed`, `zed-preview`, `kiro`, `antigravity`, `vscodium`, `trae`, `positron`,
     /// `void`, `sublime`, `idea`, `webstorm`, `pycharm`, `goland`, `rustrover`, `clion`, `android-studio`, `nova`, `lapce`, `bbedit`, `textmate` or `xcode`, on this Mac or, for a project of another computer,
     /// over ssh (Cursor, VS Code, Windsurf and Zed). Left out, blank or `auto`, it is Auto: the editor that "Open in Editor" started last (Cursio keeps
@@ -8770,8 +8770,8 @@ pub struct State {
     /// How wide the tree of the Files tab was made in points, once its own edge was taken; none is the width it begins with.
     #[serde(default, deserialize_with = "or_none", skip_serializing_if = "Option::is_none")]
     pub files_tree_width: Option<f32>,
-    /// How wide a file that is read beside its Thread was made, once the divider between them was taken: the file's width, in points.
-    /// Not said: the file has its share of the pane (`workspace::file_beside`).
+    /// How wide a file that was read beside its Thread was made, once the divider between them was taken (a build from before a file was read in the panel): the file's width, in points.
+    /// Nothing reads it now: it is loaded and written back as it was, so a layout that has it is read whole and a later build can take it up again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub viewer_width: Option<f32>,
     /// What that panel showed when it was not the files: "changes". An older layout may say "sessions" (see `files`).

@@ -192,8 +192,7 @@ impl Workspace {
                     this.note_focus(id, cx);
                     this.browser_open_from_chat(id, url.clone(), window, cx);
                 }
-                // A path on a row of a tool: the file is shown (beside the Thread when the pane has room, over it when it has not) and
-                // the panel at the right stays as it was, open or shut.
+                // A path on a row of a tool: the file is read in the panel at the right, which opens on its Files tab if it was shut or showed another, and the Thread keeps the room it has.
                 ChatEvent::OpenFile(path) => {
                     this.note_focus(id, cx);
                     this.preview_open(path, window, cx);

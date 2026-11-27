@@ -1,8 +1,8 @@
-//! The find of a file that is read over the panes (`find.rs`, b3562), in a window of GPUI's test platform: that ⌘F opens the row under the head, that what is
+//! The find of a file that is read in the panel (`find.rs`, b3562), in a window of GPUI's test platform: that ⌘F opens the row under the head, that what is
 //! typed is looked for in the lines and counted, that Enter and ⌘G go from place to place and bring each into view, that the keys of the file are the field's
 //! while it has the keyboard, that Esc shuts the row, that a switch changes what is found, that a file that is read again is looked in again, and that a file
 //! that is not text leaves the command to the pane. The keys are pressed through the window's own dispatch, with the real bindings. The files are made by the
-//! test in a folder of its own and the pane is a Terminal that nothing runs in, so the viewer covers it.
+//! test in a folder of its own and the pane is a Terminal that nothing runs in.
 
 use super::table_tests::{Folder, Opened, ask, boxes, said};
 use super::*;
@@ -13,7 +13,8 @@ use crate::workspace::popover_kit::{click, window};
 use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
 
-/// A window with one tab of one pane and a stand-in tree of `root`, with the real keys bound and the keyboard where a person's is.
+/// A window with one tab of one pane, which is in `root`, and a stand-in tree of `root`, with the real keys bound and the keyboard where a person's is. A file that is read opens the panel, and
+/// the tree of a panel that is open follows the folder of the pane in front, so the pane is in the folder of the test.
 fn open_with_keys(cx: &mut TestAppContext, root: &Path) -> Opened {
     let root = root.to_path_buf();
     let (guard, handle, view) = window(cx, move |window, cx| {
@@ -21,12 +22,16 @@ fn open_with_keys(cx: &mut TestAppContext, root: &Path) -> Opened {
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[1], "one", window, cx);
         ws.active = 0;
+        if let Some(pane) = ws.panes.get(&1) {
+            pane.terminal.update(cx, |terminal, _| terminal.cwd = Some(root.clone()));
+        }
         ws.files.tree = Some(crate::files::Tree::far(root));
         ws
     });
     cx.update_window(handle, |_, window, cx| {
         window.activate_window();
-        window.resize(gpui_kit::size(gpui_kit::px(1100.0), gpui_kit::px(800.0)));
+        // The file is read at the right of the tree in half the room, and its find bar wants about 300 points for its buttons and the field: 1400 points leave it 472.
+        window.resize(gpui_kit::size(gpui_kit::px(1400.0), gpui_kit::px(800.0)));
         window.bounds_changed(cx);
         window.render_frame(cx);
     })

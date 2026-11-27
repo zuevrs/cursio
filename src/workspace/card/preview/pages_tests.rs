@@ -72,7 +72,11 @@ fn a_file_of_more_than_fifty_pages_lays_out_fifty_and_says_so_in_one_line(cx: &m
     let opened = open_pdf(cx, &folder, "sixty.pdf", (1000.0, 800.0));
     let said = said(cx, &opened);
     assert!(said.contains("preview pdf: 60 pages, 50 laid out, 10 more"), "{said}");
-    assert!(said.contains("preview pdf at: Page 1 of 50 \u{b7} and 10 more pages"), "{said}");
+    // Which page is under the middle of the view depends on the width of the column (the panel's is narrow, so its pages are small and the middle is a page further down): the foot says
+    // how many pages there are and how many more, whichever page that is.
+    assert!(said.contains("preview pdf at: Page ") && said.contains(" of 50 \u{b7} and 10 more pages"), "{said}");
+    // The scroll goes to the end first: the file is read in the panel's narrow column, where the pages far below the view are not painted until the scroll comes to them.
+    key(cx, &opened, "end");
     let found = boxes(cx, &opened, "preview-pdf-page-");
     assert!(found.contains_key("preview-pdf-page-49") && !found.contains_key("preview-pdf-page-50"), "{:?}", found.keys().collect::<Vec<_>>());
 }

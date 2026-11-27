@@ -147,7 +147,7 @@ actions!(
         FocusPreviousArea,
         // The Help menu's Copy Version Info: one line with the version, the build, the system and the chip, on the clipboard (`version_info.rs`).
         CopyVersionInfo,
-        // ⌘L in the change and in the file that are looked at over the panes: the act of their button `Add to prompt`, as a key only (`keymap::PEEK_CONTEXT`, b509).
+        // ⌘L in the change that is looked at over the panes and in the file that is read in the panel: the act of their button `Add to prompt`, as a key only (`keymap::PEEK_CONTEXT`, b509).
         AddToPrompt,
         // The Shell menu's Split Best Fit: Split Right or Split Down, whichever the shape of the pane that has the keyboard asks for (`build132`, b648).
         SplitBestFit,

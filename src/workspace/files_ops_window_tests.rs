@@ -13,7 +13,8 @@ use std::time::Duration;
 
 type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
-/// A window with one tab (its pane is 1) and the tree of `root`.
+/// A window with one tab (its pane is 1, in `root`) and the tree of `root`. A file that is read opens the panel, and the tree of a panel that is open follows the folder of the pane in front, so
+/// the pane is in the folder of the test.
 fn open(cx: &mut TestAppContext, root: &Path) -> Opened {
     let root = root.to_path_buf();
     let (guard, handle, view) = window(cx, move |window, cx| {
@@ -21,6 +22,9 @@ fn open(cx: &mut TestAppContext, root: &Path) -> Opened {
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[1], "one", window, cx);
         ws.active = 0;
+        if let Some(pane) = ws.panes.get(&1) {
+            pane.terminal.update(cx, |terminal, _| terminal.cwd = Some(root.clone()));
+        }
         ws.files.tree = Some(crate::files::Tree::new(root));
         ws
     });

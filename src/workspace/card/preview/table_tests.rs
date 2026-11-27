@@ -1,6 +1,6 @@
 //! A CSV or a TSV in the viewer, in a window of GPUI's test platform: that it opens as a table, where its head and its cells stand, what the foot
 //! says of what is not shown, the way to the text and back, and the keys. The files are made by the test in a folder of its own and the tree is
-//! a stand-in of that folder; the pane is a Terminal that nothing runs in, so the viewer covers it as it does when no Thread asked for the file.
+//! a stand-in of that folder; the pane is a Terminal that nothing runs in, and the file is read in the Files tab of the panel at its right.
 
 use super::*;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
@@ -34,13 +34,18 @@ impl Drop for Folder {
     }
 }
 
-/// A window of `size` points with one tab of one pane, and a stand-in tree of `root` for the files.
+/// A window of `size` points with one tab of one pane, which is in `root`, and a stand-in tree of `root` for the files. A file that is read opens the panel, and the tree of a panel that is
+/// open follows the folder of the pane in front, so the pane is in the folder of the test. The file is read in the panel: at its right, in what the panel leaves of `size` after the panes'
+/// least and the tree's column.
 pub(super) fn open(cx: &mut TestAppContext, size: (f32, f32), root: &Path) -> Opened {
     let root = root.to_path_buf();
     let (guard, handle, view) = window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[1], "one", window, cx);
         ws.active = 0;
+        if let Some(pane) = ws.panes.get(&1) {
+            pane.terminal.update(cx, |terminal, _| terminal.cwd = Some(root.clone()));
+        }
         ws.files.tree = Some(crate::files::Tree::far(root));
         ws
     });
@@ -51,6 +56,17 @@ pub(super) fn open(cx: &mut TestAppContext, size: (f32, f32), root: &Path) -> Op
     .unwrap();
     draw(cx, handle);
     (guard, handle, view)
+}
+
+/// `open` with the panel made as wide as the window lets it go (its edge taken to the left): the file that is read at the right of the tree has most of the window then, as the
+/// viewer that covered the panes had. What wants a page of 900 points (the list of headings of a Markdown page) is read there.
+pub(super) fn open_wide(cx: &mut TestAppContext, size: (f32, f32), root: &Path) -> Opened {
+    let opened = open(cx, size, root);
+    act(cx, &opened, |ws, _, cx| {
+        ws.files.width = Some(crate::workspace::files_panel::Made::Share(0.9));
+        cx.notify();
+    });
+    opened
 }
 
 /// The window drawn a few times, with what is read out of the way of it taken in between.
@@ -69,9 +85,12 @@ fn act(cx: &mut TestAppContext, opened: &Opened, what: impl FnOnce(&mut Workspac
     draw(cx, *handle);
 }
 
-/// The file asked for, read, and drawn.
+/// The file asked for, read, and drawn. The panel that it opens grows to its width over a moment of the motion clock (`eased_dock_box`), so the clock goes past the end of that and the
+/// window is drawn again: what is read next is the file at its place.
 pub(super) fn ask(cx: &mut TestAppContext, opened: &Opened, path: PathBuf) {
     act(cx, opened, move |ws, window, cx| ws.preview_open(&path, window, cx));
+    crate::widgets::advance_clock(std::time::Duration::from_millis(600));
+    draw(cx, opened.1);
 }
 
 /// What the harness says of the file that is looked at.
@@ -246,7 +265,8 @@ fn a_narrow_card_has_the_same_table_and_its_foot_wraps_under_the_words(cx: &mut 
         text.push_str(&format!("row {row},{row}\n"));
     }
     let path = folder.write("narrow.csv", text);
-    let opened = open(cx, (520.0, 700.0), &folder.0);
+    // 700 points: the panel is 342 wide, too narrow for the tree beside the file, so the file has all of it (a window of 520 has no room for the panel at all).
+    let opened = open(cx, (700.0, 700.0), &folder.0);
     ask(cx, &opened, path);
     let found = boxes(cx, &opened, "preview-table");
     let (card, foot, button) = (at(&found, "preview-table"), at(&found, "preview-table-foot"), at(&found, "preview-table-as-text"));
