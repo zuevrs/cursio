@@ -82,6 +82,7 @@ mod subscriptions_page;
 pub(crate) mod teach_page;
 pub(crate) mod presets;
 mod terminal_page;
+mod page_tiles;
 mod general_page;
 // The card `Ask first` that follows the rows of General: three switches that make a press that takes something away ask first.
 mod ask_first;
@@ -5643,7 +5644,7 @@ impl SettingsView {
                         this.go(page, window, cx);
                         window.focus(&this.focus, cx);
                     }))
-                    .child(glyph(page.icon(), controls::ICON, ink))
+                    .child(self.page_icon(page, ink, none))
                     .child(named(
                         div().min_w_0().overflow_hidden().whitespace_nowrap().child(SharedString::from(rail_label::shown(window, page.title(), looks > 0, searching))),
                         move || format!("page-{}-label", page.name()),
@@ -5679,6 +5680,8 @@ impl SettingsView {
             .p(px(controls::MD))
             .rounded_l(px(controls::RADIUS_BIG))
             .bg(ground)
+            // How the server stands, over the search (his A1119); nothing where the window was told nothing.
+            .children(self.server_status_line())
             .child(search)
             .child(div().h(px(controls::XS)).flex_none())
             // They scroll when the window is too low for them, so that the file below them is never pushed out; the one that is open is
