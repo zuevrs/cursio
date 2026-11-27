@@ -1,5 +1,5 @@
 //! The plugins of the repository, loaded headless by the very function that `cursio plugin check` runs (b2709, b2710): every folder of `plugins/` is one that a check finds whole, and the example of
-//! Luau code, `project-grounds`, draws its panel and chooses a ground for a project.
+//! Luau code, `project-grounds`, gives the empty Thread its scenes and chooses a ground for a project.
 
 use std::path::PathBuf;
 
@@ -36,24 +36,41 @@ fn every_plugin_of_the_repository_is_found_whole_by_a_check() {
 }
 
 #[test]
-fn the_example_loads_whole_with_its_four_scenes_and_draws_one_panel_and_no_chip() {
+fn the_example_loads_whole_with_its_scenes_and_draws_no_panel_and_no_chip() {
     let report = check_folder(&example(), None);
     assert!(report.ok, "{}", report.words());
     assert_eq!((report.kind, report.id.as_str()), ("luau", "project-grounds"));
+    // The scenes that the check finds are the ones that the manifest names, each with the layers that it names. What a picture weighs is the script's to say when it draws them again, so it is not asked.
+    let manifest = crate::plugin_install::validate_staged_plugin(&example(), None, crate::plugin_install::MAX_TOTAL_BYTES, crate::plugin_install::MAX_SINGLE_FILE_BYTES).expect("the manifest of the example");
+    let named: Vec<(&str, usize)> = manifest.backgrounds.iter().map(|scene| (scene.id.as_str(), scene.layers.len())).collect();
     let scenes: Vec<(&str, usize)> = report.scenes.iter().map(|scene| (scene.id.as_str(), scene.layers)).collect();
-    assert_eq!(scenes, [("dawn", 2), ("dusk", 2), ("night", 2), ("paper", 2)]);
+    assert_eq!(scenes, named, "the check finds every scene that the manifest names, with its layers");
+    for kept in ["dawn", "dusk", "night", "paper"] {
+        assert!(scenes.iter().any(|(id, _)| *id == kept), "{kept} is a ground that a project may be given, and stays: {scenes:?}");
+    }
+    assert!(scenes.len() >= 8 && scenes.iter().all(|(_, layers)| *layers == 3), "eight scenes or more, each of a sky, far ridges and a near edge: {scenes:?}");
     assert_eq!(report.files.len(), 2, "the entry and the module that it requires: {:?}", report.files);
     assert!(report.places.is_empty(), "a plugin that is installed for a ground puts no chip on every pane");
-    let [panel] = report.panels.as_slice() else { panic!("one panel: {:?}", report.panels) };
-    assert_eq!(panel.panel, "grounds");
-    assert_eq!(panel.outline.first().map(String::as_str), Some("col"), "{:?}", panel.outline);
-    assert!(panel.outline.iter().any(|line| line.contains("cursio: night")) && panel.outline.iter().any(|line| line.contains("docs: paper")), "the panel says which projects are named: {:?}", panel.outline);
+    assert!(report.panels.is_empty(), "a plugin that comes with the app is on in every window, and puts no panel in any of them: {:?}", report.panels);
 }
 
 #[test]
 fn the_example_gives_a_project_the_ground_it_is_named_for_and_otherwise_one_by_its_letters() {
     // By hand, whatever the case of the folder's name; and by the letters of the name, which are the same on every run.
-    let expected = [("cursio", "night"), ("CURSIO", "night"), ("docs", "paper"), ("Docs", "paper"), ("api", "dusk"), ("web", "paper"), ("site", "night"), ("app", "dawn")];
+    let expected = [
+        ("cursio", "night"),
+        ("CURSIO", "night"),
+        ("docs", "paper"),
+        ("Docs", "paper"),
+        ("api", "dusk"),
+        ("web", "paper"),
+        ("site", "night"),
+        ("app", "dawn"),
+        ("cli", "forest"),
+        ("lib", "fjord"),
+        ("infra", "dunes"),
+        ("frontend", "harbor"),
+    ];
     let mut reached = std::collections::BTreeSet::new();
     for (name, scene) in expected {
         let report = ground(name);
@@ -63,7 +80,7 @@ fn the_example_gives_a_project_the_ground_it_is_named_for_and_otherwise_one_by_i
         assert!(report.scenes.iter().any(|known| known.id == scene), "{name} is given a scene that the manifest does not have");
         reached.insert(scene);
     }
-    assert_eq!(reached.len(), 4, "every scene is some project's ground: {reached:?}");
+    assert_eq!(reached.len(), check_folder(&example(), None).scenes.len(), "every scene is some project's ground: {reached:?}");
     let again = ground("api");
     assert_eq!(again.answer.map(|answer| answer.gave), Some(json!({ "scene": "dusk", "key": "project-grounds/dusk" })), "the same project has the same ground on the next run");
 }

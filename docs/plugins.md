@@ -123,31 +123,28 @@ A script that runs past its deadline is stopped at the next call or loop of the 
 
 ## An example to copy
 
-The folder [`plugins/project-grounds`](../plugins/project-grounds/plugin.toml) gives the empty Thread a ground that depends on the project. It has four scenes in its manifest, and a few lines of Luau that choose one for a project. A project that is named in `grounds.luau` gets the scene that is written there, and any other gets one by the letters of its folder's name, so a project keeps its ground from one day to the next.
+The folder [`plugins/project-grounds`](../plugins/project-grounds/plugin.toml) is a plugin that comes with Cursio. It gives the empty Thread a choice of grounds: eight painted scenes, each in three layers (a sky, far ridges and a near edge) that drift a little against the pointer. It also has a few lines of Luau that choose a ground for a project. A project that is named in `grounds.luau` gets the scene that is written there, and any other gets one by the letters of its folder's name, so a project keeps its ground from one day to the next.
 
-The files are `plugin.toml` (four scenes and one panel), [`init.luau`](../plugins/project-grounds/init.luau) (the function `ground_for` and the panel) and [`grounds.luau`](../plugins/project-grounds/grounds.luau) (the choice, loaded with `require("grounds")`). Check it, and ask for the ground of a project:
+The files are `plugin.toml` (eight scenes of three layers), [`init.luau`](../plugins/project-grounds/init.luau) (the function `ground_for`) and [`grounds.luau`](../plugins/project-grounds/grounds.luau) (the choice, loaded with `require("grounds")`). The pictures are in `img/`, and `tools/make_scenes.py` draws them again, the same each time (it needs Python with Pillow, and the app does not carry it). Dusk, night, fjord and forest are painted for a dark look, and dawn, paper, dunes and harbor for a light one: the window veils a scene until the words of the Thread read on it, so a picture that is bright in a dark look, or dark in a light one, shows only faintly. Check the plugin, and ask for the ground of a project:
 
 ```sh
 cursio plugin check plugins/project-grounds --call ground_for --with '{"name":"api","path":"/work/api"}'
 ```
 
-It prints this. The time and the memory on the `loaded` line differ from run to run, and a Cursio older than `0.1.0-alpha.6` adds a line that begins with `note` and says the plugin needs a newer one. The check goes on all the same.
+It prints this. The time and the memory on the `loaded` line, and the weight of each scene's pictures, differ when the pictures are drawn again, and a Cursio older than `0.1.0-alpha.6` adds a line that begins with `note` and says the plugin needs a newer one. The check goes on all the same.
 
 ```text
-Project Grounds 0.1.0 (project-grounds): Luau code, which runs in the window and starts no program
-  loaded   init.luau, grounds.luau in 1 ms, 737 KiB held
-  panel    grounds: 6 nodes, 104 bytes of text
-             col
-               text "A ground for each project"
-               list
-                 item "cursio: night"
-                 item "docs: paper"
-               text "Any other project gets one of: dawn, dusk, night, paper"
+Project Grounds 0.2.0 (project-grounds): Luau code, which runs in the window and starts no program
+  loaded   init.luau, grounds.luau in 1 ms, 703 KiB held
   called   ground_for({"name":"api","path":"/work/api"}) gave {"key":"project-grounds/dusk","scene":"dusk"}
-  scene    dawn (Dawn): 2 layers, 784 bytes
-  scene    dusk (Dusk): 2 layers, 895 bytes
-  scene    night (Night): 2 layers, 941 bytes
-  scene    paper (Paper): 2 layers, 722 bytes
+  scene    dawn (Dawn): 3 layers, 159286 bytes
+  scene    dusk (Dusk): 3 layers, 768287 bytes
+  scene    night (Night): 3 layers, 762716 bytes
+  scene    paper (Paper): 3 layers, 285458 bytes
+  scene    fjord (Fjord): 3 layers, 861049 bytes
+  scene    dunes (Dunes): 3 layers, 86083 bytes
+  scene    harbor (Harbor): 3 layers, 70061 bytes
+  scene    forest (Forest): 3 layers, 905125 bytes
 ok
 ```
 
