@@ -169,6 +169,8 @@ const NOT_UNIX: Table = Table {
         ("src/acp/warm.rs", 2, "`elsewhere` holds no warm adapter (a Unix holds it on a socket), so every Thread of a Windows starts cold"),
         ("src/complete.rs", 1, "`is_executable` asks `os_fs::is_executable`, which reads the extension of the name against `PATHEXT` where a Unix reads the mode bits: the same answer"),
         ("src/config/project.rs", 1, "`identity` has no inode to give, so two names of one folder are told apart by their words alone"),
+        // A new row (b1702): the fence is the Mac's own profile of `sandbox-exec`.
+        ("src/fence.rs", 1, "`ground` reads no Seatbelt on Windows (`inside` is false there), and the fence is the Mac's alone: `mac` is false on Windows, so `fenced_when` says no before `inside` is read and every agent starts as it always did"),
         // b2026 (a new row, the table is mended to the new fact): the frame log reads the CPU time of the window's thread, and a Windows has no such reading here.
         ("src/frame_log.rs", 1, "`thread_cpu` has no reading of a thread's CPU time on Windows, so the line of the frame log says `main=?` there and keeps the frames, the lateness and the views drawn"),
         ("src/plugin_install.rs", 3, "a link in the folder of a plugin is read and not made again in the copy: it is left out of it, as the comment says"),
