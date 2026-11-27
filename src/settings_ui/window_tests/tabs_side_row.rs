@@ -2,19 +2,18 @@
 //! (his A1039f, 2026-11-21, «у них можно даже снизу табы показывать»): it is ONE choice of four words, Top, Bottom, Left and Right, that writes the layout and the place of that layout and nothing more (a choice
 //! of four words is a list under a chip, as every choice of four is: `controls::SELECT_FROM`), the sentence under the title, the line `describe` gives a script, the place of the row (after `Tab details` and before
 //! `Tab list`, moving no row that a script clicks) and a search that finds it by the words a person has. The two rows about the tabs that name a place say the place the tabs stand at: `Tab position` and
-//! `Tab list` (MENDED to the new fact, his A980b: the second is the one row that took the place of `Sidebar swipe` and `Auto-hide the tab list`).
+//! `Tab list` (MENDED to the new fact, his A980b: the second is the one row that took the place of `Sidebar swipe` and `Auto-hide the tab list`). MENDED again (his A1119, 2026-11-26): the four words
+//! are four cards, a small window for each place with the word under it, that stand on the page and are pressed where they stand; the chip and its list are gone.
 
 use super::cursor_rows::into_view;
 use super::*;
 use crate::config::TabsPlace;
 
-/// The choice is a list under a chip: press the chip, then the word.
+/// The choice is four cards that stand on the page: take the page to the card and press it.
 fn pick_place(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, word: &str) {
-    into_view(cx, handle, view, "select-tabs-side");
-    click(cx, handle, "select-tabs-side");
-    let boxes = drawn(cx, handle);
-    assert!(boxes.has(&format!("tabs-side-{word}")), "the list has {word}; what is: {:?}", boxes.0.keys().filter(|name| name.contains("tabs-side")).collect::<Vec<_>>());
-    click(cx, handle, &format!("tabs-side-{word}"));
+    let name = format!("tabs-side-{word}");
+    into_view(cx, handle, view, &name);
+    click(cx, handle, &name);
 }
 
 #[gpui_kit::test]
@@ -25,20 +24,14 @@ fn the_appearance_page_has_one_row_for_the_place_with_four_words_and_a_press_on_
     let line = said(cx, &view);
     assert!(line.contains("tabs side: left\n") && line.contains("tabs place: left\n"), "the list is at the left until the file says otherwise: {line}");
     let boxes = drawn(cx, handle);
-    for name in ["select-tabs-side", "settings-row-tab-position"] {
+    for name in ["tabs-side-top", "tabs-side-bottom", "tabs-side-left", "tabs-side-right", "settings-row-tab-position"] {
         assert!(boxes.has(name), "{name} is on the Appearance page; what is: {:?}", boxes.0.keys().filter(|name| name.contains("side") || name.contains("position")).collect::<Vec<_>>());
     }
-    for gone in ["settings-row-tab-list-side", "strip-at-top", "strip-at-bottom"] {
-        assert!(!boxes.has(gone), "{gone}: the place is ONE row, and the row that was `Tab list side` is this one");
+    for gone in ["settings-row-tab-list-side", "strip-at-top", "strip-at-bottom", "select-tabs-side"] {
+        assert!(!boxes.has(gone), "{gone}: the place is ONE row of four cards, and the row that was `Tab list side` is this one");
     }
-    // A choice of four words: the chip, and the words appear when it is pressed.
-    into_view(cx, handle, &view, "select-tabs-side");
-    click(cx, handle, "select-tabs-side");
-    let open = drawn(cx, handle);
-    for word in ["top", "bottom", "left", "right"] {
-        assert!(open.has(&format!("tabs-side-{word}")), "{word} is one of the four words; what is: {:?}", open.0.keys().filter(|name| name.contains("tabs-side")).collect::<Vec<_>>());
-    }
-    click(cx, handle, "tabs-side-right");
+    // A choice of four places: each is a card on the page already, and a press on one writes that place.
+    pick_place(cx, handle, &view, "right");
     assert_eq!(*picked.borrow(), [Pick::TabsPlace(TabsPlace::Right)], "a press on a word writes that place, and nothing else");
     // One window at a time: the lock of the first is let go before the second is opened.
     drop(_guard);
@@ -86,9 +79,9 @@ fn the_row_stands_between_the_details_and_the_list_and_moves_no_row_that_a_scrip
     let first = drawn(cx, handle);
     let (body, density) = (first.at("settings-body"), first.at("density-compact"));
     assert!(density.bottom() - body.y <= 543.0, "Density is where `scale_gui.sh` clicks it, in a page of 543: {density:?} in {body:?}");
-    let boxes = into_view(cx, handle, &view, "select-tabs-side");
+    let boxes = into_view(cx, handle, &view, "tabs-side-top");
     // MENDED to the new fact (his A980b): `Sidebar swipe` is not a row of the page any more, so the place follows `Tab details` with nothing between, and the row that was `Auto-hide the tab list` is the one row
-    // `Tab list`, so its title box is `settings-row-tab-list`. MENDED again (his A1039f): the row is `Tab position`, so its title box is `settings-row-tab-position`, and its choice is the chip `select-tabs-side`.
+    // `Tab list`, so its title box is `settings-row-tab-list`. MENDED again (his A1039f): the row is `Tab position`, so its title box is `settings-row-tab-position`, and its choice is the four cards `tabs-side-*` (his A1119).
     let (details, side, list) = (boxes.at("settings-row-tab-details"), boxes.at("settings-row-tab-position"), boxes.at("settings-row-tab-list"));
     assert!(side.y > details.bottom() - 1.0, "the row is under Tab details: {details:?} {side:?}");
     assert!(side.y < list.y && list.y > side.bottom() - 1.0, "and before Tab list: {side:?} {list:?}");

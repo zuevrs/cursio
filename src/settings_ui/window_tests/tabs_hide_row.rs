@@ -68,7 +68,9 @@ fn the_row_stands_after_the_side_in_the_group_of_the_tabs_and_moves_no_row_that_
         (boxes.at("settings-row-tab-details"), boxes.at("settings-row-tab-position"), boxes.at("settings-row-tab-list"), boxes.at("import-terminal"));
     assert!(side.y > details.bottom() - 1.0, "the place is under Tab details: {details:?} {side:?}");
     assert!(list.y > side.bottom() - 1.0, "the row is under Tab position: {side:?} {list:?}");
-    assert!(list.y - side.y < 80.0, "and the next row of the group, with nothing between: {side:?} {list:?}");
+    // MENDED to the new fact (his A1119, `tab_position_cards.rs`): `Tab position` is four cards and taller than a line, so "next to it" is no distance: it is that no row stands between the two.
+    let between: Vec<&String> = boxes.0.keys().filter(|name| name.starts_with("settings-row-") && boxes.at(name).y > side.y + 1.0 && boxes.at(name).y < list.y - 1.0).collect();
+    assert!(between.is_empty(), "and the next row of the group, with nothing between: {side:?} {list:?} {between:?}");
     assert!(list.bottom() < import.y, "and before the import, which is last on the page: {list:?} {import:?}");
 }
 

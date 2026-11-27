@@ -397,6 +397,9 @@ pub(super) fn swipe_heard_words(heard: Heard, now: std::time::Instant, side: con
     };
     tr_f!("Heard {age}: {what}", age = age, what = what)
 }
+/// The note under the card of the tab list: the layout of `Tabs` and the place of `Tab position` are one choice (a place writes the layout it belongs to), so a press on either is seen on the other.
+pub(super) const TABS_AND_PLACE_NOTE: &str = tr_const!("Tabs and Tab position are one choice, seen two ways");
+
 /// What the search is matched against for the row `Tab position` (`TabsPlace`: `tabs`, `strip_at` and `tabs_side`; it was `Tab list side`, `tabs_side`, build187), beside its title. The words of the old row stay.
 pub(super) const TABS_SIDE_WORDS: &str =
     "tab position list side left right sidebar side column vertical tabs mirror flip move put place position where edge window other side of the window traffic lights drawer swipe top bottom strip horizontal foot under below along";
@@ -568,6 +571,23 @@ pub(super) const TABS_ABOUT: &str = tr_const!("Along the top, or in a list at th
 pub(super) const INTERFACE_SIZE_ABOUT: &str = tr_const!("Scales the whole window; panes keep their own text size");
 
 impl SettingsView {
+    /// The line with the mark of a note under a card, as the Thread's line about its cache is drawn (`chat_ui/cache_hint.rs`): the circled `i` in the faint ink and one sentence in the card's quiet one,
+    /// which wraps under the mark where the window is narrow. It has no name for the scripts: it is not a control, and a name this small would be a control under the size of a press.
+    pub(super) fn note_line(&self, words: &'static str) -> Div {
+        use crate::controls::card_kit::{NOTE, NOTE_LINE};
+        let theme = self.theme;
+        div()
+            .w_full()
+            .flex_none()
+            .mt(px(controls::SM))
+            .px(px(controls::MD))
+            .flex()
+            .items_start()
+            .gap(px(controls::SM))
+            .child(div().flex_none().h(px(NOTE_LINE)).flex().items_center().child(glyph(assets::INFORMATION_CIRCLE, controls::ICON_SMALL, theme.text_faint)))
+            .child(div().flex_1().min_w_0().text_size(px(NOTE)).line_height(px(NOTE_LINE)).text_color(theme.text_dim).child(words))
+    }
+
     pub(super) fn appearance_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
         // The two styles are two cards, a live miniature of the window in each, with one line under them (`style_cards.rs`).
@@ -760,15 +780,6 @@ impl SettingsView {
             Pick::TabsHide,
             cx,
         );
-        // Where the tabs stand (his A1039f): ONE choice of four words, a strip along the top or the bottom, or the list at the left or the right edge (`TabsPlace`). It is the old choice of the list's edge with the strip's two
-        // places added, so the page has no row for the strip's own; it is a list under a chip, as every choice of four words is (`controls::SELECT_FROM`), and its words keep the names of a track's (`tabs-side-top` ...).
-        let tabs_side = self.segments(
-            "tabs-side",
-            &[(tr!("Top"), config::TabsPlace::Top), (tr!("Bottom"), config::TabsPlace::Bottom), (tr!("Left"), config::TabsPlace::Left), (tr!("Right"), config::TabsPlace::Right)],
-            config::TabsPlace::of(config),
-            Pick::TabsPlace,
-            cx,
-        );
         let window_follows_list = self.switch("window-follows-list", config.window_follows_list, Pick::WindowFollowsList, cx);
         let tabs_wheel = self.switch("tabs-wheel", config.tabs_wheel, Pick::TabsWheel, cx);
         // What the window does with its top buttons while the list is put away (`chrome_when_list_away`, design40): drawn as they were, or only under the pointer.
@@ -870,7 +881,9 @@ impl SettingsView {
             ),
             // The edge the list stands at, with the rows about the list and not straight under the `Tabs` pictures (a row there pushes Interface size and
             // Density down past what the scripts click without scrolling): it is a choice of two beside the layout's two, a row after what a tab says of itself.
-            self.row(tr!("Tab position"), tabs_side_words(config::TabsPlace::of(config)), TABS_SIDE_WORDS, tabs_side),
+            // Where the tabs stand (his A1039f): ONE choice of four places, a strip along the top or the bottom, or the list at the left or the right edge (`TabsPlace`), drawn as a small window for each with its
+            // word under it (`tab_position_presets`: four words were a list under a chip, `controls::SELECT_FROM`, and the cards keep the names of the words, `tabs-side-top` ...).
+            self.row_tall(tr!("Tab position"), tabs_side_words(config::TabsPlace::of(config)), TABS_SIDE_WORDS, self.tab_position_presets(cx)),
             // How the list is shown, in the place of the two rows that were here (his A980b: `Sidebar swipe` and `Auto-hide the tab list`): after the edge it stands at and not straight under the `Tabs` pictures, as a row
             // there would push Interface size and Density down past what the scripts of the suite click without scrolling (`what_the_scripts_click_on_the_appearance_page_...`). With the list at the side it may be
             // hidden at the edge (`tabs_hide`); with the tabs along the top the row says it has nothing to hide. While it is hidden at the edge, a second line under its sentence says what the last gesture the window heard came
@@ -892,6 +905,8 @@ impl SettingsView {
             self.row(tr!("Sidebar text size"), tr!(SIDEBAR_TEXT_ABOUT), SIDEBAR_TEXT_WORDS, sidebar_text),
             // The two interface styles, a picture of each (build119): a tall row that stands AFTER every row that a script clicks without scrolling
             // in a window 700 high (`what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it`), as the row `Pane style` does.
+            // The line that says the two choices of where the tabs stand are one: under the card whose rows are about the list, so it moves no row that is above it.
+            Item::Note(tr!(TABS_AND_PLACE_NOTE)),
             Item::Heading(tr!("Window style")),
             self.row_chips(tr!("Interface style"), "", INTERFACE_STYLE_WORDS, interface_style),
             // How much of the desktop shows through the Glass (`glass_amount`): under the two cards that say what the Glass is, before the rows that open lists (a row above the cards would push

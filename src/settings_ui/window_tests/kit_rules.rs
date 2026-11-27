@@ -26,7 +26,7 @@ pub(super) fn pieces_of(items: &[Item]) -> Vec<Piece> {
                 0 => Some(Piece::Other),
                 rows => Some(Piece::Fold(group.id.to_string(), rows)),
             },
-            Item::About(_) | Item::Block { .. } | Item::Card { .. } | Item::Trouble(_) | Item::Banner(_) => Some(Piece::Other),
+            Item::About(_) | Item::Block { .. } | Item::Card { .. } | Item::Trouble(_) | Item::Banner(_) | Item::Note(_) => Some(Piece::Other),
         });
         after_heading = heading;
     }

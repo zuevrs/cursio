@@ -687,6 +687,9 @@ enum Item {
     /// The banner at the top of a page (`banner.rs`, b3525): a title, the words under it and what mends it at its end, 8 under what is over it. It is a thing of the page as a whole and
     /// is not looked through by a search.
     Banner(banner::Banner),
+    /// A quiet line with the mark of a note under a card, about two controls of the page that act on each other (`SettingsView::note_line`). Nothing to press, and not looked through by a
+    /// search: the controls it is about are found where they are.
+    Note(&'static str),
 }
 
 /// What a press does that is not the press on a control itself: the row of a switch hears the press on its words as a press on the switch.
@@ -802,7 +805,7 @@ fn searchable(items: &[Item], group: Option<&'static str>, into: &mut Vec<(&'sta
             Item::Block { label, words, .. } | Item::Card { label, words, .. } if !label.is_empty() => into.push((*label, String::new(), *words, group)),
             Item::Block { .. } | Item::Card { .. } => {}
             Item::Advanced(inner) => searchable(&inner.items, Some(inner.id), into),
-            Item::Heading(_) | Item::Trouble(_) | Item::About(_) | Item::Break | Item::Pointer(_) | Item::Banner(_) => {}
+            Item::Heading(_) | Item::Trouble(_) | Item::About(_) | Item::Break | Item::Pointer(_) | Item::Banner(_) | Item::Note(_) => {}
         }
     }
 }
@@ -3658,6 +3661,11 @@ impl SettingsView {
                             .child(line)
                             .into_any_element(),
                     );
+                    last = Laid::Card;
+                }
+                // A note stands under the card it is about, and what follows it is a heading or a card, which has its own room over it.
+                Item::Note(words) => {
+                    laid.push(self.note_line(words).into_any_element());
                     last = Laid::Card;
                 }
                 // The banner has its 8 of room over it itself (`banner.rs`); what follows it is a heading or a card, which has its own over it.
