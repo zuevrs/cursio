@@ -51,7 +51,7 @@
 use gpui_kit::base::motion::{Transition, transition};
 use gpui_kit::base::{ScrollBounce, ScrollBounceMotion, ScrollbarHandle};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarAxis};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, IconName, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -158,6 +158,13 @@ pub(super) const FADE: f32 = 24.0;
 
 /// How wide the strip at the right edge is that the foot leaves to the scrollbar.
 const SCROLLBAR: f32 = 12.0;
+
+/// The ink of the Thread's scrollbar as a share of the text's own colour: the thumb at rest, with the pointer on it and while it is dragged. Cursor's Thread draws its bar in the text colour
+/// at 24 per cent, and the rest of its bars take it to 34 and to 44. The library's default for a pane is the faintest ink of the words, which is held to read 4.5 : 1 as a word must, and so a
+/// bar in it is a heavy line down the side of a pane that has none of that weight in Cursor.
+const BAR_REST: f32 = 0.24;
+const BAR_HOVER: f32 = 0.34;
+const BAR_DRAG: f32 = 0.44;
 
 /// How the foot of the list lets go of its rows while the way back to the latest is up (`MessageScroller::with_foot`).
 #[derive(Clone)]
@@ -1179,7 +1186,7 @@ impl RenderOnce for MessageScroller {
             // ancestor scroller, and draws the rows out past an end for a pad that goes on past it, over the range that `Padded` gives it, padding and all. Where
             // motion is not wanted it only stops at the ends.
             .child(ScrollBounce::new((root_id.clone(), "bounce"), &padded, rows).enabled(band_on).motion(band()))
-            .vertical_scrollbar(&Thumb { list: list_state.clone(), blank, hand, hints, touch });
+            .child(thread_bar(&Thumb { list: list_state.clone(), blank, hand, hints, touch }, (root_id.clone(), "scrollbar"), tokens.colors.foreground));
 
         div()
             .id(root_id.clone())
@@ -1260,6 +1267,20 @@ fn soft_edge(ground: Hsla, top: bool, visibility: f32) -> AnyElement {
     let band = div().absolute().left_0().right(px(SCROLLBAR)).h(px(FADE)).opacity(visibility).bg(linear_gradient(180., linear_color_stop(from, 0.0), linear_color_stop(to, 1.0)));
     let band = if top { band.top_0() } else { band.bottom_0() };
     crate::probe::named(band, move || (if top { "chat-soft-top" } else { "chat-soft-bottom" }).to_string()).into_any_element()
+}
+
+/// The scrollbar of the list: the library's bar over the list's handle (`Thumb`), laid over the whole box as the library's own layer lays it (`vertical_scrollbar` is this and nothing more,
+/// so the bar is still the last child of the viewport, painted and hit after every row), in the ink of the Thread (`BAR_REST`, `BAR_HOVER` and `BAR_DRAG` of `ink`, the text's colour). Its place,
+/// its width and how it comes and goes are the library's: the thumb stands in the lane that the rows keep clear (`window_tests/list_lane`).
+fn thread_bar(thumb: &Thumb, id: impl Into<ElementId>, ink: Hsla) -> impl IntoElement {
+    div().absolute().inset_0().child(
+        Scrollbar::new(thumb).id(id).axis(ScrollbarAxis::Vertical).viewport_from_layout().styles(|styles| {
+            styles
+                .thumb(|style| style.bg(ink.opacity(BAR_REST)))
+                .thumb_hover(|style| style.bg(ink.opacity(BAR_HOVER)))
+                .thumb_active(|style| style.bg(ink.opacity(BAR_DRAG)))
+        }),
+    )
 }
 
 /// What takes the turns of a mouse wheel over the list and glides the rows for them (`wheel`); it draws nothing. Its listener is registered in the capture
