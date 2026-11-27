@@ -1473,6 +1473,11 @@ mod switch_guess_tests;
 #[path = "switch_lookup_slow_tests.rs"]
 mod switch_lookup_slow_tests;
 
+// Every agent that is asked for its sessions, from its own screen to the conversation that it names after it is asked (his A1135b).
+#[cfg(all(test, feature = "offscreen", unix))]
+#[path = "switch_lookup_table_tests.rs"]
+mod switch_lookup_table_tests;
+
 // A Thread that went on with another agent and was not spoken to since keeps its rows over a trip to the agent's own screen and back.
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_trip_rows_tests.rs"]
