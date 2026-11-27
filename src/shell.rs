@@ -972,7 +972,7 @@ impl Shell {
     /// that is not on the list, which is every computer that nobody disconnected.
     fn connect_pick(&self, name: &str) -> Option<Pick> {
         machines::presence::is_in(&self.config.computers_disconnected, name)
-            .then(|| Pick::ComputersDisconnected(machines::presence::without(&self.config.computers_disconnected, name)))
+            .then(|| Pick::ComputersDisconnected(machines::presence::list_after(&self.config.computers_disconnected, name, machines::presence::Verb::Connect)))
     }
 
     /// Lets go of every computer that the file lists as disconnected, as removing it lets go of it: its window, its chip and its tabs in the list go, and what runs there carries on. Its entry
