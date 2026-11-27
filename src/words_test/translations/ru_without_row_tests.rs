@@ -21,12 +21,13 @@ const RU_WITHOUT_ROW: [(&str, usize); 7] = [
     // Raised to 867 where the third slice of the Workspace files was put behind the language layer (`i18n_workspace_c`, his A1033): 544 texts of the area are asked for through `tr!`, `tr_f!`, `tr_n!` and
     // `tr_const!` that were bare, and the slice writes only the three rows that its own tests read, so 407 more texts have no row yet (460 were found on main, 867 are found now: the scanner of this file said so).
     // The rows of the area are still to come, as those of Other window files are; the pack that writes them lowers this row to what is left.
+    // Lowered where batch 95 (the keys, the Services, the Diagnostics cards and the screen reader's names) met the three: Settings 723 to 719 and Thread 1075 to 1073 (the scanner of this file said so on the sum).
     // Lowered where the batches 89, 90 and 92 of 2026-11-27 met in one landing: 867 to 861, 729 to 723, 1086 to 1075, 329 to 328, 568 to 564 and 205 to 204 (the scanner of this file said so on the sum;
     // each batch alone was scanned on its own base).
     ("Workspace", 861),
     // 729 where the third slice of the Settings files (his A1033) asks for 303 more texts through `tr!` before their rows are written, as the last slice of Other window files did: the rows of this area are still to come.
-    ("Settings", 723),
-    ("Thread", 1075),
+    ("Settings", 719),
+    ("Thread", 1073),
     ("Other window files", 328),
     ("Palette", 564),
     ("Rail, Manager, Board", 0),

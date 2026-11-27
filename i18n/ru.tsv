@@ -1453,7 +1453,6 @@ Stuck for {held}	Не восстанавливается уже {held}
 Answers in {time}	Отвечает за {time}
 {n} pane, kept by a server that outlives the window	{n} панель, её держит сервер, который переживёт окно	{n} панели, их держит сервер, который переживёт окно	{n} панелей, их держит сервер, который переживёт окно
 {n} pane, kept by a server that goes with the window	{n} панель, её держит сервер, который закроется вместе с окном	{n} панели, их держит сервер, который закроется вместе с окном	{n} панелей, их держит сервер, который закроется вместе с окном
-Panes	Панели
 Explain	Объяснение
 Runs	Запуски
 Schemes you made or brought from another terminal	Схемы, которые вы сделали или принесли из другого терминала
@@ -3624,7 +3623,6 @@ In the config file (Open config file, at the left), in the entry of that Compute
 The name of this PC and the place of Cursio could not be read, so there is nothing to type yet.	Имя этого ПК и место Cursio прочитать не удалось, так что вводить пока нечего.
 To do	Нужно сделать
 Not sure	Неясно
-Waiting	Ждёт
 Everyone	Все
 Users	Пользователи
 Authenticated Users	Прошедшие проверку
@@ -3758,7 +3756,6 @@ Select Update Channel...	Выбрать канал обновлений...
 Channel	Канал
 Update channel	Канал обновлений
 Select Update Automation...	Выбрать автоматизацию обновлений...
-Updates	Обновления
 Update automation	Автоматизация обновлений
 Stable	Стабильный
 Look for updates	Проверять обновления
