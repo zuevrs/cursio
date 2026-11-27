@@ -19,7 +19,8 @@ impl Units {
         Units(places)
     }
 
-    /// How many UTF-16 units the text has.
+    /// How many UTF-16 units the text has: the Mac's checker is asked for the range of the whole of it (and the tests count with it).
+    #[cfg(any(target_os = "macos", test))]
     pub(super) fn len(&self) -> usize {
         self.0.last().map_or(0, |(units, _)| *units)
     }
