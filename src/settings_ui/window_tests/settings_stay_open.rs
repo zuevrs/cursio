@@ -7,7 +7,7 @@
 use super::*;
 use crate::config::State;
 use crate::session::Session;
-use crate::settings_ui::{CustomizeStand, SettingsMemory};
+use crate::settings_ui::{CustomizeStand, Place, SettingsMemory};
 use crate::shell::Shell;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -248,4 +248,38 @@ fn the_sheet_of_customize_keeps_nothing_for_the_settings(cx: &mut TestAppContext
     assert!(cx.update(|cx| SettingsMemory::of(view.read(cx), cx)).is_some(), "the settings keep their place");
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_customize(None, None, window, cx))).expect("the window is open");
     assert!(cx.update(|cx| SettingsMemory::of(view.read(cx), cx)).is_none(), "the sheet has no pages, no search of its own here and no folds: it keeps nothing");
+}
+
+#[gpui_kit::test]
+fn the_door_of_the_sheet_to_a_page_turns_the_sheet_that_is_open_into_the_settings_there(cx: &mut TestAppContext) {
+    let _stand = CustomizeStand::new("stay-open-show");
+    let o = shelled(cx);
+    let open_the_sheet = |cx: &mut TestAppContext| {
+        o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.open_customize(None, None, window, cx))).expect("the window is open");
+        settle(cx, &o);
+        let sheet = open_one(cx, &o);
+        assert!(cx.update(|cx| sheet.read(cx).is_sheet()), "the sheet is open");
+        sheet
+    };
+    let tell = |cx: &mut TestAppContext, sheet: &Entity<SettingsView>, place: Place| {
+        sheet.update(cx, |_, cx| cx.emit(SettingsEvent::Show(place)));
+        settle(cx, &o);
+    };
+    for (place, page) in [(Place::Tools, Page::Tools), (Place::Teach, Page::Agents), (Place::Plugins, Page::Plugins)] {
+        let sheet = open_the_sheet(cx);
+        tell(cx, &sheet, place);
+        let now = open_one(cx, &o);
+        assert_eq!(now.entity_id(), sheet.entity_id(), "{place:?}: the sheet that was open is the settings now, and no other was made");
+        assert!(!cx.update(|cx| now.read(cx).is_sheet()), "{place:?}: with the pages beside it");
+        assert_eq!(page_of(cx, &now), page, "{place:?}: on the page that the door leads to");
+        let in_them = cx.update_window(o.handle, |_, window, cx| now.read(cx).has_keyboard(window, cx)).expect("the window is open");
+        assert!(in_them, "{place:?}: the keyboard is in the settings");
+        // The next opening is where the door led.
+        key(cx, &o, "cmd-,");
+        assert!(!is_open(cx, &o), "{place:?}: the key puts them away");
+        key(cx, &o, "cmd-,");
+        let again = open_one(cx, &o);
+        assert_eq!(page_of(cx, &again), page, "{place:?}: and opens them there");
+        key(cx, &o, "cmd-,");
+    }
 }
