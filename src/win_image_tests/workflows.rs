@@ -24,7 +24,8 @@ fn no_workflow_runs_the_packaging_or_names_a_file_of_the_windows_release() {
 #[test]
 fn the_release_workflow_is_the_mac_release_and_the_native_windows_job_waits_for_a_machine() {
     let release = read(".github/workflows/release.yml").to_lowercase();
-    for needle in ["windows", ".ps1", "pwsh"] {
+    // b2450: the Mac app carries the program for Windows computers (CURSIO_WINDOWS_EXE, cursio-windows-x86_64.exe), so the word is in the file; the Windows IMAGE and a Windows job are not.
+    for needle in [".ps1", "pwsh", "runs-on: windows", "windows-latest", "windows-2"] {
         assert!(!release.contains(needle), "release.yml has `{needle}`: it is the Mac release and is not touched by the Windows image");
     }
     let windows = unix(&read(".github/workflows/windows.yml"));
