@@ -1,5 +1,5 @@
-//! Settings, Computers: the block `SSH agent` (his A1065: b3513 the choice of where ssh finds its keys; the rows under it come with the items that follow). It stands once the list has a computer, as the switch
-//! `Only online` does, so a page with none is as short as it was (`page_fits.rs`); the choice is `System`, `On this Mac` (a Mac's only) and `Custom`, and a press on a word picks it.
+//! Settings, Computers: the block `SSH agent` (his A1065: b3513 the choice of where ssh finds its keys; the rows under it come with the items that follow). It stands with no computer in the list too
+//! (`computers_empty.rs`; it stood once the list had one, as the switch `Only online` still does); the choice is `System`, `On this Mac` (a Mac's only) and `Custom`, and a press on a word picks it.
 
 use super::keyboard_page::touch;
 use super::*;
@@ -24,12 +24,13 @@ fn found(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Setting
     cx.update(|cx| view.read(cx).results_shown.iter().filter(|(page, ..)| *page == Page::Computers).map(|(_, title, ..)| *title).collect())
 }
 
+// MENDED to the new fact (`computers_empty.rs`): the block stands with no computer too, and the switch `Only online` is what waits for the first one.
 #[gpui_kit::test]
-fn the_block_stands_once_the_list_has_a_computer_and_not_before(cx: &mut TestAppContext) {
+fn the_block_stands_with_no_computer_and_with_one_and_the_switch_only_online_waits_for_the_first(cx: &mut TestAppContext) {
     {
         let (_guard, handle, _view) = settings_window(cx, Page::Computers, &Config::default());
         let boxes = drawn(cx, handle);
-        assert!(!boxes.has("ssh-agent-card"), "a page with no computer is as short as it was: {:?}", boxes.0.keys().collect::<Vec<_>>());
+        assert!(boxes.has("ssh-agent-card") && !boxes.has("computers-only-online"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     }
     // The lock of the windows is let go before the next window is opened: a test that held both would wait for itself.
     let (_guard, handle, _view) = settings_window(cx, Page::Computers, &with_a_computer());
@@ -38,7 +39,7 @@ fn the_block_stands_once_the_list_has_a_computer_and_not_before(cx: &mut TestApp
 }
 
 #[gpui_kit::test]
-fn the_search_finds_the_block_by_what_it_is_about_and_only_where_the_page_has_it(cx: &mut TestAppContext) {
+fn the_search_finds_the_block_by_what_it_is_about_with_a_computer_and_without_one(cx: &mut TestAppContext) {
     {
         let (_guard, handle, view) = settings_window(cx, Page::Appearance, &with_a_computer());
         for query in ["ssh agent", "keychain", "address", "ssh-add"] {
@@ -46,7 +47,7 @@ fn the_search_finds_the_block_by_what_it_is_about_and_only_where_the_page_has_it
         }
     }
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    assert!(!found(cx, handle, &view, "ssh agent").contains(&"SSH agent"), "with no computer the page has no block, and the search has none for it");
+    assert!(found(cx, handle, &view, "ssh agent").contains(&"SSH agent"), "the page has the block with no computer, and the search has it for the page");
 }
 
 #[gpui_kit::test]
@@ -237,12 +238,13 @@ fn a_change_made_while_the_page_is_away_is_not_asked_about_until_the_page_is_ope
     assert!(line(cx, &view).contains("standing Some(Keys(2))"), "{}", line(cx, &view));
 }
 
+// MENDED to the new fact (`computers_empty.rs`): a page with no computer has the block, so it asks the agent once and says what it answered, as a page with one does.
 #[gpui_kit::test]
-fn a_page_with_no_computer_asks_nothing_and_has_no_line(cx: &mut TestAppContext) {
+fn a_page_with_no_computer_asks_the_agent_once_and_has_its_line_too(cx: &mut TestAppContext) {
     say_in_test(Standing::Keys(2), &[]);
     let (_guard, handle, view) = settings_window(cx, Page::Computers, &Config::default());
-    assert!(line(cx, &view).is_empty(), "no block, no line: {}", line(cx, &view));
-    assert!(!drawn(cx, handle).has("ssh-agent-status"));
+    assert!(line(cx, &view).contains("standing Some(Keys(2)) asking false"), "{}", line(cx, &view));
+    assert!(drawn(cx, handle).has("ssh-agent-status"));
 }
 
 use super::super::ssh_agent_block::identity_words;

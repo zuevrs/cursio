@@ -31,6 +31,11 @@ pub(super) fn only_online_about() -> &'static str {
 pub(super) const ONLY_ONLINE_WORDS: &str =
     "only online computers computer connected not connected offline unreachable hide hidden leave out list tabs sidebar ssh machines hosts reachable show every all";
 
+/// What the list says under its card while this Mac is the only computer: the sentence, what a computer is for, and an address to type as a real one looks (`no_computers_state`).
+const NO_COMPUTERS: &str = tr_const!("No other computers yet");
+const NO_COMPUTERS_HINT: &str = tr_const!("Add one that ssh can reach, and its tabs and panes open in this window");
+const NO_COMPUTERS_EXAMPLE: &str = "me@studio.local";
+
 /// Where the words under the line of a computer start: under its name, past the dot and the gap after it.
 pub(super) const UNDER_NAME: f32 = controls::MD + 8.0 + controls::MD;
 
@@ -2014,15 +2019,18 @@ impl SettingsView {
             },
         ];
         // The one line under the page, where nothing above it moves for it: where the list is kept and when Cursio connects
-        // (`build134_rex_small_words`). It speaks of a list, so it stands once there is one; a page with none is as short as it was, and
-        // `page_fits` says that it needs no scrolling at 640 points.
-        if !self.config.machines.is_empty() {
+        // (`build134_rex_small_words`). It speaks of a list, so it stands once there is one.
+        let listed = !self.config.machines.is_empty();
+        if listed {
             // The switch `Only online` (`computers_only_online`, his A1046c) is about that list as well, so it stands once there is a computer in it, and stands last, after the block that names this Mac as that block does
             // among the first three: what stands above it does not move, which is what the scripts that press the controls of this page without scrolling look for. The search has it under the same condition (`searchable_plan`).
             let only_online = self.switch("computers-only-online", self.config.computers_only_online, Pick::ComputersOnlyOnline, cx);
             items.push(self.row(tr!("Only online"), only_online_about(), ONLY_ONLINE_WORDS, only_online));
-            // The block of the agent that ssh asks for keys stands under the same condition (a computer over ssh is what it is for), after that row, so that nothing above it moves.
-            items.push(Item::Block { label: tr!("SSH agent"), words: super::ssh_agent_block::SSH_AGENT_WORDS, body: self.ssh_agent_block(window, cx).into_any_element() });
+        }
+        // The block of the agent that ssh asks for keys stands whether or not there is a computer (Rex Beta's page has its SSH group always): a person who has none yet is the one who wants to know that
+        // ssh can reach their keys before the first is added. It follows the row above where there is one, so that nothing above it moves.
+        items.push(Item::Block { label: tr!("SSH agent"), words: super::ssh_agent_block::SSH_AGENT_WORDS, body: self.ssh_agent_block(window, cx).into_any_element() });
+        if listed {
             items.push(Item::About(page_words::COMPUTERS_FOOTER));
         }
         items
@@ -2444,7 +2452,20 @@ impl SettingsView {
         if rows.len() == 1 && !typed.is_empty() {
             rows.push(self.no_computer_matches());
         }
+        // Where there is no computer but this one the card says what the list is for under this Mac's line, and the one button that takes the person to the field stands under the card (Rex Beta's list is
+        // a card of that kind).
+        let empty = self.config.machines.is_empty();
+        if empty {
+            rows.push(self.no_computers_state());
+        }
         let filter = self.computers_have_a_filter().then(|| self.computers_filter(window, cx));
+        let add_first = empty.then(|| {
+            named(
+                widgets::button("computers-add-first", tr!("Add a computer"), Kind::Secondary, self.theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.show_machines(window, cx))),
+                || "computers-add-first".to_string(),
+            )
+        });
         div()
             .flex_none()
             .flex()
@@ -2453,6 +2474,19 @@ impl SettingsView {
             .child(self.block_title(tr!("Your computers"), ""))
             .children(filter)
             .child(named(self.list_card(rows), || "machine-list".to_string()))
+            .children(add_first.map(|button| div().flex().child(button)))
+    }
+
+    /// What stands in the card under this Mac's line while it is the only computer: a small picture, one sentence, what a computer is for and a real address to type, in the state block's own words
+    /// as the other places that are empty say theirs (`controls::state_block`). Its button stands under the card (`machine_list`).
+    fn no_computers_state(&self) -> Div {
+        let mono = SharedString::from(self.config.font.family.clone());
+        let block = controls::state_block(controls::Phase::Empty, controls::Room::Page, tr!(NO_COMPUTERS), &self.theme)
+            .icon(assets::SERVER)
+            .hint(tr!(NO_COMPUTERS_HINT))
+            .example(NO_COMPUTERS_EXAMPLE, mono)
+            .named("computers-empty");
+        div().w_full().py(px(controls::MD)).child(block)
     }
 
     /// A way to add a computer: where ssh goes, in one field, and the names that the ssh config gives. What it is called is asked for

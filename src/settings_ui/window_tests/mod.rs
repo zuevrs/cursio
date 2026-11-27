@@ -612,6 +612,8 @@ mod interface_font_row;
 mod list_buttons_row;
 // The block `SSH agent` of the Computers page: the choice (b3513) and the rows that the items after it add to the block.
 mod ssh_agent;
+// His A1119, the Computers page: the card of the list that says what it is for while this Mac is the only computer, and the block `SSH agent` with no computer.
+mod computers_empty;
 // What the open part of a computer lets a person choose: the picture (b3510), the field over the list (b3511), the switch for the list of the tabs (b3512).
 mod computer_looks;
 // The row `Pane head` at the end of the look's rows of Appearance: Always, On hover or Hidden; a press on each picks it, and the search finds the row.

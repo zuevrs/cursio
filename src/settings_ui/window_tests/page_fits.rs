@@ -26,7 +26,10 @@ fn can_go(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> f32 {
 /// DELETED for the Dictation page (b3379, and said here on purpose: a pin of the window's size): the block `Words that send` (a title and its sentence, a field with two buttons and a line under
 /// it) stands at the foot of that page now, so it is longer than any of the windows measured here (it goes down 222.5 points at 640 and 18.5 at 900 and 1000), and the row `(Page::Dictation, 45.0)`
 /// and the page's place in the list of the first test are gone. The Terminal page, which has a block at its foot too, is not in this test either.
-const GOES_DOWN_AT_640: &[(Page, f32)] = &[(Page::Computers, 46.5)];
+/// DELETED (`computers_empty.rs`, and said here on purpose: a pin of the page's length is a look): the entry `(Page::Computers, 46.5)` and the page's place in the list of the first test. A page
+/// with no computer says what the list is for under its card (a picture, a sentence, a line and a button) and has the block `SSH agent` as well, so it is longer than any of the windows measured here
+/// and a number read off its rows would be mended at every row that comes.
+const GOES_DOWN_AT_640: &[(Page, f32)] = &[];
 
 /// The points a page may go down at a window `width` wide: none, but for the pages of `GOES_DOWN_AT_640` at the narrowest.
 fn may_go_down(page: Page, width: f32) -> f32 {
@@ -50,7 +53,7 @@ fn a_page_whose_rows_all_fit_has_nothing_to_scroll_at_640_900_and_1000_points(cx
     let mut faults = Vec::new();
     // Projects is not in this list since the pack of Settings rows (pack_wv_set_links, items 4, 5, 8 and 9) put the block of the branch prefix, the folder of Worktrees and two switches on
     // its page: it is longer than the window now, and is measured in the last test of this file, with the pages that are. Dictation is not in it either (b3379, `GOES_DOWN_AT_640`).
-    for page in [Page::Computers, Page::Schedules, Page::Plugins] {
+    for page in [Page::Schedules, Page::Plugins] {
         for width in [640.0, 900.0, 1000.0] {
             if page == Page::Projects && width < 700.0 {
                 continue;
@@ -86,13 +89,9 @@ fn a_mac_that_ssh_names_computers_on_gives_the_computers_page_one_row_of_them_an
         (crate::machines::Found::Config, "From your ssh config", 10),
     ] {
         let (_guard, handle, view) = settings_window(cx, Page::Computers, &Config::default());
-        let boxes = narrow(cx, handle, 640.0, 900.0);
-        let bare_goes = can_go(cx, &view);
-        assert!(
-            bare_goes < may_go_down(Page::Computers, 640.0) + 0.5,
-            "with no ssh names the Computers page fits a body of {:?} at 640 but for the lead of its head, and yet it goes {bare_goes} points down",
-            boxes.at("settings-body")
-        );
+        narrow(cx, handle, 640.0, 900.0);
+        // DELETED (`computers_empty.rs`): the assertion that the bare page goes down by no more than the lead of its head, a pin of the page's length (see `GOES_DOWN_AT_640`); what the row of names
+        // adds to it is still measured against the bare page below.
         // How long the page is: a window too short for it says by how much, so the page is the body's height and that. (None: it fits even there.)
         let length = |cx: &mut TestAppContext| {
             [600.0, 500.0].into_iter().find_map(|height| {
