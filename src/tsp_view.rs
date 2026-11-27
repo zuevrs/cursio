@@ -265,10 +265,12 @@ fn rich(value: Option<&Value>, theme: &Theme) -> (String, Vec<(Range<usize>, Hig
     }
 }
 
-/// The start of some text that is at most `most` bytes long, cut between two characters.
+/// The start of some text that is at most `most` bytes long, cut where a whole cluster ends (a flag, a family of emoji or a letter with its accents is never torn). A
+/// cluster that is longer than `most` by itself is cut between two characters, so that what is clipped is not left empty.
 fn clip(text: &str, most: usize) -> &str {
-    if text.len() <= most {
-        return text;
+    let kept = crate::graphemes::head_bytes(text, most);
+    if !kept.is_empty() || text.is_empty() {
+        return kept;
     }
     let mut end = most;
     while !text.is_char_boundary(end) {
@@ -2559,6 +2561,8 @@ mod hostile_tests;
 mod escapes_tests;
 #[cfg(test)]
 mod picture_tests;
+#[cfg(test)]
+mod clip_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
