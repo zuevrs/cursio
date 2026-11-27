@@ -833,3 +833,7 @@ mod crate_name_tests;
 #[path = "plugin_scaffold_languages_tests.rs"]
 mod languages_tests;
 
+// What the guides say of the wire between a plugin and the host.
+#[cfg(test)]
+#[path = "plugin_scaffold_wire_words_tests.rs"]
+mod wire_words_tests;
