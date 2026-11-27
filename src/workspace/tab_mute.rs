@@ -36,6 +36,16 @@ impl Muted {
         if on { self.tabs.insert(tab) } else { self.tabs.remove(&tab) }
     }
 
+    /// Mutes every one of `tabs`, or lets every one of them speak again (the menu of the chosen tabs does it for the lot, `tab_group.rs`). Whether any of them changed.
+    pub(super) fn set_all(&mut self, tabs: &[u64], on: bool) -> bool {
+        tabs.iter().fold(false, |changed, tab| self.set(*tab, on) | changed)
+    }
+
+    /// Whether every one of `tabs` is muted: the line of the menu of a group then lets them speak again, and in any other case it mutes them all. No tabs at all are not "all muted".
+    pub(super) fn all(&self, tabs: &[u64]) -> bool {
+        !tabs.is_empty() && tabs.iter().all(|tab| self.is(*tab))
+    }
+
     /// Lets go of the tabs that the window does not have any more: `alive` says which it has.
     pub(super) fn forget_gone(&mut self, alive: impl Fn(u64) -> bool) {
         self.tabs.retain(|tab| alive(*tab));
@@ -57,6 +67,15 @@ impl Workspace {
             return;
         }
         if self.muted.set(tab, on) {
+            self.touch(cx);
+            cx.notify();
+        }
+    }
+
+    /// Mutes the tabs with these ids, or lets them all speak again, as one step (the line `Mute N tabs` of the menu of the chosen tabs): the layout is told once, and only when a tab changed.
+    pub(super) fn set_tabs_muted(&mut self, tabs: &[u64], on: bool, cx: &mut Context<Self>) {
+        let here: Vec<u64> = tabs.iter().copied().filter(|tab| self.tabs.iter().any(|candidate| candidate.id == *tab)).collect();
+        if self.muted.set_all(&here, on) {
             self.touch(cx);
             cx.notify();
         }
@@ -110,6 +129,23 @@ mod tests {
         assert!(muted.set(4, false));
         assert!(!muted.set(4, false), "a tab that speaks is let speak and nothing changes");
         assert!(muted.is_empty());
+    }
+
+    #[test]
+    fn a_group_is_muted_or_let_speak_in_one_step_and_the_line_that_lets_it_speak_is_for_a_group_that_is_all_muted() {
+        let mut muted = Muted::default();
+        assert!(!muted.all(&[]), "no tabs at all are not all muted");
+        assert!(!muted.all(&[1, 2, 3]));
+        assert!(muted.set(2, true));
+        assert!(!muted.all(&[1, 2, 3]), "one of three muted: the line mutes the other two");
+        assert!(muted.set_all(&[1, 2, 3], true), "the two that spoke are muted now");
+        assert!(muted.all(&[1, 2, 3]) && muted.is(1) && muted.is(3));
+        assert!(!muted.set_all(&[1, 2, 3], true), "the same word again changes nothing");
+        assert!(muted.set(9, true));
+        assert!(muted.set_all(&[1, 2, 3], false), "all three speak again");
+        assert!(!muted.is(1) && !muted.is(2) && !muted.is(3), "the three are let speak");
+        assert!(muted.is(9), "and a tab that was not in the group stays muted");
+        assert!(!muted.set_all(&[1, 2, 3], false), "and again changes nothing");
     }
 
     #[test]

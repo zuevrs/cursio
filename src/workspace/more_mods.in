@@ -1,3 +1,4 @@
 // The modules that are added to the window from now on, one line each: `mod name;`, or `#[cfg(...)] mod name;` with the attribute on the SAME line.
 // `workspace.rs` reads this file with `include!`, at its top. Git merges it by union (`.gitattributes`), so two changes that each add a line here do not stop at a conflict,
 // as they did at the long list of `workspace.rs`; a union keeps a line that stands on both sides once, which is why an attribute never stands on a line of its own over a `mod` here.
+mod tab_group;
