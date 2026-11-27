@@ -22,6 +22,11 @@ fn carry_of(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Option<(Car
     with(cx, scene.1, &scene.2, |_, _, _| record_now(pane, Looked { rows: true, ready: true, field: true, ..Looked::default() })).and_then(|record| record.carry())
 }
 
+/// Why the Thread of `pane` says that it began anew (`Terminal::why_anew`), as the window reads it to choose the sentence.
+fn why_of(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Option<Why> {
+    with(cx, scene.1, &scene.2, |ws, _, cx| ws.panes[&pane].terminal.read(cx).why_anew())
+}
+
 /// The agents whose card says that they can be asked for the sessions of a folder.
 fn asked_products() -> Vec<Product> {
     Product::all().iter().copied().filter(|product| product.spec().asked_sessions.is_some()).collect()
@@ -118,6 +123,10 @@ fn every_asked_agent_that_says_it_has_none_begins_the_thread_anew_and_is_not_bla
         if row != Some((Carried::No, Why::AgentSaidNone)) {
             wrong.push(format!("{}: the row of the start says {row:?} for an agent that named none", ground.product.name()));
         }
+        let said = why_of(cx, &scene, new);
+        if said != Some(Why::AgentSaidNone) {
+            wrong.push(format!("{}: the Thread says {said:?} of why it begins anew, for an agent that named none", ground.product.name()));
+        }
     }
     assert!(wrong.is_empty(), "these agents did not begin a new Thread for an answer that said none:\n{}", wrong.join("\n"));
 }
@@ -144,6 +153,10 @@ fn every_asked_agent_that_says_nothing_is_waited_for_to_the_ceiling_and_is_one_t
         if row != Some((Carried::No, Why::NoAnswerInTime)) {
             wrong.push(format!("{}: the row of the start says {row:?} for an agent that did not say in time", ground.product.name()));
         }
+        let said = why_of(cx, &scene, new);
+        if said != Some(Why::NoAnswerInTime) {
+            wrong.push(format!("{}: the Thread says {said:?} of why it begins anew, for an agent that did not say in time", ground.product.name()));
+        }
     }
     assert!(wrong.is_empty(), "these agents were not told apart as ones that did not say:\n{}", wrong.join("\n"));
 }
@@ -165,6 +178,10 @@ fn two_screens_of_each_asked_agent_in_one_folder_ask_nobody_and_the_thread_begin
         let row = carry_of(cx, &scene, new);
         if row != Some((Carried::No, Why::Rival)) {
             wrong.push(format!("{}: the row of the start says {row:?} for two screens of one agent in one folder", ground.product.name()));
+        }
+        let said = why_of(cx, &scene, new);
+        if said != Some(Why::Rival) {
+            wrong.push(format!("{}: the Thread says {said:?} of why it begins anew, for two screens of one agent in one folder", ground.product.name()));
         }
     }
     assert!(wrong.is_empty(), "these agents were asked, or did not begin a new Thread:\n{}", wrong.join("\n"));
@@ -188,4 +205,5 @@ fn the_screen_of_an_agent_that_has_no_list_begins_a_new_thread_at_once_and_it_is
     assert!(!ended.command.contains("--resume"), "and it is not started to go back to anything: {}", ended.command);
     assert!(took < slack_below(Duration::from_secs(8), crate::asked::WITHIN_SWITCH), "an agent that says at once that it has no list is not waited for to the ceiling: {took:?}");
     assert_eq!(carry_of(cx, &scene, new), Some((Carried::No, Why::AgentSaidNone)), "its row says that the agent named none, which is what it did");
+    assert_eq!(why_of(cx, &scene, new), Some(Why::AgentSaidNone), "and the Thread says the same reason in its own words");
 }

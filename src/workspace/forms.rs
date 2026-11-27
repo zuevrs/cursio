@@ -632,8 +632,7 @@ impl Workspace {
             && switch.from == Form::Chat
             && let Some(held) = held.as_mut()
         {
-            let asked = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(crate::chat_states::something_was_asked);
-            held.then_says = Some(Self::begins_anew_words(switch.product.name(), asked));
+            held.then_says = Self::begins_anew_because(switch.product.name(), carry.1);
         }
         // A folder that is gone while the pane stands in it: the form that opens is started where the server is (it starts a pane whose folder is gone where it is itself) and its agent
         // looks for the session in a folder that has none, so the person would see the agent's own error and no word of why. The pane says it once, as a restart does (`restore`, b436).
@@ -727,7 +726,10 @@ impl Workspace {
             && touched
             && let Some(pane) = new.and_then(|new| self.panes.get(&new))
         {
-            pane.terminal.update(cx, |terminal, _| terminal.begins_anew());
+            pane.terminal.update(cx, |terminal, _| {
+                terminal.begins_anew();
+                terminal.says_why_anew(carry.1);
+            });
         }
     }
 
@@ -968,6 +970,19 @@ impl Workspace {
             tr_f!("{agent} could not find the earlier messages, so its screen starts a new one.", agent = agent)
         } else {
             tr_f!("This Thread has no messages yet, so {agent} starts empty.", agent = agent)
+        }
+    }
+
+    /// What the screen that a Thread was switched to says of why it begins anew, for the reason that the press found (`switch_carry::at_press`): `begins_anew_words` for the two that stand on what
+    /// the Thread had (nothing was asked in it, or something was and the agent's files do not hold it) and for what the files cannot tell apart; a sentence of its own where another screen of the
+    /// agent stands in the folder, which cannot tell whose messages are whose. None where the earlier messages were found: a beginning is not there to be said.
+    pub(super) fn begins_anew_because(agent: &str, why: crate::switch_timeline::Why) -> Option<String> {
+        use crate::switch_timeline::Why as Cause;
+        match why {
+            Cause::Found => None,
+            Cause::NothingAsked => Some(Self::begins_anew_words(agent, false)),
+            Cause::Rival => Some(tr_f!("{agent} has another screen open in this folder, so it cannot tell which earlier messages were this Thread's, and its screen starts a new one.", agent = agent)),
+            Cause::NoAnswerInTime | Cause::AgentSaidNone | Cause::FileMissing | Cause::Other => Some(Self::begins_anew_words(agent, true)),
         }
     }
 
@@ -1247,6 +1262,9 @@ impl Workspace {
                 pane.terminal.update(cx, |terminal, cx| {
                     if unanswered && session.is_none() {
                         terminal.lookup_unanswered();
+                    } else if session.is_none() {
+                        // It answered and named none: the Thread says that, and not that it could not find the messages (`chat_states::anew_because`).
+                        terminal.says_why_anew(crate::switch_timeline::Why::AgentSaidNone);
                     }
                     terminal.finish_switch_lookup(resume_input, session, cx);
                 });
@@ -1580,6 +1598,10 @@ mod switch_ahead;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_carry_tests.rs"]
 mod switch_carry_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_anew_words_tests.rs"]
+mod switch_anew_words_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_unwritten_tests.rs"]

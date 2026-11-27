@@ -456,6 +456,9 @@ pub struct Terminal {
     /// The conversation here began anew where the one it was switched from could not be found (see `begins_anew`). Gone with the
     /// program.
     began_anew: bool,
+    /// Why the earlier messages did not come along where this conversation began anew, as the switch found it out (`Why`): said where `began_anew` is (`says_why_anew`), and read by
+    /// `why_anew` for the line that the Thread says (`chat_states::anew_because`). Gone with the program.
+    anew_why: Option<crate::switch_timeline::Why>,
     /// The session whose kept title was last looked for (`thread_titles`): a Thread asks once for each session it comes to, and what the agent
     /// says after that is the agent's.
     title_tried: Option<String>,
@@ -765,6 +768,7 @@ impl Terminal {
             carry_on_pending: None,
             quiet_note: None,
             began_anew: false,
+            anew_why: None,
             title_tried: None,
             running_since: None,
             typed_start: false,
@@ -1528,6 +1532,21 @@ impl Terminal {
     /// its conversation (`finish_switch_lookup` clears `began_anew`), has no such reason.
     pub fn was_unanswered(&self) -> bool {
         self.unanswered && self.began_anew
+    }
+
+    /// Says why the earlier messages did not come along where this conversation begins anew (`Why`): the reason that the switch found, which the Thread's line says in its own sentence for it
+    /// (`chat_states::anew_because`). It is said where `begins_anew` is; one said of a Thread that did not begin anew is read as none (`why_anew`).
+    pub fn says_why_anew(&mut self, why: crate::switch_timeline::Why) {
+        self.anew_why = Some(why);
+    }
+
+    /// Why a Thread that began anew did: that the agent did not say in time wherever it is so (`was_unanswered`: an agent that said nothing has said nothing of the screen, whatever else was
+    /// found), else the reason that was said (`says_why_anew`), and none where no road said one. None for a Thread that did not begin anew.
+    pub fn why_anew(&self) -> Option<crate::switch_timeline::Why> {
+        if self.was_unanswered() {
+            return Some(crate::switch_timeline::Why::NoAnswerInTime);
+        }
+        if self.began_anew { self.anew_why } else { None }
     }
 
     /// Releases a pane held by [`Self::hold_for_switch_lookup`], optionally replacing its initial command with a resume

@@ -4683,3 +4683,10 @@ commands	команды
 hooks	хуки
 subagents	субагенты
 plugins	плагины
+# What a Thread, or a screen, that begins anew says of why: one sentence for each reason.
+{who} could not find the earlier messages, so this Thread starts a new one.	{who} не нашёл прежние сообщения, поэтому этот Тред начинает новый.
+{agent} could not find the earlier messages, so its screen starts a new one.	{agent} не нашёл прежние сообщения, поэтому его экран начинает новый.
+This Thread has no messages yet, so {agent} starts empty.	В этом Треде пока нет сообщений, поэтому {agent} начинает с пустого экрана.
+{who} named no earlier messages for this screen, so this Thread starts a new one.	{who} не назвал прежних сообщений этого экрана, поэтому этот Тред начинает новый.
+{who} has another screen open in this folder, so it cannot tell which earlier messages were this screen's, and this Thread starts a new one.	У {who} открыт ещё один экран в этой папке, поэтому не удалось понять, какие сообщения были на этом экране, и этот Тред начинает новый.
+{agent} has another screen open in this folder, so it cannot tell which earlier messages were this Thread's, and its screen starts a new one.	У {agent} открыт ещё один экран в этой папке, поэтому не удалось понять, какие сообщения были в этом Треде, и его экран начинает новый.
