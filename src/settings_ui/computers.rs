@@ -2033,6 +2033,11 @@ impl SettingsView {
         if listed {
             items.push(Item::About(page_words::COMPUTERS_FOOTER));
         }
+        // One quiet line, last, where nothing above it moves: git has been several times slower than its work needs (`git_pace`), which on Windows is most often an antivirus that scans what
+        // git opens. A scripted run may say it is so on any system, to have the line drawn.
+        if (super::mac_only::windows_here() || crate::git_pace::drawn_anywhere()) && crate::git_pace::slow().is_some() {
+            items.push(Item::About(tr!(page_words::GIT_SLOW)));
+        }
         items
     }
 

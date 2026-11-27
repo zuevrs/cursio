@@ -481,6 +481,8 @@ mod speech;
 #[cfg(feature = "gui")]
 mod spelling;
 #[cfg(feature = "gui")]
+mod git_pace;
+#[cfg(feature = "gui")]
 mod summon;
 #[cfg(feature = "gui")]
 mod swap_keys;
