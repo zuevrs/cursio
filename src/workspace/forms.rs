@@ -1294,16 +1294,17 @@ fn lookup_ceiling() -> Duration {
     crate::asked::WITHIN_SWITCH
 }
 
-/// The ceiling of the lookup is `within` on this test's thread until the guard is dropped.
-#[cfg(test)]
+/// The ceiling of the lookup is `within` on this test's thread until the guard is dropped. The tests that say it (`switch_lookup_slow_tests`) stand for a Unix, so it is here only where
+/// they are: in a test build of another system it would be a function that nothing calls.
+#[cfg(all(test, unix))]
 fn ceiling_for_test(within: Duration) -> CeilingGuard {
     CeilingGuard(TEST_CEILING.with(|slot| slot.replace(Some(within))))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 struct CeilingGuard(Option<Duration>);
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 impl Drop for CeilingGuard {
     fn drop(&mut self) {
         TEST_CEILING.with(|slot| slot.set(self.0.take()));
