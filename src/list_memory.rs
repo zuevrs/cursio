@@ -27,9 +27,10 @@ pub fn clean(typed: &str) -> Option<String> {
     (!cut.is_empty()).then(|| cut.to_string())
 }
 
-/// Whether two names are the same section: the list does not tell `Review` from `review`.
+/// Whether two names are the same section: the list does not tell `Review` from `review`, nor a name from the same letters written the other way (a letter and its mark apart are the
+/// letter in one character, and the dotted capital `İ` is the `i` of a keyboard).
 fn same(a: &str, b: &str) -> bool {
-    a.to_lowercase() == b.to_lowercase()
+    crate::fold::lower(a) == crate::fold::lower(b)
 }
 
 impl ListMemory {
@@ -371,3 +372,6 @@ mod tests {
         assert_eq!(memory.section_of(10), Some("B"), "the name is found as the list finds a name");
     }
 }
+
+#[cfg(test)]
+mod text_folding_tests;
