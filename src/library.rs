@@ -674,6 +674,19 @@ fn older_skill_text(have: &str) -> Option<bool> {
     })
 }
 
+/// Every text that an older Cursio wrote as the built-in `cursio-plugins` skill, each under a line `%%%% date commit`, as the history of `library.rs` has them; the block called
+/// `now` is today's own and is only there so that a test can tell a change of the skill that leaves its old text out of this list (`library/older_plugins_skill_tests.rs`).
+const OLDER_PLUGINS_SKILL_TEXTS: &str = include_str!("library/older_plugins_skill_texts.txt");
+
+/// Whether `have` is word for word a text that an older Cursio wrote as the built-in `cursio-plugins` skill. Today's text is not in the older blocks of the list, so a copy that is
+/// current says no.
+fn older_plugins_skill_text(have: &str) -> bool {
+    OLDER_PLUGINS_SKILL_TEXTS.split("%%%% ").any(|block| {
+        let Some((label, text)) = block.split_once('\n') else { return false };
+        !label.trim_end().starts_with("now") && text == have
+    })
+}
+
 /// Whether the folder of the built-in skill holds Cursio's two files and nothing else: a file that a person put beside them is theirs, and the
 /// skill is written again by replacing the folder (`add_skill`).
 fn only_cursios_files(dir: &Path) -> bool {
@@ -1310,13 +1323,15 @@ impl Library {
     }
 
     /// Materializes a built-in skill in `skills/<name>/` if it is not already on disk, so a symlink from an agent's
-    /// skills directory resolves to a real `SKILL.md`. A `cursio` skill that is there and that an older Cursio wrote is brought up to today's
-    /// (`refresh_builtin_skill`): it was never written again, and what an agent reads through its link is that file.
+    /// skills directory resolves to a real `SKILL.md`. A `cursio` or `cursio-plugins` skill that is there and that an older Cursio wrote is brought up to today's
+    /// (`refresh_builtin_skill`, `refresh_builtin_plugins_skill`): it was never written again, and what an agent reads through its link is that file.
     pub fn ensure_builtin_skill(&self, name: &str) -> Result<(), String> {
         if self.skill_dir(name).is_dir() {
             // A copy that cannot be read or brought up to date stays as it is: this call promises a real `SKILL.md`, and there is one.
             if name == BUILTIN_CURSIO_SKILL_NAME {
                 let _ = self.refresh_builtin_skill();
+            } else if name == BUILTIN_CURSIO_PLUGINS_SKILL_NAME {
+                let _ = self.refresh_builtin_plugins_skill();
             }
         } else if name == BUILTIN_CURSIO_SKILL_NAME {
             self.add_skill(
@@ -1352,6 +1367,23 @@ impl Library {
             return Ok(false);
         }
         self.add_skill(BUILTIN_CURSIO_SKILL_NAME, BUILTIN_CURSIO_SKILL_DESCRIPTION, &builtin_cursio_skill_body(named), true)?;
+        Ok(true)
+    }
+
+    /// Brings the built-in `cursio-plugins` skill that is in the library up to today's text when the copy is one that Cursio made and is word for word a text that an older Cursio
+    /// wrote (`older_plugins_skill_text`): it was written once and never again, so an agent that was given it a month ago still read `Cursio Plugins (Rust)` and was told of no
+    /// Python or Node. Anything else is left as it is, as for the `cursio` skill (`refresh_builtin_skill`): a skill that a person changed, a copy with no mark of Cursio's, a folder
+    /// with another file beside Cursio's. Whether the file was rewritten.
+    pub fn refresh_builtin_plugins_skill(&self) -> Result<bool, String> {
+        let dir = self.skill_dir(BUILTIN_CURSIO_PLUGINS_SKILL_NAME);
+        if !dir.join(MARKER).is_file() {
+            return Ok(false);
+        }
+        let have = read_capped(&dir.join("SKILL.md"), MAX_SKILL_BYTES)?;
+        if !older_plugins_skill_text(&have) || !only_cursios_files(&dir) {
+            return Ok(false);
+        }
+        self.add_skill(BUILTIN_CURSIO_PLUGINS_SKILL_NAME, BUILTIN_CURSIO_PLUGINS_SKILL_DESCRIPTION, BUILTIN_CURSIO_PLUGINS_SKILL_BODY, true)?;
         Ok(true)
     }
 
@@ -1883,6 +1915,8 @@ mod helper_words_tests;
 mod name_tabs_tests;
 #[cfg(test)]
 mod older_skill_tests;
+#[cfg(test)]
+mod older_plugins_skill_tests;
 #[cfg(test)]
 mod sandbox_note_tests;
 #[cfg(test)]
