@@ -610,13 +610,9 @@ pub fn last_reply_snippet(text: &str) -> Vec<String> {
         .filter(|line| !line.is_empty())
         .take(2)
         .map(|line| {
-            let mut chars = line.chars();
-            let head: String = chars.by_ref().take(95).collect();
-            match (chars.next(), chars.next()) {
-                (Some(_), Some(_)) => format!("{head}\u{2026}"),
-                (Some(last), None) => format!("{head}{last}"),
-                (None, _) => head,
-            }
+            // A line of up to 96 letters is shown whole (one more than the cut, which the ellipsis would only take the place of); a longer one ends at the last whole
+            // cluster within 95 letters, never inside a flag, a family of emoji or a letter with its accents.
+            if line.chars().nth(96).is_none() { line.to_string() } else { format!("{}\u{2026}", crate::graphemes::head(line, 95)) }
         })
         .collect();
     tail.reverse();

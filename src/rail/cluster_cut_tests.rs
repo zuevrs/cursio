@@ -3,6 +3,7 @@
 //! (b132: `monogram` and `host_labels` took `chars().take(n)`, so a tile of an agent called by a family had one man in it).
 
 use super::*;
+use crate::testkit::hostile;
 
 /// What a cut by `char`s tears, and the same cluster in capitals (the letters of a tile are capitals; a mark that joins a letter stays with it).
 const CLUSTERS: [(&str, &str, &str); 5] = [
@@ -48,4 +49,14 @@ fn the_short_word_of_a_computer_is_made_of_whole_letters() {
     // The same four letters at the start: the first three, whole, and the place in the list.
     let (first, second) = (format!("{KI}{KI}{KI}{KI}1"), format!("{KI}{KI}{KI}{KI}2"));
     assert_eq!(host_labels(&[first.as_str(), second.as_str()]), [format!("{KI}{KI}{KI}1"), format!("{KI}{KI}{KI}2")]);
+}
+
+/// The line of a reply that the rail shows is its first 95 letters and an ellipsis, and the cut is where a whole cluster ends: a flag, a family of
+/// emoji, a letter with its accent or a key cap that stands at the 95th letter is left out whole and never torn (`last_reply_snippet` took
+/// `chars().take(95)`).
+#[test]
+fn a_long_line_of_a_reply_is_cut_between_whole_clusters() {
+    hostile::each_cluster_at_the_cut(95, "yy", |what, line, kept| {
+        assert_eq!(last_reply_snippet(line), [format!("{kept}\u{2026}")], "{what} at the 95th letter");
+    });
 }
