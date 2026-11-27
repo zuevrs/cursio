@@ -11,6 +11,8 @@
 //! - `late_ms` is the longest that the window's thread came late, in milliseconds, in the second, to a wake that was due: the time that something kept it from its own work.
 //!   A window that is hidden has its timers slowed by the system, and says the same: a line of a hidden window is not a stall.
 //! - `by` names the other views that were drawn in the second and how many times (`view:times`), the most drawn first (`count`, which the views call when they render), or `none`.
+//!   A list of rows counts under `rows-built` each row that it builds in a frame (the rows that it builds over and under its box too), so a second of a scroll says how many rows a frame cost.
+//! - `load` is the machine's load average over the last minute at the end of the second, where the system says it: a second that was measured is read with it.
 //!
 //! GPUI has its own profiler, with the time inside each draw, behind the feature `profiler` of `gpui-kit`; it needs a crate that is not in the lock file,
 //! so this is what a build as it ships can tell. Without the variable nothing here runs: a view that counts looks at one cell and goes on.
@@ -54,6 +56,8 @@ pub(crate) struct Second {
     pub main: Option<f64>,
     /// The longest that a wake came after it was due.
     pub late: Duration,
+    /// The machine's load average over the last minute, where the system says it.
+    pub load: Option<f64>,
 }
 
 /// The line for a second, or none where the window drew nothing in it: a still window writes nothing, so a file that is left running does not grow.
@@ -66,7 +70,25 @@ pub(crate) fn line(clock: &str, second: &Second) -> Option<String> {
     let by = if by.is_empty() { "none".to_string() } else { by };
     let main = second.main.map_or_else(|| "?".to_string(), |main| format!("{main:.1}%"));
     // One `key=value` for each part, so that a line is read by splitting it at the blanks.
-    Some([clock.to_string(), format!("frames={frames}"), format!("main={main}"), format!("late_ms={}", second.late.as_millis()), format!("by={by}")].join(" "))
+    let mut parts = vec![clock.to_string(), format!("frames={frames}"), format!("main={main}"), format!("late_ms={}", second.late.as_millis()), format!("by={by}")];
+    parts.extend(second.load.filter(|load| load.is_finite()).map(|load| format!("load={load:.2}")));
+    Some(parts.join(" "))
+}
+
+/// The machine's load average over the last minute, where the system says it (a call that is made, not a program that is started). Windows keeps no such
+/// number, so a line of the log has no `load` there and keeps all the rest: the answer is none, which is what the system says, not a guess.
+pub(crate) fn machine_load() -> Option<f64> {
+    #[cfg(unix)]
+    {
+        let mut average = [0.0_f64];
+        // SAFETY: `getloadavg` writes at most as many numbers as it is asked for, and one is asked for into a buffer of one.
+        let got = unsafe { libc::getloadavg(average.as_mut_ptr(), 1) };
+        (got == 1).then_some(average[0])
+    }
+    #[cfg(windows)]
+    {
+        None
+    }
 }
 
 /// The share of one processor that a thread used between two readings of its CPU time, over `wall` seconds, or none where either reading is missing.
@@ -130,7 +152,7 @@ pub fn start(cx: &mut App) {
                 continue;
             }
             let used = thread_cpu();
-            let second = Second { counts: take(), main: share(cpu, used, wall), late: std::mem::take(&mut late) };
+            let second = Second { counts: take(), main: share(cpu, used, wall), late: std::mem::take(&mut late), load: machine_load() };
             cpu = used;
             began = now;
             if let Some(text) = line(&crate::loadmeter::clock_hms(crate::loadmeter::now_unix()), &second) {
@@ -146,13 +168,22 @@ mod tests {
     use super::*;
 
     fn second(counts: &[(&'static str, u32)], main: Option<f64>, late_ms: u64) -> Second {
-        Second { counts: counts.iter().copied().collect(), main, late: Duration::from_millis(late_ms) }
+        Second { counts: counts.iter().copied().collect(), main, late: Duration::from_millis(late_ms), load: None }
     }
 
     #[test]
     fn a_second_with_frames_is_one_line_with_the_views_most_drawn_first() {
         let busy = second(&[("shell", 58), ("workspace", 58), ("thread", 40), ("terminal", 12)], Some(7.24), 9);
         assert_eq!(line("18:41:07", &busy).as_deref(), Some("18:41:07 frames=58 main=7.2% late_ms=9 by=workspace:58,thread:40,terminal:12"));
+    }
+
+    #[test]
+    fn a_line_ends_with_the_load_where_the_machine_says_it_and_with_nothing_else_where_it_does_not() {
+        let mut busy = second(&[("shell", 58), ("rows-built", 700)], Some(7.24), 9);
+        busy.load = Some(3.456);
+        assert_eq!(line("18:41:07", &busy).as_deref(), Some("18:41:07 frames=58 main=7.2% late_ms=9 by=rows-built:700 load=3.46"));
+        busy.load = Some(f64::NAN);
+        assert_eq!(line("18:41:07", &busy).as_deref(), Some("18:41:07 frames=58 main=7.2% late_ms=9 by=rows-built:700"), "a load that is no number is left out");
     }
 
     #[test]
