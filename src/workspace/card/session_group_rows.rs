@@ -189,7 +189,7 @@ impl Workspace {
                     controls::icon_button(("session-group-menu", place), assets::MORE, theme)
                         .lifted()
                         .opens_list(menu_open)
-                        .when(!menu_open, |button| button.tip("More", None))
+                        .when(!menu_open, |button| button.tip(tr!("More"), None))
                         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                             // The head folds its group on a press too: a press on the button is the button's alone.
                             cx.stop_propagation();

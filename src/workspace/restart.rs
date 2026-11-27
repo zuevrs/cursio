@@ -165,3 +165,9 @@ impl Workspace {
         true
     }
 }
+
+// What the fourth slice of the Workspace files says in the language of the window (`i18n_workspace_d`): a counted noun, a sentence with a hole and a text that a `const` keeps,
+// and that no name that a machine reads is behind the language.
+#[cfg(test)]
+#[path = "language_d_tests.rs"]
+mod language_d_tests;

@@ -4690,3 +4690,8 @@ This Thread has no messages yet, so {agent} starts empty.	В этом Треде
 {who} named no earlier messages for this screen, so this Thread starts a new one.	{who} не назвал прежних сообщений этого экрана, поэтому этот Тред начинает новый.
 {who} has another screen open in this folder, so it cannot tell which earlier messages were this screen's, and this Thread starts a new one.	У {who} открыт ещё один экран в этой папке, поэтому не удалось понять, какие сообщения были на этом экране, и этот Тред начинает новый.
 {agent} has another screen open in this folder, so it cannot tell which earlier messages were this Thread's, and its screen starts a new one.	У {agent} открыт ещё один экран в этой папке, поэтому не удалось понять, какие сообщения были в этом Треде, и его экран начинает новый.
+End {n} session and quit? Do it again to confirm	Завершить {n} сессию и выйти? Повторите, чтобы подтвердить	Завершить {n} сессии и выйти? Повторите, чтобы подтвердить	Завершить {n} сессий и выйти? Повторите, чтобы подтвердить
+{shown} file staged	{shown} файл подготовлен к коммиту	{shown} файла подготовлено к коммиту	{shown} файлов подготовлено к коммиту
+The message was not written: {}	Сообщение не написано: {}
+Not a shell	Это не оболочка
+An agent runs in this pane, not a shell. Close the pane to end it.	В этой панели работает агент, а не оболочка. Закройте панель, чтобы завершить его.
