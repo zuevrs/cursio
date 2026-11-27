@@ -556,7 +556,7 @@ Which buttons the top bar and a pane’s head show	Какие кнопки по�
 Top bar…	Верхняя панель…
 Pane head…	Заголовок панели…
 Thread background	Фон Треда
-The scene behind the conversation; letters are for an empty Thread only	Сцена за разговором; буквы только для пустого Треда
+The scene behind the whole Thread; letters are for an empty one only	Сцена за всем Тредом; буквы только для пустого
 Pane glass	Стекло панелей
 Each pane stands on a layer of glass of its own, in the Glass look	В оформлении Glass каждая панель стоит на собственном слое стекла
 Needs macOS 26: this computer has no liquid glass	Нужна macOS 26: на этом компьютере нет жидкого стекла
@@ -8528,6 +8528,7 @@ Words of two letters or more are looked for in the files	В файлах ищу�
 
 # Scene card: src/chat_ui/scene_card.rs, src/palette.rs
 Scene...	Сцена...
+scene scenes background backdrop wallpaper picture image thread behind glyphs aurora dusk dots plain parallax plugin theme dark light choose pick preview	сцена сцены фон обои картинка изображение тред за глифы аврора сумерки точки простой параллакс плагин тема тёмная светлая выбрать выбор предпросмотр
 Scene	Сцена
 For a dark theme	Для тёмной темы
 For a light theme	Для светлой темы

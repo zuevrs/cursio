@@ -2515,7 +2515,7 @@ impl TabIconCount {
 /// the plain ground, and `aurora` (slow soft colour), `dots` (a grid of dots that come up near the pointer) and `dusk` (a violet top down to a warm foot)
 /// are the three that `chat_ui::backdrops` draws (b2636, a list of entries each with its key, its name and its way of being drawn). A file that says
 /// nothing gets `glyphs`; a word that is none of them is a fault of the file and the key falls back to `glyphs` (`Config::load`). The three and a plugin's scene stay behind a
-/// conversation, under a stronger veil (A1145); the field of letters is the empty Thread's alone and the first message takes it away. A run that does not move (reduced motion) draws the
+/// Thread that has messages in it, under a stronger veil (A1145); the field of letters is the empty Thread's alone and the first message takes it away. A run that does not move (reduced motion) draws the
 /// field of letters not at all and each of the three as the one still picture. A project may say its own (`[projects."/folder"]`, `config::project::Key::ThreadBackground`).
 /// New words go at the END, so that no number of a variant moves.
 ///
@@ -6752,9 +6752,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # (three soft colours that drift very slowly), "dots" (a grid of small dots that come up near the pointer) or "dusk" (a violet
 # top that goes down to a warm foot), or the key of a scene that a plugin gives ("plugin-id/scene-id"; the key stays as it is
 # written while that plugin is off, and the Thread has the field of letters for as long). All but the letters stay behind a
-# conversation, under a stronger veil; the letters are for an empty Thread only. A project may have its own (see below). It
-# rests after twenty seconds without a key, the pointer or a scroll, and a window asked for less motion draws the letters not
-# at all and each of the others as a still picture.
+# Thread that has messages in it, under a stronger veil; the letters are for an empty Thread only. A project may have its own
+# (see below). It rests after twenty seconds without a key, the pointer or a scroll, and a window asked for less motion draws
+# the letters not at all and each of the others as a still picture.
 # thread_background = "glyphs"
 
 # How the icon of a file is drawn in the Files tree and in the Changes list: "calm" (the quiet grey of the row, as it always
