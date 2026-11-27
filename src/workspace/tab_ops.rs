@@ -21,9 +21,17 @@ pub(super) struct Leaving {
     /// In the sidebar: the group it was in (whether the pinned one, and the project), and the tab above it there.
     pub group: (bool, Option<PathBuf>),
     pub above: Option<u64>,
+    /// How long the picture is kept: the strip's own (`tabs::CLOSING`), or, where the list of the tabs stood when the tab was closed, the list's (`glide::LEAVING`, b4260): the rows under it glide up
+    /// into its room over longer than the strip narrows a chip.
+    pub life: Duration,
 }
 
 impl Leaving {
+    /// Whether the picture is still kept: it is let go of when its own life is over, by the same clock as `age`.
+    pub fn going(&self) -> bool {
+        self.age() < self.life
+    }
+
     /// How long ago the tab was closed, on the motion clock. The picture narrows by that clock, so what the strip counts as still going
     /// (`tabs::is_closing`) has to be told by it too: told by the wall clock, a run whose motion clock is stepped by hand (a walk, a
     /// script) that stood still for longer than `CLOSING` had a picture that was drawn at its first width and that the strip no
@@ -1194,12 +1202,14 @@ impl Workspace {
             None => ((tab.pinned, None), None),
         };
         let plated = super::strip_moves::wears_the_plate(ix == self.active, tab.pinned, self.is_chosen(id));
-        self.leaving.retain(|ghost| tabs::is_closing(ghost.age()));
-        self.leaving.push(Leaving { serial: id, since: widgets::now(), row, plated, width, height, next, group, above });
+        // Where the list of the tabs is on show the picture stays as long as the rows under it take to glide up (`glide::LEAVING`); in the strip it narrows over `CLOSING`.
+        let life = if self.list_narrowed_now() { super::glide::LEAVING } else { tabs::CLOSING };
+        self.leaving.retain(Leaving::going);
+        self.leaving.push(Leaving { serial: id, since: widgets::now(), row, plated, width, height, next, group, above, life });
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(tabs::CLOSING + Duration::from_millis(40)).await;
+            cx.background_executor().timer(life + Duration::from_millis(40)).await;
             let _ = this.update(cx, |this, cx| {
-                this.leaving.retain(|ghost| tabs::is_closing(ghost.age()));
+                this.leaving.retain(Leaving::going);
                 cx.notify();
             });
         })

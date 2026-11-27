@@ -5,8 +5,8 @@
 //! away is a box that is cut (or grown) to a share of its height with the row whole inside it, so that the rows under it come up (or go down) with the box, as the picture of a tab that was
 //! closed does (`side_leaving`). A second press in the middle of a move turns it round from the share that was drawn, and no row jumps.
 //!
-//! The funnel turns the list to the other view, and the rows of that view come in over `SWAP` (180 ms): the list is drawn from clear to whole, and not changed at once. It moves no row, so the
-//! plate, the scroll and the keys see the list they always saw.
+//! The funnel turns the list to the other view, and the rows of that view cross-fade in over `SWAP` (`glide::ROW_SWAP`, b4260): the list is drawn from clear to whole by the move's own curve, and not
+//! changed at once. It moves no row, so the plate, the scroll and the keys see the list they always saw.
 //!
 //! Where motion is not wanted (`widgets::moves()`) neither is begun, and the list is what the press made it.
 
@@ -19,8 +19,8 @@ use std::time::{Duration, Instant};
 /// How long the fold of a heading takes, each way: the table's 200 ms.
 pub(super) const FOLD: Duration = crate::design::motion::SLOW;
 
-/// How long the rows of the other view take to come in when the funnel turns the list.
-pub(super) const SWAP: Duration = crate::design::motion::ms(180);
+/// How long the rows of the other view take to come in when the funnel turns the list (the list's own move: `glide::ROW_SWAP`).
+pub(super) const SWAP: Duration = super::glide::ROW_SWAP.time;
 
 /// A heading that was pressed: how much of its quiet rows the list shows goes from `from` to nothing (`away`) or to whole, from `since`.
 #[derive(Clone, Debug, PartialEq)]
@@ -139,7 +139,7 @@ impl Workspace {
         let content = div().w_full().flex_none().flex().flex_col().children(list);
         let serial = self.sidebar.swaps;
         widgets::eased(widgets::moves() && serial > 0, content, ("side-swap", serial), SWAP, |content: gpui_kit::Div, done| {
-            if done >= 1.0 { content } else { content.opacity(widgets::settle(done)) }
+            if done >= 1.0 { content } else { content.opacity(super::glide::ROW_SWAP.curve.at(done)) }
         })
     }
 }

@@ -1,7 +1,7 @@
 //! The hole that the list opens for the tabs that are carried (his A1065a, `b3346`). While a row is in the air the list is laid out the way Rex Beta lays out a row
 //! that is being reordered (the names of its code only, `ReorderDrag`: a working `order`, a source and a destination index, the rows that move aside): the carried rows are
 //! not in the list, the rest stand in their order with ONE hole, as high as the carried rows were, at the place where a drop would put them, and the rows that the hole
-//! passes slide by the height it grows or shrinks by (`glide::STRIP_GAP`, the move of the strip's own gap in `tab_gap.rs`). Where the carried row stood IS the hole in the
+//! passes slide by the height it grows or shrinks by (`glide::ROW_GLIDE`, the list's own move: the strip's gap has its own in `tab_gap.rs`). Where the carried row stood IS the hole in the
 //! first frame, so nothing moves when it is picked up, and a carry that ends with nothing moved goes back to that place the same way. The hole is where a drop lands: it is
 //! the drop target of its own, and a pointer that is over it (and so over no row) leaves it where it was.
 //!
@@ -11,7 +11,7 @@
 //! The model is here with no window in it (`ListGap`, `HoleAt`, the two places `own_slot` and `slot_for`), and so is how each frame reads it (`Holes`); the window's part is
 //! at the end of the file.
 
-use super::glide::{STRIP_GAP, along};
+use super::glide::{ROW_GLIDE, along};
 use super::tab_hook::{Carry, Hook, landing};
 use super::*;
 use crate::sidebar::{Row, Section};
@@ -172,12 +172,12 @@ impl ListGap {
 
     /// How far along its way the last change is: 0 at its start, 1 at its end, and 1 at once where motion is not wanted.
     fn progress(&self, now: Instant) -> f32 {
-        if widgets::moves() { along(STRIP_GAP, now.saturating_duration_since(self.since)) } else { 1.0 }
+        if widgets::moves() { along(ROW_GLIDE, now.saturating_duration_since(self.since)) } else { 1.0 }
     }
 
     /// The hole is still on its way.
     pub(super) fn sliding(&self, now: Instant) -> bool {
-        widgets::moves() && now.saturating_duration_since(self.since) < STRIP_GAP.time
+        widgets::moves() && now.saturating_duration_since(self.since) < ROW_GLIDE.time
     }
 
     fn share_at(&self, slot: &HoleAt, t: f32) -> f32 {

@@ -554,6 +554,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`Holes::sliding` is true only while the hole is on its way and motion is wanted (`ListGap::sliding`), never with a stepped clock; a carry that has come to rest, or no carry, asks nothing",
     },
+    // A NEW row (b4260): the rows that come into the vertical list fade in together, on the one start of the change that brought them.
+    Row {
+        file: "src/workspace/sidebar.rs",
+        calls: 1,
+        what: "the rows that came into the vertical list (a tab opened, or several at once) fade in over 220 ms, every row of one change on the one start of that change",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`Arrivals::running` is true only while the newest change is inside its fade and motion is wanted, never with a stepped clock; a list whose rows have all come in asks nothing",
+    },
     Row {
         file: "src/workspace/split_motion.rs",
         calls: 1,

@@ -547,7 +547,7 @@ impl Workspace {
                 .collect();
             out.push_str(&format!("closed tabs: {}: {}\n", listed.len(), listed.join(" | ")));
         }
-        let closing = self.leaving.iter().filter(|ghost| tabs::is_closing(ghost.age())).count();
+        let closing = self.leaving.iter().filter(|ghost| ghost.going()).count();
         if closing > 0 {
             out.push_str(&format!("closing: {closing}\n"));
         }
