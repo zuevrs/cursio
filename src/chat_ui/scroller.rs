@@ -156,6 +156,13 @@ pub(super) const ZONE: f32 = 16.0 + super::S2 + super::PILL + 2.0 + super::S2;
 /// this much, and not at a line.
 pub(super) const FADE: f32 = 24.0;
 
+/// How high the soft edge is at the TOP of the list, where nothing stands under it: Cursor's Thread lets its rows go from gone to whole over 32 points there, and the foot keeps `FADE`, the room that
+/// the way back to the latest stands in.
+const FADE_TOP: f32 = 32.0;
+
+/// How far the list has to be taken from its first row before the top dissolves: more than 5 points, as in Cursor's Thread, which counts the list as at its top up to 5 pixels.
+const AT_TOP: f32 = 5.0;
+
 /// How wide the strip at the right edge is that the foot leaves to the scrollbar.
 const SCROLLBAR: f32 = 12.0;
 
@@ -170,7 +177,7 @@ const BAR_DRAG: f32 = 0.44;
 #[derive(Clone)]
 pub struct Foot {
     /// The pane's own colour, solid, where the pane has one: the band is `ZONE` points of it at the foot and `FADE` points over them that go from clear
-    /// to it, drawn over the rows (the soft edges at the top and at the foot of the list, `soft_edge`, are `FADE` points of it too). None where the pane is see-through (the glass, and every plain look: nothing of the Thread's own can be painted in the
+    /// to it, drawn over the rows (the soft edges at the top and at the foot of the list, `soft_edge`, are `FADE_TOP` and `FADE` points of it). None where the pane is see-through (the glass, and every plain look: nothing of the Thread's own can be painted in the
     /// colour of such a pane), where whoever draws the rows cuts them `rise` points over the foot, as the rows are cut under what sticks at the top.
     pub ground: Option<Hsla>,
     /// How far over the foot the rows are cut where there is no ground to fade into: set in each frame, `ZONE` once the way back is wholly up and nothing
@@ -1094,15 +1101,16 @@ impl RenderOnce for MessageScroller {
             foot.rise.set(if foot.ground.is_none() { ZONE * jump_button_visibility } else { 0.0 });
         }
         // The soft edges (F04): where the pane has a colour of its own to paint them in (`Foot::ground`; the glass and every plain look have none and draw nothing,
-        // as the foot's band does not either), the rows go from whole to gone over `FADE` points at an edge that has more of the list behind it, and are not cut at a
-        // line. Each eases in and out over the table's `NORMAL`, and at once where motion is off (a still picture, a scripted run, reduced motion).
+        // as the foot's band does not either), the rows go from whole to gone over `FADE_TOP` points at the top and `FADE` at the foot, at an edge that has more of the list behind it, and
+        // are not cut at a line. The foot eases in and out over the table's `NORMAL`, and at once where motion is off (a still picture, a scripted run, reduced motion). The top does not
+        // ease: Cursor's Thread turns its top on and off in the moment that the list passes `AT_TOP` points from its first row, and sets no transition on it.
         let soft = self.foot.as_ref().and_then(|foot| foot.ground);
         let (soft_top, soft_foot) = if soft.is_some() {
             // The kit's transition runs on the wall clock, which a run that steps its motion by hand cannot step: there the band is whole or not at once.
             let time = if crate::widgets::moves() && !crate::widgets::step_mode() { crate::design::motion::NORMAL } else { Duration::ZERO };
-            let from_the_top = list_state.scroll_px_offset_for_scrollbar().y < px(-1.0);
+            let from_the_top = list_state.scroll_px_offset_for_scrollbar().y < px(-AT_TOP);
             (
-                transition((root_id.clone(), "soft-top"), if from_the_top { 1. } else { 0. }, Transition::new(time), window, cx),
+                if from_the_top { 1. } else { 0. },
                 transition((root_id.clone(), "soft-foot"), if scrolled_up { 1. } else { 0. }, Transition::new(time), window, cx),
             )
         } else {
@@ -1258,13 +1266,13 @@ impl RenderOnce for MessageScroller {
     }
 }
 
-/// One soft edge of the list: `FADE` points of the pane's own colour at the top or at the foot, from whole at the edge to clear toward the rows, drawn over them at
+/// One soft edge of the list: `FADE_TOP` points at the top or `FADE` at the foot of the pane's own colour, from whole at the edge to clear toward the rows, drawn over them at
 /// `visibility` of its strength. Nothing is made to take a press: the element has no listener and holds no hitbox, so a press, a drag, a selection and the wheel
 /// go through it to the row under it, which stays whole to the hand where the eye sees it dissolve (the rows are not drawn less, only painted over).
 fn soft_edge(ground: Hsla, top: bool, visibility: f32) -> AnyElement {
     let (at_the_edge, toward_the_rows) = (ground, crate::design::fade(ground, 0.0));
     let (from, to) = if top { (at_the_edge, toward_the_rows) } else { (toward_the_rows, at_the_edge) };
-    let band = div().absolute().left_0().right(px(SCROLLBAR)).h(px(FADE)).opacity(visibility).bg(linear_gradient(180., linear_color_stop(from, 0.0), linear_color_stop(to, 1.0)));
+    let band = div().absolute().left_0().right(px(SCROLLBAR)).h(px(if top { FADE_TOP } else { FADE })).opacity(visibility).bg(linear_gradient(180., linear_color_stop(from, 0.0), linear_color_stop(to, 1.0)));
     let band = if top { band.top_0() } else { band.bottom_0() };
     crate::probe::named(band, move || (if top { "chat-soft-top" } else { "chat-soft-bottom" }).to_string()).into_any_element()
 }

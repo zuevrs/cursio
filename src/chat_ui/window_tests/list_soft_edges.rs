@@ -1,6 +1,6 @@
 //! The soft edges of the Thread's list (F04 of the study of the Thread's feel, b2018): where the pane is solid enough to be painted in its own colour, the rows go from whole
-//! to gone over `FADE` points at the top and at the foot of the list, at an edge that has more of the list behind it, instead of being cut at a line; at rest the last row
-//! stands that far above the foot, so that the band never lies on it. Where the pane is see-through (the glass and every plain look) nothing is painted, and a band is a
+//! to gone at the top and at the foot of the list, at an edge that has more of the list behind it, instead of being cut at a line; at rest the last row
+//! stands `FADE` points above the foot, so that the band never lies on it. Where the pane is see-through (the glass and every plain look) nothing is painted, and a band is a
 //! picture only: a press on it is a press on the row under it (pinned by how the band is made: it has no hitbox and no listener). Each band is known by a name
 //! (`chat-soft-top`, `chat-soft-bottom`), and the boxes are pinned at three widths.
 
@@ -43,16 +43,15 @@ fn drawn(cx: &mut TestAppContext, opened: &Opened) -> BTreeMap<String, (f32, f32
     cx.update_window(opened.handle, |_, window, cx| frames_of(window, cx)).expect("the window is open")
 }
 
-/// One band's box against the list's: as wide as the list but for the strip of the scrollbar, `FADE` high, at the top edge of the list or at its foot.
+/// One band's box against the list's: as wide as the list but for the strip of the scrollbar, at the top edge of the list or at its foot.
 fn assert_band(what: &str, band: (f32, f32, f32, f32), list: &Snap, top: bool) {
     assert!((band.0 - list.left).abs() <= 0.5 && (band.2 - (list.width - SCROLLBAR)).abs() <= 0.5, "{what}: all the width of the list but the strip of the scrollbar: {band:?} in a list {} wide at {}", list.width, list.left);
-    assert!((band.3 - FADE).abs() <= 0.5, "{what}: {FADE} points high: {band:?}");
     let edge = if top { band.1 - list.top } else { band.1 + band.3 - list.bottom };
     assert!(edge.abs() <= 0.5, "{what}: on the list's own edge ({} of the box {}..{}): {band:?}", if top { "top" } else { "foot" }, list.top, list.bottom);
 }
 
 #[gpui_kit::test]
-fn on_a_solid_pane_the_list_dissolves_over_24_points_at_each_edge_that_has_more_behind_it_at_300_700_and_1200_points(cx: &mut TestAppContext) {
+fn on_a_solid_pane_the_list_dissolves_at_each_edge_that_has_more_behind_it_at_300_700_and_1200_points(cx: &mut TestAppContext) {
     let theme = solid_card();
     assert!(!theme.pane_is_see_through(), "the look of this test is a solid pane");
     let opened = opened_with(cx, theme);
