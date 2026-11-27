@@ -1763,13 +1763,14 @@ pub(crate) fn foot_row() -> f32 {
 }
 /// Where the window's three buttons go and how wide the capsule behind them is (the pill of `chrome_pill.rs`), as `(first button's left edge, top of the buttons, capsule's width)`, all in real
 /// points, for a row whose middle is `middle` real points down from the window's top edge and buttons of the system's own `size`. The system draws them, does not scale them, puts a
-/// button's centre half its height below the top it is told (GPUI's `move_traffic_light`) and keeps the pitch it already has, so the top is the middle less half a button, and the
+/// button's centre half its frame's height below the top it is told (GPUI's `move_traffic_light`) and keeps the pitch it already has, so the top is the middle less half a frame, and the
 /// first button stands `PAD` inside the capsule's left edge, which is `EDGE` from the window's: the three are centred in the capsule both ways at any size. The size is the system's to
 /// say (`macos::lights_size`) and not a number to halve by eye: 12 across was assumed and the buttons are 14 here, so they stood a point low, 7 points from the capsule's left edge and
-/// 1 from its right (the owner's A865, measured on his picture). The window's first placing (`app.rs`) and each move of the buttons to one row and back (`one_row.rs`) take it
-/// through here, so that the two cannot part.
+/// 1 from its right (the owner's A865, measured on his picture). The height is the frame's own and not the width again: a classic button's frame is 16 high and 14 across, and halving
+/// the 14 left the circles a point below the middle of their capsule (the owner's A1142, measured on his picture). The window's first placing (`app.rs`) and each move of the buttons to
+/// one row and back (`one_row.rs`) take it through here, so that the two cannot part.
 pub(crate) fn lights_fit(middle: f32, size: crate::sidebar::reveal::LightsSize) -> (f32, f32, f32) {
-    (crate::sidebar::reveal::EDGE + crate::sidebar::reveal::PAD, middle - size.diameter / 2.0, size.capsule())
+    (crate::sidebar::reveal::EDGE + crate::sidebar::reveal::PAD, middle - size.height / 2.0, size.capsule())
 }
 /// Space between the window edge and the panes.
 const INSET: f32 = 12.0;
