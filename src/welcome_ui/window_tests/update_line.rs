@@ -1,6 +1,6 @@
 //! The one dim line under the Welcome's sentence that says Cursio looks once a day for a newer Cursio and for newer agents, of whom, and where
 //! that is turned off (`plan::UPDATE_LINE`, `update_check.rs`, `update_check/agents.rs`). The Welcome has no switch for it: the look is on from
-//! the start, and Settings, About has the switch. The line is the notice the owner asked for, so its words are pinned. It stands last in the
+//! the start, and Settings, General has the switch. The line is the notice the owner asked for, so its words are pinned. It stands last in the
 //! box of the switch; in a short window (under `SHORT`, where the body is full to the point) and where no agent is ready to have a box, it
 //! stands in the foot beside Continue.
 
@@ -9,7 +9,7 @@ use super::*;
 /// The sentence of the Welcome, word for word. It said "asks GitHub which version is newest" while the app's own version was the one thing
 /// asked; with the agents' places asked too (build34, u7) it says where, in a few words, in the same commit as the first of them.
 const THE_LINE: &str =
-    "Once a day Cursio asks GitHub, npm and your agents' download pages which versions are newest. Settings, About turns that off.";
+    "Once a day Cursio asks GitHub, npm and your agents' download pages what is newest. Settings, General turns that off.";
 
 /// How wide `text` is on one line at `size` in the window's own font, in points (the way the settings tests measure a line).
 fn width_of(cx: &mut TestAppContext, handle: AnyWindowHandle, text: &str, size: f32) -> f32 {
@@ -40,7 +40,7 @@ fn lines_of(cx: &mut TestAppContext, handle: AnyWindowHandle, text: &str, size: 
 fn the_line_is_the_sentence_that_was_drawn_and_says_how_often_whom_and_where_it_is_turned_off() {
     assert_eq!(plan::UPDATE_LINE, THE_LINE);
     // It says how often, of whom and what, and where to turn it off, in two sentences and nothing of the person or of any number.
-    assert!(plan::UPDATE_LINE.starts_with("Once a day ") && plan::UPDATE_LINE.contains("GitHub") && plan::UPDATE_LINE.contains("Settings, About"));
+    assert!(plan::UPDATE_LINE.starts_with("Once a day ") && plan::UPDATE_LINE.contains("GitHub") && plan::UPDATE_LINE.contains("Settings, General"));
     assert_eq!(plan::UPDATE_LINE.matches(". ").count() + usize::from(plan::UPDATE_LINE.ends_with('.')), 2);
     // It names the places that are asked, so that it is true of the agents' places as it was of the app's: each kind of feed of the cards is in it.
     for place in ["GitHub", "npm", "download pages"] {

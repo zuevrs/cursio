@@ -1,7 +1,7 @@
 //! The About page's switch `Press Return for me when I update an agent` (`build139_agent_update_follows`, t3; key `agent_update_return`, probe
 //! `settings-agent-update-return`): off until it is turned on, in every state of the look (it is not Cursio's own download, so it is never dimmed with
 //! the look), one sentence that says what Update does with the line it types and where the switch adds Return, found by a search, in its place between
-//! the channel and the settings file, and whole at 410, 700 and 1100 points. The windows are GPUI's test platform; nothing is run.
+//! the line that points to General and the settings file, and whole at 410, 700 and 1100 points. The windows are GPUI's test platform; nothing is run.
 
 use super::welcome_settings::narrow;
 use super::*;
@@ -60,12 +60,13 @@ fn the_row_says_in_one_sentence_what_update_types_and_where_the_switch_adds_retu
 }
 
 #[gpui_kit::test]
-fn the_row_stands_between_the_channel_and_the_settings_file_and_is_whole_at_410_700_and_1100_points(cx: &mut TestAppContext) {
+fn the_row_stands_between_the_line_that_points_to_general_and_the_settings_file_and_is_whole_at_410_700_and_1100_points(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::About, &Config::default());
     for width in [1100.0, 700.0, 410.0] {
         let boxes = narrow(cx, handle, width, 900.0);
         let body = boxes.at("settings-body");
-        let names = ["settings-row-update-channel", "settings-row-press-return-for-me-when-i-update-an-agent", "settings-row-settings-file"];
+        // MENDED to the new fact: the channel is a row of General now, and About has a line in its place that points there.
+        let names = ["settings-row-updates", "settings-row-press-return-for-me-when-i-update-an-agent", "settings-row-settings-file"];
         let mut last = f32::MIN;
         for name in names {
             assert!(boxes.has(name), "{width}: {name} is drawn: {:?}", boxes.0.keys().collect::<Vec<_>>());

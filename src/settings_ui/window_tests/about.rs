@@ -1,5 +1,6 @@
-//! The About page of the settings (`about_page.rs`): the last page of the list, the version that runs, the row of a newer version that has
-//! its button only when the check found one, and the switch of the daily look (`check_updates`). The windows are GPUI's test platform:
+//! The About page of the settings (`about_page.rs`): the last page of the list, the version that runs and the line that points to the updates. The row of a newer version that has
+//! its button only when the check found one, and the switch of the daily look (`check_updates`), are the Software Update card that opens General now (MENDED to that new fact:
+//! their tests are the General ones in this file, with the page changed). The windows are GPUI's test platform:
 //! nothing is read from the data folder (a build that is told no repository asks nothing and reads nothing) and no page is opened.
 
 use super::*;
@@ -56,14 +57,15 @@ fn the_about_page_is_the_last_of_the_list_so_that_the_place_a_person_kept_is_whe
 }
 
 #[gpui_kit::test]
-fn the_page_has_the_version_that_runs_and_the_switch_and_no_button_when_nothing_is_newer(cx: &mut TestAppContext) {
+fn the_page_has_the_version_that_runs_and_a_line_that_points_to_the_updates_on_general_and_no_switch_or_button(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::About, &Config::default());
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("page-about") && boxes.has("about-version") && boxes.has("update-check"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
-    assert!(!boxes.has("about-update"), "nothing newer is known: no row of a newer version, and no button");
+    // MENDED to the new fact: the switch of the daily look, the button and the row of a newer version are the card that opens General; About keeps the version and one line that points there.
+    assert!(boxes.has("page-about") && boxes.has("about-version") && boxes.has("link-updates-on-general"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has("update-check") && !boxes.has("about-update") && !boxes.has("about-check-now"), "the rows of the updates are on General: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(boxes.at("page-about").y > boxes.at("page-plugins").y, "the page is under the last of the others");
-    assert!(boxes.at("about-version").y < boxes.at("update-check").y, "the version first, the switch under it");
-    assert!(boxes.at("update-check").bottom() <= boxes.at("settings-body").bottom(), "the switch is on the first screen of the page");
+    assert!(boxes.at("about-version").y < boxes.at("link-updates-on-general").y, "the version first, the line that points to General under it");
+    assert!(boxes.at("link-updates-on-general").bottom() <= boxes.at("settings-body").bottom(), "the line is on the first screen of the page");
 }
 
 /// The one quiet line under the version that says how to update by hand (`fix293_update_by_hand`, his A679). It is there when nothing newer is known (and
@@ -95,7 +97,7 @@ fn the_version_has_one_quiet_line_that_says_how_to_update_by_hand_whether_a_newe
     let boxes = drawn(cx, handle);
     assert!(boxes.has("about-update-by-hand") && !boxes.has("about-update"), "nothing newer is known and the line is there: {:?}", boxes.0.keys().collect::<Vec<_>>());
     let alone = boxes.at("about-update-by-hand");
-    assert!(boxes.at("settings-row-version").y < alone.y && alone.bottom() <= boxes.at("update-check").y, "the line stands under the title Version and above the switch");
+    assert!(boxes.at("settings-row-version").y < alone.y && alone.bottom() <= boxes.at("link-updates-on-general").y, "the line stands under the title Version and above the line that points to General");
     assert_eq!(said(cx, handle, &view), [("Version", line.to_string())], "ONE line, and the Version row's");
     // The search is told the same words for the row, so that the line is also found by what it says.
     let rows = cx.update(|cx| view.read(cx).searchable_of(Page::About));
@@ -103,15 +105,15 @@ fn the_version_has_one_quiet_line_that_says_how_to_update_by_hand_whether_a_newe
 
     told_of_a_newer(cx, &view);
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("about-update-by-hand") && boxes.has("about-update"), "a newer version is listed and the line stays: {:?}", boxes.0.keys().collect::<Vec<_>>());
-    assert!(same(boxes.at("about-update-by-hand").y, alone.y), "the line is where it was; the row of the newer version comes under it");
-    assert!(boxes.at("about-update-by-hand").bottom() <= boxes.at("about-update").y, "the newer version's row is under the line");
+    // MENDED to the new fact: the row of a newer version is on General (`about_updates.rs`), so a newer version changes nothing on this page: the line stays where it was.
+    assert!(boxes.has("about-update-by-hand") && !boxes.has("about-update"), "a newer version is listed and the line stays: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(same(boxes.at("about-update-by-hand").y, alone.y), "the line is where it was");
     assert_eq!(said(cx, handle, &view), [("Version", line.to_string())], "still ONE line, with a newer version listed");
 }
 
 #[gpui_kit::test]
 fn the_switch_is_on_from_the_start_and_the_first_press_says_false_for_the_key_of_the_config(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     click(cx, handle, "update-check");
     assert_eq!(*picked.borrow(), [Pick::CheckUpdates(false)], "the key is true when it is not said, so the first press turns it off");
@@ -120,7 +122,7 @@ fn the_switch_is_on_from_the_start_and_the_first_press_says_false_for_the_key_of
 #[gpui_kit::test]
 fn a_config_that_says_false_has_the_switch_off_and_the_press_turns_it_on(cx: &mut TestAppContext) {
     let off = Config { check_updates: Some(false), ..Config::default() };
-    let (_guard, handle, view) = settings_window(cx, Page::About, &off);
+    let (_guard, handle, view) = settings_window(cx, Page::General, &off);
     let (picked, _listening) = listen(cx, &view);
     click(cx, handle, "update-check");
     assert_eq!(*picked.borrow(), [Pick::CheckUpdates(true)]);
@@ -128,11 +130,11 @@ fn a_config_that_says_false_has_the_switch_off_and_the_press_turns_it_on(cx: &mu
 
 #[gpui_kit::test]
 fn a_newer_version_has_its_row_with_an_update_button_that_opens_the_page_and_the_switch_off_takes_it_away(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     told_of_a_newer(cx, &view);
     let boxes = drawn(cx, handle);
     assert!(boxes.has("about-update"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
-    assert!(boxes.at("about-version").y < boxes.at("about-update").y && boxes.at("about-update").y < boxes.at("update-check").y, "version, newer, switch");
+    assert!(boxes.at("settings-row-updates").y < boxes.at("about-update").y && boxes.at("about-update").y < boxes.at("update-check").y, "the first row of the card, newer, switch");
     click(cx, handle, "about-update");
     assert_eq!(cx.opened_url().as_deref(), Some(LATEST));
     // The check is turned off: what it found is not on the page.
@@ -151,56 +153,32 @@ fn a_search_for_update_finds_the_page_and_the_words_of_the_switch_are_those_of_t
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for typed in ["update", "updates", "newer version", "github"] {
         let found = search_titles(cx, handle, &view, typed);
-        assert!(found.iter().any(|(page, title)| *page == Page::About && *title == "Look for updates"), "{typed}: {found:?}");
+        // MENDED to the new fact: the rows of the updates are on General, so the search names that page.
+        assert!(found.iter().any(|(page, title)| *page == Page::General && *title == "Look for updates"), "{typed}: {found:?}");
     }
-    let rows = cx.update(|cx| view.read(cx).searchable_of(Page::About));
+    let rows = cx.update(|cx| view.read(cx).searchable_of(Page::General));
     let titles: Vec<&str> = rows.iter().map(|(title, ..)| *title).collect();
-    // The page has one row more at its end since `build132_rex_small_parity` (b649): `Settings file`, whose button copies the path of the file. Since
-    // `build135_updates_download` it has two more, `Download updates` and `Update channel`, between the look and the file (`about_updates.rs`), and since
-    // `build139_agent_update_follows` one more, the switch `Press Return for me when I update an agent`, after the channel. MENDED to the new fact (`build281_about_server_row`):
-    // the row `Server` stands under `Version` (`about_server_row.rs`). MENDED again (`pack_wv_set_sound_keys_1122`): the card `Help and feedback` follows the file's row, four rows
-    // that each open one thing (`about_links.rs`).
-    assert_eq!(
-        titles,
-        [
-            "Version",
-            "Server",
-            "Look for updates",
-            "Download updates",
-            "Update channel",
-            "Press Return for me when I update an agent",
-            "Settings file",
-            "Guide",
-            "List of settings",
-            "Send feedback",
-            "Open source licenses"
-        ],
-        "no row of a newer version while none is known"
-    );
+    // The rows of the updates were About's and are the card that opens General now (`general_card.rs` has the order of the page): `Updates` is the first row, then the look, the download and the
+    // channel (`build135_updates_download`), and the first row of the next card follows.
+    assert_eq!(titles[..5], ["Updates", "Look for updates", "Download updates", "Update channel", "New tab opens"], "no row of a newer version while none is known");
     let look = rows.iter().find(|(title, ..)| *title == "Look for updates").unwrap();
     // Mended to the new fact (`build135_updates_download` t4): the look is also made when a person presses `Check now`, so the row says so.
     assert_eq!(look.1, "Asks GitHub, npm and your agents' download pages which versions are newest: once a day when Cursio starts, and when you press Check now");
     told_of_a_newer(cx, &view);
-    let rows = cx.update(|cx| view.read(cx).searchable_of(Page::About));
+    let rows = cx.update(|cx| view.read(cx).searchable_of(Page::General));
+    let titles: Vec<&str> = rows.iter().map(|(title, ..)| *title).collect();
     assert_eq!(
-        rows.iter().map(|(title, ..)| *title).collect::<Vec<_>>(),
-        [
-            "Version",
-            "Server",
-            "A newer version is out",
-            "Look for updates",
-            "Download updates",
-            "Update channel",
-            "Press Return for me when I update an agent",
-            "Settings file",
-            "Guide",
-            "List of settings",
-            "Send feedback",
-            "Open source licenses"
-        ],
-        // MENDED to the new fact (`build281_about_server_row`): the row `Server` stands under `Version`, so the row of a newer version is third. MENDED again
-        // (`pack_wv_set_sound_keys_1122`): the four rows of `Help and feedback` come after the file's.
-        "the row of a newer version comes after the version and the server, and the row of the file ends the card of the updates"
+        titles[..6],
+        ["Updates", "A newer version is out", "Look for updates", "Download updates", "Update channel", "New tab opens"],
+        "the row of a newer version comes right after the first row"
+    );
+    // About keeps its own rows, in the order that the page draws them: the line that points to General is not one of them (a search does not list it).
+    let rows = cx.update(|cx| view.read(cx).searchable_of(Page::About));
+    let titles: Vec<&str> = rows.iter().map(|(title, ..)| *title).collect();
+    assert_eq!(
+        titles,
+        ["Version", "Server", "Press Return for me when I update an agent", "Settings file", "Guide", "List of settings", "Send feedback", "Open source licenses"],
+        "the row of the file ends the card of the page, and the help and feedback card follows it"
     );
 }
 

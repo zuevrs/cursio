@@ -1,6 +1,6 @@
-//! Settings, General, the card that opens the page (`about_page.rs`, `update_card_item`; Rex Beta's page opens with its app card): `Updates`, the line under it that says when the
-//! look last had an answer, and the same `Check now` as the row of About. Both pages read one state (`About`), so a press on either is seen on both; the line is said only where the file of the
-//! check names a time. The row `Update channel` of About says the line of the channel that is chosen. The three tiles of the icon's artwork are told by their names and by what a press picks.
+//! Settings, General, the card that opens the page (`about_page.rs`, `update_items`; Rex Beta's page opens with its app card): `Updates`, the line under it that says when the
+//! look last had an answer, and `Check now` (a button that scripts also know by the name it had on About, where these rows were first). The state is one (`About`), so a press is seen at once; the line is
+//! said only where the file of the check names a time. The row `Update channel` says the line of the channel that is chosen. The six tiles of the icon's artwork are told by their names and by what a press picks.
 
 use super::keyboard_page::touch;
 use super::*;
@@ -55,19 +55,20 @@ fn the_card_says_when_the_look_last_had_an_answer_and_says_nothing_where_the_fil
 }
 
 #[gpui_kit::test]
-fn the_row_of_about_says_the_same_time_under_its_words_and_a_sentence_of_a_press_takes_its_place(cx: &mut TestAppContext) {
+fn the_first_row_says_the_time_and_a_sentence_of_a_press_takes_its_place_and_the_row_of_the_look_keeps_its_own_words(cx: &mut TestAppContext) {
     let (_guard, _handle, view) = settings_window(cx, Page::General, &Config::default());
     answered_ago(cx, &view, 600);
-    let look = detail(cx, &view, Page::About, "Look for updates");
-    assert_eq!(look, format!("{}\nLast checked 10m ago", about_page::LOOK_DETAIL), "the row of About reads the one state");
+    // MENDED to the new fact (the rows of the updates moved from About to General): the time is said under the title of the first row of the card, and the row of the look keeps the words that say what it asks.
+    assert_eq!(detail(cx, &view, Page::General, "Updates"), "Last checked 10m ago");
+    assert_eq!(detail(cx, &view, Page::General, "Look for updates"), about_page::LOOK_DETAIL);
     cx.update(|cx| view.update(cx, |view, cx| view.update_checked("Cursio is up to date (0.1.0-alpha.3)".to_string(), cx)));
-    // The sentence of a press is the newest word of either page (the page reads the file again with it, and a window of a test has no file to read).
+    // The sentence of a press is the newest word (the page reads the file again with it, and a window of a test has no file to read).
     assert_eq!(detail(cx, &view, Page::General, "Updates"), "Cursio is up to date (0.1.0-alpha.3)");
-    assert!(detail(cx, &view, Page::About, "Look for updates").ends_with("Cursio is up to date (0.1.0-alpha.3)"));
+    assert_eq!(detail(cx, &view, Page::General, "Look for updates"), about_page::LOOK_DETAIL);
 }
 
 #[gpui_kit::test]
-fn a_newer_version_is_said_under_the_card_in_the_words_the_agents_rows_use(cx: &mut TestAppContext) {
+fn a_newer_version_has_its_own_row_under_the_first_and_the_first_does_not_say_it_twice(cx: &mut TestAppContext) {
     let (_guard, _handle, view) = settings_window(cx, Page::General, &Config::default());
     cx.update(|cx| {
         view.update(cx, |view, cx| {
@@ -76,15 +77,18 @@ fn a_newer_version_is_said_under_the_card_in_the_words_the_agents_rows_use(cx: &
         })
     });
     let installed = cx.update(|cx| view.read(cx).about.installed.clone());
-    assert_eq!(detail(cx, &view, Page::General, "Updates"), format!("0.1.0-alpha.99 is out, you have {installed}"));
-    // With the look turned off nothing newer is told (`about_newer`), so the card does not say it either.
+    // MENDED to the new fact: the first row no longer says `is out, you have` (the row under it, `A newer version is out`, says the two versions and has the button).
+    assert_eq!(detail(cx, &view, Page::General, "A newer version is out"), format!("{installed} \u{2192} 0.1.0-alpha.99"));
+    assert_eq!(detail(cx, &view, Page::General, "Updates"), "", "the first row does not say it twice");
+    // With the look turned off nothing newer is told (`about_newer`), so the card has no row of it.
     let off = Config { check_updates: Some(false), ..Config::default() };
     cx.update(|cx| view.update(cx, |view, cx| view.show(&off, ThemeChoice::Auto, cx)));
-    assert_eq!(detail(cx, &view, Page::General, "Updates"), "");
+    let rows = cx.update(|cx| view.read(cx).searchable_of(Page::General));
+    assert!(rows.iter().all(|row| row.0 != "A newer version is out"), "no row of a newer version while the look is off");
 }
 
 #[gpui_kit::test]
-fn the_button_of_the_card_asks_the_window_once_and_both_buttons_say_that_the_look_is_out(cx: &mut TestAppContext) {
+fn the_button_of_the_card_asks_the_window_once_and_is_known_by_the_name_it_had_on_about(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let asked = Rc::new(RefCell::new(0));
     let heard = asked.clone();
@@ -101,13 +105,12 @@ fn the_button_of_the_card_asks_the_window_once_and_both_buttons_say_that_the_loo
     assert_eq!(*asked.borrow(), 1, "one press, one ask of the window");
     assert!(picked.borrow().is_empty(), "no key of the file is written by a check ({:?})", picked.borrow());
     assert!(cx.update(|cx| view.read(cx).about.checking), "the one state says that the look is out");
-    // Pressed on General, seen on About: the page of the other button reads the same state.
-    click(cx, handle, "page-about");
+    // MENDED to the new fact (the button of About's row is this button now): the scripts that press `about-check-now` find the same box, with the words that say the look is out.
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("about-check-now"));
-    assert!(cx.update(|cx| view.read(cx).about.checking));
+    let (new, old) = (boxes.at("general-check-now"), boxes.at("about-check-now"));
+    assert!(same(new.x, old.x) && same(new.y, old.y) && same(new.w, old.w) && same(new.h, old.h), "two names, one box: {new:?} {old:?}");
     cx.update(|cx| view.update(cx, |view, cx| view.update_checked("Cursio is up to date (0.1.0-alpha.3)".to_string(), cx)));
-    assert!(!cx.update(|cx| view.read(cx).about.checking), "the sentence ends the wait on both pages");
+    assert!(!cx.update(|cx| view.read(cx).about.checking), "the sentence ends the wait");
 }
 
 #[gpui_kit::test]
@@ -130,13 +133,13 @@ fn the_search_finds_the_card_by_what_a_person_who_wants_a_newer_cursio_would_typ
 #[gpui_kit::test]
 fn the_row_of_the_channel_says_the_line_of_the_channel_that_is_chosen_and_not_of_both(cx: &mut TestAppContext) {
     // One window, whose file changes under it as the shell tells it after a pick: a second window would wait for the first one's lock for ever.
-    let (_guard, _handle, view) = settings_window(cx, Page::About, &Config::default());
-    let said = detail(cx, &view, Page::About, "Update channel");
+    let (_guard, _handle, view) = settings_window(cx, Page::General, &Config::default());
+    let said = detail(cx, &view, Page::General, "Update channel");
     assert_eq!(said, about_page::channel_detail(UpdateChannel::Stable));
     assert!(!said.contains("Preview") && !said.contains("none exists today"), "Stable says its own: {said}");
     let preview = Config { update_channel: Some(UpdateChannel::Preview), ..Config::default() };
     cx.update(|cx| view_show(&view, &preview, cx));
-    let said = detail(cx, &view, Page::About, "Update channel");
+    let said = detail(cx, &view, Page::General, "Update channel");
     assert_eq!(said, about_page::channel_detail(UpdateChannel::Preview));
     assert!(said.contains("none exists today"), "Preview says that no preview exists today: {said}");
 }

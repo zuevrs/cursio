@@ -191,7 +191,8 @@ fn the_row_of_a_server_that_is_not_of_this_build_is_whole_at_410_700_and_1100_po
                 }
                 // The row under it starts where this one ends: its title is under the words and under the control.
                 let lowest = buttons.iter().map(|name| boxes.at(name).bottom()).fold(words.bottom(), f32::max);
-                let next = boxes.at("settings-row-look-for-updates");
+                // MENDED to the new fact: the rows of the updates are on General, and the line that points there is the row under `Server`.
+                let next = boxes.at("settings-row-updates");
                 assert!(next.y >= lowest, "{case}: the next row {next:?} is not under what ends at {lowest}");
                 assert!(boxes.at("settings-row-server").y >= boxes.at("about-version").bottom(), "{case}: the row stands under the version");
             }

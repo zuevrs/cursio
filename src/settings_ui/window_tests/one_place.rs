@@ -153,6 +153,13 @@ fn the_controls_of_two_pages_never_write_the_same_key_but_the_ones_that_are_list
 /// The pointers: the page the row is on, its title, the name of its button, the page where the setting is, and why it is there.
 const POINTERS: &[(Page, &str, &str, Page, &str)] = &[
     (
+        Page::About,
+        "Updates",
+        "link-updates-on-general",
+        Page::General,
+        "the card of the updates is General's own, the first thing on that page; About keeps the one line that says where it went",
+    ),
+    (
         Page::Terminal,
         "When a command ends",
         "link-command-ends",

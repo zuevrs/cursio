@@ -15,7 +15,8 @@ fn the_button_puts_the_path_of_the_settings_file_on_the_clipboard_and_the_page_s
     cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string("what I copied".to_string())));
     let boxes = drawn(cx, handle);
     assert!(boxes.has("about-copy-settings-path"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
-    assert!(boxes.at("update-check").bottom() <= boxes.at("about-copy-settings-path").y, "the row is under the switch: nothing above it moves");
+    // MENDED to the new fact: the switch of the look moved to General, and the line that points there stands where the rows of the updates began.
+    assert!(boxes.at("link-updates-on-general").bottom() <= boxes.at("about-copy-settings-path").y, "the row is under the line that points to General: nothing above it moves");
     assert!(boxes.at("about-copy-settings-path").bottom() <= boxes.at("settings-body").bottom(), "and it is on the first screen of the page");
     assert_eq!(clipboard(cx).as_deref(), Some("what I copied"), "a page that is only drawn copies nothing");
     assert!(!cx.update(|cx| view.read(cx).about.path_copied));

@@ -1,4 +1,4 @@
-//! The About page's switch `Install updates automatically` (b3517; key `install_updates`, probe `settings-install-updates`): a PC's alone, because only a build that runs from the folders of its
+//! The switch `Install updates automatically` (b3517; it was About's and is a row of the Software Update card on General now; key `install_updates`, probe `settings-install-updates`): a PC's alone, because only a build that runs from the folders of its
 //! setup can bring a new version in beside itself and start it. The page drawn as a Mac draws it has no row and the search finds none; drawn as Windows draws it the row has its switch, off until the
 //! file says `install_updates = true`, found by a search, and a press picks the other end. What the window does with it is walked in `workspace/update_auto_window_tests.rs`.
 
@@ -7,15 +7,15 @@ use super::*;
 use crate::config_edit::Pick;
 use crate::settings_ui::about_page::INSTALL_TITLE;
 
-/// The row of the About page that the search reads: the title (as the page says it), the sentence under it, and the words it is found by.
+/// The row of the General page that the search reads: the title (as the page says it), the sentence under it, and the words it is found by.
 fn row_of(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Option<(String, &'static str)> {
-    let rows = cx.update(|cx| view.read(cx).searchable_of(Page::About));
+    let rows = cx.update(|cx| view.read(cx).searchable_of(Page::General));
     rows.into_iter().find(|row| row.0 == crate::i18n::text(INSTALL_TITLE)).map(|row| (row.1, row.2))
 }
 
 #[gpui_kit::test]
 fn the_page_drawn_as_a_mac_draws_it_has_no_row_for_it_and_the_search_finds_none(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let boxes = drawn(cx, handle);
     assert!(!boxes.has("settings-install-updates"), "a Mac has no installer of its own: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(row_of(cx, &view).is_none(), "the search reads the rows that are drawn");
@@ -23,7 +23,7 @@ fn the_page_drawn_as_a_mac_draws_it_has_no_row_for_it_and_the_search_finds_none(
 
 #[gpui_kit::test]
 fn drawn_as_windows_draws_it_the_row_has_a_switch_that_is_off_until_the_file_says_on(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let _windows = PretendWindows::on();
     let (picked, _listening) = listen(cx, &view);
     let boxes = drawn(cx, handle);
@@ -45,7 +45,7 @@ fn drawn_as_windows_draws_it_the_row_has_a_switch_that_is_off_until_the_file_say
 
 #[gpui_kit::test]
 fn the_row_has_a_sentence_under_it_and_the_search_finds_it_by_what_a_person_would_type(cx: &mut TestAppContext) {
-    let (_guard, _handle, view) = settings_window(cx, Page::About, &Config::default());
+    let (_guard, _handle, view) = settings_window(cx, Page::General, &Config::default());
     let _windows = PretendWindows::on();
     let (said, words) = row_of(cx, &view).expect("the row is in the plan of the page");
     assert!(!said.is_empty(), "the row says what it does");

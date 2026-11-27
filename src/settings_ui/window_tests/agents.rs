@@ -156,6 +156,10 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     // Found by the landing of the Russian rows, red on main since the label of a page was named (b4055, 2026-11-25 16:12): the words inside the row of a page in the list at the side of Settings
     // (`page-item-N`, 28 high, which takes the press) are named so that a test can read where the label is cut; they are no control and the rule of the hit box is not held to them.
     ("page-*-label", "the words of a page in the list at the side of Settings, named for the test that says where a long label is cut (b4055), inside the row of the page, which takes the press: words, not a control"),
+    // MENDED to the new fact (b4155, rule 8): the card of the updates is on General now, a page that is held to the rule. The two segments of its channel are of the one kind that the others are,
+    // 18 high in a root of 24 that takes the press, and the version is words beside the button; the rule is not loosened for a control.
+    ("about-channel-*", "a segment: the pill of a tab whose root is 24 high (Stable and Preview: which releases the check for updates looks for)"),
+    ("general-version", "the version of Cursio said in one word on the first row of the card of the updates (b4155): words, not a control; its button is general-check-now"),
 ];
 
 /// The pages that a person changes things on, as they are drawn with nothing set, by the name that the scripts give them.

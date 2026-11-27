@@ -1,5 +1,5 @@
 //! The buttons and the line of help that the second pack of the settings form calms (`build170_settings_pages_calm`, item p2): a page has ONE filled
-//! button, its own act (About's `Update` while a newer version is out, and the file's `Show in Finder` once it is whole); the `Set up` button of the
+//! button, its own act (`Update` of the card that opens General while a newer version is out (it was About's), and the file's `Show in Finder` once it is whole); the `Set up` button of the
 //! page of an agent is one kind, and the state's word carries the colour; the help under `Profiles` stays in the column of the page. The kinds are
 //! read from what `widgets::button` was asked for (`buttons_drawn`), the line from the box of the help (`agents-profiles-about`).
 //! MENDED to the new fact (`agent_page_retire`): the rows of the old list, each with its own `Set up`, are gone; the button is the one of the hooks line on the page of each agent.
@@ -26,8 +26,8 @@ fn drawn_afresh(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Drawn {
 }
 
 #[gpui_kit::test]
-fn about_has_one_primary_button_only_while_a_newer_version_is_out_and_it_is_update_until_the_file_is_whole_and_then_the_files(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
+fn general_has_one_primary_button_only_while_a_newer_version_is_out_and_it_is_update_until_the_file_is_whole_and_then_the_files(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     drawn_afresh(cx, handle);
     assert!(primaries().is_empty(), "no newer version: nothing on the page is the one thing to do, so no button is filled: {:?}", buttons_drawn());
     cx.update(|cx| {

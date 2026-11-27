@@ -702,6 +702,8 @@ mod animation_style_row;
 mod app_icon_art_row;
 // His A1119, the General page: the card that opens it (`Updates`), the line of the channel that is chosen, the tiles of the icon's artwork.
 mod general_updates;
+// The Software Update card that opens General (b4155): the rows that came from About, their order, found once and by their old words, and the one line on About that points here.
+mod general_card;
 // The list `Your schemes` and the field over it (b3509): the looks of a person's own, narrowed by what is typed.
 mod own_themes_window_tests;
 // The row `Diff view` of More, after `Wrap long lines`: unified or split, what a press picks and writes, and the fold that opens for `split`.
