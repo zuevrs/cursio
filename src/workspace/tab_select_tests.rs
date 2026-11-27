@@ -4,6 +4,7 @@
 //! The windows are of GPUI's test platform with stand-in panes (a closed session, nothing starts), one tab for each pane.
 
 use super::door_tests::{quiet_workspace, tab_of};
+use super::plus_door_tests::right_press;
 use super::popover_kit as kit;
 use super::*;
 use gpui_kit::test::TestWindowExt as _;
@@ -287,4 +288,153 @@ fn in_the_list_the_x_of_a_chosen_row_closes_all_the_chosen(cx: &mut TestAppConte
     x_click(cx, handle, true, 3);
     assert_eq!(row(cx, &view), vec![2, 5]);
     assert_eq!(chosen(cx, handle), NONE);
+}
+
+// ---- the menu of the chosen tabs (b4161) ----
+
+/// The menu that is up is put away, so that the next right press is on the tabs and not on it.
+fn put_menu_away(cx: &mut TestAppContext, view: &Entity<Workspace>) {
+    cx.update(|cx| {
+        view.update(cx, |ws, cx| {
+            ws.sidebar.menu = None;
+            cx.notify();
+        })
+    });
+}
+
+/// The panes of the tabs that are muted, in the order of the tabs.
+fn muted_panes(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Vec<PaneId> {
+    cx.update(|cx| {
+        let ws = view.read(cx);
+        ws.tabs.iter().filter(|tab| ws.muted.is(tab.id)).map(|tab| tab.focused).collect()
+    })
+}
+
+/// A window of six tabs (or five, with `projects`) with the tab in front and the ones at the places 2 and 3 chosen.
+fn three_chosen(cx: &mut TestAppContext, vertical: bool, count: u32, projects: &[usize]) -> Opened {
+    let opened = open(cx, count, vertical, projects);
+    tab_click(cx, opened.1, vertical, 2, Modifiers::command());
+    tab_click(cx, opened.1, vertical, 3, Modifiers::command());
+    assert_eq!(chosen(cx, opened.1), vec![0, 2, 3], "three tabs are chosen: the one in front and the two clicked");
+    opened
+}
+
+/// A right press on the tab at `ix` of the strip, and the lines the menu that comes up has.
+fn menu_of_tab(cx: &mut TestAppContext, handle: AnyWindowHandle, vertical: bool, ix: usize) -> Vec<String> {
+    right_press(cx, handle, &if vertical { format!("side-tab-{ix}") } else { format!("tab-{ix}") });
+    kit::drawn(cx, handle, "tab-menu-")
+}
+
+#[gpui_kit::test]
+fn the_menu_of_a_chosen_tab_is_the_menu_of_the_group_and_the_menu_of_another_tab_is_its_own(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = three_chosen(cx, false, 6, &[]);
+    let lines = menu_of_tab(cx, handle, false, 2);
+    for line in ["tab-menu-mute", "tab-menu-move-left", "tab-menu-move-right", "tab-menu-into-front", "tab-menu-close"] {
+        assert!(lines.contains(&line.to_string()), "the menu of the group has {line}: {lines:?}");
+    }
+    for line in ["tab-menu-rename", "tab-menu-pin", "tab-menu-mark", "tab-menu-close-others", "tab-menu-close-after"] {
+        assert!(!lines.contains(&line.to_string()), "{line} is for one tab and the menu is for three: {lines:?}");
+    }
+    assert_eq!(chosen(cx, handle), vec![0, 2, 3], "opening the menu left the choice as it was");
+    // The tab at 4 is not one of them: its menu is its own.
+    put_menu_away(cx, &view);
+    let lines = menu_of_tab(cx, handle, false, 4);
+    assert!(lines.contains(&"tab-menu-rename".to_string()) && lines.contains(&"tab-menu-close-others".to_string()), "a tab that is not chosen has the usual menu: {lines:?}");
+}
+
+#[gpui_kit::test]
+fn mute_in_the_menu_of_the_chosen_mutes_all_of_them_and_the_line_then_lets_them_speak_again(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = three_chosen(cx, false, 6, &[]);
+    // One of the three is muted already: the line is still `Mute`, for the other two.
+    cx.update(|cx| view.update(cx, |ws, cx| ws.set_tab_muted(ws.tabs[2].id, true, cx)));
+    assert_eq!(muted_panes(cx, &view), vec![3]);
+    let lines = menu_of_tab(cx, handle, false, 3);
+    assert!(lines.contains(&"tab-menu-mute".to_string()) && !lines.contains(&"tab-menu-unmute".to_string()), "not all of them are muted: {lines:?}");
+    kit::click(cx, handle, "tab-menu-", "tab-menu-mute");
+    assert_eq!(muted_panes(cx, &view), vec![1, 3, 4], "the three chosen tabs are muted, and no other");
+    assert_eq!(chosen(cx, handle), vec![0, 2, 3], "and they are still chosen");
+    // All three are muted: the line is `Unmute` and lets the three speak.
+    let lines = menu_of_tab(cx, handle, false, 0);
+    assert!(lines.contains(&"tab-menu-unmute".to_string()) && !lines.contains(&"tab-menu-mute".to_string()), "all of them are muted: {lines:?}");
+    kit::click(cx, handle, "tab-menu-", "tab-menu-unmute");
+    assert!(muted_panes(cx, &view).is_empty(), "nobody is muted");
+}
+
+#[gpui_kit::test]
+fn the_move_lines_of_the_menu_of_the_chosen_move_them_as_one_block_and_the_tab_in_front_stays_in_front(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = three_chosen(cx, false, 6, &[]);
+    assert_eq!(row(cx, &view), vec![1, 2, 3, 4, 5, 6]);
+    // Right: the tabs 1, 3 and 4 gather and go one place past the tab that stood after the last of them; the order they had is kept.
+    menu_of_tab(cx, handle, false, 2);
+    kit::click(cx, handle, "tab-menu-", "tab-menu-move-right");
+    assert_eq!(row(cx, &view), vec![2, 5, 1, 3, 4, 6], "the three went right as one block, the others kept their order");
+    assert_eq!(front(cx, &view), 2, "the tab that was in front is in front still, where it stands now");
+    assert_eq!(chosen(cx, handle), vec![2, 3, 4], "and the same three tabs are chosen");
+    // Left: the block of three stands side by side, and goes back one place.
+    menu_of_tab(cx, handle, false, 3);
+    kit::click(cx, handle, "tab-menu-", "tab-menu-move-left");
+    assert_eq!(row(cx, &view), vec![2, 1, 3, 4, 5, 6]);
+    assert_eq!(front(cx, &view), 1);
+}
+
+#[gpui_kit::test]
+fn a_group_at_the_start_of_the_strip_has_no_place_to_go_left_and_the_line_moves_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = open(cx, 6, false, &[]);
+    tab_click(cx, handle, false, 1, Modifiers::command());
+    assert_eq!(chosen(cx, handle), vec![0, 1]);
+    let lines = menu_of_tab(cx, handle, false, 1);
+    assert!(lines.contains(&"tab-menu-move-left".to_string()), "the line is there: {lines:?}");
+    kit::click(cx, handle, "tab-menu-", "tab-menu-move-left");
+    assert_eq!(row(cx, &view), vec![1, 2, 3, 4, 5, 6], "the two are the first of the row: nothing moved");
+    put_menu_away(cx, &view);
+    // The other way they have a place, and the one in front is the first of them still.
+    menu_of_tab(cx, handle, false, 0);
+    kit::click(cx, handle, "tab-menu-", "tab-menu-move-right");
+    assert_eq!(row(cx, &view), vec![3, 1, 2, 4, 5, 6]);
+    assert_eq!(front(cx, &view), 1);
+}
+
+#[gpui_kit::test]
+fn move_into_current_tab_in_the_menu_of_the_chosen_puts_every_other_chosen_tab_into_the_tab_in_front(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = three_chosen(cx, false, 6, &[]);
+    menu_of_tab(cx, handle, false, 3);
+    kit::click(cx, handle, "tab-menu-", "tab-menu-into-front");
+    assert_eq!(row(cx, &view), vec![1, 2, 5, 6], "the tabs 3 and 4 are one with the tab in front, the others stand as they stood");
+    assert_eq!(front(cx, &view), 0);
+    let panes = cx.update(|cx| {
+        let mut panes = view.read(cx).tabs[0].root.leaves();
+        panes.sort_unstable();
+        panes
+    });
+    assert_eq!(panes, vec![1, 3, 4], "every pane of the three tabs is in the tab in front: none was closed and none is twice");
+    assert_eq!(chosen(cx, handle), NONE, "what is left of the choice is one tab, which is no choice");
+}
+
+#[gpui_kit::test]
+fn close_in_the_menu_of_the_chosen_closes_all_of_them(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = three_chosen(cx, false, 6, &[]);
+    menu_of_tab(cx, handle, false, 2);
+    kit::click(cx, handle, "tab-menu-", "tab-menu-close");
+    assert_eq!(row(cx, &view), vec![2, 5, 6], "the three chosen tabs are closed at once, as Cmd-W does");
+    assert_eq!(chosen(cx, handle), NONE);
+}
+
+#[gpui_kit::test]
+fn in_the_list_the_menu_of_the_chosen_says_up_and_down_and_moves_the_rows_of_a_project_as_one_block(cx: &mut TestAppContext) {
+    // The tabs 0, 2 and 4 are of one project and 1 and 3 of another: the list shows 0, 2, 4, then 1, 3.
+    let (_guard, handle, view, _clock) = open(cx, 5, true, &[0, 1, 0, 1, 0]);
+    tab_click(cx, handle, true, 2, Modifiers::command());
+    assert_eq!(chosen(cx, handle), vec![0, 2]);
+    let lines = menu_of_tab(cx, handle, true, 2);
+    assert!(lines.contains(&"tab-menu-move-up".to_string()) && lines.contains(&"tab-menu-move-down".to_string()), "up and down in the list: {lines:?}");
+    assert!(!lines.contains(&"tab-menu-move-left".to_string()), "and not the words of the strip: {lines:?}");
+    // Up: they are the first rows of their project and have no place; nothing moves.
+    kit::click(cx, handle, "tab-menu-", "tab-menu-move-up");
+    assert_eq!(row(cx, &view), vec![1, 2, 3, 4, 5]);
+    put_menu_away(cx, &view);
+    // Down: the two rows go below the project's last row, and the other project's rows stay where they are.
+    menu_of_tab(cx, handle, true, 2);
+    kit::click(cx, handle, "tab-menu-", "tab-menu-move-down");
+    assert_eq!(row(cx, &view), vec![5, 2, 1, 4, 3], "the two rows of the project went down one place, the tabs of the other project did not move");
+    assert_eq!(front(cx, &view), 2, "the tab in front is in front still");
 }

@@ -499,7 +499,7 @@ fn tab_menu_keys(what: TabDo) -> Option<&'static str> {
 /// How a line of the menu of a tab looks: its picture, and for a line that has a key the keys that do the same. No line
 /// is in the red of what throws something away: closing a tab is what this menu is for, and a closed tab can be brought back
 /// from the list of the closed ones, so the three lines of closing read as the rest of the menu does.
-fn tab_menu_look(what: TabDo) -> controls::MenuLook {
+pub(super) fn tab_menu_look(what: TabDo) -> controls::MenuLook {
     controls::MenuLook { icon: Some(tab_menu_icon(what)), keys: tab_menu_keys(what).map(Into::into), ..Default::default() }
 }
 
@@ -3044,6 +3044,11 @@ impl Workspace {
         let Some(ix) = self.tabs.iter().position(|candidate| candidate.id == tab) else {
             return;
         };
+        // A tab that is chosen with others has the menu of them all (`tab_group.rs`): its lines are for the group, and the ones that are for one tab are not there.
+        if !self.chosen_group(tab).is_empty() {
+            self.open_chosen_menu(tab, at, window, cx);
+            return;
+        }
         let tab_now = &self.tabs[ix];
         let items = with_mute_line(
             with_scratch_line(
