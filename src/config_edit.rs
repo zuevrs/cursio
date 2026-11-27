@@ -588,6 +588,9 @@ pub enum Pick {
     /// Whether a Thread shows the card of the windows that the agent looks at while it works with a computer (`computer_card`: on unless the file says `false`; the row `Show the windows the agent
     /// looks at` of the Agents page).
     ComputerCard(bool),
+    /// Whether the field of a Thread underlines the words that the system's dictionary calls wrong (`spell_check`: off unless the file says `true`; the row `Check spelling while typing` of the
+    /// Agents page).
+    SpellCheck(bool),
     /// What goes along when a Thread is switched to another agent (`switch_carries`: `everything` unless the file says otherwise; the row `When I switch agent, carry`
     /// of the Agents page).
     SwitchCarries(config::SwitchCarries),
@@ -1289,6 +1292,7 @@ impl Pick {
             Pick::StickyPrompt(on) => one("", "sticky_prompt", Setting::Bool(*on)),
             Pick::StickyTodos(on) => one("", "sticky_todos", Setting::Bool(*on)),
             Pick::ComputerCard(on) => one("", "computer_card", Setting::Bool(*on)),
+            Pick::SpellCheck(on) => one("", "spell_check", Setting::Bool(*on)),
             Pick::SwitchCarries(carries) => one("", "switch_carries", Setting::Text(carries.word().to_string())),
             Pick::ExtendedPalette(on) => one("terminal", "extended_palette", Setting::Bool(*on)),
             Pick::ExtendedPaletteDark(on) => one("terminal", "extended_palette_dark", Setting::Bool(*on)),

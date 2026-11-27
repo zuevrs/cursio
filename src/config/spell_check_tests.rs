@@ -1,0 +1,59 @@
+//! `spell_check`: whether the field of a Thread underlines the words that the system's dictionary calls wrong (off unless the file says `true`). What the key says, that a default is not written out,
+//! that a word it does not know is an error and never a quiet default, that the template names it, and what the Settings' pick writes. What a Thread does with it is
+//! `chat_ui/window_tests/spell_check.rs`; the row is `settings_ui/window_tests/spell_check_row.rs`.
+use super::*;
+use crate::config_edit::{Pick, apply};
+
+const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
+
+#[test]
+fn the_check_is_off_unless_the_file_says_it_is_on_and_a_default_is_not_written_out() {
+    let default = Config::default();
+    assert!(!default.spell_check());
+    assert_eq!(default.spell_check, None, "a default is not written out");
+    assert!(!Config::parse("").unwrap().spell_check(), "a file that says nothing is the same as off");
+    assert!(!Config::parse("spell_check = false").unwrap().spell_check());
+    assert!(Config::parse("spell_check = true").unwrap().spell_check());
+    // The keys of the other choices of a Thread say nothing of this one.
+    assert!(!Config::parse("computer_card = true\nsuggest_next = true").unwrap().spell_check(), "the other keys leave it alone");
+}
+
+#[test]
+fn a_word_the_key_does_not_know_is_an_error_and_never_a_silent_default() {
+    for bad in ["\"yes\"", "1", "\"\"", "\"on\""] {
+        let file = format!("spell_check = {bad}");
+        assert!(Config::parse(&file).is_err(), "{file}");
+    }
+}
+
+#[test]
+fn the_template_says_the_key_in_as_many_words_as_the_default() {
+    let line: String = TEMPLATE.lines().filter(|line| line.starts_with("# spell_check")).map(|line| format!("{}\n", &line[2..])).collect();
+    assert_eq!(line, "spell_check = false\n", "one line, a comment in the template");
+    assert!(Config::parse(&line).is_ok(), "the template's line says it in as many words: {line}");
+    assert!(!TEMPLATE.lines().any(|line| line.starts_with("spell_check ")), "nothing is written until a word is picked");
+}
+
+#[test]
+fn the_pick_of_the_settings_writes_the_key_once_and_it_is_read_back_and_the_choices_beside_it_keep_their_words() {
+    for start in [TEMPLATE, ""] {
+        for on in [true, false] {
+            let written = apply(start, &Pick::SpellCheck(on).changes()).unwrap();
+            assert_eq!(Config::parse(&written).unwrap().spell_check(), on, "{written}");
+            assert_eq!(written.lines().filter(|line| line.starts_with("spell_check = ")).count(), 1, "{written}");
+            // Another pick of the key changes its one line and adds none.
+            let again = apply(&written, &Pick::SpellCheck(!on).changes()).unwrap();
+            assert_eq!(Config::parse(&again).unwrap().spell_check(), !on, "{again}");
+            assert_eq!(again.lines().filter(|line| line.starts_with("spell_check = ")).count(), 1, "{again}");
+            // A pick of the card of the windows leaves the check as it was.
+            let beside = apply(&written, &Pick::ComputerCard(!on).changes()).unwrap();
+            let read = Config::parse(&beside).unwrap();
+            assert_eq!((read.spell_check(), read.computer_card()), (on, !on), "{beside}");
+        }
+    }
+}
+
+#[test]
+fn the_reference_has_a_row_for_the_key() {
+    assert!(REFERENCE.contains("| `spell_check` |"), "docs/REFERENCE.md has a row for spell_check");
+}

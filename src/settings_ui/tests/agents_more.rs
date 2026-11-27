@@ -33,6 +33,8 @@ const MOVED: [(&str, &str); 25] = [
     // A unit test is no person's own window, where the key is off until it is said: `true` is the word that moves it here (`window_tests/scratch_threads_switch.rs` says both ends in the window of a person).
     ("Folder for a Thread with no project", "scratch_threads = true"),
     ("Show the status bar in a Thread", "show_status_bar = false"),
+    // The key is off until it is said, so `true` is the word that moves it.
+    ("Check spelling while typing", "spell_check = true"),
     ("Agents may start agents", "[orchestration]\nenabled = false"),
     ("Levels down", "[orchestration]\nmax_depth = 2"),
     ("Agents each", "[orchestration]\nmax_children = 3"),
@@ -57,6 +59,7 @@ const SAID: [&str; 17] = [
     "fence_agents = false",
     "show_tips = true",
     "show_status_bar = true",
+    "spell_check = false",
     "[orchestration]\nenabled = true\nmax_depth = 1\nmax_children = 6",
 ];
 

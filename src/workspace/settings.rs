@@ -801,6 +801,13 @@ impl Workspace {
                 chat.update(cx, |chat, cx| chat.set_computer_card(on, cx));
             }
         }
+        if new.spell_check() != old.spell_check() {
+            // The lines under the words that the system's dictionary calls wrong come or go in the field of every open Thread with the switch, with no restart.
+            let on = new.spell_check();
+            for chat in self.thread_views(cx) {
+                chat.update(cx, |chat, cx| chat.set_spell_check(on, cx));
+            }
+        }
         if new.show_tips != old.show_tips {
             // The line of tips under the field of an empty Thread comes or goes in every open Thread with the switch, with no restart.
             self.tips_told(new.show_tips, cx);
@@ -1185,6 +1192,46 @@ mod tests {
         let unsaid = Config { computer_card: None, ..off.clone() };
         cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&unsaid, cx)));
         assert!(shows_computer_card(cx, &workspace), "a file that says nothing is the same as on");
+    }
+
+    /// Whether the field of the Thread of the pane has the spell check (`ChatView::set_spell_check`).
+    fn shows_spell_check(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
+        cx.update(|cx| workspace.read(cx).panes[&THREAD].chat.as_ref().expect("the pane has a Thread").read(cx).shows_spell_check())
+    }
+
+    #[gpui_kit::test]
+    fn the_switch_for_the_spell_check_reaches_a_thread_that_is_open_and_no_other_setting_touches_it(cx: &mut TestAppContext) {
+        let (_guard, _handle, workspace) = window(cx, |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            tab_of(&mut ws, &[THREAD], "thread", window, cx);
+            ws
+        });
+        // What a program that began a conversation would have told: the pane shows a Thread (its own session, so that no other test reads it).
+        cx.update(|cx| {
+            let terminal = workspace.read(cx).panes[&THREAD].terminal.clone();
+            let hello = crate::chat::Event::Hello { who: "omp".into(), cwd: format!("/w/{THREAD}"), ready: true, session: Some(format!("spell-check-switch-test-{THREAD}")) };
+            terminal.update(cx, |terminal, cx| terminal.hears(&[crate::chat::Event::Reset, hello], cx));
+        });
+        cx.run_until_parked();
+        assert!(cx.update(|cx| workspace.read(cx).panes[&THREAD].shows_chat()), "the pane shows a Thread");
+        assert!(!shows_spell_check(cx, &workspace), "a Thread has no spell check unless the file says it has");
+        let start = cx.update(|cx| workspace.read(cx).config.clone());
+        // The switch is turned on in the settings: the Thread that is open takes it up, with no restart.
+        let on = Config { spell_check: Some(true), ..start.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&on, cx)));
+        assert!(shows_spell_check(cx, &workspace), "the open Thread took the switch");
+        // Another setting that is saved says nothing of the check: the Thread stays as the switch left it.
+        let other = Config { show_thoughts: Some(false), ..on.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&other, cx)));
+        assert!(shows_spell_check(cx, &workspace), "a save of another switch did not take the check away");
+        // The file says it is off, in as many words, or says nothing: the same.
+        let off = Config { spell_check: Some(false), ..other.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&off, cx)));
+        assert!(!shows_spell_check(cx, &workspace), "the open Thread took the switch back");
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&on, cx)));
+        let unsaid = Config { spell_check: None, ..off.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&unsaid, cx)));
+        assert!(!shows_spell_check(cx, &workspace), "a file that says nothing is the same as off");
     }
 
     /// The step of the size of the agent's words in the Thread of the pane (`ChatView::set_thread_text`).

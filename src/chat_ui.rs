@@ -377,7 +377,7 @@ mod compact_offer;
 mod budget_guard;
 // The result of a tool of a server that is one JSON object or list, as lines that open and shut (b1695): the lines are `json_fold`'s.
 mod json_tree;
-// What the right-click menu of the field offers for the word at the cursor that the spell checker of the system does not know (b1695).
+// What the right-click menu of the field offers for the word at the cursor that the system's dictionary calls wrong (b1695, b2581: the dictionary is `crate::spelling`'s).
 mod spelling;
 // `Resume at 18:40` on the limit line and what the line shows while it waits (b2064); the window's side is `workspace/limit_go_on/hand.rs`.
 mod resume_at;
@@ -445,6 +445,8 @@ mod field_keys;
 mod failed_continue;
 // `Mark as unread` on a Thread: where the read mark stands goes back over the work of the last turn, so that its `New` line comes back (b3289).
 mod mark_unread;
+// The spell check of the field: a line under the words that the system's dictionary calls wrong (the switch `spell_check`).
+mod view_spell;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
@@ -1610,6 +1612,9 @@ pub struct ChatView {
     /// Whether the card is drawn at all (the switch `Show the windows the agent looks at` of the settings: what the file says when the Thread is made, and what the settings say after that,
     /// `set_computer_card`). The pictures are taken in either way, so that a card that is switched on in the middle of a turn shows what the agent has looked at in the last half minute.
     computer_card_on: bool,
+    /// The spell check of the field (the switch `Check spelling while typing` of the settings: what the file says when the Thread is made, and what the settings say after that,
+    /// `set_spell_check`), and what the system said of the words that are in the field.
+    spell: view_spell::Spell,
     /// The quiet line of tips under the field of the empty Thread (the switch `Show tips in a new Thread` of the settings: what the file says when the Thread is made, and what the settings
     /// say after that, `set_show_tips`), and what it keeps of its change from one tip to the next (`tips`).
     tips: tips::Tips,
@@ -2269,6 +2274,7 @@ impl ChatView {
             computer_card_hot: false,
             computer_card_wake: None,
             computer_card_on: config_of_the_thread().computer_card(),
+            spell: view_spell::Spell::new(config_of_the_thread().spell_check()),
             tips: tips::Tips::of(config_of_the_thread().show_tips),
             show_status_bar: config_of_the_thread().show_status_bar,
             stars: model_stars::Book::of(&config_of_the_thread().model_stars),

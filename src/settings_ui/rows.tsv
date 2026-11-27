@@ -261,6 +261,7 @@ agents	agents	Draw visuals in replies
 agents	agents	Show tips in a new Thread
 agents	agents	Folder for a Thread with no project
 agents	agents	Show the status bar in a Thread
+agents	agents	Check spelling while typing
 agents	agents	Add a Thread agent
 agents	agents	Programs to follow
 agents	agents	Agents in the palette
