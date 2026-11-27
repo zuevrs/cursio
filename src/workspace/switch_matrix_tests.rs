@@ -298,8 +298,9 @@ fn thread_to_screen(cx: &mut TestAppContext, product: Product, setup: &Setup, pa
     });
     let _ = std::fs::remove_dir_all(&dir);
     want(replaced, || "the press did nothing".to_string())?;
-    // Where the agent keeps no file of its own to look in, the id the Thread has is the one that is gone back to, written or not.
-    let expect = if product.keeps_files() { setup.expect } else { Expect::Back };
+    // Where the agent keeps no file of its own to look in, the id the Thread has is the one that is gone back to, written or not; a Thread that has no id at all (the agent never said one, and no card
+    // began it) has none to go back to, and the screen begins anew in the words of a Thread that was asked nothing.
+    let expect = if product.keeps_files() || !(setup.said || setup.card) { setup.expect } else { Expect::Back };
     match expect {
         Expect::Back => {
             let back = terminal_command(product, Some(&session));
@@ -378,8 +379,8 @@ fn applies(product: Product, setup: &Setup) -> Result<(), &'static str> {
     if product.keeps_files() {
         return Ok(());
     }
-    // What these say is the id that the pane has, written or not: the cases that differ only by where a file is stand in for none of them.
-    if matches!(setup.name.split('_').next(), Some("a" | "d" | "d2" | "g" | "i" | "i5" | "k")) {
+    // What these say is the id that the pane has, written or not (and `e` what a Thread with no id does): the cases that differ only by where a file is stand in for none of them.
+    if matches!(setup.name.split('_').next(), Some("a" | "d" | "d2" | "e" | "g" | "i" | "i5" | "k")) {
         return Ok(());
     }
     Err(if setup.shape == Shape::OfTheOther {
@@ -503,6 +504,30 @@ fn the_matrix_walks_every_card_there_is() {
     assert_eq!(WALKED.len(), 13, "thirteen agents have a card");
 }
 
+/// What each agent's own screen is typed to go back to a session, written out: the program, then the flag or the subcommand that takes the id of a session, as the help of the agent names it. The
+/// card holds the same words (`session.resume_words`), and a card that changes one reads here, in this table, and not only in a test that agrees with it.
+const RESUME_WORDS: [(Product, &str); 13] = [
+    (Product::Claude, "claude --resume"),
+    (Product::Codex, "codex resume"),
+    (Product::Omp, "omp --resume"),
+    (Product::Pi, "pi --session"),
+    (Product::Cursor, "cursor-agent --resume"),
+    (Product::OpenCode, "opencode --session"),
+    (Product::Gemini, "gemini --resume"),
+    (Product::Dsh, "dsh --profile tui --resume"),
+    (Product::Droid, "droid --resume"),
+    (Product::Devin, "devin --resume"),
+    (Product::Grok, "grok --resume"),
+    (Product::Antigravity, "agy --conversation"),
+    (Product::Hermes, "hermes --resume"),
+];
+
+/// The line that the screen of `product` is typed to go back to `session`, as it is written out in `RESUME_WORDS`.
+fn resume_line(product: Product, session: &str) -> String {
+    let (_, words) = RESUME_WORDS.iter().find(|(listed, _)| *listed == product).expect("a line is written out for every card");
+    format!("{words} {session}\r")
+}
+
 /// A Thread, its screen, the Thread again and the screen again (h): each press goes back to the session that was there, none begins another, and
 /// nothing is said of a beginning that was none. The Thread that comes up is told its session as the agent tells it, by the id it was asked for.
 fn there_and_back(cx: &mut TestAppContext, product: Product, setup: &Setup, pane: PaneId) -> Result<(), String> {
@@ -530,7 +555,8 @@ fn there_and_back(cx: &mut TestAppContext, product: Product, setup: &Setup, pane
         ws.panes.get_mut(&screen).expect("the pane").switching = None;
         (screen, typed)
     });
-    want(screen.1 == terminal_command(product, Some(&session)), || format!("the screen is typed {:?}", screen.1))?;
+    let literal = resume_line(product, &session);
+    want(screen.1 == literal, || format!("the screen is typed {:?}, not {literal:?}", screen.1))?;
     // The screen goes to the Thread again.
     let thread_pane = with(cx, handle, &workspace, |ws, window, cx| {
         ws.switch_form_with(screen.0, None, false, window, cx);
@@ -562,7 +588,7 @@ fn there_and_back(cx: &mut TestAppContext, product: Product, setup: &Setup, pane
         command_of(ws, back, cx)
     });
     let _ = std::fs::remove_dir_all(&dir);
-    want(again == terminal_command(product, Some(&session)), || format!("the screen is typed {again:?} the second time"))?;
+    want(again == literal, || format!("the screen is typed {again:?} the second time, not {literal:?}"))?;
     want(said.iter().all(Option::is_none), || format!("something is said of a beginning that was none: {said:?}"))
 }
 
@@ -596,4 +622,71 @@ fn the_words_of_a_screen_that_begins_anew_say_it_whole_and_which_way_it_came() {
     assert_eq!(Workspace::begins_anew_words("omp", true), "omp could not find the earlier messages, so its screen starts a new one.");
     // The other way says the same in the same plain words.
     assert_eq!(crate::chat_states::anew_line("omp"), "omp could not find the earlier messages, so this Thread starts a new one.");
+}
+
+#[test]
+fn every_card_has_the_words_that_its_screen_is_started_with_written_out_here() {
+    let listed: Vec<Product> = RESUME_WORDS.iter().map(|(product, _)| *product).collect();
+    let missing: Vec<&str> = Product::all().iter().filter(|product| !listed.contains(product)).map(|product| product.name()).collect();
+    assert!(missing.is_empty(), "these agents have a card and no line written out here: {missing:?}");
+    for (product, words) in RESUME_WORDS {
+        assert_eq!(product.spec().session.resume_words.join(" "), words, "{}: the words of the card are not the ones written out here", product.name());
+        assert_eq!(product.terminal(Some("an-id")).as_deref(), Some(format!("{words} an-id").as_str()), "{}", product.name());
+    }
+}
+
+/// A Thread goes to its screen and the person presses again before the screen is up (a slow start: Droid's own screen took its seconds, and four of his presses of 2026-11-21 ended with the form still
+/// opening): the press is the answer to the card and goes back, to the Thread in the same session, and the form that was opening is let go of. Nothing is said of a beginning, and the row of the
+/// way back says that the session was carried.
+fn back_while_opening(cx: &mut TestAppContext, product: Product, pane: PaneId) -> Result<(), String> {
+    let setup = &THREAD_CASES[0];
+    let _dsh = dsh_screen(product);
+    let dir = folder(&format!("matrix-early-{}", product.key()));
+    let (thread, real) = places(&dir, false);
+    let session = session_of(product);
+    let homes = homes_in(&dir);
+    if product.keeps_files() {
+        file_session(&homes, product, &session, setup, &thread, &real);
+    }
+    let _homes = sessions::homes_for_test(homes);
+    let (_guard, handle, workspace) = thread_scene(cx, pane, product, setup, &session, &thread);
+    let opening = with(cx, handle, &workspace, |ws, window, cx| {
+        ws.switch_form_with(pane, None, false, window, cx);
+        ws.tabs[0].focused
+    });
+    // The screen is not up: the card has come in, and the person presses again.
+    let back = with(cx, handle, &workspace, |ws, window, cx| {
+        let_card_in(ws, opening, Duration::from_millis(400));
+        ws.switch_form_with(opening, None, false, window, cx);
+        let back = ws.tabs[0].focused;
+        let says = ws.panes[&back].switching.as_ref().and_then(|held| held.then_says.clone());
+        (back, command_of(ws, back, cx), ws.panes.contains_key(&opening), ws.panes.len(), Workspace::carry_of(back), says)
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+    want(back.0 != opening && !back.2, || "the form that was opening is not let go of".to_string())?;
+    want(back.3 == 1, || format!("{} panes stand in the tab", back.3))?;
+    want(goes_back_to(&back.1, &session), || format!("the Thread is typed {:?}, which does not go back to {session}", back.1))?;
+    want(back.4 == Some((Carried::Yes, Why::Found)), || format!("the row of the way back says {:?}", back.4))?;
+    want(back.5.is_none(), || format!("it says {:?} of a beginning that was none", back.5))
+}
+
+#[gpui_kit::test]
+fn a_press_back_while_the_screen_is_still_opening_goes_to_the_thread_in_the_same_session_for_every_agent(cx: &mut TestAppContext) {
+    let mut pane: PaneId = 2400;
+    let mut red = Vec::new();
+    for &product in Product::all() {
+        let found = back_while_opening(cx, product, pane);
+        pane += 1;
+        let row = format!(
+            "| {:<8} | {:<62} | {} |",
+            product.key(),
+            "m_press_back_while_the_screen_opens",
+            found.as_ref().map_or_else(|why| format!("STILL RED: {why}"), |()| "ok".to_string())
+        );
+        eprintln!("{row}");
+        if found.is_err() {
+            red.push(row);
+        }
+    }
+    assert!(red.is_empty(), "{} agents did not go back while the screen was opening:\n{}", red.len(), red.join("\n"));
 }
