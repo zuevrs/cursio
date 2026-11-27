@@ -4,7 +4,7 @@
 
 use super::open_link_window_tests::{give, note_of, open, tabs};
 use super::*;
-use crate::deeplink::{Refusal, files, selection};
+use crate::deeplink::{Handed, Link, Refusal, files, selection};
 use gpui_kit::TestAppContext;
 use std::collections::BTreeSet;
 
@@ -38,6 +38,16 @@ fn url_of(path: &std::path::Path) -> String {
     format!("file://{}", path.to_string_lossy().replace(' ', "%20"))
 }
 
+/// What the Services menu hands over for these files: their `file:` addresses, as Finder writes them. A path of Windows has no such address (`file://C:\...` names a host that is
+/// none, and the paths of the Mac begin with a `/`), so there the files are handed over as they are.
+fn handed(paths: &[&std::path::Path]) -> Handed {
+    if cfg!(windows) {
+        Ok(Link::Files(paths.iter().map(|path| path.to_path_buf()).collect()))
+    } else {
+        files(&paths.iter().map(|path| url_of(path)).collect::<Vec<_>>())
+    }
+}
+
 #[gpui_kit::test]
 fn picked_files_open_a_thread_of_their_own_and_go_along_with_its_next_message_and_the_corner_says_so(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx);
@@ -45,7 +55,7 @@ fn picked_files_open_a_thread_of_their_own_and_go_along_with_its_next_message_an
     let (one, two) = (folder.join("log one.txt"), folder.join("two.md"));
     std::fs::write(&one, "first\n").expect("a file");
     std::fs::write(&two, "second\n").expect("a file");
-    give(cx, handle, &view, files(&[url_of(&one), url_of(&two)]));
+    give(cx, handle, &view, handed(&[&one, &two]));
     assert_eq!(tabs(cx, &view), 2, "the files opened a tab");
     assert_eq!(note_of(cx, &view, 1), None, "the tab the files came from is not spoken in");
     assert_eq!(attached_in_front(cx, &view), [one.to_string_lossy().to_string(), two.to_string_lossy().to_string()], "both go along, in the order they were picked");
@@ -58,7 +68,7 @@ fn picked_files_open_a_thread_of_their_own_and_go_along_with_its_next_message_an
 fn files_that_are_not_there_when_the_thread_is_up_are_not_said_to_be_added(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx);
     let folder = crate::testkit::scratch::fresh("services-gone");
-    give(cx, handle, &view, files(&[url_of(&folder.join("gone.txt"))]));
+    give(cx, handle, &view, handed(&[&folder.join("gone.txt")]));
     assert_eq!(tabs(cx, &view), 2, "the Thread opened");
     assert!(attached_in_front(cx, &view).is_empty(), "nothing was there to attach");
     assert_eq!(note_in_front(cx, &view), None, "the corner does not say that files were added when none were");
