@@ -2,7 +2,7 @@
 //! those rows in the frame in which the block is picked up. One that is given up goes back the way it came: the hole opens again over the places of the rows that were carried, and the rows
 //! between them do not jump when it is over.
 
-use super::list_gap_window_tests::{at, choose, five, glide, pick_up, release, rows, same, settle};
+use super::list_gap_window_tests::{at, beside_the_list, choose, five, glide, pick_up, release, rows, same, settle};
 use crate::gpui::AppContext as _;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::TestAppContext;
@@ -35,10 +35,12 @@ fn a_block_that_is_given_up_goes_back_to_the_places_of_its_rows_and_the_row_betw
     let before = rows(cx, &opened);
     pick_up(cx, &opened, 0);
     settle(cx, &opened);
-    // The pointer takes the hole under the last row, and the block is given up over the panes, where nothing takes the tab that is in front.
+    // The pointer takes the hole under the last row, and the block is given up over the panes just beside the list, where nothing takes the tab that is in front. Mended with the tear-off of every tab
+    // (b4148): let go over the panes far from the list (this was (900, 500)) the tab is torn out into a window of its own; this one is near, and is given up.
     glide(cx, &opened, at(before[&4], 0.7));
     settle(cx, &opened);
-    release(cx, &opened, (900.0, 500.0));
+    let beside = beside_the_list(cx, &opened);
+    release(cx, &opened, beside);
     let mut last = rows(cx, &opened);
     let mut over = false;
     for _ in 0..80 {

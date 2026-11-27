@@ -77,6 +77,13 @@ pub(super) fn release(cx: &mut TestAppContext, opened: &Opened, (x, y): (f32, f3
     cx.run_until_parked();
 }
 
+/// A place over the panes just beside the list: past the edge of its room, and nearer to it than a tab must be carried to be torn out into a window of its own (`tab_tear.rs`, `tabs::tear::AT`), so
+/// that a tab let go of here is a carry that is given up and not a window.
+pub(super) fn beside_the_list(cx: &mut TestAppContext, opened: &Opened) -> (f32, f32) {
+    let list = cx.update(|cx| opened.2.read(cx).sidebar.scroll.bounds());
+    (f32::from(list.origin.x + list.size.width) + 12.0, 500.0)
+}
+
 /// The clock of the window goes past the end of a move of the hole, and frames are drawn: what is read after this is where everything has come to.
 pub(super) fn settle(cx: &mut TestAppContext, opened: &Opened) {
     for _ in 0..3 {
@@ -211,8 +218,10 @@ fn a_carry_that_is_given_up_over_the_panes_sends_the_hole_back_and_the_row_comes
     settle(cx, &opened);
     let moved = hole(cx, &opened).expect("the hole");
     assert!(same(moved[1], before[&3][1]), "the hole went down to between three and four: {moved:?}");
-    // Let go over the panes, where nothing takes the tab that is in front.
-    release(cx, &opened, (900.0, 500.0));
+    // Let go over the panes just beside the list, where nothing takes the tab that is in front. Mended with the tear-off of every tab (b4148): let go over the panes far from the list (this was
+    // (900, 500)) the tab is torn out into a window of its own; this one is near, and is given up.
+    let beside = beside_the_list(cx, &opened);
+    release(cx, &opened, beside);
     settle(cx, &opened);
     assert_eq!(order(cx, &opened), ["one", "two", "three", "four", "five"], "nothing moved");
     assert!(hole(cx, &opened).is_none(), "the hole has gone back and is gone");
