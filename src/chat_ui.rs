@@ -250,6 +250,9 @@ mod effort_card;
 mod letter_on_words;
 // The subscription under the field, one quiet line that a press opens as a card (`build280_subscriptions_place`).
 mod limits_strip;
+// The line that a plugin puts under the field, as data (`composer.line`, b2607).
+mod plugin_line;
+pub use plugin_line::PluginLine;
 // The one quiet line after the last row of a Thread at work, which says what the agent does now (`design18_thread_alive`).
 mod live_line;
 pub(crate) use live_line::line_stands;
@@ -1530,6 +1533,8 @@ pub struct ChatView {
     read_mark: Option<usize>,
     /// The buttons that plugins put in the footer of the field, as the window last told them (`set_plugin_actions`).
     plugin_actions: Vec<ComposerAction>,
+    /// The lines that plugins put under the field, as the window last told them (`set_plugin_lines`, `plugin_line`).
+    plugin_lines: Vec<PluginLine>,
     /// The end of the list, which glides while the reader follows it (see `glide`).
     glide: glide::State,
     /// The room under the end of the list while a turn is at work (see `rest`).
@@ -2239,6 +2244,7 @@ impl ChatView {
             _subscriptions: subscriptions,
             read_mark,
             plugin_actions: Vec::new(),
+            plugin_lines: Vec::new(),
             glide: glide::State::default(),
             rest: rest::State::default(),
             placing: newroom::Placing::default(),

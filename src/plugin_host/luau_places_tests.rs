@@ -8,7 +8,7 @@ use crate::plugin_proto::LUAU_SINCE;
 use crate::testkit::scratch::Scratch;
 
 /// An engine with one plugin of kind `luau`, `demo`, turned on and approved, whose manifest has the lines `top` after `engines`.
-fn luau_demo(name: &str, t0: Instant, top: &str) -> (Engine, Scratch) {
+pub(super) fn luau_demo(name: &str, t0: Instant, top: &str) -> (Engine, Scratch) {
     let scratch = Scratch::new(name);
     let root = scratch.create().to_path_buf();
     let (data, plugin) = (root.join("data"), root.join("plugin"));
@@ -29,7 +29,7 @@ fn luau_demo(name: &str, t0: Instant, top: &str) -> (Engine, Scratch) {
 }
 
 /// The call that a plugin makes to fill a place, read as the wire reads it.
-fn place_call(place: &str, data: Value) -> HostCall {
+pub(super) fn place_call(place: &str, data: Value) -> HostCall {
     HostCall::from_rpc("ui.place.set", &json!({ "place": place, "data": data })).expect("a call that reads")
 }
 
@@ -42,7 +42,7 @@ fn error_of(line: &str) -> Option<(String, String)> {
 }
 
 /// One call of the plugin `demo` to the door: what it is answered with and what the host does about it.
-fn handled(engine: &mut Engine, call: &HostCall, now: Instant) -> (Option<(String, String)>, Vec<EngineEffect>) {
+pub(super) fn handled(engine: &mut Engine, call: &HostCall, now: Instant) -> (Option<(String, String)>, Vec<EngineEffect>) {
     let mut effects = Vec::new();
     let answer = engine.handle_local_call("demo", 0, Some(json!(5)), call, now, &mut effects).expect("the host answers a call of a place itself");
     (answer.as_deref().and_then(error_of), effects)

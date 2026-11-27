@@ -143,13 +143,14 @@ fn declared_lines(theme: Theme, plugin: &PluginSummary, ids: [String; 2]) -> Vec
     if crate::plugin_host::needs::declares_places(&plugin.capabilities) {
         // The one word that Cursio keeps (b2702): the places it may fill, said from the table that the host checks, and in quieter words that this one is enforced.
         let places = crate::plugin_host::places::words_of_places().into_iter().map(|what| tr!(what)).collect::<Vec<_>>().join(", ");
+        // The words of four places are wider than the card: a text that is a flex item measures its whole length as its least width, so without `min_w_0` it runs past the card's edge and the last places are cut off.
         lines.push(
             named(
                 div()
                     .flex()
                     .flex_wrap()
                     .gap(px(6.0))
-                    .child(SharedString::from(format!("{}: {places}", tr!("Places"))))
+                    .child(div().min_w_0().child(SharedString::from(format!("{}: {places}", tr!("Places")))))
                     .child(div().text_color(theme.text_faint).child(SharedString::from(tr!(crate::plugin_host::needs::ENFORCED)))),
                 move || places_id,
             )

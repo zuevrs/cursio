@@ -59,13 +59,15 @@ fn a_call_that_is_not_well_formed_is_refused_before_the_door_in_the_words_a_prog
                 try(function() cursio.place{{}} end),
                 try(function() cursio.place{{ place = 5 }} end),
                 try(function() cursio.place{{ place = 'pane.chip', data = 'text' }} end),
-                try(function() cursio.place{{ place = 'pane.chip', data = {{ tone = 'good' }} }} end),
+                try(function() cursio.place{{ place = 'pane.chip', data = {{ text = 5 }} }} end),
             }}
         end"
     );
     let vm = start_on("malformed", &script, &door);
     let answers = vm.call("run", Json::Null).expect("answers");
-    let wrong = [json!({}), json!({ "place": 5 }), json!({ "place": "pane.chip", "data": "text" }), json!({ "place": "pane.chip", "data": { "tone": "good" } })];
+    // Mended to the new fact (b2607): data with the right kinds of value and the wrong keys (`{ tone = 'good' }` for a chip) is the door's to refuse, since what a place takes is its own row's
+    // (`places::Place::fit`), so the fourth case is a key of the wrong kind, which is read before the door as it was.
+    let wrong = [json!({}), json!({ "place": 5 }), json!({ "place": "pane.chip", "data": "text" }), json!({ "place": "pane.chip", "data": { "text": 5 } })];
     for (at, params) in wrong.iter().enumerate() {
         let (code, words) = HostCall::from_rpc("ui.place.set", params).expect_err("a program is refused too");
         let told = answers[at]["err"].as_str().expect("the error's text");

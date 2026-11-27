@@ -37,7 +37,9 @@ fn the_page_has_a_block_for_each_place_of_the_table_in_its_order_with_the_word_i
     // The permission row of each place says the word, and the row of how it is filled says where.
     let told = said(cx, &view);
     assert!(told.contains("page: places\n"), "{told}");
-    assert!(told.contains("  places: thread.background, pane.chip\n"), "the page says its places to a script, in the order of the table: {told}");
+    // Mended to the new fact (b2607): the table has the line under the field and the item of a pane's menu after the chip, and the page says every row of it.
+    let ids = places::TABLE.iter().map(|place| place.id).collect::<Vec<_>>().join(", ");
+    assert!(told.contains(&format!("  places: {ids}\n")) && ids.starts_with("thread.background, pane.chip, "), "the page says its places to a script, in the order of the table: {told}");
     assert!(told.contains("  place thread.background: filled by manifest [[backgrounds]]; permission places; limits 8\n"), "{told}");
     assert!(told.contains("  place pane.chip: filled by call; permission places; limits 7\n"), "{told}");
 }

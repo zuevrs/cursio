@@ -139,6 +139,8 @@ pub(super) fn dispatch_then_read<R>(cx: &mut TestAppContext, handle: AnyWindowHa
 }
 
 mod composer_and_bar;
+// The line that a plugin puts under the field of a Thread (`composer.line`, b2607).
+mod plugin_line;
 mod permit_card;
 mod always_says_what_it_covers;
 mod ask_key_hints;

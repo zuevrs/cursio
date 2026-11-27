@@ -1182,6 +1182,11 @@ mod plugin_places;
 mod plugin_places_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod plugin_places_window_tests;
+// The line under the field of a Thread and the item in the menu of a pane's head (`composer.line`, `pane.menu`, b2607): what the window keeps, makes and draws of them.
+#[cfg(test)]
+mod plugin_lines_menu_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod plugin_lines_menu_window_tests;
 // The door between a Thread and the agent's own screen, by the id of a session, for the agents that are asked what they have (Droid first), and the Sessions panel that lists what they said.
 #[cfg(all(test, feature = "offscreen"))]
 mod switch_agents_door_tests;

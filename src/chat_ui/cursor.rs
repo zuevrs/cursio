@@ -1927,6 +1927,8 @@ impl ChatView {
             Some(strip) => chips.push(strip),
             None => forget_named("chat-limits"),
         }
+        // What plugins put under the field (`composer.line`), the last of the strip: one quiet line each, none in the empty Thread (`plugin_line`).
+        chips.extend(self.plugin_line_chips(cx));
         if chips.is_empty() {
             forget_named("chat-footer-bar");
             return None;

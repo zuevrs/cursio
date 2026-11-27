@@ -1148,6 +1148,8 @@ impl Workspace {
         if fit.place == ChipFit::Hidden {
             rows.extend(place.as_ref().and_then(PlaceView::menu_row));
         }
+        // What plugins put in the menu as items of their own (`pane.menu`): one line for each running plugin that put one, in the menu of every head.
+        rows.extend(self.place_menu_rows());
         rows.extend(button_rows(fit.buttons));
         rows
     }

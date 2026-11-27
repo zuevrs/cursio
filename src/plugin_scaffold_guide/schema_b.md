@@ -29,8 +29,8 @@ default = "owner/repo"
 `capabilities` is optional: up to 24 plain words (lower case, digits, `.`, `-`, `_`, from a letter) for what the plugin uses. The Turn on card
 shows them as `Declares: ...` and says they are declared, not enforced: Cursio checks none of them, so do not rely on them for safety, but one.
 
-`places` is the word that Cursio keeps. A plugin that fills a place of the window (the chip by a pane's title with `ui.place.set`, the ground behind an empty Thread with `[[backgrounds]]`)
-must have written `capabilities = ["places"]`: without it `ui.place.set` is refused with `permission_denied` (taking a chip away too) and its scenes are left out. The Turn on card shows it as
+`places` is the word that Cursio keeps. A plugin that fills a place of the window (the chip by a pane's title, a line under a Thread's field or an item in a pane's menu with `ui.place.set`, the ground behind an empty Thread with `[[backgrounds]]`)
+must have written `capabilities = ["places"]`: without it `ui.place.set` is refused with `permission_denied` (taking one away too) and its scenes are left out. The Turn on card shows it as
 `Places: ...` and says it is declared, enforced, and Settings -> Places lists every place with the shape of its data and its limits. A plugin that adds the word is turned on again.
 
 `engines` is optional too, and goes above the first table: `engines.cursio` is the lowest Cursio build the plugin runs on (a version such as `0.1.0-alpha.1`). Turn on refuses an older Cursio and says which

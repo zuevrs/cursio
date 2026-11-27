@@ -66,9 +66,13 @@ The code runs top to bottom when the plugin loads. The functions it defines at t
 | Place | How it is filled | What it takes |
 |---|---|---|
 | `pane.chip` | `cursio.place` | `{ text?, icon?, tone?, command?, tip?, picture? }` |
+| `composer.line` | `cursio.place` | `{ text, icon?, tone?, command?, tip? }` |
+| `pane.menu` | `cursio.place` | `{ text, command }` |
 | `thread.background` | `[[backgrounds]]` in `plugin.toml` | `{ id, name, layers = [{ picture, depth }], parallax = { x, y }, reduced_motion }` |
 
 A chip has at least one of `text`, `icon` and `picture`. `tone` is one of `neutral`, `accent`, `good`, `warn`, `bad` and `info`. A picture is `{ src = "img/dot.png" }`, a file of the plugin's own folder, or `{ data = "..." }`, the bytes in base64. It is a PNG, a JPEG or a WebP, and never an address: Cursio fetches nothing from the web for a plugin.
+
+A line is one quiet line of words in the strip under the field of every Thread. It stands once something has been said in the Thread, never in the empty one, and the first three plugins that put one have theirs. An item is a row in the menu of every pane's head, with the plugin's name beside its words. Neither takes a picture: a key that a place does not take is refused with `bad_params`, and the words say which keys it does. A press runs the plugin's `command` for the pane it was on, and a line with no `command` is only said. The words, the tip and the names have the limits of a chip's, below. Nothing is drawn of a plugin that is off or has failed, and nothing in a window that shows another computer. A plugin keeps one in each place until it sends another or sends none.
 
 A scene is whole or it is left out. Its layers are pictures of the plugin's folder from the back to the front, and each has a `depth` from 0, which stands still, up to 8, which follows the pointer most. The window draws them itself, so the code has no part in how a scene looks. In Settings, Appearance, the row `Empty Thread background` lists the scenes of the plugins that are on, each by its name.
 
