@@ -1277,8 +1277,8 @@ fn soft_edge(ground: Hsla, top: bool, visibility: f32) -> AnyElement {
     crate::probe::named(band, move || (if top { "chat-soft-top" } else { "chat-soft-bottom" }).to_string()).into_any_element()
 }
 
-/// The scrollbar of the list: the library's bar over the list's handle (`Thumb`), laid over the whole box as the library's own layer lays it (`vertical_scrollbar` is this and nothing more,
-/// so the bar is still the last child of the viewport, painted and hit after every row), in the ink of the Thread (`BAR_REST`, `BAR_HOVER` and `BAR_DRAG` of `ink`, the text's colour). Its place,
+/// The scrollbar of the list: the library's bar over the list's handle (`Thumb`), laid over the whole box as the library's own layer lays it (`vertical_scrollbar` is the same box and bar, but for
+/// a selector name that the library's debug tools find it by and an empty box in its place while they pick, so the bar is still the last child of the viewport, painted and hit after every row), in the ink of the Thread (`BAR_REST`, `BAR_HOVER` and `BAR_DRAG` of `ink`, the text's colour). Its place,
 /// its width and how it comes and goes are the library's: the thumb stands in the lane that the rows keep clear (`window_tests/list_lane`).
 fn thread_bar(thumb: &Thumb, id: impl Into<ElementId>, ink: Hsla) -> impl IntoElement {
     div().absolute().inset_0().child(
