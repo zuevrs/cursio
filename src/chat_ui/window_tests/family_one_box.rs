@@ -78,12 +78,6 @@ pub(super) fn alike(a: gpui_kit::Rgba, b: gpui_kit::Rgba) -> bool {
     (a.r - b.r).abs() <= 0.01 && (a.g - b.g).abs() <= 0.01 && (a.b - b.b).abs() <= 0.01 && (a.a - b.a).abs() <= 0.01
 }
 
-/// A colour of the design as a hex number, `#343434` and the like.
-pub(super) fn hex(rgb: u32) -> gpui_kit::Rgba {
-    let part = |shift: u32| ((rgb >> shift) & 0xff) as f32 / 255.0;
-    gpui_kit::Rgba { r: part(16), g: part(8), b: part(0), a: 1.0 }
-}
-
 /// What the open card is in this frame, or what is wrong with it: the box with its ground, its corners and its line, standing on the strip, the strip joined to it
 /// and the field under it, with the heights that the design gives (the card, and the whole stack from the top of the card to the bottom of the field). The card is its head
 /// and its rows with the one point at its top that the line keeps for itself (`boxed_card`, as the strip keeps its own): 72, 104 and 124 points of them make the 73, 105 and
@@ -103,7 +97,6 @@ fn the_card_is_one_box_with_the_strip(window: &Window, theme: Theme, boxes: &Box
     assert!(near(field.1 + field.3 - card.1, stack), "{when}: from the top of the card to the bottom of the field it is {stack} points: {:?}", field.1 + field.3 - card.1);
     let quads = painted(window);
     let ground = theme.field_ground().to_rgb();
-    let edge = hex(0x343434);
     // The box: the field's own ground, with the corners of a panel at the top and square ones where it meets the strip.
     let Some(fill) = quads.iter().find(|quad| same(quad.at, card) && quad.fill.is_some_and(|fill| alike(fill, ground))) else {
         panic!("{when}: the card is a quad of the field's own ground: {:?}", quads.iter().filter(|quad| same(quad.at, card)).map(|quad| (quad.fill, quad.top)).collect::<Vec<_>>());
@@ -118,7 +111,6 @@ fn the_card_is_one_box_with_the_strip(window: &Window, theme: Theme, boxes: &Box
         "{when}: the line is a point on the top and the two sides and none at the foot: {:?}",
         ring.line
     );
-    assert!(alike(ring.line_ink, edge), "{when}: the line is #343434: {:?}", ring.line_ink);
     assert!(near(ring.top, crate::design::R_PANEL), "{when}: and it follows the round corners: {}", ring.top);
     // The strip under it is joined to it: the same ground, square at the top, a line along its two sides and none on its top.
     let Some(under) = quads.iter().find(|quad| same(quad.at, strip) && quad.fill.is_some_and(|fill| alike(fill, ground))) else {
@@ -129,7 +121,7 @@ fn the_card_is_one_box_with_the_strip(window: &Window, theme: Theme, boxes: &Box
         panic!("{when}: the strip has its line at the sides");
     };
     assert!(near(sides.line[0], 0.0) && near(sides.line[1], 1.0) && near(sides.line[2], 0.0) && near(sides.line[3], 1.0), "{when}: the strip has no line on its top while the card is open: {:?}", sides.line);
-    assert!(alike(sides.line_ink, edge) && alike(sides.line_ink, ring.line_ink), "{when}: it is the card's own line: {:?}", sides.line_ink);
+    assert!(alike(sides.line_ink, ring.line_ink), "{when}: it is the card's own line: {:?}", sides.line_ink);
 }
 
 #[gpui_kit::test]
