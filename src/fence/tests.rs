@@ -240,13 +240,15 @@ fn each_agent_may_write_its_own_folders_and_only_those() {
 fn a_folder_that_a_variable_of_the_card_names_is_the_agents_own_too_where_it_is_a_whole_path() {
     let scene = scene("account");
     let home = scene.join("home");
+    // A whole path of this system: `/srv/...` has no drive, so it is not whole on Windows.
+    let account = scene.join("accounts").join("work");
     let env = |name: &str| match name {
-        "PI_CODING_AGENT_DIR" => Some(OsString::from("/srv/accounts/work")),
+        "PI_CODING_AGENT_DIR" => Some(account.clone().into_os_string()),
         "OMP_CODING_AGENT_DIR" => Some(OsString::from("relative/dir")),
         _ => None,
     };
     let own = places(VendorId::Omp, &scene, &home, &env).own;
-    assert_eq!(own, [home.join(".omp"), PathBuf::from("/srv/accounts/work")], "an account's folder is where its sign-in is written; a path that is not whole is nobody's");
+    assert_eq!(own, [home.join(".omp"), account.clone()], "an account's folder is where its sign-in is written; a path that is not whole is nobody's");
     let twice = |_: &str| Some(OsString::from(home.join(".omp")));
     assert_eq!(places(VendorId::Omp, &scene, &home, &twice).own, [home.join(".omp")], "a place is said once");
 }
@@ -265,6 +267,8 @@ fn the_work_folder(name: &str) -> (PathBuf, PathBuf) {
     (scene, work)
 }
 
+// The line is written out here with the plain paths of a Mac; a Windows path has a `\` and a `:` in it, and is in quotes in the line.
+#[cfg(unix)]
 #[test]
 fn a_start_of_an_agent_that_has_no_fence_gets_the_fence_in_front_of_its_program() {
     let (scene, work) = the_work_folder("line");
@@ -284,7 +288,8 @@ fn a_start_of_an_agent_that_has_no_fence_gets_the_fence_in_front_of_its_program(
 fn what_stands_before_the_program_and_after_it_is_kept_as_it_was() {
     let (scene, work) = the_work_folder("kept");
     let home = scene.join("home");
-    let own = |agent: &str| format!("-D OWN0={}/{agent}", home.display());
+    // The word of the line as it is written in it: a path of Windows, with its `\` and its `:`, is in quotes there.
+    let own = |agent: &str| format!("-D {}", quote(&format!("OWN0={}", home.join(agent).display())).unwrap());
     let fenced = fenced_in(&scene, "FOO=1 BAR='a b' /opt/homebrew/bin/pi --continue 'two words' \"$X\"\r\n", Some(&work));
     assert!(fenced.starts_with("FOO=1 BAR='a b' /usr/bin/sandbox-exec -f "), "{fenced}");
     assert!(fenced.contains(&own(".pi")), "{fenced}");
@@ -296,8 +301,9 @@ fn what_stands_before_the_program_and_after_it_is_kept_as_it_was() {
 #[test]
 fn a_fenced_line_is_the_words_of_the_fence_and_then_the_words_of_the_line_to_a_shell() {
     let scene = scene("roundtrip");
-    // A folder that wants every kind of quoting: a space, a quote, a dollar sign, a backtick, a backslash and a letter with its accent.
-    let work = scene.join("it's a \"fine\" $HOME `x` \\ café");
+    // A folder that wants every kind of quoting: a space, a quote, a dollar sign, a backtick, a backslash and a letter with its accent
+    // (a name that is made on Windows has no `"` and no `\`, so the folder made there has the rest).
+    let work = scene.join(if cfg!(windows) { "it's a $HOME `x` café" } else { "it's a \"fine\" $HOME `x` \\ café" });
     std::fs::create_dir_all(&work).unwrap();
     let line = "pi --say 'hello  world' plain";
     let fenced = fenced_in(&scene, line, Some(&work));
@@ -354,6 +360,8 @@ fn a_start_is_not_fenced_where_the_ground_says_it_is_not_to_be() {
     assert_eq!(guarded("claude\r".to_string(), work.to_str()), "claude\r", "and an agent that is not one of the three stays as it is");
 }
 
+// The value is a path written in a line of a POSIX shell, where a `\` takes the next sign and a Windows path is not a word.
+#[cfg(unix)]
 #[test]
 fn a_variable_that_names_the_agents_folder_is_read_from_the_line_and_a_value_that_is_not_known_gives_no_fence() {
     let (scene, work) = the_work_folder("vars");
@@ -375,8 +383,8 @@ fn a_word_that_has_a_control_character_in_it_is_never_put_in_a_line() {
     assert_eq!(quote("a\nb"), None);
     assert_eq!(quote("a\u{7f}b"), None);
     let (scene, _work) = the_work_folder("control");
+    // The folder is not made: the line is told where the pane starts, and a name with a tab in it cannot be made on Windows.
     let odd = scene.join("tab\there");
-    std::fs::create_dir_all(&odd).unwrap();
     assert_eq!(fenced_in(&scene, "opencode\r", Some(&odd)), "opencode\r");
 }
 
