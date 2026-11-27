@@ -37,8 +37,8 @@ impl ChatView {
         true
     }
 
-    /// Option-Shift-Tab in the field: the keyboard goes to the stop before it, which is the last chip over the field and, where there is none, the strip of the person's messages. It is what Shift-Tab did for
-    /// every agent before it became the key of the mode, and a permission that waits is a stop of the same walk.
+    /// Option-Shift-Tab in the field or on a stop of the Thread: the keyboard goes to the stop before it, which from the field is the last chip over it and, where there is none, the strip of the
+    /// person's messages, and from a chip is the chip before that. It is what Shift-Tab did for every agent before it became the key of the mode, and a permission that waits is a stop of the same walk.
     pub(super) fn field_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus_prev(cx);
     }

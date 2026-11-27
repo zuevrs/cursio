@@ -906,8 +906,6 @@ impl ChatView {
                     cx.propagate();
                 }
             }))
-            // Option-Shift-Tab goes back from the field whatever the agent lists (`key_steps::field_back`): Shift-Tab is the mode's key where there is a mode to step.
-            .on_action(cx.listener(|this, _: &crate::actions::ChatFieldBack, window, cx| this.field_back(window, cx)))
             // The keys that bring back what was sent, and the paste of a picture, are asked before the
             // field is: it would move its caret, or take the paste for words, once they got to it.
             .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
@@ -1371,6 +1369,9 @@ impl ChatView {
                 // The keys between the person's messages, bound in this context only: the field's own `⌘↑` and `⌘↓` are in a deeper one and win when it has the keyboard.
                 .on_action(cx.listener(|this, _: &crate::actions::ThreadPreviousPrompt, window, cx| this.walk_by_key(Toward::Previous, window, cx)))
                 .on_action(cx.listener(|this, _: &crate::actions::ThreadNextPrompt, window, cx| this.walk_by_key(Toward::Next, window, cx)))
+                // Option-Shift-Tab goes back whatever the agent lists (`key_steps::field_back`): Shift-Tab is the mode's key where there is a mode to step. It is the Thread's, not the
+                // field's: from a chip over the field or a stop of the messages it goes on to the stop before that one (`chat_chips_keys_gui.sh`), as it went from the field to the first.
+                .on_action(cx.listener(|this, _: &crate::actions::ChatFieldBack, window, cx| this.field_back(window, cx)))
                 // The keys that page it, bound in this context only, as those are: the field's own page, start and end keys are in a deeper one and win when it has the keyboard.
                 .on_action(cx.listener(|this, _: &crate::actions::ThreadPageUp, window, cx| this.page_by_key(super::page_keys::PageKey::Up, window, cx)))
                 .on_action(cx.listener(|this, _: &crate::actions::ThreadPageDown, window, cx| this.page_by_key(super::page_keys::PageKey::Down, window, cx)))
