@@ -65,7 +65,8 @@ fn project(name: &str) -> Option<Project> {
 
 pub(super) type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
-/// A window with one tab and the tree of `root`, `changed` being what git is said to have found changed in it. The key map is the app's own.
+/// A window with one tab, whose pane is in `root`, and the tree of `root`, `changed` being what git is said to have found changed in it. The key map is the app's own. A file that is
+/// read opens the panel, and the tree of a panel that is open follows the folder of the pane in front, so the pane is in the project that the test made.
 pub(super) fn open(cx: &mut TestAppContext, root: &Path, changed: &[&str]) -> Opened {
     let (root, changed) = (root.to_path_buf(), changed.iter().map(|path| path.to_string()).collect::<Vec<_>>());
     let (guard, handle, view) = window(cx, move |window, cx| {
@@ -73,6 +74,9 @@ pub(super) fn open(cx: &mut TestAppContext, root: &Path, changed: &[&str]) -> Op
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[1], "one", window, cx);
         ws.active = 0;
+        if let Some(pane) = ws.panes.get(&1) {
+            pane.terminal.update(cx, |terminal, _| terminal.cwd = Some(root.clone()));
+        }
         let mut tree = crate::files::Tree::new(root);
         tree.set_changes(changed.iter().map(|path| crate::disk::Change { path: path.clone(), mark: crate::files::Mark::Modified }).collect());
         ws.files.tree = Some(tree);

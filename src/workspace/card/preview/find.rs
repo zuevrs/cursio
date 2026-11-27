@@ -1,4 +1,4 @@
-//! Find in the text of a file that is read over the panes (b3562): `⌘F` opens a row under the head with a field in it, and the words are looked
+//! Find in the text of a file that is read in the panel (b3562): `⌘F` opens a row under the head with a field in it, and the words are looked
 //! for in the lines as they are drawn. Every place that says them is lit, the one that is looked at is lit more, `Enter` or `⌘G` goes on to the next
 //! place and `⇧Enter` or `⇧⌘G` to the one before it (round at the ends), and `Esc` shuts the row and gives the keyboard back to the lines. The three
 //! switches are the ones the find bars of a terminal and of a Thread have (`find_kit`: capitals count, a match stands by itself, the words are a

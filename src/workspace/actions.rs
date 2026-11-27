@@ -17,7 +17,7 @@ impl Workspace {
         if self.zen_on() && super::zen::brings_chrome_back(command) {
             self.leave_zen(window, cx);
         }
-        // Find in a file that is read over the panes is the file's while the keyboard is in it (`card/preview/find.rs`).
+        // Find in a file that is read in the panel is the file's while the keyboard is in it (`card/preview/find.rs`).
         if self.preview_command(&command, window, cx) {
             return;
         }

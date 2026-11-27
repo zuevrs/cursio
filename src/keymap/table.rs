@@ -99,7 +99,7 @@ impl std::fmt::Debug for Row {
 
 const ANY: &str = "";
 pub(super) const WORKSPACE: &str = "Workspace";
-/// The key context of the change and of the file that are looked at over the panes (`workspace/peek.rs`, `workspace/card/preview.rs`): the one place
+/// The key context of the change that is looked at over the panes and of the file that is read in the panel (`workspace/peek.rs`, `workspace/card/preview.rs`): the one place
 /// where `add-to-prompt` is bound, so that the key is the Thread's own Quote in a Thread and this where one of those two has the keyboard.
 pub(crate) const PEEK_CONTEXT: &str = "Peek";
 /// The key context of a Browser pane (`workspace/browser_view/pane.rs`): the page and its address bar are inside it. `hard-reload` is bound only here, deeper than the Workspace, so
@@ -293,7 +293,7 @@ pub static ROWS: &[Row] = &[
         rebindable: false,
         ..row("quote-selection", tr_const!("Quote the selection"), Group::App, || Box::new(crate::chat_ui::QuoteSelection), &[at(crate::chat_ui::BAR_CONTEXT, &["cmd-l"])])
     },
-    // The same chord for the change and the file that are looked at over the panes: the key of their button `Add to prompt` and no second button (b509,
+    // The same chord for the change that is looked at over the panes and the file that is read in the panel: the key of their button `Add to prompt` and no second button (b509,
     // his answer "as a key only"). It is bound in the context that those two have and in no other, as Quote's is, and the page shows it and does not change it.
     Row {
         rebindable: false,

@@ -259,7 +259,7 @@ impl Workspace {
     /// The files and the changes of the project, a panel at the right of the panes. Its head is the switch between the two (with how
     /// many files have changed beside Changes), the chip of the pull request when the branch has one, and the way to put the panel
     /// away where the bar's Files button is not over the head (`head_row::dock_close_drawn`): no name of the project (the bar, the pane's head and the panel at the left say it), no branch and no second count.
-    pub(super) fn render_files(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_files(&self, rect: Rect, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let tree = self.files.tree.as_ref();
         let view = self.files.card.view;
@@ -398,9 +398,23 @@ impl Workspace {
             };
             failed.named("state-files-failed")
         });
-        // The Files tab at rest has the tree in a column of its own (`files_split`); the results of a search and the states that have no tree take the whole tab.
+        // The Files tab at rest has the tree in a column of its own (`files_split`) and the file that is read at its right; the results of a search and the states that have no tree take the whole tab.
+        // A tab too narrow for both shows the file while one is open and the tree while none is (`files_panel::files_columns`).
         let split = in_tree && !searching;
-        let tree_w = files_panel::tree_width(self.files.tree_width, rect.w);
+        let file_open = view == card::View::Files && !searching && self.previewing();
+        let columns = files_panel::files_columns(rect.w, self.files.tree_width, file_open);
+        let tree_w = match columns {
+            files_panel::Columns::Both(width) => width,
+            _ => rect.w,
+        };
+        let read_room = match columns {
+            files_panel::Columns::Both(width) => rect.w - width,
+            _ => rect.w,
+        };
+        // What the file was drawn as, for the scripted runs and for the keyboard that it holds (`file_is_in_panel`); none where no file is drawn.
+        let seen = |tree: f32| files_panel::ReadSeen { panel: rect.w, tree, file: read_room };
+        let read = file_open.then(|| self.render_preview(Rect::new(0.0, 0.0, read_room, (rect.h - DOCK_HEAD).max(0.0)), window, cx));
+        self.files.read_seen.set(None);
         let body = match tree {
             _ if view == card::View::Plugin => self.plugin_body(cx),
             _ if view == card::View::Changes => self.card_changes(rect.w, rect.h, window, cx),
@@ -561,7 +575,17 @@ impl Workspace {
                     .into_any_element(),
             },
         };
-        let body = if split { self.files_split(body, tree_w, cx) } else { body };
+        let body = match (split, columns, read) {
+            (true, files_panel::Columns::Both(width), read) => {
+                self.files.read_seen.set(read.is_some().then(|| seen(width)));
+                self.files_split(body, width, read, cx)
+            }
+            (true, files_panel::Columns::File, Some(read)) | (false, _, Some(read)) => {
+                self.files.read_seen.set(Some(seen(0.0)));
+                self.files_read_alone(read)
+            }
+            _ => body,
+        };
         let mut body_box = div().flex_1().min_h_0().flex().flex_col().child(body);
         // Where the Changes view says one sentence in place of its list, the body of the card holds the list's keyboard handle, and Escape gives the
         // keyboard back to the pane. A handle that no element holds is no keyboard at all (the window has no key context and every key of it is
@@ -631,8 +655,8 @@ impl Workspace {
     }
 
     /// The Files tab at rest: the tree in a column of its own at the left, `width` wide, with the edge that is taken to make the column wider or narrower (`render_tree_edge`), and the rest
-    /// of the tab at its right. A file is not read in that part yet: it opens over the panes as it did, and the part stays empty.
-    fn files_split(&self, tree: gpui_kit::AnyElement, width: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// of the tab at its right, where the file is read (`read`: `render_preview`); the part is empty while no file is open.
+    fn files_split(&self, tree: gpui_kit::AnyElement, width: f32, read: Option<gpui_kit::AnyElement>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         div()
             .flex_1()
             .min_h_0()
@@ -641,8 +665,13 @@ impl Workspace {
             .flex_row()
             .child(div().w(px(width)).flex_none().min_h_0().flex().flex_col().child(tree))
             .child(self.render_tree_edge(width, cx))
-            .child(div().id("files-read").flex_1().min_w_0())
+            .child(probe::named(div().id("files-read").flex_1().min_w_0().min_h_0().flex().flex_col().children(read), || "files-read".to_string()))
             .into_any_element()
+    }
+
+    /// The file that is read in all the width of the tab: a tab too narrow for the tree beside it, or a project that has no tree. The cross of the file's head puts it away and the tree is there again.
+    fn files_read_alone(&self, read: gpui_kit::AnyElement) -> gpui_kit::AnyElement {
+        probe::named(div().id("files-read").flex_1().min_h_0().min_w_0().flex().flex_col().child(read), || "files-read".to_string()).into_any_element()
     }
 
     /// The edge of the tree inside the Files tab, one hairline between the tree and the rest of the tab that thickens when it is pointed at or taken: it is taken to make the tree wider
@@ -693,7 +722,7 @@ impl Workspace {
     /// rest, puts them where the panel is on the screen, after the panes, and paints nothing differently. At the left of the panes it is the first card on the screen and the order of the
     /// paint is the screen's, so it needs none. While it crosses to the other edge (`files_panel::Crossing`) it is drawn over the panes, which are laid out where they end, and glides from
     /// where it stood to where it stands for the time the panes' own slide takes, its edge to drag not drawn until it is there.
-    pub(super) fn render_files_layers(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> (Vec<gpui_kit::AnyElement>, bool) {
+    pub(super) fn render_files_layers(&self, rect: Rect, window: &mut Window, cx: &mut Context<Self>) -> (Vec<gpui_kit::AnyElement>, bool) {
         let at = self.files.at.get();
         let layer = div().absolute().top_0().left_0().size_full();
         let layer = if at.left() { layer } else { layer.tab_group().tab_index(1) };

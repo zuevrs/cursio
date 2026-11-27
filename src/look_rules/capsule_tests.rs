@@ -101,7 +101,6 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     // build51_turn_diff_and_files: the keyboard ring of the turn picker's previous and next buttons, which are round with an icon only (`peek.rs`'s step buttons are the same).
     ("src/workspace/card/turn_group.rs", "icon 1", "the keyboard ring of the turn picker's round previous and next buttons, icon only"),
     ("src/workspace/empty_window.rs", "disc 2", "the ring about the terminal mark of the window with no tab, and the ripple that goes out of it"),
-    ("src/workspace/file_beside.rs", "dot 1", "a hairline to resize by, 1 point"),
     // MENDED to the new fact (his A1089a): the Files tab has the tree in a column of its own, and the edge that resizes it is a second hairline of the same kind as the panel's own (1 point, 3 when it is held).
     ("src/workspace/files_view.rs", "dot 2", "two hairlines to resize by, 1 point: the edge of the panel and the edge of the tree inside it"),
     // MENDED to the new fact (`fix303`, the overview has one form): the Grid card's state chip and its round close face are gone, and with them the

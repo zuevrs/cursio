@@ -137,6 +137,13 @@ fn the_head_of_a_file_says_its_name_and_its_folders_on_one_top(cx: &mut TestAppC
         window.render_frame(cx);
     })
     .expect("the window is open");
+    // The file is read in the panel, which grows to its width over a moment of the motion clock: the clock goes past the end of it and the head is read where it stands.
+    crate::widgets::advance_clock(std::time::Duration::from_millis(600));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
     on_one_line("preview-title-name-0", "preview-title-rest-0");
 }
 

@@ -649,11 +649,6 @@ impl Workspace {
         {
             self.running_family_describe(&root, &mut out, cx);
         }
-        // A file that stays beside its Thread when the Files panel is shut is told here (with or without the Sessions panel), as the
-        // Files panel would tell it.
-        if !self.files.open {
-            self.preview_describe(&mut out);
-        }
         if self.browser_shown() {
             self.browser_describe(&mut out);
         }

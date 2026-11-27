@@ -1781,8 +1781,12 @@ const PANEL_LEAST: f32 = 324.0;
 const TREE_WIDTH: f32 = 220.0;
 const TREE_LEAST: f32 = 180.0;
 const TREE_MOST: f32 = 460.0;
-/// The least that is kept at the right of the tree when its edge is taken: what the file will be read in (a later pack moves it in) is never pushed out of the panel.
-const TREE_BESIDE_LEAST: f32 = 96.0;
+/// The least that is kept at the right of the tree when its edge is taken: what the file is read in is never pushed under what the tree itself may be made, which is Cursor's own sum for the
+/// tab (`COLUMNS_LEAST` is the tree's width and this).
+const TREE_BESIDE_LEAST: f32 = 180.0;
+/// How wide the Files tab has to be for the tree and the file to stand side by side: the tree's own width and the least that is left for the file (Cursor folds the tree of a file tab away under
+/// the same sum, `file-tab-sidebar-auto-collapse`). A narrower tab shows ONE of the two, the tree while no file is open and the file while one is (`files_panel::files_columns`).
+const COLUMNS_LEAST: f32 = TREE_WIDTH + TREE_BESIDE_LEAST;
 /// The least a head of a card is laid out for (the panel at the right has its own least, `PANEL_LEAST`): what the tests of the head and of the width of the panel measure by.
 #[cfg(test)]
 const FILES_LEAST: f32 = 180.0;
@@ -2407,14 +2411,15 @@ struct FilesPanel {
     tree_width: Option<f32>,
     /// The edge of the tree is being dragged.
     tree_resizing: bool,
-    /// How wide the file that is read beside its Thread is, once the divider between them was taken (`file_beside`): none is its share.
+    /// How wide a file was made beside its Thread by a layout from before the file was read in the panel. Nothing reads it now: it is kept as it was loaded and written back, so that a layout that has it
+    /// is not changed by this window and the change that is still looked at over the panes can take it up (`file_beside`).
     viewer_width: Option<f32>,
-    /// Where the pointer was when the divider between the Thread and the file was last pressed, and how wide the file was: a drag of the
-    /// divider measures from there.
-    viewer_press: Option<(f32, f32)>,
-    /// Where the Thread that asked for the open file and the file stood in the last frame, when the file was beside it: a scripted run
-    /// reads it, and the drag of the divider measures against it.
-    beside_seen: std::cell::Cell<Option<file_beside::Beside>>,
+    /// What the file that is read in the panel was drawn as in the last frame (the panel's width, the tree's and the file's), none while no file is drawn: a scripted run reads it, and
+    /// the keyboard that a file holds is let go of when none was drawn (`files_panel::ReadSeen`).
+    read_seen: std::cell::Cell<Option<files_panel::ReadSeen>>,
+    /// A file that was asked for and is to be shown in the tree: its folders are opened down to it and its row is picked and brought into view as soon as the tree of its project is there
+    /// (`follow_reveal`).
+    revealing: Option<PathBuf>,
     /// What the person's hand made of the card of `Ask on the side` (carried it, made it wider or taller): ONE record for the window, in a cell that every Thread
     /// is given (`chat_ui::side`), which a card reads when it opens and writes when the hand moves it; the layout keeps it as `side_card`.
     side_card: Rc<Cell<Option<crate::config::SideCardState>>>,
@@ -3391,7 +3396,7 @@ impl Render for Workspace {
         if self.recent.is_none() && self.recent_focus.is_focused(window) {
             self.focus_current(window, cx);
         }
-        if !self.card_peeking() && !self.previewing() && self.peek_focus.contains_focused(window, cx) {
+        if !self.card_peeking() && !self.file_is_in_panel(window) && self.peek_focus.contains_focused(window, cx) {
             self.focus_current(window, cx);
         }
         self.card_keep_keyboard(window, cx);
@@ -3471,6 +3476,8 @@ impl Render for Workspace {
         self.settle_made_width(f32::from(viewport.width));
         let files_width = self.files_dock(f32::from(viewport.width));
         self.files.drawn.set(files_width);
+        // What a file in the panel was drawn as is told again by the panel's own render, when it is drawn.
+        self.files.read_seen.set(None);
         self.files.pop.door.set(self.sessions_door(f32::from(viewport.width)));
         // With the list at the right the files and the changes stand at the LEFT of the panes, so that each edge of the window has one sidebar (`tabs_side::FilesAt`).
         let files_at = self.files_edge(f32::from(viewport.width));
@@ -3512,14 +3519,6 @@ impl Render for Workspace {
         } else {
             self.tabs[self.active].root.layout_zoomed(area, pane_gap(), self.tabs[self.active].zoomed)
         };
-        // A file that is read beside the Thread that asked for it takes room from that one pane, and no other moves.
-        let beside = self.beside_of(&self.layout);
-        if let Some(beside) = &beside
-            && let Some(slot) = self.layout.panes.iter_mut().find(|(id, _)| *id == beside.asker)
-        {
-            slot.1 = beside.thread;
-        }
-        self.files.beside_seen.set(beside);
         // What the row is, told to the heads and the panel that are drawn below: which card wears the window's corner, and which heads take the window by.
         self.note_one_row(one_row, &self.layout.panes, top, window);
         // In a window of a Mac, in either style, the heads stay in their cards and the bar's buttons stand over the right end of the head of the card at the window's right edge: the
@@ -3877,16 +3876,9 @@ impl Render for Workspace {
         if let Some(pill) = chrome.and_then(|frame| self.render_chrome_pill(frame, cx)) {
             root = root.child(pill);
         }
-        // A change that is looked at is over the panes.
-        // A panel that fills the window is looked at in all of it: a change or a file that is opened from it covers it, and no file stands beside a Thread under it.
+        // A change that is looked at is over the panes; a panel that fills the window is looked at in all of it. A file is not over anything: it is read in the panel (`render_preview`).
         if self.card_peeking() {
             root = root.child(self.render_peek(fill.unwrap_or(area), window, cx));
-        }
-        if self.previewing() {
-            root = root.child(self.render_preview(fill.unwrap_or_else(|| beside.map_or(area, |beside| beside.file)), window, cx));
-        }
-        if let Some(beside) = beside.as_ref().filter(|_| fill.is_none()) {
-            root = root.child(self.render_viewer_edge(beside, cx));
         }
         if self.overview.is_some() {
             root = root.child(self.render_overview((f32::from(viewport.width), f32::from(viewport.height)), window, cx));

@@ -204,7 +204,7 @@ pub(super) struct Card {
     pub(super) peek: Option<Peek>,
     /// The differences of whitespace at the edges of a line are not shown in a change (the key `W`, b3641): kept with the window, so the files that follow have it too.
     pub(super) ignore_trim: bool,
-    /// The file that is read over the panes (see `preview`): not at the same time as a change.
+    /// The file that is read in the panel (see `preview`): not at the same time as a change.
     preview: Option<preview::Preview>,
     /// What was written about the lines of the changes of a project, to go to the agent in one message.
     pub(super) review: Option<Review>,
@@ -355,7 +355,7 @@ struct Naming {
 }
 
 impl Card {
-    /// The file that was read over the panes is closed: a change is looked at in its place.
+    /// The file that was read in the panel is closed: a change is looked at over the panes in its place.
     pub(super) fn close_preview(&mut self) {
         self.preview = None;
     }
@@ -1219,8 +1219,8 @@ fn small_action(id: impl Into<ElementId>, icon: &'static str, label: impl Into<S
         .child(label.into())
 }
 
-/// Whether a stop of the Tab key (by its name) is in an overlay over the panes: the file that is open (`preview-`, `file-preview-`) or the
-/// change that is looked at (`peek-`). The names are the ones the scripts click.
+/// Whether a stop of the Tab key (by its name) has an Esc of its own above it: the file that is open in the panel (`preview-`, `file-preview-`) or the
+/// change that is looked at over the panes (`peek-`). The names are the ones the scripts click.
 fn of_overlay(name: &str) -> bool {
     ["peek-", "preview-", "file-preview-"].iter().any(|prefix| name.starts_with(prefix))
 }

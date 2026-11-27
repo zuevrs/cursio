@@ -72,11 +72,43 @@ pub(super) struct Crossing {
 }
 
 /// Whether a stop of the Tab key made by `card_stop_handle` stands in the panel of files and changes, by its name: every stop is, but the ones that are no panel's: the tabs, the
-/// sidebar's tabs, the heads of the panes, the file or the change that is looked at over the panes (`preview-`, `peek-`), and the rows and the head of the sessions, which are rows of the
-/// list (or the card of the strip's) and not a panel beside the panes.
+/// sidebar's tabs, the heads of the panes, the change that is looked at over the panes (`peek-`), and the rows and the head of the sessions, which are rows of the list (or the card of
+/// the strip's) and not a panel beside the panes. The file is read in the panel, so the stops of its head (`preview-`) are the panel's.
 pub(super) fn is_files_stop(name: &str) -> bool {
-    const CHROME: [&str; 5] = ["tab-", "side-tab-", "pane-head-", "preview-", "peek-"];
+    const CHROME: [&str; 4] = ["tab-", "side-tab-", "pane-head-", "peek-"];
     !CHROME.iter().any(|prefix| name.starts_with(prefix)) && !name.starts_with("session")
+}
+
+/// What the Files tab at rest shows in its width: the tree and the file side by side, or, in a tab under `COLUMNS_LEAST`, one of the two.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Columns {
+    /// The tree and the file side by side: the tree is this wide (`tree_width`) and the file has the rest.
+    Both(f32),
+    /// The tree alone, in all the width: a narrow tab with no file open.
+    Tree,
+    /// The file alone, in all the width: a narrow tab with a file open. The cross of the file's head, or Esc, puts the file away and the tree is there again.
+    File,
+}
+
+/// How the Files tab is shared between the tree and the file in a panel `panel` wide, with the tree as the person made it (`made`) and whether a file is open: side by side from
+/// `COLUMNS_LEAST`, with the tree as wide as `tree_width` lets it be, and one at a time under it (Cursor folds the tree of a file tab away under the same sum). A file that
+/// is open takes the tab in a narrow panel, and the tree is what is there when none is.
+pub(super) fn files_columns(panel: f32, made: Option<f32>, file_open: bool) -> Columns {
+    if panel >= COLUMNS_LEAST {
+        Columns::Both(tree_width(made, panel))
+    } else if file_open {
+        Columns::File
+    } else {
+        Columns::Tree
+    }
+}
+
+/// What a file that is read in the panel was drawn as: the panel's width, the tree's (0 where the tree is folded away for the file) and the file's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct ReadSeen {
+    pub(super) panel: f32,
+    pub(super) tree: f32,
+    pub(super) file: f32,
 }
 
 /// How wide the switch of the Changes is (Uncommitted, Branch and Staged, each with the room round its word), and what the list that
@@ -132,7 +164,8 @@ pub(super) fn share_of(width: f32, room: f32) -> Option<f32> {
 }
 
 /// How wide the tree of the Files tab is drawn inside a panel `panel` wide: as the person made it by its edge or else `TREE_WIDTH`, kept between `TREE_LEAST` and `TREE_MOST`, and never so wide that less
-/// than `TREE_BESIDE_LEAST` is left at its right for what is read beside it (a panel that is too narrow for the least of both has the tree at its least and the rest is what it is).
+/// than `TREE_BESIDE_LEAST` is left at its right for the file that is read beside it (a panel that is too narrow for the least of both has the tree at its least and the rest is what it is; under
+/// `COLUMNS_LEAST` the two do not stand side by side at all, `files_columns`).
 pub(super) fn tree_width(made: Option<f32>, panel: f32) -> f32 {
     let most = TREE_MOST.min(panel - TREE_BESIDE_LEAST).max(TREE_LEAST);
     made.unwrap_or(TREE_WIDTH).clamp(TREE_LEAST, most)
@@ -320,16 +353,60 @@ impl Workspace {
     /// is a handle that lives only while its element is drawn, and a key pressed while the keyboard is on a handle
     /// that is not in the frame is heard by nothing at all, shortcuts included. `Cmd-B` on the tree, the button, the palette, and a window
     /// made too narrow for the panel (`fit_docks`) all take the panel out of the frame under the keyboard: the pane in front has it back.
-    /// The stops of the chrome that is no panel's (the tabs, the heads of the panes, the file or the change that is looked at, the rows and the head of the sessions) are not asked.
-    /// Called with every frame.
+    /// The stops of the chrome that is no panel's (the tabs, the heads of the panes, the change that is looked at, the rows and the head of the sessions) are not asked. The file that is read
+    /// in the panel is the panel's: its stops and the handle that holds its keys (`peek_focus`) go with it. Called with every frame.
     pub(super) fn panels_keep_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.dock_drawn(window) {
             return;
         }
-        let lost = self.files.card.stops.borrow().iter().any(|(name, stop)| is_files_stop(name) && stop.contains_focused(window, cx));
+        let in_file = self.previewing() && self.peek_focus.contains_focused(window, cx);
+        let lost = in_file || self.files.card.stops.borrow().iter().any(|(name, stop)| is_files_stop(name) && stop.contains_focused(window, cx));
         if lost {
             self.focus_current(window, cx);
         }
+    }
+
+    /// Whether the file that is looked at is one that the next frame draws in the panel: the panel is open with room, on its Files tab. What holds the keyboard for it (`peek_focus`) is kept
+    /// only while this is so; a window that has not drawn it yet (a file that was just asked for) counts, because this reads the state and not the last picture.
+    pub(super) fn file_is_in_panel(&self, window: &Window) -> bool {
+        self.previewing() && self.files.open && self.files.card.view == card::View::Files && self.dock_drawn(window)
+    }
+
+    /// A file is asked for (`preview_open`): the panel is where it is read, so the panel is shown on its Files tab, and the tree is taken to the file (`follow_reveal`). A panel that is shut
+    /// opens, one that shows the Changes or a plugin's page turns to the files, and nothing else is put away. A window that has no room for the panel says so, as the key that opens it does:
+    /// the file waits in the state and is drawn when the window is wide enough.
+    pub(super) fn files_for_file(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        self.files.revealing = Some(path.to_path_buf());
+        let was_open = self.files.open;
+        self.card_open(card::View::Files, window, cx);
+        if was_open {
+            self.say_if_no_room(window, cx);
+        }
+    }
+
+    /// The tree is taken to the file that was asked for, once the tree of its project is there: the folders down to it are opened, its row is the one that is picked and it is brought into
+    /// view (the least that shows it). A file that lies outside the project that the tree shows has no row and leaves the tree as it is. Called with every frame; it does something once
+    /// for each file.
+    pub(super) fn follow_reveal(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.files.revealing.clone() else { return };
+        if !self.files.open || self.files.card.view != card::View::Files {
+            return;
+        }
+        // The tree of another computer's project is asked for and comes a moment later: the file waits for it.
+        if self.machine.is_some() && self.files.finding.is_some() {
+            return;
+        }
+        let Some(tree) = self.files.tree.as_mut() else { return };
+        // The tree is of the project that the pane in front is in; the file's own project may be another, and then `reveal` finds no folder to open and there is no row to show.
+        tree.reveal(&path);
+        self.files.revealing = None;
+        self.sync_files_list(cx);
+        let Some(line) = self.files.tree.as_ref().and_then(|tree| tree.line_of(&path)) else { return };
+        let id = SharedString::from(path.to_string_lossy().into_owned());
+        let list = self.files_list(cx);
+        list.update(cx, |list, cx| list.set_selected_item(Some(&TreeItem::new(id, "")), cx));
+        self.scroll_files_to(line, cx);
+        cx.notify();
     }
 
     /// The panel was just opened and is not drawn: there is no room for it. The person is told, as nothing else shows it.
@@ -361,13 +438,9 @@ impl Workspace {
         self.files.live = Live::default();
         self.files_menu = None;
         self.close_panel_menu();
-        // A file read beside its Thread stays when it is still beside without the panel (the panel is what made the panes narrow);
-        // a file that would cover the panes goes with it, as it always did.
-        if self.file_fits_beside(window) {
-            self.put_away_but_the_file();
-        } else {
-            self.files.card.put_away();
-        }
+        // The file is read in the panel, so it goes with the panel: nothing stays open that nothing draws, and the panel opens again on its tree.
+        self.files.card.put_away();
+        self.files.revealing = None;
         // The keyboard does not stay in a place that is not there.
         if self.files.search.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window)) {
             self.focus_current(window, cx);
@@ -406,12 +479,11 @@ impl Workspace {
         self.follow_page(cx);
         self.follow_live(cx);
         self.sync_files_list(cx);
+        self.follow_reveal(cx);
         self.browser_follow(cx);
+        // The file that is read in the panel is the file as it is now: `card_follow` looks at it with the panel's other readers, and a file is never open with the panel shut.
         if self.card_shown() {
             self.card_follow(cx);
-        } else {
-            // The file that is read over the panes is the file as it is now, with the panels shut too.
-            self.preview_follow(false, cx);
         }
         // The list of the tabs has the project's past sessions as rows, which it reads for itself while no door to the sessions asked for them.
         self.earlier_follow(cx);
@@ -1039,8 +1111,8 @@ impl Workspace {
         }
     }
 
-    /// A click on a line of the files: a folder opens or closes, a file that has changed shows what changed in it, and any other
-    /// is read over the panes (the name of a file is put on the line of the pane from the menu of the file, and from there).
+    /// A click on a line of the files: a folder opens or closes, a file that has changed shows what changed in it (the change is looked at over the panes, which is the next pack's: it
+    /// stays as it was), and any other is read in the panel, at the right of the tree (the name of a file is put on the line of the pane from the menu of the file, and from there).
     pub(super) fn file_clicked(&mut self, path: &Path, dir: bool, window: &mut Window, cx: &mut Context<Self>) {
         if dir {
             let needs_local_list = self.files.tree.as_mut().is_some_and(|tree| tree.toggle_deferred(path));
@@ -1237,7 +1309,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A file that was found is clicked: it is read over the panes (Enter names it on the line of the pane).
+    /// A file that was found is clicked: it is read in the panel (a file that has changed shows its change, as in the tree), and the words that found it are cleared so that the tree is there
+    /// with the file's row (Enter names it on the line of the pane).
     pub(super) fn found_clicked(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         self.file_clicked(path, false, window, cx);
         if let Some(field) = self.files.search.clone() {

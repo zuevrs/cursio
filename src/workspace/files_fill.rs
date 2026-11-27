@@ -30,7 +30,7 @@ impl Workspace {
     }
 
     /// The panel as it is drawn while it fills the window: over everything that the panes' layer holds, with a backing that keeps a press and the pointer from the panes under it.
-    pub(super) fn render_files_fill(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+    pub(super) fn render_files_fill(&self, rect: Rect, window: &mut Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let backing = div().absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)).occlude();
         let layer = div().absolute().top_0().left_0().size_full().child(self.render_files(rect, window, cx));
         vec![backing.into_any_element(), layer.into_any_element()]
