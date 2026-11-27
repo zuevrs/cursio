@@ -681,6 +681,7 @@ fn believed(mut listed: Listed) -> Option<Listed> {
         return None;
     }
     listed.title = listed.title.and_then(|title| {
+        let title = crate::wire::without_turning(&title);
         let line = title.split(|ch: char| ch.is_whitespace() || ch.is_control()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
         (!line.is_empty()).then(|| crate::graphemes::head(&line, 160).to_string())
     });
@@ -1132,6 +1133,8 @@ mod hostile_fourth_tests;
 mod same_session_twice_tests;
 #[cfg(test)]
 mod many_sessions_tests;
+#[cfg(test)]
+mod text_folding_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

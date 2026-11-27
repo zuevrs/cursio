@@ -28,7 +28,7 @@ fn the_title_another_computer_told_of_is_one_line_cut_between_clusters_to_so_man
                 resume: "session/load".to_string(),
             };
             let Some(Listed { title: Some(title), .. }) = believed(listed) else { continue };
-            let line = said.split(|ch: char| ch.is_whitespace() || ch.is_control()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+            let line = crate::wire::without_turning(&said).split(|ch: char| ch.is_whitespace() || ch.is_control()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
             hostile::assert_cut_whole(&line, 160, &title);
         }
     });
