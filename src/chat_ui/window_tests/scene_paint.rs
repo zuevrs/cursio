@@ -1,6 +1,6 @@
 //! A plugin's scene in a window (`chat_ui::scene_paint`, b2699): that its layers are painted from the pictures of the plugin's own folder, through the picture cache, under the room and taking no room;
 //! that nothing is painted until every layer is read; that the pointer pulls the layers on a spring by their depth and the spring asks for frames at thirty a second at the most and for none once it is
-//! at rest; that a window that asked for less motion has the still picture (and a scene that says `off` has none); that the first message dissolves it; and that a pane under 300 points has none. The
+//! at rest; that a window that asked for less motion has the still picture (and a scene that says `off` has none); that the first message does not dissolve it (the veil over it rises); and that a pane under 300 points has none. The
 //! fixture is a plugin written into a folder of the test's own (`testkit::scene_plugin`), data only, with its pictures drawn by the test. No agent runs: the Thread is told by hand, and the picture lives
 //! by the executor's clock, which a test steps by hand.
 
@@ -9,7 +9,7 @@ use super::menus_and_slash::slash_window;
 use super::*;
 use crate::chat_ui::backdrops::{self, MARK};
 use crate::chat_ui::glyph_field::paint::{MARK as FIELD_MARK, MIN_WIDTH};
-use crate::chat_ui::glyph_field::rhythm::{DISSOLVE, FOLLOWED};
+use crate::chat_ui::glyph_field::rhythm::FOLLOWED;
 use crate::chat_ui::scene_paint::{LAST, Painted, pull};
 use crate::config::ThreadBackground;
 use crate::plugin_scenes::{Follow, ReducedMotion, SceneData};
@@ -273,7 +273,7 @@ fn the_pointer_pulls_the_layers_on_a_spring_by_their_depth_and_they_settle_where
 #[gpui_kit::test]
 fn the_spring_asks_for_frames_thirty_times_a_second_at_the_most_and_once_in_an_instant(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
-    // A Thread that has a message has no field and no scene, so the frames that are asked for here are the spring's alone.
+    // A Thread that has a message has no field (the setting is the letters), so the frames that are asked for here are the spring's alone.
     let (_guard, _handle, _terminal, view) = slash_window(cx, first_message());
     let heard = cx.update(|cx| view.read(cx).glyphs.heard());
     let weak = view.downgrade();
@@ -367,10 +367,12 @@ fn where_no_motion_is_wanted_a_scene_is_the_still_picture_with_no_depth_and_no_t
     assert_eq!(rects(&moving), *still_rects.borrow(), "and its layers at rest lie where the still picture's lie");
 }
 
+// A1145: the first message used to dissolve a scene in 400 ms and keep it gone, so a scene was seen on the start screen only. The test that said so is this one, mended to the new fact: the scene stays
+// and the conversation stands over it under a stronger veil (`backdrops::Calm`, `CONVERSATION_SHARE`), reached over half a second from the frame that sees the message.
 #[gpui_kit::test]
-fn the_first_message_dissolves_a_scene_in_four_hundred_milliseconds_and_it_stays_gone(cx: &mut TestAppContext) {
+fn the_first_message_does_not_dissolve_a_scene_the_veil_rises_over_half_a_second_and_the_scene_stays(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
-    let fixture = scene_plugin::install("scene-paint-dissolve");
+    let fixture = scene_plugin::install("scene-paint-stays");
     let _listed = Listed::new(fixture.scenes.clone());
     let (_guard, handle, terminal, view) = slash_window(cx, Vec::new());
     let _chosen = Chosen::new(scene_setting(NIGHT));
@@ -378,34 +380,50 @@ fn the_first_message_dissolves_a_scene_in_four_hundred_milliseconds_and_it_stays
     assert!(drawn_at(cx, handle, &view, 1440.0, 900.0).is_some(), "it is there before the message");
     pass(cx, Duration::from_secs(1));
     let arrived = drawn_now(cx, handle, &view).expect("it is painted");
-    assert_eq!(arrived.fade, 1.0, "after a second it has arrived whole");
-    // The frame that the message comes in still has it, whole: it is the time that goes, not the frame.
+    assert_eq!((arrived.fade, arrived.calm), (1.0, 0.0), "after a second it has arrived whole, at the empty room's strength");
+    // The frame that the message comes in still has it, whole and at that strength: the ramp of the veil begins at this frame.
     cx.update_window(handle, |_, window, cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&first_message(), cx));
         view.update(cx, |view, cx| view.sync(cx));
         window.render_frame(cx);
-        assert_eq!(shown().expect("still there in the frame that the message comes in").fade, 1.0, "whole");
+        let first = shown().expect("still there in the frame that the message comes in");
+        assert_eq!((first.fade, first.calm), (1.0, 0.0), "whole, and not yet calmer");
         assert!(box_of(MARK).is_some(), "and known by its name");
     })
     .unwrap();
-    assert!(on(cx, &view) && asleep(cx, &view), "it is going, with a short task of its own for the steps of the dissolve");
-    pass(cx, Duration::from_millis((DISSOLVE * 500.0) as u64));
-    let half = cx.update_window(handle, |_, window, cx| frame(&view, window, cx)).unwrap().expect("still going at 200 ms").fade;
-    assert!(half < 0.8 && half > 0.2, "{half} at 200 ms of a fade that began whole");
-    pass(cx, Duration::from_millis((DISSOLVE * 500.0) as u64 + 60));
-    cx.update_window(handle, |_, window, cx| {
-        assert!(frame(&view, window, cx).is_none(), "gone after 400 ms");
-        assert!(box_of(MARK).is_none(), "and its name with it");
-    })
-    .unwrap();
-    assert!(!on(cx, &view) && !asleep(cx, &view), "nothing is on and no task is asleep");
+    // Half way the veil is about half of what it will be, and the scene is whole.
+    pass(cx, Duration::from_millis((backdrops::CALM_SECONDS * 500.0) as u64));
+    let half = cx.update_window(handle, |_, window, cx| frame(&view, window, cx)).unwrap().expect("still drawn at 250 ms");
+    assert!(half.calm > 0.3 && half.calm < 0.7, "{} at 250 ms of a calm that began at 0", half.calm);
+    assert_eq!(half.fade, 1.0, "and the scene is not dissolving");
+    // Calmed when the half second is over, and it is the same scene in the same place: the words bear what they bore (`share` is what the look allows), and the veil is what changed.
+    pass(cx, Duration::from_millis((backdrops::CALM_SECONDS * 500.0) as u64 + 60));
+    let calm = cx.update_window(handle, |_, window, cx| frame(&view, window, cx)).unwrap().expect("still drawn after the half second");
+    assert_eq!((calm.calm, calm.fade, calm.share), (1.0, 1.0, arrived.share), "calmed, whole, and measured as it was");
+    assert_eq!(calm.key, arrived.key, "the same scene");
+    assert!(box_of(MARK).is_some() && field_painted().is_none(), "known by its name, and no letters in its place");
+    // It rests as it does in the empty room: after twenty seconds without input nothing asks for a frame of it, and it is drawn still.
+    pass(cx, Duration::from_secs(25));
     let (mut at, before) = (Duration::ZERO, field_asks());
     while at < Duration::from_secs(30) {
         pass(cx, STEP);
         at += STEP;
     }
-    assert_eq!(field_asks(), before, "a Thread that has a message asks for no frame for a scene (the working line, which the message began, asks for its own)");
-    cx.update_window(handle, |_, window, cx| assert!(frame(&view, window, cx).is_none(), "and none is drawn")).unwrap();
+    assert_eq!(field_asks(), before, "a scene behind a conversation asks for no frame once it is at rest");
+    cx.update_window(handle, |_, window, cx| assert!(frame(&view, window, cx).is_some_and(|painted| painted.calm == 1.0), "and it is drawn still")).unwrap();
+}
+
+#[gpui_kit::test]
+fn a_thread_that_has_messages_has_the_scene_at_the_conversations_strength_from_its_first_frame(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let fixture = scene_plugin::install("scene-paint-talking");
+    let _listed = Listed::new(fixture.scenes.clone());
+    let (_guard, handle, _terminal, view) = slash_window(cx, first_message());
+    let _chosen = Chosen::new(scene_setting(NIGHT));
+    key_to_the_field(cx, handle, &view);
+    let drawn = drawn_at(cx, handle, &view, 1440.0, 900.0).expect("a Thread with a message has the scene");
+    assert_eq!(drawn.calm, 1.0, "at the conversation's strength from its first frame, with no ramp from the empty room's");
+    assert!(box_of(MARK).is_some() && field_painted().is_none(), "known by its name, and no letters under it");
 }
 
 #[gpui_kit::test]

@@ -199,6 +199,8 @@ mod scene_paint_plan;
 mod ask_kinds_by_card;
 // What the row of the background calls each entry: a scene says its plugin only where two entries would read alike (b2966).
 mod thread_backdrop_labels;
+// Where a background stands: a picture or a scene stays behind a conversation under a stronger veil, the field of letters keeps the empty room, and a state or a sheet takes every one away (A1145).
+mod thread_scene_stands;
 // The faint ink as the thing of a row: quieter than the verb's in every scheme, in the ways a window wears one, and the numbers of Cursio's two looks (his A1038a).
 mod thing_inks;
 // Two calls that differ only in the words of what they are for are two rows (b3193).

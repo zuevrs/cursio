@@ -1,14 +1,14 @@
 //! The backgrounds that `chat_ui::backdrops` draws behind the room of an empty Thread (Aurora, Dot grid, Dusk; b2636), in a window: that each is under the room and takes no room, that a window that
-//! asked for less motion draws the still picture and makes no timer, that the first message dissolves it, that Aurora keeps where it was when the pane cannot move, that the dots follow the pointer
+//! asked for less motion draws the still picture and makes no timer, that the first message calms it and does not dissolve it, that Aurora keeps where it was when the pane cannot move, that the dots follow the pointer
 //! and ask for frames thirty times a second at the most, that a change of the setting takes the one away and brings the other in at the next frame, and that a pane under 300 points has none. No
 //! agent runs: the Thread is told by hand. The picture lives by the executor's clock, the field's, and a test steps that clock by hand.
 
 use super::glyph_field::{Elsewhere, asked_for_frames, asleep, box_of, field_asks, first_message, key_to_the_field, live, on, painted as field_painted, pass, without_motion};
 use super::menus_and_slash::slash_window;
 use super::*;
-use crate::chat_ui::backdrops::{Draw, FRAMES, LAST, LIST, MARK, Painted, Piece};
+use crate::chat_ui::backdrops::{CALM_SECONDS, Draw, FRAMES, LAST, LIST, MARK, Painted, Piece};
 use crate::chat_ui::glyph_field::paint::{FRAMES as FIELD_FRAMES, MARK as FIELD_MARK, MIN_WIDTH};
-use crate::chat_ui::glyph_field::rhythm::{DISSOLVE, FOLLOWED};
+use crate::chat_ui::glyph_field::rhythm::FOLLOWED;
 use crate::config::ThreadBackground;
 use crate::widgets;
 use std::cell::Cell;
@@ -182,53 +182,53 @@ fn where_no_motion_is_wanted_each_background_is_the_still_picture_and_no_timer_i
     }
 }
 
+// A1145: the first message used to dissolve the pictures in 400 ms and keep them gone, so a scene was seen on the start screen only. The test that said so is this one, mended to the new fact:
+// the picture stays and a conversation stands over it under a stronger veil (`backdrops::Calm`). The field of letters keeps its dissolve (`glyph_field` tests).
 #[gpui_kit::test]
-fn the_first_message_dissolves_a_background_in_four_hundred_milliseconds_and_it_stays_gone(cx: &mut TestAppContext) {
+fn the_first_message_does_not_dissolve_a_background_it_calms_over_half_a_second_and_the_picture_stays(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     for setting in drawn_here() {
         let (_guard, handle, terminal, view) = slash_window(cx, Vec::new());
         let _chosen = Chosen::new(&setting);
         key_to_the_field(cx, handle, &view);
         cx.update_window(handle, |_, window, cx| assert!(picture(&view, window, cx, 1440.0, 900.0).is_some(), "{setting:?}: it is there before the message")).unwrap();
-        // A second on the screen: it has arrived, so there is something to dissolve.
+        // A second on the screen: it has arrived, in the strength that the empty room gives it.
         pass(cx, Duration::from_secs(1));
         let arrived = cx.update_window(handle, |_, window, cx| frame(&view, window, cx)).unwrap().expect("it is drawn");
-        assert_eq!(arrived.fade, 1.0, "{setting:?}: after a second it has arrived whole");
-        // The frame that the message comes in still has it, whole: it is the time that goes, not the frame.
+        assert_eq!((arrived.fade, arrived.calm), (1.0, 0.0), "{setting:?}: after a second it has arrived whole, at the empty room's strength");
+        // The frame that the message comes in still has it, whole and at that strength: the ramp of the veil begins at this frame.
         cx.update_window(handle, |_, window, cx| {
             terminal.update(cx, |terminal, cx| terminal.hears(&first_message(), cx));
             view.update(cx, |view, cx| view.sync(cx));
             window.render_frame(cx);
             let first = shown().unwrap_or_else(|| panic!("{setting:?}: it is still there in the frame that the message comes in"));
-            assert_eq!(first.fade, 1.0, "{setting:?}: whole");
+            assert_eq!((first.fade, first.calm), (1.0, 0.0), "{setting:?}: whole, and not yet calmer");
             assert_eq!(first.seconds, arrived.seconds, "{setting:?}: and it is the picture it had");
             assert!(box_of(MARK).is_some(), "{setting:?}: it is known by its name");
         })
         .unwrap();
-        assert!(on(cx, &view) && asleep(cx, &view), "{setting:?}: it is going, with a short task of its own for the steps of the dissolve");
-        // Half way it is about half as much as it was.
-        pass(cx, Duration::from_millis((DISSOLVE * 500.0) as u64));
-        let half = cx.update_window(handle, |_, window, cx| frame(&view, window, cx)).unwrap().unwrap_or_else(|| panic!("{setting:?}: still going at 200 ms")).fade;
-        assert!(half < 0.8 && half > 0.2, "{setting:?}: {half} at 200 ms of a fade that began whole");
-        // And it is gone when the 400 ms are over, with its name.
-        pass(cx, Duration::from_millis((DISSOLVE * 500.0) as u64 + 60));
+        // Half way the veil is about half as much as it will be, and the picture is whole.
+        pass(cx, Duration::from_millis((CALM_SECONDS * 500.0) as u64));
+        let half = cx.update_window(handle, |_, window, cx| frame(&view, window, cx)).unwrap().unwrap_or_else(|| panic!("{setting:?}: still drawn at 250 ms"));
+        assert!(half.calm > 0.3 && half.calm < 0.7, "{setting:?}: {} at 250 ms of a calm that began at 0", half.calm);
+        assert_eq!(half.fade, 1.0, "{setting:?}: and the picture is not dissolving");
+        // And it has come to the conversation's strength when the half second is over, with its name: it stays.
+        pass(cx, Duration::from_millis((CALM_SECONDS * 500.0) as u64 + 60));
         cx.update_window(handle, |_, window, cx| {
-            assert!(frame(&view, window, cx).is_none(), "{setting:?}: gone after 400 ms");
-            assert!(box_of(MARK).is_none(), "{setting:?}: and its name with it");
+            let calm = frame(&view, window, cx).unwrap_or_else(|| panic!("{setting:?}: still drawn after the half second"));
+            assert_eq!((calm.calm, calm.fade), (1.0, 1.0), "{setting:?}: calmed and whole");
+            assert!(box_of(MARK).is_some(), "{setting:?}: and its name stays");
+            assert!(field_painted().is_none() && box_of(FIELD_MARK).is_none(), "{setting:?}: the letters are not drawn in its place");
         })
         .unwrap();
-        assert!(!on(cx, &view) && !asleep(cx, &view), "{setting:?}: nothing is on and no task is asleep");
-        // It stays gone as the time goes by, and nothing asks for a frame for it (the working line, which the message began, asks for its own).
-        let (asked, _watching) = asked_for_frames(cx, &view);
-        let (mut at, before) = (Duration::ZERO, field_asks());
-        live(cx, handle, &asked, &mut at, Duration::from_secs(30));
-        assert_eq!(field_asks(), before, "{setting:?}: a Thread with a message asks for no frame for a picture");
-        cx.update_window(handle, |_, window, cx| assert!(frame(&view, window, cx).is_none() && field_painted().is_none(), "{setting:?}: and none is drawn")).unwrap();
+        // It stays as the time goes by.
+        pass(cx, Duration::from_secs(30));
+        cx.update_window(handle, |_, window, cx| assert!(frame(&view, window, cx).is_some_and(|painted| painted.calm == 1.0), "{setting:?}: and it is drawn still")).unwrap();
     }
 }
 
 #[gpui_kit::test]
-fn a_thread_that_has_messages_paints_no_frame_of_any_background(cx: &mut TestAppContext) {
+fn a_thread_that_has_messages_paints_every_picture_of_the_list_at_its_calm_and_none_of_the_letters(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     for setting in drawn_here() {
         let (_guard, handle, _terminal, view) = slash_window(cx, first_message());
@@ -236,12 +236,13 @@ fn a_thread_that_has_messages_paints_no_frame_of_any_background(cx: &mut TestApp
         key_to_the_field(cx, handle, &view);
         let before = (FRAMES.with(Cell::get), FIELD_FRAMES.with(Cell::get));
         cx.update_window(handle, |_, window, cx| {
-            assert!(picture(&view, window, cx, 1440.0, 900.0).is_none(), "{setting:?}: a Thread with a message has none");
-            assert!(box_of(MARK).is_none());
+            let painted = picture(&view, window, cx, 1440.0, 900.0).unwrap_or_else(|| panic!("{setting:?}: a Thread with a message has it"));
+            assert_eq!(painted.calm, 1.0, "{setting:?}: at the conversation's strength from its first frame, with no ramp from the empty room's");
+            assert!(box_of(MARK).is_some(), "{setting:?}: it is known by its name");
         })
         .unwrap();
-        assert_eq!((FRAMES.with(Cell::get), FIELD_FRAMES.with(Cell::get)), before, "{setting:?}: no frame of any layer was painted");
-        assert!(!on(cx, &view) && !asleep(cx, &view), "{setting:?}: no clock was read and no task was made");
+        assert!(FRAMES.with(Cell::get) > before.0, "{setting:?}: frames of the picture were painted");
+        assert_eq!(FIELD_FRAMES.with(Cell::get), before.1, "{setting:?}: no frame of the letters was painted");
     }
 }
 

@@ -16,7 +16,12 @@
 //! and the faint words of the Thread still read what the look lint asks of them (`FAINT_LEAST`, or what they read on the bare pane where that is less), at the place where it is strongest. A
 //! scheme whose words bear little has a quieter picture, never an unreadable one. The share is of the look alone, never of the time or of the size of the pane, so a picture does not breathe.
 //!
-//! THE CLOCK is the field's (`rhythm`): they come over 0.4 s, are dissolved over 0.4 s by the first message, move only while the window is in front and this pane has the keyboard, rest after
+//! WHERE THEY STAND (A1145: a scene that left with the first message was seen on the start screen only). The field of letters is the first screen's own mark and keeps its rule: it is the
+//! EMPTY Thread's, and the first message dissolves it. A picture of this list and a plugin's scene stand behind the Thread whatever is in it (`Stands::BehindThread`, `calm_of`): the first
+//! message does not dissolve one, the conversation stands over it under a stronger veil (`CONVERSATION_SHARE` of what the empty room shows, reached over `CALM_SECONDS`), so the words read at
+//! least as well as in the empty room; a state that covers the Thread, or a sheet over the pane, takes it away as it takes the room's.
+//!
+//! THE CLOCK is the field's (`rhythm`): they come over 0.4 s, are dissolved over 0.4 s when the Thread stops having a room for them, move only while the window is in front and this pane has the keyboard, rest after
 //! twenty seconds without a key, the pointer or a scroll, and take `widgets::moves()` first: a window that asked for less motion and a scripted run draw the still picture (the moment 0,
 //! no pointer), the same in every frame. Aurora is the one that drifts (a few points in a second at the most) and keeps where it was when the pane cannot move, so that it does not jump
 //! back when the window goes behind another; Dusk never changes; the dots change with the pointer, which asks for a frame thirty times a second at the most while it goes over the
@@ -34,12 +39,14 @@ use crate::plugin_scenes::SceneData;
 use crate::probe;
 use crate::scale;
 use crate::theme::{FAINT_LEAST, PROJECT_NAMES, Theme, contrast, over};
+use crate::widgets;
 use crate::workspace::CARD_RADIUS;
 use gpui_kit::{AnyElement, Bounds, BoxShadow, Context, Corners, Hsla, IntoElement, Pixels, SharedString, Styled, WeakEntity, Window, canvas, fill, linear_color_stop, linear_gradient, point, px, size};
 use std::borrow::{Borrow, Cow};
 use std::f32::consts::TAU;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 /// The name that a scripted run knows the picture's box by (`probe`): it is there while a background of the list that draws is on the screen, and gone in the very frame that it is not.
 pub const MARK: &str = "chat-backdrop";
@@ -204,6 +211,108 @@ pub fn shown(setting: impl Borrow<ThreadBackground>) -> ThreadBackground {
 /// What every background lies on: the ground of the Thread's pane in the look that is worn. The preview of a scene in Settings is made over it, so that a layer with see-through parts shows what it will show in the Thread.
 pub fn ground(theme: &Theme) -> Hsla {
     pane(*theme)
+}
+
+// ---- where a background stands ---------------------------------------------------------------------------------
+
+/// Where a background stands in a Thread. New ways go at the END.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stands {
+    /// In the empty room only: the field of letters is the first screen's own mark and dissolves with the first message, and the plain ground draws nothing.
+    EmptyRoom,
+    /// Behind the Thread, whatever is in it: a picture of the list or a plugin's scene. A conversation stands over it under a stronger veil (`CONVERSATION_SHARE`).
+    BehindThread,
+}
+
+impl Draw {
+    /// Where this way of drawing stands: the pictures stay behind a conversation, the field of letters and the plain ground do not.
+    pub fn stands(&self) -> Stands {
+        match self {
+            Draw::Field | Draw::Nothing => Stands::EmptyRoom,
+            Draw::Pieces { .. } | Draw::Scene(_) => Stands::BehindThread,
+        }
+    }
+}
+
+/// What a Thread's frame is, for the background behind it (`paint::room` is given one by the Thread's frame).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Room {
+    /// The empty room that has its animation: nothing said and no state over it (`chat_states::room_is_alive`).
+    pub empty: bool,
+    /// No state covers the Thread (`States::covers` is false): there are rows in it, or it began anew, or its program ended and what was said stays.
+    pub open: bool,
+    /// A sheet is over the pane (the omp sheet, the picker): it covers the room, and what is painted under it is painted for nothing.
+    pub sheet: bool,
+}
+
+/// How calm the background of a Thread stands in this frame, or none where it is not drawn at all: 0 in the empty room (the picture as the window fitted it to the words) and 1 behind a
+/// conversation (`calmed` says what is left of the picture). A sheet over the pane takes every background away; the empty room has the one that stands in it; a Thread that is open but not empty
+/// has only the one that stands behind a conversation, so the field of letters is gone with the first message as it always was.
+pub fn calm_of(stands: Stands, room: Room) -> Option<f32> {
+    if room.sheet {
+        return None;
+    }
+    if room.empty {
+        return Some(0.0);
+    }
+    (room.open && stands == Stands::BehindThread).then_some(1.0)
+}
+
+/// What is left of a picture behind a conversation, as a part of what the empty room shows of it: the words are many there, and a picture that was fitted to the faint words at its strongest must
+/// not compete with a page of them. It only ever takes from the share that `bearable` allowed, so the dim and the faint words read what the look lint asks (`FAINT_LEAST`) at least as well as
+/// they do in the empty room.
+pub const CONVERSATION_SHARE: f32 = 0.65;
+
+/// How much of the picture shows at `calm` (0 to 1): all of it in the empty room, `CONVERSATION_SHARE` of it behind a conversation, a straight line between.
+pub fn calmed(calm: f32) -> f32 {
+    1.0 - calm.clamp(0.0, 1.0) * (1.0 - CONVERSATION_SHARE)
+}
+
+/// How long the veil takes to go from the empty room's strength to a conversation's and back, in seconds of the room's clock.
+pub const CALM_SECONDS: f32 = 0.5;
+
+/// How the calm of one Thread goes from 0 to 1 when its first message comes (and back when it is emptied): by the CLOCK from the frame that sees the change, along a curve with no slope at
+/// either end, so that a Thread that was not drawn for a minute (the room rests after twenty seconds) still has its half second when the message wakes it, and a Thread that is first drawn
+/// with a conversation in it begins at the conversation's strength. A background that is on its way out (none asked for) keeps what it had. It is kept for the Thread with the scene's own
+/// state (`scene_paint::State`), which a change of the scene does not reset.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Calm {
+    from: f32,
+    to: f32,
+    since: Option<Instant>,
+    known: bool,
+}
+
+impl Calm {
+    /// Where the calm is at `now`.
+    pub fn at(&self, now: Instant) -> f32 {
+        match self.since {
+            Some(since) => {
+                let part = now.saturating_duration_since(since).as_secs_f32() / CALM_SECONDS;
+                if part >= 1.0 { self.to } else { self.from + (self.to - self.from) * smooth(part) }
+            }
+            None => self.to,
+        }
+    }
+
+    /// Whether the calm has come to where it was asked to go at `now`: a frame is asked for until it has.
+    pub fn is_at(&self, now: Instant) -> bool {
+        self.since.is_none_or(|since| now.saturating_duration_since(since).as_secs_f32() >= CALM_SECONDS)
+    }
+
+    /// The calm of this frame, given what the room asks (`calm_of`) and whether the window may not move (`still`: the strength is the asked one at once, as every still picture is whole at once).
+    pub fn step(&mut self, asked: Option<f32>, now: Instant, still: bool) -> f32 {
+        let here = self.at(now);
+        let Some(asked) = asked else { return here };
+        if !self.known || still {
+            *self = Calm { from: asked, to: asked, since: None, known: true };
+            return asked;
+        }
+        if (asked - self.to).abs() > f32::EPSILON {
+            *self = Calm { from: here, to: asked, since: Some(now), known: true };
+        }
+        here
+    }
 }
 
 /// What a plan is made from.
@@ -485,6 +594,8 @@ pub struct Painted {
     pub seconds: f32,
     pub awake: f32,
     pub fade: f32,
+    /// How calm the picture stood in this frame (`Calm`): 0 in the empty room, 1 behind a conversation.
+    pub calm: f32,
     pub pointer: Option<(f32, f32)>,
 }
 
@@ -514,6 +625,10 @@ struct Frame {
     seconds: f32,
     awake: f32,
     fade: f32,
+    /// How calm the picture stands (`Calm`): the plan is made with `fade` times `calmed(calm)` of its strength, so a conversation stands over a quieter picture.
+    calm: f32,
+    /// Whether the calm is still on its way from one strength to the other: the next frame is asked for until it has come (`Heard::settle`).
+    calming: bool,
     /// Whether the pointer counts: the pane may move now (the window in front, the keyboard here) and the picture follows the pointer.
     follows: bool,
 }
@@ -523,7 +638,7 @@ struct Frame {
 fn layer(frame: Frame, heard: Rc<Heard>, view: WeakEntity<ChatView>) -> AnyElement {
     canvas(
         |_, _, _| {},
-        move |bounds, (), window, _| {
+        move |bounds, (), window, cx| {
             rhythm::listen(window, bounds, &heard, &view);
             let size = (scale::design(f32::from(bounds.size.width)), scale::design(f32::from(bounds.size.height)));
             let wide = size.0 >= MIN_WIDTH;
@@ -534,13 +649,16 @@ fn layer(frame: Frame, heard: Rc<Heard>, view: WeakEntity<ChatView>) -> AnyEleme
                 return;
             }
             let pointer = if frame.follows { heard.pointer() } else { None };
-            let scene = Scene { theme: frame.theme, size, seconds: frame.seconds, awake: frame.awake, fade: frame.fade, pointer };
+            let scene = Scene { theme: frame.theme, size, seconds: frame.seconds, awake: frame.awake, fade: frame.fade * calmed(frame.calm), pointer };
             let plan = (frame.plan)(&scene).on_card(reach(bounds, window.content_mask().bounds));
             paint(&plan, bounds, window);
+            if frame.calming {
+                heard.settle(&view, cx);
+            }
             probe::note(MARK, bounds);
             #[cfg(test)]
             {
-                LAST.with(|last| *last.borrow_mut() = Some(Painted { plan, seconds: frame.seconds, awake: frame.awake, fade: frame.fade, pointer }));
+                LAST.with(|last| *last.borrow_mut() = Some(Painted { plan, seconds: frame.seconds, awake: frame.awake, fade: frame.fade, calm: frame.calm, pointer }));
                 FRAMES.with(|frames| frames.set(frames.get() + 1));
             }
         },
@@ -553,11 +671,19 @@ fn layer(frame: Frame, heard: Rc<Heard>, view: WeakEntity<ChatView>) -> AnyEleme
 }
 
 /// The layers of a background that is drawn here, for the frame the room's clock gave `shown` (none: the window may not move, so the picture is the still one, if the room is one that has it).
-/// `on` is whether this frame is a room that has the background: a plain empty Thread whose agent is up; `keyed` whether the pane may move (`paint::room`). Where neither is so, no layer is
-/// made (but for the 400 ms in which a background that was on dissolves).
-pub fn layers(view: &mut ChatView, plan: fn(&Scene) -> Plan, follows: bool, on: bool, keyed: bool, shown: Option<Shown>, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
+/// `on` is whether this frame is a room that has the background (`calm_of` said so: the empty room, or a conversation that no state or sheet covers) and `calm` how calm it stands, 0 to 1 (none:
+/// the background is on its way out and keeps the calm it had); `keyed` whether the pane may move (`paint::room`). Where `on` is not so, no layer is made (but for the 400 ms in which a
+/// background that was on dissolves).
+pub fn layers(view: &mut ChatView, plan: fn(&Scene) -> Plan, follows: bool, on: bool, calm: Option<f32>, keyed: bool, shown: Option<Shown>, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
     let Some((fade, moment)) = clock_of(view, on, keyed, shown) else { return Vec::new() };
-    let frame = Frame { plan, theme: view.theme, seconds: moment.tick as f32 / TICKS_A_SECOND as f32, awake: moment.lit, fade, follows: follows && keyed };
+    let now = rhythm::clock(cx);
+    let (calm, calming) = {
+        let state = view.glyphs.scene();
+        let mut state = state.borrow_mut();
+        let calm = state.calm_mut().step(calm, now, !widgets::moves());
+        (calm, !state.calm_mut().is_at(now))
+    };
+    let frame = Frame { plan, theme: view.theme, seconds: moment.tick as f32 / TICKS_A_SECOND as f32, awake: moment.lit, fade, calm, calming, follows: follows && keyed };
     vec![layer(frame, view.glyphs.heard(), cx.entity().downgrade())]
 }
 

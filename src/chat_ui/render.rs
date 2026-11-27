@@ -1339,8 +1339,10 @@ impl ChatView {
         };
         // The field of glyphs behind the room: in an empty Thread, wherever the field stands (a list of offers that puts it at the
         // foot does not take the background away: it would dissolve and begin again each time a slash is typed). A sheet over the pane does: it covers the
-        // room, and the field would be painted under it for nothing.
-        let backdrop = glyph_field::paint::room(self, alive && self.omp_sheet.is_none() && self.picker_sheet.is_none(), &who, window, cx);
+        // room, and the field would be painted under it for nothing. A picture of the list or a scene stands behind a conversation too (`backdrops::calm_of`): the Thread
+        // that no state covers is `open`.
+        let sheet = self.omp_sheet.is_some() || self.picker_sheet.is_some();
+        let backdrop = glyph_field::paint::room(self, super::backdrops::Room { empty: alive, open: !covered, sheet }, &who, window, cx);
         let placed = self.field_placed(middle, composer, hang, lift, window, cx);
         named(
             div()

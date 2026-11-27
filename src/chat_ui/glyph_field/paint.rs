@@ -370,14 +370,18 @@ fn layer(shown: Shown, inks: Inks, seed: u64, family: SharedString, cache: Rc<Re
 }
 
 /// What the Thread's frame gives the room's background: the moment to draw is worked out (and the one task that asks for the next frame is set,
-/// `rhythm::Glyphs::frame`) and the layers are made: the ground (`surface`) and over it the field. `on` is whether this frame is a room that has the field: a plain
-/// empty Thread whose agent is up. Where the room is not one, no layer is made at all (but for the 400 ms in which a field that was on dissolves, and the ground
-/// with it), so no mark is put in the tree. Where the setting is one of the pictures of `backdrops` (b2636) the moment is worked out the same way, by the same clock,
-/// and the one layer is theirs: neither the ground nor the letters are made.
-pub fn room(view: &mut ChatView, on: bool, who: &str, window: &mut Window, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
+/// `rhythm::Glyphs::frame`) and the layers are made: the ground (`surface`) and over it the field. `room` says what this frame is (`backdrops::Room`) and the setting where its background stands
+/// (`backdrops::Stands`): the field of letters is the empty room's, a plain empty Thread whose agent is up, and where the room is not one, no layer is made at all (but for the 400 ms in which a
+/// field that was on dissolves, and the ground with it), so no mark is put in the tree. A picture of `backdrops` (b2636) and a plugin's scene stand behind a conversation too, calmer there
+/// (`backdrops::calm_of`); a state or a sheet over the pane takes them away. The moment is worked out the same way for all of them, by the same clock, and the one layer is theirs: neither the
+/// ground nor the letters are made.
+pub fn room(view: &mut ChatView, room: backdrops::Room, who: &str, window: &mut Window, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
     // What the setting asks for (`backdrops::LIST`): the letters with the ground under them, one of the pictures that `backdrops` draws, or nothing (`off`, the plain ground). The
     // letters and the pictures live by the one clock of `rhythm`, so a change from one to the other goes on from the same moment.
-    let (setting, picture, scene) = match backdrops::drawing(super::background()) {
+    let draw = backdrops::drawing(super::background());
+    let calm = backdrops::calm_of(draw.stands(), room);
+    let on = calm.is_some();
+    let (setting, picture, scene) = match draw {
         backdrops::Draw::Field => (true, None, None),
         backdrops::Draw::Nothing => (false, None, None),
         backdrops::Draw::Pieces { plan, follows } => (false, Some((plan, follows)), None),
@@ -400,7 +404,7 @@ pub fn room(view: &mut ChatView, on: bool, who: &str, window: &mut Window, cx: &
             LAST.with(|last| *last.borrow_mut() = None);
             scene_paint::forget_record();
         }
-        return backdrops::layers(view, plan, follows, on, keyed, shown, cx);
+        return backdrops::layers(view, plan, follows, on, calm, keyed, shown, cx);
     }
     if let Some(data) = scene {
         // A plugin's scene stands where the field and its ground stood, as a picture of the list does.
@@ -408,7 +412,7 @@ pub fn room(view: &mut ChatView, on: bool, who: &str, window: &mut Window, cx: &
         probe::forget_exact(MARK);
         #[cfg(test)]
         LAST.with(|last| *last.borrow_mut() = None);
-        return scene_paint::layers(view, data, on, keyed, shown, cx);
+        return scene_paint::layers(view, data, on, calm, keyed, shown, cx);
     }
     // And the letters, or nothing, stand where a picture stood: its name goes.
     backdrops::forget();
