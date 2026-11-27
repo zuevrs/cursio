@@ -50,6 +50,20 @@ fn a_goal_that_ends_takes_away_the_work_that_was_told_between_turns_and_the_thre
 }
 
 #[test]
+fn a_goal_that_omp_stopped_for_what_it_spent_waits_as_a_paused_one_does_and_takes_away_the_work_that_was_told_between_turns() {
+    let (mut talk, mut log) = after_a_turn();
+    talk.update(goal("active"));
+    talk.update(call("g-tool", "Working on the goal", "other", "in_progress"));
+    thread_of(&mut talk, &mut log);
+    assert!(log.working.is_some(), "a goal that goes on is work");
+
+    talk.update(goal("budget-limited"));
+    thread_of(&mut talk, &mut log);
+    assert!(log.working.is_none(), "a goal that has used its budget waits for the person: nothing is at work, and the Thread would offer a Stop that has no turn to stop");
+    assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Waiting), "and the rail says that it waits, as it does for a paused one");
+}
+
+#[test]
 fn a_goal_that_goes_on_or_is_changed_and_goes_on_leaves_the_work_alone() {
     let (mut talk, mut log) = after_a_turn();
     talk.update(goal("active"));
