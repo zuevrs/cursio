@@ -15,7 +15,7 @@ Looking for your agents	Ищем ваших агентов
 No agent found on this Mac	На этом Mac не найден ни один агент
 Let Cursio watch and teach my agents	Разрешить Cursio следить за моими агентами и учить их
 Cursio watches your agents to tell you when one needs you, and teaches them to use it. It changes only their own settings folders, and you can undo it in Settings.	Cursio следит за вашими агентами, чтобы сообщить, когда кому-то из них нужны вы, и учит их им пользоваться. Он меняет только их собственные папки настроек, а отменить это можно в Настройках.
-Once a day Cursio asks GitHub, npm and your agents' download pages which versions are newest. Settings, About turns that off.	Раз в день Cursio спрашивает у GitHub, npm и страниц загрузки ваших агентов, какие версии самые новые. Отключить это можно в Настройках, на странице «О программе».
+Once a day Cursio asks GitHub, npm and your agents' download pages what is newest. Settings, General turns that off.	Раз в день Cursio спрашивает у GitHub, npm и страниц загрузки ваших агентов, какие версии самые новые. Отключить это можно в Настройках, на странице «Основные».
 
 # What the sentence does not say of an agent
 {one} is watched and not taught: there is no skills folder to teach in.	{one}: Cursio следит, но не обучает: нет папки навыков для обучения.
@@ -4763,3 +4763,5 @@ Cobalt	Кобальт
 Ember	Жар
 Moss	Мох
 Slate	Сланец
+Updates, the daily look for a newer version and the update channel are on the General page	Обновления, ежедневная проверка новой версии и канал обновлений находятся на странице «Основные»
+Open General	Открыть «Основные»

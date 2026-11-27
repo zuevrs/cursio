@@ -1,7 +1,7 @@
-//! The About page of the settings: which version of Cursio runs, whether a newer one is out (and the button that opens its download page),
-//! and the switch of the daily look for one (`check_updates`). It is the last page of the list. What it says of a newer version is what the
-//! window's check found and kept in `update.json` (`update_check.rs`); the page reads that file when the window opens and when the page is
-//! opened, and never while it is drawn. The Agents page is told what that file says of the agents the same way (`About::agents`).
+//! The About page of the settings: which version of Cursio runs, what holds its panes, the file the settings are kept in, and one line that says where the updates went. It is the last page of
+//! the list. The look for a newer Cursio, the download, the install and the channel are the card that opens General (`update_items`). What they say of a newer version is what the window's check
+//! found and kept in `update.json` (`update_check.rs`); the page reads that file when the window opens and when General, About or Agents is opened, and never while it is drawn. The Agents page
+//! is told what that file says of the agents the same way (`About::agents`).
 
 use super::*;
 use crate::catalogue::Entry;
@@ -79,10 +79,23 @@ pub(super) const AGENT_RETURN_WORDS: &str =
 pub(super) const LOOK_WORDS: &str =
     "update updates check look now github npm agents agent release version versions newest newer once a day start automatic network ask off on switch";
 
-/// The title of the card of General that holds the same `Check now`, and what finds it besides its title. It is not `Check for updates`, which is the name of a command of the
+/// The title of the first row of the card that opens General, which has `Check now`, and what finds it besides its title. It is not `Check for updates`, which is the name of a command of the
 /// Keyboard page, because a setting has one title in the whole of Settings (`one_place.rs`).
 pub(super) const UPDATE_CARD: &str = tr_const!("Updates");
-pub(super) const UPDATE_WORDS: &str = "check for updates update updates now last checked newer version look github release latest up to date";
+pub(super) const UPDATE_WORDS: &str = "check for updates update updates now last checked newer version look github release latest up to date software";
+
+/// What finds the row of a newer version, beside its title.
+pub(super) const NEWER_WORDS: &str = "update newer new version download release latest available upgrade";
+
+/// The line on About that says where the updates are, and the button that goes there: the rows moved to the card that opens General, and a person who looks for them on About is told.
+pub(super) const UPDATES_ON_GENERAL: &str = tr_const!("Updates, the daily look for a newer version and the update channel are on the General page");
+pub(super) const OPEN_GENERAL: &str = tr_const!("Open General");
+
+/// The version that runs, as ONE word: what comes before the first space, so that a version that is ever written with its build after it (`0.1.0 (4c2f9a1)`) is said without it. About keeps the
+/// whole line.
+pub(super) fn version_word(version: &str) -> &str {
+    version.split_whitespace().next().unwrap_or(version)
+}
 
 /// The button of the row `Look for updates`, and what it says while its press is out.
 pub(super) const CHECK_LABEL: &str = tr_const!("Check now");
@@ -352,7 +365,7 @@ impl SettingsView {
         self.about.agents.iter().find(|one| one.vendor == vendor)
     }
 
-    /// The rows of the page, in one card: the version that runs, a newer one when it was found, and the switch.
+    /// The rows of the page, in one card: the version that runs, what holds the panes, the line that points to the updates on General, the agents' own Update and the settings file.
     pub(super) fn about_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let version = named(
@@ -365,6 +378,52 @@ impl SettingsView {
             other => other,
         }];
         items.push(self.server_item(cx));
+        // The look for a newer Cursio, the download, the install and the channel are in the card that opens General now: one door, not two. This line says so and takes you there; a search
+        // does not list it, the rows are found where they are.
+        items.push(self.pointer(tr!(UPDATE_CARD), tr!(UPDATES_ON_GENERAL), "link-updates-on-general", tr!(OPEN_GENERAL), Page::General, cx));
+        // The agents' own Update (the mark's list and the Agents page) is not Cursio's download, and stays as it was unless this is turned on: it types the
+        // line and the person runs it. The switch is off until it is turned on, in every state of the look.
+        let press = self.switch("settings-agent-update-return", self.config.agent_update_return(), Pick::AgentUpdateReturn, cx);
+        items.push(self.row(tr!(AGENT_RETURN_TITLE), tr!(AGENT_RETURN_DETAIL), AGENT_RETURN_WORDS, press));
+        // The path is not written on the page: it is the person's own folder (and a throwaway one in a script), so a picture of the page would
+        // change with the machine. The button puts it on the clipboard.
+        let copy = named(
+            widgets::button("about-copy-settings-path", if self.about.path_copied { tr!("Copied") } else { tr!("Copy path") }, Kind::Secondary, theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_settings_path(cx))),
+            || "about-copy-settings-path".to_string(),
+        );
+        items.push(self.row(tr!("Settings file"), tr!(SETTINGS_FILE_DETAIL), SETTINGS_FILE_WORDS, copy));
+        // The card of the guide, the list of the settings, the way to tell what is wrong and the licenses (`about_links.rs`).
+        items.extend(self.about_links_items(cx));
+        items
+    }
+
+    /// The card that opens General (the page of Rex Beta opens with its app card): `Updates` with the version that runs in one word and `Check now`, the row of a newer version when the look found one,
+    /// then the daily look, the download, the install (a PC's) and the channel. They were rows of About; what each does, what it is called to a script and what it writes are what they were, and About has
+    /// one line that points here. They are rows of the page, so that a search lists each by its own title and the card has the page's own rhythm.
+    pub(super) fn update_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let theme = self.theme;
+        // `Check now` asks the window and keeps its state in `About`, so the sentence that a press comes to stands under the title of the first row. The button is one box under two names: its own, and
+        // `about-check-now`, which the scripts of the page that was its first home still press.
+        let check = named(
+            named(
+                widgets::button("general-check-now", if self.about.checking { tr!(CHECKING_LABEL) } else { tr!(CHECK_LABEL) }, Kind::Secondary, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.check_now(cx))),
+                || "general-check-now".to_string(),
+            ),
+            || "about-check-now".to_string(),
+        );
+        // The version that runs, in ONE word and with no build number: About keeps the whole line, and the build is the row `Server`'s.
+        let version = named(
+            div().text_size(px(13.0)).text_color(theme.text_dim).child(SharedString::from(version_word(&self.about.installed).to_string())),
+            || "general-version".to_string(),
+        );
+        let control = div().flex().flex_none().items_center().gap(px(controls::MD)).child(version).child(check);
+        let told = self.update_line().map(|line| (SharedString::from(line), theme.text_dim));
+        let mut items = vec![match self.row_told(tr!(UPDATE_CARD), told, UPDATE_WORDS, control) {
+            Item::Row(row) => Item::Row(Row { detail_name: Some("general-update-line"), ..row }),
+            other => other,
+        }];
         if let Some((newest, url)) = self.about_newer().cloned() {
             // Where the file is whole the main button shows it in Finder and the page of the release is the quieter one beside it; until then the
             // button is `Update`, which opens the page, as it always did.
@@ -396,23 +455,13 @@ impl SettingsView {
             // file would otherwise push them there only then, and the words beside them would change their lines and the row its height).
             let control = buttons.when(self.rows_wrap.get() && self.config.downloads(), |buttons| buttons.min_w(px(NEWER_UNDER))).into_any_element();
             let told = Some((SharedString::from(self.newer_detail(&newest, &standing)), theme.text_dim));
-            items.push(self.row_told(tr!("A newer version is out"), told, "update newer new version download release latest available upgrade", control));
+            items.push(self.row_told(tr!("A newer version is out"), told, NEWER_WORDS, control));
         }
+        // The daily look: the switch alone (`Check now` is on the first row of the card). The row is pressed anywhere to flip it, as a row of a switch is.
         let look = self.switch("update-check", self.config.check_updates(), Pick::CheckUpdates, cx);
-        // The row of the switch is pressed anywhere to flip it; the button beside the switch does not take that away, and its own press must not reach the
-        // row (a press that did turned the look off at the moment it asked, `golden_update_check_now`).
         let flip = (&look as &dyn Any).downcast_ref::<Switched>().map(|switched| switched.flip.clone());
-        let check = named(
-            widgets::button("about-check-now", if self.about.checking { tr!(CHECKING_LABEL) } else { tr!(CHECK_LABEL) }, Kind::Secondary, theme)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.check_now(cx);
-                })),
-            || "about-check-now".to_string(),
-        );
-        let control = div().flex().flex_none().items_center().gap(px(controls::MD)).child(check).child(look);
-        let told = Some((SharedString::from(self.look_detail()), theme.text_dim));
-        items.push(match self.row_told(tr!("Look for updates"), told, LOOK_WORDS, control) {
+        let told = Some((SharedString::from(tr!(LOOK_DETAIL)), theme.text_dim));
+        items.push(match self.row_told(tr!("Look for updates"), told, LOOK_WORDS, look) {
             Item::Row(row) => Item::Row(Row { flip, ..row }),
             other => other,
         });
@@ -445,20 +494,6 @@ impl SettingsView {
             cx,
         );
         items.push(self.row(tr!("Update channel"), channel_detail(self.config.update_channel()), CHANNEL_WORDS, channel));
-        // The agents' own Update (the mark's list and the Agents page) is not Cursio's download, and stays as it was unless this is turned on: it types the
-        // line and the person runs it. The switch is off until it is turned on, in every state of the look.
-        let press = self.switch("settings-agent-update-return", self.config.agent_update_return(), Pick::AgentUpdateReturn, cx);
-        items.push(self.row(tr!(AGENT_RETURN_TITLE), tr!(AGENT_RETURN_DETAIL), AGENT_RETURN_WORDS, press));
-        // The path is not written on the page: it is the person's own folder (and a throwaway one in a script), so a picture of the page would
-        // change with the machine. The button puts it on the clipboard.
-        let copy = named(
-            widgets::button("about-copy-settings-path", if self.about.path_copied { tr!("Copied") } else { tr!("Copy path") }, Kind::Secondary, theme)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_settings_path(cx))),
-            || "about-copy-settings-path".to_string(),
-        );
-        items.push(self.row(tr!("Settings file"), tr!(SETTINGS_FILE_DETAIL), SETTINGS_FILE_WORDS, copy));
-        // The card of the guide, the list of the settings, the way to tell what is wrong and the licenses (`about_links.rs`).
-        items.extend(self.about_links_items(cx));
         items
     }
 
@@ -580,43 +615,13 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// What the row `Look for updates` says under its title: what is asked, of whom and when, and under it the sentence of the last press of
-    /// `Check now` once there is one.
-    fn look_detail(&self) -> String {
-        match self.about.checked.clone().or_else(|| self.about.last_checked(std::time::SystemTime::now())) {
-            Some(sentence) => format!("{}\n{sentence}", tr!(LOOK_DETAIL)),
-            None => tr!(LOOK_DETAIL).to_string(),
-        }
-    }
-
-    /// What the Updates card of General says under its title: the sentence of the press that was made while the settings are open, else that a newer version is out, else
-    /// when the look last had an answer. None where nothing of those is known.
+    /// What the first row of the card that opens General says under its title: the sentence of the press that was made while the settings are open, else when the look last had an answer. A newer
+    /// version has the row under it, so this line does not say it twice. None where neither is known.
     pub(super) fn update_line(&self) -> Option<String> {
         if let Some(sentence) = &self.about.checked {
             return Some(sentence.clone());
         }
-        if let Some((newest, _)) = self.about_newer() {
-            return Some(tr_f!("{} is out, you have {}", newest, self.about.installed));
-        }
         self.about.last_checked(std::time::SystemTime::now())
-    }
-
-    /// The Updates card at the top of General (the page of Rex Beta opens with its app card): its title, what the look last said under it (`update_line`) and the same `Check now`
-    /// as the row of About, which asks the window the same way and keeps its state in the same `About`, so that a press on either page is seen on both. A card of its own, drawn by the
-    /// page's own row line, so that it reads like the rows under it; the row's title is what a search lights.
-    pub(super) fn update_card_item(&self, cx: &mut Context<Self>) -> Item {
-        let theme = self.theme;
-        let check = named(
-            widgets::button("general-check-now", if self.about.checking { tr!(CHECKING_LABEL) } else { tr!(CHECK_LABEL) }, Kind::Secondary, theme)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.check_now(cx))),
-            || "general-check-now".to_string(),
-        );
-        let told = self.update_line().map(|line| (SharedString::from(line), theme.text_dim));
-        let body = match self.row_told(tr!(UPDATE_CARD), told, UPDATE_WORDS, check) {
-            Item::Row(row) => controls::settings_card(&theme).child(self.row_line(Row { detail_name: Some("general-update-line"), ..row }, false)).into_any_element(),
-            _ => div().into_any_element(),
-        };
-        Item::Card { label: tr!(UPDATE_CARD), words: UPDATE_WORDS, body }
     }
 
     /// `Check now` was pressed: the button says it is looking, and the window asks (`SettingsEvent::CheckForUpdates`). Its sentence comes back
@@ -673,25 +678,26 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// What a search looks through on the page: the same rows, without building a control.
-    pub(super) fn about_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-        let mut entries = vec![(tr!("Version"), tr!(UPDATE_BY_HAND).to_string(), "about version build number cursio release which", None)];
-        entries.push((tr!("Server"), self.about.server_words(), SERVER_WORDS, None));
+    /// What a search looks through in the card that opens General: the same rows as `update_items`, without building a control.
+    pub(super) fn update_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+        let mut entries = vec![(tr!(UPDATE_CARD), self.update_line().unwrap_or_default(), UPDATE_WORDS, None)];
         if let Some((newest, _)) = self.about_newer() {
-            entries.push((
-                tr!("A newer version is out"),
-                self.newer_detail(newest, self.about.download()),
-                "update newer new version download release latest available upgrade",
-                None,
-            ));
+            entries.push((tr!("A newer version is out"), self.newer_detail(newest, self.about.download()), NEWER_WORDS, None));
         }
-        entries.push((tr!("Look for updates"), self.look_detail(), LOOK_WORDS, None));
+        entries.push((tr!("Look for updates"), tr!(LOOK_DETAIL).to_string(), LOOK_WORDS, None));
         let download = if self.config.check_updates() { tr!(DOWNLOAD_DETAIL) } else { tr!(DOWNLOAD_OFF_DETAIL) };
         entries.push((tr!("Download updates"), download.to_string(), DOWNLOAD_WORDS, None));
         if super::mac_only::windows_here() {
             entries.push((tr!(INSTALL_TITLE), tr!(INSTALL_DETAIL).to_string(), INSTALL_WORDS, None));
         }
         entries.push((tr!("Update channel"), channel_detail(self.config.update_channel()).to_string(), CHANNEL_WORDS, None));
+        entries
+    }
+
+    /// What a search looks through on the page: the same rows, without building a control. The line that points to General is no setting and is not listed.
+    pub(super) fn about_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+        let mut entries = vec![(tr!("Version"), tr!(UPDATE_BY_HAND).to_string(), "about version build number cursio release which", None)];
+        entries.push((tr!("Server"), self.about.server_words(), SERVER_WORDS, None));
         entries.push((tr!(AGENT_RETURN_TITLE), tr!(AGENT_RETURN_DETAIL).to_string(), AGENT_RETURN_WORDS, None));
         entries.push((tr!("Settings file"), tr!(SETTINGS_FILE_DETAIL).to_string(), SETTINGS_FILE_WORDS, None));
         entries.extend(SettingsView::about_links_searchable());

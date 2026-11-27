@@ -1691,8 +1691,8 @@ impl SettingsView {
         if page == Page::Terminal {
             self.command_line.show_again();
         }
-        if matches!(page, Page::About | Page::Agents) {
-            // The check may have found a newer version since the window opened (of Cursio, which About tells, and of the agents, which
+        if matches!(page, Page::General | Page::About | Page::Agents) {
+            // The check may have found a newer version since the window opened (of Cursio, which the card that opens General tells, and of the agents, which
             // the Agents page tells under their rows).
             self.about = self.about.read_again(&self.config);
         }
@@ -4634,9 +4634,9 @@ impl SettingsView {
         match page {
             // The four rows that stood at the end of Appearance, in the order the page draws them (`general_page.rs`); their words are those of the rows.
             Page::General => {
-                let mut rows = vec![
-                    // The card that opens the page (`about_page.rs`).
-                    (tr!(about_page::UPDATE_CARD), self.update_line().unwrap_or_default(), about_page::UPDATE_WORDS, None),
+                // The Software Update card that opens the page (`about_page.rs`, `update_items`), then the rows that follow it.
+                let mut rows = self.update_searchable();
+                rows.extend([
                     (tr!("New tab opens"), new_tab_row::other_key(self.config.new_tab()).to_string(), new_tab_row::NEW_TAB_WORDS, None),
                     {
                         // The row of the icon, in the words of the system: `Show app icon` on a Mac, the `Tray icon` on a PC (`general_page::icon_row_words`).
@@ -4655,7 +4655,7 @@ impl SettingsView {
                     (tr!("Use trackpad gestures"), tr!(general_page::GESTURES_ABOUT).to_string(), general_page::GESTURES_WORDS, None),
                     (tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT).to_string(), page_words::LANGUAGE_WORDS, None),
                     (tr!("Hide emails and custom model names"), tr!(general_page::HIDE_PRIVATE_ABOUT).to_string(), general_page::HIDE_PRIVATE_WORDS, None),
-                ];
+                ]);
                 // The card that follows them (`ask_first.rs`).
                 rows.extend(ask_first::planned());
                 rows

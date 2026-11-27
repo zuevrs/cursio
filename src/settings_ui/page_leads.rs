@@ -20,7 +20,7 @@ pub(super) const MOST: usize = 110;
 /// What the page is for, as one sentence with its full stop. The sheet of Customize has none.
 pub(super) fn lead_of(page: Page) -> &'static str {
     match page {
-        Page::General => tr!("What a new tab opens, what Cursio does when it starts, and whether the computer sleeps while agents work."),
+        Page::General => tr!("Updates, what a new tab opens, what Cursio does at start, and whether the computer sleeps while agents work."),
         Page::Appearance => tr!("How the window looks: theme and colours, tabs, size, icons and style."),
         Page::Notifications => tr!("When Cursio tells you that an agent has finished or needs you."),
         Page::Shortcuts => tr!("The keys that work from any app and the key of each command in the window."),
@@ -34,7 +34,7 @@ pub(super) fn lead_of(page: Page) -> &'static str {
         Page::Computers => tr!("Computers you reach over ssh: add one, check that Cursio is there, and open tabs and agents on it."),
         Page::Schedules => tr!("Automations start an agent for you at set times, and keep a record of what each run did."),
         Page::Plugins => first_sentence(tr!(plugins_page::LEAD)),
-        Page::About => tr!("The version of Cursio you run, how it looks for and gets updates, and where its settings file is."),
+        Page::About => tr!("The version of Cursio you run, what holds its panes, and where its settings file is."),
         Page::Diagnostics => tr!("What Cursio finds on this computer: agents, session server, logs and plugins, and a report to copy."),
         Page::Customize => "",
         Page::Permissions => tr!("What macOS lets Cursio do, and what stops working where it does not."),

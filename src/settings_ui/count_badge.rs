@@ -1,4 +1,4 @@
-//! The number on a page of the list of pages when something on it needs a look (b3524, after Rex Beta's count badge on a cell of its settings list): a newer version of Cursio on About, a newer version of an agent
+//! The number on a page of the list of pages when something on it needs a look (b3524, after Rex Beta's count badge on a cell of its settings list): a newer version of Cursio on General, a newer version of an agent
 //! on Agents, and what the system said of the keys that work from anywhere on Shortcuts. It is a small round badge in the colour of a thing that waits for a person, at the right end of the row of the page and after
 //! the words of its chip in a narrow window. A page with nothing to look at has none, and neither has a page while a search runs: the row says how many settings the search found there.
 
@@ -36,11 +36,11 @@ pub(super) fn badge(count: usize, theme: &Theme) -> Div {
 }
 
 impl SettingsView {
-    /// How many things on `page` want a look from the person, from what the window already knows: the newer version of Cursio (About), the agents that have a newer version out (Agents; both only while the daily
+    /// How many things on `page` want a look from the person, from what the window already knows: the newer version of Cursio (General, where its row is), the agents that have a newer version out (Agents; both only while the daily
     /// look for one is on, as the rows of those pages are) and the lines that the system said of the keys that work from anywhere (Shortcuts). Every other page has none.
     pub(super) fn looks_wanted(&self, page: Page) -> usize {
         match page {
-            Page::About => usize::from(self.about_newer().is_some()),
+            Page::General => usize::from(self.about_newer().is_some()),
             Page::Agents if self.config.check_updates() => self.about.agents.len(),
             Page::Shortcuts => self.trouble.len(),
             _ => 0,

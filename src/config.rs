@@ -5292,7 +5292,7 @@ pub struct Config {
     /// folders of its setup (Windows) can bring a new version in beside itself and start it; any other build ignores the key and Settings has no row for it there. On, the file that is whole is opened beside the
     /// build that runs and the new program is asked who it is with no press of `Update`, and when the new build speaks the language of the panes that run and the window cannot be seen (minimized, hidden or behind
     /// every other window), it is made current and started and this window ends as `Quit` ends it, so the panes and the agents in them keep running. A build that would end the panes still asks first, and an
-    /// update that stopped waits for the person's press (`workspace/update_window.rs`, `Auto`). Settings, About has the switch `Install updates automatically`.
+    /// update that stopped waits for the person's press (`workspace/update_window.rs`, `Auto`). Settings, General has the switch `Install updates automatically`.
     pub install_updates: bool,
     /// Whether `Update` on the row of an agent presses Return for the person (`agent_update_return()` is the answer: off unless this says `true`; the file's
     /// own word is kept so that a default is not written out). Off, Update only TYPES the agent's own update line into a new tab and the person runs it.
@@ -7839,7 +7839,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # place where that agent publishes its newest version (npm, GitHub or the agent's own download page: one
 # request each, made by curl) and runs the agent's own --version, one agent at a time, to learn which one
 # you have. When a newer one is out the top bar shows a mark. The look installs nothing (the next key is
-# the download). false asks nothing and shows nothing; Settings, About has the same switch.
+# the download). false asks nothing and shows nothing; Settings, General has the same switch.
 # check_updates = true
 
 # When a newer Cursio is out (the look above found it), Cursio downloads it in the background: the dmg of
@@ -7858,7 +7858,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # window cannot be seen (minimized, hidden or behind every other window) it is made current and
 # started, and this window closes; the panes and the agents in them keep running. A version that would
 # end the panes still asks first. false leaves each step to the card: Update opens the new version
-# and Restart to update starts it. Settings, About, "Install updates automatically" writes this.
+# and Restart to update starts it. Settings, General, "Install updates automatically" writes this.
 # install_updates = false
 
 # Update on the row of an agent (the mark's list, the Agents page) types the agent's own update line, such as

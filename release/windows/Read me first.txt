@@ -32,7 +32,7 @@ To update a Cursio that is already here:
 
   From the window. When a newer version is out, a card says so and has Update. Press it: the new version is downloaded, checked and opened
   into a folder of its own beside the old one, and the card says "Downloaded and checked" and has Restart to update. Cursio never restarts
-  by itself unless you turn on Install updates automatically (Settings, About; it is off until you do): press Restart to update when it
+  by itself unless you turn on Install updates automatically (Settings, General; it is off until you do): press Restart to update when it
   suits you, and the new version opens and this window closes. With that switch on, Cursio does it for you while this window cannot be seen
   (minimized, hidden or behind every other window). The programs in your panes keep running; if the new version cannot take them over, the
   card says so first and asks. The old version stays in its folder, for a way back.

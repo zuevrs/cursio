@@ -1,5 +1,5 @@
-//! The About page's rows for the look, the download and the channel (`about_page.rs`, `build135_updates_download` t1, t3, t5 and t6): `Check now` beside the switch
-//! and the sentence that a press comes to under the row's words, the row of a newer version that says where its download stands and has `Show in Finder` as its
+//! The rows of the card that opens General for the look, the download and the channel (`about_page.rs`, `update_items`; `build135_updates_download` t1, t3, t5 and t6; they were About's rows and
+//! MOVED to General with the Software Update card): `Check now` on the first row and the sentence that a press comes to under its words, the row of a newer version that says where its download stands and has `Show in Finder` as its
 //! main button once the file is whole, the switch of the download (dimmed where the look is off), and the choice of the channel. The windows are GPUI's test
 //! platform; nothing is read from the data folder, nothing is asked of a network and `open` is only written down (`files::opened`).
 
@@ -29,7 +29,7 @@ fn tell(cx: &mut TestAppContext, view: &Entity<SettingsView>, standing: Standing
 
 /// What the page says under the title of a row, as a search reads it.
 fn detail(cx: &mut TestAppContext, view: &Entity<SettingsView>, title: &str) -> String {
-    let rows = cx.update(|cx| view.read(cx).searchable_of(Page::About));
+    let rows = cx.update(|cx| view.read(cx).searchable_of(Page::General));
     rows.into_iter().find(|row| row.0 == title).unwrap_or_else(|| panic!("{title} is not a row of the page")).1
 }
 
@@ -39,7 +39,7 @@ fn the_file() -> PathBuf {
 
 #[gpui_kit::test]
 fn check_now_asks_the_window_and_the_sentence_that_comes_back_stands_under_the_words_of_its_row(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let asked = Rc::new(RefCell::new(0));
     let heard = asked.clone();
     cx.update(|cx| {
@@ -50,8 +50,11 @@ fn check_now_asks_the_window_and_the_sentence_that_comes_back_stands_under_the_w
         })
         .detach();
     });
-    assert!(drawn(cx, handle).has("about-check-now"), "the button is beside the switch of the row");
-    assert_eq!(detail(cx, &view, "Look for updates"), about_page::LOOK_DETAIL, "no sentence before a press");
+    // MENDED to the new fact: the button is on the first row of the card (`Updates`), where its sentence stands, and the row of the switch keeps the words that say what is asked.
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("about-check-now") && boxes.has("general-check-now"), "the button is on the first row, known by both its names");
+    assert_eq!(detail(cx, &view, "Updates"), "", "no sentence before a press");
+    assert_eq!(detail(cx, &view, "Look for updates"), about_page::LOOK_DETAIL, "the row of the switch says what is asked");
     let (picked, _listening) = listen(cx, &view);
     click(cx, handle, "about-check-now");
     assert_eq!(*asked.borrow(), 1, "one press, one ask of the window");
@@ -59,15 +62,16 @@ fn check_now_asks_the_window_and_the_sentence_that_comes_back_stands_under_the_w
     assert!(cx.update(|cx| view.read(cx).about.checking), "the button says it is looking until the sentence comes back");
     cx.update(|cx| view.update(cx, |view, cx| view.update_checked("Cursio is up to date (0.1.0-alpha.3)".to_string(), cx)));
     assert!(!cx.update(|cx| view.read(cx).about.checking));
-    assert_eq!(detail(cx, &view, "Look for updates"), format!("{}\nCursio is up to date (0.1.0-alpha.3)", about_page::LOOK_DETAIL), "the sentence is under the words of the row");
+    assert_eq!(detail(cx, &view, "Updates"), "Cursio is up to date (0.1.0-alpha.3)", "the sentence is under the title of the first row");
+    assert_eq!(detail(cx, &view, "Look for updates"), about_page::LOOK_DETAIL, "and the row of the switch keeps its own words");
     // The page opened again keeps what it was told: the sentence stays while the settings are open.
     cx.update(|cx| view.update(cx, |view, _| view.about = view.about.read_again(&view.config)));
-    assert!(detail(cx, &view, "Look for updates").ends_with("Cursio is up to date (0.1.0-alpha.3)"));
+    assert_eq!(detail(cx, &view, "Updates"), "Cursio is up to date (0.1.0-alpha.3)");
 }
 
 #[gpui_kit::test]
 fn the_row_of_a_newer_version_says_where_the_download_stands_and_its_main_button_shows_the_whole_file_in_finder(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     a_newer(cx, &view);
     let installed = cx.update(|cx| view.read(cx).about.installed.clone());
     let versions = format!("{installed} \u{2192} {NEWEST}");
@@ -97,7 +101,7 @@ fn the_row_of_a_newer_version_says_where_the_download_stands_and_its_main_button
 
 #[gpui_kit::test]
 fn a_row_that_changes_its_words_keeps_its_height_and_nothing_is_cut_at_410_700_and_1100_points(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     // The sentence of a press first (the page reads its file again), then the news of a newer version that the file would have told.
     cx.update(|cx| view.update(cx, |view, cx| view.update_checked("Cursio is up to date (0.1.0-alpha.3)".to_string(), cx)));
     a_newer(cx, &view);
@@ -122,13 +126,14 @@ fn a_row_that_changes_its_words_keeps_its_height_and_nothing_is_cut_at_410_700_a
                 assert!(update.right() <= show.x + 0.5 || update.bottom() <= show.y + 0.5, "{width}: the two buttons do not lie over each other: {update:?} {show:?}");
             }
             // The rows come in their order, none over another.
+            // MENDED to the new fact: the rows are the card that opens General, and the first row of the card under it is the last of these.
             let titles = [
-                "settings-row-version",
+                "settings-row-updates",
                 "settings-row-a-newer-version-is-out",
                 "settings-row-look-for-updates",
                 "settings-row-download-updates",
                 "settings-row-update-channel",
-                "settings-row-settings-file",
+                "settings-row-new-tab-opens",
             ];
             let mut last = f32::MIN;
             for title in titles {
@@ -145,7 +150,7 @@ fn a_row_that_changes_its_words_keeps_its_height_and_nothing_is_cut_at_410_700_a
 
 #[gpui_kit::test]
 fn the_switch_of_the_download_is_on_from_the_start_and_the_first_press_says_false(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     assert!(drawn(cx, handle).has("update-download-switch"));
     assert_eq!(detail(cx, &view, "Download updates"), about_page::DOWNLOAD_DETAIL);
@@ -163,7 +168,7 @@ fn the_switch_of_the_download_is_on_from_the_start_and_the_first_press_says_fals
 #[gpui_kit::test]
 fn where_the_look_is_off_the_download_switch_is_dimmed_says_so_and_takes_no_press(cx: &mut TestAppContext) {
     let off = Config { check_updates: Some(false), ..Config::default() };
-    let (_guard, handle, view) = settings_window(cx, Page::About, &off);
+    let (_guard, handle, view) = settings_window(cx, Page::General, &off);
     let (picked, _listening) = listen(cx, &view);
     assert!(drawn(cx, handle).has("update-download-switch"), "the switch is there, dimmed");
     assert_eq!(detail(cx, &view, "Download updates"), about_page::DOWNLOAD_OFF_DETAIL);
@@ -175,7 +180,7 @@ fn where_the_look_is_off_the_download_switch_is_dimmed_says_so_and_takes_no_pres
 
 #[gpui_kit::test]
 fn the_channel_is_a_choice_of_two_that_says_that_no_preview_exists_today(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let boxes = drawn(cx, handle);
     assert!(boxes.has("about-channel-stable") && boxes.has("about-channel-preview"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
@@ -192,17 +197,13 @@ fn the_channel_is_a_choice_of_two_that_says_that_no_preview_exists_today(cx: &mu
 }
 
 #[gpui_kit::test]
-fn the_new_rows_are_found_by_a_search_and_stand_between_the_look_and_the_file(cx: &mut TestAppContext) {
-    let (_guard, _handle, view) = settings_window(cx, Page::About, &Config::default());
-    let rows = cx.update(|cx| view.read(cx).searchable_of(Page::About));
+fn the_rows_are_found_by_a_search_and_stand_in_the_card_that_opens_general_in_their_order(cx: &mut TestAppContext) {
+    let (_guard, _handle, view) = settings_window(cx, Page::General, &Config::default());
+    let rows = cx.update(|cx| view.read(cx).searchable_of(Page::General));
     let titles: Vec<&str> = rows.iter().map(|row| row.0).collect();
-    // `Press Return for me when I update an agent` (build139, t3) is the agents' own Update and stands after the channel: mended to the new fact. MENDED again
-    // (`build281_about_server_row`): the row `Server` stands under `Version`. MENDED again (`pack_wv_set_sound_keys_1122`): the card `Help and feedback` follows the file's row;
-    // the rows between the look and the file are the ones this test is about.
-    assert_eq!(
-        titles[..7],
-        ["Version", "Server", "Look for updates", "Download updates", "Update channel", "Press Return for me when I update an agent", "Settings file"]
-    );
+    // MENDED to the new fact (the rows moved from About to General with the Software Update card): the card is `Updates`, the look, the download and the channel, and the first row of the card
+    // under it follows. `Press Return for me when I update an agent` (build139, t3) stays on About, between the line that points to General and the file's row (`about.rs`).
+    assert_eq!(titles[..5], ["Updates", "Look for updates", "Download updates", "Update channel", "New tab opens"]);
     let words = |title: &str| rows.iter().find(|row| row.0 == title).unwrap().2;
     for (title, typed) in [("Look for updates", "check now"), ("Download updates", "checksum"), ("Download updates", "finder"), ("Update channel", "preview"), ("Update channel", "pre-release")] {
         assert!(words(title).contains(typed.split_whitespace().next().unwrap()), "{title} is found by `{typed}`");
@@ -229,7 +230,7 @@ fn the_sentence_of_a_failed_download_is_one_line_at_700_points_as_it_is_for_a_wh
     // b904: `golden_update_failed_700` drew the sentence of a bad sum on two lines, `... and was` and `removed` alone under it, so the row of the
     // newer version was a line taller than it is in every other state (the test above keeps its height for the three that were looked at; a
     // failure was not one of them). The row that says the file is whole is one line under its versions, and a failure takes the same.
-    let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     cx.update(|cx| view.update(cx, |view, cx| view.update_checked("Cursio is up to date (0.1.0-alpha.3)".to_string(), cx)));
     a_newer(cx, &view);
     tell(cx, &view, Standing::Whole(the_file()));
@@ -251,7 +252,7 @@ fn the_switch_of_the_download_is_known_as_about_download_beside_its_own_name_dim
     // name of the same kind. It has both now, for one box; the old name is the one that every script and test of the page already presses.
     for (look, which) in [(None, "on"), (Some(false), "dimmed")] {
         let config = Config { check_updates: look, ..Config::default() };
-        let (_guard, handle, _view) = settings_window(cx, Page::About, &config);
+        let (_guard, handle, _view) = settings_window(cx, Page::General, &config);
         let boxes = drawn(cx, handle);
         assert!(boxes.has("about-download") && boxes.has("update-download-switch"), "{which}: both names are drawn: {:?}", boxes.0.keys().collect::<Vec<_>>());
         let (new, old) = (boxes.at("about-download"), boxes.at("update-download-switch"));

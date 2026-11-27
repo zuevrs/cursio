@@ -38,7 +38,8 @@ fn each_page_with_something_to_look_at_counts_it_and_the_others_count_none(cx: &
     let (_guard, _handle, view) = settings_window(cx, Page::General, &Config::default());
     assert!(looks(cx, &view).is_empty(), "nothing was found: no page counts anything");
     told(cx, &view, true, 2, 3);
-    assert_eq!(looks(cx, &view), want(&[("about", 1), ("agents", 2), ("shortcuts", 3)]), "a newer Cursio, two agents with a newer version and three lines about the keys");
+    // MENDED to the new fact: the row of a newer Cursio is in the card that opens General (it was About's), so the page that counts it is General and About counts none.
+    assert_eq!(looks(cx, &view), want(&[("general", 1), ("agents", 2), ("shortcuts", 3)]), "a newer Cursio, two agents with a newer version and three lines about the keys");
     // The daily look is a switch: with it off the page of the agents and the row of the version say nothing, and the keys are the system's own word and still count.
     cx.update(|cx| {
         view.update(cx, |view, cx| {
@@ -55,8 +56,8 @@ fn the_wide_list_draws_the_badge_in_the_row_of_each_page_that_has_something_and_
     assert_eq!(badges(&drawn(cx, handle)), Vec::<String>::new(), "nothing was found: no badge is drawn");
     told(cx, &view, true, 12, 0);
     let boxes = drawn(cx, handle);
-    assert_eq!(badges(&boxes), ["page-about-badge", "page-agents-badge"], "the two pages that have something, and no other");
-    for page in ["about", "agents"] {
+    assert_eq!(badges(&boxes), ["page-agents-badge", "page-general-badge"], "the two pages that have something, and no other");
+    for page in ["general", "agents"] {
         let (row, badge) = (boxes.at(&format!("page-{page}")), boxes.at(&format!("page-{page}-badge")));
         assert!(badge.x >= row.x && badge.right() <= row.right() + 0.5 && badge.y >= row.y - 0.5 && badge.bottom() <= row.bottom() + 0.5, "{page}: the badge {badge:?} is in its row {row:?}");
     }
@@ -64,7 +65,7 @@ fn the_wide_list_draws_the_badge_in_the_row_of_each_page_that_has_something_and_
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_search("scroll", window, cx))).expect("the window is open");
     assert_eq!(badges(&drawn(cx, handle)), Vec::<String>::new(), "no badge while a search runs");
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.search.update(cx, |field, cx| field.clear(window, cx)))).expect("the window is open");
-    assert_eq!(badges(&drawn(cx, handle)), ["page-about-badge", "page-agents-badge"], "and they are back when it is cleared");
+    assert_eq!(badges(&drawn(cx, handle)), ["page-agents-badge", "page-general-badge"], "and they are back when it is cleared");
 }
 
 #[gpui_kit::test]

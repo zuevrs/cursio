@@ -46,7 +46,7 @@ pub(crate) const CHOICE_LOOKS: &[(&str, usize, &str)] = &[
 /// begins `at rest:`, and only one line may. THE TABLE ONLY SHRINKS.
 pub(crate) const PRIMARY_SITES: &[(&str, usize, &str)] = &[
     ("src/settings_ui.rs", 1, "when macOS has not been asked: Allow for the microphone and speech (the Dictation page)"),
-    ("src/settings_ui/about_page.rs", 2, "while a newer version is out: Update of the About page until the file is whole, and then the file's Show in Finder (never both)"),
+    ("src/settings_ui/about_page.rs", 2, "while a newer version is out: Update of the card that opens General (the page of its row moved from About) until the file is whole, and then the file's Show in Finder (never both)"),
     ("src/settings_ui/catalogue_page/account_row.rs", 1, "while the form is open: Add of the account form of an agent"),
     ("src/settings_ui/keyboard_page.rs", 1, "while a preset is picked: Apply of a preset of keys"),
     ("src/settings_ui/library_page.rs", 1, "while a change is looked at: Apply of the Library"),

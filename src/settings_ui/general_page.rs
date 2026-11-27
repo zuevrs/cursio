@@ -39,8 +39,8 @@ pub(super) fn icon_row_words() -> (&'static str, &'static str, &'static str) {
 }
 
 impl SettingsView {
-    /// The rows of General, in the order they are read: what a new tab is, then the icon of the app, the login item, whether the window is shown when Cursio starts, the sleep of the Mac, the trackpad
-    /// and the language of the words.
+    /// The rows of General, in the order they are read: the Software Update card (the version, `Check now`, the daily look, the download, the channel), then what a new tab is, the icon of the app and
+    /// its artwork, the login item, whether the window is shown when Cursio starts, the sleep of the Mac, the trackpad and the language of the words.
     pub(super) fn general_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
         let keep_awake = self.segments(
@@ -62,9 +62,10 @@ impl SettingsView {
         );
         let gestures = self.switch("trackpad-gestures", config.trackpad_gestures, Pick::TrackpadGestures, cx);
         let launch = self.switch("show-window-on-launch", config.show_window_on_launch, Pick::ShowWindowOnLaunch, cx);
-        let mut items = vec![
-            // Rex Beta's page opens with its app card; ours holds the check for a newer version (`about_page.rs`, one state for both pages).
-            self.update_card_item(cx),
+        // Rex Beta's page opens with its app card; ours is the Software Update card (`about_page.rs`, `update_items`): the version in one word and `Check now`, the daily look, the download and the
+        // channel. The rows that follow its heading are the page's own.
+        let mut items = self.update_items(cx);
+        items.extend([
             Item::Heading(tr!("Startup")),
             self.new_tab_item(cx),
             self.app_icon_item(cx),
@@ -77,7 +78,7 @@ impl SettingsView {
             // For a screen share (`hide_private`): the last row of the first card, after the language. A card is two to eight rows under a head (`settings_kit_rules::CARD_ROWS`), so the one row of
             // a card of its own is not a card; the card `Ask first` that follows holds what takes something away. Off until the file says otherwise.
             self.row(tr!("Hide emails and custom model names"), tr!(HIDE_PRIVATE_ABOUT), HIDE_PRIVATE_WORDS, self.switch("hide-private", config.hide_private, Pick::HidePrivate, cx)),
-        ];
+        ]);
         // The card after the four: what takes something away asks first, where the person wants it to (`ask_first.rs`).
         items.extend(self.ask_first_items(cx));
         items
