@@ -9,7 +9,7 @@ use crate::config::{Config, TabsLayout, UpdateChannel};
 use crate::config_edit::Pick;
 use crate::palette::{Choice, Command};
 use crate::wire::{AgentState, PaneStatus};
-use crate::workspace::palette_scene_tests::{Opened, find_command, list_is_open, open, palette_says, press, type_words};
+use crate::workspace::palette_scene_tests::{find_command, list_is_open, open, palette_says, press};
 use crate::workspace::update_levels::Level;
 use crate::workspace::{Workspace, WorkspaceEvent};
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
@@ -121,21 +121,14 @@ fn refresh_sessions_is_offered_over_the_card_of_the_sessions_as_well(cx: &mut Te
     assert!(offered(cx, &view, Command::RefreshSessions), "a door to the sessions was asked for, and they are shown");
 }
 
-/// The command is found by words that do not begin with `set `: that word narrows the list to the switches of the settings (`palette.rs` `rows_for`), and the setting of the same name, Update
-/// channel, has its row there, so the title typed as it is written lists that row alone. The words go without it, and the list is narrowed to the commands (Command-]), as a hand does it.
-fn find_by_its_words(cx: &mut TestAppContext, o: &Opened, command: Command, words: &str) {
-    press(cx, o, "cmd-p");
-    type_words(cx, o, words);
-    press(cx, o, "cmd-]");
-    let said = palette_says(cx, o);
-    assert!(said.contains("narrowed: Commands") && said.contains(&format!("> {}", command.label())), "the row that is lit is the command's own: {said}");
-}
-
+// The command is run as its row runs it and not found by typing its title: `set ` narrows the list to the switches of the settings (`palette.rs` `rows_for`), and the setting of the same name,
+// Update channel, has its row there, so the title typed as it is written lists that row alone, and the words without it list the switch first. That the words find the command is
+// `palette/five_commands_tests.rs`.
 #[gpui_kit::test]
 fn the_update_channel_list_lights_the_channel_in_use_and_a_pick_hands_on_what_the_page_writes(cx: &mut TestAppContext) {
     let o = open(cx, "update_channel = \"preview\"\n");
-    find_by_its_words(cx, &o, Command::SetUpdateChannel, "update channel");
-    press(cx, &o, "enter");
+    run(cx, o.handle, &o.view, Command::SetUpdateChannel);
+    settle(cx, o.handle);
     let said = palette_says(cx, &o);
     assert!(said.starts_with("palette: values"), "the page of the values: {said}");
     assert!(said.contains("2 results"), "{said}");
