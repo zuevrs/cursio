@@ -809,6 +809,8 @@ mod glance_tests;
 #[cfg(test)]
 mod order_tests;
 #[cfg(test)]
+mod text_folding_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::theme::{Appearance, Theme};
