@@ -1428,7 +1428,7 @@ impl Ctx<'_> {
                     .line_height(line)
                     .on_key_down(move |event: &KeyDownEvent, window, cx| {
                         let key = event.keystroke.key.as_str();
-                        let interrupt = key == "c" && event.keystroke.modifiers.control;
+                        let interrupt = interrupts(&event.keystroke);
                         if matches!(key, "escape" | "up" | "down" | "tab") || interrupt {
                             let (view, key) = (view.clone(), if interrupt { "ctrl-c" } else { key }.to_string());
                             view.update(cx, |this, cx| this.field_key(&key, window, cx)).ok();
@@ -2555,6 +2555,14 @@ impl Render for TspView {
     }
 }
 
+/// Whether a press in the text field of a program is Control-C, which the program is told of as the interrupt it is (`field_key`). Control with Alt is not: it is the AltGr key of a PC
+/// keyboard, and the character that it types under the C (`ć` of a Polish one, `&` of a Czech one) goes to the field and not to the program as an interrupt.
+fn interrupts(keys: &gpui_kit::Keystroke) -> bool {
+    keys.key == "c" && keys.modifiers.control && !keys.modifiers.alt
+}
+
+#[cfg(test)]
+mod altgr_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
