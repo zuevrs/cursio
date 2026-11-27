@@ -110,6 +110,24 @@ impl History {
     pub(super) fn can_forward(&self, now: &Place, mut usable: impl FnMut(&Place) -> bool) -> bool {
         (self.at + 1..self.places.len()).any(|ix| !self.places[ix].same_as(now) && usable(&self.places[ix]))
     }
+
+    /// The places that Back (`forward` false) or Forward would pass over in turn, the nearest first: the number of each in the list, and the place. The place the person is in (`now`) and the ones that
+    /// `usable` says cannot be gone to are passed over by `back` and `forward`, and so they are not here.
+    pub(super) fn ahead(&self, forward: bool, now: &Place, mut usable: impl FnMut(&Place) -> bool) -> Vec<(usize, Place)> {
+        let range = if forward { self.at + 1..self.places.len() } else { 0..self.at.min(self.places.len()) };
+        let mut found: Vec<(usize, Place)> = range.filter(|ix| !self.places[*ix].same_as(now) && usable(&self.places[*ix])).map(|ix| (ix, self.places[ix].clone())).collect();
+        if !forward {
+            found.reverse();
+        }
+        found
+    }
+
+    /// The cursor is put on the place with this number (a row of the list of places was picked), and the place is given back. None when the list has no such place, and the cursor stays.
+    pub(super) fn jump(&mut self, ix: usize) -> Option<Place> {
+        let place = self.places.get(ix)?.clone();
+        self.at = ix;
+        Some(place)
+    }
 }
 
 /// Whether a place can be gone to: its tab is still open, and its file, if it has one, is still there. A file of another computer cannot
@@ -127,6 +145,8 @@ pub(super) struct Nav {
     /// A place is being gone to: the moves that this makes (the tab selected, the keyboard given to its pane, the file opened) are not
     /// new places.
     restoring: bool,
+    /// What the capsule of Back and Forward keeps (`nav_buttons.rs`): the run of steps that its badge counts, and the half that is held down.
+    pub(super) buttons: super::nav_buttons::Buttons,
 }
 
 impl Workspace {
@@ -164,11 +184,53 @@ impl Workspace {
             let usable = |place: &Place| usable(tabs, remote, place);
             if forward { self.nav.history.forward(&now, usable) } else { self.nav.history.back(&now, usable) }
         };
+        // A press that goes nowhere is a press of the run all the same: it holds the badge, and adds no step to it.
+        self.nav.buttons.walk.press(widgets::now(), found.is_some());
+        self.keep_walk_badge(cx);
         let Some(place) = found else {
             self.say_here(if forward { tr!("Nothing to go forward to") } else { tr!("Nothing to go back to") }.to_string(), false, cx);
             return;
         };
         self.go_to_place(place, window, cx);
+    }
+
+    /// The places that a hold on Back (`forward` false) or on Forward lists, the nearest first: the number of each in the history, the name of its tab, and under it where in the tab it was: the
+    /// pane that had the keyboard (named where the tab has several) and the file that was open over it, or the folder of the tab where there is nothing else to say.
+    pub(super) fn nav_rows(&self, forward: bool, cx: &gpui_kit::App) -> Vec<(usize, String, String)> {
+        let Some(now) = self.place_now() else { return Vec::new() };
+        let (tabs, remote) = (&self.tabs, self.machine.is_some() || self.far.is_some());
+        self.nav
+            .history
+            .ahead(forward, &now, |place| usable(tabs, remote, place))
+            .into_iter()
+            .filter_map(|(index, place)| {
+                let at = self.tabs.iter().position(|tab| tab.id == place.tab)?;
+                let (name, folder) = self.tab_label(at, cx);
+                let panes = self.tabs[at].root.leaves();
+                let mut parts: Vec<String> = Vec::new();
+                if panes.len() > 1 && panes.contains(&place.pane) {
+                    parts.push(self.pane_name(place.pane, cx));
+                }
+                if let Some(file) = place.file.as_ref().and_then(|file| file.file_name()) {
+                    parts.push(file.to_string_lossy().into_owned());
+                }
+                if parts.is_empty() {
+                    parts.extend(folder);
+                }
+                Some((index, name, parts.join(" \u{b7} ")))
+            })
+            .collect()
+    }
+
+    /// A row of the list of places was picked: the menu goes and the person is in that place, as if the presses that lead to it had been made (the run counts it as one step).
+    pub(super) fn nav_menu_do(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar.menu = None;
+        // The keyboard goes back to the pane that has it, which notes where the person is now (`focus_current`), so that the place that is left keeps the pane it had.
+        self.focus_current(window, cx);
+        let Some(place) = self.nav.history.jump(index) else { return };
+        self.go_to_place(place, window, cx);
+        self.nav.buttons.walk.press(widgets::now(), true);
+        self.keep_walk_badge(cx);
     }
 
     pub(super) fn on_go_back(&mut self, _: &GoBack, window: &mut Window, cx: &mut Context<Self>) {
@@ -355,5 +417,38 @@ mod tests {
             history.note(at(1 + (round % 2)), false, any_pane);
         }
         assert_eq!(history.len(), CAP, "each change of tab is a place: the oldest go");
+    }
+
+    /// The numbers of the places that a list of rows names.
+    fn numbers(rows: &[(usize, Place)]) -> Vec<usize> {
+        rows.iter().map(|(ix, _)| *ix).collect()
+    }
+
+    #[test]
+    fn the_places_that_a_hold_lists_are_the_ones_a_press_would_pass_nearest_first_and_a_tab_that_was_in_twice_is_two_rows() {
+        let mut history = History::default();
+        walk(&mut history, &[1, 2, 3, 2, 4, 5]);
+        let back = history.ahead(false, &at(5), all);
+        assert_eq!(back.iter().map(|(_, place)| place.tab).collect::<Vec<_>>(), [4, 2, 3, 2, 1], "the nearest first");
+        assert_eq!(numbers(&back), [4, 3, 2, 1, 0]);
+        assert!(history.ahead(true, &at(5), all).is_empty(), "nothing lies after the last place, so Forward has no list");
+        // A closed tab is passed over, as `back` passes it over.
+        let not_three = |place: &Place| place.tab != 3;
+        assert_eq!(numbers(&history.ahead(false, &at(5), not_three)), [4, 3, 1, 0]);
+        assert_eq!(history.back(&at(5), not_three).map(|place| place.tab), Some(4), "and the nearest of the list is where a press goes");
+    }
+
+    #[test]
+    fn a_row_of_the_list_puts_the_cursor_on_its_place_and_both_ways_have_places_from_the_middle() {
+        let mut history = History::default();
+        walk(&mut history, &[1, 2, 3, 2, 4, 5]);
+        assert_eq!(history.jump(2), Some(at(3)), "the place that the third row names");
+        assert_eq!(history.here(), Some(&at(3)));
+        assert_eq!(numbers(&history.ahead(false, &at(3), all)), [1, 0], "back from there: the two before it, the nearest first");
+        assert_eq!(numbers(&history.ahead(true, &at(3), all)), [3, 4, 5], "and forward the three after it, the nearest first");
+        // The place that is the one the person is in is not a row, wherever it stands in the list.
+        assert_eq!(numbers(&history.ahead(true, &at(2), all)), [4, 5], "the fourth place is tab 2, where he is");
+        assert_eq!(history.jump(9), None, "a number that the list has not is no place");
+        assert_eq!(history.here(), Some(&at(3)), "and the cursor stayed");
     }
 }

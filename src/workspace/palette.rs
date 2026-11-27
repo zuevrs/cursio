@@ -542,6 +542,7 @@ impl Workspace {
             Command::ToggleFileIcons if self.config.file_icons == crate::config::FileIcons::Colour => while_on(command, entry).showing(Show::On),
             Command::ToggleOnlyOnline if self.config.computers_only_online => while_on(command, entry).showing(Show::On),
             Command::ToggleTabStatus if self.config.tab_status => while_on(command, entry).showing(Show::On),
+            Command::NavButtons if self.config.nav_buttons => while_on(command, entry).showing(Show::On),
             Command::ToggleActivity if self.sidebar.activity => while_on(command, entry).showing(Show::On),
             Command::ToggleGitBlame if self.preview_blame_on() => while_on(command, entry).showing(Show::On),
             // The row that puts the floats away brings them back while none is drawn and a press of it put some away: the title says which a press does (b2272).

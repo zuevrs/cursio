@@ -776,3 +776,5 @@ mod spell_check_row;
 mod computers_git_slow;
 // The row `Put-away windows` of the Terminal page (b4149): the corner of the strip of the floating windows that are put away, four words in a list under a chip, one key written, and a search that finds it.
 mod put_away_row;
+// The row `Show back and forward buttons` of the Appearance page (b4145): off until the file says on, a press picks the other end and writes only its key, and a search finds it.
+mod nav_buttons_row;

@@ -1194,6 +1194,10 @@ impl Workspace {
         // (his A914c), and the list's own group `Earlier` is the door while the list stands in the layout, so the plan gives the bar none there.
         let sessions_drawn = doors.sessions == chrome_buttons::Home::Bar;
         let sessions_button = sessions_drawn.then(|| self.sessions_toggle(cx));
+        // The capsule of Back and Forward (`nav_buttons.rs`, b4145; off until the file or Settings turns it on) stands after the clock, in the row of the strip: where the list does not stand beside it at the
+        // left (the tabs along the top, a list that is put away or hides itself, a list at the right edge, where the lights are still at the left). Where the list stands at the left its head holds
+        // the capsule (`side_column`), and in the row of the heads (`merged`) the bar is not drawn from the left and the capsule has no place.
+        let nav = (!merged && (!listed || self.list_at_right())).then(|| self.nav_capsule(cx)).flatten();
         // The mark of a newer Cursio or agent stands in the foot of the list while the list is in the layout (`update_notice::foot_dot`, `side_column`): the bar has none then and
         // keeps no room for it.
         let mark_in_the_foot = doors.update == Some(chrome_buttons::Home::Foot);
@@ -1227,6 +1231,7 @@ impl Workspace {
             + if hides { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if files_at_left.is_some() { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if sessions_drawn { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
+            + if nav.is_some() { super::nav_buttons::room() + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if draw_strip { self.scope_room(window_width) } else { 0.0 }
             + if draw_strip && !strip_below { tabs::ALL_TABS_ROOM } else { 0.0 }
             + if new_tab_drawn && !strip_below { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
@@ -1507,6 +1512,8 @@ impl Workspace {
             .children(files_at_left)
             // The clock that opens the Sessions panel is the first button of the strip's bar after the lights, before the chip of the scope (`sessions_toggle`).
             .children(sessions_button)
+            // The capsule of Back and Forward, when the switch is on (`nav_buttons.rs`): after the clock, before the chip of the scope.
+            .children(nav)
             // The chip that names the strip's project (`strip_scope.rs`) is the first thing of the strip, before the machines: its menu is where a person picks the project whose tabs
             // the strip shows, and the past sessions are a line of it as well (`Past sessions…`).
             .children(scope_chip)

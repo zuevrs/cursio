@@ -157,6 +157,8 @@ impl Workspace {
             Command::ToggleOnlyOnline => cx.emit(WorkspaceEvent::Setting(Pick::ComputersOnlyOnline(!self.config.computers_only_online))),
             // The marks on the tabs go off or come back, saved like the switch `Show activity in tabs` of Settings, Appearance (`tab_status`, b3179).
             Command::ToggleTabStatus => cx.emit(WorkspaceEvent::Setting(Pick::TabStatus(!self.config.tab_status))),
+            // The capsule of Back and Forward comes or goes, saved like the switch `Show back and forward buttons` of Settings, Appearance (`nav_buttons`, b4145).
+            Command::NavButtons => cx.emit(WorkspaceEvent::Setting(Pick::NavButtons(!self.config.nav_buttons))),
             // The tabs that are `hidden` come by hand (`tabs_hidden.rs`, his A1046b).
             Command::RevealTabs => self.reveal_the_tabs(cx),
             // The files that the Terminal in front names, in the system's panel (`quick_look.rs`, b3544).

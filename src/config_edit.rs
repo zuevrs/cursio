@@ -880,6 +880,8 @@ pub enum Pick {
     /// Which corner of the panes the strip of the floating windows that are put away stands in (`put_away_at`, b4149, `workspace/float/put_away.rs`): the word of the corner is written, `bottom_left`
     /// too, so that a press, a pick in the palette, a chip let go over another quarter of the panes and the file say the same thing.
     PutAwayAt(config::PutAwayAt),
+    /// Whether the capsule of Back and Forward is drawn (`nav_buttons`, b4145): a plain yes or no, written in the top table of the file next to the other switches of the tabs.
+    NavButtons(bool),
 }
 
 /// What the name or the logo of a project writes: the words, trimmed, in the table of the project; no words, or nothing but blanks, take the key out (the project is then as it was
@@ -1467,6 +1469,7 @@ impl Pick {
                 changes
             }
             Pick::PutAwayAt(at) => one("", "put_away_at", Setting::Text(at.word().to_string())),
+            Pick::NavButtons(on) => one("", "nav_buttons", Setting::Bool(*on)),
         }
     }
 

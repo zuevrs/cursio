@@ -4690,6 +4690,8 @@ impl SettingsView {
                 ),
                 // The row `Switch tabs with the wheel` stands right after `Resize the window with the tab list` (b1850, B3; the page's order, `terminal_page.rs`).
                 (tr!("Switch tabs with the wheel"), terminal_page::tabs_wheel_about().to_string(), terminal_page::TABS_WHEEL_WORDS, None),
+                // The row `Show back and forward buttons` stands right after `Switch tabs with the wheel` (b4145; the page's order, `terminal_page.rs`).
+                (tr!("Show back and forward buttons"), tr!(terminal_page::NAV_BUTTONS_ABOUT).to_string(), terminal_page::NAV_BUTTONS_WORDS, None),
                 // The row `Bar when the list is away` stands right after `Tab list` (design40; the page's order, `terminal_page.rs`).
                 (
                     tr!("Bar when the list is away"),
