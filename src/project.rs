@@ -1128,7 +1128,7 @@ fn run(rest: &[String]) -> Result<(Said, bool), String> {
     let args = crate::control::Args::read(rest, &["--json"], &["--pane", "--find", "--limit", "--from", "--to", "--tail"])?;
     let root = root_for(args.option(&["--pane"]))?;
     let said = match verb.as_str() {
-        "root" => Said { json: json!({"ok": true, "root": root}), text: format!("{}\n", root.display()) },
+        "root" => Said { json: json!({"ok": true, "root": root.to_string_lossy()}), text: format!("{}\n", root.display()) },
         "files" | "ls" => {
             let limit = number(&args, "--limit")?.unwrap_or(LISTED).clamp(1, LISTED_MOST);
             let files = files_of(&root);
@@ -1145,7 +1145,7 @@ fn run(rest: &[String]) -> Result<(Said, bool), String> {
                     (false, 0) => {}
                     (false, more) => text.push_str(&format!("... and {more} more: a longer name finds fewer\n")),
                 }
-                Said { json: json!({"ok": true, "root": root, "query": query, "found": shown, "more": more}), text }
+                Said { json: json!({"ok": true, "root": root.to_string_lossy(), "query": query, "found": shown, "more": more}), text }
             } else {
                 let [at] = args.words.as_slice() else {
                     if args.words.len() > 1 {
@@ -1181,7 +1181,7 @@ fn run(rest: &[String]) -> Result<(Said, bool), String> {
             };
             let own = args.option(&["--pane"]).and_then(session_of);
             let text = threads::read(&root, own.as_deref(), id, number(&args, "--tail")?)?;
-            Said { json: json!({"ok": true, "root": root, "session": id.trim(), "text": text}), text }
+            Said { json: json!({"ok": true, "root": root.to_string_lossy(), "session": id.trim(), "text": text}), text }
         }
         "notes" => notes::said(&root, &args)?,
         "services" => {
@@ -1199,7 +1199,7 @@ fn run(rest: &[String]) -> Result<(Said, bool), String> {
             if text.is_empty() {
                 text.push_str("no services discovered in this project\n");
             }
-            Said { json: json!({"ok": true, "root": root, "services": services}), text }
+            Said { json: json!({"ok": true, "root": root.to_string_lossy(), "services": services}), text }
         }
         "procs" => {
             let shell_pid = process_number(&args, "--from")?.unwrap_or_else(std::process::id);
@@ -1233,7 +1233,7 @@ fn folder(root: &Path, files: &[String], dir: &str, limit: usize, json: bool) ->
     }
     let listed: Vec<Value> = shown.iter().map(|entry| json!({"name": entry.name, "dir": entry.dir})).collect();
     let path = if dir.is_empty() { ".".to_string() } else { dir.to_string() };
-    Ok((Said { json: json!({"ok": true, "root": root, "path": path, "entries": listed, "more": more}), text }, json))
+    Ok((Said { json: json!({"ok": true, "root": root.to_string_lossy(), "path": path, "entries": listed, "more": more}), text }, json))
 }
 
 /// `cursio project ...`: the exit status.
@@ -1275,6 +1275,8 @@ mod hostile_fourth_tests;
 mod hostile_fifth_tests;
 #[cfg(test)]
 mod hostile_sixth_tests;
+#[cfg(test)]
+mod not_text_folder_tests;
 #[cfg(all(test, windows))]
 mod junction_tests;
 #[cfg(test)]

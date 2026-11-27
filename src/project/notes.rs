@@ -54,9 +54,9 @@ fn caller() -> Result<Author, String> {
 pub(super) fn read_said(data: &Path, project: &Path) -> Result<Said, String> {
     let file = manager_notes::file_for(data, project);
     match manager_notes::read_in(data, project).map_err(|error| format!("the notes cannot be read: {}", crate::io_words::why(&error)))? {
-        Some(text) => Ok(Said { json: json!({"ok": true, "root": project, "file": file, "notes": text}), text }),
+        Some(text) => Ok(Said { json: json!({"ok": true, "root": project.to_string_lossy(), "file": file.to_string_lossy(), "notes": text}), text }),
         None => Ok(Said {
-            json: json!({"ok": true, "root": project, "file": null, "notes": null}),
+            json: json!({"ok": true, "root": project.to_string_lossy(), "file": null, "notes": null}),
             text: format!(
                 "no notes for {} yet: a line comes here when a helper of its Manager starts, finishes, fails or asks, and `cursio project notes add TEXT...` adds one of your own\n",
                 crate::projects::name_of(project)
@@ -76,7 +76,7 @@ pub(super) fn add_said(data: &Path, project: &Path, words: &[String], author: Au
     let file = manager_notes::add_in(data, project, std::slice::from_ref(&line))
         .map_err(|error| format!("the notes cannot be written: {}", crate::io_words::why(&error)))?;
     Ok(Said {
-        json: json!({"ok": true, "root": project, "file": file, "added": line}),
+        json: json!({"ok": true, "root": project.to_string_lossy(), "file": file.to_string_lossy(), "added": line}),
         text: format!("added to the notes of {}\n", crate::projects::name_of(project)),
     })
 }
