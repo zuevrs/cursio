@@ -771,8 +771,8 @@ pub(super) fn eye_tip_hint(on: bool) -> &'static str {
 /// What the list of the closed tabs says when there is none to bring back.
 const NONE_CLOSED: &str = "No tab was closed lately";
 
-/// A line of the list of the closed tabs: what the tab was called, and under it where it goes back to and how (`tabs::closed_line`).
-fn closed_line(title: &str, detail: &str, theme: Theme) -> gpui_kit::Div {
+/// A line of the list of the closed tabs: what the tab was called, and under it where it goes back to and how (`tabs::closed_line`). The list of places of Back and Forward draws its rows the same way (`nav_buttons.rs`).
+pub(super) fn closed_line(title: &str, detail: &str, theme: Theme) -> gpui_kit::Div {
     div()
         .w_full()
         .min_h(px(controls::MENU_ROW))
@@ -2770,6 +2770,9 @@ impl Workspace {
         // The buttons of that row are drawn as far as the row has come in (`head_shown`): none at rest, so that they take no press, and the window's own buttons in the row are as clear.
         let hide_button = hide_button.and_then(|button| super::chrome_pill::in_the_list_head(head_shown, button.into_any_element()));
         let search = search.and_then(|button| super::chrome_pill::in_the_list_head(head_shown, button.into_any_element()));
+        // The capsule of Back and Forward (`nav_buttons.rs`, b4145) stands in this head, after the button that puts the list away, while the list is in the layout at the left; the bar has it
+        // everywhere else (a drawer is no head of its own, and a list at the right edge leaves the bar's left to the lights and the capsule).
+        let nav = (!in_drawer && !at_right).then(|| self.nav_capsule(cx)).flatten().and_then(|capsule| super::chrome_pill::in_the_list_head(head_shown, capsule));
         // The list's first row is the window's top row, the bar's: as tall as the bar in the look now (`design::top_row`). In the Glass of a Mac, where the cards have no row over them
         // (`head_row.rs`), it is the one row that the window has left, and its buttons stand on the middle of the heads of the cards: the gutter and half a head below the window's
         // top. The padding above them is what puts the middle of a row `bar_row()` tall there (the middle of a row of height `h` with `p` of padding on top is `(h + p) / 2`). A column that is going
@@ -2789,7 +2792,7 @@ impl Workspace {
             // The window has no title bar of its own to drag it by: the empty part of this row does the job (under the buttons on a Mac, between them on Windows).
             .children(crate::caption::drag_under_row())
             // Rex's first row: the button that puts the list away at the left. The drawer, which is a list that is away already, has none.
-            .child(div().flex().when(turned_head, |this| this.flex_row_reverse()).items_center().gap(px(crate::design::rhythm::BETWEEN_THINGS)).children(hide_button))
+            .child(div().flex().when(turned_head, |this| this.flex_row_reverse()).items_center().gap(px(crate::design::rhythm::BETWEEN_THINGS)).children(hide_button).children(nav))
             .children(crate::caption::drag_between())
             // The search is the last button of the head, at the end away from the one that puts the list away (design: Rex's first row has the search at its right).
             .children(search);

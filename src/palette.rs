@@ -783,6 +783,10 @@ pub enum Command {
     /// Where the strip of the floating windows that are put away stands, picked from a list of the four corners of the panes with the one in use ticked (`put_away_at`, b4149: the row `Put-away
     /// windows` of Settings, Terminal; `workspace/setting_lists.rs`, `workspace/float/put_away.rs`). It has no key of its own.
     MovePutAwayWindows,
+    /// The capsule of Back and Forward, in the top bar of the tabs along the top and in the head of the list of the vertical tabs, comes or goes (`nav_buttons`, b4145, Rex Beta's `Show Back and Forward
+    /// Buttons`): the switch of Settings, Appearance, saved the same way. ONE command that says the state it goes to in its title. It has no key of its own: the keys of the two halves are
+    /// `Go back` and `Go forward` (`⌥⌘[`, `⌥⌘]`).
+    NavButtons,
 }
 
 impl Command {
@@ -1059,6 +1063,7 @@ impl Command {
         Command::CopyDebugInfo,
         Command::MarkAsUnread,
         Command::MovePutAwayWindows,
+        Command::NavButtons,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1339,6 +1344,7 @@ impl Command {
             Command::CopyDebugInfo => tr_const!("Copy debug info"),
             Command::MarkAsUnread => tr_const!("Mark as unread"),
             Command::MovePutAwayWindows => tr_const!("Move put-away windows..."),
+            Command::NavButtons => tr_const!("Show back and forward buttons"),
         }
     }
 
@@ -1377,6 +1383,8 @@ impl Command {
             Command::ToggleGitBlame => tr!("Hide git blame"),
             // The row that mutes the tab in front lets it speak again while the tab is muted (b4152): the one command, the state it goes to in its title.
             Command::MuteTab => tr!("Unmute tab"),
+            // The capsule of Back and Forward is drawn: the one command offers to take it away (`nav_buttons`, b4145).
+            Command::NavButtons => tr!("Hide back and forward buttons"),
             _ => return None,
         })
     }
@@ -1662,6 +1670,7 @@ impl Command {
             | Command::CopyDebugInfo
             | Command::MoveToWindow
             | Command::MovePutAwayWindows
+            | Command::NavButtons
             | Command::RestartShell => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
@@ -2103,6 +2112,7 @@ impl Command {
             Command::CopyDebugInfo => tr_const!("copy debug info diagnostics report issue clipboard paste doctor health hooks plugins cursio"),
             Command::MarkAsUnread => tr_const!("mark as unread read unseen ring dot bell badge flag later come back tab pane terminal browser thread agent notification"),
             Command::MovePutAwayWindows => tr_const!("put away windows floating minimized minimised hidden strip capsules chips taskbar corner move top bottom left right panes"),
+            Command::NavButtons => tr_const!("show hide back forward buttons capsule arrows chevrons history navigate places previous next tabs bar list sidebar appearance settings"),
         }
     }
 }
@@ -7289,3 +7299,6 @@ mod screen_links_tests;
 // The five lines in this window's own words, `Focus filter`, `Refresh sessions`, `Set update channel...`, `Set update automation...` and `Copy debug info` (his b4163).
 #[cfg(test)]
 mod five_commands_tests;
+// The palette's one line for the capsule of Back and Forward (`Show back and forward buttons` and `Hide back and forward buttons`, b4145): its words in each state, that it has no key of its own and that it is in the list once.
+#[cfg(test)]
+mod nav_buttons_tests;

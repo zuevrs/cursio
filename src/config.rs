@@ -5588,6 +5588,9 @@ pub struct Config {
     /// Which corner of the panes the strip of the floating windows that are put away stands in (`put_away_at`, `workspace/float/put_away.rs`): `bottom_left`, the foot at the left, where it has
     /// always stood, `top_left`, `top_right` or `bottom_right`. One corner for the strip of every tab; a chip that is carried and let go over another quarter of the panes writes it.
     pub put_away_at: PutAwayAt,
+    /// Whether the capsule of Back and Forward is drawn, in the top bar of the tabs along the top and in the head of the list of the vertical tabs (`nav_buttons`, `workspace/nav_buttons.rs`, b4145).
+    /// Off unless the file says on: a window at rest shows none. The keys of the two halves, `⌥⌘[` and `⌥⌘]`, work either way.
+    pub nav_buttons: bool,
 }
 
 impl Config {
@@ -5890,6 +5893,7 @@ impl Default for Config {
             computers_shown: Vec::new(),
             tabs_wheel: false,
             put_away_at: PutAwayAt::BottomLeft,
+            nav_buttons: false,
         }
     }
 }
@@ -6982,6 +6986,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # or "bottom_right". It is ONE corner for the strip of every tab; at a corner at the top the strip stands under the heads of the panes. Settings, Terminal, "Put-away windows", the
 # palette's "Move put-away windows..." and a chip that is let go over another corner of the panes write this.
 # put_away_at = "bottom_left"
+
+# Whether the capsule of Back and Forward is drawn: two halves, a chevron that points left and one that points right, in the top bar of the tabs along the top and in the head of the list of the
+# vertical tabs. A press on a half goes one place that way, as the keys do (Option-Command-[ and Option-Command-]); a press that is held for a moment lists the places that way instead, the nearest
+# first. A half is dim while there is no place that way. Off by default. Settings, Appearance, "Show back and forward buttons" and the palette's line of the same name write this.
+# nav_buttons = false
 
 # Whether the list of the tabs names only the computers that are connected now. The computer in front and any computer that has a tab in
 # the window are listed whether or not they are connected, and one quiet line at the foot of the list says how many are left out. Settings,
@@ -12296,3 +12305,7 @@ mod alt_click_moves_cursor_tests;
 // `put_away_at` (b4149): which corner of the panes the strip of the windows that are put away stands in, the foot at the left unless the file says another of the four words; the key, its words, what Settings writes, the template and the reference.
 #[cfg(test)]
 mod put_away_at_tests;
+
+// `nav_buttons` (b4145): whether the capsule of Back and Forward is drawn, off unless the file says `true`; the key, what Settings and the palette write, the template and the reference.
+#[cfg(test)]
+mod nav_buttons_tests;

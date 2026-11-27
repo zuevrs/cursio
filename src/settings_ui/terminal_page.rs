@@ -343,6 +343,11 @@ pub(super) fn tabs_wheel_about() -> &'static str {
 }
 pub(super) const TABS_WHEEL_WORDS: &str =
     "switch tabs with the wheel scroll mouse trackpad notch walk next previous tab list sidebar side column up down turn change";
+/// What the row `Show back and forward buttons` says under its title (`nav_buttons`, b4145), and what the search matches it against: the page's row and the search's table share them. The line says
+/// what the two halves do, in the page's one sentence (no full stop, no more than 72 letters); the words are what a person looks for the chevrons by.
+pub(super) const NAV_BUTTONS_ABOUT: &str = tr_const!("Two chevrons that go back and forward through the places you were at");
+pub(super) const NAV_BUTTONS_WORDS: &str =
+    "show back and forward buttons chevrons arrows capsule previous next history places navigate tab bar list sidebar head top hold steps count undo return";
 /// What the row `Pane glass` says under its title (`pane_glass`), and what the search matches it against: the page's row and the search's table share them. The line says what the switch does
 /// in the page's one sentence: no full stop, no more than 72 letters; where this computer cannot draw the layer it says why instead (the row stays, so that a person who looks for it finds the reason).
 pub(super) fn pane_glass_about() -> &'static str {
@@ -782,6 +787,7 @@ impl SettingsView {
         );
         let window_follows_list = self.switch("window-follows-list", config.window_follows_list, Pick::WindowFollowsList, cx);
         let tabs_wheel = self.switch("tabs-wheel", config.tabs_wheel, Pick::TabsWheel, cx);
+        let nav_buttons = self.switch("nav-buttons", config.nav_buttons, Pick::NavButtons, cx);
         // What the window does with its top buttons while the list is put away (`chrome_when_list_away`, design40): drawn as they were, or only under the pointer.
         let chrome_away = self.segments(
             "chrome-when-list-away",
@@ -893,6 +899,8 @@ impl SettingsView {
             self.row(tr!("Resize the window with the tab list"), window_follows_list_about(), WINDOW_FOLLOWS_LIST_WORDS, window_follows_list),
             // Whether a scroll over the list walks the tabs (`tabs_wheel`, b1850 B3): with the rows about the list. Off unless the person turns it on.
             self.row(tr!("Switch tabs with the wheel"), tabs_wheel_about(), TABS_WHEEL_WORDS, tabs_wheel),
+            // Whether the capsule of Back and Forward is drawn (`nav_buttons`, b4145): right after the wheel's row, for both are about walking from tab to tab. Off unless the person turns it on.
+            self.row(tr!("Show back and forward buttons"), tr!(NAV_BUTTONS_ABOUT), NAV_BUTTONS_WORDS, nav_buttons),
             // What the window's top buttons do while the list is put away: after the rows about the list, as they all are (design40).
             self.row(tr!("Bar when the list is away"), chrome_away_words(config.tabs == config::TabsLayout::Vertical), CHROME_AWAY_WORDS, chrome_away),
             // The line under a Thread's name, in the tab list and in Sessions: after the rows about the list (`list_rows`).

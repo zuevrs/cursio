@@ -83,6 +83,8 @@ pub const FOLDER: &str = "cursio/folder.svg";
 pub const FOLDER_OPEN: &str = "cursio/folder-open.svg";
 pub const FILE: &str = "cursio/file.svg";
 pub const CHEVRON_RIGHT: &str = "cursio/chevron-right.svg";
+/// The half of the capsule of Back and Forward that goes back (`workspace/nav_buttons.rs`, b4145): `CHEVRON_RIGHT` turned to the other side, drawn by hand on the grid.
+pub const CHEVRON_LEFT: &str = "cursio/chevron-left.svg";
 pub const SETTINGS: &str = "cursio/settings.svg";
 pub const PENCIL: &str = "cursio/pencil.svg";
 pub const PIN: &str = "cursio/pin.svg";
@@ -248,6 +250,7 @@ const ICONS: &[(&str, &str)] = &[
     icon_file!("folder-open"),
     icon_file!("file"),
     icon_file!("chevron-right"),
+    icon_file!("chevron-left"),
     icon_file!("settings"),
     icon_file!("pencil"),
     icon_file!("pin"),
