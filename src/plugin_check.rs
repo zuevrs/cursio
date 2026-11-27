@@ -217,3 +217,5 @@ mod tests;
 mod luau_tests;
 #[cfg(all(test, feature = "luau"))]
 mod example_tests;
+#[cfg(test)]
+mod shipped_tests;
