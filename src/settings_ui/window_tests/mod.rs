@@ -587,6 +587,8 @@ mod keyboard_commands;
 mod limits_in_list_row;
 // The row `Offer to compact a quiet Thread` of the Agents page, behind More (b2837): off until it is turned off, found by what it is about, and what a press picks.
 mod offer_compact_row;
+// The row `Fence OpenCode, omp and Pi` of the Agents page, behind More, after `Offer to compact a quiet Thread` (b1702): off until it is turned on, found by what it is about, and what a press picks.
+mod fence_agents_row;
 // The Accounts page (b2756): each agent's accounts in the order the rotation tries them, a bar for each window an account was told, and `Sign in again` that moves nothing.
 mod accounts_page;
 // The row `Reduce motion` of the group `Window style`: the key the file has had since b269, said in Settings: a press picks a word, and what the window does with it.

@@ -846,7 +846,37 @@ pub(super) fn agent_command(start: &Start) -> Built {
     for (name, value) in crate::adapters::direct_env(bin_dir.is_some(), &crate::adapters::home(), own) {
         cmd.env(name, value);
     }
+    // OpenCode, omp and Pi have no fence of their own: with the person's setting on, on a Mac, the agent starts inside one (`fence`), the engine that talks to it does not.
+    let vendor = crate::vendors::acp_vendor(command, "", omp_rpc).map(|card| card.id);
+    let cmd = match crate::fence::thread_prefix(vendor, cwd, &|name| env_of(&cmd, name)) {
+        Some(words) => fenced(cmd, &words, cwd),
+        None => cmd,
+    };
     Built { cmd, bin_dir, account, steer_sock }
+}
+
+/// What the environment of `cmd` holds under `name`: what was set on it, nothing where it was taken out of it, and what this process has where it was not told.
+pub(super) fn env_of(cmd: &Command, name: &str) -> Option<std::ffi::OsString> {
+    match cmd.get_envs().find(|(key, _)| *key == std::ffi::OsStr::new(name)) {
+        Some((_, value)) => value.map(std::ffi::OsStr::to_os_string),
+        None => std::env::var_os(name),
+    }
+}
+
+/// `cmd` run behind the words that put a program under a fence (`fence::prefix`): the same program, arguments, environment and folder, with the pipes and the
+/// group of its own that `agent_command` gives every agent.
+pub(super) fn fenced(cmd: Command, words: &[String], cwd: &Path) -> Command {
+    let mut fenced = crate::os_exec::command(&words[0]);
+    fenced.args(&words[1..]).arg(cmd.get_program()).args(cmd.get_args());
+    for (name, value) in cmd.get_envs() {
+        match value {
+            Some(value) => fenced.env(name, value),
+            None => fenced.env_remove(name),
+        };
+    }
+    fenced.current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    os_process::own_group(&mut fenced);
+    fenced
 }
 
 /// `start_agent_in`, with the record that the lines of the agent's three pipes are written to (`traffic`: none unless the person asked for one).

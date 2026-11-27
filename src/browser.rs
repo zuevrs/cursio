@@ -625,7 +625,7 @@ fn arguments_of(pid: i32) -> Option<Vec<String>> {
 /// `sandbox_init`, so Chromium's helpers would exit with EPERM unless `--no-sandbox` leaves confinement to the outer sandbox.
 #[cfg(any(not(windows), test))]
 #[cfg(unix)]
-fn already_sandboxed() -> bool {
+pub(crate) fn already_sandboxed() -> bool {
     #[cfg(target_os = "macos")]
     {
         unsafe extern "C" {

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 /// a clone (its `.git` is a folder inside it, the agent's to write already), for a folder with no git, and for a `.git` file that names a
 /// folder that is not there. A folder below the Worktree's root is looked up from the root, as git does. Each folder is the real one (`canonicalize`),
 /// which is how a sandbox names a place and how git wrote it.
-pub(super) fn of(folder: &Path) -> Vec<PathBuf> {
+pub(crate) fn of(folder: &Path) -> Vec<PathBuf> {
     for root in folder.ancestors() {
         let dot = root.join(".git");
         let Ok(meta) = std::fs::symlink_metadata(&dot) else { continue };

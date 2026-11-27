@@ -1308,6 +1308,8 @@ While you read an answer, a card at the top of the Thread shows the message it a
 Pin the to-dos at the top	Закреплять список дел вверху
 The agent's list of to-dos stays at the top of the Thread, under the message, while you read. Off: the list is left out.	Список дел агента остаётся вверху Треда, под сообщением, пока вы читаете. Если выключено, списка нет.
 Offer to compact a quiet Thread	Предлагать сжать молчащий Тред
+Fence OpenCode, omp and Pi	Запускать OpenCode, omp и Pi в ограде
+On a Mac they start where they can write only in the project, their own folders and temporary ones; the network stays open and a push over ssh may fail	На Mac они пишут только в проекте, в своих папках и во временных; сеть остаётся открытой, а push по ssh может не пройти
 A Thread that has been quiet for a while and holds a lot offers to compact; nothing is sent until you press Compact	Тред, который давно молчит и вмещает много, предлагает сжаться; ничего не отправляется, пока вы не нажмёте кнопку сжатия
 Draw visuals in replies	Рисовать визуальное в ответах
 A chart, mockup or demo that an agent draws in a reply is shown in place, in a view with no network.	Диаграмма, макет или демо, которые агент рисует в ответе, показываются на месте, в окне без доступа к сети.

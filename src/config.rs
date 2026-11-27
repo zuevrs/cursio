@@ -5218,6 +5218,11 @@ pub struct Config {
     /// Off unless the person turns it on: it is a message that nobody typed. A flat key, as `agents_may_focus` is, because the page that holds
     /// its switch tells of limits (`[notifications] limit_reset`) and this does not need banners.
     pub limit_go_on: bool,
+    /// Whether OpenCode, omp and Pi, which have no fence of their own, are started inside one on a Mac (b1702; the row `Fence OpenCode, omp and Pi` of Settings, Agents, under More): the
+    /// program and everything it starts can write only in the project, the git folder of its Worktree, its own folders and the temporary folders, and cannot read `~/.ssh` and the
+    /// other folders of keys; the network is not touched (`fence.rs`). Off unless the person turns it on, and read by the computer that starts the agent: a Computer that is not a Mac never
+    /// fences. A flat key, as `agents_may_focus` is, because `agents` is the list `[[agents]]` of the person's own agents, which a table `[agents]` cannot also be.
+    pub fence_agents: bool,
     /// The master switch of remote control (`build105`, t6): whether a program in a pane may reach into the window at all. On (the default) each
     /// cap stands as the person set it. Off shuts the three together, whatever the file says of them: no agent may bring a tab to the front
     /// (`agents_may_focus`), none may start agents (`[orchestration] enabled`), and the agent of a Thread is given none of Cursio's tools
@@ -5736,6 +5741,7 @@ impl Default for Config {
             legacy_rig_tables: 0,
             agents_may_focus: false,
             limit_go_on: false,
+            fence_agents: false,
             remote_control: true,
             check_updates: None,
             download_updates: None,
@@ -6816,6 +6822,13 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # everything without asking or may do more than it could at the stop. Your own message, Stop, another account or closing the window
 # cancels it. Off: you are told (Settings, Notifications) and you press Continue.
 # limit_go_on = false
+
+# Whether OpenCode, omp and Pi, which have no fence of their own, start inside one on a Mac: they and everything they start can write
+# only in the folder of the start (or the git project that holds it), the git folder of its Worktree, their own folders and the temporary
+# folders, and cannot read ~/.ssh, ~/.aws, ~/.gnupg or the keychains. The network stays open, so a push over ssh and a tool that keeps
+# its cache in your home folder can fail. A start is as much as its words ask for, fenced or not. Off: they start as they always did
+# (Settings, Agents, More, "Fence OpenCode, omp and Pi"). Each computer reads its own file, and one that is not a Mac never fences.
+# fence_agents = false
 
 # Whether every bar of a plan's limits says how much is left (58% left, the bar as full as what is left) and not how much is
 # used. The windows, when they reset and the colour of a bar do not change. Off: the bars say what is used (Settings,
@@ -11810,6 +11823,10 @@ mod model_stars_tests;
 
 #[cfg(test)]
 mod limit_go_on_tests;
+
+// `fence_agents`: OpenCode, omp and Pi start inside a fence on a Mac only where the person turned it on (b1702).
+#[cfg(test)]
+mod fence_agents_tests;
 
 #[cfg(test)]
 mod file_icons_tests;
