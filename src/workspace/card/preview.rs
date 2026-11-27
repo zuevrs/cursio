@@ -47,6 +47,8 @@ mod outline;
 mod pages;
 mod find;
 #[cfg(test)]
+mod text_folding_tests;
+#[cfg(test)]
 mod page_table_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod in_panel_tests;
