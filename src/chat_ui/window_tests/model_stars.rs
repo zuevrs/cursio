@@ -38,6 +38,17 @@ fn seen(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
     step(cx, handle, drawn_again)
 }
 
+/// The boxes after the clocks have run a moment: a list that opens or changes settles by the wall clock, and a loaded machine read its rows a point from where a
+/// quiet one reads them (the lane's run f801 read 295 for the row of Sonnet before the press on its star and 294 after it, and the same tree passed in f799).
+fn settled(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
+    seen(cx, handle);
+    let moment = std::time::Duration::from_millis(600);
+    cx.executor().advance_clock(moment);
+    crate::widgets::advance_clock(moment);
+    cx.run_until_parked();
+    seen(cx, handle)
+}
+
 fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     step(cx, handle, |window, cx| click_on(window, cx, name));
 }
@@ -58,7 +69,7 @@ fn open_list(cx: &mut TestAppContext, handle: AnyWindowHandle, items: &[chat::Se
     if !seen(cx, handle).contains_key("chat-setting-model-opus") {
         click(cx, handle, "chat-model-row-model");
     }
-    seen(cx, handle)
+    settled(cx, handle)
 }
 
 /// What a Thread told the window about stars, in the order it was told: the agent's key and the values that it now has starred.
@@ -106,7 +117,7 @@ fn every_row_of_a_known_agents_list_has_a_star_and_the_press_stars_without_choos
     click(cx, handle, "chat-model-star-sonnet");
     assert!(said_so().is_empty(), "the press on a star does not choose the model: {:?}", said_so());
     assert_eq!(*told.borrow(), [("claude".to_string(), vec!["sonnet".to_string()])], "the window is told what is starred now, under the agent's key");
-    let after = seen(cx, handle);
+    let after = settled(cx, handle);
     assert!(after.contains_key("chat-model-star-on-sonnet"), "the star is filled at once: {:?}", names_with(&after, "chat-model-star"));
     assert!(after.contains_key("chat-setting-model-opus"), "the list stays open after a star is pressed: {:?}", names_with(&after, "chat-"));
     assert_eq!(after["chat-setting-model-sonnet"].1, open["chat-setting-model-sonnet"].1, "the row did not move for it");
