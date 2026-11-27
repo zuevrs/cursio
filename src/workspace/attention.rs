@@ -710,6 +710,8 @@ impl Workspace {
     /// waiting for an answer.
     fn look_for_quiet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.look_for_quiet_elsewhere(cx);
+        // A screen that took a line and went quiet is asked which messages it has, so that the press of `Show Thread` finds them (`switch_ahead`).
+        self.ask_ahead_of_the_press(cx);
         self.idle_tick(window, cx);
         self.keep_awake(cx);
         self.tune_history(cx);

@@ -1573,6 +1573,10 @@ mod forms_recorded_line_tests;
 #[path = "switch_carry.rs"]
 mod switch_carry;
 
+// The agent of a screen is asked which messages it has before the press of `Show Thread`, so that the press goes at once (his A1137e, backlog b4250).
+#[path = "switch_ahead.rs"]
+mod switch_ahead;
+
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_carry_tests.rs"]
 mod switch_carry_tests;
@@ -1601,6 +1605,11 @@ mod switch_lookup_table_tests;
 #[cfg(all(test, feature = "offscreen", unix))]
 #[path = "switch_every_card_tests.rs"]
 mod switch_every_card_tests;
+
+// The ask ahead of the press: when it is made, when it is not, and what the press finds. Its stand-in agents are shell scripts, so the file is for a Unix.
+#[cfg(all(test, feature = "offscreen", unix))]
+#[path = "switch_ahead_tests.rs"]
+mod switch_ahead_tests;
 
 // A Thread that went on with another agent and was not spoken to since keeps its rows over a trip to the agent's own screen and back.
 #[cfg(all(test, feature = "offscreen"))]
