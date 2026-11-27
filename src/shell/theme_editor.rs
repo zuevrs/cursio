@@ -22,6 +22,11 @@ impl Shell {
     /// person's own, and a copy of it when it is a built-in one or came from another terminal (no press of a button changes those), and `New scheme...`
     /// is always a copy. With the sheet open already the keyboard comes back to it.
     pub(super) fn open_theme_editor(&mut self, new: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_theme_editor_from(new, None, window, cx);
+    }
+
+    /// `open_theme_editor` on a look that is asked for (`+ New` over a mode's strip starts from Cursio's own look of that mode), or, where none is, on the look the window keeps.
+    pub(super) fn open_theme_editor_from(&mut self, new: bool, start: Option<Scheme>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(open) = &self.theme_editor {
             open.view.update(cx, |view, cx| view.take_keyboard(window, cx));
             return;
@@ -29,7 +34,7 @@ impl Shell {
         let Some(workspace) = self.workspace() else { return };
         let (theme, base) = {
             let workspace = workspace.read(cx);
-            (workspace.theme, workspace.kept_look())
+            (workspace.theme, start.unwrap_or_else(|| workspace.kept_look()))
         };
         let in_place = !new && edit::editable(base.id);
         let view = cx.new(|cx| ThemeEditorView::new(base, in_place, theme, window, cx));

@@ -1,11 +1,15 @@
-//! The carousel of looks on the Appearance page (b3478), without a window: which cards there are, how they are cut into pages, and how the strip glides from one page to the next.
+//! The strips of looks on the Appearance page (b3478), without a window: which cards there are on the strip of each mode, how they are cut into pages, and how a strip glides from one page to the next.
 
 use super::*;
 use crate::theme::{Appearance, Scheme, schemes};
 use std::time::{Duration, Instant};
-use crate::settings_ui::theme_carousel::{CARD, GAP, GLIDE, Glide, Pager, VIEW, cards, label};
+use crate::settings_ui::theme_carousel::{CARD, GAP, GLIDE, Glide, Group, Pager, VIEW, cards, label};
+use crate::settings_ui::theme_pair::{MODES, Wears};
 
 const PITCH: f32 = Pager::PITCH;
+
+/// A file that says nothing about the looks: Auto, and no look for either side.
+const NOTHING_SAID: Wears = Wears { theme: ThemeChoice::Auto, light: ThemeChoice::Auto, dark: ThemeChoice::Auto };
 
 /// A look of the catalogue's own make, under a name and an id that a test chooses.
 fn look(id: &'static str, name: &str) -> &'static Scheme {
@@ -16,29 +20,55 @@ fn look(id: &'static str, name: &str) -> &'static Scheme {
 }
 
 #[test]
-fn there_is_one_card_for_each_look_in_the_order_of_the_picker_and_the_look_in_use_is_the_one_lit() {
+fn every_look_is_a_card_of_the_strip_of_its_own_mode_and_of_no_other_with_cursios_own_first_of_the_built_in_ones() {
+    // The catalogue is the built-in one: no other test's folder of looks is read into it.
+    let _own = crate::theme::custom::OwnList::begin();
     let all = theme_pair::looks();
-    for chosen in [ThemeChoice::Dark, ThemeChoice::Light, ThemeChoice::Scheme("nord")] {
-        let shown = cards(chosen);
-        assert_eq!(shown.iter().map(|card| card.scheme.id).collect::<Vec<_>>(), all.iter().map(|look| look.id).collect::<Vec<_>>(), "the picker's own order");
-        assert_eq!(shown.iter().filter(|card| card.chosen).count(), 1, "exactly one card is the look in use for {chosen:?}");
-        assert_eq!(shown.iter().find(|card| card.chosen).map(|card| card.pick), Some(chosen), "and it is the one that picks {chosen:?}");
+    let (light, dark) = (cards(Appearance::Light, NOTHING_SAID), cards(Appearance::Dark, NOTHING_SAID));
+    assert_eq!(light.len() + dark.len(), all.len(), "each look of the catalogue is on one strip and only one");
+    for look in all {
+        let (in_light, in_dark) = (light.iter().any(|card| card.scheme.id == look.id), dark.iter().any(|card| card.scheme.id == look.id));
+        assert_eq!((in_light, in_dark), (look.family == Appearance::Light, look.family == Appearance::Dark), "{} is of the kind {:?}", look.id, look.family);
     }
-    // The theme that follows the Mac is no look of the strip: its two sides are rows of their own.
-    assert!(cards(ThemeChoice::Auto).iter().all(|card| !card.chosen));
-    // What a card picks is the word that the file would say for that look, so that the choice written is the one the list of looks writes.
-    for card in cards(ThemeChoice::Auto) {
-        assert_eq!(card.pick, ThemeChoice::from_word(card.scheme.id), "{}", card.scheme.id);
+    for mode in MODES {
+        let shown = cards(mode, NOTHING_SAID);
+        assert!(shown.iter().all(|card| card.scheme.family == mode), "a strip has the looks of its own mode only: {mode:?}");
+        // The groups run Custom, Default, Built-in, and the group `Default` is Cursio's own look of the mode and nothing else.
+        let groups: Vec<Group> = shown.iter().map(|card| card.group).collect();
+        assert!(groups.windows(2).all(|pair| pair[0] <= pair[1]), "{mode:?}: the groups are in order: {groups:?}");
+        let defaults: Vec<&str> = shown.iter().filter(|card| card.group == Group::Default).map(|card| card.scheme.id).collect();
+        assert_eq!(defaults, [schemes::default_for(mode).id], "{mode:?}: the one Default look is Cursio's own of the mode");
+        assert_eq!(shown.iter().filter(|card| card.group == Group::Custom).count(), 0, "{mode:?}: the catalogue of the build has none of a person's own");
+        // The built-in looks keep the order of the picker, and the lit card is the one the mode wears: with the file silent, Cursio's own.
+        let built_in: Vec<&str> = shown.iter().filter(|card| card.group == Group::BuiltIn).map(|card| card.scheme.id).collect();
+        let picker: Vec<&str> = all.iter().filter(|look| look.family == mode && look.id != schemes::default_for(mode).id).map(|look| look.id).collect();
+        assert_eq!(built_in, picker, "{mode:?}: the picker's own order");
+        assert_eq!(shown.iter().filter(|card| card.chosen).map(|card| card.scheme.id).collect::<Vec<_>>(), [schemes::default_for(mode).id], "{mode:?}");
     }
 }
 
 #[test]
-fn no_two_cards_say_the_same_words_because_the_words_make_the_name_a_script_clicks() {
-    let shown = cards(ThemeChoice::Auto);
+fn a_look_of_a_persons_own_stands_at_the_head_of_the_strip_of_its_kind_before_cursios_own() {
+    let own = crate::theme::custom::OwnList::begin();
+    let dir = crate::import::tests_folder("mode-strips");
+    std::fs::write(dir.join("modestrip-dawn.toml"), "name = \"Dawn Strip\"\nfamily = \"light\"\nbackground = \"#fff4e6\"\naccent = \"#b45309\"\n").expect("a file of the test's own folder");
+    own.reload(&dir);
+    let (light, dark) = (cards(Appearance::Light, NOTHING_SAID), cards(Appearance::Dark, NOTHING_SAID));
+    assert_eq!((light[0].scheme.id, light[0].group), ("modestrip-dawn", Group::Custom), "the person's own look is first of the Light strip");
+    assert_eq!(light[1].group, Group::Default, "Cursio's own look of the mode follows it");
+    assert!(dark.iter().all(|card| card.group != Group::Custom), "and the Dark strip has none of it");
+    // What a press on it writes is what a press on a look has always written, the look's id as the file says it.
+    assert_eq!(light[0].pick, Pick::ThemeLight(ThemeChoice::Scheme("modestrip-dawn")));
+}
+
+#[test]
+fn no_two_cards_of_the_page_say_the_same_words_because_the_words_make_the_name_a_script_clicks() {
     let mut seen = std::collections::BTreeSet::new();
-    for card in &shown {
-        assert!(!card.label.trim().is_empty(), "{} has no words", card.scheme.id);
-        assert!(seen.insert(card.label), "two cards say {:?}", card.label);
+    for mode in MODES {
+        for card in cards(mode, NOTHING_SAID) {
+            assert!(!card.label.trim().is_empty(), "{} has no words", card.scheme.id);
+            assert!(seen.insert(card.label), "two cards of the two strips say {:?}", card.label);
+        }
     }
 }
 
@@ -56,8 +86,10 @@ fn a_long_name_is_cut_whole_at_a_letter_once_and_a_nameless_look_is_told_by_its_
     assert_eq!(label(look("imported-blank", "   ")), "imported-blank");
     assert_eq!(label(look("imported-short", "Nord")), "Nord");
     // The longest name that the catalogue has itself is not cut.
-    for card in cards(ThemeChoice::Auto) {
-        assert!(!card.label.ends_with('\u{2026}'), "{} is cut: {:?}", card.scheme.id, card.label);
+    for mode in MODES {
+        for card in cards(mode, NOTHING_SAID) {
+            assert!(!card.label.ends_with('\u{2026}'), "{} is cut: {:?}", card.scheme.id, card.label);
+        }
     }
 }
 

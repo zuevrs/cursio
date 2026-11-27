@@ -366,7 +366,8 @@ mod lens_rows;
 mod scrollbar;
 mod ground_rows;
 mod selection_ui_rows;
-mod theme_pair_rows;
+// The block `Color schemes` of the Appearance page: a heading and a strip for each mode, what a card writes, and what the heading says.
+mod theme_modes_block;
 mod keys_door;
 mod visits_walk;
 mod terminal_command;
@@ -374,7 +375,7 @@ mod settings_path_row;
 mod this_mac_name;
 mod pane_style_row;
 mod theme_pair_fit;
-mod theme_pair_hostile;
+mod theme_modes_hostile;
 mod rex_text_rows;
 mod new_tab_row;
 mod extended_palette_row;

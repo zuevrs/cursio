@@ -461,7 +461,6 @@ Stay quiet in a Focus	Молчать в режиме «Фокусировани�
 Theme	Тема
 Theme and tabs	Тема и вкладки
 Color scheme	Цветовая схема
-The look of the window and the Terminal	Внешний вид окна и терминала
 Tabs	Вкладки
 Along the top, or in a list at the side	Сверху или списком сбоку
 Size and text	Размер и текст
@@ -566,7 +565,6 @@ Import…	Импорт…
 Text smoothing	Сглаживание текста
 Thinner	Тоньше
 Thinner draws pale text lighter on a dark look, from the next start	«Тоньше» рисует бледный текст легче на тёмном оформлении, со следующего запуска
-Light and dark looks	Светлое и тёмное оформление
 Color schemes	Цветовые схемы
 Scheme editor	Редактор схем
 Cards	Карточки
@@ -1412,9 +1410,7 @@ No scheme of your own yet	Своих схем пока нет
 Choose New scheme above, or import another terminal’s colours below	Выберите «Новая схема» выше или импортируйте цвета другого терминала ниже
 No scheme matches	Нет подходящих схем
 Clear the filter to see all of yours	Очистите фильтр, чтобы увидеть все свои
-A Ghostty or iTerm theme file, from any folder	Файл темы Ghostty или iTerm из любой папки
 Couldn’t import a theme: {why}	Не удалось импортировать тему: {why}
-Every color scheme at a glance: point at one to try it	Все цветовые схемы сразу: наведите на одну, чтобы попробовать
 A shortcut takes a picture of the window in front, of any app, and puts it on the line of the Thread you are in, with the name of the app and the title of the window, and the words it shows if you ask. Nothing is sent: you say what it is about.	Сочетание клавиш снимает окно впереди, любого приложения, и кладёт снимок в строку Треда, в котором вы находитесь, вместе с названием приложения, заголовком окна и, если попросите, словами, которые окно показывает. Ничего не отправляется: вы сами говорите, о чём это.
 Off until you switch it on. The picture waits in the field of your Thread until you send it; a short tone says it is taken where Notifications has a sound on	Выключено, пока вы не включите. Снимок ждёт в поле вашего Треда, пока вы его не отправите; короткий сигнал сообщает, что он сделан, если в «Уведомлениях» включён звук
 1. Let Cursio record the screen	1. Разрешите Cursio записывать экран
@@ -3610,3 +3606,9 @@ No agent in this pane has both a Thread and a Terminal to show.	В этой па
 Reviewing with {}	Проверка через {}
 Starting {who}…	Запускаем {who}…
 Reading what this turn changed	Читаем, что изменилось в этом ходе
+Light Mode	Светлый режим
+Dark Mode	Тёмный режим
+Active	Активен
+Built-in	Встроенные
++ New	+ Новая
+A Ghostty or iTerm theme file, from any folder; its background says whether it stands under Light Mode or Dark Mode	Файл темы Ghostty или iTerm из любой папки; по цвету фона видно, в светлом он режиме или в тёмном

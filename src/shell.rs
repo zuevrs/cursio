@@ -1719,12 +1719,6 @@ impl Shell {
                 self.point_at_screen(window, cx);
             }
             SettingsEvent::AllowVoice => self.allow_voice(window, cx),
-            SettingsEvent::PickTheme => {
-                self.close_settings(window, cx);
-                if let Some(workspace) = self.workspace() {
-                    workspace.update(cx, |workspace, cx| workspace.open_themes(window, cx));
-                }
-            }
             SettingsEvent::CustomizeButtons(place) => {
                 self.close_settings(window, cx);
                 if let Some(workspace) = self.workspace() {
@@ -1787,6 +1781,11 @@ impl Shell {
                 // The window is the preview, so the settings are put away to let it be seen.
                 self.close_settings(window, cx);
                 self.open_theme_editor(*new, window, cx);
+            }
+            // `+ New` over the strip of a mode: a copy of Cursio's own look of that mode, so that a new Light look is not made from the dark look in use.
+            SettingsEvent::NewLook(mode) => {
+                self.close_settings(window, cx);
+                self.open_theme_editor_from(true, Some(*crate::theme::schemes::default_for(*mode)), window, cx);
             }
             SettingsEvent::CheckForUpdates => self.check_for_updates(cx),
             // The switch of the days of the Used block: the window in front keeps it with its layout.

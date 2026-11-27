@@ -18,12 +18,14 @@ fn the_row_stands_right_after_density_and_a_press_picks_that_style_and_nothing_e
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let rows = titles(cx, handle, &view);
     let density = rows.iter().position(|title| *title == "Density").expect("the page has Density");
-    // MENDED to the new fact (the row `Interface font`, `ui_font`, his font of the window): it is the last row of this card, right after Pane style, and Light follows it.
-    assert_eq!(rows[density..density + 4], ["Density", "Pane style", "Interface font", "Light"], "{rows:?}");
+    // MENDED to the new fact (the row `Interface font`, `ui_font`, his font of the window): it is the last row of this card, right after Pane style, and the heading `Icons` with its row follows it
+    // (the rows `Light` and `Dark` that stood between are the strips of the block `Color schemes` now, which stands under the card of the window's style).
+    assert_eq!(rows[density..density + 4], ["Density", "Pane style", "Interface font", "Agent icons"], "{rows:?}");
     // Nothing that a script clicks without scrolling in a window 700 high moved: the row is below the controls of the first screen.
     // The third row was `Translucent window` (a switch); since build119, t3 the row `Interface style` (two tall cards) stands at the END of the
     // page instead (`Window style`, before the import), so that the rows a script clicks unscrolled stay where they were.
-    assert_eq!(rows[..3], ["Theme", "Color scheme", "Tabs"], "{rows:?}");
+    // MENDED to the new fact: the row `Color scheme` is the block `Color schemes` now, which stands lower on the page (`theme_modes_block.rs` says where).
+    assert_eq!(rows[..2], ["Theme", "Tabs"], "{rows:?}");
     // DELETED (b3521, b3478; a pin of the words of the window, which a change that breaks it deletes): the pin of the LAST rows of the page (`Interface style`, `Buttons`, `Scheme editor`, `Empty Thread
     // background`, `Pane glass`, `Text contrast`, the import) was mended by every row that was added to the page's end, and the rows `Color schemes` and `Import theme` broke it again. The rows a script
     // clicks without scrolling are the first ones, which stay pinned above.

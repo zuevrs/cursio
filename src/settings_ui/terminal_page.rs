@@ -561,22 +561,15 @@ pub(super) const AGENT_ICON_LOOKS: [(&str, config::AgentIcons); 2] = [(tr_const!
 /// The word over the first card of the page, whose rows (the theme, its colours and the tabs) have no name of their own the way the groups under them
 /// have (`design51`, his A835: "everything neatly divided and described").
 pub(super) const FIRST_CARD: &str = tr_const!("Theme and tabs");
-/// What the rows `Color scheme`, `Tabs` and `Interface size` say under their titles: they were the three rows of the page with nothing under them (`design51`).
-/// One sentence each, no full stop, and short enough to stand on ONE line in the words' column of the row (280 points for `Color scheme`, 292 for `Tabs`,
-/// 418 for `Interface size`, where the app opens), so that a row keeps the 59 that a row with a line has; the page's rows and the search's table share them.
-pub(super) const COLOR_SCHEME_ABOUT: &str = tr_const!("The look of the window and the Terminal");
+/// What the rows `Tabs` and `Interface size` say under their titles: they were rows of the page with nothing under them (`design51`).
+/// One sentence each, no full stop, and short enough to stand on ONE line in the words' column of the row (292 points for `Tabs`, 418 for `Interface size`, where the app opens),
+/// so that a row keeps the 59 that a row with a line has; the page's rows and the search's table share them.
 pub(super) const TABS_ABOUT: &str = tr_const!("Along the top, or in a list at the side");
 pub(super) const INTERFACE_SIZE_ABOUT: &str = tr_const!("Scales the whole window; panes keep their own text size");
 
 impl SettingsView {
     pub(super) fn appearance_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
-        // The scheme in use is on the button that opens the list of them, with the window showing each as it is moved to.
-        let scheme = named(
-            widgets::button("theme-picker", schemes::find(self.theme.scheme).map_or("Cursio", |scheme| scheme.name), Kind::Secondary, self.theme)
-                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::PickTheme))),
-            || "theme-picker".to_string(),
-        );
         // The two styles are two cards, a live miniature of the window in each, with one line under them (`style_cards.rs`).
         let interface_style = self.style_cards(cx);
         let agent_icons = self.segments("agent-icons", &AGENT_ICON_LOOKS.map(|(label, look)| (tr!(label), look)), config.agent_icons, Pick::AgentIcons, cx);
@@ -819,10 +812,6 @@ impl SettingsView {
                 })
                 .collect::<Vec<_>>(),
         );
-        let scheme = div().flex().items_center().gap(px(controls::MD)).child(self.scheme_swatches()).child(scheme);
-        // While Auto is the theme, the rows `Light` and `Dark` have a group of their own (`theme_pair.rs`), under Interface size and Density:
-        // the scripts of the suite click those two without scrolling in a window 700 high, so nothing may stand above them that was not there.
-        let pair = self.theme_pair_items(cx);
         let mut items = vec![
             Item::Heading(tr!(FIRST_CARD)),
             self.row_tall(
@@ -830,12 +819,6 @@ impl SettingsView {
                 page_words::auto_follows(),
                 "dark light colours appearance auto system mode follows when Cursio opens",
                 self.theme_presets(cx),
-            ),
-            self.row(
-                tr!("Color scheme"),
-                tr!(COLOR_SCHEME_ABOUT),
-                "theme colour color scheme palette solarized gruvbox nord dracula tokyo catppuccin one dark rose pine everforest kanagawa ayu monokai github slate dawn day lotus swatches enter keeps it previews each as you move",
-                scheme,
             ),
             self.row_tall(
                 tr!("Tabs"),
@@ -916,9 +899,6 @@ impl SettingsView {
             self.row(tr!("Glass amount"), glass_amount_about(), GLASS_AMOUNT_WORDS, glass_amount),
             // Two buttons, one for each list of Customize View; each puts the settings away and opens its list over the window.
             self.row(tr!("Buttons"), tr!(BUTTONS_ABOUT), BUTTONS_WORDS, buttons),
-            // Every look as a card in a strip, with a pocket for each page of it (b3478): after `Buttons` and before the editor of a scheme, which makes one; after every row that a
-            // script clicks without scrolling (the card is tall).
-            self.theme_carousel_item(cx),
             // The editor of a colour scheme opens over the window the same way, the settings put away to let the window be its preview
             // (`build185_rex_theme_editor`): it stands beside `Buttons`, after every row that a script clicks without scrolling.
             self.scheme_editor_item(cx),
@@ -940,6 +920,9 @@ impl SettingsView {
             self.row(tr!("Diff colours"), diff_colours_about(), DIFF_COLOURS_WORDS, diff_colours),
             // When the head of a pane is drawn (`pane_head`): after the rows that a script clicks without scrolling and before the import, as `Text contrast` stands.
             self.row(tr!("Pane head"), tr!(PANE_HEAD_ABOUT), PANE_HEAD_WORDS, pane_head),
+            // The looks, one strip for each mode under `Light Mode` and `Dark Mode` (`theme_pair.rs`): the last of what is about the window's look, after every row that a script clicks without
+            // scrolling and before the list of the person's own looks and the import, so that nothing the scripts of the suite click has moved down.
+            self.themes_block(cx),
             // The two ways to bring a look or a whole terminal's settings in: a card of their own, last (b3521 put the row `Import theme` before the old one, under a head, so
             // that the card is two rows under a word and no longer an act alone with none).
             Item::Heading(tr!("Import")),
@@ -959,11 +942,6 @@ impl SettingsView {
         if cfg!(target_os = "macos") {
             let at = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == tr!("Text contrast"))).map_or(items.len(), |row| row + 1);
             items.insert(at, self.row(tr!("Text smoothing"), tr!(TEXT_SMOOTHING_ABOUT), TEXT_SMOOTHING_WORDS, text_smoothing));
-        }
-        if !pair.is_empty() {
-            let icons = tr!("Icons");
-            let at = items.iter().position(|item| matches!(item, Item::Heading(heading) if *heading == icons)).unwrap_or(items.len());
-            items.splice(at..at, std::iter::once(Item::Heading(tr!("Light and dark looks"))).chain(pair));
         }
         // While the background is the scene of a plugin that offers steps for how far its layers follow the pointer, the row of the steps stands right under the row of the background (`scene_rows.rs`).
         let follow = self.scene_follow_items(cx);

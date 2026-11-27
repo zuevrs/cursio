@@ -81,6 +81,8 @@ mod switch_rows;
 mod rail_labels;
 // The carousel of looks on the Appearance page: its cards, its pages and its glide (b3478).
 mod theme_carousel;
+// The block `Color schemes` of the Appearance page, without a window: which look each strip lights, what a card writes and what a heading says.
+mod theme_modes;
 // The caption under the row `Animation style` (b3447): which of the style and Reduce motion say that animation is disabled.
 mod animation_caption;
 // The card of the settings for a window of a given size and the room that the page of an agent has in it (his A1085j: the sheet was too small for the settings in it).

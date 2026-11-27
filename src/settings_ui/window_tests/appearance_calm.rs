@@ -1,63 +1,11 @@
-//! Settings, Appearance, calmed (`build170_settings_pages_calm` p1_appearance, rows 13, 14 and 14b of `research40`): Light and Dark are one
-//! control each (a select whose chip and list rows carry the swatch of the look, and not twenty-five chips that wrap), no card of the page
+//! Settings, Appearance, calmed (`build170_settings_pages_calm` p1_appearance, rows 13, 14 and 14b of `research40`): no card of the page
 //! has more than eight rows, the pictures of Theme and Tabs end inside their card in the narrowest windows, and Density and Pane style say
-//! in one line what they change.
+//! in one line what they change. (The two controls `Light` and `Dark` that this file began with are the strips of `theme_modes_block.rs` now.)
 
-use super::keyboard_page::touch;
 use super::kit_rules::pieces_of;
 use super::welcome_settings::narrow;
 use super::*;
 use crate::settings_kit_rules as rules;
-
-/// A look taken from the list of a side: the chip is pressed where the page shows it (the page is taken to it first), and the row of the
-/// list, which lies over the page and not in it, is pressed where it is.
-fn pick(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, select: &'static str, row: &'static str) {
-    touch(cx, handle, view, select);
-    click(cx, handle, row);
-}
-
-#[gpui_kit::test]
-fn light_and_dark_are_one_control_each_and_the_chips_that_wrapped_are_gone(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
-    let boxes = drawn(cx, handle);
-    for side in ["light", "dark"] {
-        let chip = boxes.at(&format!("select-scheme-{side}"));
-        assert!(chip.w >= 96.0 && chip.w <= 200.0, "the {side} row is one chip, as wide as a select is: {chip:?}");
-    }
-    // `theme-light-own`, `theme-light-solarized-light` and the rest (twenty-five of them with the two `All`) were the chips of the two rows. The
-    // pictures of the theme above are named `theme-light` and `theme-dark` and are not these.
-    let chips: Vec<&String> = boxes.0.keys().filter(|name| name.starts_with("theme-light-") || name.starts_with("theme-dark-")).collect();
-    assert!(chips.is_empty(), "{} chips are drawn for the two sides, the first of them {:?}", chips.len(), chips.first());
-}
-
-#[gpui_kit::test]
-fn the_swatch_of_a_look_leads_its_chip_and_each_row_of_its_list(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    let closed = drawn(cx, handle);
-    assert!(closed.has("select-scheme-light-lead"), "the chip of the Light row has the swatch of the look it wears");
-    touch(cx, handle, &view, "select-scheme-light");
-    let open = drawn(cx, handle);
-    let rows: Vec<&String> = open.0.keys().filter(|name| name.starts_with("scheme-light-") && !name.ends_with("-lead")).collect();
-    assert!(rows.len() >= 8, "the list holds the looks: {rows:?}");
-    for row in rows {
-        assert!(open.has(&format!("{row}-lead")), "{row} has a swatch");
-    }
-}
-
-#[gpui_kit::test]
-fn a_look_chosen_in_the_list_of_a_side_is_picked_for_that_side_and_for_no_other(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    let (picked, _listening) = listen(cx, &view);
-    pick(cx, handle, &view, "select-scheme-dark", "scheme-dark-nord");
-    pick(cx, handle, &view, "select-scheme-light", "scheme-light-solarized-light");
-    // Cursio's own look of the side takes the key out: it is the first row of its list.
-    pick(cx, handle, &view, "select-scheme-light", "scheme-light-cursio-light");
-    assert_eq!(
-        *picked.borrow(),
-        [Pick::ThemeDark(ThemeChoice::Scheme("nord")), Pick::ThemeLight(ThemeChoice::Scheme("solarized-light")), Pick::ThemeLight(ThemeChoice::Auto)],
-        "one pick for each choice, each for its own side"
-    );
-}
 
 #[gpui_kit::test]
 fn no_card_of_the_appearance_page_has_more_than_eight_rows_and_every_card_but_the_first_and_the_import_has_a_head(cx: &mut TestAppContext) {

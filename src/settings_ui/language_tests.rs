@@ -136,7 +136,6 @@ fn no_probe_name_key_variable_or_path_of_the_settings_is_put_behind_the_language
     bare("src/settings_ui/computers.rs", "__this_mac__");
     bare("src/settings_ui/computers.rs", "CURSIO_METERS_INTERVAL_MS");
     bare("src/settings_ui/customize.rs", "customize-form-close");
-    bare("src/settings_ui/terminal_page.rs", "theme-picker");
     bare("src/settings_ui/terminal_page.rs", "import-terminal");
 }
 

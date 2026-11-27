@@ -9,7 +9,7 @@ use super::*;
 use std::path::Path;
 
 /// What the row says under its title.
-pub(super) const ABOUT: &str = tr_const!("A Ghostty or iTerm theme file, from any folder");
+pub(super) const ABOUT: &str = tr_const!("A Ghostty or iTerm theme file, from any folder; its background says whether it stands under Light Mode or Dark Mode");
 
 /// What the search finds the row by, besides its title: the formats, the words for a look, and what a person who has a file says.
 pub(super) const WORDS: &str = "import theme file ghostty iterm itermcolors colour colours color colors scheme look palette custom add load bring download";
