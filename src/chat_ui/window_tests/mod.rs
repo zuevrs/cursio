@@ -883,3 +883,4 @@ mod screen_reader_rows;
 mod spell_check;
 // The run that an agent keeps with `cursio workflow` (b2778), in the card of the agents over the field of its Thread: its chip, its row with the phases, Continue and Stop.
 mod family_run;
+mod wheel_pad_at_rest;

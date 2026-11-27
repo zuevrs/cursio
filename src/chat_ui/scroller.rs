@@ -869,6 +869,26 @@ pub(super) mod rows_asked {
     }
 }
 
+/// How many times the wheel's handler updated the state of the list to let go of a glide for a finger of a pad, since the count was last taken: a finger over a list at rest
+/// leaves the state alone and a finger over a glide lets go of it (`window_tests/wheel_pad_at_rest`). An update that changes nothing is invisible to the list, so only a count sees it.
+#[cfg(test)]
+pub(super) mod pad_lets_go {
+    use std::cell::Cell;
+
+    thread_local! {
+        static LET_GO: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(super) fn one() {
+        LET_GO.set(LET_GO.get() + 1);
+    }
+
+    /// The count, and a count from nought again.
+    pub(in crate::chat_ui) fn take() -> usize {
+        LET_GO.replace(0)
+    }
+}
+
 /// The band held still, for the runs that measure what a HAND moves the rows by (`scroll_way_back`): the band is a motion of its own, which goes out past the end for an
 /// event that is more than the way and comes back (`thread_rubber_band` pins that, with the same event), and a frame in which it goes is not a frame in which the hand moved
 /// the rows. Asked for by `ask`, until the guard is dropped.
@@ -1258,7 +1278,15 @@ fn wheel_glide(state: Entity<MessageScrollerState>, padded: Padded) -> impl Into
                     return;
                 }
                 let ScrollDelta::Lines(lines) = event.delta else {
-                    state.update(cx, |state, _| state.wheel.cancel());
+                    // A finger takes the list from where it stands, so what was left of a glide is let go of. A pad sends an event in every frame of a swipe, almost always over a list with
+                    // no glide on, and then there is nothing to let go of and the state is only READ: GPUI Fast counts the entities that the listeners of a wheel event updated, an update
+                    // that changes nothing included (`Entity::update` stamps the entity before its closure runs), and a frame in which that count moved is not taken for a scroll
+                    // (`layers/wheel.rs`, `end_dispatch`), so the swipe would be drawn the slow way, frame after frame.
+                    if !state.read(cx).wheel.is_idle() {
+                        #[cfg(test)]
+                        pad_lets_go::one();
+                        state.update(cx, |state, _| state.wheel.cancel());
+                    }
                     return;
                 };
                 if !crate::widgets::moves() || lines.y == 0.0 || lines.x.abs() > lines.y.abs() {

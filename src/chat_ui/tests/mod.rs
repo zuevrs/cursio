@@ -254,3 +254,4 @@ mod altgr_letter;
 mod link_ask_backslash;
 // What VoiceOver and Narrator are told of the Thread: the kind and the name of each row, a long answer a block at a time, and the line of the work as a status whose name does not tick.
 mod screen_reader;
+mod wheel_idle;
