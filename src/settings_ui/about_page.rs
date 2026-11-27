@@ -307,12 +307,13 @@ impl About {
     }
 
     /// `Last checked 5m ago`: how long since the look last had an answer, from the file of the check; none where the file names none (a look that never ran, a switch that is off, a
-    /// window of a test). The Updates card of General and the row `Look for updates` of About both say it from here, so that there is one reading of the time and not two.
+    /// window of a test) or names a time that no clock reaches (a number that a damaged file holds). The Updates card of General and the row `Look for updates` of About both say it from
+    /// here, so that there is one reading of the time and not two.
     pub(super) fn last_checked(&self, now: std::time::SystemTime) -> Option<String> {
         if self.answered == 0 {
             return None;
         }
-        let then = std::time::UNIX_EPOCH + std::time::Duration::from_secs(self.answered);
+        let then = std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_secs(self.answered))?;
         Some(tr_f!("Last checked {ago}", ago = crate::elapsed::ago_at(now, then)))
     }
 
