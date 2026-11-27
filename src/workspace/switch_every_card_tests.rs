@@ -79,7 +79,7 @@ fn every_asked_agent_that_names_the_conversation_at_once_goes_back_to_it_at_once
         let (product, want) = (ground.product, named_by(ground.product));
         let ended = outcome(cx, &scene, new);
         if ended.session.as_deref() != Some(want.as_str()) {
-            wrong.push(format!("{}: the Thread is in {:?}, not in {want}", product.name(), ended.session));
+            wrong.push(format!("{}: the Thread is in {:?}, not in {want} (begins anew {}, did not say {})", product.name(), ended.session, ended.anew, ended.unanswered));
         } else if ended.anew {
             wrong.push(format!("{}: the Thread found {want} and says that it began anew", product.name()));
         } else if !goes_back_to(&ended.command, &want) {
