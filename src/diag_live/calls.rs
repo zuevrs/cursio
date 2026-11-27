@@ -65,9 +65,14 @@ pub fn name_of(request: &Request) -> String {
 }
 
 /// Whether the console sends this kind of request. Anything that is not named here is refused, so that a kind that a later build adds is not sent until it is put here on purpose. Both forms of
-/// `Runs` only read: it is `ReadRuns` that marks a run as read, and that one is refused.
+/// `Runs` only read: it is `ReadRuns` that marks a run as read, and that one is refused. An `Explain` reads only while it does not say which pane waits (`waiting_from`): with that it is what
+/// `cursio wait` says, and the server notes the wait and tells the agent of that pane that the pane it waited for is over.
 pub fn allowed(request: &Request) -> bool {
-    matches!(request, Request::List | Request::PluginList | Request::PluginListTools | Request::Explain { .. } | Request::Runs { .. })
+    match request {
+        Request::List | Request::PluginList | Request::PluginListTools | Request::Runs { .. } => true,
+        Request::Explain { waiting_from, .. } => waiting_from.is_none(),
+        _ => false,
+    }
 }
 
 /// The first sentence of what the reader said, without the list of every word it could have read instead.
@@ -295,6 +300,22 @@ mod tests {
             ("PluginOutdated", "PluginOutdated"),
         ] {
             assert_eq!(read(text), Err(Refusal::NotAllowed(name.to_string())), "{text}");
+        }
+    }
+
+    /// A plain `Explain` reads and is sent. One that says which pane waits (`waiting_from`) is what `cursio wait` tells the server, and the server answers it by noting the wait and by telling
+    /// that pane's agent that the pane it waited for is over: it changes what the server holds and what an agent is told, which the console never does.
+    #[test]
+    fn an_explain_that_says_which_pane_waits_changes_the_server_and_is_refused_and_a_plain_one_is_sent() {
+        for text in [
+            "{\"Explain\":{\"pane\":3,\"waiting_from\":1}}",
+            "{\"Explain\":{\"pane\":3,\"waiting_from\":1,\"waiting_on\":[3]}}",
+            "{\"Explain\":{\"waiting_from\":1,\"waiting_on\":[3,4]}}",
+        ] {
+            assert_eq!(read(text), Err(Refusal::NotAllowed("Explain".to_string())), "{text}");
+        }
+        for text in ["{\"Explain\":{}}", "{\"Explain\":{\"pane\":3}}", "{\"Explain\":{\"pane\":3,\"waiting_on\":[3]}}"] {
+            assert!(read(text).is_ok(), "{text}: {:?}", read(text));
         }
     }
 
