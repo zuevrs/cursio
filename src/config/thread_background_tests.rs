@@ -91,7 +91,7 @@ fn the_reference_tells_thread_background() {
         "`dusk`",
         "`Thread background`",
         "empty Thread",
-        "behind the conversation",
+        "behind the whole Thread",
         "This project",
         "first message",
         "400 ms",

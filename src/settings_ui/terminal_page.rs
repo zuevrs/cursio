@@ -544,10 +544,10 @@ pub(super) const GLASS_AMOUNT_WORDS: &str =
 pub(super) const DIFF_COLOURS_WORDS: &str =
     "diff colours colors changes added removed deleted green red plus minus colour blind colourblind colorblind deuteranopia protanopia tritanopia red green blue orange high contrast accessibility lines review";
 /// What the row `Thread background` says under its title, and what the search matches it against (`design30_thread_glyph_field`, b2636): the page's row and the
-/// search's table share them. The line says what the row is for, in the page's one sentence: no full stop, no more than 72 letters; it names the scene behind the conversation because a scene
-/// stays behind the whole Thread (A1145), and says where the field of letters stays. The words are those of the five choices (the field of glyphs, Plain, Aurora, Dot grid and Dusk), those a
+/// search's table share them. The line says what the row is for, in the page's one sentence: no full stop, no more than 72 letters; it names the scene behind the whole Thread because a scene
+/// stays behind it (A1145), and says where the field of letters stays: the window's word for a conversation is Thread. The words are those of the five choices (the field of glyphs, Plain, Aurora, Dot grid and Dusk), those a
 /// person looks for a scene or a backdrop by, and the title that the row had before (`empty thread background`).
-pub(super) const THREAD_BACKGROUND_ABOUT: &str = tr_const!("The scene behind the conversation; letters are for an empty Thread only");
+pub(super) const THREAD_BACKGROUND_ABOUT: &str = tr_const!("The scene behind the whole Thread; letters are for an empty one only");
 pub(super) const THREAD_BACKGROUND_WORDS: &str = "thread background empty thread background scene scenes conversation glyphs letters characters field texture pattern ripple rings matrix new thread room backdrop wallpaper animation motion off plain none aurora colour color lights soft drift dot dots grid pointer mouse dusk gradient sunset violet warm";
 /// What the row `File icons` says under its title, and what the search matches it against (`build148`): the page's row and the search's table share them.
 pub(super) const FILE_ICONS_ABOUT: &str = tr_const!("Colour tints the icon of a file by its type and puts one before each name in Changes");

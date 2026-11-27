@@ -263,7 +263,8 @@ fn the_card_asks_for_the_layers_of_every_scene_it_names_and_a_layer_that_cannot_
     let (_guard, handle, _card) = card_window(cx, ThreadBackground::Glyphs);
     let boxes = settle(cx, handle);
     assert_eq!(held(cx, &night), 2, "the layers of the dark scene are asked for as the tiles draw them");
-    assert_eq!(held(cx, &pale), 2, "and so are the layers of the pale one that can be read, as they were");
+    let readable: Vec<std::path::PathBuf> = pale.iter().filter(|file| **file != gone).cloned().collect();
+    assert_eq!(held(cx, &readable), 2, "and so are the layers of the pale one that can be read, as they were");
     for word in ["glyphs", "off", "aurora", "dots", "dusk"] {
         assert!(boxes.has(&tile(word)), "{word}: its tile is there");
     }

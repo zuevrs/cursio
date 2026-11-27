@@ -1,5 +1,5 @@
 //! The words of the row that holds the scene behind the Threads (A1145, his "scenes only work on the start screen"): the row is `Thread background` and its one sentence names the scene behind the
-//! conversation, because a scene no longer goes with the first message; and the plugin that comes with the app no longer says that its scenes are for the empty Thread. The old title still finds the row in
+//! whole Thread (the window's word for a conversation), because a scene no longer goes with the first message; and the plugin that comes with the app no longer says that its scenes are for the empty Thread. The old title still finds the row in
 //! the search, since a person who knew it by that name looks for it by that name.
 
 use super::*;
@@ -11,9 +11,9 @@ const DOORS: &str = include_str!("../rows.tsv");
 const GROUNDS: &str = include_str!("../../../plugins/project-grounds/plugin.toml");
 
 #[test]
-fn the_sentence_of_the_row_names_the_scene_behind_the_conversation_in_the_pages_one_line() {
+fn the_sentence_of_the_row_names_the_scene_behind_the_whole_thread_in_the_pages_one_line() {
     let about = terminal_page::THREAD_BACKGROUND_ABOUT;
-    for word in ["scene", "conversation"] {
+    for word in ["scene", "whole Thread"] {
         assert!(about.contains(word), "the sentence names the {word}: {about:?}");
     }
     assert!(!about.contains("first message"), "no word says that the background goes with the first message, since a scene stays: {about:?}");

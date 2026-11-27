@@ -72,10 +72,11 @@ fn a_group_that_has_no_entry_has_no_heading_and_no_row_is_laid_across_two_groups
     // Seven for a dark look: a row of five and a row of two, and the row that follows begins on its own line.
     let many: Vec<Made> = (0..5).map(|_| Anywhere).chain((0..7).map(|_| ForDark)).chain([ForLight]).collect();
     let laid = lines(&many);
-    assert_eq!(laid[2], tiles(&[5, 6, 7, 8, 9]));
-    assert_eq!(laid[3], tiles(&[10, 11]));
-    assert_eq!(laid[4], Line::Heading(ForLight));
-    assert_eq!(laid[5], tiles(&[12]));
+    assert_eq!(laid[2], Line::Heading(ForDark));
+    assert_eq!(laid[3], tiles(&[5, 6, 7, 8, 9]));
+    assert_eq!(laid[4], tiles(&[10, 11]));
+    assert_eq!(laid[5], Line::Heading(ForLight));
+    assert_eq!(laid[6], tiles(&[12]));
     assert!(laid.iter().all(|line| !matches!(line, Line::Tiles(row) if row.len() > COLUMNS)), "a row is five at the most");
 }
 

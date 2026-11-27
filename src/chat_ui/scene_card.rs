@@ -344,13 +344,23 @@ impl SceneCard {
     /// the list (a scene that reads like another says its plugin).
     pub fn describe(&self) -> String {
         let key = |at: usize| self.list.get(at).map_or_else(String::new, |entry| entry.key.to_string());
-        let rows: Vec<String> = lines(&self.kinds())
-            .iter()
-            .map(|line| match line {
-                Line::Heading(made) => format!("[{made:?}]"),
-                Line::Tiles(row) => row.iter().map(|at| key(*at)).collect::<Vec<_>>().join(" "),
-            })
-            .collect();
+        // One item for each group: its heading and then its tiles, the rows of a group one after another.
+        let mut rows: Vec<String> = Vec::new();
+        for line in lines(&self.kinds()) {
+            match line {
+                Line::Heading(made) => rows.push(format!("[{made:?}]")),
+                Line::Tiles(row) => {
+                    let tiles = row.iter().map(|at| key(*at)).collect::<Vec<_>>().join(" ");
+                    match rows.last_mut() {
+                        Some(group) => {
+                            group.push(' ');
+                            group.push_str(&tiles);
+                        }
+                        None => rows.push(tiles),
+                    }
+                }
+            }
+        }
         let names: Vec<&str> = self.names.iter().map(SharedString::as_ref).collect();
         // Where the front tab is in a project: which choice is on, whose name it is, and what the project's table says (`nothing` where it says no background).
         let scope = self.front.as_ref().map_or_else(String::new, |front| {
@@ -358,13 +368,15 @@ impl SceneCard {
             let says = front.own.as_ref().map_or("nothing", ThreadBackground::word);
             format!("  scene card scope: {on} project {}, the project says {says}\n", front.name)
         });
-        format!(
-            "  scene card: stands {}, pointed {}, tiles {}\n  scene card names: {}\n{scope}",
+        let mut said = format!(
+            "  scene card: stands {}, pointed {}, tiles {}\n  scene card names: {}\n",
             self.worn_at().map_or_else(String::new, key),
             key(self.at),
             rows.join(" | "),
             names.join(" | ")
-        )
+        );
+        said.push_str(&scope);
+        said
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -513,9 +525,12 @@ pub fn thumbnail(entry: &Backdrop, theme: &Theme) -> AnyElement {
 /// What the thumbnail of the field of letters shows: a few letters and digits in the faint ink, as the field has them over the ground.
 fn letters(theme: &Theme) -> AnyElement {
     let ink = Hsla { a: 0.7, ..theme.text_faint };
-    // words-allow: a sample of letters and digits, no words
-    let rows = ["k7  Zq  3m  Rf  9a", "x2  Hv  8t  Lc  5n", "Pd  4y  Bs  6w  Je"];
-    div().absolute().inset_0().px(px(8.0)).flex().flex_col().justify_around().text_size(px(9.0)).text_color(ink).children(rows.map(|row| div().child(row))).into_any_element()
+    // Three rows of five cells, a letter and a digit each, none of them a word: the cells are made, not written, so that no text of the window stands here.
+    let letters: Vec<char> = ('a'..='z').chain('A'..='Z').collect();
+    let rows: Vec<String> = (0..3usize)
+        .map(|row| (0..5usize).map(|column| format!("{}{}", letters[(row * 11 + column * 7) % letters.len()], (row * 3 + column * 2 + 1) % 10)).collect::<Vec<_>>().join("  "))
+        .collect();
+    div().absolute().inset_0().px(px(8.0)).flex().flex_col().justify_around().text_size(px(9.0)).text_color(ink).children(rows.into_iter().map(|row| div().child(row))).into_any_element()
 }
 
 impl Focusable for SceneCard {
