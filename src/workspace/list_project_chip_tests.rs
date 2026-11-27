@@ -60,9 +60,11 @@ fn the_list_has_the_strips_chip_in_a_second_row_and_its_menu_leaves_only_the_tab
         click(cx, handle, "strip-scope-", "strip-scope-chip");
         settle(cx);
         let menu = spots(cx, handle, "strip-scope-");
-        for name in ["strip-scope-filter", "strip-scope-all", "strip-scope-row-0", "strip-scope-row-1", "strip-scope-row-2", "strip-scope-open-folder", "strip-scope-add-computer", "strip-scope-earlier"] {
+        for name in ["strip-scope-filter", "strip-scope-all", "strip-scope-row-0", "strip-scope-row-1", "strip-scope-row-2", "strip-scope-open-folder", "strip-scope-add-computer"] {
             assert!(menu.contains_key(name), "{name} is a line of the menu: {:?}", menu.keys().collect::<Vec<_>>());
         }
+        // MENDED to the new fact (his A1146d, rule 8): the line `Past sessions…` is gone; the list holds the past sessions as rows, and its funnel has the switch.
+        assert!(!menu.contains_key("strip-scope-earlier"), "the menu has no line for the sessions: {:?}", menu.keys().collect::<Vec<_>>());
         assert_eq!(hangs_from(cx, &view), Some((at_rest[0], at_rest[1] + at_rest[3] + 2.0)), "the menu hangs two points under the chip, at its left edge");
         assert!(menu["strip-scope-filter"][1] >= at_rest[1] + at_rest[3], "its field is under the chip: {:?} {at_rest:?}", menu["strip-scope-filter"]);
 
@@ -139,9 +141,10 @@ fn with_one_project_the_chip_is_drawn_and_its_menu_lists_that_project_and_the_do
     click(cx, handle, "strip-scope-", "strip-scope-chip");
     settle(cx);
     let menu = spots(cx, handle, "strip-scope-");
-    for name in ["strip-scope-filter", "strip-scope-row-0", "strip-scope-open-folder", "strip-scope-add-computer", "strip-scope-earlier"] {
+    for name in ["strip-scope-filter", "strip-scope-row-0", "strip-scope-open-folder", "strip-scope-add-computer"] {
         assert!(menu.contains_key(name), "{name} is a line of the menu: {:?}", menu.keys().collect::<Vec<_>>());
     }
+    assert!(!menu.contains_key("strip-scope-earlier"), "and none for the sessions (his A1146d): {:?}", menu.keys().collect::<Vec<_>>());
     assert!(!menu.contains_key("strip-scope-all"), "`All projects` would only say the project again: {:?}", menu.keys().collect::<Vec<_>>());
     assert!(!menu.contains_key("strip-scope-row-1"), "alpha is the one project: {:?}", menu.keys().collect::<Vec<_>>());
 }

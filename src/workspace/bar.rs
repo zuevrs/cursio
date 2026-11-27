@@ -428,7 +428,7 @@ impl Workspace {
     /// A983c: with the tabs along the top this is the door to the older sessions; `build311_horizontal_project_chip` had taken it out and left a line of a menu only). The sessions are a card
     /// that hangs from it (`sessions_door.rs`, his A1089a: they had a panel at the left of the panes until then). It is lit while the card is up, a press opens the card and a second press
     /// puts it away (`toggle_sessions`), and a right press offers to hide it. The tip says what a press does now, with the keys (the key opens the card and gives it the keyboard; the second
-    /// press is the button's). The chip's menu line `Past sessions…` (`strip_scope.rs`), ⇧⌘S, the palette and a line of the `...` menu are the other ways to the sessions.
+    /// press is the button's). ⇧⌘S, the palette and a line of the `...` menu are the other ways to the sessions.
     pub(super) fn sessions_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let open = self.sessions_card_open();
         probe::named(
@@ -1515,7 +1515,7 @@ impl Workspace {
             // The capsule of Back and Forward, when the switch is on (`nav_buttons.rs`): after the clock, before the chip of the scope.
             .children(nav)
             // The chip that names the strip's project (`strip_scope.rs`) is the first thing of the strip, before the machines: its menu is where a person picks the project whose tabs
-            // the strip shows, and the past sessions are a line of it as well (`Past sessions…`).
+            // the strip shows.
             .children(scope_chip)
             // The strip's pieces stand here, in the bar's row, unless the strip is at the window's foot (`strip_below`: then they go to the row there) or is hidden and has not come.
             .map(|this| {
