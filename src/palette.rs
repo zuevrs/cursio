@@ -74,6 +74,10 @@ mod set_tests;
 #[cfg(test)]
 mod pane_rows_tests;
 
+// What a row of the one search calls the folder of a hit: a Thread's own folder is its two words (his A1131a).
+#[cfg(test)]
+mod scratch_name_tests;
+
 // The word that a person types to clone a repository.
 #[cfg(test)]
 mod clone_word_tests;
@@ -3235,11 +3239,12 @@ pub struct Sources {
 }
 
 impl Sources {
-    /// What the project at `folder` is called in a row of the palette: the words that were given it, else the name of its folder.
+    /// What the project at `folder` is called in a row of the palette: the words that were given it, else the name of its folder, and for the folder that was made for a Thread with no project, which
+    /// keeps its date and id on the disk, the two words that its chip and its tab say (`thread_scratch::display_name`).
     pub fn project_name(&self, folder: &Path) -> String {
         match self.labels.iter().find(|(root, _)| crate::os_fs::same_place(root, folder)) {
             Some((_, label)) => label.clone(),
-            None => crate::projects::name_of(folder),
+            None => crate::thread_scratch::display_name(folder).unwrap_or_else(|| crate::projects::name_of(folder)),
         }
     }
 }
