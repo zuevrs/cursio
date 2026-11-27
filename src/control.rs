@@ -2464,6 +2464,7 @@ fn wait_rich_with(
     as_json: bool,
 ) -> Done {
     let started = Instant::now();
+    let mut pace = wait_pace::Pace::new(started);
     let mut matched_pane = None;
     let result = (|| -> Done {
         loop {
@@ -2492,7 +2493,12 @@ fn wait_rich_with(
                 }
                 return Ok(EXIT_TIMEOUT);
             }
-            std::thread::sleep(POLL);
+            // The next look comes soon while what the panes say changes and a second apart once nothing has for ten (`wait_pace`); a time limit is kept to the moment, not to the next look.
+            let mut nap = pace.after(Instant::now(), targets, &explained);
+            if let Some(limit) = timeout {
+                nap = nap.min(limit.saturating_sub(started.elapsed()));
+            }
+            std::thread::sleep(nap);
         }
     })();
     if let Some(from) = caller {
@@ -4304,6 +4310,9 @@ mod run_verb;
 
 /// `cursio workflow`: where a run of several steps stands, kept by the session server across a restart (b2778).
 mod workflow_verb;
+
+/// How often `cursio wait` looks at its panes: a quarter of a second while what they say changes, a second once it has stood still for ten (b4278).
+mod wait_pace;
 
 /// `cursio machine list`: the Computers of the config by name and kind, and what asking each of them says (build145, t7).
 pub(crate) mod machine_list;
