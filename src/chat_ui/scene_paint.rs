@@ -18,7 +18,8 @@
 //! shows whole; a bright one on a dark look, or a dark one on a light look, shows quietly, and the words read in every case. What was measured is kept with the pictures it was measured on and with the
 //! colours of the look (a look that changes measures again), so a frame looks at no pixel.
 //!
-//! THE CLOCK AND THE MOTION. The scene lives by the field's clock (`rhythm`) as the pictures of `backdrops` do: it comes over 0.4 s once its pictures are all read, is dissolved by the first message, follows
+//! THE CLOCK AND THE MOTION. The scene lives by the field's clock (`rhythm`) as the pictures of `backdrops` do: it comes over 0.4 s once its pictures are all read, STAYS behind the Thread when the first message comes (the
+//! veil then rises from the empty room's strength to a conversation's over half a second: `backdrops::Calm`, `CONVERSATION_SHARE`; a state or a sheet over the pane dissolves it), follows
 //! the pointer only while the window is in front and this pane has the keyboard, and rests after twenty seconds without input with its layers where they lie. A window that asked for less motion and a
 //! scripted run (`widgets::moves()`) draw the still picture: every layer at rest with no depth, whole at once, the same in every frame; a scene that says `reduced_motion = "off"` draws nothing there, the
 //! plain ground. A picture that is still being read draws nothing yet (a scene never shows with only some of its layers), and one that cannot be decoded is left out and the others are drawn.
@@ -195,6 +196,9 @@ pub struct State {
     stepped: Option<Instant>,
     ready: Option<Instant>,
     measured: Option<Measured>,
+    /// How calm the background of the Thread stands (`backdrops::Calm`): it belongs to the Thread and not to the scene, so a change of the scene does not start it over, and the pictures of
+    /// `backdrops` that are drawn by code keep theirs here too.
+    calm: backdrops::Calm,
 }
 
 /// The scene a state is of: the plugin's id and the scene's, and its layers as they were read.
@@ -238,6 +242,8 @@ struct Input<'a> {
     /// Whether the pointer counts (the pane may move) and whether this is the still picture.
     follows: bool,
     still: bool,
+    /// How calm the Thread asks the scene to stand: 0 in the empty room, 1 behind a conversation, none where it is on its way out and keeps what it had (`backdrops::calm_of`).
+    calm: Option<f32>,
     now: Instant,
 }
 
@@ -246,6 +252,8 @@ struct Input<'a> {
 struct Output {
     placed: Vec<Placed>,
     share: f32,
+    /// How calm the scene stands in this frame: `backdrops::calmed` of it is what is left of `share` behind a conversation.
+    calm: f32,
     fade: f32,
     #[cfg(test)]
     pull: [f32; 2],
@@ -263,7 +271,7 @@ impl State {
     /// last frame, and the scene is measured when its pictures are first all there (or the look changed).
     fn frame(&mut self, input: &Input<'_>) -> Option<Output> {
         if !self.pictures.as_ref().is_some_and(|held| held.is_of(input.scene)) {
-            *self = State { pictures: Some(Kept::of(input.scene)), ..State::default() };
+            *self = State { pictures: Some(Kept::of(input.scene)), calm: self.calm, ..State::default() };
         }
         if input.pictures.iter().any(|picture| matches!(picture, Picture::Reading)) {
             return None;
@@ -280,6 +288,7 @@ impl State {
             return None;
         }
         let share = self.share(input.theme, &images);
+        let calm = self.calm.step(input.calm, input.now, input.still);
         let ready = *self.ready.get_or_insert(input.now);
         let arrived = if input.still { 1.0 } else { rhythm::arrival(since(ready, input.now)) };
         let target = if input.still || !input.follows { [0.0; 2] } else { pull(input.pointer, input.room, (input.awake * FOLLOW_RISE).min(1.0)) };
@@ -312,13 +321,19 @@ impl State {
         Some(Output {
             placed,
             share,
+            calm,
             fade: input.fade * arrived,
             #[cfg(test)]
             pull: target,
             #[cfg(test)]
             spring: self.spring.at(),
-            settled: self.spring.is_at(target) && arrived >= 1.0,
+            settled: self.spring.is_at(target) && arrived >= 1.0 && self.calm.is_at(input.now),
         })
+    }
+
+    /// The calm of the Thread, which the pictures of `backdrops` that are drawn by code keep here as the scenes do.
+    pub fn calm_mut(&mut self) -> &mut backdrops::Calm {
+        &mut self.calm
     }
 
     /// How much of the scene the words bear: what was measured of these pictures in this look, or the measure now (the pictures that were read are looked at once, and again only when they or the colours of
@@ -345,9 +360,10 @@ impl State {
 // ---- the painter -----------------------------------------------------------------------------------------------
 
 /// Paints a frame: the layers from the back to the front, each in the box of its own over the card (the visible part is the card, with its corners), and over them the veil in the pane's colour, which
-/// leaves `share` times `fade` of the pictures. Nothing is painted where that is less than a quad is worth.
+/// leaves `share` times `fade` of the pictures, and of that what the calm leaves (`backdrops::calmed`: less behind a conversation than in the empty room). Nothing is painted where that is less than a
+/// quad is worth.
 fn paint(output: &Output, card: Rect, radius: f32, theme: &Theme, bounds: Bounds<Pixels>, window: &mut Window) {
-    let shown = output.share * output.fade;
+    let shown = output.share * backdrops::calmed(output.calm) * output.fade;
     if shown < MIN_ALPHA {
         return;
     }
@@ -376,6 +392,8 @@ pub struct Painted {
     /// How much of the scene the words bear, how much of it the clock showed, where the pointer pulled and where the spring was.
     pub share: f32,
     pub fade: f32,
+    /// How calm the scene stood: 0 in the empty room, 1 behind a conversation.
+    pub calm: f32,
     pub pull: [f32; 2],
     pub spring: [f32; 2],
     pub awake: f32,
@@ -401,6 +419,8 @@ struct Frame {
     theme: Theme,
     awake: f32,
     fade: f32,
+    /// How calm the Thread asks the scene to stand (`backdrops::calm_of`).
+    calm: Option<f32>,
     /// Whether the pointer counts: the pane may move now (the window in front, the keyboard here) and the scene has a layer that follows it.
     follows: bool,
     /// Whether this is the still picture (a window that asked for less motion, a scripted run).
@@ -439,6 +459,7 @@ fn layer(frame: Frame, heard: Rc<Heard>, state: Rc<RefCell<State>>, view: WeakEn
                 fade: frame.fade,
                 follows: frame.follows,
                 still: frame.still,
+                calm: frame.calm,
                 now: rhythm::clock(cx),
             };
             let Some(output) = state.borrow_mut().frame(&input) else {
@@ -460,6 +481,7 @@ fn layer(frame: Frame, heard: Rc<Heard>, state: Rc<RefCell<State>>, view: WeakEn
                         card,
                         share: output.share,
                         fade: output.fade,
+                        calm: output.calm,
                         pull: output.pull,
                         spring: output.spring,
                         awake: frame.awake,
@@ -479,9 +501,10 @@ fn layer(frame: Frame, heard: Rc<Heard>, state: Rc<RefCell<State>>, view: WeakEn
 }
 
 /// The layers of a plugin's scene for the frame the room's clock gave `shown` (none: the window may not move, so the picture is the still one, if the room is one that has it). `on` is whether this frame
-/// is a room that has a background: a plain empty Thread whose agent is up; `keyed` whether the pane may move (`paint::room`). Where neither is so, no layer is made (but for the 400 ms in which a
-/// background that was on dissolves). A scene that says `reduced_motion = "off"` makes none either where the window may not move: the plain ground.
-pub fn layers(view: &mut ChatView, scene: Arc<SceneData>, on: bool, keyed: bool, shown: Option<Shown>, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
+/// is a room that has a background (`backdrops::calm_of`: the empty room, or a conversation that no state or sheet covers) and `calm` how calm the scene stands in it, 0 to 1 (none: it is on its way out);
+/// `keyed` whether the pane may move (`paint::room`). Where `on` is not so, no layer is made (but for the 400 ms in which a background that was on dissolves). A scene that says
+/// `reduced_motion = "off"` makes none either where the window may not move: the plain ground.
+pub fn layers(view: &mut ChatView, scene: Arc<SceneData>, on: bool, calm: Option<f32>, keyed: bool, shown: Option<Shown>, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
     let still = !widgets::moves();
     if still && scene.reduced_motion == ReducedMotion::Off {
         backdrops::forget();
@@ -489,6 +512,6 @@ pub fn layers(view: &mut ChatView, scene: Arc<SceneData>, on: bool, keyed: bool,
     }
     let Some((fade, moment)) = backdrops::clock_of(view, on, keyed, shown) else { return Vec::new() };
     let follows = keyed && !still && scene.travels();
-    let frame = Frame { scene, theme: view.theme, awake: moment.lit, fade, follows, still };
+    let frame = Frame { scene, theme: view.theme, awake: moment.lit, fade, calm, follows, still };
     vec![layer(frame, view.glyphs.heard(), view.glyphs.scene(), cx.entity().downgrade())]
 }
