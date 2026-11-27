@@ -498,6 +498,8 @@ pub fn through_cmd_for(shell: &Path, line: &str, found: impl Fn(&str) -> Option<
         return line.to_string();
     }
     let body = line.trim_end_matches(['\r', '\n']);
+    // A line that ends its pane with its program (`PROGRAM; exit`, which the scheduler types and `with_exit_for` spells for the shell) is read for the program before that exit.
+    let body = body.strip_suffix(if dialect == Dialect::PowerShell { "; exit $LASTEXITCODE" } else { "; exit" }).unwrap_or(body);
     if dialect == Dialect::PowerShell {
         let commands = commands_of(body);
         if commands.len() > 1 {
@@ -773,6 +775,9 @@ mod hook_shells_tests;
 /// The line of more than one command typed into PowerShell (b1552).
 #[cfg(test)]
 mod joiner_tests;
+/// The line of a schedule, which ends its pane with its program: a shim of npm is read before the exit.
+#[cfg(test)]
+mod exit_shim_tests;
 #[cfg(test)]
 mod outside_tests;
 /// The places that `cursio doctor` says the hooks are silent for: the ones that the line outside a pane is not written with (b2461).
