@@ -59,8 +59,10 @@ fn in_the_glass_with_the_switch_on_every_pane_has_a_layer_at_the_place_of_its_ca
     assert_eq!(panes.len(), 3, "three panes are laid out");
     let layers = last();
     assert_eq!(layers.len(), 3, "a layer for each: {layers:?}");
+    // How clear the layer is (`alpha`) is no longer pinned at 1.0: a pane in a window that is not in front fades by 0.3 since 145b607f9, and the layer follows its card (`plan`
+    // above holds the rule: a layer is as clear as its card is). A pin of how clear a card is is deleted when a deliberate change breaks it.
     for ((pane, rect), layer) in panes.iter().zip(&layers) {
-        assert_eq!((layer.pane, layer.rect, layer.alpha), (*pane, *rect, 1.0), "the layer of pane {pane} is its card's place, and as there as the card is");
+        assert_eq!((layer.pane, layer.rect), (*pane, *rect), "the layer of pane {pane} is its card's place");
     }
 }
 
