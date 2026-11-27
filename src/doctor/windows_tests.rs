@@ -19,6 +19,9 @@ fn windows() -> Facts {
         ],
         git: Some(r"%ProgramFiles%\Git\cmd\git.exe".into()),
         hooks_silent: Vec::new(),
+        posix_status_line: None,
+        status_bash: None,
+        wider_bash: None,
     }
 }
 
@@ -387,4 +390,45 @@ fn the_doctor_calls_a_hook_silent_exactly_when_the_line_it_is_set_to_run_has_no_
     let silent = crate::hooks::silent_places();
     let outside = crate::hooks::run_for("claude").contains("Test-Path -LiteralPath");
     assert_eq!(silent.is_empty(), outside, "{silent:?}");
+}
+
+/// A status line of the person's own that was written for bash.
+const OWN_LINE: &str = "bash ~/.claude/statusline.sh";
+
+#[test]
+fn a_status_line_written_for_bash_where_no_bash_is_found_is_something_to_put_right_and_names_the_line_and_the_bash_to_name() {
+    // No line, or a line for PowerShell: nothing is said, and Windows says the nine lines it was.
+    let quiet = lines(&on_windows(windows()));
+    assert!(quiet.iter().all(|line| line.what != "status line"), "{}", render(&quiet).0);
+    assert_eq!(places(&windows()).len(), 9);
+    for (written, told) in [(OWN_LINE, true), ("powershell -File x.ps1", false), ("pwsh -NoProfile -Command \"Get-Date | Out-String\"", false), ("sh -c 'echo hi'", true)] {
+        let facts = Facts { posix_status_line: Some(written.to_string()).filter(|own| crate::limits::looks_posix(own)), ..windows() };
+        let all = lines(&on_windows(facts));
+        assert_eq!(all.iter().any(|line| line.what == "status line"), told, "{written}");
+    }
+    // A line written for bash and no bash found: one line more, to put right, with the line as the person wrote it.
+    let facts = Facts { posix_status_line: Some(OWN_LINE.into()), ..windows() };
+    assert_eq!(places(&facts).len(), 10, "one line more, and one only");
+    let all = lines(&on_windows(facts));
+    let (text, fine) = render(&all);
+    let line = the(&all, "status line");
+    assert_eq!(line.mark, Mark::Fix);
+    assert!(!fine, "something to put right is not a doctor that is content:\n{text}");
+    assert!(line.says.contains(OWN_LINE), "the line as the person wrote it: {}", line.says);
+    assert!(!line.says.contains('\n'), "{}", line.says);
+    let fix = line.fix.as_deref().expect("it says what puts it right");
+    assert!(fix.contains("CLAUDE_CODE_GIT_BASH_PATH"), "the variable that Claude Code reads for its bash: {fix}");
+    assert!(!fix.starts_with("setx"), "no bash was found, so there is no file to name: {fix}");
+    // Where a wider look found one, the fix is a command that names it, with the file in quotes.
+    const FOUND: &str = r"C:\Program Files\Git\bin\bash.exe";
+    let named = lines(&on_windows(Facts { posix_status_line: Some(OWN_LINE.into()), wider_bash: Some(FOUND.into()), ..windows() }));
+    assert_eq!(the(&named, "status line").fix.as_deref(), Some(format!("setx CLAUDE_CODE_GIT_BASH_PATH \"{FOUND}\"").as_str()));
+}
+
+#[test]
+fn a_status_line_written_for_bash_where_a_bash_is_found_for_it_says_nothing() {
+    let found = Facts { posix_status_line: Some(OWN_LINE.into()), status_bash: Some(r"C:\Program Files\Git\bin\bash.exe".into()), wider_bash: None, ..windows() };
+    assert_eq!(places(&found).len(), 9, "the line runs in a bash: nothing is wrong");
+    let all = lines(&on_windows(found));
+    assert!(all.iter().all(|line| line.what != "status line"), "{}", render(&all).0);
 }

@@ -27,6 +27,12 @@ pub struct Facts {
     pub git: Option<String>,
     /// The places that the line of a hook outside a pane is not written with (`hooks::silent_places`), as they are, so that the mark in a name is there to be seen: none where it is written.
     pub hooks_silent: Vec<String>,
+    /// The status line of the person's own that Cursio runs inside its own, as it was saved, when it looks written for bash (`limits::looks_posix`): none where there is none or it does not.
+    pub posix_status_line: Option<String>,
+    /// The bash that Cursio runs that status line in (`limits::original_bash`), as a person reads a place: none where it found none, and the line goes to the shell of a pane.
+    pub status_bash: Option<String>,
+    /// A bash of Git for Windows that a wider look finds (`limits::git_bash`), as a person reads a place: what `CLAUDE_CODE_GIT_BASH_PATH` could name where `status_bash` is none.
+    pub wider_bash: Option<String>,
 }
 
 /// The shell of a pane, as it is handed to the system.
@@ -144,6 +150,10 @@ pub(super) fn places(facts: &Facts) -> Vec<Line> {
     if !facts.hooks_silent.is_empty() {
         lines.push(line(Mark::Off, "hooks outside a pane", hooks_silent_words(&facts.hooks_silent), None));
     }
+    // A status line that the person wrote for bash is run by Claude Code in its Git Bash; where Cursio finds none, it goes to the shell of a pane. One line, and none where there is no such status line or a bash is found.
+    if let Some(own) = facts.posix_status_line.as_deref().filter(|_| facts.status_bash.is_none()) {
+        lines.push(status_line_without_bash(own, facts.wider_bash.as_deref()));
+    }
     lines.push(line(Mark::Ok, "shells with marks", SHELLS_WITH_MARKS, None));
     lines.push(line(Mark::Off, "shells without marks", SHELLS_WITHOUT_MARKS, None));
     lines.push(line(Mark::Ok, "recycle bin", RECYCLE_BIN, None));
@@ -156,6 +166,20 @@ pub(super) fn hooks_silent_words(places: &[String]) -> String {
         "silent for {}: an agent that you start in a terminal of your own, and not in a pane of Cursio, cannot tell Cursio what it does, because its hook is written with these places as they are and a shell reads a mark in a name (such as & % ^ ! $ or a bracket) by its own rules; an agent in a pane is not touched; keep this program, and CURSIO_HOME where you set it, in folders whose names are a drive and plain letters, digits and spaces",
         places.join(" and ")
     )
+}
+
+/// What the line of a status line written for bash says where no bash was found for it: which line it is (as the person wrote it), that it goes to the shell of a pane, which reads it
+/// differently, and what puts it right: the variable that Claude Code reads for its own bash set to the one that a wider look found (`wider`), or Git for Windows got.
+pub(super) fn status_line_without_bash(own: &str, wider: Option<&str>) -> Line {
+    let fix = match wider {
+        Some(bash) => format!("setx CLAUDE_CODE_GIT_BASH_PATH \"{bash}\""),
+        None => tr!("install Git for Windows, or set CLAUDE_CODE_GIT_BASH_PATH to the bash.exe of the Git you have").to_string(),
+    };
+    let says = tr_f!(
+        "your own status line ({status}) looks written for bash, and Cursio found no Git Bash to run it in: it goes to the shell of a pane, which reads it differently, and the bar may print nothing",
+        status = own
+    );
+    line(Mark::Fix, "status line", says, Some(&fix))
 }
 
 /// The coding agents that were found, each with the file that was found for it (`claude.exe`, `cursor-agent.cmd`): a program on Windows has more
@@ -209,6 +233,9 @@ pub(super) fn gather(found: &[String]) -> Option<Facts> {
         agents: found.iter().filter_map(|name| crate::os_exec::find_in(name, &dirs).map(|file| (name.clone(), shown(&file)))).collect(),
         git: crate::disk::git().map(|at| shown(&at)),
         hooks_silent: crate::hooks::silent_places(),
+        posix_status_line: crate::limits::posix_original(&crate::limits::usage_dir()),
+        status_bash: crate::limits::original_bash().map(|at| shown(&at)),
+        wider_bash: crate::limits::git_bash().map(|at| shown(&at)),
     })
 }
 

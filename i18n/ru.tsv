@@ -8539,3 +8539,5 @@ Scene	Сцена
 For a dark theme	Для тёмной темы
 For a light theme	Для светлой темы
 Point at one to see it behind the Thread. Return chooses it, Escape puts the old one back	Наведите на сцену, чтобы увидеть её за Тредом. Return выбирает её, Escape возвращает прежнюю
+your own status line ({status}) looks written for bash, and Cursio found no Git Bash to run it in: it goes to the shell of a pane, which reads it differently, and the bar may print nothing	ваша строка состояния ({status}) похожа на написанную для bash, а Git Bash, чтобы запустить её, Cursio не нашёл: она уходит в оболочку панели, которая читает её иначе, и полоса может остаться пустой
+install Git for Windows, or set CLAUDE_CODE_GIT_BASH_PATH to the bash.exe of the Git you have	установите Git for Windows или задайте в CLAUDE_CODE_GIT_BASH_PATH путь к bash.exe вашего Git

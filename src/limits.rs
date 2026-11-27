@@ -547,17 +547,113 @@ pub(crate) fn claude_bash_in(variable: Option<std::ffi::OsString>, git: Option<&
     variable.filter(|named| !named.is_empty()).map(PathBuf::from).filter(|file| file.is_file()).or_else(|| git.and_then(git_bash_beside))
 }
 
+/// Whether a status line is looked for a bash in more places than Claude Code's own variable and the git that Cursio found (`git_bash`). OFF, and it stays off until a real Claude Code
+/// has been watched on a Windows that has Git Bash only where this finds it (a Scoop git, a Git for Windows in a folder of its own with only its `bash` on the PATH): which bash Claude
+/// Code itself runs a status line in there, and that this one is it, is not known from a stand-in, and a status line that is run by another bash than the one it was written for is
+/// worse than one that is not run by a bash at all. A real check is owed (it is on the list of the checks that need a real Claude Code), and whoever has made it flips this; with it OFF
+/// the line finds what it found before.
+#[cfg(windows)]
+const WIDE_BASH_LOOKUP: bool = false;
+
 /// The shell that runs the status line of the person, and the line as that shell reads it. On a Unix `/bin/sh`, as it was written out in place. On Windows the line was written
-/// for the bash that Claude Code starts it with (`bash ~/.claude/statusline.sh` is no line of PowerShell), so it goes to that bash where Cursio finds it (`claude_bash_in`: Claude
-/// Code's own variable, else Git's), and where it does not, to the shell of the pane, with the call operator put in front of a line that begins in quotes (`spelt_for`).
+/// for the bash that Claude Code starts it with (`bash ~/.claude/statusline.sh` is no line of PowerShell), so it goes to that bash where Cursio finds it (`original_bash`), and where it
+/// does not, to the shell of the pane, with the call operator put in front of a line that begins in quotes (`spelt_for`).
 fn original_shell(command: &str) -> (PathBuf, String) {
     #[cfg(windows)]
-    if let Some(bash) = claude_bash_in(std::env::var_os("CLAUDE_CODE_GIT_BASH_PATH"), crate::disk::git().as_deref()) {
+    let bash = original_bash();
+    #[cfg(not(windows))]
+    let bash = None;
+    original_shell_in(command, bash, crate::os_shell::plain_shell)
+}
+
+/// `original_shell` for the bash that was found (none where none was) and the shell of the pane, which is asked for only when there is no bash.
+fn original_shell_in(command: &str, bash: Option<PathBuf>, plain: impl FnOnce() -> PathBuf) -> (PathBuf, String) {
+    if let Some(bash) = bash {
         return (bash, command.to_string());
     }
-    let shell = crate::os_shell::plain_shell();
+    let shell = plain();
     let line = spelt_for(&shell, command);
     (shell, line)
+}
+
+/// The bash that the status line of the person goes to on Windows: what Claude Code's own variable names, else the one beside Git's `git` (`claude_bash_in`), and, only when
+/// `WIDE_BASH_LOOKUP` is on, the one that `git_bash` finds in the usual places of Git for Windows and on the PATH.
+#[cfg(windows)]
+pub(crate) fn original_bash() -> Option<PathBuf> {
+    let told = claude_bash_in(std::env::var_os("CLAUDE_CODE_GIT_BASH_PATH"), crate::disk::git().as_deref());
+    bash_by(WIDE_BASH_LOOKUP, told, git_bash)
+}
+
+/// `told` (what `claude_bash_in` found) where there is one; else, when `wide` is on, what `wider` finds, which is not asked when it is off or when `told` is there.
+#[cfg(any(windows, test))]
+fn bash_by(wide: bool, told: Option<PathBuf>, wider: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf> {
+    told.or_else(|| if wide { wider() } else { None })
+}
+
+/// The bash of a Git for Windows (or another of the family), looked for where `git_bash_beside` does not reach, for a person whose `git` is no part of it (a package manager's
+/// shim) or is not on the PATH: first the `cmd` folders of the usual setups (`win_git::folders`, `git_folders`), and then every `bash` that the folders of the PATH have, in their
+/// order (the list that `where bash` prints), each unless it is the launcher of WSL. They are told apart by where they stand and by nothing else: WSL's `bash.exe` is in the system's
+/// own folder (`System32`, `Sysnative`, `SysWOW64`) or is the alias that the Store keeps (`WindowsApps`), and it starts another computer's shell with other paths; the `bash` of Git
+/// for Windows, MSYS2 and Cygwin stands in a `bin` folder of a root that is their own.
+#[cfg(any(windows, test))]
+pub(crate) fn git_bash_in(git_folders: &[PathBuf], path: &[PathBuf]) -> Option<PathBuf> {
+    git_folders
+        .iter()
+        .find_map(|cmd| git_bash_beside(&cmd.join("git.exe")))
+        .or_else(|| crate::agents::find_all("bash", path).into_iter().find(|bash| !is_wsl_launcher(bash)))
+}
+
+/// `git_bash_in` for the places of this computer.
+#[cfg(windows)]
+pub(crate) fn git_bash() -> Option<PathBuf> {
+    git_bash_in(&crate::win_git::folders(|name| std::env::var_os(name)), &crate::agents::search_dirs())
+}
+
+/// Whether this `bash` is where WSL's is (see `git_bash_in`): in a folder of the system's own programs, or in the one that the Store keeps its aliases in. The names of the
+/// folders are compared as Windows compares them, without regard to case, wherever the system is installed.
+#[cfg(any(windows, test))]
+fn is_wsl_launcher(bash: &Path) -> bool {
+    let lower = |part: &std::ffi::OsStr| part.to_string_lossy().to_ascii_lowercase();
+    let Some(dir) = bash.parent() else { return false };
+    dir.iter().any(|part| lower(part) == "windowsapps") || dir.file_name().is_some_and(|name| matches!(lower(name).as_str(), "system32" | "sysnative" | "syswow64"))
+}
+
+/// Whether a status line looks written for a POSIX shell, and so will not be read the way Claude Code reads it by a PowerShell or a `cmd` (`doctor` says so on Windows where no
+/// bash was found for it): it begins with `bash`, `sh` or `jq` (the program, by whatever path and with or without `.exe`) or with a file that ends in `.sh`, or it names the person's
+/// home as `~/` at the start of a word, a command substitution `$(`, the tool `jq` anywhere as a word, or a pipe `|`. A line that begins with `powershell`, `pwsh` or `cmd`, with a
+/// `.ps1`, `.cmd` or `.bat` file, or with the call operator `&`, is written for the shells that Windows has, whatever it pipes or substitutes inside. It is a guess from the look of the
+/// text and reads nothing else.
+#[cfg(any(windows, test))]
+pub(crate) fn looks_posix(line: &str) -> bool {
+    let first = first_word(line);
+    let lower = first.to_ascii_lowercase();
+    let stem = lower.rsplit(['/', '\\']).next().unwrap_or("");
+    let stem = stem.strip_suffix(".exe").unwrap_or(stem);
+    if first == "&" || matches!(stem, "powershell" | "pwsh" | "cmd") || [".ps1", ".cmd", ".bat"].into_iter().any(|ending| stem.ends_with(ending)) {
+        return false;
+    }
+    if matches!(stem, "bash" | "sh" | "jq") || stem.ends_with(".sh") {
+        return true;
+    }
+    let home = line.match_indices("~/").any(|(at, _)| line[..at].chars().next_back().is_none_or(|before| before.is_whitespace() || matches!(before, '"' | '\'' | '=' | ':')));
+    let jq = line.split(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.'))).any(|word| word.eq_ignore_ascii_case("jq") || word.eq_ignore_ascii_case("jq.exe"));
+    home || jq || line.contains("$(") || line.contains('|')
+}
+
+/// The first word of a line: what its first quote closes where it begins in one, else up to the first blank.
+#[cfg(any(windows, test))]
+fn first_word(line: &str) -> &str {
+    let line = line.trim_start();
+    match line.chars().next() {
+        Some(quote @ ('"' | '\'')) => line[1..].split(quote).next().unwrap_or(""),
+        _ => line.split_whitespace().next().unwrap_or(""),
+    }
+}
+
+/// The status line of the person that `looks_posix`, as it was saved (`ORIGINAL_FILE`), when there is one in the folder `usage`: what `doctor` tells on Windows.
+#[cfg(any(windows, test))]
+pub(crate) fn posix_original(usage: &Path) -> Option<String> {
+    original_command(usage).filter(|line| looks_posix(line))
 }
 
 /// Runs the status line command that the user had, with what Claude Code gave, and gives back what it printed, as
@@ -569,11 +665,16 @@ fn run_original(command: &str, input: &[u8]) -> Option<Vec<u8>> {
 /// `run_original` for a limit that is given. A line that has not printed all it has by then is ended and is no line: None, as for a line that cannot be started, so that
 /// what the bar says is the limits that Cursio has. What it printed when it ended in time is given back as it was, whatever its code.
 pub(crate) fn run_original_within(command: &str, input: &[u8], limit: Duration) -> Option<Vec<u8>> {
-    // (It is told that it is inside Cursio's: see `statusline_command`.)
     let (shell, line) = original_shell(command);
-    let mut original = crate::os_exec::command(&shell);
-    original.args(crate::os_shell::command_args(&shell));
-    crate::os_shell::push_line(&mut original, &shell, &line);
+    run_line_in(&shell, &line, input, limit)
+}
+
+/// `run_original_within` for the shell and the line as it reads it, which `original_shell` chose.
+fn run_line_in(shell: &Path, line: &str, input: &[u8], limit: Duration) -> Option<Vec<u8>> {
+    // (It is told that it is inside Cursio's: see `statusline_command`.)
+    let mut original = crate::os_exec::command(shell);
+    original.args(crate::os_shell::command_args(shell));
+    crate::os_shell::push_line(&mut original, shell, line);
     let mut child = original.env(INSIDE, "1").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut stdin = child.stdin.take()?;
     let mut stdout = child.stdout.take()?;
@@ -2043,3 +2144,7 @@ mod hostile_times_tests;
 /// The switch that turns every bar from what is used to what is left (`limits_left`, b2780).
 #[cfg(test)]
 mod left_tests;
+
+// Which bash the status line of the person goes to on Windows, how a line written for bash is told from one that is not, and what the doctor needs of both.
+#[cfg(test)]
+mod status_line_bash_tests;
