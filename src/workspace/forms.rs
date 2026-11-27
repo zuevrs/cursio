@@ -1140,12 +1140,14 @@ impl Workspace {
         let dir = crate::config::data_dir();
         let folder = cwd.clone();
         let kept = bridging.clone();
+        // Read here, on the window's own thread: the wait ends when the agent has answered, or has ended, and this is only how long an agent that says nothing is waited for.
+        let ceiling = lookup_ceiling();
         cx.spawn(async move |this, cx| {
             let (found, bridged) = cx
                 .background_executor()
                 .spawn(async move {
                     if let Some(asker) = &asker {
-                        let _ = crate::asked::refresh_direct(&dir, &cwd, asker, crate::asked::WITHIN_SWITCH);
+                        let _ = crate::asked::refresh_direct(&dir, &cwd, asker, ceiling);
                     }
                     let found = sessions::live_of(product, None, &dir, &cwd, since, &held);
                     // The session that was found is brought to the store of the form that opens, once the old program has ended.
@@ -1189,6 +1191,38 @@ impl Workspace {
 
 /// How long before the pane noticed the agent that its files may have been written: the time that is looked back from.
 const SWITCH_FOUND_SLACK: Duration = Duration::from_secs(5);
+
+#[cfg(test)]
+thread_local! {
+    /// What a test says the ceiling of the lookup is, on its own thread (`lookup_ceiling`): an agent that never answers cannot be waited for twenty seconds in a test.
+    static TEST_CEILING: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// How long the lookup of a switch waits at the most for the agent to say which conversation the screen was in: `asked::WITHIN_SWITCH`, the same in the app and in
+/// a test. A test that has to see the wait run out says a shorter time of its own (`ceiling_for_test`) and never changes the value of the app.
+fn lookup_ceiling() -> Duration {
+    #[cfg(test)]
+    if let Some(within) = TEST_CEILING.with(std::cell::Cell::get) {
+        return within;
+    }
+    crate::asked::WITHIN_SWITCH
+}
+
+/// The ceiling of the lookup is `within` on this test's thread until the guard is dropped.
+#[cfg(test)]
+fn ceiling_for_test(within: Duration) -> CeilingGuard {
+    CeilingGuard(TEST_CEILING.with(|slot| slot.replace(Some(within))))
+}
+
+#[cfg(test)]
+struct CeilingGuard(Option<Duration>);
+
+#[cfg(test)]
+impl Drop for CeilingGuard {
+    fn drop(&mut self) {
+        TEST_CEILING.with(|slot| slot.set(self.0.take()));
+    }
+}
 
 /// The agent that is in front in a pane that tells no conversation, when it is one that has two forms (see
 /// `sessions::Product`): the program that runs (`claude`, `omp`, `cursor-agent`, `opencode`: the name it was started by, which
@@ -1425,6 +1459,12 @@ mod switch_unwritten_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_guess_tests.rs"]
 mod switch_guess_tests;
+
+// The press of `Show Thread` on a screen waits for the agent to say which conversation the screen was in, as long as it takes it up to the ceiling (his A1135b).
+// Its stand-in agents are shell scripts, so the file is for a Unix.
+#[cfg(all(test, feature = "offscreen", unix))]
+#[path = "switch_lookup_slow_tests.rs"]
+mod switch_lookup_slow_tests;
 
 // A Thread that went on with another agent and was not spoken to since keeps its rows over a trip to the agent's own screen and back.
 #[cfg(all(test, feature = "offscreen"))]
