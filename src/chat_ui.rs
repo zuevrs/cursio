@@ -154,6 +154,8 @@ mod scroll_log;
 // The list of the Thread: the library's scroller with the range of its wheel mask taken with the list's padding in it (`fix162_thread_scroll_jumps`).
 mod scroller;
 use scroller::{MessageScroller, MessageScrollerState};
+// What VoiceOver and Narrator say of the Thread: a name and a role for each row, and the line of the work as a status.
+mod screen_reader;
 mod selection;
 pub(crate) use selection::{BAR_CONTEXT, QuoteSelection};
 mod slash;

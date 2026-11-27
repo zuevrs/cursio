@@ -925,6 +925,8 @@ pub struct MessageScroller {
     kind: Option<RowKind>,
     /// The same for the record of the frames that were slow (`with_slow_kind`), which tells more kinds.
     slow_kind: Option<super::slow_frames::Kind>,
+    /// What a screen reader calls the list (`with_reader_name`); none: the list has no name.
+    reader_name: Option<SharedString>,
 }
 
 impl MessageScroller {
@@ -948,7 +950,14 @@ impl MessageScroller {
             foot: None,
             kind: None,
             slow_kind: None,
+            reader_name: None,
         }
+    }
+
+    /// What a screen reader calls the list when it comes into it: the list is a log to the reader, and a log that has no name is only a group.
+    pub fn with_reader_name(mut self, name: impl Into<SharedString>) -> Self {
+        self.reader_name = Some(name.into());
+        self
     }
 
     /// What kind of row the row at a number is, as one word of `scroll_jumps::KINDS`: the record of a page that jumped tells it beside the number of the row that was judged. The scroller
@@ -1139,8 +1148,10 @@ impl RenderOnce for MessageScroller {
 
         let viewport = div()
             .id((root_id.clone(), "viewport"))
-            // Appended rows are announced as a log region.
+            // To a reader the list is a log: it moves through the rows in the order they stand. The role announces nothing of what is added to it (that is a live region's
+            // to do, and a row that is written word by word would be said again at each word); the line of the work is the one status (`screen_reader`).
             .role(Role::Log)
+            .when_some(self.reader_name, |this, name| this.aria_label(name))
             .size_full()
             .min_h_0()
             .min_w_0()

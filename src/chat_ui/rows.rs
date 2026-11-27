@@ -593,7 +593,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     // What can be done with a message is its buttons, which fade in while the pointer is over the message (its whole column: `pointer_here` tells it) or
     // the keyboard is among them: in the corner of what the user said, and in a row under the agent's answer.
     let own = |cx: &mut App| -> AnyElement {
-        match item {
+        let element = match item {
             Item::User { text, files, .. } => {
                 // The first message of a Thread that went on in its own pane with another agent is a small card, not a box of the person's words.
                 let carried = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| carried::facts_of(&log.items, ix))).ok().flatten();
@@ -627,16 +627,18 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
                 // The line at the end of a turn that changed files has the way back (`Undo All`, through this very checkpoint): a second
                 // line with another one would say it twice, so this one has no height (the item is still there for the line to use).
                 let yields = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().is_some_and(|log| turn::checkpoint_yields(&log.items, ix, &super::govern::folder_of(&log.cwd)))).unwrap_or(false);
+                // A line with no height says nothing to a reader either.
                 if yields {
-                    div().w_full().h(px(0.0)).into_any_element()
-                } else {
-                    undo::checkpoint_row(ix, crate::chat_checkpoint::Turn { root: root.into(), scope: scope.clone(), n: *turn }, *files, theme, view, cx)
+                    return div().w_full().h(px(0.0)).into_any_element();
                 }
+                undo::checkpoint_row(ix, crate::chat_checkpoint::Turn { root: root.into(), scope: scope.clone(), n: *turn }, *files, theme, view, cx)
             }
             Item::Undone { words, .. } => undo::undone_row(words, theme),
             Item::Git(row) => git_turn_card::draw(ix, row, theme, mono, view, cx),
             Item::Help(card) => help_card::draw(ix, card, theme, mono, view, cx),
-        }
+        };
+        // What a screen reader reads of the row is its name (`screen_reader`); where none reads, this is the element as it was.
+        super::screen_reader::voiced(element, item, ix, view, window, cx)
     };
     // Where motion is wanted, a row that has just come fades in.
     let arrival = view.read_with(cx, |this, _| this.arrival(ix)).ok().flatten();
@@ -2098,6 +2100,10 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
         // It may be narrower than its words (they are cut short with an ellipsis): a flex item is never narrower than what it holds unless it says so (`min_w_0`).
         let line = div()
             .id(("fold", ix))
+            // A reader says what the line says, and that a press opens or shuts the rows under it (`screen_reader`).
+            .role(gpui_kit::Role::Button)
+            .aria_label(SharedString::from(phrase.plain()))
+            .aria_expanded(open)
             .relative()
             .flex()
             .items_center()
@@ -2143,7 +2149,11 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
             });
         // A line that a press opens is a stop of the Tab key, Enter and Space open it, and the ring is drawn for the keyboard only.
         let line = crate::controls::key_stop(line, &stop, format!("chat-fold-{ix}"), &theme);
-        div().w_full().min_w_0().flex().child(named(line, move || format!("chat-fold-{ix}"))).into_any_element()
+        let line = named(line, move || format!("chat-fold-{ix}"));
+        // What a reader finds on the line is read by the tests of the window (`screen_reader`).
+        #[cfg(test)]
+        let line = gpui_kit::TestSupportExt::test_support(line);
+        div().w_full().min_w_0().flex().child(line).into_any_element()
     })
     .into_any_element()
 }

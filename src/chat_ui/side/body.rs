@@ -41,6 +41,7 @@ impl ChatView {
         let fit = fit.clone();
         let row_at = move |at: usize, window: &mut Window, cx: &mut App| -> AnyElement { fit.measured(row_of(at, window, cx), at) };
         MessageScroller::new("chat-side-list", self.list.clone(), row_at)
+            .with_reader_name(tr!("Ask on the side"))
             .jump_button(false)
             .with_row_style(StyleRefinement::default().pb(px(0.0)).pl(px(S3)).pr(px(S3)))
             .with_list_padding(px(S1), px(S3))
