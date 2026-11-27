@@ -149,7 +149,10 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("selection-fg-note", "the line under the text colour's field that says why a colour is not used, or nothing (build108, t3): words, not a control"),
     // MENDED to the new fact (b3327, rule 8): the three cards of the little picture of a tab's marks under `Icons` are named so that a test can read where each is drawn; the picture takes no press
     // and says no word, so its cards are not controls and the rule of the hit box is not held to them. The rule is not loosened for a control.
-    ("tab-icons-preview-*", "the cards of the little picture of a tab's marks under Icons (b3327): a picture that is looked at and takes no press, not a control"),
+    // MENDED to the new fact (b4156, rule 8): the little picture is a strip of three sample tabs now (cards, the `+N`, the word of how the tab stands, the x), under Icons and over the rows of Tabs on
+    // the Rail page; each part is named so that a test can read where it stands, and none takes a press. The rule of the hit box is not loosened for a control.
+    ("tab-icons-preview-*", "the parts of the strip of three sample tabs over the rows of the tab switches (b3327, b4156): cards, the +N, the word, the x: a picture that is looked at and takes no press, not a control"),
+    ("work-still-tab-icons-preview-mark-*", "the sign of work at the corner of the card of the sample tab at work, in the strip over the rows of the tab switches (b4156): the sample is the tab in front, where the sign stands still, a picture of 12 points that takes no press, not a control"),
     // build172, C6: Customize is a sheet and has no row in the list of pages; the old name of the page, which scripts press, is a box of one point
     // that opens it in this frame on Skills. A person never meets it.
     ("page-library", "the alias of the page that was the Library and is Customize now: one point, no look, pressed by old scripts and never by a hand"),

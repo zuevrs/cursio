@@ -28,7 +28,13 @@ fn walk(items: &[Item], held: &mut Held) {
         match item {
             Item::Row(row) => held.titles.push(row.title),
             Item::Pointer(row) => held.pointers.push(row.title),
-            Item::Block { label, .. } | Item::Card { label, .. } => held.titles.push(label),
+            // MENDED to the new fact (b4156, rule 8): a block with no title is a picture that stands over rows (the strip of sample tabs is over the tab switches of two pages) and not a setting; no search
+            // lists it and it has no control to keep in one place, so the empty word is not a title that two pages could share.
+            Item::Block { label, .. } | Item::Card { label, .. } => {
+                if !label.is_empty() {
+                    held.titles.push(label);
+                }
+            }
             Item::Advanced(inner) => walk(&inner.items, held),
             Item::Heading(_) | Item::Trouble(_) | Item::About(_) | Item::Break | Item::Banner(_) | Item::Note(_) => {}
         }

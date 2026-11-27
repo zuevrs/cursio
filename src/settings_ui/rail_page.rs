@@ -186,6 +186,8 @@ impl SettingsView {
             self.row(tr!(IDLE_ROW.0), tr!(IDLE_ROW.1), IDLE_ROW.2, activity_idle),
             self.row(tr!(EACH_ROW.0), tr!(EACH_ROW.1), EACH_ROW.2, activity_each),
             Item::Heading(tr!("Tabs")),
+            // The strip of three sample tabs that follows these switches and the ones of the Appearance page (b4156): between the head and the rows, as it stands under `Icons`.
+            Item::Block { label: "", words: "", body: self.tab_icons_preview() },
             self.row(tr!(FILL_ROW.0), tr!(FILL_ROW.1), FILL_ROW.2, tabs_fill),
             self.row(numbers.0, numbers.1, numbers.2, tab_numbers),
             self.row(tr!(BOUNCE_ROW.0), tr!(BOUNCE_ROW.1), BOUNCE_ROW.2, tab_bounce),
