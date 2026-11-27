@@ -1258,7 +1258,7 @@ pub(super) fn said_part_row(
     theme: Theme,
     mono: &SharedString,
     view: &WeakEntity<ChatView>,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     let Some((slot, block, open_block, hit, who, motion, room)) = view
@@ -1311,6 +1311,8 @@ pub(super) fn said_part_row(
     } else {
         one.into_any_element()
     };
+    // What a screen reader reads of the block is its words (`screen_reader`); where none reads, this is the element as it was.
+    let body = super::screen_reader::voiced_part(body, ix, part, part_id(ix, part), &block, view, window, cx);
     let head = who.map(|who| head_row(ix, &who, theme));
     let group: SharedString = format!("msg-{ix}").into();
     let strip = (part + 1 == parts_len)

@@ -252,3 +252,5 @@ mod altgr_digit_pick;
 mod altgr_letter;
 // Where the host of a web address ends: at a backslash too, as a browser reads it, so that the question of a link of another computer is not asked past (link_ask).
 mod link_ask_backslash;
+// What VoiceOver and Narrator are told of the Thread: the kind and the name of each row, a long answer a block at a time, and the line of the work as a status whose name does not tick.
+mod screen_reader;

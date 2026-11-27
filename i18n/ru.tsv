@@ -3709,3 +3709,34 @@ No answer for a few seconds	Нет ответа уже несколько сек
 # src/dock_menu.rs
 Recent Projects	Недавние проекты
 That line of the menu is not there any more, so nothing was opened.	Этой строки в меню уже нет, поэтому ничего не открыто.
+# What a screen reader says of the Thread (src/chat_ui/screen_reader.rs): the name of the list, of each row, and of the line of the work
+Thread messages	Сообщения Треда
+Agent is working	Агент работает
+No word from the agent	Агент молчит
+Your message	Ваше сообщение
+You: {words}	Вы: {words}
+Attached: {files}	Вложения: {files}
+Thought: {title}	Размышление: {title}
+Failed: {words}	Сбой: {words}
+Problem: {words}	Проблема: {words}
+An error: {title}	Ошибка: {title}
+A warning: {title}	Предупреждение: {title}
+Commands: {names}	Команды: {names}
+{words}, failed	{words}, не удалось
+{words}, stopped	{words}, остановлено
+Plan: {done} of {of} done	План: готово {done} из {of}
+{what}, done	{what}, готово
+{what}, in progress	{what}, в работе
+{what}, to do	{what}, в очереди
+Permission: {title}	Разрешение: {title}
+Question: {title}	Вопрос: {title}
+Plan to approve: {title}	План на утверждение: {title}
+Answered: {answer}	Ответ: {answer}
+Answered	Отвечено
+Choices: {choices}	Варианты: {choices}
+Committed {short}: {subject}	Коммит {short}: {subject}
+Made {n} commit	Сделан {n} коммит	Сделано {n} коммита	Сделано {n} коммитов
+Changed {n} file	Изменён {n} файл	Изменено {n} файла	Изменено {n} файлов
+Pull request {number}: {title}	Пулл-реквест {number}: {title}
+Checks passed on pull request {number}	Проверки пулл-реквеста {number} пройдены
+{failed} of {total} checks failed on pull request {number}	Не прошли проверки пулл-реквеста {number}: {failed} из {total}

@@ -1105,6 +1105,8 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
         .when_some(shown.entry.as_ref().filter(|entry| entry.went < 1.0), |this, entry| this.child(ghost(entry)));
     let below = crate::design::motion::TRAY_IN.rise * (1.0 - shown.alpha);
     let line = named(in_column(inner), || "chat-live-line".to_string()).when(shown.alpha < 1.0, |this| this.opacity(shown.alpha).relative().top(px(below)));
+    // To a screen reader the line is the status of the Thread: it is announced when it comes and when what it says changes in kind, never for a second of the clock.
+    let line = super::screen_reader::status(line, &shown.line);
     // The opacity and the rise are also told to the probe, as the other arrivals of the Thread tell theirs, so that a script's `track` reads them from the boxes.
     crate::probe::with_opacity(shown.alpha, (0.0, below), line)
 }

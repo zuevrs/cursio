@@ -669,6 +669,7 @@ impl ChatView {
             .with_row_style(StyleRefinement::default().pb(px(0.0)).pl(px(margin + gutter)).pr(px(margin)))
             .with_list_padding(px(S4 + if has_todos { TODOS_ROOM } else { 0.0 }), px(END))
             .with_log_room(room)
+            .with_reader_name(tr!("Thread messages"))
             .with_kind(move |row, cx| kinds.read_with(cx, |this, cx| this.row_kind(row, cx)).unwrap_or("other"))
             .with_slow_kind(move |row, cx| fine_kinds.read_with(cx, |this, cx| this.row_kind_fine(row, cx)).unwrap_or("other"))
             .with_jump_button_label(tr!("Back to the latest"))

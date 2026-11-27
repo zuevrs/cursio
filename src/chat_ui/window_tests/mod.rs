@@ -875,3 +875,5 @@ mod spelling_menu;
 mod agents_card_without_chip;
 // The field of an old Thread while it loads (his A1115): its box, its caret, its keyboard and its words are what they were in every frame, and nothing stands over it unless a question must be answered.
 mod field_kept_while_loading;
+// What a screen reader finds in the Thread's window: a role and a name on each row, the line of a run that says whether it is open, the status of the work, and no box moved.
+mod screen_reader_rows;
