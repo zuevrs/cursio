@@ -2024,13 +2024,10 @@ fn a_walk_whose_machine_stood_still_after_a_tab_was_closed_comes_to_rest_all_the
     walk_seed_as(cx, 15, 60, true, true);
 }
 
-/// A window that ran one step is let go of when it is closed: for no step and then for each command of the walk and one of each event, a
-/// window of three panes in two tabs is made, the step is run in it, the window is closed, and the model of the window and its panes are looked
-/// for after the time that a timer may hold them. What a walk found at its end (a window that was closed and stayed) is told here by the
-/// step that did it, not by a thousand steps.
+/// The cases of "a window that ran one step is let go of when it is closed": no step, then each command of the walk, one of each event, and a
+/// few of the steps together. A case has the seed of its place in this list (`9_000` and its place), whichever test runs it.
 #[cfg(unix)]
-#[gpui_kit::test]
-fn a_window_that_ran_one_step_is_let_go_of_when_it_closes(cx: &mut TestAppContext) {
+fn let_go_cases() -> Vec<(String, Vec<Step>)> {
     let mut cases: Vec<(String, Vec<Step>)> = vec![("no step".to_string(), Vec::new())];
     cases.extend(commands_in().into_iter().map(|(command, _)| (format!("{command:?}"), vec![Step::Command(command)])));
     let events = [
@@ -2070,12 +2067,36 @@ fn a_window_that_ran_one_step_is_let_go_of_when_it_closes(cx: &mut TestAppContex
     cases.push(together("Files, then a minute", vec![Step::Command(Command::Files), Step::Wait(60_000)]));
     cases.push(together("all the tabs, then the next tab", vec![Step::Command(Command::ShowAllTabs), Step::Command(Command::NextTab)]));
     cases.push(together("a pane that ends, then a restart", vec![Step::EndProgram { pane: 0, code: 0 }, Step::Restarted { pane: 0 }]));
+    cases
+}
+
+/// How many tests the cases are cut into. One test of all of them took a minute on a quiet machine and more than two on a busy one, which is
+/// longer than one test may run, and each command that is added makes it longer by half a second.
+#[cfg(unix)]
+const PARTS: usize = 8;
+
+/// The places in a list of `count` cases that part `part` (from 0) of `of` runs: every `of`-th case, from the `part`-th. The cases are dealt out
+/// like cards and not cut into runs, so that cases that stand next to each other in the list, and are alike, are not all in one part.
+#[cfg(unix)]
+fn let_go_indexes(count: usize, part: usize, of: usize) -> impl Iterator<Item = usize> {
+    (0..count).filter(move |ix| ix % of == part)
+}
+
+/// A window that ran one step is let go of when it is closed: for no step and then for each command of the walk and one of each event, a
+/// window of three panes in two tabs is made, the step is run in it, the window is closed, and the model of the window and its panes are looked
+/// for after the time that a timer may hold them. What a walk found at its end (a window that was closed and stayed) is told here by the
+/// step that did it, not by a thousand steps. This is part `part` (from 0) of `of` of that: the cases of `let_go_indexes`, each on the seed of
+/// its place in the whole list, so that the parts together are one walk of every case.
+#[cfg(unix)]
+fn let_go_part(cx: &mut TestAppContext, part: usize, of: usize) {
+    let cases = let_go_cases();
     let mut held = Vec::new();
-    for (ix, (name, case)) in cases.into_iter().enumerate() {
+    for ix in let_go_indexes(cases.len(), part, of) {
+        let (name, case) = &cases[ix];
         let _clock = crate::widgets::step_clock_in_test();
         let (_guard, mut walk) = Walk::open(cx, 9_000 + ix as u64);
         let mut steps = vec![Step::Command(Command::SplitRight), Step::Command(Command::NewTab), Step::Command(Command::SplitDown), Step::Cd { pane: 0, folder: 0 }];
-        steps.extend(case);
+        steps.extend(case.iter().cloned());
         steps.push(Step::Wait(1_000));
         for step in steps {
             walk.step.set(walk.step.get() + 1);
@@ -2089,7 +2110,52 @@ fn a_window_that_ran_one_step_is_let_go_of_when_it_closes(cx: &mut TestAppContex
             held.push(format!("after {name}: {left}"));
         }
     }
-    assert!(held.is_empty(), "{} windows were held after they were closed:\n{}", held.len(), held.join("\n"));
+    assert!(held.is_empty(), "part {} of {of}: {} windows were held after they were closed:\n{}", part + 1, held.len(), held.join("\n"));
+}
+
+/// The tests of the parts, one for each of the numbers it is given (from 0), and the list of those numbers for `the_let_go_parts_hold_every_case_once`.
+#[cfg(unix)]
+macro_rules! let_go_parts {
+    ($($name:ident $part:expr),* $(,)?) => {
+        const LET_GO_PARTS_RUN: &[usize] = &[$($part),*];
+        $(
+            /// One part of the cases of a window that ran one step and is let go of when it is closed (`let_go_part`).
+            #[gpui_kit::test]
+            fn $name(cx: &mut TestAppContext) {
+                let_go_part(cx, $part, PARTS);
+            }
+        )*
+    };
+}
+
+#[cfg(unix)]
+let_go_parts!(
+    a_window_that_ran_one_step_is_let_go_of_when_it_closes_part_1 0,
+    a_window_that_ran_one_step_is_let_go_of_when_it_closes_part_2 1,
+    a_window_that_ran_one_step_is_let_go_of_when_it_closes_part_3 2,
+    a_window_that_ran_one_step_is_let_go_of_when_it_closes_part_4 3,
+    a_window_that_ran_one_step_is_let_go_of_when_it_closes_part_5 4,
+    a_window_that_ran_one_step_is_let_go_of_when_it_closes_part_6 5,
+    a_window_that_ran_one_step_is_let_go_of_when_it_closes_part_7 6,
+    a_window_that_ran_one_step_is_let_go_of_when_it_closes_part_8 7,
+);
+
+/// The parts together are every case once: there are more cases than parts, the tests run each of the parts that `PARTS` says (a part that is
+/// left out of the list above is cases that nobody runs), and the places that the parts take from the list are every place exactly once.
+#[cfg(unix)]
+#[test]
+fn the_let_go_parts_hold_every_case_once() {
+    let count = let_go_cases().len();
+    assert!(count > PARTS, "{count} cases are not more than the {PARTS} parts: a part would have none");
+    assert_eq!(LET_GO_PARTS_RUN, (0..PARTS).collect::<Vec<_>>(), "the tests run these parts, and `PARTS` says there are {PARTS}");
+    let mut times = vec![0usize; count];
+    for part in 0..PARTS {
+        for ix in let_go_indexes(count, part, PARTS) {
+            times[ix] += 1;
+        }
+    }
+    let wrong: Vec<String> = times.iter().enumerate().filter(|(_, times)| **times != 1).map(|(ix, times)| format!("the case at place {ix} is in {times} parts")).collect();
+    assert!(wrong.is_empty(), "every case is in one part, no more and no less:\n{}", wrong.join("\n"));
 }
 
 /// Where a walk begins to leave its window alive when it is closed: the first `CURSIO_WALK_STEPS` steps (33) of the seed `CURSIO_WALK_SEED`
