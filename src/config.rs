@@ -11942,6 +11942,10 @@ mod windows_template;
 #[cfg(test)]
 mod windows_template_tests;
 
+// The two lines of the file of Windows that name the family of the panes (b4257).
+#[cfg(test)]
+mod template_family_tests;
+
 // `chrome_when_list_away` (design40): the top buttons that stay drawn while the list is away, or come under the pointer.
 #[cfg(test)]
 mod chrome_when_list_away_tests;
