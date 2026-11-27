@@ -584,7 +584,8 @@ impl SettingsView {
         let can_flip = !matches!(plugin.status, PluginStatus::Invalid(_) | PluginStatus::SafeMode) && plugin.cannot_turn_on.is_none();
         let (offers_reload, offers_logs) = plugin_words::offers(&plugin.status, self.plugins.logged.contains(&plugin.id));
         let open = self.plugins.open.contains(&plugin.id);
-        let has_settings = !plugin.settings.is_empty();
+        // A plugin that gives scenes has a card to open even where it declares no setting: its first row is `Scene` (A1145).
+        let has_settings = !plugin.settings.is_empty() || super::scene_rows::gives_scenes(&crate::chat_ui::backdrops::all(), &plugin.id);
         let name = plugin_words::shown_name(plugin).to_string();
         let initial: String = name.chars().next().map(|letter| letter.to_uppercase().collect()).unwrap_or_default();
 
@@ -777,7 +778,9 @@ impl SettingsView {
             card = card.child(provenance);
         }
         if open && has_settings {
-            let rows: Vec<AnyElement> = plugin.settings.iter().map(|setting| self.plugin_setting(&id, setting, window, cx)).collect();
+            // The row `Scene` of a plugin that gives scenes comes first, above the settings that the plugin declares (`Scene parallax` among them).
+            let scene = self.plugin_scene_row(&id, Self::plugins_stacked(window), cx);
+            let rows: Vec<AnyElement> = scene.into_iter().chain(plugin.settings.iter().map(|setting| self.plugin_setting(&id, setting, window, cx))).collect();
             card = card.child(div().w_full().flex().flex_col().gap(px(controls::SM)).pt(px(controls::SM)).pl(px(44.0)).children(rows));
         }
         card

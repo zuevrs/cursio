@@ -210,3 +210,54 @@ fn a_plugin_that_offers_two_steps_has_them_as_a_track_beginning_where_it_says_an
         assert!(!found(cx, &Config::default(), query), "{query:?}: the field of letters is chosen, and the row is not there to find");
     }
 }
+
+#[gpui_kit::test]
+fn the_card_of_a_plugin_that_gives_scenes_has_the_row_scene_above_its_settings_and_opens_without_any(cx: &mut TestAppContext) {
+    use crate::plugin_proto::{PluginSettingSummary, PluginStatus, PluginSummary, SettingKind};
+    let _given = Given::scenes("plugin-scene-row");
+    let (_guard, handle, view) = settings_window(cx, Page::Plugins, &choosing(NIGHT));
+    let listed = |id: &str, settings: Vec<PluginSettingSummary>| PluginSummary { id: id.into(), name: id.into(), status: PluginStatus::Running, enabled: true, approved: true, settings, ..Default::default() };
+    let wind = PluginSettingSummary {
+        key: "wind".into(),
+        kind: SettingKind::Switch,
+        title: "Wind".into(),
+        default: serde_json::json!(false),
+        value: serde_json::json!(false),
+        choices: Vec::new(),
+        min: None,
+        max: None,
+        description: None,
+    };
+    let (scene, notes) = (format!("plugin-card-{PLUGIN}"), "plugin-card-notes".to_string());
+    let (thumb, choose) = (format!("plugin-scene-{PLUGIN}-thumb"), format!("plugin-scene-{PLUGIN}-choose"));
+    let name = format!("plugin-scene-{PLUGIN}-night-pines");
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_plugins(vec![listed(PLUGIN, Vec::new()), listed("notes", Vec::new())], true, cx))).unwrap();
+    let asked = Rc::new(RefCell::new(0u32));
+    let counting = asked.clone();
+    let _hearing = cx.update(|cx| {
+        cx.subscribe(&view, move |_, event: &SettingsEvent, _| {
+            if matches!(event, SettingsEvent::ChooseScene) {
+                *counting.borrow_mut() += 1;
+            }
+        })
+    });
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has(&scene) && boxes.has(&notes) && !boxes.has(&choose), "the cards are there and the row is not until a card is open");
+
+    // A plugin that gives scenes and declares no setting has a card that opens: its only row is Scene. One that gives none has nothing to open.
+    click(cx, handle, &notes);
+    assert!(!drawn(cx, handle).has(&thumb), "a plugin that gives no scene has no such row");
+    click(cx, handle, &scene);
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has(&thumb) && boxes.has(&name) && boxes.has(&choose), "the picture of the one in use, its name and Choose...: {:?}", boxes.0.keys().filter(|name| name.contains("plugin-scene")).collect::<Vec<_>>());
+    let (picture, words, button) = (boxes.at(&thumb), boxes.at(&name), boxes.at(&choose));
+    assert!(picture.w > 0.0 && picture.h > 0.0 && picture.x < words.x && words.x < button.x, "the picture, the name, then the button: {picture:?} {words:?} {button:?}");
+    click(cx, handle, &choose);
+    assert_eq!(*asked.borrow(), 1, "Choose... asks the window for the very card of the row Thread background");
+
+    // The plugin's own settings come under it.
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_plugins(vec![listed(PLUGIN, vec![wind]), listed("notes", Vec::new())], true, cx))).unwrap();
+    let boxes = drawn(cx, handle);
+    let (row, own) = (boxes.at(&choose), boxes.at(&format!("plugin-setting-{PLUGIN}-wind")));
+    assert!(row.y < own.y, "Scene stands above the plugin's own setting: {row:?} {own:?}");
+}
