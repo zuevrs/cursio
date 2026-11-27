@@ -5,7 +5,7 @@ use super::*;
 use crate::cli_contract_tests::shapes_tests::conforms;
 use crate::testkit::hostile;
 use crate::wire::{WorkflowCall, WorkflowPhase, WorkflowRun};
-use crate::workflow_run::{State, Step};
+use crate::workflow_run::{Refusal, State, Step};
 
 macro_rules! shape {
     ($name:literal) => {
@@ -117,6 +117,65 @@ fn a_missing_or_unknown_verb_says_which_there_are() {
         let said = read(&["start".to_string(), text.clone(), "--phase".to_string(), text]);
         assert!(said.is_ok() || said.is_err(), "{name}");
     }
+}
+
+/// The run that a verb is about, as the line named it: the number after the verb or after `--id`.
+fn run_of(verb: &WorkflowVerb) -> Option<u64> {
+    match verb {
+        WorkflowVerb::Phase { id, .. } | WorkflowVerb::Done { id, .. } | WorkflowVerb::Fail { id, .. } => *id,
+        WorkflowVerb::Stop { id } | WorkflowVerb::Resume { id } | WorkflowVerb::Status { id } => *id,
+        _ => None,
+    }
+}
+
+/// Every command that `words` tells to type, with the number it names (`cursio workflow stop 7`, `cursio workflow done --id 7`): the line's words after `workflow` and the number.
+fn commands_named(words: &str) -> Vec<(Vec<String>, u64)> {
+    let tokens: Vec<&str> = words.split_whitespace().collect();
+    let mut found = Vec::new();
+    for at in 0..tokens.len().saturating_sub(2) {
+        if tokens[at] != "cursio" || tokens[at + 1] != "workflow" {
+            continue;
+        }
+        let bare = |token: &str| token.trim_end_matches([',', ')', '.']).to_string();
+        let mut line = vec![bare(tokens[at + 2])];
+        let mut number = None;
+        for token in &tokens[at + 3..] {
+            let token = bare(token);
+            if token == "--id" {
+                line.push(token);
+            } else if let Ok(id) = token.parse::<u64>() {
+                line.push(token);
+                number = Some(id);
+            } else {
+                break;
+            }
+        }
+        if let Some(id) = number {
+            found.push((line, id));
+        }
+    }
+    found
+}
+
+#[test]
+fn a_refusal_that_names_a_command_with_a_run_number_names_one_that_reads_as_that_run() {
+    // `done 7` is the words `7` of a run that is ended, so that a refusal which said it ended the agent's newest run and wrote `7` as its last words.
+    let refusals = [
+        Refusal::Busy { id: 7, title: "Release".into() },
+        Refusal::NotWorking { id: 7, state: State::Interrupted },
+        Refusal::NotWorking { id: 7, state: State::Stopped },
+        Refusal::NotWorking { id: 7, state: State::Done },
+    ];
+    let mut seen = 0;
+    for refusal in refusals {
+        let words = refusal.words();
+        for (line, id) in commands_named(&words) {
+            seen += 1;
+            let asked = read(&line).unwrap_or_else(|why| panic!("{line:?} in `{words}`: {why}"));
+            assert_eq!(run_of(&asked.verb), Some(id), "`cursio workflow {}` in `{words}` is not about run {id}: {:?}", line.join(" "), asked.verb);
+        }
+    }
+    assert!(seen >= 4, "the refusals name the commands that end and take up a run, {seen} found");
 }
 
 // ---- what the answer is printed as ----------------------------------------------------------------------------------------------

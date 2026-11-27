@@ -272,7 +272,7 @@ impl Refusal {
             Refusal::NoTitle => "name the run: cursio workflow start TITLE [--phase NAME]...".to_string(),
             Refusal::TooManyPhases => format!("refused: a workflow run has at most {MOST_PHASES} phases"),
             Refusal::Busy { id, title } => format!(
-                "refused: workflow {id} ({title}) is still at work for this agent; one run at a time: end it first (cursio workflow done {id}, cursio workflow fail {id}) or stop it (cursio workflow stop {id})"
+                "refused: workflow {id} ({title}) is still at work for this agent; one run at a time: end it first (cursio workflow done --id {id}, cursio workflow fail --id {id}) or stop it (cursio workflow stop {id})"
             ),
             Refusal::NoSuch(id) => format!("no workflow run {id} (cursio workflow list)"),
             Refusal::NoRun => "this agent has no workflow run that this applies to: name one (cursio workflow list) or start one (cursio workflow start TITLE)".to_string(),
