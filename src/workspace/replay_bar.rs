@@ -82,7 +82,7 @@ impl Workspace {
         let Some(pane) = self.panes.get(&id) else { return };
         pane.view.update(cx, |view, cx| {
             if let Some(replay) = view.replay.as_mut() {
-                replay.to_now();
+                replay.go_now();
             }
             cx.notify();
         });
