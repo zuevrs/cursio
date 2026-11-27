@@ -39,7 +39,7 @@ use gpui_kit::component::scroll::{ScrollableElement as _, Scrollbar, ScrollbarAx
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, App, Bounds, BoxShadow, ClipboardItem, Context, Entity, EventEmitter, ExternalPaths,
-    FocusHandle, Focusable as _, FontWeight, Hitbox, Hsla, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent,
+    FocusHandle, FontWeight, Hitbox, Hsla, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent,
     ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point,
     Render, ScrollDelta, ScrollEvent, SharedString, Size, StatefulInteractiveElement as _, Styled, Subscription, Task,
     UTF16Selection, Window, div, point, px, size,
