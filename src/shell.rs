@@ -1809,17 +1809,20 @@ impl Shell {
                 self.local().update(cx, |workspace, cx| workspace.agent_update_by_key(key, seen, window, cx));
             }
             SettingsEvent::Show(place) => {
-                // The sheet is put away and the settings opened where its door leads, as the palette's rows for those places do.
-                self.close_settings(window, cx);
-                self.open_settings(window, cx);
+                // The sheet turns into the settings where its door leads, as the palette's rows for those places lead: the same view with the pages beside it, not put away and made
+                // again, so the card does not blink, and the next opening is on the page the door led to (as any page is kept).
                 if matches!(place, crate::settings_ui::Place::Plugins) {
                     self.show_plugins_in_settings(cx);
                 }
                 if let Some(settings) = &self.settings {
-                    settings.update(cx, |settings, cx| match place {
-                        crate::settings_ui::Place::Tools => settings.show_tools(window, cx),
-                        crate::settings_ui::Place::Teach => settings.show_teach(window, cx),
-                        crate::settings_ui::Place::Plugins => settings.show_plugins(window, cx),
+                    settings.update(cx, |settings, cx| {
+                        settings.leave_the_sheet(cx);
+                        match place {
+                            crate::settings_ui::Place::Tools => settings.show_tools(window, cx),
+                            crate::settings_ui::Place::Teach => settings.show_teach(window, cx),
+                            crate::settings_ui::Place::Plugins => settings.show_plugins(window, cx),
+                        }
+                        settings.take_keyboard(window, cx);
                     });
                 }
             }

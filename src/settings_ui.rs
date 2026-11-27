@@ -260,7 +260,7 @@ pub enum SettingsEvent {
     /// A folder or a file that a row of Customize points at is to be shown in this Mac's window, and the settings put away to let it be seen
     /// (`Open file`, `Open folder`; `build172_customize_one_place`).
     OpenPath(std::path::PathBuf),
-    /// The sheet of Customize is to be put away and the settings opened at a page that already does what a door of the sheet says (`Place`).
+    /// The sheet of Customize becomes the settings, on the page that already does what a door of the sheet says (`Place`): the view that is open, not one put away and made again.
     Show(Place),
     /// The settings' own door to Customize was pressed (the button at the head of the Agents page): the settings are put away and the sheet opens.
     OpenCustomize,
@@ -1009,6 +1009,15 @@ pub(crate) fn set_last_page_idx(idx: usize) {
     LAST_PAGE.with(|slot| slot.set(idx));
 }
 
+/// The page that the settings open on: the one that was open last. A person who last had the Library open (the slot of Customize) is taken to the Agents page, which has the door to
+/// Customize.
+fn opening_page() -> Page {
+    match Page::ALL[last_page_idx().min(Page::ALL.len() - 1)] {
+        Page::Customize => Page::Agents,
+        page => page,
+    }
+}
+
 /// Settings open on About the next time they open: the palette's `About Cursio`, which stands in for the Mac's About panel in a window with no
 /// menu bar (`build177`, t4). Settings that are open already stay on the page they are on.
 pub(crate) fn open_on_about() {
@@ -1344,11 +1353,7 @@ impl SettingsView {
         let computers = computers::Extras::new(theme, window, cx);
         computers.agent.preset(&config.ssh_agent_path, window, cx);
         let schedules = schedules::Extras::new(theme, window, cx);
-        // A person who last had the Library open (the slot of Customize) is taken to the Agents page, which has the door to Customize.
-        let initial_page = match Page::ALL[last_page_idx().min(Page::ALL.len() - 1)] {
-            Page::Customize => Page::Agents,
-            page => page,
-        };
+        let initial_page = opening_page();
         // Coming back from System Settings, where the screen was switched on, is a reason to ask macOS again, and coming back from a terminal, where an adapter or an
         // extension may have been put in, is a reason for the Agents page to read its files again.
         let screen_back = cx.observe_window_activation(window, |this, window, cx| {
@@ -1972,6 +1977,17 @@ impl SettingsView {
     /// Whether this view is the sheet of Customize and not the settings.
     pub fn is_sheet(&self) -> bool {
         self.sheet
+    }
+
+    /// The sheet of Customize becomes the settings, with the pages beside it again (`SettingsEvent::Show`: a door of the sheet that leads to a page of the settings): the view that is
+    /// open goes on being the one that is open, and the caller asks for the page after this. The visits begin as those of a window that has just opened do, on the page the settings were
+    /// last on, so that Back goes there and not to the sheet, which has no row in the list of pages.
+    pub fn leave_the_sheet(&mut self, cx: &mut Context<Self>) {
+        if self.sheet {
+            self.sheet = false;
+            self.visits = visits::Visits::new(opening_page());
+            cx.notify();
+        }
     }
 
     /// Whether the keyboard is in the settings, in a field of them or on the sheet itself: the key that opens them closes them only then.
