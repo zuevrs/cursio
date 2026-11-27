@@ -313,10 +313,11 @@ fn the_next_piece(k: usize) -> Event {
 
 /// The turn ends while the end of its answer is a little under the reader's view: he is `above` points over the end, the answer is written a line at a time (a row comes every sixth line, and in
 /// the answer that is one row at the start the cut into rows comes once, when it is long enough) and the turn ends in frame 60. The reader has not touched the list, so nothing in sight moves.
-/// The room that stands under the end of the answer while the turn works is 226.5 points here: a reader who is less than that over the end has the end of the answer in view, and one who is
-/// not much more has it so near that the first row that comes (the third line, in the answer that is cut into rows) takes him to the end, as it should (`a_row_comes_...` below). The readers
-/// of the answer that is cut are therefore at 250 points and more, so that the end is 23 points under the list at the start and 95 when the first row comes. It gives back the walk and whether
-/// the list follows the end when it is over (a reader who has left the end is not taken back to it by what is written under him).
+/// The room that stands under the end of the answer while the turn works is a gap of the window's look: a reader who is less than that over the end has the end of the answer in view, and
+/// one who is not much more has it so near that the first row that comes (the third line, in the answer that is cut into rows) takes him to the end, as it should (`a_row_comes_...` below).
+/// The readers of the answer that is cut are therefore far over the end, 400 points and more (a reader at 250 points, 23 beyond the room of that day, was the walk of the edge itself, and the
+/// look of the live line took it from the edge: that walk was a pin of a gap and is deleted, not moved). It gives back the walk and whether the list follows the end when it is over (a reader
+/// who has left the end is not taken back to it by what is written under him).
 /// What was found (`NEAR_END`): the reader who stood 20 points over the end and let the answer grow ten lines under him was "within a row" of the end, the row being the answer, and the row
 /// that came took him to the end, 300 points in one frame, and he followed the writing from there: 55 of 161 frames moved the rows by more than the hand gave, by 68.5 points at the most.
 fn ends_in_sight(cx: &mut TestAppContext, name: &str, split: bool, above: f32) -> (Walk, bool) {
@@ -344,7 +345,6 @@ fn a_turn_that_ends_with_its_end_under_a_reader_who_has_left_it_moves_nothing_in
         ("f_ends_one_row_60", false, 60.0),
         ("f_ends_one_row_200", false, 200.0),
         ("f_ends_one_row_400", false, 400.0),
-        ("f_ends_in_rows_250", true, 250.0),
         ("f_ends_in_rows_400", true, 400.0),
         ("f_ends_in_rows_600", true, 600.0),
     ]

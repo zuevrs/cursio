@@ -21,12 +21,16 @@ fn kind_of_row(opened: &Opened, cx: &mut TestAppContext, row: usize) -> &'static
     cx.update(|cx| opened.view.read(cx).row_kind(row, cx))
 }
 
+/// How many places the reader is taken to: what the places meet depends on the heights of the rows over the end (the first fourteen met three kinds and then two, as the answers and the
+/// live line changed their heights), so the walk is long enough to meet three kinds of a Thread of this length whatever those heights are.
+const PLACES: usize = 40;
+
 #[gpui_kit::test]
 fn a_jump_that_no_hand_made_says_the_kind_of_the_row_that_it_was_at_beside_the_number_of_the_row(cx: &mut TestAppContext) {
     let _front = Front::told();
     let opened = open_the_thread(cx, BIG, Vec::new());
     let mut seen: Vec<String> = Vec::new();
-    for place in 0..14 {
+    for place in 0..PLACES {
         // The reader goes up by some screens at a time, so that the row at his top is of one kind and then of another.
         for _ in 0..20 {
             send(&opened, cx, pad(PAD * 3.0));
@@ -49,7 +53,7 @@ fn a_jump_that_no_hand_made_says_the_kind_of_the_row_that_it_was_at_beside_the_n
     }
     seen.sort();
     seen.dedup();
-    eprintln!("kinds told in 14 places: {seen:?}");
+    eprintln!("kinds told in {PLACES} places: {seen:?}");
     assert!(seen.len() >= 3, "the kind follows the row, and is not one word for every row: {seen:?}");
     assert!(!seen.contains(&"other".to_string()), "every row of this Thread is of a kind of the table: {seen:?}");
 }

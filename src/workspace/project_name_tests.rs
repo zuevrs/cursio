@@ -106,6 +106,7 @@ const KEPT: &[(&str, usize, &str)] = &[
     ("manager_notes.rs", 2, "the file of a project's notes is named by its folder and a hash of its path, and the notes the agent reads say whose they are: the server writes them and has no window to ask a label of"),
     ("palette.rs", 1, "`Sources::project_name`: a project the window gave no label to (the one that was never named) is its folder's name"),
     ("sidebar.rs", 1, "`sections_in`: the list's model with no window round it names a group by its folder; the window asks `sections_named` with the labels"),
+    ("spotlight.rs", 1, "`entries`: the second line of a result of the system's search is made on a timer from the agents' own records, with no window round it to ask a label of, and says the folder a Thread worked in as the Sessions' groups do"),
     ("project/notes.rs", 2, "`cursio project notes` is a command line: it says which project it read or added to by the name of its folder, as the other commands of `cursio project` do"),
     ("settings_ui.rs", 0, "none: the Settings pages say what a project is called with `Config::project_label`"),
     ("settings_ui/your_projects.rs", 1, "the line a script reads says the folder's name beside what the project is drawn as"),

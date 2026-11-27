@@ -3,6 +3,7 @@
 #@ config theme = "dark"
 wait 1500
 wait_for dump 20000 project>
+dump {{OUT}}\dump.txt
 key ctrl-,
 wait 1500
 ctl page-set-up-this-pc

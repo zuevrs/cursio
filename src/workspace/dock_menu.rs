@@ -10,6 +10,11 @@ impl Workspace {
         self.projects.recents.list().iter().filter(|root| !self.config.project_removed(root)).cloned().collect()
     }
 
+    /// What a project of that menu is called: what the window draws it as (`Config::project_label`), so the menu says the name and the logo that the person gave the project.
+    pub fn dock_label(&self, root: &Path) -> String {
+        self.config.project_label(root)
+    }
+
     /// New Thread or New Terminal from the menu on the app's icon: what the lines of the same words in the Shell menu do.
     pub fn dock_new(&mut self, thread: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(if thread { Command::NewChat } else { Command::NewTerminal }, window, cx);

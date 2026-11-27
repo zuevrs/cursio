@@ -27,6 +27,11 @@ fn agent_of(machine: Option<&str>, pane: u32, look: Look, place: Option<&str>) -
     }
 }
 
+/// The menu with each project called by its folder's name, as it is where the person gave it none: no window is round these tests to ask a label of.
+fn lines(agents: &[Agent], projects: &[PathBuf], home: Option<&Path>) -> Vec<Line> {
+    super::lines(agents, projects, home, &crate::projects::name_of)
+}
+
 fn entry(words: &str, act: Act) -> Line {
     Line::Entry { words: words.to_string(), act }
 }
@@ -97,6 +102,21 @@ fn a_project_is_listed_by_its_name_and_two_that_have_one_name_are_told_apart_by_
     let listed = lines(&[], &projects, Some(&home));
     let words: Vec<&str> = listed.iter().filter_map(|line| match line { Line::Entry { words, act: Act::Project(_) } => Some(words.as_str()), _ => None }).collect();
     assert_eq!(words, vec!["~/work/app", "~/play/app", "api"]);
+}
+
+#[test]
+fn a_project_is_listed_by_the_name_that_the_person_gave_it_and_not_by_its_folder() {
+    let home = PathBuf::from("/Users/me");
+    let projects = [PathBuf::from("/Users/me/notes"), PathBuf::from("/Users/me/api")];
+    let given = |root: &Path| if root.ends_with("notes") { "Daily pages".to_string() } else { crate::projects::name_of(root) };
+    let listed = super::lines(&[], &projects, Some(&home), &given);
+    let words: Vec<&str> = listed.iter().filter_map(|line| match line { Line::Entry { words, act: Act::Project(_) } => Some(words.as_str()), _ => None }).collect();
+    assert_eq!(words, vec!["Daily pages", "api"]);
+    // Two folders that the person called alike are told apart by where each is, as two that are named alike by their folders are.
+    let alike = |_: &Path| "Work".to_string();
+    let listed = super::lines(&[], &projects, Some(&home), &alike);
+    let words: Vec<&str> = listed.iter().filter_map(|line| match line { Line::Entry { words, act: Act::Project(_) } => Some(words.as_str()), _ => None }).collect();
+    assert_eq!(words, vec!["~/notes", "~/api"]);
 }
 
 #[test]
