@@ -17,7 +17,8 @@ use std::time::{Duration, Instant, SystemTime};
 pub struct Crowd {
     /// How many files, of the count that was asked for.
     pub files: usize,
-    /// How long the making took.
+    /// How long the making took; read by the crowd of 100,000 files, which only a Unix is given.
+    #[cfg(unix)]
     pub took: Duration,
 }
 
@@ -27,13 +28,13 @@ pub fn make(folder: &Path, count: usize, written: SystemTime, within: Duration, 
     let began = Instant::now();
     for n in 0..count {
         if began.elapsed() >= within {
-            return Ok(Crowd { files: n, took: began.elapsed() });
+            return Ok(Crowd { files: n, #[cfg(unix)] took: began.elapsed() });
         }
         let path = folder.join(name(n));
         let file = File::create(&path).map_err(|error| format!("the file {n} of {count} ({}): {error}", path.display()))?;
         file.set_modified(written).map_err(|error| format!("the file {n} of {count} ({}): {error}", path.display()))?;
     }
-    Ok(Crowd { files: count, took: began.elapsed() })
+    Ok(Crowd { files: count, #[cfg(unix)] took: began.elapsed() })
 }
 
 #[cfg(test)]
