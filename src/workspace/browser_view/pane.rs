@@ -332,9 +332,11 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The numbers of the panes that are the Browser, for the layout (`State::browsers`).
+    /// The numbers of the panes that are the Browser, for the layout (`State::browsers`): the one that is out in a window of its own is saved as the tab it was (`tabs_with_moved`)
+    /// and so as the Browser it is.
     pub(in crate::workspace) fn browsers_saved(&self) -> Vec<u32> {
         let mut saved: Vec<u32> = self.tabs.iter().flat_map(|tab| self.float.panes(tab)).filter(|id| self.is_browser_pane(*id)).collect();
+        saved.extend(self.moved.iter().filter(|seat| seat.browser).map(|seat| seat.pane));
         saved.sort_unstable();
         saved.dedup();
         saved

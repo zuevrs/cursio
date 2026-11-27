@@ -23,6 +23,10 @@
 //! What a pane carries from one window to the other is the program's own entity (`Terminal`, the same in both), the names and the mark the pane had, and the name of its tab.
 //! The views are made again by the window that takes the agent: the words in the Thread's field and the place it is read at go by the stores that the Thread already keeps them
 //! in (`draft_save_now`, `reading_place`), and what waits for an answer is in the program's own log, which the new Thread reads.
+//!
+//! The lines of the menus take out an agent only (`can_move_to_window`), but the move itself is made for any pane: a tab that is torn out of the bar (`tab_tear.rs`) sends the pane in
+//! front of it, a shell, a Thread or a Browser. A shell's program is held by the session server and goes on, not started again; a Browser is the Browser again in the new window, whose
+//! page is that window's own (`Carried::browser`, `Seat::browser`).
 
 use super::*;
 use crate::chat_ui::reading_place;
@@ -55,6 +59,8 @@ pub(in crate::workspace) struct Seat {
     /// The window it is in, and the workspace of that window.
     pub(in crate::workspace) window: AnyWindowHandle,
     pub(in crate::workspace) workspace: WeakEntity<Workspace>,
+    /// Whether the pane is the Browser: the layout file of the window it came from saves it as the Browser it is, and not as the shell that is under it (`browsers_saved`).
+    pub(in crate::workspace) browser: bool,
 }
 
 /// What the window of an agent knows of the window the agent came from.
@@ -77,6 +83,8 @@ pub(in crate::workspace) struct Carried {
     project: Option<Found>,
     page: bool,
     picture_told: bool,
+    /// Whether the pane was the Browser: the page is the window's own (`Workspace::browser`), so the window that takes the pane makes it the Browser again over the same terminal.
+    browser: bool,
     /// What the tab it was in was called, the project it was kept with, and whether it was pinned.
     tab_name: Option<String>,
     kept_with: Option<PathBuf>,
@@ -96,6 +104,7 @@ impl Carried {
             project: None,
             page: false,
             picture_told: false,
+            browser: false,
             tab_name: None,
             kept_with: None,
             pinned: false,
@@ -114,6 +123,7 @@ impl Carried {
             project: pane.project,
             page: pane.page,
             picture_told: pane.picture_told,
+            browser: pane.browser.is_some(),
             tab_name,
             kept_with,
             pinned,
@@ -232,7 +242,7 @@ impl Workspace {
     /// program is the one the pane had: its views are made here, over the same terminal, and the Thread is made as it is for a pane that came from the server (`chat_changed`),
     /// which is where it takes its draft and its place back.
     pub(in crate::workspace) fn receive_pane(&mut self, carried: Carried, at: Option<usize>, window: &mut Window, cx: &mut Context<Self>) -> PaneId {
-        let Carried { id, terminal, chat_shown, own_name, given_name, mark, project, page, picture_told, tab_name, kept_with, pinned } = carried;
+        let Carried { id, terminal, chat_shown, own_name, given_name, mark, project, page, picture_told, browser, tab_name, kept_with, pinned } = carried;
         self.add_pane(id, terminal, window, cx);
         if let Some(pane) = self.panes.get_mut(&id) {
             pane.chat_shown = chat_shown;
@@ -250,6 +260,12 @@ impl Workspace {
         self.tabs.insert(place, Tab { id: tab, root: Node::Leaf(id), focused: id, name: tab_name, kept_with, pinned, zoomed: None });
         self.active = place;
         self.scroll_to_tab(place);
+        if browser {
+            // The page is this window's own, reached as any window reaches it; a window of a test that shows the Browser does not look for the person's own browser.
+            #[cfg(all(test, feature = "offscreen"))]
+            self.browser_being_reached();
+            self.make_browser(id, window, cx);
+        }
         self.focus_current(window, cx);
         self.touch(cx);
         cx.notify();
@@ -295,8 +311,8 @@ impl Workspace {
             window.activate_window();
             return self.panes.contains_key(&id);
         }
-        // A page is no agent, and has no program to move.
-        if !self.panes.get(&id).is_some_and(|pane| pane.browser.is_none()) {
+        // A pane that is not in this window is not moved. Which panes may be is for the callers to say (`can_move_to_window` for the line of a menu, `can_tear` for a tab torn out).
+        if !self.panes.contains_key(&id) {
             return false;
         }
         let mut setup = self.agent_setup(window, cx);
@@ -306,10 +322,11 @@ impl Workspace {
         let Some((carried, at)) = self.release_pane(id, window, cx) else {
             return false;
         };
+        let browser = carried.browser;
         match open_agent_window(setup, carried, cx) {
             Ok((handle, workspace)) => {
                 let at = self.place_among_all(at);
-                self.moved.push(Seat { pane: id, at, window: handle, workspace: workspace.downgrade() });
+                self.moved.push(Seat { pane: id, at, window: handle, workspace: workspace.downgrade(), browser });
                 // The last tab that leaves is the last tab that closes, to the shell: it decides what a window with none shows.
                 if self.tabs.is_empty() {
                     cx.emit(WorkspaceEvent::Emptied);

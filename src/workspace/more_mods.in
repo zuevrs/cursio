@@ -5,3 +5,4 @@ mod tab_group;
 #[cfg(all(test, feature = "offscreen"))] mod float_put_away_tests;
 mod nav_buttons;
 #[cfg(all(test, feature = "offscreen"))] mod nav_buttons_tests;
+#[cfg(all(test, feature = "offscreen"))] mod tab_tear_kinds_tests;

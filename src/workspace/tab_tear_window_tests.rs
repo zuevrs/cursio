@@ -169,24 +169,28 @@ fn a_tab_that_is_not_in_front_is_offered_to_the_panes_and_stays_a_chip_over_them
     assert_eq!(tab_panes(cx, &first), vec![vec![1, 2], vec![3]], "the tab went into the one in front, as the offer says");
 }
 
+// Mended to the new fact (b4148, one way to tear a tab for every kind of tab): this pin said that the tab of a screen is a chip however far it is carried and makes no window, because only an
+// agent was torn out. The program of a screen is held by the session server and goes on in the new window, so the tab of a screen is the picture of a window and is torn out as an agent's is.
 #[gpui_kit::test]
-fn the_tab_of_a_screen_is_never_the_picture_of_a_window_and_is_not_torn_out(cx: &mut TestAppContext) {
+fn the_tab_of_a_screen_is_the_picture_of_a_window_and_is_torn_out_as_an_agents_is(cx: &mut TestAppContext) {
     let (_guard, handle, first) = scene(cx, 0);
     let along = pick_up(cx, handle, "tab-0");
     let far = (along.0, along.1 + tear::AT + 150.0);
     glide(cx, handle, far);
-    assert!(place(cx, handle, "tab-tear").is_none() && place(cx, handle, "tab-ghost").is_some(), "it is a chip however far it is carried");
+    assert!(place(cx, handle, "tab-tear").is_some() && place(cx, handle, "tab-ghost").is_none(), "carried far it is the window it would become");
     glide(cx, handle, (along.0, -120.0));
     release(cx, handle, (along.0, -120.0));
-    assert_eq!(windows_out(cx, &first), 0, "and let go outside the window too it makes none");
-    assert_eq!(tab_panes(cx, &first), vec![vec![1], vec![2], vec![3]]);
+    assert_eq!(windows_out(cx, &first), 1, "and let go outside the window it makes one");
+    assert_eq!(tab_panes(cx, &first), vec![vec![2], vec![3]]);
 }
 
+// Mended to the new fact (b4148): this pin said that only the tab of an agent that stands alone can be torn out (`[false, true, false]`, and none once another pane stands beside the agent). Any tab can be,
+// and a tab of several panes sends the pane in front of it and keeps the others (`tab_tear_kinds_tests.rs`).
 #[gpui_kit::test]
-fn only_the_tab_of_one_agent_can_be_torn_out_and_not_a_tab_with_another_pane_beside_it(cx: &mut TestAppContext) {
+fn every_tab_can_be_torn_out_also_one_with_another_pane_beside_it(cx: &mut TestAppContext) {
     let (_guard, handle, first) = scene(cx, 1);
-    let can = |cx: &mut TestAppContext| -> Vec<bool> { cx.update(|cx| first.read(cx).tabs.iter().map(|tab| first.read(cx).can_tear(tab.id, cx)).collect()) };
-    assert_eq!(can(cx), vec![false, true, false], "the tab of the Thread, and not the two of screens");
+    let can = |cx: &mut TestAppContext| -> Vec<bool> { cx.update(|cx| first.read(cx).tabs.iter().map(|tab| first.read(cx).can_tear(tab.id)).collect()) };
+    assert_eq!(can(cx), vec![true, true, true], "the tab of the Thread and the two of screens");
     let _ = handle.update(cx, |_, window, cx| {
         first.update(cx, |ws, cx| {
             ws.split(Axis::Columns, window, cx);
@@ -196,7 +200,7 @@ fn only_the_tab_of_one_agent_can_be_torn_out_and_not_a_tab_with_another_pane_bes
         })
     });
     assert_eq!(cx.update(|cx| first.read(cx).tabs[1].root.leaves().len()), 2, "the Thread has a pane beside it");
-    assert_eq!(can(cx), vec![false, false, false], "the tab is not torn out and so is not the agent left with the other pane");
+    assert_eq!(can(cx), vec![true, true, true], "the tab with two panes is torn out too: the pane in front goes and the other stays");
 }
 
 #[gpui_kit::test]
