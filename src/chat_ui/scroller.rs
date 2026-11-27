@@ -282,7 +282,7 @@ impl MessageScrollerState {
     /// The scrollbar's own handle for the list as of its last frame, which a test drags the way a hand does (the library's scrollbar calls these).
     #[cfg(test)]
     pub(in crate::chat_ui) fn thumb_handle(&self) -> impl ScrollbarHandle + use<> {
-        Thumb { list: self.list_state.clone(), blank: self.blank, hand: self.jumps.hand(), hints: self.hints.clone() }
+        Thumb { list: self.list_state.clone(), blank: self.blank, hand: self.jumps.hand(), hints: self.hints.clone(), touch: self.touch.clone() }
     }
 
     /// The list has `item_count` rows, and follows its end.
