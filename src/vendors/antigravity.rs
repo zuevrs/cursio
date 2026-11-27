@@ -505,7 +505,7 @@ const SHEET: SettingsSheet = SettingsSheet {
         SettingKey { id: "modelProvider", label: "Model provider", about: "Where its model comes from", paths: &[&["modelProvider"]], kind: KeyKind::Text },
         SettingKey { id: "permissions", label: "Permissions", about: "Rules that allow, ask about and deny its tools", paths: &[&["permissions"]], kind: KeyKind::PermissionRules },
     ],
-    counted: &[Counted { path: &["trustedWorkspaces"], one: "trusted folder", many: "trusted folders" }],
+    counted: &[Counted { path: &["trustedWorkspaces"], one: tr_const!("trusted folder"), many: tr_const!("trusted folders") }],
     rules: &[project_file("GEMINI.md"), project_file("AGENTS.md"), Rule::Folder { dir: ".agents/rules" }],
     rules_hint: "No rules here. Antigravity reads GEMINI.md, AGENTS.md and .agents/rules in the project.",
     project_servers: &[".agents/mcp_config.json", ".agent/mcp_config.json", "_agents/mcp_config.json", "_agent/mcp_config.json"],

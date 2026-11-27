@@ -57,6 +57,19 @@ struct Preview {
     sentence: Option<String>,
 }
 
+/// A kind of thing the Library keeps (`kind.word()`, the word of the command line, which never changes) as a sentence of the window names it; `whole` says `MCP server`
+/// for a server and not `server`. Each name is a text of its own, so that a language that bends the noun says it in the form the sentences of this page need: the three
+/// are masculine nouns of things in Russian, so one form serves `the {noun} {name}` as the subject and as the object.
+fn kind_noun(kind: &str, whole: bool) -> &str {
+    match (kind, whole) {
+        ("server", true) => tr!("MCP server"),
+        ("server", false) => tr!("server"),
+        ("skill", _) => tr!("skill"),
+        ("prompt", _) => tr!("prompt"),
+        _ => kind,
+    }
+}
+
 /// What a change that was asked for will do, in the window's words and not those of a command's report (P3-8 of the third audit):
 /// "Claude Code will be given the skill review (a link; nothing is copied). Nothing else changes." A change of one thing for one agent
 /// (the chips) has such a sentence; the taking in of all that the agents have, and a dry run that refused a line, have none.
@@ -70,7 +83,7 @@ fn preview_sentence(args: &[String], lines: &[(String, bool)], changes: bool) ->
     if !changes {
         return Some(tr!("Nothing would change.").to_string());
     }
-    let noun = if kind == "server" { tr!("MCP server") } else { kind };
+    let noun = kind_noun(kind, true);
     Some(if verb == "install" {
         // A skill is made as a link to the folder that the library keeps: no copy of it is made.
         if kind == "skill" && lines.iter().any(|(text, _)| text.contains("would link")) {
@@ -559,9 +572,9 @@ impl SettingsView {
             agent.word().to_string(),
         ];
         let title = if take {
-            tr_f!("Take the {} {name} back from {}", kind.word(), agent.title(), name = name)
+            tr_f!("Take the {} {name} back from {}", kind_noun(kind.word(), false), agent.title(), name = name)
         } else {
-            tr_f!("Give the {} {name} to {}", kind.word(), agent.title(), name = name)
+            tr_f!("Give the {} {name} to {}", kind_noun(kind.word(), false), agent.title(), name = name)
         };
         self.library_ask(title, args, cx);
     }

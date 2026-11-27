@@ -53,6 +53,12 @@ pub(super) const IDLE_DAYS_ABOUT: &str = tr_const!("A Worktree with uncommitted 
 /// What the number of days steps through: plain numbers a person reaches in a few presses, a week among them.
 pub(super) const DAY_STEPS: [u32; 13] = [1, 2, 3, 5, 7, 10, 14, 21, 30, 60, 90, 180, MOST_CLEAN_DAYS];
 
+/// A number of days of the settings in the form the number takes (`1 day`, `7 days`): it is a counted noun, so that a language with
+/// more than two forms says it right.
+fn days_of(days: u32) -> String {
+    tr_n!(days, "{n} day", "{n} days")
+}
+
 /// What stands under the switch's title: what it does when it is on and what happens when it is not. The row and the search's table say it
 /// with this one function.
 pub(super) fn clean_about(days: u32) -> String {
@@ -61,7 +67,7 @@ pub(super) fn clean_about(days: u32) -> String {
     } else {
         tr_f!(
             "On: {} after its pull request is merged, the Worktree is cleaned away if Archive Task would take it without asking. The branch stays",
-            crate::worktree::clean::days_said(days)
+            days_of(days)
         )
     }
 }
@@ -73,7 +79,7 @@ pub(super) fn idle_about(days: u32) -> String {
     } else {
         tr_f!(
             "On: a Worktree that nobody has used for {days}, merged or not, is cleaned away if Archive Task would take it without asking. The branch stays",
-            days = crate::worktree::clean::days_said(days)
+            days = days_of(days)
         )
     }
 }

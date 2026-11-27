@@ -544,7 +544,7 @@ const SHEET: SettingsSheet = SettingsSheet {
             kind: KeyKind::PermissionRules,
         },
     ],
-    counted: &[Counted { path: &["env"], one: "environment variable", many: "environment variables" }],
+    counted: &[Counted { path: &["env"], one: tr_const!("environment variable"), many: tr_const!("environment variables") }],
     rules: &[
         project_file("CLAUDE.md"),
         project_file(".claude/CLAUDE.md"),
