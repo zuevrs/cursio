@@ -14,6 +14,7 @@ use crate::config::{NewTabOpens, TabsLayout};
 use crate::mark::Status;
 use crate::palette::{Choice, Command};
 use crate::workspace::pane_view::HeaderMenuDo;
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
