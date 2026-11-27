@@ -1871,6 +1871,10 @@ pub struct Server {
     workflows: server_workflow::Workflows,
     /// Number of the next tab group opened via `OpenTab`.
     next_tab: AtomicU32,
+    /// How many panes `explain` has looked into since the server began: each is a lock of the pane, two copies of its screen and a walk of its processes, so the tests count what a poll of
+    /// `cursio wait` costs by it (`explained_so_far`).
+    #[cfg(test)]
+    explained: AtomicU64,
     /// Active tab groups (`OpenTab`), kept until their last pane ends so late-joining windows build one tab per group.
     tabs: Mutex<Vec<TabGroup>>,
     /// State carried over by `ReplacePane` for a replacement pane whose `Spawn` has not arrived yet.
@@ -2165,6 +2169,8 @@ impl Server {
             prompt_book: Mutex::new(plugin_prompts::PromptBook::default()),
             workflows: server_workflow::Workflows::default(),
             next_tab: AtomicU32::new(1),
+            #[cfg(test)]
+            explained: AtomicU64::new(0),
             tabs: Mutex::new(Vec::new()),
             pending_replacements: Mutex::new(HashMap::new()),
             stop_timer: Mutex::new(StopTimer::default()),
@@ -4446,6 +4452,30 @@ impl Server {
                 }
             }
         };
+        Ok(self.explain_panes(panes))
+    }
+
+    /// The panes among `ids` that there are, explained, the others left out: what a poll of `cursio wait` on several panes asks for. A pane that is gone is no row, as it is none of the whole list's.
+    fn explain_among(&self, ids: &[u32]) -> Vec<wire::PaneExplain> {
+        let mut panes: Vec<Arc<Pane>> = {
+            let guard = lock(&self.panes);
+            ids.iter().filter_map(|id| guard.get(id).cloned()).collect()
+        };
+        panes.sort_by_key(|p| p.id);
+        panes.dedup_by_key(|p| p.id);
+        self.explain_panes(panes)
+    }
+
+    /// How many panes `explain` has looked into so far (a test counts the cost of a poll by it).
+    #[cfg(test)]
+    pub(crate) fn explained_so_far(&self) -> u64 {
+        self.explained.load(Ordering::Relaxed)
+    }
+
+    /// The diagnostic signals of each of `panes`, in the order given.
+    fn explain_panes(&self, panes: Vec<Arc<Pane>>) -> Vec<wire::PaneExplain> {
+        #[cfg(test)]
+        self.explained.fetch_add(panes.len() as u64, Ordering::Relaxed);
         let relations: Vec<(u32, Option<u32>)> = lock(&self.panes)
             .values()
             .map(|p| (p.id, p.parent()))
@@ -4531,7 +4561,7 @@ impl Server {
                 thread_stage_secs: thread_stage.map(|(_, secs)| secs),
             });
         }
-        Ok(out)
+        out
     }
 
     /// Atomically flushes all pane scrollbacks and the server's session state snapshot (`session.json`)
@@ -5468,6 +5498,9 @@ impl Server {
             Request::Explain { pane, waiting_from, waiting_on } => {
                 let wait_control_only =
                     waiting_from.is_some() && (pane == Some(0) || waiting_on.is_empty());
+                // The poll of a `cursio wait` on several panes names them and no one pane, from a pane of the window or from a plain terminal: only those are looked into, and not every pane of the
+                // server (b4278). A pane that is gone is no row, as it is none of the whole list's.
+                let among: Option<Vec<u32>> = (pane.is_none() && !waiting_on.is_empty()).then(|| waiting_on.clone());
                 if let Some(from) = waiting_from {
                     if waiting_on.is_empty()
                         && let Some(ended_pane) = pane.filter(|&id| id != 0)
@@ -5478,6 +5511,8 @@ impl Server {
                 }
                 if wait_control_only {
                     client.reply(&Reply::Explained(Vec::new()));
+                } else if let Some(ids) = among {
+                    client.reply(&Reply::Explained(self.explain_among(&ids)));
                 } else {
                     match self.explain(pane) {
                         Ok(items) => {

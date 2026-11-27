@@ -128,3 +128,109 @@ fn a_wait_that_runs_out_of_time_says_what_each_helper_is_doing_and_never_that_al
     let states: Vec<&str> = body["states"].as_array().unwrap().iter().map(|row| row["state"].as_str().unwrap()).collect();
     assert_eq!((states, body["timed_out"].as_bool(), body["exit_code"].as_i64()), (vec!["idle", "working", "working"], Some(true), Some(124)));
 }
+
+// ---- what the polls of a wait cost the server (b4278) -----------------------------------------------------------------------------------------
+
+use super::wait_pace::{POLL_SLOW, Pace, QUIET_FOR};
+
+/// A helper row as the server tells it: the pane and its state.
+fn row(pane: u32, state: AgentState) -> PaneExplain {
+    PaneExplain { pane, state: Some(state), ..PaneExplain::default() }
+}
+
+/// How many looks a wait makes in the `window` seconds that begin `from` seconds after it began, while what its panes say stands still, by the pace it keeps and a clock that the test
+/// moves by hand: no sleep.
+fn looks_between(from: u64, window: u64, targets: &[u32], explained: &[PaneExplain]) -> u64 {
+    let began = Instant::now();
+    let mut pace = Pace::new(began);
+    let (mut at, mut looks) = (Duration::ZERO, 0);
+    while at < Duration::from_secs(from + window) {
+        if at >= Duration::from_secs(from) {
+            looks += 1;
+        }
+        at += pace.after(began + at, targets, explained);
+    }
+    looks
+}
+
+#[test]
+fn a_wait_looks_four_times_a_second_while_its_panes_change_and_once_a_second_after_ten_quiet_seconds() {
+    let steady = [row(2, AgentState::Working), row(3, AgentState::Working)];
+    assert_eq!(looks_between(0, 1, &[2, 3], &steady), 4, "the first second: a look every quarter of a second");
+    assert_eq!(looks_between(9, 1, &[2, 3], &steady), 4, "and so up to the tenth second");
+    assert_eq!(looks_between(11, 1, &[2, 3], &steady), 1, "after ten quiet seconds: one look a second");
+    assert_eq!(looks_between(600, 10, &[2, 3], &steady), 10, "and so for as long as it waits");
+}
+
+#[test]
+fn what_a_pane_says_puts_the_quick_pace_back_and_the_figures_that_only_grow_do_not() {
+    let began = Instant::now();
+    let at = |seconds: u64| began + Duration::from_secs(seconds);
+    let mut pace = Pace::new(began);
+    let mut rows = [row(2, AgentState::Working), row(3, AgentState::Working), row(9, AgentState::Working)];
+    for second in 0..15 {
+        // How long the pane has been silent, how old its last hook is, which hook it was and which programs it runs move with every look: that is the pane at work and says nothing new.
+        rows[0].silence_secs = second as f64;
+        rows[0].last_hook_age_secs = Some(second as f64);
+        rows[0].last_hook_event = Some(format!("PreToolUse {second}"));
+        rows[0].child_pids = vec![100 + second as u32];
+        pace.after(at(second), &[2, 3], &rows);
+    }
+    assert_eq!(pace.after(at(15), &[2, 3], &rows), POLL_SLOW, "a silence that grows and programs that come and go are not a change");
+    // A pane that the wait is not on says something: not its business.
+    rows[2].state = Some(AgentState::Waiting);
+    assert_eq!(pace.after(at(16), &[2, 3], &rows), POLL_SLOW);
+    // One it is on does: the quick pace is back at once, and stays for ten seconds from that moment.
+    rows[1].state = Some(AgentState::Waiting);
+    assert_eq!(pace.after(at(17), &[2, 3], &rows), POLL);
+    assert_eq!(pace.after(at(17) + QUIET_FOR - Duration::from_millis(1), &[2, 3], &rows), POLL);
+    assert_eq!(pace.after(at(17) + QUIET_FOR, &[2, 3], &rows), POLL_SLOW);
+    // The words of a pane, an ask it holds and a prompt on its screen are what it says.
+    rows[0].message = Some("Allow bash?".to_string());
+    assert_eq!(pace.after(at(30), &[2, 3], &rows), POLL);
+    rows[0].active_ask = Some("Allow bash?".to_string());
+    assert_eq!(pace.after(at(31), &[2, 3], &rows), POLL);
+    rows[0].screen_prompt_match = Some("(y/n)".to_string());
+    assert_eq!(pace.after(at(32), &[2, 3], &rows), POLL);
+    // A pane that is gone from the answer is a change too.
+    assert_eq!(pace.after(at(40), &[2, 3], &rows[..1]), POLL, "pane 3 is no longer there to be looked at");
+}
+
+/// The measurement of b4278: a server of 31 panes (a Manager, its three helpers and 27 shells) and what one poll of a wait costs it, in panes looked into (`Server::explained_so_far`: each
+/// is a lock of the pane, two copies of its screen and a walk of its processes).
+#[test]
+fn a_poll_on_three_helpers_of_thirty_one_panes_looks_into_the_three_and_keeps_the_wait_alive() {
+    let (server, mut line, mut kept) = manager_with(&[2, 3, 4]);
+    for id in 10..37 {
+        kept.push(server.add_test_pane(id, None, "zsh", None));
+    }
+    let cost = |line: &mut Line, single: Option<u32>, caller: Option<u32>, on: Vec<u32>| {
+        let before = server.explained_so_far();
+        let rows = fetch_explained_waiting(line, single, caller, on).expect("the server explains");
+        (server.explained_so_far() - before, rows)
+    };
+    // What every poll of a wait on several panes cost before: no one pane was named, so the whole server was looked into.
+    let (whole, rows) = cost(&mut line, None, None, Vec::new());
+    assert_eq!((whole, rows.len()), (31, 31));
+    // What it costs now, and what a wait on one pane always cost.
+    let (several, rows) = cost(&mut line, None, Some(1), vec![2, 3, 4]);
+    assert_eq!(several, 3, "the poll of a wait on three helpers looks into the three");
+    assert_eq!(rows.iter().map(|row| row.pane).collect::<Vec<_>>(), [2, 3, 4], "and answers for them, in the order of the panes");
+    // The note that the call is alive is kept by the same poll, for each of the three.
+    assert!([2, 3, 4].into_iter().all(|helper| server.is_waiting_on(1, helper)), "the wait is registered for the three");
+    // A wait that is run in a plain terminal, from no pane, looks at the same three and registers nothing.
+    let (outside, rows) = cost(&mut line, None, None, vec![2, 3, 4]);
+    assert_eq!((outside, rows.len()), (3, 3));
+    let (alone, _) = cost(&mut line, Some(2), Some(1), vec![2]);
+    assert_eq!(alone, 1);
+    // A target that is not there is no error and no row, as it was none of the whole list's.
+    let (some, rows) = cost(&mut line, None, Some(1), vec![2, 999, 4]);
+    assert_eq!((some, rows.iter().map(|row| row.pane).collect::<Vec<_>>()), (2, vec![2, 4]));
+
+    // One second of looks of the three waits of a Manager (three helpers each, the panes standing still) by the pace of the wait, in panes looked into.
+    let steady: Vec<PaneExplain> = [2, 3, 4].into_iter().map(|id| row(id, AgentState::Working)).collect();
+    let (quick, slow) = (looks_between(0, 1, &[2, 3, 4], &steady), looks_between(60, 1, &[2, 3, 4], &steady));
+    let (before, now_quick, now_slow) = (3 * quick * whole, 3 * quick * several, 3 * slow * several);
+    eprintln!("b4278: three waits on three helpers of {whole} panes cost {before} panes looked into a second before; now {now_quick} a second while the panes change and {now_slow} a second after ten quiet seconds");
+    assert_eq!((before, now_quick, now_slow), (372, 36, 9));
+}
