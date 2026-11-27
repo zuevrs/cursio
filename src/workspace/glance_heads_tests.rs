@@ -61,6 +61,9 @@ fn rest_in_the_body(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace:
 
 #[gpui_kit::test]
 fn the_key_draws_every_head_for_three_seconds_and_they_are_clear_again_after(cx: &mut TestAppContext) {
+    // The clock is the test's and only the test's: `widgets::now()` also runs with the wall, and the check at 2.8 s leaves 200 ms of the span, which a busy machine takes (this test ran 5 s of wall
+    // at a load of 40 and the heads were let go before the check).
+    let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, workspace) = scene(cx, 1500.0, &[91, 92, 93], None, None);
     rest_in_the_body(cx, handle, &workspace);
     for pane in [91, 92, 93] {
