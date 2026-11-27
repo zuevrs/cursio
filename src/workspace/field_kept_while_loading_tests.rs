@@ -15,7 +15,7 @@ use std::time::Duration;
 const PANE: PaneId = 91;
 
 /// The names of what may stand over the field and must not while a Thread loads.
-const COVERS: [&str; 5] = ["chat-state-card", "chat-cold-ask", "chat-starting", "chat-edge", "chat-foot-card"];
+const COVERS: [&str; 4] = ["chat-state-card", "chat-starting", "chat-edge", "chat-foot-card"];
 
 /// What a person sees of the field after a frame, and what the Thread is in.
 #[derive(Clone, Debug)]

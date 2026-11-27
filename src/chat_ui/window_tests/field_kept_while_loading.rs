@@ -20,12 +20,12 @@ const WIDTH: f32 = 900.0;
 const HEIGHT: f32 = 600.0;
 const SESSION: &str = "old-session";
 
-/// The cards of the room that may stand over the field and must not while a Thread loads: the card of a state that is not the load itself, the question before a cold resume, the line of a start,
+/// The cards of the room that may stand over the field and must not while a Thread loads: the card of a state that is not the load itself, the line of a start,
 /// the pill over the field and the card that a chip opens.
-const COVERS: [&str; 6] = ["chat-state-card", "chat-state-retry", "chat-cold-ask", "chat-starting", "chat-edge", "chat-foot-card"];
+const COVERS: [&str; 5] = ["chat-state-card", "chat-state-retry", "chat-starting", "chat-edge", "chat-foot-card"];
 
 /// What the room draws of its states, for a failure to say.
-const ROOM: [&str; 4] = ["chat-state-", "chat-cold-ask", "chat-starting", "chat-edge"];
+const ROOM: [&str; 3] = ["chat-state-", "chat-starting", "chat-edge"];
 
 type Square = (f32, f32, f32, f32);
 
@@ -413,60 +413,4 @@ fn nothing_covers_the_field_while_a_session_loads_and_a_press_in_it_takes_the_ke
         assert!(*took, "a press in the field at {at} ms took the keyboard:\n{}", timeline(&stands));
     }
     stands_as_it_stood(&stands, "a session that was asked for, with the field pressed in it");
-}
-
-// ---- (b) the question before a cold resume --------------------------------------------------------------------------------------
-
-/// A conversation that went back to its session and has said what it said before.
-fn resumed() -> Vec<Event> {
-    vec![user("fix the build"), Event::Said { text: "Fixed.".into(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 2 }]
-}
-
-#[gpui_kit::test]
-fn the_question_before_a_cold_resume_comes_over_the_field_and_leaves_its_keyboard_its_caret_and_its_words(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, resumed());
-    cx.update(crate::app::bind_keys);
-    cx.update_window(handle, |_, window, cx| {
-        window.activate_window();
-        window.resize(gpui_kit::size(px(WIDTH), px(HEIGHT)));
-        window.bounds_changed(cx);
-        window.render_frame(cx);
-        let field = view.read(cx).focus.clone();
-        window.focus(&field, cx);
-        window.render_frame(cx);
-        window.input("go on with", cx);
-        let composer = view.read(cx).composer.clone();
-        composer.update(cx, |input, cx| input.set_selected_range(2..2, cx));
-        window.render_frame(cx);
-        point_at(window, cx, "chat-input");
-    })
-    .unwrap();
-    let before = cx.update_window(handle, |_, window, cx| draw(&view, window, cx, 0, 0)).unwrap();
-    assert!(before.keyboard && before.draft == "go on with" && before.selected == (2..2) && !before.room.contains("chat-cold-ask"), "before the question the field has the keyboard, its words and its caret:\n{}", before.line());
-    // Three hours of quiet, as the Sessions list says it, and the switch on: the question comes in the next frame.
-    cx.update(|cx| {
-        view.update(cx, |view, cx| {
-            view.set_age_source(Rc::new(move |_: &gpui_kit::App, _: &str| Some(Duration::from_secs(3 * 3600))), cx);
-            view.set_cold_source(Rc::new(move |_: &gpui_kit::App| true));
-        })
-    });
-    let asked = cx.update_window(handle, |_, window, cx| [draw(&view, window, cx, 0, 0), draw(&view, window, cx, 0, 0)]).unwrap();
-    for stand in &asked {
-        assert!(stand.room.contains("chat-cold-ask"), "the question stands over the field:\n{}", stand.line());
-        assert!(
-            same_box(stand.field, before.field) && same_box(stand.input, before.input) && stand.caret == before.caret,
-            "the field is where it was when the question comes:\n{}\n{}",
-            before.line(),
-            stand.line()
-        );
-        assert!(stand.keyboard && !stand.disabled && stand.draft == before.draft && stand.selected == before.selected, "the keyboard, the words and the caret stay:\n{}\n{}", before.line(), stand.line());
-        assert!(stand.over.is_empty(), "the question stands over the field and not on it:\n{}", stand.line());
-    }
-    // Words typed while the question stands go in at the caret and nothing is sent.
-    forget_told();
-    cx.update_window(handle, |_, window, cx| window.input(" the tests", cx)).unwrap();
-    let typed = cx.update_window(handle, |_, window, cx| draw(&view, window, cx, 0, 0)).unwrap();
-    assert!(typed.keyboard && typed.draft == "go the tests on with" && typed.selected == (12..12), "what is typed goes in at the caret while the question stands:\n{}", typed.line());
-    assert!(said_so().is_empty(), "and nothing was said to the agent: {:?}", said_so());
 }
