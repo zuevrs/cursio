@@ -208,6 +208,8 @@ impl MessageScrollerState {
 
         let weak_state = cx.weak_entity();
         list_state.set_scroll_handler(move |_, _, cx| {
+            // The list's own listener took a wheel or a pad: a hand moved the list (`scroll_by` and the scrollbar say it for the moves that do not come through the list's listener).
+            super::slow_frames::moved();
             let weak_state = weak_state.clone();
 
             cx.defer(move |cx| {
@@ -436,6 +438,7 @@ impl MessageScrollerState {
     pub fn scroll_by(&self, distance: f32) {
         self.jumps.gave(distance);
         self.touch.moved(distance);
+        super::slow_frames::moved();
         self.list_state.scroll_by(px(distance));
     }
 
@@ -717,6 +720,7 @@ impl ScrollbarHandle for Padded {
         let given = f32::from((if taken { end } else { to }) - from);
         self.hand.give(given);
         self.touch.moved(given);
+        super::slow_frames::moved();
         self.list.set_offset_from_scrollbar(if taken { point(px(0.), -end) } else { offset });
     }
 
@@ -786,6 +790,7 @@ impl ScrollbarHandle for Thumb {
                 let (_, _, from) = self.numbers();
                 self.hand.give(to - from);
                 self.touch.moved(to - from);
+                super::slow_frames::moved();
                 match spot {
                     Spot::End => self.list.set_offset_from_scrollbar(point(px(0.), px(-hints::BEYOND))),
                     Spot::Row { item, inset } => self.list.scroll_to(ListOffset { item_ix: item, offset_in_item: px(inset) }),
@@ -795,6 +800,7 @@ impl ScrollbarHandle for Thumb {
                 let given = f32::from(self.list.scroll_px_offset_for_scrollbar().y - offset.y);
                 self.hand.give(given);
                 self.touch.moved(given);
+                super::slow_frames::moved();
                 self.list.set_offset_from_scrollbar(offset);
             }
         }
@@ -917,6 +923,8 @@ pub struct MessageScroller {
     foot: Option<Foot>,
     /// What kind of row the row at a number is, for the record of a page that jumped (`with_kind`); none: every row is `other`.
     kind: Option<RowKind>,
+    /// The same for the record of the frames that were slow (`with_slow_kind`), which tells more kinds.
+    slow_kind: Option<super::slow_frames::Kind>,
 }
 
 impl MessageScroller {
@@ -939,6 +947,7 @@ impl MessageScroller {
             jump_button_label: tr!("Jump to latest").into(),
             foot: None,
             kind: None,
+            slow_kind: None,
         }
     }
 
@@ -946,6 +955,13 @@ impl MessageScroller {
     /// holds the rows only as numbers, and the owner of the list is the one who knows what each of them is; the function is asked only for a frame that jumped.
     pub fn with_kind(mut self, kind: impl Fn(usize, &App) -> &'static str + 'static) -> Self {
         self.kind = Some(Box::new(kind));
+        self
+    }
+
+    /// What kind of row the row at a number is, as one word of `slow_frames::KINDS`: the record of the frames that were slow tells how many rows of each kind the frame asked for
+    /// (`slow_frames`). It is asked of a frame that was slow, after the frame, and never otherwise.
+    pub fn with_slow_kind(mut self, kind: impl Fn(usize, &App) -> &'static str + 'static) -> Self {
+        self.slow_kind = Some(std::rc::Rc::new(kind));
         self
     }
 
@@ -1009,6 +1025,7 @@ impl RenderOnce for MessageScroller {
         let padding = f32::from(self.padding.0 + self.padding.1);
         let blank = self.logged_room.max(0.0);
         let kind = self.kind;
+        let slow_kind = self.slow_kind;
         let (more, sight) = self.state.update(cx, |state, cx| {
             state.padding = padding;
             state.blank = blank;
@@ -1022,6 +1039,8 @@ impl RenderOnce for MessageScroller {
         if more && !crate::widgets::step_mode() {
             window.request_animation_frame();
         }
+        // The record of the frames that were slow (`slow_frames`): where a hand moved this list, the rows that the frame asks for are noted and the frame is looked at when it is over.
+        super::slow_frames::watch(&root_id, &sight, window.is_visible(), slow_kind, cx);
         let glide_state = self.state.clone();
         let (list_state, scrolled_up, reflow, hand, hints, touch) = {
             let state = self.state.read(cx);
@@ -1075,6 +1094,7 @@ impl RenderOnce for MessageScroller {
         let list = list(list_state.clone(), move |index, window, cx| {
             #[cfg(test)]
             rows_asked::one();
+            super::slow_frames::built(index);
             crate::frame_log::count("rows-built");
             // A row that is not among the rows in sight is laid out for the list's overdraw only, and its disclosures are drawn as they are (`motion::out_of_sight`).
             let built = super::motion::out_of_sight(!sight.contains(&index), || renderer(index, window, cx));

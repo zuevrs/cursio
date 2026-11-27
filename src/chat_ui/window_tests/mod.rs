@@ -535,6 +535,7 @@ mod composer_row_window;
 mod model_agent_tabs;
 mod model_tabs_read;
 mod composer_one_row;
+mod slow_frames_told;
 mod slow_shell_start;
 mod omp_login_sheet;
 mod omp_logout_sheet;

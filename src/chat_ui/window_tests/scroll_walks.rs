@@ -166,7 +166,7 @@ fn at_work() -> Vec<Event> {
 }
 
 /// The Thread as a person has it (the work of a turn is one line), at the end, with two runs in four open so that rows of work are among the rows that are walked.
-fn open_the_thread(cx: &mut TestAppContext, pane: (f32, f32), later: Vec<Event>) -> Opened {
+pub(super) fn open_the_thread(cx: &mut TestAppContext, pane: (f32, f32), later: Vec<Event>) -> Opened {
     open_the_thread_after(cx, pane, later, 400)
 }
 
@@ -244,10 +244,10 @@ fn resize(opened: &Opened, cx: &mut TestAppContext, (width, height): (f32, f32))
 }
 
 /// The window told that it is in front (a script's `active yes`), and told nothing again when the walk ends, well or not.
-struct Front;
+pub(super) struct Front;
 
 impl Front {
-    fn told() -> Front {
+    pub(super) fn told() -> Front {
         crate::notify::pretend_active(Some(true));
         Front
     }

@@ -158,6 +158,8 @@ mod selection;
 pub(crate) use selection::{BAR_CONTEXT, QuoteSelection};
 mod slash;
 mod slots;
+// The record of the frames that were slow while a Thread scrolled (`slow-frames.jsonl` in the window's home); a Thread says where its frame begins (`ChatView::draw`).
+mod slow_frames;
 mod strip;
 mod stops;
 // A press anywhere on the Thread's own area makes its pane the one that has the keyboard, as a press on a Terminal pane does.
