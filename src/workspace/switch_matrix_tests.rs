@@ -79,6 +79,9 @@ struct Setup {
     /// Whether a line was sent into the agent of a screen after it was in front (`Terminal::sent_for_test`, a Return): a screen that sent none has no
     /// earlier session to lose, and the Thread that takes its place says nothing of one (`Terminal::sent_into_program`).
     sent: bool,
+    /// Whether another screen of the same agent stands in the folder with no session named (`Workspace::has_rival`): the files, and what the agent says, cannot tell whose messages are whose,
+    /// so the other form begins anew and says that.
+    twin: bool,
     shape: Shape,
     expect: Expect,
     /// A way that stays on purpose, and why (the table says it).
@@ -86,11 +89,11 @@ struct Setup {
 }
 
 const fn case(name: &'static str, filed: Filed, said: bool, asked: bool, expect: Expect) -> Setup {
-    Setup { name, filed, said, asked, card: false, hooks: false, sent: false, shape: Shape::OfTheAgent, expect, designed: None }
+    Setup { name, filed, said, asked, card: false, hooks: false, sent: false, twin: false, shape: Shape::OfTheAgent, expect, designed: None }
 }
 
 /// The cases of a Thread that is switched to the agent's own screen.
-const THREAD_CASES: [Setup; 11] = [
+const THREAD_CASES: [Setup; 12] = [
     case("a_written_in_the_threads_folder", Filed::ThreadsFolder, true, true, Expect::Back),
     case("b_written_and_filed_in_another_folder", Filed::Another, true, true, Expect::Back),
     case("c_the_threads_folder_is_a_link", Filed::RealPath, true, true, Expect::Back),
@@ -98,6 +101,8 @@ const THREAD_CASES: [Setup; 11] = [
     case("d2_known_never_written_after_a_question", Filed::Nowhere, true, true, Expect::Anew),
     case("e_never_said_and_nothing_written", Filed::Nowhere, false, false, Expect::Anew),
     case("e2_never_said_and_written_in_the_folder", Filed::ThreadsFolder, false, true, Expect::Back),
+    // Another screen of the agent stands in the folder (e3): what is filed there cannot be told from its own, so nothing is taken for this Thread's and the screen begins anew and says that.
+    Setup { twin: true, ..case("e3_never_said_and_a_twin_screen_stands_in_the_folder", Filed::ThreadsFolder, false, true, Expect::Anew) },
     Setup { shape: Shape::OfTheOther, ..case("f_header_of_the_other_shape_in_the_folder", Filed::ThreadsFolder, true, true, Expect::Back) },
     Setup { shape: Shape::OfTheOther, ..case("f2_header_of_the_other_shape_in_another_folder", Filed::Another, true, true, Expect::Back) },
     Setup { card: true, ..case("g_chosen_again_from_the_sessions_card_after_the_window_closed", Filed::Another, true, false, Expect::Back) },
@@ -106,7 +111,7 @@ const THREAD_CASES: [Setup; 11] = [
 
 /// The cases of an agent's own screen that is switched to a Thread (t7). `said` is whether the pane knows its session: the agent said it by its
 /// hooks, or the pane was begun to go back to it (`Terminal::resumes`, which `Terminal::session` reads the same).
-const SCREEN_CASES: [Setup; 9] = [
+const SCREEN_CASES: [Setup; 10] = [
     case("i_screen_resumed_and_written_in_the_folder", Filed::ThreadsFolder, true, false, Expect::Back),
     case("i2_screen_resumed_and_filed_in_another_folder", Filed::Another, true, false, Expect::Back),
     // A file in the folder is the screen's own only where a line was sent into it (i3): an agent writes its file with the first message, so a screen that nothing was
@@ -127,6 +132,9 @@ const SCREEN_CASES: [Setup; 9] = [
         ),
         ..case("k_screen_said_an_id_that_was_never_written", Filed::Nowhere, true, false, Expect::Back)
     },
+    // Another screen of the agent stands in the folder (i7): a line was sent here, and the files, or what the agent says it has, cannot tell which conversation is this screen's, so the Thread
+    // begins anew and says that and not that it could not find them.
+    Setup { sent: true, twin: true, ..case("i7_a_line_was_sent_and_a_twin_screen_stands_in_the_folder", Filed::ThreadsFolder, false, false, Expect::Anew) },
 ];
 
 /// The agents that have a walk of the table below (`the_matrix_of_switches_for_...`): every card there is, the four that keep a file for each session and the nine that are asked what they
@@ -215,7 +223,7 @@ fn file_session(homes: &Homes, product: Product, id: &str, setup: &Setup, thread
 /// A window with one tab and one pane, `pane`, that is the Thread of `product` in `thread`: it has said its session (when the case says so), the
 /// person has asked something in it (when it says so), and it was begun from the Sessions card (when it says so). Nothing of it is run.
 fn thread_scene(cx: &mut TestAppContext, pane: PaneId, product: Product, setup: &Setup, session: &str, thread: &Path) -> Scene {
-    let (session, thread, Setup { said, asked, card, .. }) = (session.to_string(), thread.to_path_buf(), *setup);
+    let (session, thread, Setup { said, asked, card, twin, .. }) = (session.to_string(), thread.to_path_buf(), *setup);
     window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         ws.config.agents.push(crate::config::AgentConfig { name: product.name().to_string(), command: stand_in(product) });
@@ -237,6 +245,12 @@ fn thread_scene(cx: &mut TestAppContext, pane: PaneId, product: Product, setup: 
                 terminal.resumes(session.clone());
             }
         });
+        if twin {
+            // Another screen of the same agent in the same folder, that nobody has named a session for.
+            tab_of(&mut ws, &[pane + 50], "twin", window, cx);
+            ws.active = 0;
+            screen_is_up(&ws, pane + 50, product.key(), &thread, cx);
+        }
         ws
     })
 }
@@ -244,7 +258,7 @@ fn thread_scene(cx: &mut TestAppContext, pane: PaneId, product: Product, setup: 
 /// A window with one tab and one pane, `pane`, that is the screen of `product` in `thread`: it knows its session when the case says so, as it was
 /// begun to go back to it (`said`) or as the agent told it by its hooks (`hooks`).
 fn screen_scene(cx: &mut TestAppContext, pane: PaneId, product: Product, setup: &Setup, session: &str, thread: &Path) -> Scene {
-    let (session, thread, said, hooks, sent) = (session.to_string(), thread.to_path_buf(), setup.said, setup.hooks, setup.sent);
+    let (session, thread, said, hooks, sent, twin) = (session.to_string(), thread.to_path_buf(), setup.said, setup.hooks, setup.sent, setup.twin);
     window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         ws.config.agents.push(crate::config::AgentConfig { name: product.name().to_string(), command: stand_in(product) });
@@ -260,6 +274,12 @@ fn screen_scene(cx: &mut TestAppContext, pane: PaneId, product: Product, setup: 
         }
         if hooks {
             ws.panes[&pane].terminal.update(cx, |terminal, _| terminal.agent_says_session(&session));
+        }
+        if twin {
+            // Another screen of the same agent in the same folder, that nobody has named a session for.
+            tab_of(&mut ws, &[pane + 50], "twin", window, cx);
+            ws.active = 0;
+            screen_is_up(&ws, pane + 50, product.key(), &thread, cx);
         }
         ws
     })
@@ -311,12 +331,15 @@ fn thread_to_screen(cx: &mut TestAppContext, product: Product, setup: &Setup, pa
         Expect::Anew => {
             let anew = terminal_command(product, None);
             want(typed == anew, || format!("typed {typed:?}, not {anew:?}"))?;
-            let words = Workspace::begins_anew_words(product.name(), setup.asked);
+            let (carried, words) = match (setup.twin, setup.asked) {
+                (true, _) => ((Carried::No, Why::Rival), Workspace::begins_anew_because(product.name(), Why::Rival).expect("a sentence for two screens of one agent")),
+                (false, true) => ((Carried::No, Why::FileMissing), Workspace::begins_anew_words(product.name(), true)),
+                (false, false) => ((Carried::Nothing, Why::NothingAsked), Workspace::begins_anew_words(product.name(), false)),
+            };
             want(will_say.as_deref() == Some(words.as_str()) && said.as_deref() == Some(words.as_str()), || {
                 format!("it says {will_say:?} / {said:?}, not {words:?}")
             })?;
             // The row says the same fact in its own words: something was asked and the files do not have it, or nothing was asked.
-            let carried = if setup.asked { (Carried::No, Why::FileMissing) } else { (Carried::Nothing, Why::NothingAsked) };
             want(row == Some(carried), || format!("the row of the start says {row:?}, not {carried:?}"))
         }
         Expect::Plain => Err(format!("{}: a plain beginning is the way of a screen to a Thread, and no case of the Thread's list has it", setup.name)),
@@ -336,21 +359,28 @@ fn screen_to_thread(cx: &mut TestAppContext, product: Product, setup: &Setup, pa
     if product.keeps_files() {
         file_session(&homes, product, &session, setup, &thread, &real);
     }
-    let (typed, anew, replaced, row) = with(cx, handle, &workspace, |ws, window, cx| {
+    let (typed, anew, replaced, row, why) = with(cx, handle, &workspace, |ws, window, cx| {
         ws.switch_form_with(pane, None, false, window, cx);
         let opening = ws.tabs[0].focused;
         // The row that the start ends in, as the window would write it when the Thread is ready.
         let row = record_now(opening, Looked { rows: true, ready: true, field: true, ..Looked::default() }).and_then(|record| record.carry());
-        (command_of(ws, opening, cx), ws.panes[&opening].terminal.read(cx).began_anew(), opening != pane, row)
+        (command_of(ws, opening, cx), ws.panes[&opening].terminal.read(cx).began_anew(), opening != pane, row, ws.panes[&opening].terminal.read(cx).why_anew())
     });
     let _ = std::fs::remove_dir_all(&dir);
     want(replaced, || "the press did nothing".to_string())?;
     let carried = match setup.expect {
         Expect::Back => (Carried::Yes, Why::Found),
+        Expect::Anew if setup.twin => (Carried::No, Why::Rival),
         Expect::Anew => (Carried::No, Why::FileMissing),
         Expect::Plain => (Carried::Nothing, Why::NothingAsked),
     };
     want(row == Some(carried), || format!("the row of the start says {row:?}, not {carried:?}"))?;
+    // The Thread says the reason that the press found, where it begins anew (`Terminal::why_anew`); one that goes back, or begins a plain new one, has none to say.
+    let said = match setup.expect {
+        Expect::Back | Expect::Plain => None,
+        Expect::Anew => Some(carried.1),
+    };
+    want(why == said, || format!("the Thread says {why:?} of why it begins anew, not {said:?}"))?;
     match setup.expect {
         Expect::Back => want(goes_back_to(&typed, &session) && !anew, || format!("typed {typed:?}, and begins anew: {anew}")),
         Expect::Anew => want(!typed.contains("--resume") && anew, || format!("typed {typed:?}, and begins anew: {anew}")),
@@ -380,7 +410,7 @@ fn applies(product: Product, setup: &Setup) -> Result<(), &'static str> {
         return Ok(());
     }
     // What these say is the id that the pane has, written or not (and `e` what a Thread with no id does): the cases that differ only by where a file is stand in for none of them.
-    if matches!(setup.name.split('_').next(), Some("a" | "d" | "d2" | "e" | "g" | "i" | "i5" | "k")) {
+    if matches!(setup.name.split('_').next(), Some("a" | "d" | "d2" | "e" | "e3" | "g" | "i" | "i5" | "i7" | "k")) {
         return Ok(());
     }
     Err(if setup.shape == Shape::OfTheOther {

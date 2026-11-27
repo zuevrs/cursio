@@ -231,6 +231,7 @@ impl Workspace {
             }
             if release.begins_anew {
                 terminal.begins_anew();
+                terminal.says_why_anew(why);
             }
             terminal.finish_switch_lookup(input, session, cx);
         });

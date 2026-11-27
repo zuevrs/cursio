@@ -1091,13 +1091,13 @@ impl States {
         describe_with_command(&state, &who, holder.as_ref().map(|h| h.tab.as_str()), command.as_deref())
     }
 
-    /// What a script reads of a Thread that is held while its agent says which conversation the screen was in (`finding: ...`), and of one that began anew because the
-    /// agent did not say (`new: ...` in the words of that): the two states that `describe_with_command` knows nothing of, as it is not told what the pane was asked.
+    /// What a script reads of a Thread that is held while its agent says which conversation the screen was in (`finding: ...`), and of one that began anew for a reason
+    /// that the switch found (`new: ...` in the words of that reason): the two states that `describe_with_command` knows nothing of, as it is not told what the pane was asked.
     fn lookup_line(&self, state: &State, who: &str, cx: &App) -> Option<String> {
         let terminal = self.terminal.read(cx);
         match state {
             State::Plain if says_it_looks(terminal) => Some(["finding:", finding_line().as_str()].join(" ")),
-            State::Anew if terminal.was_unanswered() => Some(["new:", anew_words(who, true).as_str()].join(" ")),
+            State::Anew => terminal.why_anew().and_then(|why| anew_because(who, why)).map(|words| ["new:", words.as_str()].join(" ")),
             _ => None,
         }
     }
@@ -1526,9 +1526,11 @@ impl States {
     }
 
     /// The line under an empty conversation that is new for want of the old one's id: at the foot of the room above the field, where
-    /// the eye goes when it looks for what it came back to. It says why: the agent said it has no earlier messages, or it did not say in time (`unanswered`).
-    fn anew(&self, who: &str, unanswered: bool) -> AnyElement {
-        self.line_at_the_foot(anew_words(who, unanswered), "chat-state-anew")
+    /// the eye goes when it looks for what it came back to. It says why, for the reason that the switch found (`Terminal::why_anew`): the agent named none, it did not say in time, another screen of
+    /// it stands in the folder, or its files do not hold the messages; where no road said a reason it is the line that was always there.
+    fn anew(&self, who: &str, why: Option<crate::switch_timeline::Why>) -> AnyElement {
+        let words = why.and_then(|why| anew_because(who, why)).unwrap_or_else(|| anew_line(who));
+        self.line_at_the_foot(words, "chat-state-anew")
     }
 
     /// The one quiet line of a Thread that is held while its agent is asked which conversation the screen was in, where the line of one that began anew stands.
@@ -1866,9 +1868,9 @@ impl Render for States {
             (who, cwd, loaded, total)
         };
         let fresh = self.fresh(cx);
-        let (finding, unanswered) = {
+        let (finding, why) = {
             let terminal = self.terminal.read(cx);
-            (says_it_looks(terminal), terminal.was_unanswered())
+            (says_it_looks(terminal), terminal.why_anew())
         };
         match state {
             // A pane that is held while its agent says which conversation the screen was in has nothing to show yet and would look frozen: one quiet line says that it looks.
@@ -1877,8 +1879,8 @@ impl Render for States {
             // it, for every agent (fix394): what is drawn here is nothing, as it already was for an agent that told its commands.
             State::Plain => div().into_any_element(),
             // The line that says why it is empty goes under the room, where it stood under the greeting.
-            State::Anew if fresh => div().absolute().inset_0().child(self.room(&who, &cwd)).child(self.anew(&who, unanswered)).into_any_element(),
-            State::Anew => self.anew(&who, unanswered),
+            State::Anew if fresh => div().absolute().inset_0().child(self.room(&who, &cwd)).child(self.anew(&who, why)).into_any_element(),
+            State::Anew => self.anew(&who, why),
             // A Thread on its way back to a session whose last rows are being read from the agent's file draws nothing for the first moments:
             // they are there in a few tens of milliseconds, and the card of the wait that goes in two frames is a flash. The field is where it
             // stands for the wait, and the list is hidden as for it (`hides_the_list`): only the card is held back (`Terminal::preview_pending`).
@@ -1926,6 +1928,21 @@ pub fn anew_words(who: &str, unanswered: bool) -> String {
     }
     let who = if who.is_empty() { tr!("The agent") } else { who };
     tr_f!("{who} did not say in time which earlier messages this screen had, so this Thread starts a new one.", who = who)
+}
+
+/// What a Thread that began anew says of WHY, for the reason that the switch found (`switch_timeline::Why`, read from `Terminal::why_anew`): one plain sentence for each reason that can make a
+/// Thread begin anew, in the voice of `anew_line`. None where the Thread says nothing of a reason: the earlier messages were found (it is no new Thread), or nothing was sent into the screen, so
+/// the Thread is a plain new one that shows the start every new Thread shows (A619). The reasons that the list does not tell apart (`FileMissing`, `Other`) are said as the line was before it did.
+pub fn anew_because(who: &str, why: crate::switch_timeline::Why) -> Option<String> {
+    use crate::switch_timeline::Why as Cause;
+    let who = if who.is_empty() { tr!("The agent") } else { who };
+    match why {
+        Cause::Found | Cause::NothingAsked => None,
+        Cause::NoAnswerInTime => Some(anew_words(who, true)),
+        Cause::AgentSaidNone => Some(tr_f!("{who} named no earlier messages for this screen, so this Thread starts a new one.", who = who)),
+        Cause::Rival => Some(tr_f!("{who} has another screen open in this folder, so it cannot tell which earlier messages were this screen's, and this Thread starts a new one.", who = who)),
+        Cause::FileMissing | Cause::Other => Some(anew_line(who)),
+    }
 }
 
 #[cfg(test)]
@@ -2780,3 +2797,6 @@ mod failure_card_rest_tests;
 // What a Thread says while the conversation of its screen is looked for, and why it began anew when the agent did not say which it was (his A1135b).
 #[cfg(all(test, feature = "offscreen"))]
 mod finding_tests;
+// What a Thread that began anew says of the reason that the switch found (his A1137e).
+#[cfg(all(test, feature = "offscreen"))]
+mod anew_why_tests;
