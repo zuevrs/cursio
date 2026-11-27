@@ -311,10 +311,12 @@ impl SceneCard {
         }
     }
 
-    /// The entry `at` is chosen: the changes go to the window, and where it is what already stands the card is only put away.
+    /// The entry `at` is chosen: the changes go to the window, and where it is what already stands the card is only put away. The one exception is a choice for a project whose table says nothing yet:
+    /// what stands for it is the general background, and choosing that very one is still a choice, written in the project's table, so that the project keeps it when the general one changes.
     pub fn choose(&mut self, at: usize, cx: &mut Context<Self>) {
         let Some(entry) = self.list.get(at) else { return };
-        if self.worn_at() == Some(at) {
+        let pins = self.scope == Scope::This && self.front.as_ref().is_some_and(|front| front.own.is_none());
+        if self.worn_at() == Some(at) && !pins {
             cx.emit(SceneCardEvent::Close);
         } else {
             cx.emit(SceneCardEvent::Save(changes(entry.setting(), self.scope, self.front.as_ref())));

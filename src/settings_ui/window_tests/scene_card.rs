@@ -13,7 +13,7 @@ use crate::testkit::scene_plugin::{self, Fixture, NIGHT, PALE, PLUGIN};
 use std::sync::Arc;
 
 /// What the card told its window.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Heard {
     Try(Option<ThreadBackground>),
     Save(Vec<Change>),
@@ -329,4 +329,21 @@ fn a_project_with_a_background_of_its_own_opens_on_this_project_with_its_tick_an
     click(cx, handle, &tile("dusk"));
     let Some(Heard::Save(written)) = told.borrow().last().cloned() else { panic!("{:?}", told.borrow()) };
     assert!(written.contains(&forget(&own)[0]), "a choice for all projects takes the front project's own key out, or its Threads would go on wearing it: {written:?}");
+}
+
+#[gpui_kit::test]
+fn the_choice_of_what_already_stands_for_this_project_is_written_in_its_table_and_for_all_projects_it_only_puts_the_card_away(cx: &mut TestAppContext) {
+    let (_guard, handle, card) = card_window_in(cx, ThreadBackground::Glyphs, Some(alpha(None)));
+    let (told, _listening) = listening(cx, &card);
+    settle(cx, handle);
+    click(cx, handle, &tile("glyphs"));
+    assert_eq!(told.borrow().last(), Some(&Heard::Close), "all projects: the one that stands is chosen, so nothing is written");
+    click(cx, handle, "scene-card-scope-this");
+    click(cx, handle, &tile("glyphs"));
+    let Some(Heard::Save(written)) = told.borrow().last().cloned() else { panic!("{:?}", told.borrow()) };
+    assert_eq!(
+        written,
+        [Change::SetForProject { folder: "/work/alpha".to_string(), table: "", key: "thread_background", value: Setting::Text("glyphs".to_string()) }],
+        "this project: the same background is still its own choice, kept when the general one changes"
+    );
 }
