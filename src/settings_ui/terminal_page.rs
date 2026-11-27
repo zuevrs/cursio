@@ -937,8 +937,8 @@ impl SettingsView {
             // (`build185_rex_theme_editor`): it stands beside `Buttons`, after every row that a script clicks without scrolling.
             self.scheme_editor_item(cx),
             // What an empty Thread has behind its room (`design30_thread_glyph_field`): after every row that a script clicks without scrolling, as the
-            // rows of this group are.
-            self.row(tr!("Empty Thread background"), tr!(THREAD_BACKGROUND_ABOUT), THREAD_BACKGROUND_WORDS, thread_background),
+            // rows of this group are. Its control is a picture (the one that stands, `Choose...` opens the card of `chat_ui::scene_card`), so the row is a tall one.
+            self.row_tall(tr!("Empty Thread background"), tr!(THREAD_BACKGROUND_ABOUT), THREAD_BACKGROUND_WORDS, thread_background),
             // Whether each pane has a layer of glass of its own under its card (`pane_glass`): with the rows of this group that a script does not click without scrolling, before the last row of the look's own.
             self.row(tr!("Pane glass"), pane_glass_about(), PANE_GLASS_WORDS, pane_glass),
             // How far the words of the window stand from what is behind them (b2025): the last row of the look's own, after every row that a script clicks without scrolling (a row

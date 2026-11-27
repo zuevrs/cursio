@@ -293,6 +293,9 @@ pub enum SettingsEvent {
     /// The `+ New` at the head of a mode's strip of looks was pressed: the sheet that edits a colour scheme is asked for, starting a copy of Cursio's own look of that mode (not of the
     /// look in use, which may be of the other mode), and the settings are put away to let the window be seen, for the window is the preview.
     NewLook(crate::theme::Appearance),
+    /// `Choose...` of the row `Thread background`, or of the row `Scene` of a plugin that gives scenes, was pressed: the card that chooses what stands behind the Threads is asked for, and
+    /// these settings step aside while it is over the window and come back as they were (`Shell::open_scene_card`; A1145).
+    ChooseScene,
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).

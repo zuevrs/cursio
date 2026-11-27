@@ -514,8 +514,10 @@ mod agents_outdated_gemini;
 mod diagnostics;
 // The live cards of the Diagnostics page: closed at first, the events, the GPU share, the connections and the console of the session server (b1708).
 mod diagnostics_live;
-// The row `Empty Thread background`: five choices as a chip and a list, and a press on one writes its word (b2636).
+// The row `Empty Thread background`: the picture and the name of the background in use and `Choose...`, which asks for the card (b2636, A1145).
 mod thread_background_row;
+// The card that chooses what stands behind the Threads, in a window of its own: its tiles, the kinds of look, the pointer and the keys that try and choose (A1145).
+mod scene_card;
 // The page `macOS permissions`: a row for each of Screen Recording, Accessibility, Microphone and Notifications, how macOS stands, and the button that asks and opens the pane (b2608).
 mod permissions;
 // The page `Places`: a block for each place of the table that the host checks, its rows in the order of the table, the search that finds them and the narrowest window (b2703).

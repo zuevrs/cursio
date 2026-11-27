@@ -245,6 +245,8 @@ pub use glyph_field::set_background as set_thread_background;
 pub(crate) mod backdrops;
 // The painter of a scene that a plugin gives, one for every scene: its layers with their depth, the spring that the pointer pulls them on, and the veil that keeps the words of the room legible (b2699).
 mod scene_paint;
+// The card that chooses what stands behind the Threads (`Scene...` of the palette and the row `Thread background` of Settings): every background as a live thumbnail, tried behind the card (A1145).
+pub(crate) mod scene_card;
 // The block under the rows of the model's menu, in the same panel: a track of the agent's levels whose top stop plays a show of the agent's own look
 // (`design16_effort_slider`; it stood in a card beside the menu's lit `Effort` row until `build43_effort_in_menu`).
 mod effort_card;

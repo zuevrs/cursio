@@ -118,6 +118,10 @@ mod start_on_tests;
 mod theme_editor;
 #[cfg(all(test, feature = "offscreen"))]
 mod theme_editor_tests;
+// The card that chooses what stands behind the Threads, tried behind it, and the settings stepping aside for it (A1145).
+mod scene;
+#[cfg(all(test, feature = "offscreen"))]
+mod scene_tests;
 // The key that takes a picture of the window in front, of any app, onto the line of the Thread that has the focus (b2604). Written as `not(all(windows, not(test)))`,
 // which is `any(not(windows), test)`: the lint of the clocks takes a file whose `mod` line has the bare word `test` for a test's file, and this one is the program's.
 #[cfg(not(all(windows, not(test))))]
@@ -460,6 +464,8 @@ pub struct Shell {
     schemes_listening: schemes_heard::Listening,
     /// The sheet that edits a colour scheme, while it is open over the window (`theme_editor.rs`).
     theme_editor: Option<theme_editor::OpenEditor>,
+    /// The card that chooses what stands behind the Threads, while it is open over the window; the settings step aside while it is (`scene.rs`).
+    scene_card: Option<scene::OpenCard>,
     /// What ssh asks while a Computer is reached, answered in the window (`ssh_ask.rs`, `shell/ssh_questions.rs`): the questions of every attempt of this window,
     /// the card of the one in front, and the ones whose card was put away (they stay open for ssh and the menu of their Computer brings the card back).
     questions: crate::ssh_ask::Hub,
@@ -685,6 +691,7 @@ impl Shell {
             secure: crate::secure_input::Keeper::new(crate::secure_input::system()),
             schemes_listening: schemes_heard::Listening::default(),
             theme_editor: None,
+            scene_card: None,
             questions: crate::ssh_ask::Hub::new(),
             ask: None,
             _ask_events: None,
@@ -1173,6 +1180,8 @@ impl Shell {
             WorkspaceEvent::PointAtScreen => self.point_at_screen(window, cx),
             WorkspaceEvent::QuickEntry => self.toggle_quick_entry(window, cx),
             WorkspaceEvent::Settings => self.open_settings(window, cx),
+            // The palette's `Scene...`: the card that chooses what stands behind the Threads, tried behind it (`shell/scene.rs`).
+            WorkspaceEvent::Scene => self.open_scene_card(window, cx),
             WorkspaceEvent::Welcome => self.open_welcome(window, cx),
             // The palette's `Import theme file...`: the dialog that brings another terminal's settings and colours along, the same one that the Terminal page opens.
             WorkspaceEvent::ImportThemeFile => self.open_import(None, window, cx),
@@ -1760,6 +1769,8 @@ impl Shell {
                 }
             }
             SettingsEvent::Pick(pick) => self.pick(pick, window, cx),
+            // The row `Thread background` and the row of a plugin's scene: the card that chooses it comes over the window and these settings step aside while it is there (`scene.rs`).
+            SettingsEvent::ChooseScene => self.open_scene_card(window, cx),
             SettingsEvent::PickForProject { folder, pick } => {
                 let _ = self.save_changes(&pick.changes_for(folder), window, cx);
             }
@@ -2007,6 +2018,7 @@ impl Shell {
             crate::chat_ui::backdrops::set_scenes(crate::plugin_scenes::here(&new));
         }
         crate::chat_ui::set_thread_background(&new.thread_background);
+        self.sync_scene_card(cx);
         notify::marks::set(&new);
         // So does every bar of a plan's limits: it says what is used or what is left from the next frame (`limits::showing_left`).
         crate::limits::set_showing_left(new.limits_left);
@@ -2178,6 +2190,7 @@ impl Shell {
             import.update(cx, |import, cx| import.set_theme(theme, cx));
         }
         self.sync_theme_editor(cx);
+        self.sync_scene_card(cx);
         self.refresh_rail(window, cx);
         self.follow_secure_input(window, cx);
         cx.notify();
@@ -4864,6 +4877,7 @@ impl Shell {
             out.push_str(&import.read(cx).describe());
         }
         out.push_str(&self.describe_theme_editor(cx));
+        out.push_str(&self.describe_scene_card(cx));
         out
     }
 
@@ -5081,7 +5095,7 @@ impl Render for Shell {
         // The notice that a newer Cursio is out waits while a sheet is over the window (build33_update_notices): beside the sheet it
         // would show dimmed and cut in half. The window under is told when this changes, and every sheet notifies the shell as it opens
         // and closes.
-        let covered = self.settings.is_some() || self.welcome.is_some() || self.import.is_some() || self.theme_editor.is_some() || self.ask.is_some();
+        let covered = self.settings.is_some() || self.welcome.is_some() || self.import.is_some() || self.theme_editor.is_some() || self.scene_card.is_some() || self.ask.is_some();
         if let Slot::Ready { workspace, .. } = &self.list[self.active].slot
             && workspace.read(cx).update_covered() != covered
         {
@@ -5104,6 +5118,8 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &ClosePane, window, cx| {
                 if this.ask.is_some() {
                     this.put_the_question_away(window, cx);
+                } else if this.scene_card.is_some() {
+                    this.close_scene_card(window, cx);
                 } else if this.theme_editor.is_some() {
                     this.close_theme_editor(window, cx);
                 } else if this.import.is_some() {
@@ -5142,10 +5158,12 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &OpenWelcome, window, cx| this.open_welcome(window, cx)))
             .child(body)
             // Over everything else, with the keyboard.
-            .children(self.settings.clone().map(|sheet| over_the_window(layer_deferred, sheet)))
+            // The settings are not drawn while the card that chooses the background is open (it is the Thread behind that the card is for) and are not closed either (`scene.rs`).
+            .children(self.settings.clone().filter(|_| self.scene_card.is_none()).map(|sheet| over_the_window(layer_deferred, sheet)))
             .children(self.welcome.clone().map(|sheet| over_the_window(layer_deferred, sheet)))
             .children(self.import.clone().map(|sheet| over_the_window(layer_deferred, sheet)))
             .children(self.theme_editor.as_ref().map(|open| over_the_window(layer_deferred, open.view.clone())))
+            .children(self.scene_card.as_ref().map(|open| over_the_window(layer_deferred, open.view.clone())))
             // What ssh asks is over all of them: it is what a connection waits for.
             .children(self.ask.clone().map(|sheet| over_the_window(layer_deferred, sheet)));
         // A Windows window has no buttons of the system's in its bar: its three buttons go over all of this, at the right end of the bar, and a strip that moves the window stays

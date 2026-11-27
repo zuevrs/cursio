@@ -213,6 +213,60 @@ pub fn ground(theme: &Theme) -> Hsla {
     pane(*theme)
 }
 
+// ---- what is worn ----------------------------------------------------------------------------------------------
+
+/// What the card that chooses a background (`scene_card`) is on: every Thread wears it over what the setting says, and nothing is written. None while no card tries one. A test has one for each
+/// thread, as the setting has (`glyph_field::set_background`).
+#[cfg(not(test))]
+static PREVIEW: Slot<Option<ThreadBackground>> = Slot::new(None);
+
+#[cfg(test)]
+std::thread_local! {
+    static PREVIEW: Slot<Option<ThreadBackground>> = const { Slot::new(None) };
+}
+
+/// Tells the Threads what the card is on, or that it is on nothing (the card is put away and the setting stands again).
+pub fn set_preview(setting: Option<ThreadBackground>) {
+    #[cfg(not(test))]
+    PREVIEW.set(setting);
+    #[cfg(test)]
+    PREVIEW.with(|slot| slot.set(setting));
+}
+
+/// What the card is on, if it is on one.
+pub fn preview() -> Option<ThreadBackground> {
+    #[cfg(not(test))]
+    let held = PREVIEW.get();
+    #[cfg(test)]
+    let held = PREVIEW.with(Slot::get);
+    held
+}
+
+/// What a Thread wears now: what the card is trying where it is trying one, else what the setting says. Every Thread asks it in every frame, so it reads two slots and no file.
+pub fn worn() -> ThreadBackground {
+    preview().unwrap_or_else(super::glyph_field::background)
+}
+
+/// The room, in points, that the thumbnail of a picture drawn by code is made for: a Thread's pane is about this big, and the thumbnail is the whole of it in miniature.
+const THUMB_ROOM: (f32, f32) = (420.0, 260.0);
+
+/// A live thumbnail of a picture that is drawn by code: its plan for a room of `THUMB_ROOM` as it is at rest (the moment 0, no pointer, the whole of it shown) in the look `theme`, painted by the
+/// one painter shrunk to the box it is put in (a tile of `scene_card`, a box in Settings). It is the picture the Thread draws, as it draws it, in the size of the box.
+pub fn thumbnail_of(plan: fn(&Scene) -> Plan, theme: Theme) -> AnyElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| {
+            let scene = Scene { theme, size: THUMB_ROOM, seconds: 0.0, awake: 0.0, fade: 1.0, pointer: None };
+            paint_at(&plan(&scene), bounds, f32::from(bounds.size.width) / THUMB_ROOM.0, window);
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
 // ---- where a background stands ---------------------------------------------------------------------------------
 
 /// Where a background stands in a Thread. New ways go at the END.
@@ -557,7 +611,11 @@ const MIN_ALPHA: f32 = 0.0025;
 
 /// Paints the plan: the points of it are from the corner of the room, `bounds`.
 fn paint(plan: &Plan, bounds: Bounds<Pixels>, window: &mut Window) {
-    let k = scale::factor();
+    paint_at(plan, bounds, scale::factor(), window);
+}
+
+/// Paints the plan with a point of it drawn `k` pixels long: the interface's scale for a room of the Thread, and less for the thumbnail of one (`thumbnail_of`), which is the whole room shrunk.
+fn paint_at(plan: &Plan, bounds: Bounds<Pixels>, k: f32, window: &mut Window) {
     let area = |at: Rect| Bounds::new(point(bounds.origin.x + px(at.x * k), bounds.origin.y + px(at.y * k)), size(px(at.w * k), px(at.h * k)));
     for piece in &plan.pieces {
         match *piece {

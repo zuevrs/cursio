@@ -1,0 +1,266 @@
+//! The card that chooses what stands behind the Threads (A1145, `chat_ui::scene_card`), in a window of its own: every background is a tile, the scenes of the plugins stand under the kind of look each is made
+//! for as soon as its picture is read, the pointer or an arrow key tries a tile and a press or Return chooses it, Escape and the close button put the card away, and a press beside it does nothing. The
+//! plugin is written into a folder by the test (`testkit::scene_plugin`): a pale scene of three layers and a dark one of two, pictures drawn by the test, no program. What the window does with the card's
+//! events is read in `shell/scene_tests.rs`.
+
+use super::*;
+use crate::chat_ui::backdrops;
+use crate::chat_ui::scene_card::{SceneCard, SceneCardEvent, changes};
+use crate::config::ThreadBackground;
+use crate::config_edit::Change;
+use crate::plugin_scenes::{SceneData, key_of};
+use crate::testkit::scene_plugin::{self, Fixture, NIGHT, PALE, PLUGIN};
+use std::sync::Arc;
+
+/// What the card told its window.
+#[derive(Debug, PartialEq)]
+enum Heard {
+    Try(Option<ThreadBackground>),
+    Save(Vec<Change>),
+    Close,
+}
+
+type Told = Rc<RefCell<Vec<Heard>>>;
+
+/// The plugin's scenes given to the list for the length of a test, and none when the guard goes: a registry that a test leaves is the next test's.
+struct Given {
+    plugin: Fixture,
+}
+
+impl Given {
+    fn scenes(name: &str) -> Given {
+        let plugin = scene_plugin::install(name);
+        backdrops::set_scenes(plugin.scenes.clone());
+        Given { plugin }
+    }
+}
+
+impl Drop for Given {
+    fn drop(&mut self) {
+        backdrops::set_scenes(Vec::new());
+        backdrops::set_preview(None);
+    }
+}
+
+/// The card in a window of its own, on the background that `general` says, with the pictures asked for as far as they will be read.
+fn card_window(cx: &mut TestAppContext, general: ThreadBackground) -> (WindowGuard, AnyWindowHandle, Entity<SceneCard>) {
+    let guard = lock_window();
+    backdrops::set_preview(None);
+    let theme = Theme::new(Appearance::Dark);
+    let (handle, card) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| cx.new(|cx| SceneCard::new(theme, general, cx))).expect("a window")
+    });
+    cx.update_window(handle, |_, window, cx| card.update(cx, |card, cx| card.take_keyboard(window, cx))).expect("the window is open");
+    (guard, handle, card)
+}
+
+/// The pictures of the tiles are read in the background: frames are drawn until they are in.
+fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Drawn {
+    let mut boxes = drawn(cx, handle);
+    for _ in 0..3 {
+        cx.run_until_parked();
+        boxes = drawn(cx, handle);
+    }
+    boxes
+}
+
+fn listening(cx: &mut TestAppContext, card: &Entity<SceneCard>) -> (Told, gpui_kit::Subscription) {
+    let told = Told::default();
+    let heard = told.clone();
+    let listening = cx.update(|cx| {
+        cx.subscribe(card, move |_, event: &SceneCardEvent, _| {
+            heard.borrow_mut().push(match event {
+                SceneCardEvent::Try(setting) => Heard::Try(setting.clone()),
+                SceneCardEvent::Save(changes) => Heard::Save(changes.clone()),
+                SceneCardEvent::Close => Heard::Close,
+            })
+        })
+    });
+    (told, listening)
+}
+
+fn said(cx: &mut TestAppContext, card: &Entity<SceneCard>) -> String {
+    cx.update(|cx| card.read(cx).describe())
+}
+
+/// The name that a script clicks a tile by.
+fn tile(key: &str) -> String {
+    format!("scene-card-tile-{}", key.replace('/', "-"))
+}
+
+/// The key of a scene of the fixture.
+fn key(id: &str) -> String {
+    key_of(PLUGIN, id)
+}
+
+/// The pointer on a control of the window, as a hand puts it there.
+fn point_on(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+    drawn(cx, handle);
+    let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is not drawn"));
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position: gpui_kit::point(px(x), px(y)), pressed_button: None, modifiers: gpui_kit::Modifiers::none() }),
+            cx,
+        );
+    })
+    .expect("the window is open");
+    drawn(cx, handle);
+}
+
+#[gpui_kit::test]
+fn the_five_of_ours_are_tiles_in_one_row_and_a_window_with_no_scene_has_no_heading(cx: &mut TestAppContext) {
+    let (_guard, handle, card) = card_window(cx, ThreadBackground::Glyphs);
+    let boxes = settle(cx, handle);
+    let told = said(cx, &card);
+    assert!(told.contains("tiles glyphs off aurora dots dusk\n"), "the five, in the order of the list, no heading over them: {told}");
+    let row: Vec<Spot> = ["glyphs", "off", "aurora", "dots", "dusk"].map(|word| boxes.at(&tile(word))).to_vec();
+    assert!(row.windows(2).all(|pair| same(pair[0].y, pair[1].y) && pair[0].x < pair[1].x), "one row, left to right: {row:?}");
+    assert!(boxes.has("scene-card-x"), "and the close button");
+}
+
+#[gpui_kit::test]
+fn the_scenes_of_a_plugin_stand_under_the_kind_of_look_each_is_made_for_as_soon_as_its_picture_is_read(cx: &mut TestAppContext) {
+    let _given = Given::scenes("scene-card-kinds");
+    let (_guard, handle, card) = card_window(cx, ThreadBackground::Glyphs);
+    // Before the pictures are read nothing can be told of a scene: both stand with the dark ones, where most are.
+    let before = said(cx, &card);
+    assert!(before.contains(&format!("[ForDark] {} {}", key(PALE), key(NIGHT))), "both scenes wait among the ones for a dark look: {before}");
+    settle(cx, handle);
+    let told = said(cx, &card);
+    assert!(
+        told.contains(&format!("[Anywhere] glyphs off aurora dots dusk | [ForDark] {} | [ForLight] {}\n", key(NIGHT), key(PALE))),
+        "the night is for a dark look and the morning for a light one, each under its own heading: {told}"
+    );
+}
+
+#[gpui_kit::test]
+fn the_card_opens_on_the_background_that_stands_and_on_the_first_where_the_plugin_that_gave_it_is_off(cx: &mut TestAppContext) {
+    let _given = Given::scenes("scene-card-stands");
+    {
+        let (_guard, handle, card) = card_window(cx, ThreadBackground::Scene(key(PALE)));
+        settle(cx, handle);
+        let told = said(cx, &card);
+        assert!(told.contains(&format!("stands {}, pointed {},", key(PALE), key(PALE))), "the scene in use is the one that is ticked and pointed at: {told}");
+    }
+    let (_guard, handle, card) = card_window(cx, ThreadBackground::Scene("forest/dawn".to_string()));
+    settle(cx, handle);
+    let told = said(cx, &card);
+    assert!(told.contains("stands glyphs, pointed glyphs,"), "the file names a scene that no plugin that is on gives, and the Thread draws the first entry: {told}");
+}
+
+#[gpui_kit::test]
+fn where_two_scenes_read_alike_each_says_its_plugin_and_the_others_keep_their_names(cx: &mut TestAppContext) {
+    let fixture = scene_plugin::install("scene-card-alike");
+    let (pale, night) = (fixture.scene(PALE), fixture.scene(NIGHT));
+    // A second plugin gives a scene with the very same name and pictures: the same data under another plugin's id.
+    let twin = Arc::new(SceneData { plugin: "lake".to_string(), ..(*pale).clone() });
+    backdrops::set_scenes(vec![pale.clone(), twin, night.clone()]);
+    let _given = Given { plugin: fixture };
+    let (_guard, handle, card) = card_window(cx, ThreadBackground::Glyphs);
+    settle(cx, handle);
+    let told = said(cx, &card);
+    let names = told.lines().find(|line| line.contains("scene card names:")).unwrap_or_default().to_string();
+    assert!(names.contains(&format!("{} ({PLUGIN})", pale.name)) && names.contains(&format!("{} (lake)", pale.name)), "each of the two names its plugin: {names}");
+    assert!(!names.contains(&format!("| {} |", pale.name)) && !names.ends_with(&format!("| {}", pale.name)), "and neither is left with the bare name that the other has: {names}");
+    assert!(names.contains(&night.name) && !names.contains(&format!("{} (", night.name)), "a scene that has no other of its name is called what its plugin wrote: {names}");
+    assert!(names.contains("Glyphs") && names.contains("Dusk"), "the five of ours are named as they were: {names}");
+}
+
+#[gpui_kit::test]
+fn the_pointer_on_a_tile_tries_it_and_a_press_on_it_chooses_it_and_a_press_on_the_one_that_stands_only_puts_the_card_away(cx: &mut TestAppContext) {
+    let (_guard, handle, card) = card_window(cx, ThreadBackground::Glyphs);
+    let (told, _listening) = listening(cx, &card);
+    settle(cx, handle);
+    assert!(told.borrow().is_empty(), "nothing is told before the pointer comes: {:?}", told.borrow());
+    point_on(cx, handle, &tile("aurora"));
+    assert_eq!(told.borrow().last(), Some(&Heard::Try(Some(ThreadBackground::Aurora))), "the pointer on Aurora tries Aurora");
+    point_on(cx, handle, &tile("dusk"));
+    assert_eq!(told.borrow().last(), Some(&Heard::Try(Some(ThreadBackground::Dusk))), "and from Aurora to Dusk, none put back between");
+    let tries = told.borrow().len();
+    point_on(cx, handle, &tile("dusk"));
+    assert_eq!(told.borrow().len(), tries, "a pointer that stays on a tile says nothing more");
+    click(cx, handle, &tile("dusk"));
+    assert_eq!(told.borrow().last(), Some(&Heard::Save(changes(ThreadBackground::Dusk))), "a press chooses the tile: the changes of the file, as the Settings row had written them");
+    click(cx, handle, &tile("glyphs"));
+    assert_eq!(told.borrow().last(), Some(&Heard::Close), "a press on the one that stands writes nothing and puts the card away");
+}
+
+#[gpui_kit::test]
+fn the_arrow_keys_try_one_tile_after_another_return_chooses_the_one_pointed_at_and_escape_puts_the_old_back(cx: &mut TestAppContext) {
+    let (_guard, handle, card) = card_window(cx, ThreadBackground::Glyphs);
+    let (told, _listening) = listening(cx, &card);
+    settle(cx, handle);
+    cx.simulate_keystrokes(handle, "right");
+    assert_eq!(told.borrow().last(), Some(&Heard::Try(Some(ThreadBackground::Off))), "right from the first goes to the second, and it is tried");
+    cx.simulate_keystrokes(handle, "right right");
+    assert_eq!(told.borrow().last(), Some(&Heard::Try(Some(ThreadBackground::Dots))), "two more");
+    cx.simulate_keystrokes(handle, "left");
+    assert_eq!(told.borrow().last(), Some(&Heard::Try(Some(ThreadBackground::Aurora))), "and one back");
+    cx.simulate_keystrokes(handle, "enter");
+    assert_eq!(told.borrow().last(), Some(&Heard::Save(changes(ThreadBackground::Aurora))), "Return chooses the one that the keys are on");
+    cx.simulate_keystrokes(handle, "escape");
+    assert_eq!(told.borrow().last(), Some(&Heard::Close), "Escape puts the card away");
+}
+
+#[gpui_kit::test]
+fn up_and_down_move_between_the_groups_of_a_card_that_has_scenes_and_a_key_with_a_modifier_is_not_the_cards(cx: &mut TestAppContext) {
+    let _given = Given::scenes("scene-card-down");
+    let (_guard, handle, card) = card_window(cx, ThreadBackground::Glyphs);
+    let (told, _listening) = listening(cx, &card);
+    settle(cx, handle);
+    cx.simulate_keystrokes(handle, "down");
+    assert_eq!(told.borrow().last(), Some(&Heard::Try(Some(ThreadBackground::Scene(key(NIGHT))))), "down from the first of the five is the first row of the dark group: the night");
+    cx.simulate_keystrokes(handle, "down");
+    assert_eq!(told.borrow().last(), Some(&Heard::Try(Some(ThreadBackground::Scene(key(PALE))))), "and down again the first row of the light group: the morning");
+    let tries = told.borrow().len();
+    cx.simulate_keystrokes(handle, "cmd-right");
+    assert_eq!(told.borrow().len(), tries, "a key with a modifier is the window's, not the card's");
+}
+
+#[gpui_kit::test]
+fn the_close_button_puts_the_card_away_and_a_press_beside_the_card_does_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, card) = card_window(cx, ThreadBackground::Glyphs);
+    let (told, _listening) = listening(cx, &card);
+    let boxes = settle(cx, handle);
+    // A press on the window beside the card, at its left edge where the Thread is: the card is not a sheet over a scrim, and it is not put away by a press on what it is for.
+    let beside = boxes.at("scene-card-x");
+    press_at(cx, handle, 4.0, beside.y + 200.0);
+    assert!(told.borrow().is_empty(), "a press beside the card tells nothing: {:?}", told.borrow());
+    click(cx, handle, "scene-card-x");
+    assert_eq!(*told.borrow(), [Heard::Close], "the close button puts the card away");
+}
+
+/// A press and a let-go at a point of the window, in points.
+fn press_at(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
+    let position = gpui_kit::point(px(x), px(y));
+    cx.update_window(handle, |_, window, cx| {
+        for platform in [
+            gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position, modifiers: Default::default(), click_count: 1, first_mouse: false }.to_platform_input(),
+            gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: Default::default(), click_count: 1 }.to_platform_input(),
+        ] {
+            window.dispatch_event(platform, cx);
+        }
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
+#[gpui_kit::test]
+fn the_card_asks_for_the_layers_of_every_scene_it_names_and_a_layer_that_cannot_be_read_leaves_it_whole(cx: &mut TestAppContext) {
+    let given = Given::scenes("scene-card-layers");
+    let files = |id: &str| -> Vec<std::path::PathBuf> { given.plugin.scene(id).layers.iter().map(|layer| layer.file.clone()).collect() };
+    let (night, pale) = (files(NIGHT), files(PALE));
+    assert_eq!((night.len(), pale.len()), (2, 3), "the scenes the fixture draws");
+    let gone = pale[1].clone();
+    std::fs::remove_file(&gone).expect("a layer taken away after the scenes were read");
+    let held = |cx: &mut TestAppContext, files: &[std::path::PathBuf]| cx.update(|cx| files.iter().filter(|file| crate::picture_cache::holds(cx, file)).count());
+    let (_guard, handle, _card) = card_window(cx, ThreadBackground::Glyphs);
+    let boxes = settle(cx, handle);
+    assert_eq!(held(cx, &night), 2, "the layers of the dark scene are asked for as the tiles draw them");
+    assert_eq!(held(cx, &pale), 2, "and so are the layers of the pale one that can be read, as they were");
+    for word in ["glyphs", "off", "aurora", "dots", "dusk"] {
+        assert!(boxes.has(&tile(word)), "{word}: its tile is there");
+    }
+    assert!(boxes.has(&tile(&key(PALE))) && boxes.has(&tile(&key(NIGHT))), "and so are the tiles of both scenes, the one with a layer that is gone too");
+}

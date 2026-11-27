@@ -2332,6 +2332,8 @@ pub enum WorkspaceEvent {
     ImportThemeFile,
     /// The settings are to be opened at a row of a page, which is lit, with the group of advanced settings that holds it open (the palette's line for each row, `settings_ui::rows`, b3180).
     SettingRow { page: crate::settings_ui::Page, title: &'static str, group: Option<&'static str> },
+    /// The card that chooses what stands behind the Threads is to be opened over the window (the palette's `Scene...`, `shell/scene.rs`): every background as a live thumbnail, tried behind the card.
+    Scene,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
