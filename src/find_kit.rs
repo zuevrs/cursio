@@ -238,7 +238,7 @@ impl Matcher {
         match &self.how {
             How::Nothing | How::Invalid => Vec::new(),
             How::Exact(needle) => text.match_indices(needle.as_str()).map(|(start, found)| start..start + found.len()).collect(),
-            How::Folded(needle) => spans_of(text, &needle.chars().collect::<Vec<char>>(), true, false),
+            How::Folded(needle) => spans_of(text, &needle.chars().map(fold).collect::<Vec<char>>(), true, false),
             How::Whole { needle, folded } => spans_of(text, needle, *folded, true),
             How::Pattern { regex, whole } => regex
                 .find_iter(text)
@@ -406,3 +406,5 @@ pub fn empty_button(bar: Bar, theme: Theme) -> Stateful<Div> {
 mod matcher_tests;
 #[cfg(test)]
 mod spans_tests;
+#[cfg(test)]
+mod text_folding_tests;
