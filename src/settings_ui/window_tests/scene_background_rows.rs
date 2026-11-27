@@ -1,4 +1,4 @@
-//! Settings, Appearance: the scenes that a plugin gives (b2700, A1145). The row `Empty Thread background` shows the one in use, a scene by the name its plugin wrote and the picture of its layers (the list of every
+//! Settings, Appearance: the scenes that a plugin gives (b2700, A1145). The row `Thread background` shows the one in use, a scene by the name its plugin wrote and the picture of its layers (the list of every
 //! scene is the card that `Choose...` asks for, `scene_card.rs`), and the row `Scene parallax` under it offers the steps that the plugin's own `[[settings]]` declare, for the scene that is chosen. The plugin is
 //! written into a folder by the test (`testkit::scene_plugin`): two scenes of three and two layers, pictures drawn by the test, no program; what the window shows of it is what it read from that folder and from
 //! the file, and nothing of the plugin runs.
@@ -45,7 +45,7 @@ fn row_of(name: &str) -> String {
     format!("thread-background-{}", crate::probe::slug(name, || name.to_string()))
 }
 
-/// A file that has chosen the scene `id` of the plugin for the empty Thread, and says nothing of the steps.
+/// A file that has chosen the scene `id` of the plugin for behind the Threads, and says nothing of the steps.
 fn choosing(id: &str) -> Config {
     Config { thread_background: ThreadBackground::Scene(key_of(PLUGIN, id)), ..Config::default() }
 }

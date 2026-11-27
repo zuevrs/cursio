@@ -543,11 +543,12 @@ pub(super) const GLASS_AMOUNT_WORDS: &str =
     "glass amount transparency transparent translucent translucency see through show through blur blurred frosted clear solid opaque desktop wallpaper behind acrylic vibrancy more less plus minus level opacity";
 pub(super) const DIFF_COLOURS_WORDS: &str =
     "diff colours colors changes added removed deleted green red plus minus colour blind colourblind colorblind deuteranopia protanopia tritanopia red green blue orange high contrast accessibility lines review";
-/// What the row `Empty Thread background` says under its title, and what the search matches it against (`design30_thread_glyph_field`, b2636): the page's row and the
-/// search's table share them. The line says what the row is for, in the page's one sentence: no full stop, no more than 72 letters. The words are those of the five choices (the
-/// field of glyphs, Plain, Aurora, Dot grid and Dusk) and those a person looks for a backdrop by, and the old title's own (`thread background`).
-pub(super) const THREAD_BACKGROUND_ABOUT: &str = tr_const!("What stands behind an empty Thread before its first message");
-pub(super) const THREAD_BACKGROUND_WORDS: &str = "empty thread background thread background glyphs letters characters field texture pattern ripple rings matrix new thread room backdrop wallpaper animation motion off plain none aurora colour color lights soft drift dot dots grid pointer mouse dusk gradient sunset violet warm";
+/// What the row `Thread background` says under its title, and what the search matches it against (`design30_thread_glyph_field`, b2636): the page's row and the
+/// search's table share them. The line says what the row is for, in the page's one sentence: no full stop, no more than 72 letters; it names the scene behind the conversation because a scene
+/// stays behind the whole Thread (A1145), and says where the field of letters stays. The words are those of the five choices (the field of glyphs, Plain, Aurora, Dot grid and Dusk), those a
+/// person looks for a scene or a backdrop by, and the title that the row had before (`empty thread background`).
+pub(super) const THREAD_BACKGROUND_ABOUT: &str = tr_const!("The scene behind the conversation; letters are for an empty Thread only");
+pub(super) const THREAD_BACKGROUND_WORDS: &str = "thread background empty thread background scene scenes conversation glyphs letters characters field texture pattern ripple rings matrix new thread room backdrop wallpaper animation motion off plain none aurora colour color lights soft drift dot dots grid pointer mouse dusk gradient sunset violet warm";
 /// What the row `File icons` says under its title, and what the search matches it against (`build148`): the page's row and the search's table share them.
 pub(super) const FILE_ICONS_ABOUT: &str = tr_const!("Colour tints the icon of a file by its type and puts one before each name in Changes");
 pub(super) const FILE_ICONS_WORDS: &str = "file icons calm colour color tint type language extension rust python markdown json folder files tree changes list glyph quiet grey gray";
@@ -938,7 +939,7 @@ impl SettingsView {
             self.scheme_editor_item(cx),
             // What an empty Thread has behind its room (`design30_thread_glyph_field`): after every row that a script clicks without scrolling, as the
             // rows of this group are. Its control is a picture (the one that stands, `Choose...` opens the card of `chat_ui::scene_card`), so the row is a tall one.
-            self.row_tall(tr!("Empty Thread background"), tr!(THREAD_BACKGROUND_ABOUT), THREAD_BACKGROUND_WORDS, thread_background),
+            self.row_tall(tr!("Thread background"), tr!(THREAD_BACKGROUND_ABOUT), THREAD_BACKGROUND_WORDS, thread_background),
             // Whether each pane has a layer of glass of its own under its card (`pane_glass`): with the rows of this group that a script does not click without scrolling, before the last row of the look's own.
             self.row(tr!("Pane glass"), pane_glass_about(), PANE_GLASS_WORDS, pane_glass),
             // How far the words of the window stand from what is behind them (b2025): the last row of the look's own, after every row that a script clicks without scrolling (a row
@@ -985,7 +986,7 @@ impl SettingsView {
         // While the background is the scene of a plugin that offers steps for how far its layers follow the pointer, the row of the steps stands right under the row of the background (`scene_rows.rs`).
         let follow = self.scene_follow_items(cx);
         if !follow.is_empty() {
-            let at = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == tr!("Empty Thread background"))).map_or(items.len(), |row| row + 1);
+            let at = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == tr!("Thread background"))).map_or(items.len(), |row| row + 1);
             items.splice(at..at, follow);
         }
         // The looks of a person's own with the field that narrows them (b3509): the last of what is about the look, in the card of the rows before it and with the import still a group of its own after.

@@ -1,4 +1,4 @@
-//! Settings, Appearance: the row `Empty Thread background` (b2636, A1145). It is the picture of the background in use, its name and `Choose...`: the chip and the list of the five words that it had are the card
+//! Settings, Appearance: the row `Thread background` (b2636, A1145; it was called `Empty Thread background` until the scenes stayed behind the whole Thread). It is the picture of the background in use, its name and `Choose...`: the chip and the list of the five words that it had are the card
 //! that `Choose...` asks the window for (`chat_ui::scene_card`, whose tests are `scene_card.rs`), so there is ONE chooser. A press on `Choose...` is a request for the card and picks nothing, the page says the
 //! setting in its account, and the search finds the row by the name of each background and by the words that a person looks for one by.
 
@@ -71,7 +71,7 @@ fn the_account_of_the_page_and_the_name_in_the_row_are_the_background_that_the_f
 #[gpui_kit::test]
 fn the_search_finds_the_row_by_the_name_of_each_background_and_by_the_words_of_one(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    for query in ["empty thread background", "aurora", "dot grid", "dusk", "plain", "gradient", "wallpaper"] {
+    for query in ["thread background", "empty thread background", "scene", "conversation", "aurora", "dot grid", "dusk", "plain", "gradient", "wallpaper"] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
                 // The field keeps what was typed before: each query is typed into an empty one.
@@ -82,7 +82,7 @@ fn the_search_finds_the_row_by_the_name_of_each_background_and_by_the_words_of_o
         .expect("the window is open");
         drawn(cx, handle);
         let found = cx.update(|cx| view.read(cx).results_shown.clone());
-        assert!(found.iter().any(|(page, title, ..)| *page == Page::Appearance && *title == "Empty Thread background"), "{query:?}: {found:?}");
+        assert!(found.iter().any(|(page, title, ..)| *page == Page::Appearance && *title == "Thread background"), "{query:?}: {found:?}");
     }
 }
 

@@ -18,6 +18,8 @@ mod cursor_rows;
 mod project_choice;
 // The row `Scene` of a plugin's card: which plugins have it (A1145).
 mod plugin_scene_row;
+// The words of the row that holds the scene behind the Threads, and of the plugin that gives scenes (A1145).
+mod thread_background_words;
 mod scroll_rows;
 mod dimmed_rows;
 mod lit_row_aim;

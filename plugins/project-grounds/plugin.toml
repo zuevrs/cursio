@@ -1,7 +1,7 @@
 id = "project-grounds"
 name = "Project Grounds"
 version = "0.3.0"
-description = "Twelve painted grounds, each in three layers that drift as the pointer moves"
+description = "Twelve painted scenes for behind the Thread, each in three layers that drift as the pointer moves"
 kind = "luau"
 capabilities = ["places"]
 
