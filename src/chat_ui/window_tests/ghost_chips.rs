@@ -178,6 +178,32 @@ fn the_chip_of_the_failed_command_is_a_stop_too_and_enter_on_it_puts_its_words_i
     .unwrap();
 }
 
+/// The key back from the field (`ChatFieldBack`, Option-Shift-Tab; a window test does not run `app.rs`'s keymap, so the action is what is dispatched) is the Thread's: from the field it goes to the
+/// last chip, and from a chip on to the chip before it. It was the field's own handler once, which a chip over the field is outside of: the second press did nothing (`chat_chips_keys_gui.sh`,
+/// found red by the tail of f826).
+#[gpui_kit::test]
+fn the_key_back_from_the_field_goes_on_from_a_chip_to_the_chip_before_it(cx: &mut TestAppContext) {
+    let dir = project_with("ghost-field-back", &["src/main.rs"]);
+    let said = thread_that_read(&dir, "s-ghost-field-back", &["src/lib.rs", "src/main.rs"], Some("cargo test"), false);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        let _ = drawn_with_card(window, cx, &view, "chat-foot-chip-files", 860.0);
+        to_the_field(window, cx, &view);
+        assert_eq!(at(window, &view, cx), "field");
+    })
+    .unwrap();
+    for (press_no, want) in ["chat-suggest-error", "chat-suggest-file-1", "chat-suggest-file-0"].into_iter().enumerate() {
+        dispatch_action(cx, handle, Box::new(crate::actions::ChatFieldBack));
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(at(window, &view, cx), want, "press {} of the key back reaches {want}", press_no + 1);
+        })
+        .unwrap();
+    }
+    assert!(said_so().is_empty(), "a key that only moves the keyboard says nothing to the agent: {:?}", said_so());
+}
+
 #[gpui_kit::test]
 fn the_row_is_not_drawn_while_the_list_of_an_at_is_open_but_keeps_its_place_and_is_drawn_again_when_the_list_is_shut(cx: &mut TestAppContext) {
     let dir = project_with("ghost-at", &[]);
