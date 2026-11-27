@@ -82,6 +82,8 @@ mod own_command_tests;
 mod prefix_tests;
 #[cfg(test)]
 mod existing_tests;
+#[cfg(test)]
+mod setup_shim_tests;
 
 use crate::config::Config;
 use crate::disk;
@@ -1325,6 +1327,26 @@ fn run_setup(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str, c
     run_command(shell, flags, new, top, name, command, patience, stop, log_of(new, name))
 }
 
+/// `command` as the shell of a setup reads it. A line of one program that npm made a shim of (`npm install`: a `.cmd` with a `.ps1` beside it, which PowerShell takes first and a
+/// computer that has not allowed scripts, as Windows has it by default, refuses) goes through `cmd /c`, found where an agent is (`os_shell::through_cmd_for`); a line that begins in
+/// quotes is a string to PowerShell and no command (`"C:\Program Files\x.exe" --a`), and the call operator makes it the one it was written as (`limits::spelt_for`).
+#[cfg(windows)]
+fn setup_line(shell: &Path, command: &str) -> String {
+    setup_line_with(shell, command, |name| crate::agents::find(name, &crate::agents::search_dirs()))
+}
+
+/// What a Unix reads: the line as it was written, spelt for the shell.
+#[cfg(not(windows))]
+fn setup_line(shell: &Path, command: &str) -> String {
+    crate::limits::spelt_for(shell, command)
+}
+
+/// `setup_line` where `found` says where a bare name is.
+#[cfg(any(windows, test))]
+fn setup_line_with(shell: &Path, command: &str, found: impl Fn(&str) -> Option<PathBuf>) -> String {
+    crate::limits::spelt_for(shell, &crate::os_shell::through_cmd_for(shell, command, found))
+}
+
 /// `run_setup` with the log that its words go to given.
 #[allow(clippy::too_many_arguments)]
 fn run_command(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str, command: &str, patience: Duration, stop: &Stop, log: PathBuf) -> Setup {
@@ -1340,8 +1362,7 @@ fn run_command(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str,
     };
     let mut process = crate::os_exec::command(shell);
     process.args(flags);
-    // A line that begins in quotes is a string to PowerShell and no command (`"C:\Program Files\x.exe" --a`): the call operator makes it the one it was written as (`limits::spelt_for`).
-    crate::os_shell::push_line(&mut process, shell, &crate::limits::spelt_for(shell, command));
+    crate::os_shell::push_line(&mut process, shell, &setup_line(shell, command));
     process
         .current_dir(new)
         .env("CURSIO_WORKTREE", new)
