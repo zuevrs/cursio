@@ -690,6 +690,15 @@ mod tests {
         }
     }
 
+    /// On Windows no shell is swapped for another: the shell of the pane reads the line, whatever its name is, because each one is handed a line in its own words (`os_shell::push_line`).
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_the_shell_of_the_pane_reads_a_line_whatever_it_is_called() {
+        for own in [r"C:\Windows\System32\cmd.exe", r"C:\Program Files\PowerShell\7\pwsh.exe", r"C:\Program Files\Git\bin\bash.exe", r"C:\Tools\fish.exe", r"C:\Tools\nu.exe"] {
+            assert_eq!(source_shell(PathBuf::from(own)), PathBuf::from(own), "{own}");
+        }
+    }
+
     #[test]
     fn signals_are_named_and_the_others_are_numbered() {
         assert_eq!((signal_name(9).as_str(), signal_name(15).as_str(), signal_name(31).as_str()), ("SIGKILL", "SIGTERM", "SIG31"));
