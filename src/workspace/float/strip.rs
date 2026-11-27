@@ -1,16 +1,19 @@
 //! The strip of chips along the foot of a tab (`b681`, after Rex's floating taskbar): one small chip for each float that is put away, standing in ONE
-//! quiet row at the bottom edge of the panes. A chip says what the pane is called and how it stands (the dot of its tile, the head's own: a pane that
-//! asks for the person asks from the strip too); a press on it brings the float back to the box it had, and a right press opens its small menu
-//! (`Workspace::open_chip_menu`). When the room along the foot is short the row never grows a second line: what does not fit is one `+N` chip, whose
+//! quiet row at the bottom edge of the panes, at the left, or at the corner that `put_away_at` says (`put_away.rs`, b4149): the same row at the right, and at
+//! a corner at the top under the heads of the panes. A chip says what the pane is called and how it stands (the dot of its tile, the head's own: a pane that
+//! asks for the person asks from the strip too); a press on it brings the float back to the box it had, a right press opens its small menu
+//! (`Workspace::open_chip_menu`), and a chip that is carried and let go over another quarter of the panes takes the strip to that corner. When the room along the
+//! strip is short the row never grows a second line: what does not fit is one `+N` chip, at the end of the row that is far from the corner, whose
 //! press lists the panes that are hidden (`Workspace::open_more_chips_menu`).
 //!
-//! What is arithmetic is at the top and pinned by its own tests (`plan`: where the chips stand, which of them are a `+N`); what the window draws is
+//! What is arithmetic is at the top and pinned by its own tests (`plan_at`: where the chips stand, which of them are a `+N`); what the window draws is
 //! `render_float_strip`, called from `render_floats` and from nowhere else, so that there is one place where the strip is drawn and one place where
 //! it is not: with nothing put away it draws nothing at all. A chip that comes into the strip moves in over 0.15 s where motion is wanted
 //! (`widgets::moves`), and the chips over the line that the person types on turn see-through, as a float does (`SEE_THROUGH`).
 
 use super::frame::{FloatLook, float_fill};
-use super::model::{self, INSET, NARROW, SEE_THROUGH_MS, float_rect};
+use super::model::{self, Corner, INSET, NARROW, SEE_THROUGH_MS, float_rect};
+use super::put_away::{DraggedChip, corner_of};
 use super::*;
 use crate::design::{self, Tone};
 
@@ -51,10 +54,17 @@ pub(in crate::workspace) struct Plan {
     pub more: Option<(usize, Rect)>,
 }
 
-/// The band along the foot of `area` that the chips may stand in: as wide as the room between the insets that the floats keep, and standing where the
-/// foot of a float in a bottom corner stands.
+/// The band along an edge of `area` that the chips may stand in: as wide as the room between the insets that the floats keep. For a corner at the foot it stands where the
+/// foot of a float in a bottom corner stands; for a corner at the top it stands under the heads of the panes (`heads` tall, and the strip covers none of them), the inset below them.
+pub(in crate::workspace) fn row_at(area: Rect, corner: Corner, heads: f32) -> Rect {
+    let y = if corner.at_top() { area.y + heads + INSET } else { area.bottom() - INSET - CHIP_H };
+    Rect::new(area.x + INSET, y, (area.w - 2.0 * INSET).max(0.0), CHIP_H)
+}
+
+/// The band at the foot, where the strip stood before it could be moved.
+#[cfg(test)]
 pub(in crate::workspace) fn row_in(area: Rect) -> Rect {
-    Rect::new(area.x + INSET, area.bottom() - INSET - CHIP_H, (area.w - 2.0 * INSET).max(0.0), CHIP_H)
+    row_at(area, Corner::BottomLeft, 0.0)
 }
 
 /// What of `band` is free, from left to right as `(left, right)`: the stretches that no box of `avoid` crosses, with a gap of air kept from each box.
@@ -80,31 +90,47 @@ fn free_stretches(band: Rect, avoid: &[Rect]) -> Vec<(f32, f32)> {
     free
 }
 
-/// Where the strip of `count` chips stands in the panes' `area`, standing clear of `avoid` (the floats that are drawn). All
-/// of the chips stand in ONE row, from the left of the widest free stretch of the foot (the leftmost of equals), each as wide as `CHIP_W` and no less
-/// than the room that is left when they share it. When even the least width of them all does not fit, as many as fit stand in it and the last place is
-/// a `+N` chip for the others. None where there is nothing to put (no chip) or no room even for the `+N` chip.
-pub(in crate::workspace) fn plan(area: Rect, count: usize, avoid: &[Rect]) -> Option<Plan> {
+/// Where the strip of `count` chips stands in the panes' `area` at `corner`, standing clear of `avoid` (the floats that are drawn); `heads` is how tall the heads of the panes are,
+/// which a corner at the top stands under. All of the chips stand in ONE row, from the corner's end of the widest free stretch of the band (of two as wide, the stretch at the corner's
+/// own end), each as wide as `CHIP_W` and no less than the room that is left when they share it. The first chip is the one at the corner and the others follow it towards the other
+/// end, so that at a corner at the right the row is the one at the left read the other way round. When even the least width of them all does not fit, as many as fit stand in it and
+/// the last place, at the end that is far from the corner, is a `+N` chip for the others. None where there is nothing to put (no chip) or no room even for the `+N` chip.
+pub(in crate::workspace) fn plan_at(area: Rect, count: usize, avoid: &[Rect], corner: Corner, heads: f32) -> Option<Plan> {
     if count == 0 {
         return None;
     }
-    let band = row_in(area);
-    let (left, right) = free_stretches(band, avoid)
-        .into_iter()
-        .max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0)).then(b.0.total_cmp(&a.0)))?;
+    let band = row_at(area, corner, heads);
+    let at_left = corner.at_left();
+    let (left, right) = free_stretches(band, avoid).into_iter().max_by(|a, b| {
+        let by_width = (a.1 - a.0).total_cmp(&(b.1 - b.0));
+        by_width.then(if at_left { b.0.total_cmp(&a.0) } else { a.0.total_cmp(&b.0) })
+    })?;
     let room = right - left;
     let gaps = CHIP_GAP * (count - 1) as f32;
+    // The box of the `at`-th chip in the row's own coordinates: the first at the corner's end of a row `row_w` wide, and each next one a chip and a gap further along.
+    let chip_at = |row_w: f32, width: f32, at: usize| {
+        let along = (width + CHIP_GAP) * at as f32;
+        Rect::new(if at_left { along } else { row_w - along - width }, 0.0, width, CHIP_H)
+    };
     if count as f32 * CHIP_MIN_W + gaps <= room {
         let width = ((room - gaps) / count as f32).clamp(CHIP_MIN_W, CHIP_W);
-        let chips = (0..count).map(|at| Rect::new((width + CHIP_GAP) * at as f32, 0.0, width, CHIP_H)).collect();
-        return Some(Plan { row: Rect::new(left, band.y, count as f32 * width + gaps, CHIP_H), chips, more: None });
+        let row_w = count as f32 * width + gaps;
+        let chips = (0..count).map(|at| chip_at(row_w, width, at)).collect();
+        return Some(Plan { row: Rect::new(if at_left { left } else { right - row_w }, band.y, row_w, CHIP_H), chips, more: None });
     }
     // Not all of them: `fit` chips, a gap and the `+N` chip, as many as the room holds at their least width.
     let fit = (0..count).rev().find(|fit| *fit as f32 * (CHIP_MIN_W + CHIP_GAP) + MORE_W <= room)?;
     let width = if fit == 0 { 0.0 } else { ((room - MORE_W - CHIP_GAP * fit as f32) / fit as f32).clamp(CHIP_MIN_W, CHIP_W) };
-    let chips = (0..fit).map(|at| Rect::new((width + CHIP_GAP) * at as f32, 0.0, width, CHIP_H)).collect();
-    let more = Rect::new((width + CHIP_GAP) * fit as f32, 0.0, MORE_W, CHIP_H);
-    Some(Plan { row: Rect::new(left, band.y, more.right(), CHIP_H), chips, more: Some((count - fit, more)) })
+    let row_w = (width + CHIP_GAP) * fit as f32 + MORE_W;
+    let chips = (0..fit).map(|at| chip_at(row_w, width, at)).collect();
+    let more = Rect::new(if at_left { (width + CHIP_GAP) * fit as f32 } else { 0.0 }, 0.0, MORE_W, CHIP_H);
+    Some(Plan { row: Rect::new(if at_left { left } else { right - row_w }, band.y, row_w, CHIP_H), chips, more: Some((count - fit, more)) })
+}
+
+/// The plan of a strip at the foot at the left, where it stood before it could be moved.
+#[cfg(test)]
+pub(in crate::workspace) fn plan(area: Rect, count: usize, avoid: &[Rect]) -> Option<Plan> {
+    plan_at(area, count, avoid, Corner::BottomLeft, 0.0)
 }
 
 /// How clear the chip at `rect` is: see-through while the person types and the chip covers where they type, and clear again `SEE_THROUGH_MS` after the
@@ -181,14 +207,18 @@ impl Workspace {
         memory.read(cx).running(now)
     }
 
-    /// The strip of `tab` over its panes: one chip for each float that is put away, in one row, and nothing at all where none is. It stands over the
-    /// frames of the floats, but clear of them, so that a chip is never under one.
+    /// The strip of `tab` over its panes: one chip for each float that is put away, in one row at the corner that the setting names, and nothing at all where none is. It stands
+    /// over the frames of the floats, but clear of them, so that a chip is never under one. While a chip is carried the four quarters of the panes stand under it to take it
+    /// (`render_put_away_zones`), and they are drawn from here too.
     pub(in crate::workspace) fn render_float_strip(&self, tab: &Tab, area: Rect, window: &mut Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let chips = self.chips(tab, cx);
         let panes: Vec<PaneId> = chips.iter().map(|chip| chip.pane).collect();
         // Looked at on every frame, also when there is no chip, so that the first chip that comes is seen to come.
         let arrivals = self.chip_arrivals(tab.id, &panes, window, cx);
-        let Some(plan) = plan(area, chips.len(), &self.strip_avoids(tab, area)) else { return Vec::new() };
+        // The strip of every tab stands at the one corner (`put_away_at`). Under a corner at the top the heads of the panes are the room that it leaves free: a head's own line and its height.
+        let corner = corner_of(self.config.put_away_at);
+        let heads = one_row::PANE_EDGE + design::pane_head().height;
+        let Some(plan) = plan_at(area, chips.len(), &self.strip_avoids(tab, area), corner, heads) else { return Vec::new() };
         let now = widgets::now();
         let since = self.float.typed.get().map(|at| now.saturating_duration_since(at).as_millis() as u64);
         let typing = self.typing_box(tab, cx);
@@ -200,22 +230,25 @@ impl Workspace {
             let clear = clear_at(rect);
             see_through |= clear < 1.0;
             let arrival = arrivals.iter().copied().find(|arrival| arrival.pane == chip.pane);
-            strip = strip.child(self.render_chip(chip, rect, clear, arrival, cx));
+            strip = strip.child(self.render_chip(chip, rect, area, clear, arrival, cx));
         }
         if let Some((count, rect)) = plan.more {
             let clear = clear_at(rect);
             see_through |= clear < 1.0;
-            strip = strip.child(self.render_more(count, hidden, rect, clear, cx));
+            strip = strip.child(self.render_more(count, hidden, rect, area, clear, cx));
         }
         if see_through {
             self.float_repaint(SEE_THROUGH_MS.saturating_sub(since.unwrap_or(0)), cx);
         }
-        vec![probe::named(strip, || "float-strip".to_string()).into_any_element()]
+        let mut layer = self.render_put_away_zones(area, cx);
+        layer.push(probe::named(strip, || "float-strip".to_string()).into_any_element());
+        layer
     }
 
     /// One chip at `rect` of the strip: the pane's tile with its dot, and its name. It lies over the panes and takes the press itself. `clear` is how
-    /// clear it is, and `arrival` its move when it has just come.
-    fn render_chip(&self, chip: Chip, rect: Rect, clear: f32, arrival: Option<Arrival>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// clear it is, and `arrival` its move when it has just come. A chip can be carried to another corner of the `area` of the panes (the strip goes there when it is let go), and a chip
+    /// that another is let go over takes that drop the same way, because the zones of the panes are under it.
+    fn render_chip(&self, chip: Chip, rect: Rect, area: Rect, clear: f32, arrival: Option<Arrival>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let id = chip.pane;
         let FloatLook { name, tint, face, status } = chip.look;
@@ -261,6 +294,10 @@ impl Workspace {
                     this.open_chip_menu(id, event.position, window, cx);
                 }),
             )
+            // Carried, a chip takes the whole strip with it: where it is let go over the panes is the corner that the strip goes to (`put_away.rs`). What follows the pointer is the chip of a tab's
+            // strip lifted, as high as this one, which draws its frame once for every chip that is carried.
+            .on_drag(DraggedChip { label: label.clone() }, move |dragged, _, _, cx| cx.new(|_| crate::tabs::TabGhost::new(dragged.label.clone(), theme).of_chip(CHIP_H)))
+            .on_drop(cx.listener(move |this, _: &DraggedChip, window, cx| this.drop_chip(area, window, cx)))
             .child(div().flex_none().child(mark::tile(CHIP_TILE, tint, face, status, theme, ("float-chip-mark", id))))
             .child(
                 div()
@@ -286,8 +323,9 @@ impl Workspace {
         }
     }
 
-    /// The `+N` chip at `rect`: `count` floats that are put away have no room in the row, and a press lists them (`hidden`, in the order of the chips).
-    fn render_more(&self, count: usize, hidden: Vec<PaneId>, rect: Rect, clear: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// The `+N` chip at `rect`: `count` floats that are put away have no room in the row, and a press lists them (`hidden`, in the order of the chips). A chip that is carried and let go
+    /// over it is let go over the panes at that point (`area` is theirs).
+    fn render_more(&self, count: usize, hidden: Vec<PaneId>, rect: Rect, area: Rect, clear: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let fill = float_fill(&theme);
         let hover = Hsla { a: 1.0, ..crate::theme::over(theme.pill_hover, fill) };
@@ -317,6 +355,7 @@ impl Workspace {
                 cx.stop_propagation();
                 this.open_more_chips_menu(hidden.clone(), event.position(), window, cx);
             }))
+            .on_drop(cx.listener(move |this, _: &DraggedChip, window, cx| this.drop_chip(area, window, cx)))
             .text_size(px(12.0))
             .text_color(theme.text_dim)
             .child(SharedString::from(format!("+{count}")));
@@ -327,7 +366,6 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::model::Corner;
 
     fn area() -> Rect {
         Rect::new(0.0, 40.0, 1000.0, 700.0)

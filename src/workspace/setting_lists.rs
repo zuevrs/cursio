@@ -4,7 +4,7 @@
 //! nothing else: the page, the tick and the pick are the same for every list.
 
 use super::*;
-use crate::config::{BoldItalic, FontWeight, NoticePosition, SoundVolume, UpdateChannel};
+use crate::config::{BoldItalic, FontWeight, NoticePosition, PutAwayAt, SoundVolume, UpdateChannel};
 use crate::palette::{Command, Entry, Palette};
 
 /// One value of a list.
@@ -78,6 +78,17 @@ pub(super) fn values_of(command: Command, config: &Config) -> Option<Vec<Value>>
         }
         // The three switches of the updates are one ladder of steps (`update_levels.rs`).
         Command::SetUpdateAutomation => Some(super::update_levels::values(config)),
+        // The corner of the panes that the strip of the windows that are put away stands in (`put_away_at`, b4149): the four of the choice that the row `Put-away windows` of Settings has.
+        Command::MovePutAwayWindows => {
+            let at = config.put_away_at;
+            let words = [
+                (tr!("Bottom left"), PutAwayAt::BottomLeft, tr_const!("bottom left corner foot")),
+                (tr!("Top left"), PutAwayAt::TopLeft, tr_const!("top left corner")),
+                (tr!("Top right"), PutAwayAt::TopRight, tr_const!("top right corner")),
+                (tr!("Bottom right"), PutAwayAt::BottomRight, tr_const!("bottom right corner foot")),
+            ];
+            Some(words.into_iter().map(|(label, value, words)| Value { label: label.to_string(), pick: Pick::PutAwayAt(value), on: at == value, words }).collect())
+        }
         _ => None,
     }
 }

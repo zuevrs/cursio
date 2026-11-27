@@ -268,7 +268,8 @@ impl Workspace {
             | Command::ChangeNoticePosition
             | Command::ChangeFontStyle
             | Command::SetUpdateChannel
-            | Command::SetUpdateAutomation => self.open_values(command, window, cx),
+            | Command::SetUpdateAutomation
+            | Command::MovePutAwayWindows => self.open_values(command, window, cx),
             Command::FocusFilter => self.focus_filter(window, cx),
             Command::RefreshSessions => self.refresh_sessions(cx),
             Command::CopyDebugInfo => self.copy_debug_info(cx),

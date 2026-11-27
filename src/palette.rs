@@ -780,6 +780,9 @@ pub enum Command {
     /// The pane that has the keyboard rings as an unread one, whatever it is, a Terminal, a Browser or a Thread (`workspace/unread_marks.rs`, his b4146): the dot of its tab, the count of the Dock
     /// and the jump key follow it, a look at the pane puts it out, and the mark is kept over a restart. Offered where the pane can be marked (`card/read_marks.rs`). Its key is Option-Command-U.
     MarkAsUnread,
+    /// Where the strip of the floating windows that are put away stands, picked from a list of the four corners of the panes with the one in use ticked (`put_away_at`, b4149: the row `Put-away
+    /// windows` of Settings, Terminal; `workspace/setting_lists.rs`, `workspace/float/put_away.rs`). It has no key of its own.
+    MovePutAwayWindows,
 }
 
 impl Command {
@@ -1055,6 +1058,7 @@ impl Command {
         Command::SetUpdateAutomation,
         Command::CopyDebugInfo,
         Command::MarkAsUnread,
+        Command::MovePutAwayWindows,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1334,6 +1338,7 @@ impl Command {
             Command::SetUpdateAutomation => tr_const!("Set update automation..."),
             Command::CopyDebugInfo => tr_const!("Copy debug info"),
             Command::MarkAsUnread => tr_const!("Mark as unread"),
+            Command::MovePutAwayWindows => tr_const!("Move put-away windows..."),
         }
     }
 
@@ -1656,6 +1661,7 @@ impl Command {
             | Command::SetUpdateAutomation
             | Command::CopyDebugInfo
             | Command::MoveToWindow
+            | Command::MovePutAwayWindows
             | Command::RestartShell => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
@@ -1773,6 +1779,7 @@ impl Command {
                 | Command::SetUpdateAutomation
                 | Command::ShowKeyboardShortcuts
                 | Command::NewThreadOnComputer
+                | Command::MovePutAwayWindows
         )
     }
 
@@ -1792,6 +1799,9 @@ impl Command {
             Command::ChangeFontStyle => Some(ValuesPage { placeholder: tr_const!("Select Terminal Font Style..."), chip: tr_const!("Style"), setting: tr_const!("Bold and italic") }),
             Command::SetUpdateChannel => Some(ValuesPage { placeholder: tr_const!("Select Update Channel..."), chip: tr_const!("Channel"), setting: tr_const!("Update channel") }),
             Command::SetUpdateAutomation => Some(ValuesPage { placeholder: tr_const!("Select Update Automation..."), chip: tr_const!("Updates"), setting: tr_const!("Update automation") }),
+            Command::MovePutAwayWindows => {
+                Some(ValuesPage { placeholder: tr_const!("Select Corner for Put-away Windows..."), chip: tr_const!("Position"), setting: tr_const!("Put-away windows") })
+            }
             _ => None,
         }
     }
@@ -2092,6 +2102,7 @@ impl Command {
             Command::SetUpdateAutomation => tr_const!("set update automation automatic automatically auto download install look check manual cursio"),
             Command::CopyDebugInfo => tr_const!("copy debug info diagnostics report issue clipboard paste doctor health hooks plugins cursio"),
             Command::MarkAsUnread => tr_const!("mark as unread read unseen ring dot bell badge flag later come back tab pane terminal browser thread agent notification"),
+            Command::MovePutAwayWindows => tr_const!("put away windows floating minimized minimised hidden strip capsules chips taskbar corner move top bottom left right panes"),
         }
     }
 }
@@ -6383,7 +6394,8 @@ mod tests {
         // (b3647, b3648) show the open tabs by when they were in front.
         // Twenty-eight with `Open a link on the screen...` (b3628): it shows the links of the Terminal in front, to pick one to open.
         // Mended to the new fact (his b4163): thirty, with `Set update channel...` and `Set update automation...`, two more settings that are a choice from a few values.
-        assert_eq!(lists.len(), 30);
+        // Thirty-one with `Move put-away windows...` (b4149): it shows the four corners of the panes that the strip of the windows that are put away may stand in, to pick one.
+        assert_eq!(lists.len(), 31);
         for command in [
             Command::SetUpdateChannel,
             Command::SetUpdateAutomation,
@@ -6415,6 +6427,7 @@ mod tests {
             Command::ShowKeyboardShortcuts,
             Command::NewThreadOnComputer,
             Command::OpenScreenLink,
+            Command::MovePutAwayWindows,
         ] {
             assert!(lists.contains(&command), "{command:?}");
         }
