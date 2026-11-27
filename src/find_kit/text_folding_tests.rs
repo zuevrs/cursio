@@ -1,0 +1,187 @@
+//! What the matcher of the find bars does with the table of pairs under the switches (the audit `night_text_folding_and_unicode_search`): which pairs a text says under each of the four
+//! ways the words are read (letters as typed, capitals counting, a whole word, a pattern), that the places of a text that says them lie on the edges of letters of the text as it was written,
+//! and where the two things a bar asks of the matcher (`says`: the line has the words; `spans`: where) differ.
+
+use super::*;
+use crate::testkit::text_folding_pairs::{self as pairs, Outcome, Pair};
+
+const PLAIN: Options = Options { case: false, word: false, regex: false };
+const CASE: Options = Options { case: true, word: false, regex: false };
+const WORD: Options = Options { case: false, word: true, regex: false };
+const PATTERN: Options = Options { case: false, word: false, regex: true };
+
+/// What a bar finds of a pair: the text is found when `says` reads the words in it, and what the bar lights is what `spans` gives.
+fn found(options: Options, pair: &Pair) -> Outcome {
+    let matcher = Matcher::new(pair.query, options);
+    let places = matcher.spans(pair.text);
+    if matcher.says(pair.text) { Outcome::found(places) } else { Outcome::not_found() }
+}
+
+/// The table is held against the matcher under each switch: a line for each, `Y` found and `-` not, and the pairs where it is not what a reader expects.
+#[test]
+fn the_pairs_are_found_as_they_were_with_the_letters_as_typed() {
+    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--";
+    let deviations = [
+        "flag_across_two_flags",
+        "zero_width_space_in_a_word",
+        "no_break_space_typed_as_space",
+    ];
+    pairs::run("find kit, letters as typed", golden, &deviations, |pair| found(PLAIN, pair));
+}
+
+#[test]
+fn the_pairs_are_found_as_they_were_where_capitals_count() {
+    let golden = "---------Y--Y------------------Y-----------YY-YYYYYYY--YY--";
+    let deviations = [
+        "ru_capital_for_small",
+        "ru_small_for_capital",
+        "ru_yo_both_cases",
+        "ru_short_i_one_letter",
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "tr_dotted_capital_for_i",
+        "tr_i_for_dotted_capital",
+        "tr_capital_i_for_small_i",
+        "de_sharp_s_itself",
+        "de_capital_sharp_s",
+        "de_umlaut_case",
+        "el_final_sigma_for_capital",
+        "el_capital_for_final_sigma",
+        "el_medial_and_final_sigma",
+        "ka_capital_for_small",
+        "ka_small_for_capital",
+        "hy_capital_for_small",
+        "vi_stacked_capital",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "fullwidth_case",
+        "dz_capital_for_titlecase",
+        "roman_numeral_case",
+        "circled_letter_case",
+        "flag_across_two_flags",
+        "zero_width_space_in_a_word",
+        "no_break_space_typed_as_space",
+    ];
+    pairs::run("find kit, capitals count", golden, &deviations, |pair| found(CASE, pair));
+}
+
+#[test]
+fn the_pairs_are_found_as_they_were_where_the_words_stand_by_themselves() {
+    let golden = "YYY--Y---YYYY--YYY--Y-YYYYYYY-----Y---YY-Y-YY-YYYYYYY--YY--";
+    let deviations = [
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_syllable_prefix",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "flag_across_two_flags",
+        "zero_width_space_in_a_word",
+        "no_break_space_typed_as_space",
+    ];
+    pairs::run("find kit, a whole word", golden, &deviations, |pair| found(WORD, pair));
+}
+
+#[test]
+fn the_pairs_are_found_as_they_were_where_the_words_are_a_pattern() {
+    let golden = "YYY--Y---Y--Y--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY-YYYYYYY--YY--";
+    let deviations = [
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "tr_dotted_capital_for_i",
+        "tr_i_for_dotted_capital",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "flag_across_two_flags",
+        "zero_width_space_in_a_word",
+        "no_break_space_typed_as_space",
+    ];
+    pairs::run("find kit, a pattern", golden, &deviations, |pair| found(PATTERN, pair));
+}
+
+/// A sigma that ends a word is the one that a capital of it makes small at the end of a word and not elsewhere: the words `οδος` say `ΟΔΟΣ`, and the places are the letters of that word.
+#[test]
+fn a_sigma_that_ends_a_word_is_a_place_in_a_text_that_has_the_other_one() {
+    let word = "\u{3bf}\u{3b4}\u{3bf}\u{3c2}";
+    let capitals = "\u{39f}\u{394}\u{39f}\u{3a3}";
+    let sisyphus = "\u{3c3}\u{3af}\u{3c3}\u{3c5}\u{3c6}\u{3bf}\u{3c2}";
+    let sisyphus_capitals = "\u{3a3}\u{38a}\u{3a3}\u{3a5}\u{3a6}\u{39f}\u{3a3}";
+    for (query, text) in [(word, capitals), (capitals, word), (sisyphus, sisyphus_capitals), (sisyphus_capitals, sisyphus)] {
+        for options in [PLAIN, WORD] {
+            let matcher = Matcher::new(query, options);
+            assert!(matcher.says(text), "{text:?} says {query:?} under {options:?}");
+            assert_eq!(matcher.spans(text), vec![0..text.len()], "{query:?} in {text:?} under {options:?}: the whole word is the place");
+        }
+    }
+}
+
+/// Where the words have a sigma of the middle of a word at the end of one, the text that is made small as a whole (`says`) keeps the two sigmas apart, and the places, which read one letter for
+/// one (`fold::letter`: the sigma that ends a word is the sigma), do not. Pinned as it stands: whether a person who types the middle sigma at the end of a word should find the final one is
+/// for him.
+#[test]
+fn a_middle_sigma_typed_at_the_end_of_a_word_is_a_place_and_is_not_said() {
+    let typed = "\u{3bf}\u{3b4}\u{3bf}\u{3c3}";
+    let text = "\u{3bf}\u{3b4}\u{3bf}\u{3c2}";
+    let matcher = Matcher::new(typed, PLAIN);
+    assert!(!matcher.says(text), "the text is made small as a whole: its last sigma stays the final one");
+    assert_eq!(matcher.spans(text), vec![0..text.len()], "the places are read one letter for one");
+}
+
+/// A text that `says` the words has a place for them when the text and the words are both written as whole letters (a letter and its mark apart are the other spelling).
+#[test]
+fn a_text_that_says_the_words_has_a_place_when_both_are_written_as_whole_letters() {
+    let mut bare = Vec::new();
+    for options in [PLAIN, CASE, WORD] {
+        for pair in pairs::PAIRS.iter().chain(pairs::SPELLINGS) {
+            let whole = |text: &str| crate::fold::form(text) == text;
+            if !whole(pair.text) || !whole(pair.query) {
+                continue;
+            }
+            let matcher = Matcher::new(pair.query, options);
+            if matcher.says(pair.text) && matcher.spans(pair.text).is_empty() {
+                bare.push(format!("{} ({options:?})", pair.name));
+            }
+        }
+    }
+    assert!(bare.is_empty(), "said and no place: {bare:#?}");
+}
+
+/// The pairs that the matcher says and has no place for are the ones where one side writes a letter and its mark apart and the other as one character (the places read the text one character for one, so a
+/// place cannot begin or end between a letter and its mark). The bars that light places light the whole line then (`peek/find.rs`, `preview/find.rs`). Pinned as it stands.
+#[test]
+fn the_pairs_that_are_said_and_have_no_place_are_the_ones_with_a_letter_and_its_mark_apart() {
+    let bare: Vec<&str> = pairs::PAIRS
+        .iter()
+        .filter(|pair| {
+            let matcher = Matcher::new(pair.query, PLAIN);
+            matcher.says(pair.text) && matcher.spans(pair.text).is_empty()
+        })
+        .map(|pair| pair.name)
+        .collect();
+    assert_eq!(bare, ["ru_short_i_two_in_text", "vi_stacked_apart_in_text", "ko_syllable_query_for_jamo"]);
+}
+
+/// Ten thousand lines (`pairs::entries`: the table's texts, numbered, and four that are long and hostile) read for each of the queries of the time bound, under each way the words are read,
+/// take no more than a few seconds of the processor: `says` and `spans` are both asked of every line, as the bars ask them.
+#[test]
+fn ten_thousand_entries_are_read_by_each_way_within_the_bound() {
+    let entries = pairs::entries(10_000);
+    for (way, options) in [("letters as typed", PLAIN), ("capitals count", CASE), ("a whole word", WORD), ("a pattern", PATTERN)] {
+        pairs::within(&format!("find kit, {way}"), 30, || {
+            let mut asked = 0usize;
+            for query in pairs::QUERIES {
+                let matcher = Matcher::new(query, options);
+                for entry in &entries {
+                    asked += usize::from(matcher.says(entry));
+                    asked += matcher.spans(entry).len();
+                }
+            }
+            std::hint::black_box(asked);
+        });
+    }
+}
