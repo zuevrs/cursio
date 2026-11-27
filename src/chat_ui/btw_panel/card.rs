@@ -419,7 +419,7 @@ impl BtwCard {
         let button = match end {
             End::Send { lit } => {
                 let colours = send_colours(theme, lit, false);
-                let tip = widgets::tip(tr!("Send"), None, Some(tr!("Return").to_string()), theme);
+                let tip = widgets::tip(tr!("Send"), None, Some(crate::chat_ui::send_ways::return_words().to_string()), theme);
                 named(
                     round("chat-btw-send", colours.fill)
                         .cursor_pointer()

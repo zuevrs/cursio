@@ -218,6 +218,12 @@ pub(super) fn shift_return() -> &'static str {
     chord_or("\u{21e7}\u{21a9}", "shift-enter")
 }
 
+/// The key that sends, as the word that a tip says under the arrow of a small field (the cards of a side question): `Return` on a Mac, and on a PC `Enter`, the name that its
+/// keyboard has for the key.
+pub(super) fn return_words() -> &'static str {
+    chord_or(tr!("Return"), "enter")
+}
+
 /// What the tip of the button says: a row for each key, the first the key that the button itself is, and the line under them where there is one.
 pub(super) struct Tip {
     pub(super) rows: Vec<(&'static str, Option<String>)>,
@@ -366,6 +372,12 @@ mod tests {
     #[test]
     fn a_turn_that_is_being_stopped_is_not_steered_into() {
         assert_eq!(ways(SendFacts { stopping: true, ..STEERS }).command, SendAs::Queue);
+    }
+
+    #[test]
+    fn the_key_that_sends_is_said_in_the_words_of_a_pc_under_the_arrow_of_the_card_of_a_side_question() {
+        // A PC's keyboard has no key called Return: the tip of the card says the name that the key has there, as the rows of the settings do.
+        crate::keymap::windows::as_a_pc(|| assert_eq!(return_words(), "Enter"));
     }
 
     #[test]
