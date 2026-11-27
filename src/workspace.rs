@@ -1049,6 +1049,9 @@ mod head_row_while_list_moves_tests;
 // The panes, the contents, the panel at the edge and the head's corner room move on the list's one curve for its one time (his A1044a-b, rule 18).
 #[cfg(all(test, feature = "offscreen"))]
 mod list_curve_tests;
+// The fold of the list, frame by frame: the first pane and each control that stands before the door and after the move are where the list's one curve puts them in every frame, and the program in the pane is told its size once, when the move is over (his A1118).
+#[cfg(all(test, feature = "offscreen"))]
+mod sidebar_fold_tests;
 // The picked tab's shadow is not cut at the pill's own edge: the strip's box reaches past its first and its last chip, and the layout reads the room as it did (`fix406`).
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_shadow_room_tests;
@@ -3447,7 +3450,12 @@ impl Render for Workspace {
         let cards = tabs_side::room((f32::from(viewport.width), self.cards_height(f32::from(viewport.height))), edges, top, files_width, margins, files_at);
         // A panel that went to the other edge since the frame before glides across (`files_panel::Crossing`); the panes are laid out where they end.
         self.follow_files_edge(cards.files.map(|rect| (rect.x, files_at)), cx);
-        let area = cards.panes;
+        // A list that came or went since the frame before: the left edge of the panes goes from where it was to where it ends, on the list's one curve, and their right edge stays, so each card is laid
+        // at the room it has in THIS frame (`folding_area`) and nothing in it is made at the width of the end and drawn shifted. What the move ends at is told to it first (`follow_sidebar`), with how wide
+        // the window is: where it changed size in this frame the move keeps the layer that is drawn shifted.
+        self.sidebar.window_now = f32::from(viewport.width);
+        self.follow_sidebar(edges.list(), cards.panes.x, cx);
+        let area = self.folding_area(cards.panes);
         self.surface.set(one_surface::Surface { panes: area, margins });
         self.know_panes_for_autobalance();
         self.finish_seen(window);
@@ -3461,7 +3469,7 @@ impl Render for Workspace {
         // A zoomed pane has all the room; the others are not drawn, and go on running behind it.
         // A tab with less room across than a float can have (`float::model::NARROW`) takes its floats into the split for as long as it is that
         // narrow: they come back to their corners when it grows. The tree they are docked in is made for this layout only.
-        let docked = area.w < float::model::NARROW && self.float.drawn(self.tabs[self.active].id).next().is_some();
+        let docked = cards.panes.w < float::model::NARROW && self.float.drawn(self.tabs[self.active].id).next().is_some();
         self.layout = if docked {
             self.float.docked_tree(&self.tabs[self.active], area).layout_zoomed(area, pane_gap(), self.tabs[self.active].zoomed)
         } else {
@@ -3728,8 +3736,6 @@ impl Render for Workspace {
             .children(self.strip_ears(cx))
             // The ear of the pill (`chrome_pill.rs`): the pointer in the strip at the top left corner, a press, the pointer leaving; none unless the buttons are asked to show on hover.
             .children(self.chrome_ears(cx));
-        // The bar, the panels and the panes are one layer: it slides when the sidebar comes or goes.
-        self.follow_sidebar(edges.list(), area.x, cx);
         // The window's width follows the list's, when the switch says so (`sidebar_width.rs`).
         self.keep_work_width(edges.list(), window, cx);
         // The bar's buttons that stand OVER the heads of the cards (a window of a Mac) are laid after the cards, over them: see below.

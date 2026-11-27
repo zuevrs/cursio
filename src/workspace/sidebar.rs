@@ -207,8 +207,14 @@ pub(super) struct SidebarState {
     sway: Option<Sway>,
     /// How wide it was laid out in the frame before, which tells that it came or went.
     laid: Option<f32>,
-    /// Where the left edge of the panes was laid in the frame before: what the slide of a list that comes or goes begins from (`Sway::edge_from`).
+    /// Where the left edge of the panes ends in the frame before: what the move of a list that comes or goes begins from (`Sway::edge_from`).
     laid_edge: f32,
+    /// How wide the window is in this frame, which `Workspace::render` says before it asks `follow_sidebar`, and how wide it was in the frame before: a list that comes or goes in a frame in which
+    /// the window changed size does not give the panes the move of their width (`Sway::glides`).
+    pub(super) window_now: f32,
+    laid_window: f32,
+    /// The programs in the panes are told no size while a move of the panes' left edge is on, and are told the one it ends at, once, after it (`hold_program_sizes`).
+    sizes_held: bool,
     /// How many times it came or went, to tell the animations of one from those of the one before.
     swayed: u64,
     /// Asks for the last frame of a sway, which no animation would ask for once it is over.
@@ -323,11 +329,16 @@ impl PlateMemory {
 pub(super) struct Sway {
     from: f32,
     to: f32,
-    /// Where the left edge of the panes was DRAWN in the frame before (where it was laid, and as far on as a slide that was still on its way had taken it) and where it is laid now:
-    /// the panes slide by the difference, so the first card is where it was in the first frame of the move. The list's width is not that difference: the panes begin the gutter of 8
+    /// Where the left edge of the panes was DRAWN in the frame before (where it was laid, and as far on as a move that was still on its way had taken it) and where it ends: the edge goes
+    /// from the one to the other (`folding_area`), so the first card is where it was in the first frame of the move. The list's width is not that difference: the panes begin the gutter of 8
     /// from the window's edge where no list is and at the list's edge where it is, and with the panel of the Sessions open they begin after the panel in one of the two states.
     edge_from: f32,
     edge_to: f32,
+    /// Whether the panes follow that edge frame by frame (`folding_area`) or are laid at the room where it ends from the first frame and drawn shifted by the way it has left (`slide_layer`).
+    /// They follow it when the list is the only thing that changes the room: the window is as wide in the frame it comes or goes as in the frame before, and the switch that makes the window follow
+    /// the list is off. Where the window changes size in that frame, or is made to change by the list, the room the panes have goes with the window and is a width that they had neither before nor
+    /// after (a Thread read half way up would lose its place in it), so those moves keep the route that asks nothing of their width.
+    glides: bool,
     serial: u64,
     since: Instant,
 }
@@ -335,10 +346,13 @@ pub(super) struct Sway {
 /// How far the contents of the sidebar slide as they come or go.
 const SLIDE: f32 = 12.0;
 
-/// How far to the right the panes are drawn from where they are laid out, when a sidebar has come or gone and `done` of
-/// its time is done: the whole of its width at the start, none at the end, on the list's one curve (`widgets::list_way`: the drawer and the corner room
-/// of the first head move on it too). They are laid out at the end from the first frame, so that no terminal is made another size more
-/// than once; what eases is where they are drawn.
+/// How long after the move of the panes' edge the programs are still held back from a size: the grid of a pane takes a new width at most once in 140 ms while the edge is on its way, and the last
+/// width a little after it has stood still (`view::resize_glide`), so a program told at the end of the move itself would be told the width before the last, and then the last.
+const SIZES_SETTLE: Duration = Duration::from_millis(90);
+
+/// How far to the right of where the move ends the left edge of the panes stands, when a sidebar has come or gone and `done` of its time is done: the whole of the difference of the two
+/// places at the start, none at the end, on the list's one curve (`widgets::list_way`: the drawer and the corner room of the first head move on it too). The room that the panes are laid in
+/// has that edge and the right one that stays, so each card is as wide in a frame as the room it has then (`folding_area`).
 pub(super) fn sway_offset(from: f32, to: f32, done: f32) -> f32 {
     (from - to) * (1.0 - widgets::list_way(done))
 }
@@ -367,6 +381,9 @@ impl SidebarState {
             sway: None,
             laid: None,
             laid_edge: 0.0,
+            window_now: 0.0,
+            laid_window: 0.0,
+            sizes_held: false,
             swayed: 0,
             end: None,
             reveal_past: Cell::new(false),
@@ -1096,11 +1113,12 @@ impl Workspace {
         self.strip_settling = true;
     }
 
-    /// Looked at in each frame, with the width the sidebar has in it: whether it came or went since the frame before. If it
-    /// did, the bar, the files and the panes slide for a moment from where they were, and are laid out where they end, so
-    /// that each terminal is made its new size once. Only a sidebar that comes or goes moves things: the width of one that
-    /// is dragged, or of a window that is made another size, goes with the pointer. `panes_left` is where the panes begin in this frame: they slide by the difference between where
-    /// they were drawn and where they begin now, which is what keeps the first card where it was in the first frame of a move (`Sway::edge_from`).
+    /// Looked at in each frame before the panes are laid out, with the width the sidebar has in it: whether it came or went since the frame before. If it did, the left edge of the panes
+    /// goes for a moment from where it was to where it ends, on the list's one curve, with the right edge where it is (`folding_area`: the cards are as wide in each frame as the room they
+    /// have, and the program in each is told the size they end at, once, `hold_program_sizes`). Only a sidebar that comes or goes moves things: the width of one that is dragged, or of a window
+    /// that is made another size, goes with the pointer. `panes_left` is where the panes begin when the move is over: the edge goes from where it was drawn to there, which is what keeps the
+    /// first card where it was in the first frame of a move (`Sway::edge_from`). A move in a frame in which the window changed size, or with the switch that makes the window follow the list on,
+    /// does not give the panes the move of their width (`Sway::glides`): they are laid at the room where it ends and the layer is drawn shifted, as it always was.
     pub(super) fn follow_sidebar(&mut self, width: f32, panes_left: f32, cx: &mut Context<Self>) {
         // The plate of the list is told that the window is drawn once more (`PlateMemory::passes`), and so are the glides of its rows (`MorphMemory::pass`).
         self.sidebar.plate.pass();
@@ -1111,6 +1129,11 @@ impl Workspace {
         self.forget_fold_moves();
         self.strip_moves.pass();
         let edge_before = std::mem::replace(&mut self.sidebar.laid_edge, panes_left);
+        let window_before = std::mem::replace(&mut self.sidebar.laid_window, self.sidebar.window_now);
+        // The move that held the programs' sizes is over and the grids have taken its last width (or the list is at the other side, or motion was turned off): each program is told the size its pane has now, in this frame.
+        if self.sidebar.sizes_held && self.size_hold_is_over() {
+            self.hold_program_sizes(false, cx);
+        }
         let Some(before) = self.sidebar.laid.replace(width) else {
             return;
         };
@@ -1124,11 +1147,53 @@ impl Workspace {
             sway_offset(sway.edge_from, sway.edge_to, (now.saturating_duration_since(sway.since).as_secs_f32() / widgets::MOTION.as_secs_f32()).min(1.0))
         });
         self.sidebar.swayed += 1;
-        self.sidebar.sway = Some(Sway { from: before, to: width, edge_from: edge_before + on_its_way, edge_to: panes_left, serial: self.sidebar.swayed, since: now });
+        let glides = !self.config.window_follows_list && (self.sidebar.window_now - window_before).abs() < 0.5;
+        self.sidebar.sway = Some(Sway { from: before, to: width, edge_from: edge_before + on_its_way, edge_to: panes_left, glides, serial: self.sidebar.swayed, since: now });
+        if self.panes_glide() {
+            self.hold_program_sizes(true, cx);
+        }
         self.sidebar.end = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(widgets::MOTION + Duration::from_millis(40)).await;
             let _ = this.update(cx, |_, cx| cx.notify());
+            // The frame that lets go of the programs' sizes comes after the grids have taken the last width (`SIZES_SETTLE`).
+            cx.background_executor().timer(SIZES_SETTLE).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
         }));
+    }
+
+    /// Whether the hold of the programs' sizes is over: the move of the panes' left edge is, and the grids have had `SIZES_SETTLE` to take its last width; or there is no such move (motion was turned
+    /// off, the list is at the right, where the panes' left edge stays, or the panes were laid at the room where the move ends, `Sway::glides`).
+    fn size_hold_is_over(&self) -> bool {
+        let Some(sway) = self.sidebar.sway.filter(|sway| sway.glides && widgets::moves() && !self.list_at_right()) else {
+            return true;
+        };
+        widgets::now().saturating_duration_since(sway.since) >= widgets::MOTION + SIZES_SETTLE
+    }
+
+    /// The room the panes are laid in for this frame: `area`, which is what `tabs_side::room` leaves them when the move of a list that came or went is over, with its left edge where the move has it
+    /// now (`sway_offset` from the end) and the right edge where it is. A card is as wide in each frame as the room it has then, so what stands at the right end of the first head, the panel at
+    /// the right and the text of a pane are where the list's one curve puts them in every frame, and nothing is laid at the width of the end and drawn shifted (his A1118). It is `area` itself where no move
+    /// is on, and where the move is one that the panes do not glide for (`Sway::glides`: the layer is drawn shifted then, `slide_layer`).
+    pub(super) fn folding_area(&self, area: Rect) -> Rect {
+        let Some(sway) = self.sidebar.sway.filter(|_| self.panes_glide()) else {
+            return area;
+        };
+        let done = (widgets::now().saturating_duration_since(sway.since).as_secs_f32() / widgets::MOTION.as_secs_f32()).min(1.0);
+        let left = area.x + sway_offset(sway.edge_from, sway.edge_to, done);
+        Rect::new(left, area.y, (area.x + area.w - left).max(1.0), area.h)
+    }
+
+    /// Holds back from the programs in the panes the sizes that the panes pass while a list comes or goes (`held`: `Terminal::hold_size`, whatever `terminal.smooth_resize` says), or lets
+    /// them go: the size the pane has is told in the next frame then, once, when the move is over. The text that a pane shows follows its width in every frame either way, so a program is never
+    /// asked to draw itself again at a width that is on its way to another.
+    fn hold_program_sizes(&mut self, held: bool, cx: &mut Context<Self>) {
+        self.sidebar.sizes_held = held;
+        for pane in self.panes.values() {
+            pane.terminal.update(cx, |terminal, _| terminal.hold_size(held));
+            if !held {
+                pane.view.update(cx, |_, cx| cx.notify());
+            }
+        }
     }
 
     /// How wide the sidebar was, while it is going: it is drawn for the moment it takes, over where it was.
@@ -1137,14 +1202,21 @@ impl Workspace {
         (sway.to == 0.0 && widgets::now().saturating_duration_since(sway.since) < widgets::MOTION).then_some(sway.from)
     }
 
-    /// Whether the panes are on the slide that a list that came or went gives them (`slide_layer`): until its time is over each card is drawn somewhere between two places. A list at the right moves
-    /// none of the panes' edges, so it gives them no slide.
+    /// Whether the panes are on the slide that a list that came or went gives them: until its time is over each card is drawn somewhere between two places, by the move of their width
+    /// (`panes_glide`) or by the shift of the layer (`slide_layer`). A list at the right moves none of the panes' edges, so it gives them no slide.
     pub(super) fn panes_are_sliding(&self) -> bool {
         self.sidebar.sway.filter(|_| widgets::moves()).is_some_and(|sway| !self.list_at_right() && widgets::now().saturating_duration_since(sway.since) < widgets::MOTION)
     }
 
-    /// The bar, the files and the panes as one layer, that slides when the sidebar has just come or gone (see
-    /// `follow_sidebar`); otherwise they are the window's own children, with nothing round them.
+    /// Whether the panes are on the slide by the move of their width: each card laid at the room it has in each frame (`folding_area`) and the programs held back from the sizes on the way. It is
+    /// the slide of a list that is the only thing that changes the room (`Sway::glides`); the others keep the layer that is shifted.
+    pub(super) fn panes_glide(&self) -> bool {
+        self.panes_are_sliding() && self.sidebar.sway.is_some_and(|sway| sway.glides)
+    }
+
+    /// The bar, the files and the panes as one layer once a list has come or gone (see `follow_sidebar`); otherwise they are the window's own children, with nothing round them. Where the panes glide
+    /// (`folding_area`) the layer itself is not moved, and only asks for the frames of the move (`widgets::eased`); where they do not (the window changed size in that frame, or follows the list), the
+    /// panes are laid at the room where the move ends and the layer is drawn from where it was to there.
     pub(super) fn slide_layer(&self, root: gpui_kit::Div, layer: Vec<gpui_kit::AnyElement>, viewport: (f32, f32)) -> gpui_kit::Div {
         let Some(sway) = self.sidebar.sway.filter(|_| widgets::moves()) else {
             return root.children(layer);
@@ -1152,9 +1224,9 @@ impl Workspace {
         let whole = div().absolute().top_0().left_0().w(px(viewport.0)).h(px(viewport.1)).children(layer);
         // The panes slide into the room a list at the LEFT leaves or takes: their left edge is what it moves. A list at the right moves nothing of theirs
         // (their left edge stays), so there is no slide: the list comes and goes with its own fade (`render_sidebar`).
-        let right = self.list_at_right();
+        let shifts = !sway.glides && !self.list_at_right();
         root.child(widgets::eased(true, whole, ("sidebar-slides", sway.serial), widgets::MOTION, move |whole, done| {
-            whole.left(px(if right { 0.0 } else { sway_offset(sway.edge_from, sway.edge_to, done) }))
+            if shifts { whole.left(px(sway_offset(sway.edge_from, sway.edge_to, done))) } else { whole }
         }))
     }
 
@@ -2690,8 +2762,9 @@ impl Workspace {
         let search = search.and_then(|button| super::chrome_pill::in_the_list_head(head_shown, button.into_any_element()));
         // The list's first row is the window's top row, the bar's: as tall as the bar in the look now (`design::top_row`). In the Glass of a Mac, where the cards have no row over them
         // (`head_row.rs`), it is the one row that the window has left, and its buttons stand on the middle of the heads of the cards: the gutter and half a head below the window's
-        // top. The padding above them is what puts the middle of a row `bar_row()` tall there (the middle of a row of height `h` with `p` of padding on top is `(h + p) / 2`).
-        let top_pad = if self.bar_over_the_heads() { (2.0 * super::one_surface::head_middle() - bar_row()).max(0.0) } else { 0.0 };
+        // top. The padding above them is what puts the middle of a row `bar_row()` tall there (the middle of a row of height `h` with `p` of padding on top is `(h + p) / 2`). A column that is going
+        // keeps its padding: the heads have given up the bar's row in the first frame of the move (`bar_over_the_heads` is false then), and its buttons stood on the middle of the heads a moment ago.
+        let top_pad = if self.bar_over_the_heads() || (!at_right && self.sidebar_leaving().is_some()) { (2.0 * super::one_surface::head_middle() - bar_row()).max(0.0) } else { 0.0 };
         let top = div()
             .relative()
             .h(px(bar_row()))

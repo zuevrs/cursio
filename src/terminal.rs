@@ -496,6 +496,8 @@ pub struct Terminal {
     settle: crate::resize_settle::Settle,
     /// Whether the server is told only a size that stood still for a moment (`terminal.smooth_resize`): the copy of the screen that the window shows follows every frame either way.
     smooth_resize: bool,
+    /// Whether the window holds the size back from the program while the pane's edge is on a move that the window makes itself (`hold_size`): the copy of the screen follows every frame, nothing is told.
+    size_held: bool,
     sync_until: Option<Instant>,
     _sync_timer: Option<Task<()>>,
     /// Starts the shell of a pane nobody has looked at yet.
@@ -777,6 +779,7 @@ impl Terminal {
             sent: None,
             settle: Default::default(),
             smooth_resize: false,
+            size_held: false,
             sync_until: None,
             _sync_timer: None,
             _grace: None,
@@ -2139,6 +2142,9 @@ impl Terminal {
         }
         if matches!(self.link, Link::Waiting { .. }) {
             self.launch();
+        } else if self.size_held && self.sent.is_some() {
+            // The window holds the size back for a move of the pane's edge (`hold_size`): the text above has it, and the program is told when the hold is let go. A program that was told no size is not held:
+            // it is not drawing yet.
         } else if self.settle.frame(wanted, self.sent, self.smooth_resize, now) == crate::resize_settle::Say::Now {
             // The text above has the size at this frame whatever the setting says; the setting is only whether the program is told it now or when it has stood still (b3500).
             self.session.request(&Request::Resize {
@@ -2157,6 +2163,19 @@ impl Terminal {
     /// told at the next frame.
     pub fn set_smooth_resize(&mut self, on: bool) {
         self.smooth_resize = on;
+    }
+
+    /// Holds the size of the pane back from the program (`true`) while the window moves the pane's edge itself, as the tab list does when it comes or goes, or lets it go (`false`). Unlike
+    /// `smooth_resize` this is not a stillness that is waited for (a pane whose grid takes a new width every 140 ms would be told in between): nothing is told until the hold is let go, and the
+    /// frame after it tells the program the size the pane has then, once. The copy of the screen that the window shows follows the pane at every frame either way.
+    pub fn hold_size(&mut self, held: bool) {
+        self.size_held = held;
+    }
+
+    /// The columns and rows that the program was last told (a window test of a move that must tell it once reads it).
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn told_size(&self) -> Option<(u16, u16)> {
+        self.sent.map(|(cols, rows, ..)| (cols, rows))
     }
 
     /// Whether the pane holds a size back until it has stood still (a test of the way the setting reaches the panes reads it).
