@@ -582,6 +582,15 @@ mod tests {
 
         for who in all_six {
             let link = folders.skills_dir(who).unwrap().join(SKILL);
+            if who == Who::OpenCode {
+                // OpenCode reads Claude Code's folder of skills too (b3968): while Claude Code's link stands it is given none of its own, and the library notes that it was given the skill.
+                assert!(std::fs::symlink_metadata(&link).is_err(), "{who:?}: no link of its own while Claude Code's stands");
+                assert!(
+                    library_skills::chips(&library, &folders, SKILL).contains(&(Who::OpenCode, Has::Installed)),
+                    "{who:?}: the skill is noted as given by Claude Code's link"
+                );
+                continue;
+            }
             assert!(
                 std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(),
                 "{who:?}: expected symlink at {}",

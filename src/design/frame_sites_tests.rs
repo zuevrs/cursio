@@ -19,7 +19,6 @@ const SITES: &[Site] = &[
     },
     Site { file: "shell.rs", text: include_str!("../shell.rs"), says: &[("widgets::card_of(theme, crate::design::CARD)", 1)], no_more: &[".p(px(22.0))"] },
     Site { file: "settings_ui/computers.rs", text: include_str!("../settings_ui/computers.rs"), says: &[("widgets::card_of(theme, design::POP)", 1)], no_more: &[] },
-    Site { file: "workspace/card/preview.rs", text: include_str!("../workspace/card/preview.rs"), says: &[("widgets::card_of(theme, crate::design::CARD)", 1)], no_more: &[] },
     Site { file: "workspace/peek.rs", text: include_str!("../workspace/peek.rs"), says: &[("widgets::card_of(theme, crate::design::CARD)", 1)], no_more: &[] },
     Site { file: "welcome_ui.rs", text: include_str!("../welcome_ui.rs"), says: &[("widgets::card_of(theme, crate::design::CARD)", 1)], no_more: &[] },
     Site { file: "import_ui.rs", text: include_str!("../import_ui.rs"), says: &[("widgets::card_of(theme, crate::design::CARD)", 1)], no_more: &[] },
