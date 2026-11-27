@@ -511,7 +511,7 @@ Right	Справа
 Switch tabs with the wheel	Переключать вкладки колесом
 A turn of the wheel over the list goes to the next tab	Поворот колеса над списком переключает на следующую вкладку
 Bar when the list is away	Верхняя панель, когда списка нет
-Whether the top buttons stay drawn, or come with the pointer	Остаются ли верхние кнопки на месте или появляются вместе с указателем
+Top buttons stay drawn, or come with the pointer and the list moves down	Верхние кнопки остаются на месте или появляются с указателем, а список сдвигается вниз
 Does nothing while Tabs is Horizontal: there is no list	Ничего не меняет, пока вкладки расположены горизонтально: списка нет
 The edge the list stands at; Files and Changes go to the other	Край, у которого стоит список; «Файлы» и «Изменения» уходят к другому
 Model under Threads	Модель под Тредами
