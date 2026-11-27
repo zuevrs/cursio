@@ -262,7 +262,11 @@ fn the_page_of_the_automations_keeps_the_name_that_scripts_know_it_by() {
     // a name with a blank in it would be a name that no probe can be written with.
     assert_eq!(Page::Permissions.title(), "macOS permissions");
     assert_eq!(Page::Permissions.name(), "permissions");
-    for page in Page::ALL.into_iter().filter(|page| !matches!(page, Page::Schedules | Page::Shortcuts | Page::Plugins | Page::Subscriptions | Page::Permissions)) {
+    // Mended to the NEW fact (the page Set up this PC, `pack_bl_choice_win_setup_page_1125`): a name with blanks is a name that no probe can be written with, so the page
+    // that is titled with four words is opened as `set-up-this-pc` (`page-set-up-this-pc`, `page: set-up-this-pc`).
+    assert_eq!(Page::PcSetup.title(), "Set up this PC");
+    assert_eq!(Page::PcSetup.name(), "set-up-this-pc");
+    for page in Page::ALL.into_iter().filter(|page| !matches!(page, Page::Schedules | Page::Shortcuts | Page::Plugins | Page::Subscriptions | Page::Permissions | Page::PcSetup)) {
         assert_eq!(page.name(), page.title().to_lowercase(), "{}", page.title());
     }
 }
