@@ -282,6 +282,13 @@ pub(super) fn scroll_to_show(scroll_top: f32, viewport: f32, top: f32, height: f
     }
 }
 
+/// `scroll_to_show` for the list of tabs, whose window fades at its edges (`sidebar_fade.rs`): the row is brought in clear of the ramp and not to the very edge, where the rows are half gone. The
+/// same one-unit numbers; the window is taken in by the margin on both sides and the turn is given back as the list's own, never above its top.
+pub(super) fn scroll_to_show_clear(scroll_top: f32, viewport: f32, top: f32, height: f32) -> Option<f32> {
+    let margin = crate::workspace::sidebar::fade::reveal_margin(viewport, height);
+    scroll_to_show(scroll_top + margin, viewport - 2.0 * margin, top, height).map(|to| (to - margin).max(0.0))
+}
+
 /// The agents that have a row, for the chips: what each is told by, what the chip says, and how many rows it has.
 pub(super) fn agents_of(items: &[Item]) -> Vec<(String, String, usize)> {
     let mut by: std::collections::BTreeMap<String, (String, usize)> = std::collections::BTreeMap::new();
@@ -1555,12 +1562,14 @@ impl Workspace {
         };
         // The row that a key walked to is turned into view, by the least that shows it whole. The rows out of sight are a space and not rows, so the list cannot be asked
         // for the child as it is for a row at work (`card_sessions`): the place of the row is worked out here, from the heights that are laid out below, and the rows that are
-        // built are the ones of the place the list is turned to. The scroll area is the panel's own, or the list of tabs' (`Sight`) where the sessions are its open group.
+        // built are the ones of the place the list is turned to. The scroll area is the panel's own, or the list of tabs' (`Sight`) where the sessions are its open group: the list of tabs fades
+        // at its edges, so the row is brought in clear of the fade (`scroll_to_show_clear`) and the panel's own list has none.
+        let turn_to = if sight.is_some() { scroll_to_show_clear } else { scroll_to_show };
         if let Some(pick) = card.bring_pick.take()
             && let Some(row_ix) = pick.checked_sub(running_len).filter(|row_ix| *row_ix < row_total)
             && let Some(entry_ix) = layout.entry_of_row(row_ix)
             && let Some(above) = above
-            && let Some(to) = scroll_to_show(scroll_top, viewport_h, sight.map_or(above, |sight| sight.placed) + room_of(0, entry_ix), room_of(entry_ix, entry_ix + 1))
+            && let Some(to) = turn_to(scroll_top, viewport_h, sight.map_or(above, |sight| sight.placed) + room_of(0, entry_ix), room_of(entry_ix, entry_ix + 1))
         {
             let offset = gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-to * crate::scale::factor()));
             if sight.is_some() {

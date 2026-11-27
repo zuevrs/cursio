@@ -3,7 +3,7 @@
 //!
 //! The numbers are the module's own constants and the sizes of the rows are asked of `scale`, so that a test says what the rule is and not what a row measures today.
 
-use super::fade::{Fade, RAMP, RAMP_SHARE};
+use super::fade::{Fade, RAMP, RAMP_SHARE, reveal_margin, scroll_to_show as turned_to};
 use super::*;
 use crate::config::TabsLayout;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
@@ -110,6 +110,40 @@ fn a_short_window_has_a_share_of_its_height_for_a_ramp_so_the_two_never_meet() {
     assert!(2.0 * short.ramp() < 30.0, "the two ramps leave a middle that is clear");
     assert_eq!(short.clearness(10.0 + 15.0, 0.0), 1.0, "the middle of the short window is clear");
     assert_eq!(Fade::of(10.0, 0.0, 5000.0).clearness(10.0, 0.0), 1.0, "a window of no height has nothing to fade");
+}
+
+/// The row that the list is turned to (a key, a click, a door) is put outside the band where the rows fade, with a little air, so that it is whole and clear; a window too short to hold
+/// the row between two margins gives the row what room there is.
+#[test]
+fn a_row_that_the_list_turns_to_is_put_outside_the_ramp_and_always_fits() {
+    for view in [120.0, 400.0, 900.0] {
+        let ramp = Fade::of(10.0, view, 5000.0).ramp();
+        let margin = reveal_margin(view, row());
+        assert!(margin > ramp, "in a window {view} tall the row stands outside the ramp, with air: {margin} against {ramp}");
+    }
+    for view in [20.0, 40.0, 60.0, 80.0, 400.0] {
+        let margin = reveal_margin(view, row());
+        assert!(margin >= 0.0 && (view < row() || view - 2.0 * margin >= row() - 1e-4), "in a window {view} tall the row fits between the two margins: {margin}");
+    }
+    assert_eq!(reveal_margin(row(), row()), 0.0, "a window that is only as tall as a row has no room for a margin");
+}
+
+#[test]
+fn the_list_is_turned_to_a_row_by_the_least_that_puts_it_clear_of_the_ramp_at_the_edge_it_comes_in_at() {
+    let (view, height) = (WINDOW, row());
+    let margin = reveal_margin(view, height);
+    let near = |got: Option<f32>, want: Option<f32>, why: &str| match (got, want) {
+        (None, None) => {}
+        (Some(got), Some(want)) => assert!((got - want).abs() < 1e-3, "{why}: {got} against {want}"),
+        (got, want) => panic!("{why}: {got:?} against {want:?}"),
+    };
+    // The list stands 200 down: a row's place is told from the top of the window.
+    near(turned_to(margin + 1.0, height, view, -200.0), None, "a row in the clear is left where it is");
+    near(turned_to(view - margin - height, height, view, -200.0), None, "and so is one that ends exactly at the margin");
+    near(turned_to(view - margin - height + 12.0, height, view, -200.0), Some(-212.0), "a row whole at the foot but inside the ramp comes up until it is outside it");
+    near(turned_to(10.0, height, view, -200.0), Some(-200.0 + (margin - 10.0)), "a row whole at the top but inside the ramp comes down until it is outside it");
+    near(turned_to(view + 100.0, height, view, -200.0), Some(-200.0 - (100.0 + height + margin)), "a row far under comes in with the margin under it");
+    near(turned_to(-200.0, height, view, -200.0), Some(0.0), "the first row of the list comes to the top of the list, which no turn goes above");
 }
 
 // ---- what a window draws ------------------------------------------------------------------------------------------
@@ -236,4 +270,68 @@ fn a_long_list_fades_where_it_goes_on_and_the_plate_of_a_row_at_the_edge_goes_wi
     // At the very end the bottom edge is clear.
     scroll_to(cx, &scene, 100_000.0);
     assert!(said(cx, &scene).contains("list fades: above\n"), "at the end: {}", said(cx, &scene));
+}
+
+// ---- the row that the list scrolls to ---------------------------------------------------------------------------
+
+/// The tab `ix` is chosen, as a number or the palette does, and the frames that the list follows it in are drawn.
+fn choose(cx: &mut TestAppContext, scene: &Scene, ix: usize) {
+    cx.update_window(scene.1, |_, window, cx| {
+        scene.2.update(cx, |ws, cx| ws.select_tab_at(ix, window, cx));
+        for _ in 0..3 {
+            window.render_frame(cx);
+        }
+    })
+    .expect("the window is open");
+}
+
+/// How far the row of tab `ix` stands under the top edge of the list's window and over its bottom edge, and how tall the window is, all in design points.
+fn room_round(cx: &mut TestAppContext, scene: &Scene, ix: usize) -> (f32, f32, f32) {
+    let rows = spots(cx, scene.1, "side-tab-");
+    let row = *rows.get(&format!("side-tab-{ix}")).unwrap_or_else(|| panic!("the row of tab {ix} is drawn: {:?}", rows.keys().collect::<Vec<_>>()));
+    let window = cx.update(|cx| scene.2.read(cx).sidebar.scroll.bounds());
+    let (top, bottom) = (f32::from(window.origin.y), f32::from(window.origin.y + window.size.height));
+    let design = crate::scale::design;
+    (design(row[1] - top), design(bottom - (row[1] + row[3])), design(f32::from(window.size.height)))
+}
+
+/// A row that the list scrolls to is a row that was brought into view, and a row that stands half gone at the edge is not (b4167): the tab that is chosen from far under the window stops
+/// outside the band at the bottom edge where the rows fade, not at the edge itself.
+#[gpui_kit::test]
+fn a_tab_chosen_from_far_down_the_list_comes_in_clear_of_the_fade_at_the_bottom_edge(cx: &mut TestAppContext) {
+    let scene = open(cx, 40);
+    choose(cx, &scene, 25);
+    assert!(said(cx, &scene).contains("list fades: above and below\n"), "the row is in the middle of a long list, where both edges fade: {}", said(cx, &scene));
+    let (above, below, view) = room_round(cx, &scene, 25);
+    let ramp = Fade::of(0.0, view, 5000.0).ramp();
+    assert!(above > 0.0, "the row is in the window: {above} under its top edge");
+    assert!(below >= ramp, "the row stands {below} over the bottom edge and the rows fade over the last {ramp} of it");
+}
+
+/// The same from the other side: the tab that is chosen from far over the window stops outside the band at the top edge.
+#[gpui_kit::test]
+fn a_tab_chosen_from_far_up_the_list_comes_in_clear_of_the_fade_at_the_top_edge(cx: &mut TestAppContext) {
+    let scene = open(cx, 40);
+    choose(cx, &scene, 30);
+    choose(cx, &scene, 8);
+    assert!(said(cx, &scene).contains("list fades: above and below\n"), "the row is in the middle of a long list, where both edges fade: {}", said(cx, &scene));
+    let (above, below, view) = room_round(cx, &scene, 8);
+    let ramp = Fade::of(0.0, view, 5000.0).ramp();
+    assert!(below > 0.0, "the row is in the window: {below} over its bottom edge");
+    assert!(above >= ramp, "the row stands {above} under the top edge and the rows fade over the first {ramp} of it");
+}
+
+/// The ends of the list are the places where nothing fades and the list cannot be turned past, so the margin does not push the first or the last row out of reach: the last tab is in the window at
+/// the end of the list, which says that its bottom edge is clear, and the first brings the list back to its top.
+#[gpui_kit::test]
+fn the_first_and_the_last_tab_are_still_at_the_ends_of_the_list(cx: &mut TestAppContext) {
+    let scene = open(cx, 40);
+    choose(cx, &scene, 39);
+    assert!(said(cx, &scene).contains("list fades: above\n"), "at the end of the list only the top edge fades: {}", said(cx, &scene));
+    let (_, below, _) = room_round(cx, &scene, 39);
+    assert!(below >= 0.0, "the last row is in the window: {below} over its bottom edge");
+    choose(cx, &scene, 0);
+    assert!(said(cx, &scene).contains("list fades: below\n"), "the first tab brought the list back to its top, where only the bottom edge fades: {}", said(cx, &scene));
+    let (above, _, _) = room_round(cx, &scene, 0);
+    assert!(above >= 0.0, "the first row is in the window: {above} under its top edge");
 }
