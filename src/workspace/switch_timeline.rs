@@ -12,7 +12,7 @@
 //! window's stages only.
 
 use super::*;
-use crate::switch_timeline::{self, Clock, GIVE_UP, Stage, Way};
+use crate::switch_timeline::{self, Carried, Clock, GIVE_UP, Stage, Way, Why};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -197,6 +197,21 @@ impl Workspace {
         });
     }
 
+    /// Says what the press that began the start of the pane `id` carried of the earlier messages, and why (`switch_carry`): the row that the start ends in has it as `carried` and `why`. The last
+    /// word said stays, so that a press that is found, after the agent was asked, to have lost them says it after the press that thought it had not. A pane that is not on the clock keeps nothing.
+    pub(super) fn note_carry(id: PaneId, carried: Carried, why: Why) {
+        GOING.with(|all| {
+            if let Some(going) = all.borrow_mut().get_mut(&id) {
+                going.clock.carried(carried, why);
+            }
+        });
+    }
+
+    /// What the start of the pane `id` says it carried, when it is on the clock and has said: a press that goes back from a start that has not ended inherits it (`switch_back`).
+    pub(super) fn carry_of(id: PaneId) -> Option<(Carried, Why)> {
+        GOING.with(|all| all.borrow().get(&id).and_then(|going| going.clock.carry()))
+    }
+
     fn watch_start(&mut self, id: PaneId, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
@@ -255,6 +270,13 @@ impl Workspace {
 #[cfg(test)]
 pub(super) fn clock_has(id: PaneId, stage: Stage) -> bool {
     GOING.with(|all| all.borrow().get(&id).is_some_and(|going| going.clock.has(stage)))
+}
+
+/// The row that the start of the pane `id` would be written as if it ended at this look, given what the window `seen` of the pane: what the window tests of a row read, so that the keys they
+/// check are the ones that the file gets. None where the start is not on the clock or has not ended.
+#[cfg(test)]
+pub(super) fn record_now(id: PaneId, seen: Seen) -> Option<switch_timeline::Record> {
+    GOING.with(|all| advance(&mut all.borrow_mut(), id, Some(seen), Instant::now()))
 }
 
 #[cfg(test)]

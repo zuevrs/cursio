@@ -15,6 +15,7 @@
 
 use super::*;
 use crate::cursor_store::{Outcome, Way as BridgeWay};
+use crate::switch_timeline::{Carried, Why};
 use crate::sessions::{Product, cursor_live::Job};
 
 /// How long what a pane says of the bridge stays on it, when the switch's card is not there to say it.
@@ -108,6 +109,17 @@ pub(super) fn join_says(held: &mut Option<String>, words: String) {
     }
 }
 
+/// What the file of starts says of a switch that the bridge carried out (`switch_carry`): the conversation was copied or was there already, there was none to copy (nothing was said in the form
+/// that is left, or something was and neither store holds it), or the copy was refused.
+pub(super) fn carried_by(outcome: &Outcome, said: bool) -> (Carried, Why) {
+    match outcome {
+        Outcome::Copied | Outcome::AlreadyThere => (Carried::Yes, Why::Found),
+        Outcome::NothingToCopy if said => (Carried::No, Why::FileMissing),
+        Outcome::NothingToCopy => (Carried::Nothing, Why::NothingAsked),
+        Outcome::Refused(_) => (Carried::No, Why::Other),
+    }
+}
+
 impl Workspace {
     /// What the switch of pane `id` to `input` carries for the bridge, when the pane is a Cursor Agent of this Mac that goes to its other
     /// form and Cursor Agent has filed what that form is to be given (`cursor_live::can_bridge`: where it has not, the pane does what it did
@@ -194,6 +206,8 @@ impl Workspace {
             return;
         }
         let release = release_for(bridging.way, outcome, &bridging.who, bridging.said);
+        let (carried, why) = carried_by(outcome, bridging.said);
+        Self::note_carry(id, carried, why);
         let (input, session) = if release.fresh { (bridging.fresh.clone(), None) } else { (resume, session) };
         if let Some(words) = release.says.clone() {
             // The card of a switch says it once, when it goes out; a pane that has none says it as a note.

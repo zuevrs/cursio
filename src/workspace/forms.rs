@@ -618,6 +618,14 @@ impl Workspace {
             Form::Terminal => self.terminal_line_for(switch.product, session.as_deref(), &picks, switch.cwd.as_deref()),
         }
         .map(|command| switch_cover::WayBack { command, cwd: switch.cwd.clone(), session: session.clone() });
+        // What this press carries of the earlier messages, for the file of starts (`switch_carry`). `used` is whether the form that is left had something to lose: a Thread that was asked
+        // something, a screen that sent a line. Where the agent is asked after the press (a screen that no file tells), what it answers has the last word (`lookup_switched_session`).
+        let used = match switch.from {
+            Form::Chat => self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(crate::chat_states::something_was_asked),
+            Form::Terminal => !self.screen_is_untouched(id, cx),
+        };
+        let rival = switch.session.is_none() && self.has_rival(id, &switch, cx);
+        let carry = switch_carry::at_press(&back, used, rival, local && switch.cwd.is_some());
         let mut held = self.hold_for_switch(id, &switch, way_back, cx);
         // A Thread that has nothing written to go back to begins the agent's screen anew, and the pane says so once that screen is up.
         if back == sessions::Back::New
@@ -701,6 +709,7 @@ impl Workspace {
             let way = if switch.from == Form::Chat { Way::ToTerminal } else { Way::ToThread };
             let early = [(Stage::Decided, decided), (Stage::OldEnded, Instant::now())];
             self.start_clock(new, way, switch.product.spec().key, pressed, &early, cx);
+            Self::note_carry(new, carry.0, carry.1);
             if let (Some(seam), Some(pane)) = (seam, self.panes.get(&new)) {
                 pane.terminal.update(cx, |terminal, _| terminal.pending_seam = Some(seam));
             }
@@ -1231,6 +1240,10 @@ impl Workspace {
                     this.release_after_bridge(id, &outcome, &bridging, resume_input, session, cx);
                     return;
                 }
+                // What the agent said is what the file of starts says of the earlier messages (a screen that nothing was sent into is a plain new Thread, and the press said all there is).
+                if let Some((carried, why)) = switch_carry::after_lookup(session.is_some(), unanswered, pane.terminal.read(cx).began_anew()) {
+                    Self::note_carry(id, carried, why);
+                }
                 pane.terminal.update(cx, |terminal, cx| {
                     if unanswered && session.is_none() {
                         terminal.lookup_unanswered();
@@ -1555,6 +1568,14 @@ mod forms_dsh_tests;
 #[cfg(test)]
 #[path = "forms_recorded_line_tests.rs"]
 mod forms_recorded_line_tests;
+
+// What a press says it carried of the earlier messages, for the file of starts, and why (his A1137e, «я хочу по всем агентам рабочее»).
+#[path = "switch_carry.rs"]
+mod switch_carry;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_carry_tests.rs"]
+mod switch_carry_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_unwritten_tests.rs"]

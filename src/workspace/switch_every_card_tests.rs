@@ -7,13 +7,20 @@
 //! is told apart as one that did not say, the line that was typed, and how long the press took: no word of the window is named.
 
 use super::switch_lookup_slow_tests::{FIRST, Ground, WRITTEN_AGO, open, outcome, press};
-use super::switch_unwritten_tests::{Scene, goes_back_to};
+use super::switch_unwritten_tests::{Scene, goes_back_to, with};
 use super::*;
 use crate::sessions::Product;
+use crate::switch_timeline::{Carried, Why};
+use crate::workspace::switch_timeline::{Seen as Looked, record_now};
 use crate::testkit::{slack_below, slow_list, stage};
 use gpui_kit::TestAppContext;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+
+/// What the row of the start of `pane` says of the earlier messages, as the window would write it when the Thread is ready: read once, for the row is written then.
+fn carry_of(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Option<(Carried, Why)> {
+    with(cx, scene.1, &scene.2, |_, _, _| record_now(pane, Looked { rows: true, ready: true, field: true, ..Looked::default() })).and_then(|record| record.carry())
+}
 
 /// The agents whose card says that they can be asked for the sessions of a folder.
 fn asked_products() -> Vec<Product> {
@@ -87,6 +94,10 @@ fn every_asked_agent_that_names_the_conversation_at_once_goes_back_to_it_at_once
         } else if took >= slack_below(Duration::from_secs(5), crate::asked::WITHIN_SWITCH) {
             wrong.push(format!("{}: the agent named it at once and the press took {took:?}", product.name()));
         }
+        let row = carry_of(cx, &scene, new);
+        if row != Some((Carried::Yes, Why::Found)) {
+            wrong.push(format!("{}: the row of the start says {row:?}, and the Thread went back", product.name()));
+        }
     }
     assert!(wrong.is_empty(), "these agents did not go back at once to the conversation that they named at once:\n{}", wrong.join("\n"));
 }
@@ -102,6 +113,10 @@ fn every_asked_agent_that_says_it_has_none_begins_the_thread_anew_and_is_not_bla
         let ended = outcome(cx, &scene, new);
         if ended.session.is_some() || !ended.anew || ended.unanswered || ended.command.contains("--resume") {
             wrong.push(format!("{}: session {:?}, begins anew {}, did not say {}, typed {:?}", ground.product.name(), ended.session, ended.anew, ended.unanswered, ended.command));
+        }
+        let row = carry_of(cx, &scene, new);
+        if row != Some((Carried::No, Why::AgentSaidNone)) {
+            wrong.push(format!("{}: the row of the start says {row:?} for an agent that named none", ground.product.name()));
         }
     }
     assert!(wrong.is_empty(), "these agents did not begin a new Thread for an answer that said none:\n{}", wrong.join("\n"));
@@ -125,6 +140,10 @@ fn every_asked_agent_that_says_nothing_is_waited_for_to_the_ceiling_and_is_one_t
         } else if took >= slack_below(Duration::from_secs(30), Duration::from_secs(600)) {
             wrong.push(format!("{}: the wait did not end at the ceiling, it took {took:?}", ground.product.name()));
         }
+        let row = carry_of(cx, &scene, new);
+        if row != Some((Carried::No, Why::NoAnswerInTime)) {
+            wrong.push(format!("{}: the row of the start says {row:?} for an agent that did not say in time", ground.product.name()));
+        }
     }
     assert!(wrong.is_empty(), "these agents were not told apart as ones that did not say:\n{}", wrong.join("\n"));
 }
@@ -142,6 +161,10 @@ fn two_screens_of_each_asked_agent_in_one_folder_ask_nobody_and_the_thread_begin
         let asked = slow_list::was_asked(program);
         if ended.session.is_some() || !ended.anew || ended.unanswered || asked {
             wrong.push(format!("{}: session {:?}, begins anew {}, did not say {}, asked {asked}", ground.product.name(), ended.session, ended.anew, ended.unanswered));
+        }
+        let row = carry_of(cx, &scene, new);
+        if row != Some((Carried::No, Why::Rival)) {
+            wrong.push(format!("{}: the row of the start says {row:?} for two screens of one agent in one folder", ground.product.name()));
         }
     }
     assert!(wrong.is_empty(), "these agents were asked, or did not begin a new Thread:\n{}", wrong.join("\n"));
@@ -164,4 +187,5 @@ fn the_screen_of_an_agent_that_has_no_list_begins_a_new_thread_at_once_and_it_is
     assert!(!ended.unanswered, "the agent answered what it can: it has no list, which is not a silence");
     assert!(!ended.command.contains("--resume"), "and it is not started to go back to anything: {}", ended.command);
     assert!(took < slack_below(Duration::from_secs(8), crate::asked::WITHIN_SWITCH), "an agent that says at once that it has no list is not waited for to the ceiling: {took:?}");
+    assert_eq!(carry_of(cx, &scene, new), Some((Carried::No, Why::AgentSaidNone)), "its row says that the agent named none, which is what it did");
 }
