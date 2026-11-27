@@ -1,0 +1,90 @@
+//! The card that chooses what stands behind the Threads, as the shell holds it (A1145, `chat_ui::scene_card`). `Scene...` of the palette and the row `Thread background` of Settings ask for it.
+//! It is the shell's because it is put over the window as the editor of a colour scheme is, and because what it tries is worn by every Thread of every window behind it
+//! (`backdrops::set_preview`): nothing is written until a background is chosen, and the card going away, whichever way, puts the old one back.
+//!
+//! Where Settings are open they STEP ASIDE while the card is: the sheet is not drawn (it covers the whole window, and the Thread behind is what the card is for) and it is not closed, so its page,
+//! its scroll and its search are where they were when the card is put away, and the keyboard goes back to it.
+
+use super::*;
+use crate::chat_ui::backdrops;
+use crate::chat_ui::scene_card::{SceneCard, SceneCardEvent};
+
+/// The card while it is open: the view, and what it is listened to by.
+pub(super) struct OpenCard {
+    pub(super) view: Entity<SceneCard>,
+    _events: Subscription,
+}
+
+impl Shell {
+    /// Opens the card over the window in front, on the background that stands. With the card open already the keyboard comes back to it.
+    pub(super) fn open_scene_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(open) = &self.scene_card {
+            open.view.update(cx, |card, cx| card.take_keyboard(window, cx));
+            return;
+        }
+        let Some(workspace) = self.workspace() else { return };
+        let theme = workspace.read(cx).theme;
+        let general = self.config.thread_background.clone();
+        let view = cx.new(|cx| SceneCard::new(theme, general, cx));
+        view.update(cx, |card, cx| card.take_keyboard(window, cx));
+        let events = cx.subscribe_in(&view, window, Self::on_scene_card);
+        self.scene_card = Some(OpenCard { view, _events: events });
+        cx.notify();
+    }
+
+    /// The card is put away: the background that stood stands again (what the card tried is taken off every Thread), and the keyboard goes back to what was under it, the settings that
+    /// stepped aside or the pane that had it.
+    pub(super) fn close_scene_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.scene_card.take().is_none() {
+            return;
+        }
+        backdrops::set_preview(None);
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |settings, cx| settings.take_keyboard(window, cx));
+        } else if let Some(workspace) = self.workspace() {
+            workspace.update(cx, |workspace, cx| workspace.focus(window, cx));
+        }
+        cx.notify();
+    }
+
+    fn on_scene_card(&mut self, _: &Entity<SceneCard>, event: &SceneCardEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            SceneCardEvent::Try(setting) => {
+                backdrops::set_preview(setting.clone());
+                cx.notify();
+            }
+            SceneCardEvent::Save(changes) => {
+                // A change that could not be written is said where it was picked (`write_changes`); the card is put away either way and the setting stands as the file has it.
+                let _ = self.save_changes(changes, window, cx);
+                self.close_scene_card(window, cx);
+            }
+            SceneCardEvent::Close => self.close_scene_card(window, cx),
+        }
+    }
+
+    /// The window's colours or the setting changed: the card is drawn in the colours, and ticks the background that the setting says.
+    pub(super) fn sync_scene_card(&mut self, cx: &mut Context<Self>) {
+        let Some(open) = &self.scene_card else { return };
+        let theme = self.local().read(cx).theme;
+        let general = self.config.thread_background.clone();
+        open.view.update(cx, |card, cx| {
+            card.set_look(theme, cx);
+            card.set_general(general, cx);
+        });
+    }
+
+    /// The card, while it is open, for a script and for tests.
+    pub fn scene_card_view(&self) -> Option<Entity<SceneCard>> {
+        self.scene_card.as_ref().map(|open| open.view.clone())
+    }
+
+    /// Whether the settings are open and stepped aside for the card: what a test asks to tell a sheet that is hidden from one that is closed.
+    pub fn settings_stepped_aside(&self) -> bool {
+        self.settings.is_some() && self.scene_card.is_some()
+    }
+
+    /// What the card says of itself, for a script, when it is open.
+    pub(super) fn describe_scene_card(&self, cx: &App) -> String {
+        self.scene_card.as_ref().map(|open| open.view.read(cx).describe()).unwrap_or_default()
+    }
+}

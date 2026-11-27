@@ -813,6 +813,10 @@ pub enum Command {
     CopyModeCount,
     /// `y`: copies the selection and ends the mode.
     CopyModeCopy,
+    /// The card that chooses what stands behind the Threads (A1145, `chat_ui::scene_card`, `shell/scene.rs`): every background as a live thumbnail over the window, the one the pointer or an arrow
+    /// key is on worn by the Thread behind the card, Return or a click to choose it and Escape to put the old one back. It is the same card as the `Choose...` of the row `Thread background` of
+    /// Settings, which steps aside while it is open. It has no key of its own.
+    ChooseScene,
 }
 
 impl Command {
@@ -1101,6 +1105,7 @@ impl Command {
         Command::CopyModeSwapEnds,
         Command::CopyModeCount,
         Command::CopyModeCopy,
+        Command::ChooseScene,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1393,6 +1398,7 @@ impl Command {
             Command::CopyModeSwapEnds => tr_const!("Copy mode: swap selection ends"),
             Command::CopyModeCount => tr_const!("Copy mode: type count"),
             Command::CopyModeCopy => tr_const!("Copy mode: copy"),
+            Command::ChooseScene => tr_const!("Scene..."),
         }
     }
 
@@ -1610,6 +1616,7 @@ impl Command {
             | Command::CopyModeSwapEnds
             | Command::CopyModeCount
             | Command::CopyModeCopy
+            | Command::ChooseScene
             | Command::TogglePaneStyle
             | Command::ToggleExtendedPalette
             | Command::HideTabListUntilNeeded
@@ -2213,6 +2220,7 @@ impl Command {
             | Command::CopyModeSwapEnds
             | Command::CopyModeCount
             | Command::CopyModeCopy => tr_const!("copy mode vim vi keyboard select selection visual yank mark cursor search find scrollback history tmux wezterm"),
+            Command::ChooseScene => tr_const!("scene scenes background backdrop wallpaper picture image thread behind glyphs aurora dusk dots plain parallax plugin theme dark light choose pick preview"),
         }
     }
 }

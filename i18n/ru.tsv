@@ -8525,3 +8525,10 @@ No file says these words	Ни один файл не содержит этих �
 Type words to look for in the files of this project	Введите слова для поиска в файлах этого проекта
 Two letters or more, found as they are written in a line	Две буквы и больше, ищутся так, как написаны в строке
 Words of two letters or more are looked for in the files	В файлах ищутся слова из двух букв и больше
+
+# Scene card: src/chat_ui/scene_card.rs, src/palette.rs
+Scene...	Сцена...
+Scene	Сцена
+For a dark theme	Для тёмной темы
+For a light theme	Для светлой темы
+Point at one to see it behind the Thread. Return chooses it, Escape puts the old one back	Наведите на сцену, чтобы увидеть её за Тредом. Return выбирает её, Escape возвращает прежнюю

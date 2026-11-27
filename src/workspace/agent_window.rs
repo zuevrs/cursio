@@ -648,6 +648,7 @@ fn opens_a_sheet(event: &WorkspaceEvent) -> bool {
             | WorkspaceEvent::OpenDiagnostics
             | WorkspaceEvent::ImportThemeFile
             | WorkspaceEvent::SettingRow { .. }
+            | WorkspaceEvent::Scene
     )
 }
 

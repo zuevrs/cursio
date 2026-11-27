@@ -377,8 +377,9 @@ fn layer(shown: Shown, inks: Inks, seed: u64, family: SharedString, cache: Rc<Re
 /// ground nor the letters are made.
 pub fn room(view: &mut ChatView, room: backdrops::Room, who: &str, window: &mut Window, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
     // What the setting asks for (`backdrops::LIST`): the letters with the ground under them, one of the pictures that `backdrops` draws, or nothing (`off`, the plain ground). The
-    // letters and the pictures live by the one clock of `rhythm`, so a change from one to the other goes on from the same moment.
-    let draw = backdrops::drawing(super::background());
+    // letters and the pictures live by the one clock of `rhythm`, so a change from one to the other goes on from the same moment. What is drawn is what the card that chooses a background
+    // is on while one is open (`backdrops::worn`), else the setting.
+    let draw = backdrops::drawing(backdrops::worn());
     let calm = backdrops::calm_of(draw.stands(), room);
     let on = calm.is_some();
     let (setting, picture, scene) = match draw {
