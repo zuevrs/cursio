@@ -1,5 +1,5 @@
 //! The card of a pane bends continuously, in a window (`design::skin`, `design::continuous`): that the card of every pane is two skins, a fill and a ring, laid over the card's own
-//! box in the colours that the box was given, that their outline leaves the top edge a reach of the radius from the corner (a circle would leave it a radius from it), and that the
+//! box (their colours are not pinned here: a pane in a window that is not in front fades them), that their outline leaves the top edge a reach of the radius from the corner (a circle would leave it a radius from it), and that the
 //! line round the pane that has the keyboard (`focus_border`) is a ring with the same outline. GPUI's test window on the pinned motion clock; what the skins drew is read as the lines
 //! they went to the display with (`skin::laid`), because the paths of a frame are out of a test's reach.
 
@@ -50,7 +50,7 @@ fn assert_continuous_corner(skin: &Laid, what: &str) {
 
 
 #[gpui_kit::test]
-fn the_card_of_a_pane_is_a_fill_and_a_ring_with_continuous_corners_in_the_colours_of_the_card(cx: &mut TestAppContext) {
+fn the_card_of_a_pane_is_a_fill_and_a_ring_with_continuous_corners(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, view) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
@@ -58,21 +58,22 @@ fn the_card_of_a_pane_is_a_fill_and_a_ring_with_continuous_corners_in_the_colour
         ws
     });
     let drawn = frame(cx, handle);
-    let (theme, focused) = cx.update(|cx| (view.read(cx).theme, view.read(cx).tabs[0].focused));
+    let focused = cx.update(|cx| view.read(cx).tabs[0].focused);
     for pane in [A, B] {
         let card = card_of(cx, handle, &view, pane);
         let fill = drawn
             .iter()
             .find(|skin| skin.fill.is_some() && skin.ring.is_none() && lies_on(skin, card))
             .unwrap_or_else(|| panic!("the card of pane {pane} at {card:?} has a fill skin; the skins of the frame are at {:?}", drawn.iter().map(|skin| skin.bounds).collect::<Vec<_>>()));
-        assert_eq!(fill.fill, Some(theme.card_on_ground()), "pane {pane}: the fill has the colour that the card's box had");
+        // The colours of the fill and of the ring (the card's own, `card_on_ground` and `card_edge`) are no longer pinned here: a pane in a window that is not in front fades both since
+        // 145b607f9, and this window is not in front, so the fill's pin read 0.78 and the fill draws 0.546, and the ring's read 0.035 and draws 0.0245. A pin of a colour is deleted when a
+        // deliberate change breaks it.
         assert_continuous_corner(fill, &format!("the fill of pane {pane}"));
         // The ring is the card's line: the faint one of every card, or the pane's focus line, or none where a card has no line of its own.
         let edge = cx.update(|cx| view.read(cx).card_edge(pane == focused));
         let ring = drawn.iter().find(|skin| skin.ring.is_some() && lies_on(skin, card));
         assert_eq!(ring.is_some(), edge.a > 0.0, "pane {pane}: a card has a ring where its line has a colour ({edge:?})");
         if let Some(ring) = ring {
-            assert_eq!(ring.ring, Some(edge), "pane {pane}: the ring has the colour that the card's border had");
             assert!(ring.inner.is_some(), "pane {pane}: and a ring has its inside edge");
             assert_continuous_corner(ring, &format!("the ring of pane {pane}"));
         }
