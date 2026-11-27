@@ -86,10 +86,24 @@ fn the_hooks_of(cx: &mut TestAppContext, agent: Agent) {
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("config.yaml"), "model:\n  default: glm-5.3-flash\n").unwrap();
     }
+    // Where Cursio does not offer the hooks of Hermes (`hermes_hooks::offered_on`: a Windows, where Hermes was never run to see how it reads them) the folder answers with the words that say why (`Trouble`), which no page turns into a `Set up`.
+    let refused = if agent.id() == VendorId::Hermes { crate::vendors::hermes_hooks::refusal_on(cfg!(windows)) } else { None };
     let before = Places::under(&home).look(agent);
-    assert_eq!(before.hooks, Some(Hooks::Open), "{key}: no hooks in a home with nothing in it");
+    assert_eq!(before.hooks, Some(refused.map_or(Hooks::Open, |why| Hooks::Trouble(why.to_string()))), "{key}: no hooks in a home with nothing in it, and none offered where the card says so");
     let (_guard, handle, view, id) = the_row(cx, &home, name, State::NeedsSignIn);
     let seen = said(cx, &view);
+    if let Some(why) = refused {
+        // So the line of facts says that the settings file cannot be read and shows the folder, the page has no `Set up` to press, and the verb that a hand could still type says why and writes nothing.
+        assert!(seen.contains(&format!("  health {id}: hooks -- Its settings file cannot be read [Show folder]\n")), "{key}: the line of facts says what the folder answers\n{seen}");
+        let boxes = drawn(cx, handle);
+        assert!(!boxes.has("agent-page-hooks-set-up") && boxes.has(&format!("agents-health-fix-{id}")), "{key}: {:?}", boxes.0.keys().collect::<Vec<_>>());
+        let folder = agent.spec().default_home_in(&home);
+        let (lines, problem) = crate::vendors::hermes_hooks::command_at(&folder, "install", false);
+        assert!(lines.is_empty() && problem.as_deref() == Some(why), "{key}: the verb says why it writes nothing: {lines:?} {problem:?}");
+        assert_eq!(std::fs::read_to_string(folder.join("config.yaml")).unwrap(), "model:\n  default: glm-5.3-flash\n", "{key}: the keys of the person's own are as they were");
+        assert_eq!(Places::under(&home).look(agent).hooks, before.hooks, "{key}: nothing was written");
+        return;
+    }
     let extension = agent == Agent::Pi || agent == Agent::OpenCode;
     let (label, subject) = if extension { ("Install extension", "The extension is not installed") } else { ("Install hooks", "Hooks are not installed") };
     // The facts say it in the words and with the button of its own fix, wherever that is offered.
@@ -103,17 +117,6 @@ fn the_hooks_of(cx: &mut TestAppContext, agent: Agent) {
     cx.run_until_parked();
     let after = Places::under(&home).look(agent);
     let seen = said(cx, &view);
-    // What the press can do is what Cursio does on the system it is on: it writes no hooks of Hermes on a Windows (Hermes was never run there to see how it reads them, `hermes_hooks::command_at`), so there the press
-    // ends in the words that `command_at` gives and the folder of Hermes is as it was. The hooks of every other agent go in, there and elsewhere.
-    if agent.id() == VendorId::Hermes && cfg!(windows) {
-        let folder = agent.spec().default_home_in(&home);
-        let (_, why) = crate::vendors::hermes_hooks::command_at(&folder, "install", false);
-        let why = why.expect("on a Windows the install of the hooks of Hermes says why it writes nothing");
-        assert_eq!(after.hooks, Some(Hooks::Open), "{key}: no hooks are written on a Windows");
-        assert!(seen.contains(&format!("health {id} failed: ")) && seen.contains(&why), "{key}: the page says why\n{seen}");
-        assert_eq!(std::fs::read_to_string(folder.join("config.yaml")).unwrap(), "model:\n  default: glm-5.3-flash\n", "{key}: the keys of the person's own are as they were");
-        return;
-    }
     assert_eq!(after.hooks, Some(Hooks::Done), "{key}: the hooks are in the agent's folder");
     assert!(!seen.contains(&format!("health {id} failed")), "{key}: nothing failed\n{seen}");
     let boxes = drawn(cx, handle);
