@@ -22,8 +22,10 @@ use std::time::Instant;
 /// The number of the first screen of a case; the next one is the next number.
 pub(super) const FIRST: PaneId = 40;
 
-/// How long a screen has been up when its person presses the switch, and how long ago the agent says it wrote the conversation of the screen: after
-/// the screen began (the lookup takes what the agent wrote since then), and not at this very moment.
+/// How long a screen had been up when its ground was made, and how long before that the agent says it wrote the conversation of the screen: after
+/// the screen began (the lookup takes what the agent wrote since then), and not at this very moment. The screen's age is counted from the making of the
+/// ground, which is when the stand-in wrote what it says, and not from the opening of the window: a window waits for the lock that one window test holds at a time,
+/// and one that holds it for half a minute (nine stand-ins that never answer, a ceiling each) left the conversations of the next test older than its screen.
 const SCREEN_AGE: Duration = Duration::from_secs(20);
 pub(super) const WRITTEN_AGO: u64 = 10;
 
@@ -36,11 +38,14 @@ pub(super) struct Ground {
     line: String,
     /// dsh has its screen only where the person made the `tui` profile, and its answer is read against its own folder: the home that has it.
     _dsh: Option<crate::vendors::dsh::TestHome>,
+    /// When the ground was made, before its stand-in wrote what it says: the screen of the ground began `SCREEN_AGE` before this.
+    staged: std::time::SystemTime,
 }
 
 impl Ground {
     /// A ground for `case` of `product`; `agent` stages the stand-in in the case's folder (its `dir`, and the `root` of the project) and says where it is.
     pub(super) fn new(case: &str, product: Product, agent: impl FnOnce(&Path, &Path) -> PathBuf) -> Ground {
+        let staged = std::time::SystemTime::now();
         // The folder as the system names it (`/private/tmp`, not `/tmp`): the window finds a project again by that name.
         let dir = crate::os_fs::canonical(folder(&format!("slow-{case}-{}", product.key()))).expect("the case's folder");
         let root = dir.join("project");
@@ -51,7 +56,7 @@ impl Ground {
             home.make_the_screen();
             home
         });
-        Ground { product, dir, root, line, _dsh: dsh }
+        Ground { product, dir, root, line, _dsh: dsh, staged }
     }
 }
 
@@ -63,10 +68,10 @@ impl Drop for Ground {
 }
 
 /// The pane is the agent's own screen, up in the folder, `SCREEN_AGE` after it began, with one line sent into it where it is `touched`.
-fn screen_up(ws: &Workspace, pane: PaneId, product: Product, root: &Path, touched: bool, cx: &mut Context<Workspace>) {
+fn screen_up(ws: &Workspace, pane: PaneId, product: Product, root: &Path, staged: std::time::SystemTime, touched: bool, cx: &mut Context<Workspace>) {
     screen_is_up(ws, pane, product.spec().tui_binary, root, cx);
     ws.panes[&pane].terminal.update(cx, |terminal, _| {
-        terminal.began_at(std::time::SystemTime::now() - SCREEN_AGE);
+        terminal.began_at(staged - SCREEN_AGE);
         if touched {
             terminal.sent_for_test(Duration::ZERO);
         }
@@ -81,14 +86,15 @@ pub(super) fn open(cx: &mut TestAppContext, grounds: &[&Ground]) -> Scene {
 
 /// `open`, where a line was sent into each screen only if it is `touched`: a screen that nothing was sent into is a plain new Thread where nothing is found, and says nothing of it.
 fn open_with(cx: &mut TestAppContext, grounds: &[&Ground], touched: bool) -> Scene {
-    let made: Vec<(Product, String, PathBuf)> = grounds.iter().map(|ground| (ground.product, ground.line.clone(), ground.root.clone())).collect();
+    let made: Vec<(Product, String, PathBuf, std::time::SystemTime)> =
+        grounds.iter().map(|ground| (ground.product, ground.line.clone(), ground.root.clone(), ground.staged)).collect();
     window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
-        for (n, (product, line, root)) in made.iter().enumerate() {
+        for (n, (product, line, root, staged)) in made.iter().enumerate() {
             let pane = FIRST + n as PaneId;
             ws.config.agents.push(crate::config::AgentConfig { name: product.name().to_string(), command: line.clone() });
             tab_of(&mut ws, &[pane], product.name(), window, cx);
-            screen_up(&ws, pane, *product, root, touched, cx);
+            screen_up(&ws, pane, *product, root, *staged, touched, cx);
         }
         // The level of the tools is given by hand: a test reads no real config, and a Thread that a switch opens is given the tools as any Thread is.
         ws.config.chat_tools = Some(crate::config::ChatTools::Panes);
