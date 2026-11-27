@@ -43,8 +43,8 @@ fn the_answer_of_the_agent_after_the_press_says_found_none_or_nothing_in_time_an
     assert_eq!(after_lookup(true, false, true), Some((Carried::Yes, Why::Found)));
     assert_eq!(after_lookup(true, true, false), Some((Carried::Yes, Why::Found)), "a conversation that was found is carried, whatever else the pane says");
     assert_eq!(after_lookup(false, true, true), Some((Carried::No, Why::NoAnswerInTime)), "the agent ended or ran out of time");
-    assert_eq!(after_lookup(false, true, false), Some((Carried::No, Why::AgentSaidNone)), "the agent answered and named none");
-    assert_eq!(after_lookup(false, false, true), None, "a screen that nothing was sent into has nothing to find and nothing to lose");
+    assert_eq!(after_lookup(false, false, true), Some((Carried::No, Why::AgentSaidNone)), "the agent answered and named none");
+    assert_eq!(after_lookup(false, true, false), None, "a screen that nothing was sent into has nothing to find and nothing to lose, answered or not");
     assert_eq!(after_lookup(false, false, false), None);
 }
 
