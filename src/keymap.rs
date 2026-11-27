@@ -81,6 +81,9 @@ mod modes_tests;
 mod scripts_tests;
 #[cfg(test)]
 mod scripts_run_tests;
+// The run of the program of a key where it is a batch file in a folder with a space in its name (a system that has no script for a program).
+#[cfg(test)]
+mod scripts_run_shim_tests;
 #[cfg(test)]
 mod waits_tests;
 // The key of `Insert recent path...` (`build186`, l2): its row, which had a place for a key and no chord at first and has Control-Command-I now.
