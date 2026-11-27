@@ -160,13 +160,13 @@ fn key_of(graph: &Graph) -> Vec<String> {
 /// What `cursio git graph` printed, as a graph.
 fn graph_of(said: Result<Value, gitops::Error>) -> Result<Graph, gitops::Error> {
     let value = said?;
-    field::<Graph>(&value, "graph").ok_or_else(|| gitops::Error::Failed { code: None, output: "what git said of the commits could not be read".to_string() })
+    field::<Graph>(&value, "graph").ok_or_else(|| gitops::Error::Failed { code: None, output: tr!("what git said of the commits could not be read").to_string() })
 }
 
 /// What `cursio git probe` printed, as a probe.
 fn probe_of(said: Result<Value, gitops::Error>) -> Result<Probe, gitops::Error> {
     let value = said?;
-    field::<Probe>(&value, "probe").ok_or_else(|| gitops::Error::Failed { code: None, output: "what git said of the merge could not be read".to_string() })
+    field::<Probe>(&value, "probe").ok_or_else(|| gitops::Error::Failed { code: None, output: tr!("what git said of the merge could not be read").to_string() })
 }
 
 /// Whether the window counts as seen. A scripted run (`CURSIO_SCRIPT`) always does: the harness draws its window itself and the system says
