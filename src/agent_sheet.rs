@@ -559,7 +559,7 @@ impl Facts {
                 match walk(tree, counted.path).map_or(0, entries_of) {
                     0 => {}
                     n => {
-                        let noun = if n == 1 { counted.one } else { counted.many };
+                        let noun = tr!(if n == 1 { counted.one } else { counted.many });
                         facts.file_notes.push(tr_n!(
                             n,
                             "{n} {noun} is set here. Its value is not shown.",

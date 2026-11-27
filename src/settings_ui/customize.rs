@@ -72,16 +72,17 @@ pub(super) fn door_of(sort: Sort) -> Option<(&'static str, Door)> {
     }
 }
 
-/// What a kind is called in a sentence about many of them.
+/// What a kind is called in a sentence about many of them. Each name is a text of its own, so that a language that bends the noun says it in the
+/// form its four sentences take (`No {} match`, `Cursio does not read the {} of {} yet`, `Cursio does not read its {}`): the plural that names them, as a list does.
 pub(super) fn things(sort: Sort) -> &'static str {
     match sort {
-        Sort::Skills => "skills",
-        Sort::Servers => "MCP servers",
-        Sort::Rules => "rules",
-        Sort::Commands => "commands",
-        Sort::Hooks => "hooks",
-        Sort::Subagents => "subagents",
-        Sort::Plugins => "plugins",
+        Sort::Skills => tr!("skills"),
+        Sort::Servers => tr!("MCP servers"),
+        Sort::Rules => tr!("rules"),
+        Sort::Commands => tr!("commands"),
+        Sort::Hooks => tr!("hooks"),
+        Sort::Subagents => tr!("subagents"),
+        Sort::Plugins => tr!("plugins"),
     }
 }
 

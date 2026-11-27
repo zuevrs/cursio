@@ -402,8 +402,8 @@ pub fn is_extension(card: &VendorSpec) -> bool {
 }
 
 /// What a line calls what Cursio puts into an agent, and the verb that goes with it: the extension that pi and OpenCode load, or the hooks of the others. The three words
-/// are the start of a sentence, the middle of one, and `is` or `are`. They live here, with the other words of the facts, and the page that says what a press of the
-/// button came to (`catalogue_page::health::told_of`) takes them from here, so that both name the thing in the same words.
+/// are the start of a sentence, the middle of one, and `is` or `are`. They live here, with the other words of the facts. The page that says what a press of the
+/// button came to (`catalogue_page::health::told_of`) writes its own whole sentences for the two cases, in the same words.
 pub fn hooks_words(extension: bool) -> (&'static str, &'static str, &'static str) {
     if extension { ("The extension", "extension", "is") } else { ("Hooks", "hooks", "are") }
 }

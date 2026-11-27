@@ -3830,3 +3830,856 @@ Nothing was kept for that time	За это время ничего не сохр
 Nothing is kept for this pane: a tape is kept only while an agent runs in it	Для этой панели ничего не сохраняется: запись ведётся, только пока в ней работает агент
 This session server keeps no tape to go back through	Этот сервер сессий не ведёт записи, по которой можно вернуться назад
 Typing is off while the pane shows an earlier time. Escape goes back to Now.	Ввод отключён, пока панель показывает прошлое. Escape возвращает к «Сейчас».
+# Settings: src/agent_sheet.rs
+Set, not shown	Задано, не показано
+There is no file.	Файла нет.
+It is not a plain file.	Это не обычный файл.
+It is very large, so Cursio did not read it.	Он очень большой, поэтому Cursio его не прочитал.
+Cursio may not read it.	Cursio не разрешено его читать.
+It is not text.	Это не текст.
+Cursio could not read it.	Cursio не удалось его прочитать.
+Not valid JSON at line {line}.	Некорректный JSON в строке {line}.
+Not valid JSON.	Некорректный JSON.
+Not valid TOML at line {}.	Некорректный TOML в строке {}.
+Not valid TOML.	Некорректный TOML.
+No command or address	Нет команды или адреса
+A web address	Веб-адрес
+{n} {noun} is set here. Its value is not shown.	Здесь задано ({noun}): {n}. Значение не показывается.	Здесь задано ({noun}): {n}. Значения не показываются.	Здесь задано ({noun}): {n}. Значения не показываются.
+
+# Settings: src/agent_sheet/write.rs
+Cursio changes only the settings listed on this page.	Cursio меняет только настройки, перечисленные на этой странице.
+That is not one of the choices for this setting.	Такого варианта у этой настройки нет.
+The file is not valid TOML at line {line}, so Cursio left it as it is. Mend it in the file.	В файле некорректный TOML в строке {line}, поэтому Cursio оставил его как есть. Исправьте это в самом файле.
+The file is not valid TOML, so Cursio left it as it is. Mend it in the file.	Файл не является корректным TOML, поэтому Cursio оставил его как есть. Исправьте это в самом файле.
+The file holds more than one value there, so Cursio left it as it is. Edit it in the file.	В файле здесь больше одного значения, поэтому Cursio оставил его как есть. Отредактируйте его в самом файле.
+The settings file is not a plain file, so Cursio left it as it is.	Файл настроек — не обычный файл, поэтому Cursio оставил его как есть.
+The settings file is very large, so Cursio left it as it is.	Файл настроек очень большой, поэтому Cursio оставил его как есть.
+The settings file is not text, so Cursio left it as it is.	Файл настроек — не текст, поэтому Cursio оставил его как есть.
+The file ends its lines in two ways, so Cursio left it as it is.	В файле строки заканчиваются двумя способами, поэтому Cursio оставил его как есть.
+Cursio could not change the file without rewriting how it is laid out, so it left it as it is.	Cursio не смог изменить файл, не переписав его оформление, поэтому оставил его как есть.
+{title} has no folder here yet, so there is nowhere to save this.	У {title} здесь ещё нет папки, поэтому сохранить это некуда.
+The file changed while Cursio was saving, so Cursio left it as it is. Try again.	Файл изменился во время сохранения, поэтому Cursio оставил его как есть. Попробуйте ещё раз.
+Cursio could not keep a backup of the file first ({why}), so it changed nothing.	Cursio не смог заранее сохранить резервную копию файла ({why}), поэтому ничего не менял.
+The file was not saved: {why}.	Файл не сохранён: {why}.
+
+# Settings: src/config_edit.rs
+an [[acp_agent]] called {name} is in the config already	[[acp_agent]] с именем {name} уже есть в файле настроек
+`acp_agent` is not a list of tables, so an agent cannot be added to it	`acp_agent` — не список таблиц, поэтому агента в него добавить нельзя
+`{table}` is not a table, so `{key}` cannot be set in it	`{table}` — не таблица, поэтому задать в ней `{key}` нельзя
+`{array}` is not a list of tables, so an entry cannot be added to it	`{array}` — не список таблиц, поэтому добавить в него запись нельзя
+`forward` is not a list of tables, so a forward cannot be added to it	`forward` — не список таблиц, поэтому добавить в него проброс нельзя
+no [[{array}]] in the config is called {name}	в файле настроек нет [[{array}]] с именем {name}
+`projects` is not a table, so a project's settings cannot be set in it	`projects` — не таблица, поэтому записать в неё настройки проекта нельзя
+`projects."{folder}"` is not a table, so `{key}` cannot be set in it	`projects."{folder}"` — не таблица, поэтому задать в ней `{key}` нельзя
+`projects."{folder}".{table}` is not a table, so `{key}` cannot be set in it	`projects."{folder}".{table}` — не таблица, поэтому задать в ней `{key}` нельзя
+`projects` is not a table, so a project's settings cannot be taken out of it	`projects` — не таблица, поэтому убрать из неё настройки проекта нельзя
+`projects."{folder}"` is not a table, so `{key}` cannot be taken out of it	`projects."{folder}"` — не таблица, поэтому убрать из неё `{key}` нельзя
+`projects."{folder}".{table}` is not a table, so `{key}` cannot be taken out of it	`projects."{folder}".{table}` — не таблица, поэтому убрать из неё `{key}` нельзя
+`{id}` is not a valid plugin id	`{id}` — недопустимый идентификатор плагина
+`plugin.{id}` is not a table, so `{key}` cannot be set in it	`plugin.{id}` — не таблица, поэтому задать в ней `{key}` нельзя
+`schedule` is not written as [[schedule]] tables, so an automation cannot be changed from here: change it in the file	`schedule` записан не таблицами [[schedule]], поэтому изменить автоматизацию отсюда нельзя: измените её в файле
+a [[schedule]] called {} is in the config already	[[schedule]] с именем {} уже есть в файле настроек
+no [[schedule]] in the config is called {name}	в файле настроек нет [[schedule]] с именем {name}
+has a mistake at line {line}, column {column} ({}), which has to be put right first: it is left as it is	содержит ошибку в строке {line}, столбце {column} ({}): сначала её нужно исправить, файл оставлен как есть
+would not be a config that Cursio can read after the change ({error})	после этого изменения Cursio не смог бы его прочитать ({error})
+automation "{name}" would not be kept by the reader of the config	автоматизация «{name}» не сохранилась бы при чтении файла настроек
+{} is not a file, so nothing is written to it	{} — не файл, поэтому в него ничего не записывается
+unsupported setting value for `{key}`	неподдерживаемое значение настройки `{key}`
+
+# Settings: src/settings_ui/about_page.rs
+Asks GitHub, npm and your agents' download pages which versions are newest: once a day when Cursio starts, and when you press Check now	Спрашивает у GitHub, npm и страниц загрузки ваших агентов, какие версии самые новые: раз в день при запуске Cursio и когда вы нажимаете «Проверить сейчас»
+To update by hand, open the new dmg and drag Cursio onto the old one in Applications.	Чтобы обновить вручную, откройте новый dmg и перетащите Cursio на старый в папке «Программы».
+To update by hand, unpack the new zip into the folder of the old one.	Чтобы обновить вручную, распакуйте новый zip в папку старой версии.
+When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Cursio never installs or replaces itself	Когда выходит новая версия Cursio, скачивает её с GitHub, проверяет и хранит в собственной папке Cursio; сам себя Cursio никогда не устанавливает и не заменяет
+When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Update on its card opens it beside this version, and Cursio never restarts by itself unless Install updates automatically is on	Когда выходит новая версия Cursio, скачивает её с GitHub, проверяет и хранит в собственной папке Cursio; «Обновить» на её карточке открывает её рядом с этой версией, а сам Cursio не перезапускается, если не включено «Устанавливать обновления автоматически»
+Off while Look for updates is off: nothing is asked and nothing is downloaded	Выключено, пока выключено «Проверять обновления»: ничего не запрашивается и не скачивается
+Press Return for me when I update an agent	Нажимать Return за меня при обновлении агента
+Update types an agent's own update line in a new tab; on, Cursio also presses Return there, in that tab only, so that the line runs while you watch	«Обновить» вводит строку обновления самого агента в новой вкладке; если включено, Cursio ещё и нажимает там Return, только в этой вкладке, чтобы строка выполнилась у вас на глазах
+Check now	Проверить сейчас
+The file these settings are kept in; copy where it is to open it in an editor	Файл, в котором хранятся эти настройки; скопируйте путь к нему, чтобы открыть в редакторе
+This server is older than the window. Panes keep running; new abilities may wait for a new server.	Этот сервер старше окна. Панели продолжают работать; новые возможности могут дождаться нового сервера.
+End all panes and restart server	Завершить все панели и перезапустить сервер
+End all panes and quit Cursio? Open it again to start a new server.	Завершить все панели и выйти из Cursio? Откройте его снова, чтобы запустить новый сервер.
+Yes, end all panes	Да, завершить все панели
+{} is out, you have {}	Вышла версия {}, у вас {}
+{} is out, you have {}	Вышла версия {}, у вас {}
+This window	Это окно
+{ours} · this window {ours}	{ours} · это окно {ours}
+{id} · this window {ours}	{id} · это окно {ours}
+No build named · this window {ours}	Сборка не названа · это окно {ours}
+A newer version is out	Вышла новая версия
+
+# Settings: src/settings_ui/agents_page.rs
+status	состояние
+part of the status	часть состояния
+trust for the status	доверие для состояния
+the newer extension	более новое расширение
+skill	навык
+Not set up. No skill to teach.	Не настроено. Учить нечему.
+Set up. No skill to teach.	Настроено. Учить нечему.
+Not set up. It tells Cursio its status by itself.	Не настроено. Он сам сообщает Cursio о своём состоянии.
+Set up. It tells Cursio its status by itself.	Настроено. Он сам сообщает Cursio о своём состоянии.
+Not set up.	Не настроено.
+Set up.	Настроено.
+Partly set up. Missing: {}.	Настроено частично. Не хватает: {}.
+Left alone: {why}	Не тронуто: {why}
+checking…	проверяем…
+{title} was left as it was before this try	{title} оставлен в том виде, какой был до этой попытки
+{title}: what this try put in could not all be taken away again: {first}	{title}: не всё, что внесла эта попытка, удалось убрать: {first}
+Cursio could not be taken out of {title}	Не удалось убрать Cursio из {title}
+Cursio could not be taken out of {title} on {place}	Не удалось убрать Cursio из {title} на {place}
+Cursio could not be set up for {title}	Не удалось настроить Cursio для {title}
+Cursio could not be set up for {title} on {place}	Не удалось настроить Cursio для {title} на {place}
+Heard {}	Отозвался {}
+Not heard yet	Пока не отзывался
+Alt-Enter starts the other	Alt-Enter запускает другим способом
+Enter in the palette starts the agent this way	Enter в палитре запускает агента так
+Opens as	Открывается как
+Cursio could not move the {} adapter to {pin}	Cursio не смог перевести адаптер {} на {pin}
+
+# Settings: src/settings_ui/browser_card.rs
+{} is not a profile folder of the browser, and is not touched	{} — не папка профиля браузера, её не трогают
+the profile could not be looked at: {}	не удалось просмотреть профиль: {}
+the profile could not be removed: {}	не удалось удалить профиль: {}
+An agent used the browser a moment ago, so it was left as it is. Try again when it is done	Агент только что пользовался браузером, поэтому его оставили как есть. Повторите, когда он закончит
+The browser did not stop, so its profile was left as it is	Браузер не остановился, поэтому его профиль оставили как есть
+The browser's profile was cleared: what was signed in to there is signed out, and the next page starts fresh	Профиль браузера очищен: выполненные там входы сброшены, а следующая страница откроется с чистого листа
+The browser has no profile yet, so there was nothing to clear	У браузера ещё нет профиля, поэтому очищать было нечего
+Agents use the highlighted browser	Агенты используют выделенный браузер
+Test	Тест
+Works	Всё работает
+Works: {name}	Работает: {name}
+Works: {name} {major}	Работает: {name} {major}
+Did not work	Не заработал
+Did not work: {line}	Не заработал: {line}
+Resetting the browser's profile	Сбрасываем профиль браузера
+{sentence} · Testing…	{sentence} · Тестируем…
+Press again to sign the agents' browser out of everything	Нажмите ещё раз, чтобы выйти из всех сервисов в браузере агентов
+Signs the agents’ browser out of everything	Выходит из всех сервисов в браузере агентов
+Testing…	Тестируем…
+Sure? Reset it	Уверены? Сбросить
+Agents use a profile of their own: your sign-ins are not shared	Агенты используют собственный профиль: ваши входы им не передаются
+Open browser panel	Открывать панель браузера
+Auto makes a Browser tab when an agent opens a page	«Авто» создаёт вкладку «Браузер», когда агент открывает страницу
+Browsers found	Найденные браузеры
+Browser profile	Профиль браузера
+
+# Settings: src/settings_ui/catalogue_page.rs
+Agents on this computer	Агенты на этом компьютере
+What runs it, like my-agent --acp	Что его запускает, например my-agent --acp
+Variables it reads, like MY_API_KEY (names only)	Переменные, которые он читает, например MY_API_KEY (только имена)
+Add an agent of your own	Добавить своего агента
+The command that runs a Thread agent, as given and never in a shell	Команда, которая запускает агента Треда: как задана и никогда через оболочку
+
+# Settings: src/settings_ui/catalogue_page/account_row.rs
+Give the account a name, like work	Дайте аккаунту имя, например work
+A name can have letters, digits, - _ and . only, with no space	В имени могут быть только буквы, цифры, - _ и ., без пробелов
+There is already an account called {name}	Аккаунт с именем {name} уже есть
+In the new tab press Return, then type /login.	В новой вкладке нажмите Return, затем введите /login.
+Sign in as the other account in the new tab.	Войдите под другим аккаунтом в новой вкладке.
+Account {profile} is made and not switched to. {}	Аккаунт {profile} создан, но не выбран. {}
+A name, like work	Имя, например work
+The account was not made: {why}	Аккаунт не создан: {why}
+Move to the next account at a limit	Переходить на следующий аккаунт при достижении лимита
+
+# Settings: src/settings_ui/catalogue_page/find.rs
+Find an agent	Найти агента
+Agents from the official list. Opening it reads one file from the internet.	Агенты из официального списка. При его открытии читается один файл из интернета.
+Cursio downloads and runs nothing, and Add only fills in the form for an agent of your own.	Cursio ничего не скачивает и не запускает, а «Добавить» лишь заполняет форму для своего агента.
+Search agents	Поиск агентов
+No network	Нет сети
+The list is too big to read	Список слишком большой, чтобы его прочитать
+The list could not be read	Список не удалось прочитать
+{count} and {left_out} that could not be read	{count}; {left_out} не удалось прочитать
+{count}. Read {age}.	{count}. Прочитано {age}.
+{count}. A copy read {age}. {}.	{count}. Копия, прочитанная {age}. {}.
+Close the list	Закрыть список
+Open the list	Открыть список
+Reading the list…	Читаем список…
+No agent has these words in it	Ни у одного агента нет этих слов
+The first {shown} of {}: type to narrow the list	Первые {shown} из {}: введите текст, чтобы сузить список
+Needs {} on {} first	Сначала нужен {} на {}
+your Mac	вашем Mac
+Homepage	Домашняя страница
+Added	Добавлен
+
+# Settings: src/settings_ui/catalogue_page/health.rs
+Installing the extension	Устанавливаем расширение
+Installing hooks	Устанавливаем хуки
+The extension is installed	Установка расширения завершена
+Moving to {to}	Переходим на {to}
+Version {version}	Версия {version}
+
+# Settings: src/settings_ui/catalogue_page/more.rs
+What agents are told, Undo, thinking, restarts, agents of your own	Что сообщается агентам, отмена, размышления, перезапуски, свои агенты
+Show thinking	Показывать размышления
+One line for each thought; press it to read the words. Off: they are not shown.	Одна строка на каждую мысль; нажмите на неё, чтобы прочитать слова. Выключено: они не показываются.
+Calls in a Thread	Вызовы в Треде
+Grouped: while the agent works, a run of calls is one line; press it to see them. Every call: a row for each. Diff focus: edits open. Detailed: commands too.	Группами: пока агент работает, серия вызовов — одна строка; нажмите на неё, чтобы увидеть их. Каждый вызов: отдельная строка для каждого. Фокус на изменениях: правки открыты. Подробно: команды тоже.
+When I switch agent, carry	При смене агента переносить
+Summary includes the changes. The palette's hand-off chooses for one Thread.	Сводка включает изменения. Передача из палитры выбирает для одного Треда.
+New message at the top	Новое сообщение — вверху
+A message you send rises to the top of the Thread and the answer grows under it. Off: the Thread stays at its end.	Отправленное сообщение поднимается к началу Треда, а ответ растёт под ним. Выключено: Тред остаётся у своего конца.
+Search the words of Threads	Искать по словам Тредов
+The index is a file only you can read; it never leaves this Mac. Off deletes it.	Индекс — файл, который можете читать только вы; он никогда не покидает этот Mac. Если выключено, он удаляется.
+The index is a file only you can read; it never leaves this computer. Off deletes it.	Индекс — файл, который можете читать только вы; он никогда не покидает этот компьютер. Если выключено, он удаляется.
+Retry when the server fails	Повторять при сбое сервера
+A turn that the service failed before the agent did anything is sent again, up to 3 times, after 8, 16 and 32 seconds. Off: you press Try again.	Ход, на котором сервис дал сбой до того, как агент что-либо сделал, отправляется снова — до 3 раз, через 8, 16 и 32 секунды. Выключено: вы нажимаете «Повторить».
+Let idle Threads sleep	Давать простаивающим Тредам засыпать
+A Thread that has been quiet lets its agent go to save memory. Your next message wakes it.	Тред, в котором давно тихо, отпускает своего агента, чтобы сэкономить память. Ваше следующее сообщение его разбудит.
+Starts each agent back in its session when Cursio reopens	Запускает каждого агента заново в его сессии, когда Cursio открывается снова
+Add a Thread agent	Добавить агента Треда
+Programs to follow	Программы для отслеживания
+Agents in the palette	Агенты в палитре
+Every call	Каждый вызов
+Grouped	Группами
+After 10 minutes	Через 10 минут
+Everything	Всё
+Summary	Сводка
+
+# Settings: src/settings_ui/catalogue_page/profiles_card.rs
+Profiles	Профили
+A named way to start an agent; the + menu lists them	Именованный способ запустить агента; меню + перечисляет их
+A name, like Review	Имя, например Ревью
+When to use it, in one line	Когда его использовать, одной строкой
+Give it a name	Дайте профилю имя
+A name is at most {most} letters	В имени не больше {most} букв
+A profile called {name} is there already	Профиль с именем {name} уже есть
+Choose the agent it starts	Выберите агента, которого он запускает
+There are {most} profiles: take one away first	Уже {most} профилей: сначала уберите один
+A model is at most {most} letters	Модель — не больше {most} букв
+An effort is at most {most} letters	Усилие — не больше {most} букв
+A mode is at most {most} letters	Режим — не больше {most} букв
+The line that says when to use it is at most {most} letters	Строка о том, когда его использовать, — не больше {most} букв
+Add a profile…	Добавить профиль…
+No agent is called {}: the agents are in the list above	Агента с именем {} нет: агенты в списке выше
+{name} is not installed here. To install it: {command}	{name} здесь не установлен. Чтобы установить: {command}
+{name} is not installed here. To install it	{name} здесь не установлен. Его нужно установить
+
+# Settings: src/settings_ui/catalogue_page/rows.rs
+Cursio watches your agents to tell you when one needs you, and teaches them to use it.	Cursio следит за вашими агентами, чтобы сообщить, когда один из них вас ждёт, и учит их этим пользоваться.
+Open in a tab	Открыть во вкладке
+
+# Settings: src/settings_ui/checkpoints_page.rs
+Undo can take back a whole turn. It uses disk space in big projects. On for Threads unless you turn it off	Отмена может вернуть целый ход. В больших проектах она занимает место на диске. Для Тредов включена, пока вы её не выключите
+A project with more than {files}, or more than {size} in all, gets no checkpoints; a file over {one} is left out.	Проект, в котором больше {files} или в сумме больше {size}, остаётся без контрольных точек; файл больше {one} пропускается.
+
+# Settings: src/settings_ui/clean_rows.rs
+Worktree for each new Task	Рабочее дерево для каждой новой задачи
+A new Task starts with a Worktree of the project, and its chip can turn that off for the Task	Новая задача начинается с рабочего дерева проекта, а её метка может это отключить для задачи
+Every new Task works in a Worktree of the project and has no chip to turn that off	Каждая новая задача работает в рабочем дереве проекта, и метки, чтобы это отключить, у неё нет
+A new Task starts in the folder itself, and its chip can turn a Worktree on for the Task	Новая задача начинается в самой папке, а её метка может включить для задачи рабочее дерево
+Clean up merged Tasks	Убирать слитые задачи
+Days after the merge	Дней после слияния
+On: {} after its pull request is merged, the Worktree is cleaned away if Archive Task would take it without asking. The branch stays	Включено: через {} после слияния его пулл-реквеста рабочее дерево очищается, если «Архивировать задачу» убрало бы его без вопросов. Ветка остаётся
+A Worktree with uncommitted files, commits after the merge or a tab open in it stays, and the window says so once	Рабочее дерево с незафиксированными файлами, коммитами после слияния или открытой в нём вкладкой остаётся, и окно один раз об этом сообщает
+Ask	Спрашивать
+
+# Settings: src/settings_ui/command_row.rs
+Command line	Командная строка
+Repair	Починить
+Copy the command	Скопировать команду
+Looking at your shell…	Смотрим вашу оболочку…
+Lets any terminal run cursio: a link in {}. You removed it, so Cursio does not put it back by itself	Позволяет запускать cursio из любого терминала: ссылка в {}. Вы её убрали, поэтому Cursio сам её не возвращает
+Lets any terminal run cursio: a link in {}	Позволяет запускать cursio из любого терминала: ссылка в {}
+None of the folders your shell looks in is open to Cursio without a password: copy the command and run it yourself	Ни одна из папок, где ваша оболочка ищет команды, не открыта для Cursio без пароля: скопируйте команду и выполните её сами
+Cursio linked it when it first ran: {} goes to this app	Cursio создал ссылку при первом запуске: {} ведёт в это приложение
+On your PATH: {} goes to this app	В вашем PATH: {} ведёт в это приложение
+{} goes to {}, which is not this app	{} ведёт в {}, а это другое приложение
+{} runs when you type cursio: Cursio leaves it as it is	{} запускается, когда вы вводите cursio: Cursio оставляет его как есть
+Cursio could not ask your shell where it looks for commands	Cursio не смог спросить вашу оболочку, где она ищет команды
+Copied: paste it in a terminal and press Return	Скопировано: вставьте в терминал и нажмите Return
+There was no link of Cursio's to remove.	Ссылки Cursio, которую можно убрать, не было.
+Removed the link at {}.	Ссылка в {} убрана.
+Removed {} links of Cursio's.	Убрано ссылок Cursio: {}.
+
+# Settings: src/settings_ui/customize/empty.rs
+Teach your agents a skill	Научите своих агентов навыку
+A skill is a folder with a SKILL.md. An agent reads it when the work fits it, and does not when it does not	Навык — это папка с файлом SKILL.md. Агент читает его, когда работа ему подходит, и не читает, когда не подходит
+Give your agents more tools	Дайте своим агентам больше инструментов
+An MCP server is a program or an address that gives an agent tools: a database, a browser, a tracker. Add it once, give it to the agents that should have it	MCP-сервер — это программа или адрес, которые дают агенту инструменты: базу данных, браузер, трекер. Добавьте его один раз и отдайте тем агентам, которым он нужен
+Rules every session starts with	Правила, с которых начинается каждая сессия
+The agent reads its rule file first: CLAUDE.md for Claude Code, AGENTS.md for most of the others, .cursor/rules for Cursor Agent. This page shows which agent reads which	Агент сначала читает свой файл правил: CLAUDE.md для Claude Code, AGENTS.md для большинства остальных, .cursor/rules для Cursor Agent. Эта страница показывает, какой агент что читает
+AGENTS.md in this folder	AGENTS.md в этой папке
+Prompts you call with a slash	Промпты, которые вызываются через слэш
+A command is a prompt you saved, with blanks to fill in. Call it by its name in any agent that reads commands	Команда — это сохранённый вами промпт с пропусками, которые нужно заполнить. Вызывайте её по имени в любом агенте, который читает команды
+What happens when an agent acts	Что происходит, когда агент действует
+Programs an agent runs when something happens in it: a turn ends, a tool is about to be used. Cursio sets up its own, which tell the rail what each agent is doing	Программы, которые агент запускает, когда в нём что-то происходит: ход закончился, вот-вот будет использован инструмент. Cursio настраивает свои, и они сообщают боковой полосе, что делает каждый агент
+Helpers an agent can call	Помощники, которых может вызвать агент
+A subagent is a helper with its own instructions, called by the agent for one job. Each is a file in a folder that the agent reads	Субагент — это помощник со своими инструкциями, которого агент вызывает для одного дела. Каждый — файл в папке, которую читает агент
+Add-ons an agent installs for itself	Дополнения, которые агент устанавливает себе сам
+A plugin is a package of skills, commands, servers and more. Each agent installs and updates its own: Cursio only lists them here	Плагин — это пакет навыков, команд, серверов и не только. Каждый агент сам устанавливает и обновляет свои: Cursio только перечисляет их здесь
+Documentation	Открыть документацию
+No place is ticked	Ни одно место не отмечено
+Tick a place in the list of places to see what it has	Отметьте место в списке мест, чтобы увидеть, что в нём есть
+No {} match	Нет совпадений: {}
+Nothing of this kind has these words in its name or its first line: {}	Ни у одного из них нет этих слов в названии или в первой строке: {}
+Cursio does not read the {} of {} yet	Cursio пока не читает {} у {}
+
+# Settings: src/settings_ui/editor_row.rs
+No editor found. Install VS Code, Cursor or Zed.	Редактор не найден. Установите VS Code, Cursor или Zed.
+Open in Editor uses this one.	«Открыть в редакторе» использует этот.
+{} is not installed here; {takes}	{} здесь не установлен; {takes}
+“{}” is not one of these editors; {takes}	«{}» — не из этих редакторов; {takes}
+Not installed here: {}	Здесь не установлены: {}
+Get {}	Получить {}
+Editor	Редактор
+Choose another…	Выбрать другой…
+
+# Settings: src/settings_ui/general_page.rs
+While agents work	Пока агенты работают
+Startup	При запуске
+
+# Settings: src/settings_ui/library_page.rs
+Give to {}	Передать агенту {}
+Given to {}	Передано агенту {}
+Changed in {}	Изменено в {}
+Nothing would change.	Ничего не изменится.
+MCP server	MCP-сервер
+{agent} will be given the {noun} {name} (a link; nothing is copied). Nothing else changes.	{agent} получит {noun} {name} (ссылка; ничего не копируется). Больше ничего не изменится.
+{agent} will be given the {noun} {name}. Nothing else changes.	{agent} получит {noun} {name}. Больше ничего не изменится.
+The {noun} {name} will be taken back from {agent}. Nothing else changes.	У агента {agent} будет забран {noun} {name}. Больше ничего не изменится.
+A line about it	Строка о нём
+Name, like fix-bug	Имя, например fix-bug
+The text, with {{variables}} (\\n is a new line)	Текст с переменными вида {{file}} (\\n — новая строка)
+A folder with a SKILL.md, like ~/skills/review	Папка с файлом SKILL.md, например ~/skills/review
+Name, like review	Имя, например review
+Or its instructions, in a line	Или его инструкции одной строкой
+A program and its words, or an address (https://...)	Программа с аргументами или адрес (https://...)
+NAME=VALUE for its environment or headers, if any	NAME=VALUE для его окружения или заголовков, если они есть
+Name, like files	Имя, например files
+Explain what {{file}} does in five lines.	Объясни в пяти строках, что делает {{file}}.
+It needs a name: letters, digits and - only	Нужно имя: только буквы, цифры и -
+A prompt needs its text	Промпту нужен текст
+A skill needs a folder to copy, or its instructions	Навыку нужна папка для копирования или его инструкции
+A server needs a program to start, or an address to reach	Серверу нужна программа для запуска или адрес для подключения
+Take the {} {name} back from {}	Забрать {} {name} у агента {}
+Give the {} {name} to {}	Передать {} {name} агенту {}
+A change to look at	Изменение для просмотра
+Look before it is done	Посмотреть до выполнения
+What was done	Что сделано
+It could not be done	Этого не удалось сделать
+Sure?	Уверены?
+Sure? Takes it back too	Уверены? Заберёт и у агентов
+Hide details	Скрыть подробности
+Prompt	Промпт
+Look at what agents have	Посмотреть, что есть у агентов
+Take in what the agents have	Импортировать то, что есть у агентов
+
+# Settings: src/settings_ui/login_item.rs
+Needs your approval in System Settings → Login Items	Нужно ваше одобрение в разделе «Системные настройки» → «Объекты входа»
+Starts Cursio when you sign in to Windows	Запускает Cursio при входе в Windows
+Turned off in Windows Settings, under Apps → Startup. Press the switch to turn it on again	Выключено в параметрах Windows, в разделе «Приложения» → «Автозагрузка». Нажмите переключатель, чтобы включить снова
+Available when Cursio is installed with its setup	Доступно, когда Cursio установлен через свой установщик
+Windows did not let Cursio change what starts when you sign in	Windows не позволила Cursio изменить, что запускается при входе
+Open login items	Открыть объекты входа
+
+# Settings: src/settings_ui/login_item/run.rs
+the registry said no ({})	реестр отказал ({})
+
+# Settings: src/settings_ui/mac_only.rs
+Not available on Windows	Недоступно в Windows
+Keys for the tiles	Клавиши для плиток
+Taps for the pull	Нажатия для вытягивания
+
+# Settings: src/settings_ui/new_tab_row.rs
+{keys} opens a {kind}	{keys} открывает {kind}
+A {kind} has no key here	{kind}: здесь клавиши нет
+
+# Settings: src/settings_ui/notify_grid.rs
+Banners and badge	Баннеры и значок
+How each state is told	Как сообщается о каждом состоянии
+Mark is the dot on a tab. Banner, Badge and Sound reach you elsewhere	Mark — точка на вкладке. Banner, Badge и Sound доходят до вас в других местах
+Waiting and done	Ждёт и готово
+Done adds tabs that finished or failed unseen	«Готово» добавляет вкладки, которые завершились или упали, пока вы не смотрели
+Set in How each state is told	Задаётся в «Как сообщается о каждом состоянии»
+Turn on Banners above to use the Banner column	Включите «Баннеры» выше, чтобы пользоваться столбцом Banner
+Turn on Dock badge above to use the Badge column	Включите «Значок в Dock» выше, чтобы пользоваться столбцом Badge
+Turn on Banners and Dock badge above to use the Banner and Badge columns	Включите «Баннеры» и «Значок в Dock» выше, чтобы пользоваться столбцами Banner и Badge
+
+# Settings: src/settings_ui/page_leads.rs
+What a new tab opens, what Cursio does when it starts, and whether the computer sleeps while agents work.	Что открывает новая вкладка, что делает Cursio при запуске и засыпает ли компьютер, пока работают агенты.
+How the window looks: theme and colours, tabs, size, icons and style.	Как выглядит окно: тема и цвета, вкладки, размер, значки и стиль.
+When Cursio tells you that an agent has finished or needs you.	Когда Cursio сообщает, что агент закончил или ждёт вас.
+The keys that work from any app and the key of each command in the window.	Клавиши, которые работают из любого приложения, и клавиша каждой команды в окне.
+Dictation types what you say into the pane that has the keyboard.	Диктовка вводит то, что вы говорите, в панель, у которой клавиатура.
+How a Terminal pane works: copy and paste, scrolling, commands, history, the cursor, colours and the font.	Как работает панель Терминала: копирование и вставка, прокрутка, команды, история, курсор, цвета и шрифт.
+The rail of agents at the edge of the window: when it shows, where it sits, and how tabs show activity.	Боковая полоса агентов у края окна: когда она показывается, где стоит и как вкладки показывают активность.
+Computers you reach over ssh: add one, check that Cursio is there, and open tabs and agents on it.	Компьютеры, к которым вы подключаетесь по ssh: добавьте один, проверьте, что там есть Cursio, и открывайте на нём вкладки и агентов.
+Automations start an agent for you at set times, and keep a record of what each run did.	Автоматизации запускают для вас агента в заданное время и хранят запись о том, что сделал каждый запуск.
+The version of Cursio you run, how it looks for and gets updates, and where its settings file is.	Версия Cursio, которую вы запускаете, как он ищет и получает обновления и где лежит его файл настроек.
+
+# Settings: src/settings_ui/page_words.rs
+Applies to the next Thread, with the MCP servers that are on; a running Thread keeps what it began with	Применяется к следующему Треду, вместе с включёнными MCP-серверами; уже идущий Тред сохраняет то, с чем начал
+Threads in Cursio and each agent	Треды в Cursio и у каждого агента
+Tools and MCP servers apply to the next Thread, and to an agent when it starts: restart one that is running.	Инструменты и MCP-серверы применяются к следующему Треду и к агенту при его запуске: перезапустите тот, что уже работает.
+user@host, or a name from your ssh config	user@host или имя из вашей конфигурации ssh
+The list is kept in the settings file. Cursio connects to a computer when you open a tab on it, press Check or Try again, or turn on Watch for it	Список хранится в файле настроек. Cursio подключается к компьютеру, когда вы открываете на нём вкладку, нажимаете «Проверить» или «Повторить» либо включаете для него «Следить»
+Open, and Allow or Deny for a short permission	«Открыть», а для короткого запроса разрешения — «Разрешить» или «Запретить»
+One banner, with Continue, when a Thread that stopped at its agent’s limit can go on	Один баннер с кнопкой «Продолжить», когда Тред, остановленный лимитом агента, может идти дальше
+A stopped Thread says continue by itself when its limit resets, if the agent said when	Остановленный Тред сам отправляет «continue», когда его лимит сбрасывается, если агент сказал когда
+Keep the Mac awake	Не давать Mac засыпать
+Stops the Mac’s idle sleep while any agent is working. Closing the lid still sleeps it.	Не даёт Mac уйти в сон при простое, пока работает любой агент. Закрытие крышки всё равно усыпляет его.
+Name this Mac	Назвать этот Mac
+Auto follows Windows	«Авто» следует Windows
+Auto follows your Mac	«Авто» следует вашему Mac
+
+# Settings: src/settings_ui/pane_rows.rs
+Evens out a tab's panes whenever one opens or closes, but for a divider that you dragged: it stays where you put it	Выравнивает панели вкладки всякий раз, когда одна открывается или закрывается, кроме разделителя, который вы перетащили: он остаётся там, где вы его поставили
+Draws the panes that do not have the keyboard less clear: Surface is the frame and head, Content is what is in the pane	Рисует панели без клавиатуры менее чётко: «Поверхность» — рамка и шапка, «Содержимое» — то, что в панели
+How much of a faded pane is taken away; it does nothing while no pane is set to fade	Насколько блекнет панель; ничего не меняет, пока ни одна панель не настроена на затухание
+Draws every pane less clear while another window or app is in front	Рисует все панели менее чётко, пока впереди другое окно или приложение
+The colour of the line round the pane that has the keyboard: the theme's own, its accent, or its text colour	Цвет линии вокруг панели с клавиатурой: собственный цвет темы, её акцент или цвет её текста
+Or a colour of the terminal's palette instead	Или цвет из палитры терминала
+How thick that line is: one, two or three points	Толщина этой линии: один, два или три пункта
+How that line goes from one pane to the next: Fade crosses over, Glide slides, None moves it at once, and so does Reduce motion in System Settings	Как эта линия переходит от одной панели к другой: «Затухание» сменяет перекрёстно, «Скольжение» сдвигает, «Нет» переносит сразу, так же делает «Меньше движения» в системных настройках
+How that line goes from one pane to the next: Fade crosses over, Glide slides, None moves it at once, and so does the setting of the system for less motion	Как эта линия переходит от одной панели к другой: «Затухание» сменяет перекрёстно, «Скольжение» сдвигает, «Нет» переносит сразу, так же делает системная настройка меньшего движения
+A pane gets the keyboard when the pointer moves over it, without a click	Панель получает клавиатуру, когда над ней проходит указатель, без щелчка
+Content	Содержимое
+Surface	Поверхность
+Pane in front	Панель впереди
+
+# Settings: src/settings_ui/plugins_get.rs
+Git URL, owner/repo, folder, or catalog name	Git URL, владелец/репозиторий, папка или имя из каталога
+Installing {raw}…	Устанавливаем {raw}…
+Updating…	Обновляем…
+Updating {update_id}…	Обновляем {update_id}…
+Update available	Есть обновление
+Roll back	Откатить
+Install	Установить
+Checking for updates…	Проверяем обновления…
+Install from a git repository or folder	Установить из git-репозитория или папки
+Installed plugins start OFF until you turn them on above.	Установленные плагины ВЫКЛЮЧЕНЫ, пока вы не включите их выше.
+Installed	Установлено
+Installing {btn_id}…	Устанавливаем {btn_id}…
+
+# Settings: src/settings_ui/plugins_page.rs
+Cursio's own plugins: small programs that add commands, chips and tabs to Cursio. An agent can write one for you. The plugins that agents install for themselves are in Customize.	Собственные плагины Cursio: небольшие программы, которые добавляют в Cursio команды, метки и вкладки. Агент может написать такой плагин за вас. Плагины, которые агенты устанавливают себе сами, находятся в «Персонализации».
+Declares: {}	Объявляет: {}
+Type, then press Enter	Введите и нажмите Enter
+Remove a plugin	Удалить плагин
+New plugin…	Новый плагин…
+Reload all	Перезагрузить все
+Plugins live in ~/.config/cursio/plugins, a folder for each. New plugin… has an agent write one for you	Плагины лежат в ~/.config/cursio/plugins, по папке на каждый. «Новый плагин…» поручает агенту написать его за вас
+Remove “{name}”?	Удалить «{name}»?
+Turn on	Да, включить
+Turn on “{name}”?	Включить «{name}»?
+Its manifest or its program changed since you turned it on.	Его манифест или программа изменились с тех пор, как вы его включили.
+This plugin runs its own code on {}, with your user account’s access, whenever Cursio is open. Turn on only plugins that you wrote or that you trust.	Этот плагин запускает собственный код с доступом вашей учётной записи, пока открыт Cursio. Где: {}. Включайте только плагины, которые вы написали или которым доверяете.
+Build	Сборка
+From	Откуда
+An agent can write a plugin, but Cursio’s own commands keep it from turning one on.	Агент может написать плагин, но собственные команды Cursio не дают ему включить его.
+Its manifest or its program changed since you turned it on (a new build changes the program). Turn it on again to approve the change.	Его манифест или программа изменились с тех пор, как вы его включили (новая сборка меняет программу). Включите его снова, чтобы одобрить изменение.
+
+# Settings: src/settings_ui/presets.rs
+Horizontal	Горизонтальные
+Vertical	Вертикальные
+
+# Settings: src/settings_ui/project_scope.rs
+Same for every project	Одинаково для всех проектов
+Reset to general	Сбросить до общих
+The first that is ready	Первый готовый
+The agent a new Thread in this project starts with. Choose it in the list below	Агент, с которым начинается новый Тред в этом проекте. Выберите его в списке ниже
+
+# Settings: src/settings_ui/rail_page.rs
+Ctrl-Opt-1 to 9 open the card of the first nine tiles, from any app	Ctrl-Opt-1 – 9 открывают карточки первых девяти плиток из любого приложения
+A soft tap on the trackpad when you pull the rail out far enough for it to stay, when it is pinned or given back, and when a divider that you drag takes the middle of its panes	Мягкий отклик трекпада, когда вы вытянули боковую полосу достаточно далеко, чтобы она осталась, когда она закреплена или возвращена и когда разделитель, который вы тянете, встаёт в середину между своими панелями
+Peeks	Выезжающие плашки
+A small plate with the agent’s tile and name comes out of the rail for a few seconds when it finishes or asks	Небольшая плашка с плиткой и именем агента выезжает из боковой полосы на несколько секунд, когда он заканчивает или спрашивает
+Idle processes in activity	Простаивающие процессы в активности
+Also a tab with a program running, and one whose program ended until you see it; what you have seen is forgotten when the window closes	Также вкладка с запущенной программой и вкладка, программа которой закончилась, пока вы её не увидите; то, что вы увидели, забывается при закрытии окна
+Each process in a tab	Каждый процесс во вкладке
+A tab with several busy panes has a line for each of them under its name	У вкладки с несколькими занятыми панелями под названием есть строка для каждой из них
+Tab numbers	Номера вкладок
+Hold {} for a moment and the first nine tabs show the number of the key that goes to them	Задержите {} на мгновение, и первые девять вкладок покажут номер клавиши, которая к ним ведёт
+Tab icon bounce	Подпрыгивание значка вкладки
+A tab that is not in front hops again and again when its agent finishes or asks, until you look at it	Вкладка, которая не впереди, снова и снова подпрыгивает, когда её агент заканчивает или спрашивает, пока вы на неё не посмотрите
+Tab icon colour	Цвет значка вкладки
+Plain icons have no colour to take away	У простых значков нет цвета, который можно убрать
+Shell icons	Значки оболочек
+Plain is one prompt for every tab with no agent	«Простые» — один значок приглашения для каждой вкладки без агента
+Smart	Умный
+Briefly	Ненадолго
+Middle	По центру
+The funnel at the foot of the list shows only the tabs where something goes on. These say what counts as that, and how a tab shows it.	Фильтр внизу списка показывает только вкладки, где что-то происходит. Здесь сказано, что считается таким, и как вкладка это показывает.
+
+# Settings: src/settings_ui/roots.rs
+A project is a folder with your code. Cursio finds yours in the folders below, so {keys} opens any of them.	Проект — это папка с вашим кодом. Cursio находит ваши в папках ниже, поэтому {keys} открывает любой из них.
+A project is a folder with your code. Cursio finds yours in the folders below, so the list of projects opens any of them.	Проект — это папка с вашим кодом. Cursio находит ваши в папках ниже, поэтому список проектов открывает любой из них.
+Type a path…	Введите путь…
+Hide the field	Скрыть поле
+Pick one of the suggestions, or type a path.	Выберите один из вариантов или введите путь.
+Type a path to add one.	Введите путь, чтобы добавить.
+Suggested:	Предлагаем:
+No folder named yet	Папка ещё не названа
+Project folders	Папки проектов
+not a folder here	здесь не папка
+{n} project	{n} проект	{n} проекта	{n} проектов
+
+# Settings: src/settings_ui/schedule_form.rs
+If the last run is not done:	Если прошлый запуск не завершён:
+The name is the front of the names of its panes: {} characters at most	Имя — начало названий его панелей: не больше {} символов
+An automation called {name} is there already	Автоматизация с именем {name} уже есть
+It needs a time	Нужно время
+Not read: {}	Не прочитано: {}
+It needs an agent to start	Нужен агент для запуска
+It needs a command to run	Нужна команда для запуска
+Morning triage	Утренний разбор
+Summarize open PRs and failing checks	Сводка по открытым PR и упавшим проверкам
+Nightly test sweep	Ночной прогон тестов
+Run the tests overnight, flag failures	Запускать тесты ночью, отмечать сбои
+Repo health check	Проверка состояния репозитория
+Check uncommitted and unpushed work	Проверять незафиксированную и неотправленную работу
+Weekly changelog	Еженедельный список изменений
+Draft release notes from this week’s commits	Черновик заметок о выпуске по коммитам этой недели
+"{when}" is not a time. Try every 30m or weekdays 09:00.	«{when}» — не время. Попробуйте every 30m или weekdays 09:00.
+{}  (in {})	{}  (через {})
+Optional, like Summarize open PRs	Необязательно, например «Сводка по открытым PR»
+Optional, like ~/app	Необязательно, например ~/app
+Next: {}	Далее: {}
+
+# Settings: src/settings_ui/schedule_form/view.rs
+Your automations	Ваши автоматизации
+New automation	Новая автоматизация
+A command	Команду
+An agent	Агента
+What	Что запускать
+minutes	минут
+at	в
+on	дата
+When	Когда
+Choose…	Выбрать…
+Where	Где
+Change {name}	Изменить {name}
+More options	Другие параметры
+Start line	Строка запуска
+Type it yourself	Введите сами
+Next runs, on the clock of {}:	Следующие запуски по часам {}:
+Wait	Ждать
+Save automation	Сохранить автоматизацию
+
+# Settings: src/settings_ui/schedule_when.rs
+Every few minutes	Каждые несколько минут
+Hourly	Каждый час
+Daily	Каждый день
+Weekdays	По будням
+Some days	В некоторые дни
+Once	Один раз
+On file change	При изменении файла
+Mon	Пн
+Tue	Вт
+Wed	Ср
+Thu	Чт
+Fri	Пт
+Sat	Сб
+Sun	Вс
+A time like 09:00.	Время вроде 09:00.
+A date like 2026-11-09.	Дата вроде 2026-11-09.
+Every 1 to 59 minutes.	Интервал: от 1 до 59 минут.
+Pick a day.	Выберите день.
+Which files? Like src/**.	Какие файлы? Например src/**.
+The files are named without quote marks.	Файлы называются без кавычек.
+{} time	время {}
+UTC	UTC
+UTC{from_utc}	UTC{from_utc}
+
+# Settings: src/settings_ui/schedules.rs
+No automations yet	Автоматизаций пока нет
+Not run	Не запускалась
+Next: {next}	Далее: {next}
+Automation {place}	Автоматизация {place}
+Not read: {said}	Не прочитано: {said}
+Asking Cursio's background server	Спрашиваем фоновый сервер Cursio
+Start from a template	Начать с шаблона
+Run now	Запустить сейчас
+No runs yet	Запусков пока нет
+Delete {name}? It is taken out of the config file.	Удалить {name}? Она будет убрана из файла настроек.
+Keep	Не удалять
+An automation	Автоматизация без имени
+Not read	Не прочитано
+
+# Settings: src/settings_ui/scheme_editor_row.rs
+Change the colours of the scheme in use, or start one of your own from it	Измените цвета используемой схемы или начните свою на её основе
+Edit…	Изменить…
+New scheme…	Новая схема…
+
+# Settings: src/settings_ui/selection_rows.rs
+Round where the outline of the selection turns	Скругление там, где поворачивает контур выделения
+The look's own, or like #264f78	Как в оформлении или вроде #264f78
+The text's own, or like #ffffff	Как у текста или вроде #ffffff
+Selection	Выделение текста
+Not a colour: write it as #rrggbb	Не цвет: запишите его как #rrggbb
+As #rrggbb; empty is the look's own	В виде #rrggbb; пусто — как в оформлении
+Fill	Заливка
+Text	Текст
+
+# Settings: src/settings_ui/small_job_model.rs
+Model for small jobs	Модель для мелких заданий
+Writes the words of a commit and of a pull request	Пишет текст коммита и пулл-реквеста
+Same as the Thread	Как в Треде
+Star a model in a Thread to choose it here	Отметьте модель звёздочкой в Треде, чтобы выбрать её здесь
+Star a model in a Thread's list of models to choose it here.	Отметьте модель звёздочкой в списке моделей Треда, чтобы выбрать её здесь.
+
+# Settings: src/settings_ui/style_cards.rs
+Glass lets the desktop show faintly through the window. Classic is solid.	«Стеклянный» слегка пропускает рабочий стол сквозь окно. «Классический» — сплошной.
+Reduce transparency is on in System Settings: Classic is used	В системных настройках включено «Уменьшить прозрачность»: используется «Классический»
+This computer cannot show the desktop through a window: Classic is used	Этот компьютер не может показывать рабочий стол сквозь окно: используется «Классический»
+Glass lets the desktop show faintly through the window. Classic does not.	«Стеклянный» слегка пропускает рабочий стол сквозь окно. «Классический» — нет.
+Windows is set to show no transparency (Transparency effects, Battery saver or high contrast): Classic is used	Windows настроена без прозрачности (эффекты прозрачности, экономия заряда или высокая контрастность): используется «Классический»
+This version of Windows cannot show the desktop through a window: Classic is used	Эта версия Windows не может показывать рабочий стол сквозь окно: используется «Классический»
+
+# Settings: src/settings_ui/subscriptions_page.rs
+What each agent says of its plan: how much of every window is used and when it resets. It is read from the agents’ own files on this computer; nothing is asked over the network, except that Codex and Antigravity are asked when you press their refresh signs.	Что каждый агент сообщает о своём тарифе: сколько израсходовано в каждом периоде и когда он сбрасывается. Это читается из собственных файлов агентов на этом компьютере; по сети ничего не запрашивается, кроме Codex и Antigravity — их спрашивают, когда вы нажимаете их значки обновления.
+No agent has told its plan yet. Codex tells it in its sessions, and Claude Code once “Show Claude Code’s limits” is on (Tools, under More).	Ни один агент пока не сообщил свой тариф. Codex сообщает его в своих сессиях, а Claude Code — когда включено «Показывать лимиты Claude Code» (Инструменты, в разделе «Ещё»).
+Plan limits are only read on this computer.	Лимиты тарифа читаются только на этом компьютере.
+That computer is not reached just now, so what its agents used is not told.	Тот компьютер сейчас недоступен, поэтому расход его агентов не показан.
+Reading what the agents used.	Читаем, что израсходовали агенты.
+
+# Settings: src/settings_ui/subscriptions_page/models.rs
+if paid per use	при оплате за использование
+If paid per use	При оплате за использование
+Turns that did not say which model they ran on.	Ходы, в которых не сказано, на какой модели они шли.
+Tokens	Токены
+Agents read and write in small pieces of text, about three quarters of a word each. This counts those pieces, for the agents in your projects on {}.	Агенты читают и пишут небольшими кусочками текста, примерно в три четверти слова каждый. Здесь считаются эти кусочки — для агентов в ваших проектах (компьютер: {}).
+Last {days} days	Последние {days} дней
+
+# Settings: src/settings_ui/subscriptions_page/used.rs
+{tokens} tokens{money} · {}	{tokens} токенов{money} · {}
+Models	Модели
+Folders	Папки
+30 days	30 дней
+7 days	7 дней
+
+# Settings: src/settings_ui/switches.rs
+Banners are off	Баннеры выключены
+copy on select	копирование при выделении
+flash of copied text	вспышку скопированного текста
+generated titles	созданные названия
+paste confirmation	подтверждение вставки
+minimum contrast	минимальную контрастность
+forced theme palette for text	принудительную палитру темы для текста
+copying to the clipboard by programs	копирование в буфер обмена программами
+secure keyboard entry	защищённый ввод
+protection of password prompts	защиту запросов пароля
+visual bell	визуальный звонок
+smooth scrolling	плавную прокрутку
+overscroll	прокрутку за край
+echo at once on remote panes	немедленное эхо на удалённых панелях
+command suggestions	подсказки команд
+tab menu	меню вкладки
+saving each command at once	немедленное сохранение каждой команды
+shell integration	интеграцию с оболочкой
+command marks	метки команд
+folding of old prompts	сворачивание старых приглашений
+JSON formatting	форматирование JSON
+folding of stack frames	сворачивание кадров стека
+folding of long output	сворачивание длинного вывода
+cursor fade	затухание курсора
+cursor trail	след курсора
+cursor glow	свечение курсора
+font ligatures	лигатуры шрифта
+forcing of bold and italic styles	принудительное жирное и курсивное начертание
+history on disk	историю на диске
+recently used paths	недавно использованные пути
+last line anchoring while resizing	удержание последней строки при изменении размера
+line sliding while resizing	сдвиг строк при изменении размера
+matching of the program's background	подстройку под фон программы
+matching of the program's background by the head	подстройку под фон программы по шапке
+extended palette in dark themes	расширенную палитру в тёмных темах
+extended palette in light themes	расширенную палитру в светлых темах
+smooth resizing	плавное изменение размера
+moving the cursor by a click	перемещение курсора щелчком
+round selection corners	скруглённые углы выделения
+reversed selection	инвертированное выделение
+keeping panes even	выравнивание панелей
+fade when the window is in the back	затухание, когда окно сзади
+rim light on the line	подсветку по краю линии
+pane buttons at rest	кнопки панели в покое
+highlighting the pane in front	подсветку панели впереди
+focus follows mouse	фокус, следующий за мышью
+banners	баннеры
+dock badge	значок в Dock
+notifications of the bell	уведомления о звонке
+messages from programs	сообщения от программ
+exit code in banners	код выхода в баннерах
+buttons on banners	кнопки на баннерах
+limit reset notifications	уведомления о сбросе лимита
+quiet in a focus	тишину в режиме «Фокусирование»
+go on when a limit resets	продолжение при сбросе лимита
+warn when a limit is near	предупреждение о близком лимите
+Disable	Выключить
+Enable	Включить
+
+# Settings: src/settings_ui/teach_page.rs
+Tells the agent where it is and what it can do. The skill stays when this is off. Changes apply to new sessions	Сообщает агенту, где он находится и что может делать. Навык остаётся, когда это выключено. Изменения применяются к новым сессиям
+Turn this on to choose which lines the note says.	Включите это, чтобы выбрать, какие строки входят в заметку.
+Agents name their tabs	Агенты называют свои вкладки
+Let agents control Cursio	Разрешить агентам управлять Cursio
+Helpers open	Помощники открываются
+Each helper is a tab of its own, listed under its Manager's row	Каждый помощник — отдельная вкладка, указанная под строкой его Менеджера
+The first helper opens beside its Manager, the second under it, and the rest in tabs	Первый помощник открывается рядом со своим Менеджером, второй — под ним, остальные — во вкладках
+Agents may not start other agents	Агентам нельзя запускать других агентов
+On: the settings below stand as you set them.	Включено: настройки ниже действуют так, как вы их задали.
+Off: no agent can start agents, bring a tab to the front, or be given Cursio's tools in a Thread, whatever the settings below say.	Выключено: ни один агент не может запускать агентов, выводить вкладку вперёд или получать инструменты Cursio в Треде — что бы ни говорили настройки ниже.
+On: agents are asked to name their tab in two to four words. A name that you typed stays.	Включено: агентов просят назвать свою вкладку в два–четыре слова. Имя, которое вы ввели, остаётся.
+Off: agents leave the names of your tabs alone. A name that you typed always stays.	Выключено: агенты не трогают названия ваших вкладок. Имя, которое вы ввели, остаётся всегда.
+Tell it where it is	Сказать, где он находится
+That it is in a Cursio pane, with other agents in the tab	Что он в панели Cursio, рядом с другими агентами во вкладке
+Tell it how to act	Сказать, как действовать
+When it may start other agents, and the commands for it	Когда ему можно запускать других агентов и какие для этого есть команды
+Tell it about plugins	Рассказать о плагинах
+How to write a Cursio plugin	Как написать плагин для Cursio
+Tell it about pictures	Рассказать о картинках
+That a question it asks can show a picture	Что вопрос, который он задаёт, может показать картинку
+Tell it who is writing	Сказать, кто пишет
+That text from another agent is not your word	Что текст от другого агента — не ваши слова
+{}. Said when the note is on	{}. Говорится, когда заметка включена
+On: an agent can bring a tab to the front when it asks to.	Включено: агент может вывести вкладку вперёд, когда просит об этом.
+Off: an agent can open a tab, and you get a note with a Go button; it never moves you.	Выключено: агент может открыть вкладку, а вы получаете заметку с кнопкой «Go»; вас он никуда не переносит.
+Beside the Manager	Рядом с Менеджером
+In tabs	Во вкладках
+Remote control	Удалённое управление
+What agents are told	Что сообщается агентам
+Agents that start agents	Агенты, которые запускают агентов
+
+# Settings: src/settings_ui/terminal_command_row.rs
+The program that a new Terminal pane runs in place of your login shell	Программа, которую новая панель Терминала запускает вместо вашей оболочки входа
+Empty: a new Terminal pane runs your login shell.	Пусто: новая панель Терминала запускает вашу оболочку входа.
+A new Terminal pane runs {}{}.	Новая панель Терминала запускает {}{}.
+
+# Settings: src/settings_ui/this_mac_name_row.rs
+What this computer is called in the list of tabs and on this page	Как называется этот компьютер в списке вкладок и на этой странице
+It is called {}.	Он называется {}.
+
+# Settings: src/settings_ui/tools_page.rs
+Tools let an agent use Cursio itself. Pick how much it may do, then give the tools to the agents you want.	Инструменты позволяют агенту пользоваться самим Cursio. Выберите, сколько ему можно, а затем отдайте инструменты нужным агентам.
+What agents may do	Что агентам можно
+Pointing at the screen, Claude Code’s limits	Указание на экран, лимиты Claude Code
+Its key, and talking after the frame, are set on the Shortcuts page	Её клавиша и разговор после кадра задаются на странице «Клавиатура»
+Agents can start other agents and run commands in Cursio’s panes, use Cursio’s browser, read your project’s files and git state, and start and archive tasks.	Агенты могут запускать других агентов и выполнять команды в панелях Cursio, пользоваться браузером Cursio, читать файлы вашего проекта и состояние git, а также запускать и архивировать задачи.
+For example: ask an agent to run your tests in a second pane and check the page in the browser.	Например: попросите агента запустить ваши тесты во второй панели и проверить страницу в браузере.
+Agents can only read: what a pane shows, what the browser shows, your project’s files. Nothing is typed, clicked or made.	Агенты могут только читать: что показывает панель, что показывает браузер, файлы вашего проекта. Ничего не вводится, не нажимается и не создаётся.
+For example: an agent that watches your dev server and tells you what it sees.	Например: агент, который следит за вашим сервером разработки и сообщает, что видит.
+Everything in Panes and browser, and any window on your Mac: agents can see it, click and type in it. They can also commit, push and open pull requests. macOS asks first.	Всё, что в «Панелях и браузере», и любое окно на вашем Mac: агенты могут его видеть, нажимать и вводить в нём текст. Они также могут делать коммиты, отправлять их и открывать пулл-реквесты. Сначала спрашивает macOS.
+For example: an agent that tests a desktop app by clicking through it.	Например: агент, который проверяет настольное приложение, кликая по нему.
+Has tools	Инструменты есть
+Other level	Другой уровень
+Points elsewhere	Указывает в другое место
+Cannot read its list	Список не прочитать
+Working on it.	Работаем над этим.
+Not on {}.	Отсутствует на компьютере: {}.
+It cannot use Cursio yet. Give puts the tools on its own list.	Он пока не может пользоваться Cursio. «Выдать» кладёт инструменты в его собственный список.
+It has the tools at “{}”.	У него инструменты уровня «{}».
+It has the tools.	Инструменты у него есть.
+It has “{}”; you chose “{}”. Update gives it the one you chose.	У него «{}»; вы выбрали «{}». «Обновить» даёт ему выбранный вами.
+It has a set of its own; you chose “{}”. Update gives it that one.	У него свой набор; вы выбрали «{}». «Обновить» даёт ему этот набор.
+Its tools start a Cursio that is not there any more.	Его инструменты запускают Cursio, которого больше нет.
+Its tools start a different Cursio than this one.	Его инструменты запускают другой Cursio, не этот.
+It can {can}.	Он может: {can}.
+At “{}” it could {}.	На уровне «{}» он мог бы: {}.
+It starts {command}.	Он запускает {command}.
+Open Shortcuts	Открыть клавиатуру
+Try it now	Попробовать сейчас
+Show Claude Code's limits	Показывать лимиты Claude Code
+Allow in System Settings	Разрешить в системных настройках
+Take away	Отозвать
+Shows the 5-hour and weekly limits. Off puts your own status line back	Показывает пятичасовой и недельный лимиты. Если выключить, возвращается ваша собственная строка состояния
+Tell the agent where it runs	Сказать агенту, где он работает
+Claude Code and Codex are told, when a Thread begins, that they are in Cursio and which of its tools they have	Claude Code и Codex при начале Треда узнают, что они в Cursio и какие у них есть его инструменты
+
+# Settings: src/settings_ui/trusted_links.rs
+Ask first shows a card with the address; web links and files never ask	«Сначала спросить» показывает карточку с адресом; веб-ссылки и файлы не спрашивают никогда
+No trusted links	Доверенных ссылок нет
+Choose Always open this kind on the card that a link asks with, and the kind is listed here.	Выберите «Всегда открывать такие» на карточке, которую показывает ссылка, и этот вид появится здесь.
+Kinds of link that open another program without asking	Виды ссылок, которые открывают другую программу без вопросов
+
+# Settings: src/theme/custom/by_hand.rs
+name, extends, family, background, foreground, cursor, selection, accent and ansi	name, extends, family, background, foreground, cursor, selection, accent и ansi
+line {line}, column {column}: {why}	строка {line}, столбец {column}: {why}
+{key} is a word in quotes	{key} — слово в кавычках
+{} is no colour for {key}; write it as "#rrggbb"	{} — не цвет для {key}; запишите его как "#rrggbb"
+extends names no look; leave the line out to start from Cursio Dark	extends не называет никакого оформления; уберите строку, чтобы начать с Cursio Dark
+family is light or dark, and not {}	family — это light или dark, а не {}
+ansi has {} colours and wants 16; or name the ones to change under [ansi], as red and bright_red	в ansi цветов: {}, а нужно 16; или назовите те, что менять, в разделе [ansi], например red и bright_red
+{} is no ansi colour; they are {}	{} — не цвет ansi; доступны: {}
+ansi is a list of 16 colours, or a table that names the ones to change (red, bright_red ...)	ansi — это список из 16 цветов или таблица с названиями тех, что менять (red, bright_red ...)
+{} is not a key of a look; the keys are {keys}	{} — не ключ оформления; ключи: {keys}
+{first}; and {more} more below	{first}; и ещё {more} ниже
+{} is not a name for a look: use lower-case letters, digits and dashes, as midnight-blue.toml	{} — не имя оформления: используйте строчные буквы, цифры и дефисы, как в midnight-blue.toml
+{stem} is the name of a look that Cursio has already; call the file something else	{stem} — имя оформления, которое уже есть в Cursio; назовите файл иначе
+{stem} is no look of the folder	{stem} — не оформление из папки
+there are more looks than Cursio keeps	оформлений больше, чем Cursio может хранить
+extends {}, and no look has that id; they are those of the picker, as nord or dark	extends {}, а оформления с таким id нет; допустимы те, что в списке выбора, например nord или dark
+extends goes round in a circle: {}	extends ходит по кругу: {}
+extends {word}, whose file has a mistake: {why}	extends {word}, а в его файле ошибка: {why}
+
+# Settings: src/theme/custom/delete.rs
+bin	корзина
+Recycle Bin	Корзина
+Delete the look {name}? The file stays in the bin. Enter deletes it, Esc keeps it.	Удалить оформление {name}? Файл останется в корзине. Enter удаляет, Esc оставляет.
+Delete the look {name}? The file goes to the Recycle Bin, where it can be put back. Enter deletes it, Esc keeps it.	Удалить оформление {name}? Файл попадёт в Корзину, откуда его можно вернуть. Enter удаляет, Esc оставляет.
+Delete the look {name}? Its file, {}, is removed for good and cannot be undone. Enter deletes it, Esc keeps it.	Удалить оформление {name}? Его файл {} будет удалён насовсем, и это нельзя отменить. Enter удаляет, Esc оставляет.
+A look of Cursio's own is not deleted.	Собственное оформление Cursio не удаляется.
+That is no look of the folder of looks.	Это не оформление из папки оформлений.
+{} is not a file, and is left as it is.	{} — не файл, его оставили как есть.
+could not put {} in the Recycle Bin: there is none to ask	не удалось поместить {} в Корзину: попросить об этом некого
+could not delete {}: {}	не удалось удалить {}: {}
+could not put {} in the bin: it has no name	не удалось поместить {} в корзину: у него нет имени
+could not put {} in the bin: {}	не удалось поместить {} в корзину: {}
+
+# Settings: src/theme/custom/edit.rs
+Some text is hard to read	Часть текста трудно читать
+Write it as #rrggbb, six digits	Запишите как #rrggbb, шесть цифр
+My {of}	Моя {of}
+My {of} {number}	Моя {of} {number}
+Give the scheme a name	Дайте схеме имя
+A name has at most {MOST_LETTERS} letters	В имени не больше {MOST_LETTERS} букв
+There is already a scheme called {other}	Схема с именем {other} уже есть
+
+# Settings: src/theme/custom/edit/worry.rs
+Text is hard to read on this background	Текст трудно читать на этом фоне
+Words that say how things stand are hard to read on this background	Слова о состоянии трудно читать на этом фоне
+Some colours of the terminal are hard to see on this background	Некоторые цвета терминала трудно различить на этом фоне
+Buttons and links in this colour are hard to read	Кнопки и ссылки этого цвета трудно читать
+The cursor is hard to see on this background	Курсор трудно увидеть на этом фоне
+A selection in this colour is hard to see	Выделение этого цвета трудно увидеть
+Text is hard to read inside a selection in this colour	Текст внутри выделения этого цвета трудно читать
+
+# Settings: src/theme/custom/save.rs
+The {} colour is not finished: write it as #rrggbb	Цвет «{}» не дописан: запишите его как #rrggbb
+{name} is a name that Cursio keeps for a scheme of its own; add a word to it	{name} — имя, которое Cursio держит для своей схемы; добавьте к нему слово
+There is already a scheme with the file name {id}; change a word of the name	Схема с именем файла {id} уже есть; измените слово в имени
+Cursio reads {} schemes of your own, and there are that many; delete one first	Cursio читает ваших схем не больше {}, и столько уже есть; сначала удалите одну
+Cursio keeps no more schemes of your own while it runs; delete one, or start it again	Пока Cursio работает, он больше не хранит ваших схем; удалите одну или запустите его заново
+
+# Settings: src/theme_editor_ui.rs
+Name of the scheme	Имя схемы
+The window shows each colour as you type it. Revert puts back what the sheet began with, and closing puts the window back.	Окно показывает каждый цвет по мере ввода. «Вернуть» возвращает то, с чего начался лист, а закрытие возвращает окно в прежний вид.
+APPEARANCE	ОФОРМЛЕНИЕ
+Edit this scheme	Изменить эту схему
+New scheme	Новая схема
+Revert	Отменить правки
+
+# Settings: src/settings_ui/catalogue_page/health.rs
+Hooks are installed	Установка хуков завершена
+
+# Settings: src/settings_ui/library_page.rs
+prompt	промпт
+server	сервер
+
+# Settings: src/vendors/claude.rs
+environment variable	переменная окружения
+environment variables	переменные окружения
+
+# Settings: src/vendors/antigravity.rs
+trusted folder	доверенная папка
+trusted folders	доверенные папки
+
+# Settings: src/settings_ui/customize.rs
+skills	навыки
+MCP servers	MCP-серверы
+rules	правила
+commands	команды
+hooks	хуки
+subagents	субагенты
+plugins	плагины

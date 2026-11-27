@@ -25,8 +25,9 @@ const RU_WITHOUT_ROW: [(&str, usize); 7] = [
     // Lowered where the batches 89, 90 and 92 of 2026-11-27 met in one landing: 867 to 861, 729 to 723, 1086 to 1075, 329 to 328, 568 to 564 and 205 to 204 (the scanner of this file said so on the sum;
     // each batch alone was scanned on its own base).
     ("Workspace", 861),
-    // 729 where the third slice of the Settings files (his A1033) asks for 303 more texts through `tr!` before their rows are written, as the last slice of Other window files did: the rows of this area are still to come.
-    ("Settings", 719),
+    // 0: every text that the Settings window and its pages ask for has its Russian row (the count was 729 where the third slice of the Settings files asked for 303 more texts before their rows were written). A text of these files that is
+    // asked for from now on brings its row with it, and the test holds the area here.
+    ("Settings", 0),
     ("Thread", 1073),
     ("Other window files", 328),
     ("Palette", 564),
