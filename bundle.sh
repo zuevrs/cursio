@@ -70,6 +70,23 @@ cp "$program" "$app/Contents/MacOS/cursio"
 if [ -n "${CURSIO_RELEASE_REPO:-}" ]; then
     strip -S -x "$app/Contents/MacOS/cursio"
 fi
+# The SDK that the program says it was linked with (the field `sdk` of its LC_BUILD_VERSION). A Mac with macOS 26 draws a program that says an older SDK the old way: the window's three buttons
+# at 12 points on a pitch of 20, and not the 14 on a pitch of 23 of the new look, which is the one Rex has (the capsule behind them is made for whatever the system draws: sidebar/reveal.rs, `LightsSize`).
+# The minis and the CI's image are macOS 15 with SDK 15.5, so what they link says 15.5; here the program is made to say the newer number. Only the field is set (the program is the very same one, and
+# `minos`, the oldest system it runs on, stays what the link wrote); on a Mac older than 26 nothing is drawn differently. This is the ONE place the number is written. CURSIO_LINK_SDK=0 leaves the
+# field as the link wrote it, and a Mac with no `vtool` says so and does the same. The signature is made at the end of this script, after it (a changed program has no valid one).
+link_sdk="${CURSIO_LINK_SDK:-26.2}"
+if [ "$link_sdk" != "0" ]; then
+    if command -v vtool >/dev/null 2>&1; then
+        minos="$(otool -l "$app/Contents/MacOS/cursio" | awk '/LC_BUILD_VERSION/{f=1} f&&$1=="minos"{print $2; exit}')"
+        vtool -set-build-version macos "${minos:-11.0}" "$link_sdk" -replace -output "$app/Contents/MacOS/cursio" "$app/Contents/MacOS/cursio" >/dev/null 2>&1 || {
+            echo "bundle.sh: vtool could not set the SDK of the program to $link_sdk" >&2
+            exit 1
+        }
+    else
+        echo "note: there is no vtool, so the program says the SDK that it was linked with"
+    fi
+fi
 # The icons are drawn by icon/make_icon.py; the results are kept next to it. The
 # Light one is the app's icon. The Dark one is for the Dock when the Mac is in
 # its dark look: the app sets it itself (src/dock_icon.rs), so it is only here.
