@@ -102,6 +102,43 @@ fn a_task_that_has_cost_its_budget_stops_its_agent_once_and_asks_over_the_field(
     assert_eq!(line, Some(1), "and the line that says why is one line");
 }
 
+/// A stop that did not go through (the link to the session server was down as the budget came to be spent) is asked again at the next look, with no word in the Thread, and again at each look until it
+/// goes through, and then no more (b4309): the card stood from the first look, and a stop that was asked only at the crossing was lost for good, so an agent that went on at work ran the Task up.
+#[gpui_kit::test]
+fn a_stop_that_did_not_go_through_is_asked_again_at_the_next_look_until_it_does(cx: &mut TestAppContext) {
+    let _usage = crate::thread_usage::use_test_dir("budget-window-again");
+    let folder = task("again");
+    let (_guard, handle, terminal, view) = chat_window(cx, false, at_work_in(&folder, Some(12.0)));
+    forget_told();
+    // The link is down: the stop is asked as the budget is spent, and goes nowhere (the red line that says so wakes the Thread, which looks once more and asks again: what is counted from here is each look).
+    budget(cx, &view, Some(10));
+    let asked = cancels();
+    assert!(asked >= 1, "asked at the crossing: {:?}", said_so());
+    assert!(card_is_up(&redrawn(cx, handle, &view)), "the card stands though the stop did not go");
+    assert!(!cx.update(|cx| view.read(cx).stopping(cx)), "no stop is on its way");
+    let red = cx.update(|cx| notes(&terminal, cx));
+
+    // The agent goes on at work and its news come, each one look: each asks again, and none says a word of it, for a line would wake the Thread to look again, without end.
+    costs(cx, &terminal, 12.5);
+    assert_eq!(cancels(), asked + 1, "the next look asks again: {:?}", said_so());
+    costs(cx, &terminal, 12.6);
+    assert_eq!(cancels(), asked + 2, "and so does each look while the stop is owed: {:?}", said_so());
+    assert_eq!(cx.update(|cx| notes(&terminal, cx)), red, "the asks that did not go through add no line");
+
+    // The link is back: the next look asks once more, and it goes.
+    let _link = crate::terminal::pretend_link_up();
+    costs(cx, &terminal, 13.0);
+    assert_eq!(cancels(), asked + 3, "{:?}", said_so());
+    assert!(cx.update(|cx| view.read(cx).stopping(cx)), "this window now waits for the agent to hear it");
+
+    // It went through: more news ask no more, and the line that says why is still the one.
+    costs(cx, &terminal, 13.5);
+    costs(cx, &terminal, 14.0);
+    assert_eq!(cancels(), asked + 3, "a stop that went through is not asked again: {:?}", said_so());
+    let line = cx.update(|cx| terminal.read(cx).chat().map(|log| log.items.iter().filter(|item| matches!(item, crate::chat::Item::Note { text, .. } if text.starts_with("Stopped: this Task cost"))).count()));
+    assert_eq!(line, Some(1), "the line that says why is one line");
+}
+
 /// A Thread whose Task has cost nothing that it knows of (an agent that says nothing of its cost), a Thread that is not in a Task, and a Task that is under its budget are left alone.
 #[gpui_kit::test]
 fn a_task_under_its_budget_a_thread_outside_a_task_and_an_agent_that_says_no_cost_are_left_alone(cx: &mut TestAppContext) {

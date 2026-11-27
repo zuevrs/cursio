@@ -1,7 +1,8 @@
 //! The budget of a Task, on the side of its Thread (b1721). A Task is a Worktree that Cursio made, and the setting `task_budget` says in dollars what the agents that work in it may cost
 //! (`task_budget.rs` has the rules and the file). A Thread in a Task looks at what the Task has cost at each program news (`sync`): what the Threads recorded in its folder and the Thread's own
 //! figure, whichever is more, read from the disk again only when the Thread's own figure changes. When that comes to the budget and what the person added to this Task, the agent that is at work is
-//! told to stop, ONCE, with a plain line in the Thread, and ONE card over the field says so with `Add`. While the card stands nothing is sent, by any road that
+//! told to stop, ONCE, with a plain line in the Thread, and ONE card over the field says so with `Add`. A stop that did not go through (the link to the session server was down) stays owed: each look asks
+//! it again, with no line of its own, until it does. While the card stands nothing is sent, by any road that
 //! `words_wait` holds back: not the Return key, not what was said while the agent started. A stop, a setting and the answer to a question of the agent's go through.
 //!
 //! `Add` gives the Task whole budgets, as many as it takes to have room again (`task_budget::to_add`), and keeps that for the folder of the Task, so that it holds when the Thread is opened again. A
@@ -18,7 +19,7 @@ use std::time::SystemTime;
 pub(super) const TITLE: &str = tr_const!("This Task has used its budget");
 
 /// What the Thread keeps of the budget: the number the window said, the Task that its folder is in and what the person added to it, what the Task has cost and the figure of the Thread that
-/// it was read at, and whether the budget stands spent.
+/// it was read at, whether the budget stands spent, and whether the stop that it called for is still owed.
 #[derive(Default)]
 pub(super) struct Memory {
     limit: Option<u32>,
@@ -28,6 +29,8 @@ pub(super) struct Memory {
     spent: u64,
     seen: Option<u64>,
     stands: bool,
+    /// The budget came to be spent while the agent was at work and the stop did not go through: it is asked again at each look, until it does or the agent is not at work or the budget is not spent (b4309).
+    stop_owed: bool,
 }
 
 impl Memory {
@@ -110,16 +113,38 @@ impl ChatView {
         }
         let over = task_budget::spent_up(Some(limit), self.budget.added, self.budget.spent);
         if std::mem::replace(&mut self.budget.stands, over) == over {
+            // The budget stood spent already: a stop that was owed at the crossing and did not go through is asked again here, for it was asked once and the card stands from the first look.
+            if self.budget.stop_owed {
+                self.budget.stop_owed = over && working && !self.stopping(cx) && !self.stop_again(cx);
+            }
             return;
         }
+        self.budget.stop_owed = false;
         if over && working {
             if !self.stopping(cx) {
                 self.stop(cx);
             }
+            // Where the stop did not go through (`stop` says so in red) each look from here asks it again.
+            self.budget.stop_owed = !self.stopping(cx);
             let said = note_words(self.budget.spent, limit.saturating_add(self.budget.added));
             self.terminal.update(cx, |terminal, cx| terminal.note_plainly(&said, cx));
         }
         cx.notify();
+    }
+
+    /// Asks the agent to stop once more, for a stop that did not go through (`stop_owed`), with no line when it cannot be told: `stop` says in red that it was not sent, that line wakes the Thread to look
+    /// again, and the look would ask again, without end. Whether it went through.
+    fn stop_again(&mut self, cx: &mut Context<Self>) -> bool {
+        let cancel = chat::Input::Cancel;
+        #[cfg(all(test, feature = "offscreen"))]
+        window_tests::told(&cancel);
+        if !self.terminal.read(cx).send_chat(&cancel) {
+            return false;
+        }
+        // The wait for the agent to hear it begins with the first stop of the turn that went through, as `stop` has it.
+        self.stop_wait = self.stop_wait.sent(self.stop_asked, widgets::now());
+        self.stop_asked = true;
+        true
     }
 
     /// A look that reads the disk again, for the moment before a message goes.
