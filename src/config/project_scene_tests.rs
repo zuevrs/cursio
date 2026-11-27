@@ -31,10 +31,10 @@ fn a_table_that_says_a_background_gives_it_to_its_folder_and_to_the_folders_unde
     assert_eq!(own.thread_background, ThreadBackground::Aurora);
     assert!(own.is_set(Key::ThreadBackground));
     let under = view_of(&config, "/work/alpha/src/deep");
-    assert_eq!((under.thread_background, under.is_set(Key::ThreadBackground)), (ThreadBackground::Aurora, true), "a folder under the project is the project's");
+    assert_eq!((under.thread_background.clone(), under.is_set(Key::ThreadBackground)), (ThreadBackground::Aurora, true), "a folder under the project is the project's");
     for other in ["/work/beta", "/work"] {
         let view = view_of(&config, other);
-        assert_eq!((view.thread_background, view.is_set(Key::ThreadBackground)), (ThreadBackground::Dots, false), "{other}: the general one");
+        assert_eq!((view.thread_background.clone(), view.is_set(Key::ThreadBackground)), (ThreadBackground::Dots, false), "{other}: the general one");
     }
     assert_eq!(config.general_view().thread_background, ThreadBackground::Dots, "what no table changes is the general setting");
     assert_eq!(config.thread_background, ThreadBackground::Dots, "and the general setting is not moved by a project's");
@@ -50,7 +50,7 @@ fn a_scene_of_a_plugin_is_a_background_a_project_may_say_and_it_is_kept_as_writt
 fn a_word_that_is_no_background_is_told_and_the_general_one_stands() {
     let config = read("thread_background = \"dusk\"\n[projects.\"/work/alpha\"]\nthread_background = \"plasma\"\n");
     let view = view_of(&config, "/work/alpha");
-    assert_eq!((view.thread_background, view.is_set(Key::ThreadBackground)), (ThreadBackground::Dusk, false));
+    assert_eq!((view.thread_background.clone(), view.is_set(Key::ThreadBackground)), (ThreadBackground::Dusk, false));
     assert!(config.projects.problems.iter().any(|line| line.contains("thread_background is not a background")), "{:?}", config.projects.problems);
     let number = read("[projects.\"/work/alpha\"]\nthread_background = 3\n");
     assert!(number.projects.problems.iter().any(|line| line.contains("thread_background")), "a number is told too: {:?}", number.projects.problems);
