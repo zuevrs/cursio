@@ -540,7 +540,7 @@ fn a_cell_that_names_a_test_that_is_not_there_or_a_place_that_no_longer_says_it_
     assert!(!is_a_test(ASK_CELLS, "claude_asks"), "a function of the file that no attribute stands over is no test");
     assert!(!is_a_test("src/acp/tests/no_such_file.rs", "claude_asks"), "a file that is not there has no test");
     // A test that a `#[cfg(unix)]` stands over is said to run on Unix alone, and one that none stands over is not.
-    assert!(unix_only("src/acp/tests/devin_terminals.rs", "a_stop_in_the_turn_of_a_command_is_the_cancel_of_the_protocol_and_the_agent_ends_its_own_command"), "this test is for Unix");
+    assert!(unix_only("src/acp/tests/stop_ends_commands.rs", "a_stop_ends_the_shell_that_the_turn_started_with_what_it_ran_and_leaves_what_ran_before_the_turn"), "this test is for Unix");
     assert!(!unix_only(ASK_CELLS, "claude_code_asks_one_question_and_the_card_has_all_of_it_and_not_only_its_label"), "this test is for every system");
     let mut cells: [Cell; 10] = std::array::from_fn(|_| unseen());
     cells[0] = tested(&[(ASK_PATHS, "no_such_test_in_this_file")]);
