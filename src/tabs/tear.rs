@@ -3,9 +3,10 @@
 //! picture, with no window in it, so that every case is a test: `Workspace::tear_aim` asks in every move of the drag whether the tab would be torn out where the pointer is and tells
 //! `TabGhost` and the list's `HookGhost`, which draw `picture`, and `Workspace::tear_off` asks the same question when the tab is let go.
 //!
-//! The numbers that are Rex's, read from its code: the window that a torn tab becomes enters in 0.18667 of a second, by `1 - (1 - t)^3` (fast, then slow), and the header of its picture
-//! has 18 across. How far the pointer must be for a tab to tear is not in its tab bar's code in a way that could be read, and is ours: past where the band (`band::MOST`) has stopped the
-//! chip, so that a chip that is pulled hard and let go goes back, and a window is a decision.
+//! The numbers that are Rex's, read from its code: the chip becomes the picture in `MORPH` (0.1) of a second on a smoothstep, and the same clock runs back where the pointer comes back to a place
+//! that takes the tab; the picture is a quarter of the window each way, its corner goes from the chip's own to the window's 16.5 while its screen fades in, and its header has 18 across. How far the
+//! pointer must be for a tab to tear is not in its tab bar's code in a way that could be read, and is ours: past where the band (`band::MOST`) has stopped the chip, so that a chip that is pulled
+//! hard and let go goes back, and a window is a decision.
 
 use super::band::Reach;
 use crate::design::{self, Surface as _};
@@ -17,13 +18,17 @@ use std::time::Instant;
 /// How far the pointer must be from the box of the row that a tab was taken from, in points, for the tab to be torn out of it.
 pub const AT: f32 = 80.0;
 
-/// How long the chip takes to become the picture of its window, in seconds: Rex's entrance of a torn-off window (`TabTearOffNativeEntrance`).
-pub const MORPH: f32 = 0.186_666_67;
+/// How long the chip takes to become the picture of its window, in seconds, and to go back into the chip where the pointer comes back: the morph of Rex's preview of a torn-off tab (and not the
+/// entrance of the window that it becomes, which is longer and runs after the tab is let go).
+pub const MORPH: f32 = 0.1;
 
-/// What share of its window the picture of a window is, and the least and the most it is, in design points. A window is as big as the one it came out of, which is too much to carry.
-const SHRINK: f32 = 0.28;
+/// What share of its window the picture of a window is, each way: a quarter, as Rex's is (a window is as big as the one it came out of, which is too much to carry). A window that has no size
+/// has the picture `LEAST`, in design points.
+const SHRINK: f32 = 0.25;
 const LEAST: (f32, f32) = (200.0, 120.0);
-const MOST: (f32, f32) = (320.0, 210.0);
+
+/// How round the corner of a window is, in design points: the corner of the picture goes from the chip's own to this as the picture grows, as Rex's goes to the corner of a window of its own.
+const WINDOW_CORNER: f32 = 16.5;
 
 /// How much room there is before and after the name in the picture's header: Rex's header (`TabTearOffPreview`) has 18.
 const HEADER_ACROSS: f32 = 18.0;
@@ -50,19 +55,19 @@ pub fn torn(row: Option<Reach>, pointer: (f32, f32)) -> bool {
     row.is_some_and(|row| !pointer.0.is_nan() && !pointer.1.is_nan() && away(row, pointer) >= AT)
 }
 
-/// How far the picture has grown `elapsed` seconds after the tab was torn: 0 at once and 1 from `MORPH` on, by Rex's curve.
-pub fn grown(elapsed: f32) -> f32 {
-    if elapsed.is_nan() || elapsed <= 0.0 {
+/// How far the picture has grown when the clock of the morph reads `clock` seconds: 0 at 0 and 1 from `MORPH` on, on Rex's curve, a smoothstep (slow, then fast, then slow), which is the same going back.
+pub fn grown(clock: f32) -> f32 {
+    if clock.is_nan() || clock <= 0.0 {
         return 0.0;
     }
-    let left = 1.0 - (elapsed / MORPH).min(1.0);
-    1.0 - left * left * left
+    let share = (clock / MORPH).min(1.0);
+    share * share * (3.0 - 2.0 * share)
 }
 
-/// How big the picture of the window of a torn tab is, in design points, for a window of `window` (design points): a share of it, held between the least and the most.
+/// How big the picture of the window of a torn tab is, in design points, for a window of `window` (design points): a quarter of it each way, as Rex's is, and `LEAST` for a window that has no size.
 pub fn picture_size(window: (f32, f32)) -> (f32, f32) {
-    let part = |whole: f32, (least, most): (f32, f32)| if whole.is_finite() { (whole * SHRINK).clamp(least, most) } else { least };
-    (part(window.0, (LEAST.0, MOST.0)), part(window.1, (LEAST.1, MOST.1)))
+    let part = |whole: f32, least: f32| if whole.is_finite() && whole > 0.0 { whole * SHRINK } else { least };
+    (part(window.0, LEAST.0), part(window.1, LEAST.1))
 }
 
 /// Where the window that a torn tab becomes has its top left corner, in the screen's points: the one that the window it came out of has is at `origin`, the pointer is at `pointer` in
@@ -78,40 +83,63 @@ pub fn on_screen(corner: (f32, f32), size: (f32, f32), screen: (f32, f32, f32, f
     (within(corner.0, size.0, screen.0, screen.2), within(corner.1, size.1, screen.1, screen.3))
 }
 
-/// What a ghost remembers of a tear: when its tab was torn, so that its picture grows from the chip.
+/// What a ghost remembers of a tear: the clock of its morph, and when it was stepped last and whether the tab was torn then. The clock runs on while the tab is torn and back while it is not, as Rex's
+/// does, so a pointer that comes back before the picture is whole has it shrink from where it is, and one that goes out again has it grow from there.
 #[derive(Default)]
 pub struct Torn {
-    since: Option<Instant>,
+    clock: f32,
+    stepped: Option<(Instant, bool)>,
 }
 
 impl Torn {
-    /// How far the picture has grown in the frame that is being drawn, when the tab is `torn` in it: none while it is not (and the next time it is, it grows from the chip again). Where motion is
-    /// not shown (a run that shows none, less motion asked for) the picture is whole at once; while it is still growing it asks for the next frame.
-    pub fn grown(&mut self, torn: bool, window: &mut Window) -> Option<f32> {
-        if !torn {
-            self.since = None;
+    /// Steps the clock to `now`, between 0 and `MORPH`. It says how far the picture has grown and whether it is still on its way, or none once the picture is back in the chip (and the next time the
+    /// tab is torn it grows from the chip). The time since the last step is spent the way the clock was going then, so a pointer that rested and came back has the picture shrink from the frame in
+    /// which it comes and not from the one before it.
+    pub fn step(&mut self, torn: bool, now: Instant) -> Option<(f32, bool)> {
+        if let Some((before, was_torn)) = self.stepped.replace((now, torn)) {
+            let passed = now.saturating_duration_since(before).as_secs_f32();
+            self.clock = (self.clock + if was_torn { passed } else { -passed }).clamp(0.0, MORPH);
+        }
+        if !torn && self.clock <= 0.0 {
+            self.stepped = None;
             return None;
         }
+        Some((grown(self.clock), !torn || self.clock < MORPH))
+    }
+
+    /// How far the picture has grown in the frame that is being drawn, when the tab is `torn` in it: none once it has shrunk back to the chip. Where motion is not shown (a run that shows none, less
+    /// motion asked for) the picture is whole at once where the tab is torn and gone at once where it is not; while it is on its way it asks for the next frame.
+    pub fn grown(&mut self, torn: bool, window: &mut Window) -> Option<f32> {
         if !crate::widgets::moves() {
-            return Some(1.0);
+            self.clock = if torn { MORPH } else { 0.0 };
+            self.stepped = None;
+            return torn.then_some(1.0);
         }
-        let now = crate::widgets::now();
-        let since = *self.since.get_or_insert(now);
-        let done = grown(now.saturating_duration_since(since).as_secs_f32());
-        if done < 1.0 && !crate::widgets::step_mode() {
+        let (done, going) = self.step(torn, crate::widgets::now())?;
+        if going && !crate::widgets::step_mode() {
             window.request_animation_frame();
         }
         Some(done)
     }
 }
 
-/// The picture of the window that a torn tab becomes, grown `grown` of the way from a chip of `chip` (design points) to `size`: a card with the tab's name for a header and the lines of a
-/// screen under it. It stands so that the pointer is in the middle of its header, where `grab` is the point of the chip that the tab was taken at (design points): the drag's own place is
-/// the pointer less that.
-pub fn picture(label: SharedString, theme: &Theme, chip: (f32, f32), size: (f32, f32), grown: f32, grab: (f32, f32)) -> AnyElement {
+/// The chip that the picture grows from: how big it is and how round, in design points.
+#[derive(Clone, Copy)]
+pub struct Chip {
+    pub size: (f32, f32),
+    pub corner: f32,
+}
+
+/// The picture of the window that a torn tab becomes, grown `grown` of the way from `chip` to `size` (design points), its corner as far from the chip's to the window's: a card with the tab's name for a
+/// header and the lines of a screen under it, which fade in as it grows. It stands so that the pointer is in the middle of its header, where `grab` is the point of the chip that the tab was taken at
+/// (design points): the drag's own place is the pointer less that.
+pub fn picture(label: SharedString, theme: &Theme, chip: Chip, size: (f32, f32), grown: f32, grab: (f32, f32)) -> AnyElement {
     let lerp = |from: f32, to: f32| from + (to - from) * grown;
-    let (width, height) = (lerp(chip.0, size.0), lerp(chip.1, size.1));
-    let header = chip.1;
+    // A window that is small is no reason for the picture to shrink below the chip it comes from.
+    let (width, height) = (lerp(chip.size.0, size.0.max(chip.size.0)), lerp(chip.size.1, size.1.max(chip.size.1)));
+    let header = chip.size.1;
+    // The card's own step, with the corner it has at this moment: a step is what says a frame's corner (`design::Elevation`), and this one is between the chip's and a window's.
+    let step = design::Elevation { radius: lerp(chip.corner, WINDOW_CORNER), ..design::CARD };
     let line = |share: f32| div().h(px(5.0)).w(gpui_kit::relative(share)).rounded_full().bg(theme.text_faint.opacity(0.4));
     let screen = div()
         .flex_1()
@@ -132,7 +160,7 @@ pub fn picture(label: SharedString, theme: &Theme, chip: (f32, f32), size: (f32,
         .flex()
         .flex_col()
         .overflow_hidden()
-        .elevated(theme, design::CARD)
+        .elevated(theme, step)
         .p_0()
         .child(
             div()
@@ -153,6 +181,7 @@ pub fn picture(label: SharedString, theme: &Theme, chip: (f32, f32), size: (f32,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     fn row() -> Reach {
         Reach::of_row(100.0, 0.0, 400.0, 40.0).expect("a row with a size")
@@ -203,33 +232,66 @@ mod tests {
         assert!(torn(Some(row()), (f32::INFINITY, 20.0)), "a pointer that is infinitely far is far");
     }
 
+    // Mended to the new fact (b4148, the morph set beside Rex's preview): this pin said that the picture grows by `1 - (1 - t)^3`, the ease of the entrance of the window that the tab becomes. The
+    // morph of the preview is a smoothstep, slow at both ends, so the pin now says that, and not how long it takes.
     #[test]
-    fn the_picture_grows_by_the_curve_of_the_entrance_and_is_whole_at_its_time() {
+    fn the_picture_grows_on_a_smoothstep_and_is_whole_at_its_time() {
         assert_eq!(grown(0.0), 0.0);
         assert_eq!(grown(-1.0), 0.0);
         assert_eq!(grown(f32::NAN), 0.0);
         assert_eq!(grown(MORPH), 1.0);
         assert_eq!(grown(MORPH * 40.0), 1.0);
-        // Fast, then slow: half the time has seven eighths of the way done, and each step is further than the one after it.
-        assert!((grown(MORPH / 2.0) - 0.875).abs() < 1e-5);
+        // Slow, fast, slow: half the time is half the way, and the steps grow to the middle and shrink after it.
+        assert!((grown(MORPH / 2.0) - 0.5).abs() < 1e-5);
         let steps: Vec<f32> = (0..=10).map(|n| grown(MORPH * n as f32 / 10.0)).collect();
-        for pair in steps.windows(3) {
-            assert!(pair[1] - pair[0] > pair[2] - pair[1], "{pair:?}");
+        let gaps: Vec<f32> = steps.windows(2).map(|pair| pair[1] - pair[0]).collect();
+        for pair in gaps[..5].windows(2) {
+            assert!(pair[1] > pair[0], "the first half speeds up: {gaps:?}");
+        }
+        for pair in gaps[5..].windows(2) {
+            assert!(pair[1] < pair[0], "the second half slows down: {gaps:?}");
         }
     }
 
+    // Deleted pin (rule 8, a pin of look): `the_picture_of_a_window_is_a_share_of_it_held_between_its_least_and_its_most` held the picture between 200 by 120 and 320 by 210 for a share of 0.28 of
+    // the window. The picture is a quarter of the window each way as Rex's is, with no bound, so what stays is the logic: a size always, and more for a bigger window.
     #[test]
-    fn the_picture_of_a_window_is_a_share_of_it_held_between_its_least_and_its_most() {
-        let (w, h) = picture_size((1400.0, 900.0));
-        assert_eq!((w, h), (MOST.0, MOST.1), "a big window's picture is no bigger than the most");
-        let (w, h) = picture_size((300.0, 200.0));
-        assert_eq!((w, h), (LEAST.0, LEAST.1), "a small window's picture is no smaller than the least");
-        let (w, h) = picture_size((900.0, 600.0));
-        assert!(w > LEAST.0 && w < MOST.0 && h > LEAST.1 && h < MOST.1, "between: {w} {h}");
-        assert_eq!(picture_size((f32::NAN, f32::INFINITY)), (LEAST.0, LEAST.1), "a window that has no size has the least");
-        // The same shape as the window, as far as the bounds let it be.
+    fn the_picture_of_a_window_has_a_size_always_and_a_bigger_window_has_a_bigger_one() {
+        for window in [(f32::NAN, f32::INFINITY), (0.0, -5.0), (f32::NEG_INFINITY, f32::NAN)] {
+            let (w, h) = picture_size(window);
+            assert!(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0, "{window:?} gave {w} by {h}");
+        }
+        let (small, big) = (picture_size((800.0, 500.0)), picture_size((1600.0, 1000.0)));
+        assert!(big.0 > small.0 && big.1 > small.1, "{small:?} then {big:?}");
+        // The same shape as the window.
         let (w, h) = picture_size((1000.0, 700.0));
-        assert!((w / h - 1000.0 / 700.0).abs() < 0.2, "{w} {h}");
+        assert!((w / h - 1000.0 / 700.0).abs() < 1e-4, "{w} {h}");
+    }
+
+    #[test]
+    fn the_clock_of_the_morph_runs_on_while_the_tab_is_torn_and_back_while_it_is_not() {
+        let start = Instant::now();
+        let after = |share: f32| start + Duration::from_secs_f32(MORPH * share);
+        let mut torn = Torn::default();
+        let seen = |step: Option<(f32, bool)>| step.expect("the picture is drawn");
+        assert_eq!(seen(torn.step(true, start)), (0.0, true), "in the frame in which it is torn the picture is the chip, and on its way");
+        let (half, going) = seen(torn.step(true, after(0.5)));
+        assert!((half - 0.5).abs() < 1e-5 && going, "half the time, half the way: {half}");
+        assert_eq!(seen(torn.step(true, after(3.0))), (1.0, false), "whole, and not asking for another frame");
+        // The pointer comes back after a long rest: the picture shrinks from the frame in which it comes, not from the one before it.
+        assert_eq!(seen(torn.step(false, after(30.0))), (1.0, true), "the rest was spent as the clock was going, which was on");
+        let (back, going) = seen(torn.step(false, after(30.25)));
+        assert!(back < 1.0 && back > 0.0 && going, "on its way back: {back}");
+        // It comes out again before it is gone, and goes on from where it is, not from the chip.
+        let (again, _) = seen(torn.step(true, after(30.25)));
+        assert!((again - back).abs() < 1e-6, "the same place: {again} and {back}");
+        let (forward, _) = seen(torn.step(true, after(30.3)));
+        assert!(forward > again, "and forward from it: {forward}");
+        // Back for as long as the morph takes: gone, and the next time it is torn it starts at the chip.
+        assert!(torn.step(false, after(30.3)).is_some(), "the frame in which it turns back still has the picture");
+        assert!(torn.step(false, after(32.0)).is_none(), "gone into the chip");
+        assert!(torn.step(false, after(33.0)).is_none(), "and stays gone while it is not torn");
+        assert_eq!(seen(torn.step(true, after(40.0))), (0.0, true), "torn again, it grows from the chip");
     }
 
     #[test]
