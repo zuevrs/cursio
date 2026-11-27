@@ -24,6 +24,13 @@ const IN_TASK: PaneId = 51;
 const ALL_THREE: &str = r#"{"scripts": {"dev": "vite", "test": "vitest", "build": "vite build"}}"#;
 const TASK_COMMANDS: [Command; 4] = [Command::RunTask, Command::TestTask, Command::BuildTask, Command::StopTaskRun];
 
+/// What a Run types for the dev command of `ALL_THREE` on `port`: the command with `PORT` set for it, in the words of the shell that a pane starts (`os_shell::typed_form`): a POSIX shell says
+/// `env PORT=30412 npm run dev`, `cmd` says `set "PORT=30412" && npm run dev`. How each shell says it is read beside the code (`worktree/run_tests.rs`); this file reads which line is typed.
+fn dev_line(port: u16) -> String {
+    use crate::os_shell::Typed as _;
+    crate::os_shell::typed_form().with_variable("PORT", &port.to_string(), "npm run dev").expect("the dev command has a spelling in the shell of the pane")
+}
+
 /// Runs git for the test's own setup: nobody in particular, with no hooks and no signing of whoever runs the tests.
 fn git(dir: &Path, args: &[&str]) -> String {
     let mut command = Process::new("git");
@@ -229,7 +236,7 @@ fn a_run_types_the_dev_command_with_the_ports_of_the_task_into_a_new_tab_behind_
     assert!(tab_names(cx, &window).contains(&Some("dev \u{b7} fix".to_string())), "the tab says the command and the task: {:?}", tab_names(cx, &window));
     let started = the_run(cx, &window, Action::Run).expect("the window kept the start");
     assert_eq!((started.port, started.from, started.waiting, started.service.as_str()), (Some(port), IN_TASK, true, "dev"));
-    assert_eq!(typed(cx, &window, started.pane).as_deref(), Some(format!("env PORT={port} npm run dev\r").as_str()), "the project's own command, with the task's port in PORT");
+    assert_eq!(typed(cx, &window, started.pane).as_deref(), Some(format!("{}\r", dev_line(port)).as_str()), "the project's own command, with the task's port in PORT");
     let folder = cx.update(|cx| window.workspace.read(cx).panes[&started.pane].terminal.read(cx).cwd.clone());
     assert_eq!(folder.as_deref(), Some(window.task.as_path()), "it runs in the task's own Worktree and not in the project");
 }
@@ -247,7 +254,7 @@ fn a_second_run_goes_into_the_same_tab_after_ctrl_c_on_the_same_port(cx: &mut Te
     assert_eq!(in_front(cx, &window).1, 3, "no second tab");
     let port = first.port.expect("a port");
     let written = cx.update(|cx| window.workspace.read(cx).panes[&first.pane].terminal.read(cx).written_bytes());
-    assert_eq!(written.last().map(Vec::as_slice), Some(format!("\x03env PORT={port} npm run dev\r").as_bytes()), "Ctrl-C, and the line again");
+    assert_eq!(written.last().map(Vec::as_slice), Some(format!("\x03{}\r", dev_line(port)).as_bytes()), "Ctrl-C, and the line again");
     assert_eq!(said(&window).last().cloned(), Some(format!("Restarted dev in fix on port {port}")));
 }
 
