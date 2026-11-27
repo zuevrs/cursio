@@ -27,7 +27,6 @@ const TASK_COMMANDS: [Command; 4] = [Command::RunTask, Command::TestTask, Comman
 /// What a Run types for the dev command of `ALL_THREE` on `port`: the command with `PORT` set for it, in the words of the shell that a pane starts (`os_shell::typed_form`): a POSIX shell says
 /// `env PORT=30412 npm run dev`, `cmd` says `set "PORT=30412" && npm run dev`. How each shell says it is read beside the code (`worktree/run_tests.rs`); this file reads which line is typed.
 fn dev_line(port: u16) -> String {
-    use crate::os_shell::Typed as _;
     crate::os_shell::typed_form().with_variable("PORT", &port.to_string(), "npm run dev").expect("the dev command has a spelling in the shell of the pane")
 }
 
