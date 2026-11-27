@@ -980,6 +980,8 @@ impl Workspace {
                         this.browser_open_url(url, window, cx);
                         this.touch(cx);
                     }
+                    // Escape over a pane that stands back in time (`replay`): it is at Now again.
+                    TerminalViewEvent::ReplayNow => this.replay_now(id, cx),
                 }
             }),
         ];

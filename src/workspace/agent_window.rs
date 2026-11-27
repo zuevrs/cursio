@@ -500,7 +500,7 @@ impl Workspace {
     pub(in crate::workspace) fn tell_agent_window(&mut self, news: &News, cx: &mut Context<Self>) -> bool {
         let pane = match news {
             News::Appeared(info) => info.id,
-            News::Named { pane, .. } | News::Manager { pane, .. } | News::TurnHold { pane, .. } | News::PluginCompose { pane, .. } => *pane,
+            News::Named { pane, .. } | News::Manager { pane, .. } | News::TurnHold { pane, .. } | News::PluginCompose { pane, .. } | News::Tape { pane, .. } => *pane,
             News::Gone(pane) | News::Refused(pane) | News::Feed(pane) | News::Parent(pane) | News::Closed(pane) | News::WakeMode(pane) => *pane,
             News::BackFailed { manager, .. } => *manager,
             News::Banner { pane: Some(pane), .. } => *pane,

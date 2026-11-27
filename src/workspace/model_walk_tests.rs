@@ -189,6 +189,7 @@ const READS_THE_DISK_AGAIN: &str = "lets go of what was read of the earlier sess
 const THE_REPORT: &str = "looks at the computer (the session server, the agents' files and the log) in the background and puts a report on the clipboard: the walk asks no server and writes no clipboard";
 const A_RING_THAT_A_FILE_KEEPS: &str = "rings the pane that has the keyboard as an unread one and writes the mark to a file of the person's own: what rings is the window's drawing and the file is no part of the model, which arranges tabs and panes";
 const A_MUTE: &str = "mutes the tab in front or lets it speak again: what a muted tab holds back is told to the system (a banner, a sound, the Dock's number), which the walk has no ears for, and no check of it reads the arrangement";
+const A_BAR_UNDER_A_PANE: &str = "opens the bar under the Terminal pane in front that goes back through the tape of the session server: the bar is the pane view's own state, and the walk's stand-in session serves no tape to ask for";
 
 /// Every command, and whether the walk draws it. No `_` arm: a new `Command` is placed here before it compiles.
 fn part_of(command: Command) -> Part {
@@ -305,6 +306,7 @@ fn part_of(command: Command) -> Part {
         GoToLine => Part::Out(A_BAR_OVER_A_FILE),
         // A column beside the lines of the file that is looked at, who wrote each of them: the walk opens no file.
         ToggleGitBlame => Part::Out(A_COLUMN_BESIDE_A_FILE),
+        ToggleReplayBar => Part::Out(A_BAR_UNDER_A_PANE),
         // The link to the file that is looked at, on the page of the host of the remote: the walk opens no file.
         CopyRemoteLink => Part::Out(THE_LINK_OF_A_FILE),
         // Git, GitHub, a project's state.

@@ -914,6 +914,8 @@ impl Workspace {
                     Command::ContinueAllStopped => self.has_stopped_threads(cx),
                     // The same for the Threads that a restart cut, and offered to go on (b2414): one alone has its own strip.
                     Command::ContinueAllCut => self.has_cut_threads(cx),
+                    // The bar under a Terminal pane that goes back through its tape: a row while the pane in front is one and the server reads the question, and while the bar is open (b1703).
+                    Command::ToggleReplayBar => self.replay_is_listed(cx),
                     // The lines of the Mac's menu bar are rows only where the window has no menu bar (`build177`, t4): a Mac's list is what it was.
                     Command::About
                     | Command::Minimize
@@ -928,6 +930,7 @@ impl Workspace {
                     let entry = self.command_entry(*command, &editors);
                     match *command {
                         Command::TogglePromptBar if self.prompt_bar_is_open(cx) => while_on(*command, entry),
+                        Command::ToggleReplayBar if self.replay_is_open(cx) => while_on(*command, entry),
                         _ => entry,
                     }
                 }),

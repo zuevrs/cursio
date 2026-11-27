@@ -265,6 +265,8 @@ pub enum TerminalViewEvent {
     /// A web link was pressed while the setting `Open web links in` says `Cursio`: the window opens the address in a tab of its own Browser
     /// (`Workspace::browser_open_url`), as it opens a file in the viewer for `OpenFile`. Nothing was handed to the system.
     OpenWebLink(String),
+    /// A key was pressed while the pane stands back in time (`replay`) and it was Escape: the window brings the pane to Now.
+    ReplayNow,
 }
 
 impl EventEmitter<TerminalViewEvent> for TerminalView {}
@@ -350,6 +352,8 @@ pub struct TerminalView {
     /// The hybrid bottom prompt bar on this terminal pane, while it is open.
     pub prompt_bar: Option<Entity<crate::workspace::prompt_bar::PromptBar>>,
     prompt_bar_events: Option<Subscription>,
+    /// The bar under the pane that goes back through what its screen was, while it is open (`replay`, `Command::ToggleReplayBar`).
+    pub(crate) replay: Option<crate::replay::Replay>,
     /// The link under the pointer while ⌘ is held.
     pub hover_link: Option<Link>,
     pointer: Option<Point<Pixels>>,
@@ -526,6 +530,7 @@ impl TerminalView {
             find_options: crate::search::Options::default(),
             prompt_bar: None,
             prompt_bar_events: None,
+            replay: None,
             hover_link: None,
             pointer: None,
             block_spans: Vec::new(),
@@ -1073,6 +1078,18 @@ impl TerminalView {
                     }
                     _ => {}
                 }
+            }
+            cx.stop_propagation();
+            return;
+        }
+        // A pane that stands back in time has the keys: Escape brings it to Now, and the program hears none of them (`replay`).
+        if self.replay.as_ref().is_some_and(|replay| replay.back()) {
+            let keystroke = &event.keystroke;
+            let modifiers = &keystroke.modifiers;
+            if keystroke.key == "escape" && !modifiers.control && !modifiers.alt && !modifiers.platform {
+                cx.emit(TerminalViewEvent::ReplayNow);
+            } else {
+                cx.emit(TerminalViewEvent::Said(tr!("Typing is off while the pane shows an earlier time. Escape goes back to Now.").to_string()));
             }
             cx.stop_propagation();
             return;

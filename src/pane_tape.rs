@@ -77,6 +77,13 @@ const MOST_RAW: usize = 16 * 1024 * 1024;
 /// The widest window that a file may ask the unpacker for; what the packer makes at its fastest asks far less.
 const MOST_WINDOW: u64 = 8 * 1024 * 1024;
 
+/// How long a pane has to be quiet for its next output to be a start (`Tape::bursts`): a spinner that is redrawn ten times a second is one stretch of output, and the time the agent went on after
+/// it was waiting is another.
+const QUIET_MS: u64 = 5_000;
+
+/// How many starts a tape keeps the time of: a tape holds an hour, and a start needs five quiet seconds before it.
+const MOST_STARTS: usize = 256;
+
 fn put(into: &mut Vec<u8>, mut number: u64) {
     loop {
         let low = (number & 0x7f) as u8;
@@ -217,6 +224,9 @@ pub struct Tape {
     kept: VecDeque<Kept>,
     waiting_bytes: u64,
     kept_bytes: u64,
+    /// When the program last printed, and the times it began to print after `QUIET_MS` of nothing (`bursts`).
+    last_out_ms: u64,
+    starts: VecDeque<u64>,
 }
 
 /// A closed segment that is to be put on the disk.
@@ -258,16 +268,33 @@ enum Source {
     File { path: PathBuf },
 }
 
+/// The screen of a time as a picture that a window draws again: the size it had and the escape sequences that make it (`snapshot::screen_snapshot`).
+pub struct Picture {
+    pub cols: u16,
+    pub rows: u16,
+    pub screen: Vec<u8>,
+}
+
 impl Hit {
-    /// The screen as text, or nothing when the segment cannot be read (its file is gone or is not one of ours).
-    pub fn screen(&self) -> Option<String> {
+    /// What `make` builds from the segment and the time, or nothing when the segment cannot be read (its file is gone or is not one of ours).
+    fn built<R>(&self, make: impl Fn(&[u8], u64, u64) -> Option<R>) -> Option<R> {
         match &self.source {
-            Source::Here { start_ms, raw } => screen_at(raw, *start_ms, self.at_ms),
+            Source::Here { start_ms, raw } => make(raw, *start_ms, self.at_ms),
             Source::File { path } => {
                 let (start_ms, raw) = read(path)?;
-                screen_at(&raw, start_ms, self.at_ms)
+                make(&raw, start_ms, self.at_ms)
             }
         }
+    }
+
+    /// The screen as text, or nothing when the segment cannot be read (its file is gone or is not one of ours).
+    pub fn screen(&self) -> Option<String> {
+        self.built(screen_at)
+    }
+
+    /// The screen as a picture, or nothing when the segment cannot be read.
+    pub fn picture(&self) -> Option<Picture> {
+        self.built(picture_at)
     }
 }
 
@@ -366,6 +393,13 @@ impl Tape {
         open.last_ms = now_ms;
         open.records += 1;
         self.rest = scan(self.rest, bytes);
+        if now_ms.saturating_sub(self.last_out_ms) >= QUIET_MS {
+            if self.starts.len() >= MOST_STARTS {
+                self.starts.pop_front();
+            }
+            self.starts.push_back(now_ms);
+        }
+        self.last_out_ms = now_ms;
     }
 
     /// The pane has a new size.
@@ -504,6 +538,8 @@ impl Tape {
         self.waiting_bytes = 0;
         self.kept_bytes = 0;
         self.rest = Rest::Ground;
+        self.last_out_ms = 0;
+        self.starts.clear();
         self.folder.take()
     }
 
@@ -511,6 +547,28 @@ impl Tape {
     pub fn close(&mut self) -> Option<PathBuf> {
         self.shut = true;
         self.clear()
+    }
+
+    /// When the oldest segment that is held began.
+    fn first_ms(&self) -> Option<u64> {
+        self.kept
+            .front()
+            .map(|one| one.start_ms)
+            .or_else(|| self.waiting.iter().find(|one| !one.dead).map(|one| one.start_ms))
+            .or_else(|| self.open.as_ref().map(|open| open.start_ms))
+    }
+
+    /// How far back the tape goes at `now_ms`, in milliseconds, and no further than it keeps: none where it holds nothing.
+    pub fn reach(&self, now_ms: u64) -> Option<u64> {
+        let first_ms = self.first_ms()?;
+        Some(now_ms.max(self.last).saturating_sub(first_ms).min(self.limits.keep_ms))
+    }
+
+    /// How long before `now_ms` the program began to print after `QUIET_MS` of nothing, newest first, for the times that the tape reaches.
+    pub fn bursts(&self, now_ms: u64) -> Vec<u64> {
+        let now_ms = now_ms.max(self.last);
+        let reach = self.reach(now_ms).unwrap_or(0);
+        self.starts.iter().rev().map(|&at_ms| now_ms.saturating_sub(at_ms)).take_while(|&ago_ms| ago_ms <= reach).collect()
     }
 
     /// The segment that holds the time `ago_ms` before `now_ms`, or why there is none.
@@ -744,10 +802,9 @@ impl Dimensions for Dims {
     }
 }
 
-/// The screen at `at_ms` of a segment that began at `start_ms`, as text: the keyframe is drawn on a terminal of its own and the records
-/// that came by `at_ms` are fed to it the way the server feeds a pane. Nothing when the records are damaged. A tab that a program printed is
-/// a blank in it, wherever the segment began: a picture of the screen paints the mark of a tab as a blank, so the text must not tell the two apart.
-pub fn screen_at(raw: &[u8], start_ms: u64, at_ms: u64) -> Option<String> {
+/// The terminal of a segment that began at `start_ms` as it stood at `at_ms`: the keyframe is drawn on a terminal of its own and the records
+/// that came by `at_ms` are fed to it the way the server feeds a pane. Nothing when the records are damaged.
+fn term_at(raw: &[u8], start_ms: u64, at_ms: u64) -> Option<Term<VoidListener>> {
     let mut at = 0;
     if *raw.first()? != KEY {
         return None;
@@ -789,7 +846,22 @@ pub fn screen_at(raw: &[u8], start_ms: u64, at_ms: u64) -> Option<String> {
         }
     }
     // A synchronised update that is still held when the time comes is not drawn, as the pane did not draw it then.
+    Some(term)
+}
+
+/// The screen at `at_ms` of a segment that began at `start_ms`, as text. A tab that a program printed is a blank in it, wherever the segment began: a
+/// picture of the screen paints the mark of a tab as a blank, so the text must not tell the two apart.
+pub fn screen_at(raw: &[u8], start_ms: u64, at_ms: u64) -> Option<String> {
+    let term = term_at(raw, start_ms, at_ms)?;
     Some(crate::snapshot::text(&term, 0).replace('\t', " "))
+}
+
+/// The screen at `at_ms` of a segment that began at `start_ms`, as a picture that a window draws again (`snapshot::screen_snapshot`), with the size the screen had then.
+pub fn picture_at(raw: &[u8], start_ms: u64, at_ms: u64) -> Option<Picture> {
+    let mut term = term_at(raw, start_ms, at_ms)?;
+    let (cols, rows) = (term.columns(), term.screen_lines());
+    let screen = crate::snapshot::screen_snapshot(&mut term);
+    Some(Picture { cols: u16::try_from(cols).ok()?, rows: u16::try_from(rows).ok()?, screen })
 }
 
 #[cfg(test)]

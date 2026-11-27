@@ -231,6 +231,7 @@ impl Workspace {
             Command::ChangeKeybinding => self.open_keybinding_picker(window, cx),
             Command::CopyVersionInfo => self.copy_version_info(cx),
             Command::CopyDiagnostics => self.copy_diagnostics(window, cx),
+            Command::ToggleReplayBar => self.toggle_replay(cx),
             Command::CopySettingsPath => self.copy_settings_path(cx),
             Command::CheckForUpdates => self.check_for_updates_now(cx),
             Command::ChangeOptionKeyBehavior => cx.emit(WorkspaceEvent::OptionKey),
