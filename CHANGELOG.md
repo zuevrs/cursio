@@ -2,6 +2,324 @@
 
 Cursio is in alpha, so a version can change how something works. These notes list what a person gets in each version, in the words of the window; what only the code can see is left out. Each version after the first begins with `In short`, a few lines that the card of an update in the window shows to a person who comes from an earlier version.
 
+## 0.1.0-alpha.6 - 2026-11-27
+
+### In short
+
+- Windows: `Set up this PC`, updates that install themselves, and keys that fit a PC
+- Sessions are rows of the tab list, and Files and Changes share one panel at the right
+- The Thread field has a bar of buttons, spell check, dictation and a screen reader
+- An agent's pane keeps a tape you can replay, and any tab can be torn out into a window
+
+### Windows
+
+- Settings has a page `Set up this PC` (in `Integrations`) that checks four things while it is open: where Cursio is, OpenSSH Server running with port 22 let in, the Mac's key, and the name and address to type on the Mac; what is missing comes as commands with `Copy`, and Cursio changes nothing on the PC
+- `Install updates automatically` (Settings, About; off at first) opens a downloaded and checked update beside this version and starts it while the window cannot be seen: panes and agents keep running, and a version that would end the panes still asks first
+- `Ctrl+Tab` and `Ctrl+Shift+Tab` open the list of recent agents, so next and previous tab are `Ctrl+PageDown` and `Ctrl+PageUp`; the first start of this version asks once about each key that moved
+- New commands have keys of their own on a PC: `Alt+Shift+Z` for Zen mode, `Alt+Shift+E` for Copy mode, `Alt+Shift+I` for Mark as unread, `Alt+Shift+K` to go back from the field of a Thread, `Ctrl+Shift+I` for `Show only what the agents do in the tab list`
+- Settings, Computers says in one quiet line that an antivirus or a Dev Drive may be what slows git, when git is much slower than the size of the projects needs; it is measured from calls that are made anyway and nothing is written to the system
+- A clone that git for Windows refuses for the disk (`Filename too long`, not enough space, write protected) is told in the words of the disk, as on a Mac
+- Devin's sessions are found where its docs put its folder on a PC, and a stroke of a drawing is taken back with `Ctrl+Z`, not with the Windows key
+- On a PC, `Install update when idle` (`Alt+Shift+U`) is offered in the palette while an update waits, and brings the new build in beside this one and starts it as soon as no agent of the window is at work; a line says what it will do, or why it will not
+- AltGr types on a PC: the character that a layout gives with it (`@`, `{`, `[`, `#`) reaches the message when the keyboard is on the card of a question that waits, and the digit key under AltGr types and no longer ticks a row of the question
+
+### Thread
+
+- The field has a bar of ten buttons over the selected words (marks, lists, blocks and a link) and five keys for marks and lists; each change is one step of undo
+- The `Link` button opens a `Link URL` box over the selected words unless an address is copied, and an address pasted over selected words makes a link
+- `⇧Return` at the end of a list item begins the next item and an empty item ends the list; `Backspace` at the start of an empty field takes back the last chip of the row above it
+- A chosen `@` mention stands in the words as one chip, and so does a chosen `/` command or skill; `/plan` and `/model` act at once
+- The `/` menu also finds a command by letters that stand in its name in the order you typed them, though not side by side, so `cpt` finds `compact`; the rows it offered before keep their places
+- Messages that wait in the queue have keys: `Return` or `Space` sends the line that is lit, `⌘⌫` takes it out, `→` takes it back into the field to be changed, `Esc` leaves the lines and `↑` walks into them
+- While the agent works, the tip of the send button says why a command of the agent's screen such as `/compact` waits for the turn to end: `A / command waits for the turn to end`
+- A message of yours of more than 100,000 characters is not laid out and its card says so; a long one opens in a box of its own with `Show less`
+- While one of your messages is edited the others dim and are whole again under the pointer, and the message whose turn runs has a spinner that turns into `Stop` under the pointer
+- A table in an answer has `Expand` under it, inline code that names a file is a chip, and a diagram opens large in the viewer of pictures with a menu that copies it as an image
+- A web address in the Thread's words is not opened by a press at once: a card says where it leads, whole, with `Open Link` and `Cancel` (`Open external link?`), and a file link has `Add to the Thread` in its menu
+- A right press on a command's row opens a menu, and so does one on a call of a server's tool; a shut search, fetch or web-search row opens to a card of what it found
+- Where a server's tool answers in JSON, the result folds into entries that open
+- The diff card of a change by Claude Code or Codex shows old and new line numbers, from the exact patch that the agent sends
+- The names and signs of a shell command have colours in its row, a flag such as `--release` has a hue of its own, and the rows that follow a long command keep their place between frames
+- The line of a batch of calls names the one file it is about, and counts the files where there are more
+- The head of a run of helper calls says its steps beside the agents it counts (`Started 2 agents, 4 steps`), and over the field the live words count the helpers once (`Running 2 subagents`)
+- A failure is said once, in the card over the field; the line of the turn keeps its place and does not repeat the card's words
+- A turn that failed behind a proxy says `The proxy on your network wants a sign-in first` or `The proxy on your network blocked the connection`, and one that failed because the disk is full says `The disk is full` and `Free some space, then try again`; a Thread that is too long for its model offers `New Thread with summary`, which starts the agent again in a new Thread with the summary in its field, not sent
+- `Stop` while a question waits ends the turn as stopped, not as finished well
+- The model menu says once, as its last quiet row, that the list is cut and how many models the agent offered
+- The scroll bar's thumb of a long Thread says how long the Thread is and holds as you climb two screens, and the way back to the latest comes from the list's own numbers
+- A Thread's column no longer steps 24 points to the right at its second message
+- The seconds of the live line, and the counts of a start and of a stop, change once a second in place and no longer roll
+- The mark of an agent at work is the pebble of the app's icon with its eyes cut out, looking from side to side in one loop of 1.9 seconds, in place of the turning dots; it stands still where motion is not wanted
+- A review that you ask for begins at once in view: the line under its turn says `Reviewing with` and the reviewer's name, the card shows the mark and the seconds since the press, and its one button says what it does: `Stop`, `Dismiss`, `Open` or `Send to`
+- The field has spell check (`spell_check`, off at first), and a right press in it offers spelling guesses for the word at the cursor
+- A screen reader reads the Thread: every row has a kind and a name
+- Dictated words are typed into the field of the Thread in front, and the strip over the field shows a chart of the microphone, the words so far and `Cancel recording`, `Stop recording` and `Send voice input`
+- A pencil on a picture's thumbnail opens its sheet with a pen, and `Done` keeps a PNG copy in the picture's place
+- Find in a Thread lights the steps of an open plan that say what it looks for; `F3` and `Return` go on through them, `⇧F3` goes back, and `Esc` shuts the find before anything else
+- The plan of the card that asks you to approve it can be shown as the Markdown it was written in
+- `⇧Return` on a permission card presses `Always allow` and the button says the key; the buttons of a shell command say what will happen: `Run`, `Always run` and `Skip`
+- `⌘Return` on an empty field keeps all the changes of the turn that ended, and `⇧⌘I` edits the nearest message of yours
+- A Thread's name crosses into its new words, in the tab strip and in the list at the side, when its agent names the session
+- A stream that has told nothing for three minutes is said to have stalled, and the empty Thread has a quiet line of tips under its field with a cross that turns it off (`show_tips`)
+- The line over the field that says the folder is on another branch has a `Checkout` button, which asks `Stash`, `Commit` or `Discard` where changes stand in the way
+- `Continue` stands beside `Try again` on the card of a failed turn that wrote something; `⇧⌘/` goes to the next level of how much the agent thinks, `⌘.` opens the menu of the access, and `/shell LINE` is asked of the agent in words
+- A call of computer use is a row of its own, `Using computer`, with a caption and the place of the pointer under its picture; while an agent works with a computer a small card shows the windows it looks at, which `Show the windows the agent looks at` in Settings turns off
+- The card that asked before an old Thread of Claude Code opened is gone: the Thread opens at once, and one quiet line about the prompt cache is all that stays
+- `Ask on the side` lists the Thread's earlier questions when it is asked for again, says that the side may not have the newest words while the Thread works, and in a Thread of omp it is omp's own side question (the same key, `/side` and `/btw`)
+- `⇧⌘'` shows every picture that the Thread holds, side by side in one sheet, the newest first
+- The `Tools` chip stands in the foot row of a Thread and goes behind the overflow when the row has no room, and what was allowed and the words of what is off are in the foot row too
+- While the `Agents` card stands the strip has no chip `Agents N`, and the head of the card is the name, a press on which shuts the card
+- `Calls in a Thread` (Settings, Agents, More) has two choices more: `Diff focus`, where the edits open, and `Detailed`, where the commands open too
+- `Show the status bar in a Thread` (Settings, Agents, More; on at first) keeps or takes away the first three chips of the line under the field, which say where the Thread works with its branch, where the work will run and on which computer
+- `Offer to compact a quiet Thread` (Settings, Agents, More; on at first): a Thread that has been quiet for a while and holds a large part of what its agent can read offers one card over the field with `Compact` and a second button that puts the card away until the Thread goes quiet again; nothing is sent until you press `Compact`, which says `/compact` to the agent, and it is offered only for an agent that compacts
+- A skill or a command in the `/` menu has a tip that ends with where it came from, `From the Library` or `From the agent`; a command of the window's own says none
+- `Export Thread...` and `Export Thread as markdown...` (the palette and the pane head's menu) write the Thread in front to a file, and `Import Thread...` opens such a file in a tab of its own with its rows and no agent until you choose one; the file holds what was said and what the agent did, not what it thought or what a command printed
+- When the agent took pictures of a page during a turn and its work is behind a shut line, the last picture is shown again under the answer as the same small picture, and a press opens it
+- A message that waits for its turn can be pulled back into the field and changed: the empty field says `Editing queued message...` and a banner over the card says the same with a `Cancel`; `Esc` does what `Cancel` does and does not stop the agent, and `Send` puts the message back at its old place in the queue; the objective of a goal is changed the same way (`Editing goal...`)
+
+### Terminal
+
+- `⇧⌘E` in a Terminal pane (the palette row `Copy mode`) puts a block cursor and a corner badge over the screen and the history, and Vim's keys move it, select by character, line or block, search, find a letter and copy
+- A pane that is dragged to a new size keeps the last line of a shell's screen against the lower edge, and can slide the lines into their new places or dissolve the old lines into the new when the width changes (`Anchor the last line while resizing`, `Slide lines while resizing`, `Re-wrap while resizing`)
+- `⌘End` takes a pane's history to its newest line and `⌘Home` to its oldest
+- `Go to recent folder...` lists the folders that the panes of the tab are in and that the last commands ran in or named; Return makes the shell change into one, and `⌘G` does it where a shell waits for a command; `Go to folder...` (`⇧⌘G` while no find is open) takes a shell to a folder the same way, from the same list with the files left out and the pane's own folder left off
+- The room round a Terminal pane's text is 10 points at the sides and 6 under the last row (two numbers, with `Reset padding`), and the padding of Ghostty, WezTerm and a Windows Terminal profile comes in with `Import`
+- A face of the Terminal font can be chosen by its name, `Force bold and italic styles` (off at first) draws the bold and the italic of a family that has no face of its own for them by hand, and `Bold and italic` says which of the two a pane draws a program's text in
+- `Trail style` has ten named looks for the cursor's trail, with a sample (`Cursor preview`) under the Cursor rows that plays each one
+- The find bar of a Terminal is a panel of its own over the pane, and a Terminal's menu has `Show in Finder` and `Preview`
+- `⌘Y` Quick Looks the files that the screen names and `⇧⌘H` lists the links on the screen (a web address, a link a program marked, the path of a file that is there), the one nearest the foot first
+- The session server keeps a tape of each agent pane (the last hour of its output, at most 64 MB, owner-only, gone with the pane; `Keep a tape of each agent pane` in Settings, Terminal turns it off), and `cursio read PANE --at 10m` gives the screen as it stood that long ago
+- `Show replay bar` in the palette puts a bar under the Terminal pane in front: a track along the last hour of the tape with a tick wherever the program began to print again, a handle to pull, how far back it stands, and `Live`
+- `Option-click moves the cursor` (Settings, Terminal; on at first; `Alt-click moves the cursor` on a PC): at a shell prompt, a click with Option held inside the line being typed moves the cursor there by the arrow keys, never past the last typed character; an Option-drag still selects a block, and an editor, a program that takes the mouse and a pane that looks into its history move nothing
+- `Smooth resizing` (Settings, Terminal; off at first; `Enable smooth resizing` and `Disable smooth resizing` in the palette): while a pane is dragged to a new size its text follows the edge at every frame, and the program in the pane is told the size once it has stood still for about a tenth of a second, so a prompt or a full-screen program draws itself once
+- `Terminal anchoring` (Settings, Terminal; experimental; `Top` or `Bottom`) says where the spare height of a pane that is not a whole number of rows tall goes: under the last row, or above the first one so that the last row keeps its place against the foot of the pane
+- `Use Display P3` (Settings, Terminal; a Mac only; on at first) draws the window in the wide colours of the screen, and off draws it in sRGB, which is duller on a wide screen; the palette has `Enable Display P3` and `Disable Display P3`
+- `Reversed selection` (Settings, Terminal; off at first) draws a selection in the colours of the cells under it, so that a red word is selected in red, and keeps a colour you gave for the selection
+- `Show recently used paths` (Settings, Terminal; on at first) says whether `Insert recent path...` also lists the paths that the commands you ran named, after the folders of your panes; off lists the folders of the panes only
+- `Match the head` (Settings, Terminal) says whether the head of a pane wears the program's colour too, and does nothing while `Match the program's background` is off
+- `Open a link on the screen...` (`⇧⌘H`, `Alt+Shift+H` on a PC) lists the web addresses, the links a program marked and the paths of files that exist, read from the Terminal in front, and the one you pick opens as a click on it in the Terminal does; a Thread or a Browser has no screen to read, and its key says so in the corner there
+
+### Panes
+
+- The head of a pane can be `Always` drawn, drawn `On hover` or `Hidden` (Settings, Appearance, `Pane head`), and `Reveal pane head` shows it for three seconds
+- `Split pane left` is `⇧⌘←` and `Split pane up` has no key of its own; a divider can be taken from a zone 16 points wide, a dragged divider keeps its share, a tap on one snaps it to the middle, and dragging the point where two dividers meet moves both
+- `Go to recent pane` and `Focus back` walk the places you have been in, in the tab and in the window; `Rename pane` gives a pane a name from its menu, the palette or a pencil in its head, and `Reset terminal` and `Close other panes` are lines of the menu
+- Zen mode (`⌃⌘Z`) puts one pane over the whole window with the list, the panels and the bar put away, and brings them back as they were
+- A pane comes in and goes out with motion: it pops in about its own centre, a closed one shrinks and clears, and the others glide on a spring
+- The tile of a pane's head shows a small picture of where the pane stands among the others, and resting on a head opens the pane's card with its mark, how it stands, its folder, what its agent said and the programs that run in it
+- A ring on the card of a pane says how far its program has got where the program tells (a progress ring), and a program that cannot say has the working dots on its tab's mark
+- Parked panes can be put away as capsules at any of four corners, with a Settings row and a palette command
+- `Pane buttons at rest` (Settings, Terminal; off at first) keeps the buttons of a pane's head in sight, faint, while the pointer is elsewhere, and whole once it is on the head; it does nothing where `Pane head` is `Hidden` or `Always`, nor in a Browser pane
+
+### Sessions and the one search
+
+- The left Sessions panel and the `Earlier` group are gone: the sessions that agents had in the project are plain rows under the tabs of their project in the list, the newest first with how long ago at the right
+- Twelve rows show at first and `Show 8 more` lists the next ones; a row goes back to its session, its menu has `Open as Thread`, and `⌥⌘S` takes you to the rows and to the filter at the foot of the list
+- The funnel at the foot of the list has a key, `⌥⌘I` (`Show only what the agents do in the tab list`), and a right press on it opens a menu: `Past sessions` under `Keep in the list` puts the rows away, `Show archived` lists the sessions that were put away, and `Group by` has `Session` and `Needs you first`
+- The funnel's list is grouped by `Needs you` at first (what asks, what failed, what finished unseen, what works, the rest), and a tab with several busy panes lists each of them on a line of its own; `Each process in a tab` in Settings, Rail turns that off
+- The menu of a session's row has `Mark as read` and `Mark as unread`, `Copy branch`, `Copy pull request link`, `Copy session as markdown` and `Archive older sessions`, and the funnel has `Archive all` and `Mark all as read`
+- `⇧⌘E` in a Thread puts its session away (`Archive session`; `Unarchive session` brings it back); `Undo` stays for five seconds after an archive and `⌘Z` takes an archive back for seven, and `⇧⌘Z` puts it away again, as does `Redo` in the palette, which is listed straight after an Undo (a PC has the row and no key)
+- A card on an earlier session's row lists its folder, computer, Worktree, agent with its model and where it was
+- The tabs of the list can be put in order by `Manual`, `Updated`, `Created` or `Title`, the projects in order by hand, recent or created, and you can make sections of your own (`New section`) with a heading that renames in place
+- A Thread that starts where no project is works in a folder of its own, and `Turn into project` makes that folder a project
+- `⌥↓` and `⌥↑` walk from agent to agent in the order of the tabs, and `⌃Tab` opens a list of the recent agents that keeps its lit row while `⌃` is held
+- `⌥⇧Tab` (on a PC `Alt+Shift+K`) goes back from the field of a Thread to the chips over it and, where there are none, to the strip of your messages, whichever agent it is; `⇧Tab` stays the key of the agent's mode
+- `Recently used tabs, newest first` and `Recently used tabs, oldest first` list the open tabs by when they were in front; they have no key until you give one, and `Go to recent tab` goes back to the tab before
+- `⇧⌘F` searches the text of the files of the project (words selected in a pane are typed for you), and `F4` and `⇧F4` walk the lines it found
+- `⌘]` and `⌘[` step the one search to the next and the previous narrowing with the words kept, and `⇧⌘O`, `⌘O`, `⇧⌘S`, `⇧⌘B` and `⌘R` open it on tabs, projects, sessions, a file and the history of your commands
+- Every row of the Settings pages is a line of the palette, `Keep the last text in the palette` lets the palette open with the last words selected, and a `Set shortcut` chip on a lit command gives it a key and says so at the foot with `Undo`
+- The palette has `Focus filter`, `Refresh sessions`, `Set update channel...`, `Set update automation...` and `Copy debug info`, and `Show keyboard shortcuts` (`⌃⇧/`) lists every key of the window in the palette's own list
+- A session that two files tell of, or that an agent lists twice, is one row and one Thread, the copy with the later time
+- A Thread with no project shows its own folder as two words in the chip, the tab, the Sessions list and the `Turn into project` line, and the chip's tip says when the folder was made
+- `Show panes in the palette` (Settings, Keyboard; off at first) lists the panes of a tab that has several, a row each, found by the pane's name, agent, folder or project and listed under `#` with the tabs
+
+### Files and Changes
+
+- One panel sits at the right beside the panes, with a switch between `Files` and `Changes`; `⌘B` opens it and `⇧⌘M` makes it fill the window
+- The `...` in the head of that panel has `New file` and `New folder` on the Files tab, and `Fill the window` (then `Put the panel back`) on both tabs
+- The Branch view says where the branch stands against its base: its pull request, whether it is ready to merge, the commits of its graph and what the checks say; one button says `Create pull request`, `Resolve conflicts` or `Merge`, and a quiet line has `Mark ready` or `Back to draft`
+- The changes of the branch that you add to a Thread as context are read against the base you picked in the Branch view, and the line says which base
+- A press on a commit of the graph shows the files it changed and then what it did to one of them, and `Into main` opens a menu of the other branches to compare with; a file that a commit or the branch renamed is one row with both paths
+- `⌘F` over a change, or over a file or Markdown page that is open over the panes, opens a bar that counts and lights the places, with `Aa`, whole word and pattern switches; `Return` goes to the next place and `⇧Return` to the one before
+- `⌘A` picks every line of a file or of a change, `⌃G` goes to a line of the file, and `Show git blame` puts who wrote each line beside the lines; `Copy remote URL` takes the picked lines with it
+- `Previous file` stands beside `Next unviewed file` in the palette, `⌥J` goes to the next piece of a change, and `W` hides the lines that differ only in whitespace and says how many are hidden
+- A long Markdown page has a list of its headings beside it, and the head of a turn's changes card opens or puts away every diff
+- `⌥⌘.` opens the list of branches with the keyboard in its field
+- `Changes` in a folder with no repository has a button that asks and starts one, and `Show ignored files` in Settings brings the ignored files into the Files panel
+- A link in the Files tree is listed as a link, with a small chain after its name
+- A file opens in the `Files` tab of the panel, at the right of the tree, and never covers its Thread at any width; one that has changed is read there as its diff, the same as in `Changes`
+- `Open in` knows seven more editors, VSCodium, Trae, Positron, Void, Lapce, BBEdit and TextMate, in the Files panel's menu too, and an editor that is not installed still does not show
+- Under the line about the checks, a failing check of an open pull request shows the first five notes that GitHub holds for it, a file, a line and a message each, with `More on GitHub` where there are more (the first three failing checks are read); a press on the chip of a pull request or a branch that the system cannot open says `Cursio could not open` and the address, never nothing
+- In a folder that is in no git repository the Changes panel has a button `Start a git repository`, which asks first (the same press again) and makes the repository there; it is offered for a folder of this computer that is not the home folder or the top of a disk, and for other folders the words say what to run
+
+### Tasks and Worktrees
+
+- `Run task`, `Test task` and `Build task` (the palette, or the `…` menu of a pane in a Task) start the project's `dev`, `test` or `build` command in the Task's Worktree, in a tab of its own; Run gives each Task a port of its own in `PORT` and opens the Browser on it when the server is up, and `Stop task run` ends it
+- A Task can begin on a branch that is there already (the third way of the chip in a new Thread, and `cursio worktree new NAME --on BRANCH`), and `Archive task` keeps a branch that Cursio did not make
+- A Worktree that nobody has used for a number of days is cleaned up on the terms of the caps (nothing uncommitted, no commit that no remote has, not locked, no tab open): `worktree_idle_days`, off at 0, with `Clean up idle Tasks` and `Days without use` in Settings, Projects and a number of its own for each project
+- A Project can cap how many Worktrees of Tasks it keeps and how much room they take together; both are off until a number is set
+- The question of `Archive task` adds a line that says `It also stops` and how many programs the Threads of the Task left running and that go with it, names the first three and counts the rest
+- Settings, Projects has `Command for a new Worktree`, which runs in each new Worktree once it is made and after the project's own setup (for ten minutes at most), and `Command before a Worktree is removed`, which runs in it just before it is taken away (two minutes at most); both see `CURSIO_WORKTREE`, `CURSIO_ROOT` and `CURSIO_TASK`, the Worktree is kept or taken away whether the command ends well or not, and a file of a project can never say either
+- Settings, Projects has two caps on the Worktrees of Tasks, `Most Worktrees for each Project` and `Most room for all Worktrees, in GB`, both off at first: a look every half hour takes away the one used longest ago, only where Archive task would take it without asking (nothing uncommitted, no commit that no remote has, not locked, no tab open in it, not used in the last day), and its branch stays
+
+### Settings
+
+- A number or a choice that is not at its default has a `Reset` beside it, and `Copy link` on a found setting copies a `cursio://settings/PAGE/ROW` link that opens Settings at that row
+- `Diagnostics` has four cards that stay shut until opened and read nothing while shut: `Events` (what the window, its links and the agents did, with `Copy` and `Clear`), `GPU`, `Connections` (every session server, this Mac and each Computer: up or being picked up again, since when, how fast it answers) and `Server console`
+- `Diagnostics` has a `Storage` group that says how much disk Cursio keeps, by kind, and the rows `Log level` and `Window log`
+- `Accounts` is a page of its own, with each agent's accounts in the order they are tried and how much of its limits each has used; `Show limits in the tab list` pins one line of limits for each agent at the foot of the list
+- A project can work on an account of its own: in Settings, Agents the last row of the account block of an agent with two accounts or more picks a project and the account it works on, and `Same as the one in use` takes it back; a limit that a Thread of the project meets is noted against that account and does not move the account in use
+- General has `Use trackpad gestures`, one switch for the pinch that zooms a pane and the swipe that puts the vertical tabs away, `Show app icon` (`Dock and menu bar`, `Dock only` or `Menu bar only`; with the last the Dock icon is there only while the window is shown), `Show window on launch`, `App icon artwork` and `Hide emails and custom model names`; the list of pages ends with `Docs`, and a round number stands on pages that have something to look at
+- Appearance has `Diff colours`, `Glass amount`, `Interface font`, `Button order`, `Tint with theme` and `Animation style` (`Snappy`, `Natural` or `Off`), and Terminal has `Thinner text` and `Code font` with `Code size`
+- The scheme sheet shows the contrast ratio of each pair, edits the sixteen colours of the terminal too and has a colour picker with a plane and two bars; `Import theme` keeps the colours of any file as a look, and the palette has `Change light theme...` and `Change dark theme...`
+- Rows for the Thread: `Project order` (`By hand`, `Recent` or `Created`), `Diff view` (unified or split), `Thread text size` (`Small`, `Normal` or `Large`), `Pin the message at the top`, `Pin the to-dos at the top`, `Suggest next message` and the words of the commit and pull request asks
+- `queue_send_now` says what `Send now` on a message that waits does: stop the turn and send it first, or take it into the turn at once
+- The line round the pane in front is two points thick at first; in Settings, Terminal `Highlight the pane in front` turns it off, `Opacity of the line` draws it with less of its colour and `Rim light on the line` lets it run from its own colour at the top left corner of the pane to a lighter one at the bottom right
+- Notifications has `Send a test` and a sound for each state, chosen from a list of eight with a `Play` button; Dictation has `Input device`, listens in the language of the keyboard and has a block `Words that send`
+- `Notice position` (Settings, Notifications) puts the line that says what the window just did, with its `Undo` where it has one, at the bottom or the top of the panes, at the left, the middle or the right; it stays at the bottom middle until you change it
+- A finish that nobody looked at makes one banner and one tone: the next finish of that pane makes none, while a question or a failure tells every time
+- Keyboard has a filter box, and a key typed into it lists the commands that have it; every command of the palette can be given a key, and the key recorder says when a chord is one that the system keeps
+- Agents has the order of the `+` menu and the agents left out of it, the models an agent shows and a typed model id, an agent's own program and flags, and a command that runs when a Worktree is made or taken away
+- Settings has the Browser's search engine and default zoom, the branch prefix of new Tasks, the folder that holds the Worktrees, `Show ignored files` and a switch that leaves the agent's `Co-Authored-By` line out of a merge
+- Projects has a name and a logo that are drawn wherever a project is drawn, a way to take a project out of Cursio's list and put it back, and which program opens each kind of file
+- `Help and feedback` and `Open source licenses` are on the About page, and a computer can be renamed from its line
+- An error field flashes red for a moment, and a select at the foot of a short page opens whole over the window's room
+- `Help` has `Copy Diagnostics` (the palette's `Copy debug info`), a short text of what lately happened to the window for the clipboard, and a frame over 32 ms while a Thread scrolls is told in a log of slow frames in the window's data folder
+- The list of pages in Settings begins with a line that says how the session server stands (`Server`, a dot and `Running`, `This window`, `Older build` or `Other build`), and each page has an icon tile in the colour of its group
+- `cursio setting` reads and writes the settings file by each setting's id: `list` says each setting with what it is now (`--changed` only the ones the file sets, words narrow by the id), `get ID` says one, `set ID VALUE...` writes it as Settings does and refuses a value the file cannot take (nothing is written, exit 1), `reset ID` takes it out of the file so that its default answers, and `--json` is the same for a program to read
+- `Open diagnostics` (`⇧⌘,`; `Alt+Shift+,` on a PC) opens Settings at the Diagnostics page
+- `Ask first` in General has three switches, all off at first: `Ask before closing a running terminal`, `Ask before unpinning a tab` and `Ask before archiving a session`; the first press says what would happen and changes nothing, and the same press again, within a few seconds, goes on
+- `Text smoothing` (Settings, Appearance; a Mac only; `System` or `Thinner`) says how a Mac draws pale text on a dark look: `Thinner` gives it the weight of its font, which is lighter, from the next start
+- The palette has `Change line height...`, which asks for the adjustment in percent, `Change Terminal font weight...`, `Change Terminal font style...`, `Change sound volume...` and `Change notification position...`, which open a list of the values with the one in use ticked, and `Change cursor style`, which opens Settings at the Shape row
+- The Settings window opens up to 1040 by 731 points where it used to stop at 820 by 680, and the page of an agent is as wide as its card leaves it, so the words beside a button break into fewer lines
+
+### The window
+
+- A right-click on the Cursio icon in the Dock (on a PC its button in the taskbar, as a Jump List) lists `New Thread` and `New Terminal`, then `Needs you` with up to six agents that wait, a press going to its pane, and `Recent Projects` with up to eight, a press opening one as a tab
+- On a Mac, Spotlight finds the 300 newest Threads of the agents that keep session files by their name and their project, and Enter opens the Thread; only the name, the agent and the project are given to it, never the rest of the Thread
+- Select words in any program and choose Services, `Ask the agent in Cursio` to start a Thread with them on its line; pick files and choose `Attach to a Cursio Thread` to send them with that Thread's next message
+- A link that begins with `cursio://` opens a folder, starts a Thread of a named agent with a text, or goes to a Thread, a review, a setting or a server of tools; `cursio ADDRESS` does the same from a terminal, and `⇧⌘C` copies the link of a Thread, which may name a message
+- `Move to window` takes an agent out of the window into a window of its own, with its words and its place kept; closing that window gives the agent back as a tab where its tab stood
+- A tab of a shell, a Thread or a Browser let go far from its row becomes a window of its own, with its program held and its page kept; closing the window gives it back, and the picture of the tab grows into the window it would become
+- `Mark as unread` on any tab or pane (`⌥⌘U`; its line is in the menu of a tab and of a pane's head) gives its tab the dot and the count that an agent's mark has, until you look at the pane again; the marks are kept over a restart
+- A tab that is not in front asks before it is closed about an answer that was not seen, a mark by hand and new output of a shell, one line each, besides the agents that wait or work
+- A whole tab can be put into the tab in front with `Move into current tab` in a tab's menu, or from an offer over the panes while a tab is carried, and a pane let go on the strip lands as a plate
+- A strip that hides comes as capsules, the tabs in one and the project's chip and the buttons in one each
+- A tab behind says its agent's line in the place of its title for five seconds, and a capsule after a tab's title says the state in a word
+- The pill of the picked tab is one plate that glides from tab to tab, and a carried tab stays with its row on a rubber band
+- `⌥⌘B` shows what the window hides at the top for three seconds (a Mac only), `⌥⇧⌘T` draws the head of every pane whole for three seconds (a Mac only), and a pane can stand on a layer of glass of its own (`Pane glass`, tried on the panes first)
+- The View menu has submenus of choices with a tick on what the window wears now
+- On macOS 26 the window's three round buttons are drawn at 14 points, as in the system's own windows, where they were 12, and they stand in the middle of their capsule, where they were a point below it; a Mac with an older system draws nothing differently
+- The Help menu has a `Cursio Guide` line, which opens the guide that `Open the guide` opens in the palette
+- The one search finds a row by words typed in any order when no field holds them whole, so `tab new` finds `New tab` (at most eight words)
+- The `Quick Entry` bar says `That pane has gone: sending to` and where the words will go, when the pane you picked ended before you sent, instead of switching to another agent without a word
+- On the first screen the cross says `Skip` with `Esc` when you rest on it, the line `Looking for your agents` has a ring that turns until they have answered, and a `Return` or `Space` that is held acts once, not at every repeat
+
+### The rail
+
+- Every pane of a tab is a row under it in the list, the rows of a heading fold and unfold over 200 ms, and the foot of the list is a filter pill whose words narrow the tabs, the other computers and the sessions
+- A tab that is carried leaves the list and a hole opens where a drop would put it, the rows move aside and the row settles when it is let go, and tabs that are marked together travel as one block in the list and in the strip
+- A right press on one of several chosen tabs opens the menu of the group: `Mute 2 tabs` (or `Unmute 2 tabs`), `Move 2 tabs up` and `Move 2 tabs down` in the list or `left` and `right` along the strip, `Move 2 tabs into current tab` and `Close 2 tabs`; the lines that are for one tab alone are not offered
+- `Sidebar text size` (Settings, Appearance) sets the text of the list's rows from 11 to 15 points, the system's size until you pick one; the list fades its rows at an edge that more rows continue past, and puts a row it scrolls to 22 points in from the edge, clear of the fade
+- Tab icons have `Tab icon tint` and `Tab icon count`, the word `Ink` on Shell icons, `Show activity in tabs` and `Words on tabs`, and a picture of a stack of three cards under `Icons` in Appearance
+- A tab's title waits out a burst of changes and the first real title comes in with a fade
+- The number of a pull request and a tick stand after a tab's name in the list
+- `Switch tabs with the wheel` (Settings, Appearance; off at first) lets a scroll over the vertical tab list walk the tabs, one for each notch of a wheel or each 40 points of a trackpad, and stop at the first and the last; a click that only wakes the window leaves the selection alone, and `Esc` puts one layer away
+- The list folds and opens on one curve of 300 ms and the panes follow its edge frame by frame, the program in a pane being told its new size once
+- With the window's top buttons shown on hover, the first row of the list stands at the top of the window at rest and slides down when the pointer brings the buttons
+- Holding `⌘` for 0.7 seconds (it was 0.4) shows the number of its key on each of the first nine tabs, and `tab_numbers` is on at first
+- `Tab position` (Settings, Appearance) is four cards, a small window of the look in use for `Top`, `Bottom`, `Left` and `Right`, and a note says that `Tabs` and `Tab position` are one choice, seen two ways
+- `Show back and forward buttons` (`nav_buttons`, Settings, Appearance; off at first) puts a capsule of Back and Forward in the top bar and in the head of the vertical list: a press goes one place as `⌥⌘[` and `⌥⌘]` do, a press held for 0.4 seconds lists the places that way, the tab and the pane of each with the nearest first, and a badge counts the steps of a run of presses for two seconds
+- A tab's menu has `Move tab left` and `Move tab right` (the menu of a row in the list has `Move tab up` and `Move tab down`); they move the tab the menu was opened on, and a tab that has no place to go that way does not get the line
+- Closing tabs one after another keeps the others at their widths until the pointer leaves the strip, so the next close button is under it; a tab carried to either end of the strip scrolls it by itself, faster nearer the end; and a pane let go on the strip or on the list shows where its tab will stand and puts it there
+- With the tabs along the top, the bar has an `Activity` button (an eye) that opens a card of what the agents do, with the rows of the funnel's list; a press on a row brings that tab to the front, and a pull of the card's head takes it off the bar, to stay where you let go, with a close of its own
+- Closing a tab or a pane that has an agent at work asks with a card under the tab's chip (at the pointer where the tabs are a list) instead of one line in the pane: `Close this tab?` (or `Close this pane?`) names each program and how it stands, what waits first, then what works, then what ended unseen, and has `Cancel` (`Esc`), `Go to pane` (`Return`) and `Close`; the tab is dimmed while the card is up
+- On the Board a middle press on the card of an agent that works or waits asks `Close this tab?` and the Board stays under the question: `Cancel` and `Esc` give the keyboard back to the Board, and `Close` leaves it standing with the next tab in front
+
+### Agents
+
+- Claude Code and Codex run on newer adapters (0.112.0 and 2.12.0), which list a Thread's options in another order, so Cursio finds the mode, the model, the effort and Fast mode by what each is and never by where it stands in the list; the model list says each model's own levels of effort before the model is picked
+- `Fence OpenCode, omp and Pi` (Settings, Agents, More) starts the three agents that have no sandbox of their own inside a Mac's Seatbelt profile
+- A press of a switch that cannot switch says why in one quiet line, naming the agent
+- `Show Thread` on an agent's own screen waits up to 20 seconds for the agent to say which conversation the screen was in, and a Thread that begins anew says what happened; an Antigravity screen whose turn was refused on the account is not at work
+- `/exit` and `/quit` close the pane of the Thread as a press on its cross does, and omp's `/logout` opens a window of the accounts it has a login for and signs the one you pick out
+- A subagent that an agent runs by itself is one card from the first one, in place of a group card
+- The commands that Cursor Agent runs in sessions of their own end with its Thread: when the agent is let go of, when a signal ends its program, when its program ends and when the server hangs up its pane
+- `Show agents that run outside Cursio` (Settings, Rail; off at first) lists on the rail the agents that tell Cursio about themselves through hooks, such as chats of Cursor and sessions in iTerm or over ssh, and a chat of Cursor that runs Claude's hook is told as Cursor Agent
+- Grok's models are read from its answer to initialize, so its menu lists them before a Thread of it exists, and its MCP group is on its card, so Customize lists its servers and the Library gives it servers
+- Hermes Agent has hooks (not on a PC): `cursio hooks install` writes one block of its own settings file between two marker lines and adds only its own pairs of event and command to the file that Hermes reads before it runs a hook, so that its tabs say when it works, waits or asks; Cursio never turns on Hermes's own automatic accept, refuses in words where the file has a `hooks:` of its own, and `uninstall` takes out only what it put in; a Hermes Thread is given up to two minutes to start
+- Hermes Agent is given Cursio's tools as one entry between two marker lines in its own list of servers, written only where it has none of its own (it says so in words where it has), Customize lists its servers, the sessions that a person had in Hermes's own screen are listed too, and a Thread of Hermes is given up to two minutes to start, since its launcher first syncs its dependencies
+- The notice of a newer agent now covers Droid, Hermes Agent, dsh, Devin and Antigravity: each is asked at its own place for its newest version, and the card's line to update is `droid update`, `hermes update`, `devin update` or `agy update` (dsh has none)
+- omp 19.1.0 asks with a form that is a page of HTML: Cursio shows it as one card, checks the answer by omp's own rules before anything is sent, and a form that is cancelled says in the Thread that the turn is over
+- For Grok, Antigravity, Gemini CLI and Devin the sign-in page ends in a code that a Thread has no place for, so `Sign in` on their cards runs the agent's own sign-in line in the pane's terminal, where the code goes in, and the Thread is back when the line ends (a key of your own is still asked in the Thread); while an agent signs itself in, a line over the field says so and offers `Sign in at the terminal` for a page that asks for a code
+- When omp ends at once because its Bun is too old, the Thread says which Bun omp needs, which one it found and the way to upgrade it (`bun upgrade`), in place of omp's own line
+- A Claude Code Thread whose agent has asked to be woken later or has set a job that repeats is not put to sleep by `Let idle Threads sleep` while one is still to come
+
+### Usage and limits
+
+- A Task can have a budget (Settings, `Usage and limits`, `Task budget`): its agent is stopped once the Task has cost that much, and the Thread asks before it sends more
+- `Show limits in the tab list` pins one quiet line of limits for each agent whose plan Cursio reads at the foot of the list: its mark, a thin meter and the two windows that press most; a press on it opens `Usage and limits`
+- The limits card of Antigravity (Settings, `Usage and limits`) has a refresh sign: a press runs the agent's own usage report once, for thirty seconds at most, and shows its quotas folded into the windows by when they reset (within five hours, within a week, later); a report with no quota line says no quotas, and no sign-in, no answer in time and an error of the program are said in words on the card's head
+- A Claude Code that runs in a Terminal pane on one of the profiles of `Accounts` gives that account its usage bars too, where only a Thread's run did
+
+### Helpers and Managers
+
+- A Manager keeps notes for each Project: `cursio project notes` reads them and `notes add` puts a line in, and Cursio adds a line when a helper starts, finishes, fails or asks, so a Manager that comes back after a restart knows where the work was
+- A Terminal Manager's head has a chip that counts its helpers and those that ask, with a card of them in the order of need, `Beside` and `To tab` to open one, and `Close done helpers` on its tab
+- The strip of tabs along the top has one chip after a Manager's tab that counts its helpers and those that ask; it opens a list of them in the order of need, and quiet helpers leave the strip while those that ask stay
+- Several chosen agent tabs carried together onto a Manager join it one after the other, as one tab does
+
+### Browser
+
+- A thin line along the foot of the address shows while a page loads, `Ask agent` stands beside `Try again` on a page that did not load, and `Shift` with the reload key reloads from the server (`Hard reload` in the palette)
+- A page that could not be reached says `Can't reach` and the host of its address, with the reason in one line under it (`This page could not be opened` where the address has no host)
+- The element picker picks a button that is disabled, a pick that is on ends when another page of the Browser comes in front, and a press on a control of the window ends it as `Esc` does, saying `Stopped selecting an element`
+- The element picker (`Select an element`) in a Browser tab that has no Thread copies the element's words, says `Copied the element: this tab has no Thread to add it to`, and hints `Click an element to copy it`; with a Thread in the tab the hint is `Click an element to add it to the Thread`
+- A Browser pane that is first drawn after an agent opened a page stands on the agent's browser, and the chip that goes to the agent's browser has a dot while the agent is at work in it and your pages are in front
+- With the list put away, the globe at the left of a Browser pane's head is not drawn at rest
+
+### Computers
+
+- A right press on a computer's heading in the list opens a menu to reconnect it, answer ssh in a Terminal tab, edit it in Settings or remove it, and the fold of a heading is kept by the computer's name
+- ssh's own question (a password, a passphrase, a yes to a new host key) is answered in the window, and Cursio's own ssh leaves out the port forwards that your ssh config names
+- `Open SSH config file` is a line of the palette, and a new tab asks nothing about where: a Computer is a place you go to
+- Settings, Computers has a picture for each computer, a field over the list from five computers on, `Show in the tab list` for each, and the SSH agent block with `System`, `On this Mac` and `Custom`; while this Mac is the only computer the page says what a computer is for
+- The funnel's menu has a block for computers: `All computers`, `Only online` and a line for each computer that shows it or leaves it out
+- `New Thread on computer...` (`⌥⇧⌘N`; no key on a PC) lists the front computer first, then this Mac and the others in the order of Settings; a pick brings that computer to the front, or opens it, and starts a New Thread there; it is a line of the Shell menu too
+
+### Plugins and tools
+
+- A plugin can be a few files of Luau code with no program and no build (`kind = "luau"`): the window runs it in a small sandbox, it draws chips and panels, and `cursio plugin check DIR` loads a plugin's folder as an install does and runs the code once
+- A plugin can be a Python or a Node script: `cursio plugin new ID --python` or `--node` makes one that runs as it is (Python 3.8 or newer, Node 18 or newer, nothing to build), with the same host calls and events as a Rust one; `--rust` is still the default, and `cursio plugin --skill` and the `cursio-plugins` skill of the Library tell an agent which language to pick
+- A plugin may put one quiet line under the field of every Thread and an item in the menu of every pane's head, and a plugin that is a program can ask for a line or a choice in the one search
+- Project Grounds comes with the app and stands as `Included` in Settings, Plugins, with `Turn off` and no `Remove`: eight painted scenes (dawn, dusk, night, paper, fjord, dunes, harbor, forest) for the empty Thread, and `Scene parallax` (`Off`, `Subtle`, `Normal`, `Deep`) says how far the layers follow the pointer
+- Settings, Tools lists every agent, the ones on this Mac first: one that is not installed says `Not installed`, one that is here and cannot be given Cursio's tools says why in one line under its name, and Droid, Antigravity and Gemini CLI can now be given them, each by its own `mcp add` command
+- `cursio workflow` keeps where a run of several steps stands in the session server, so that it outlives a restart of Cursio (a run that was at work then is read back as `interrupted`, and its agent takes it up again with `cursio workflow resume`), and the Thread shows the run in its `Agents` card with `Stop` and `Continue`
+- The scripting guide has a recipe for the Shortcuts app: its `Run Shell Script` action runs `cursio ps`, `cursio send` and `cursio run` to list the panes, type into one and read what a command wrote
+- What you turn on of a Python or a Node plugin is its script files, the copy of the SDK among them, so one that has script files beside its program asks to be turned on once more, and an edit of any of them asks again
+
+### Keys
+
+- On a Mac `Close tab` is `⌥⌘W` and `⇧⌘W` is `Close window`, next and previous tab are `⇧⌘]` and `⇧⌘[`, and `⌃Tab` opens the list of recent agents; the first start of this version asks for each of them that you did not change, `Keep` the old key or `Use` the new one
+- One key can run several commands one after another (`[[key_commands]]`), `Key sequence hints` (Settings, Keyboard) turns off the small card that lists what the next key does, and the key recorder says when a chord is one that the system keeps
+- `⌃J` and `⌃K` move the highlight of the palette's lists as `⌃N` and `⌃P` do, and `⌘Return` on a command that has a key goes to the recorder of that key
+
+### Looks
+
+- Eight looks of Cursio's own colours (Ember, Moss, Graphite, Amethyst, Rosewood, Lagoon, Wisteria, Pebble) join the list, and Cursio Dark has a neutral grey with a light blue accent
+- The looks of the window are one block in Settings, Appearance, with a strip of cards for Light Mode and one for Dark Mode
+- The panes of a tab can stand on one `Sheet` cut by thin lines (`Panes stand on` in Settings, Terminal; the other choice is `Cards`): `Lines of a sheet` runs them `Between panes` or `Top to bottom` of the window and `Tone of the lines` makes them `Automatic`, `Darker` or `Lighter` than the surface; a Classic card casts one soft shadow in Dark and in Light
+- `Extended palette in dark themes` and `Extended palette in light themes` (Settings, Terminal) make the colours 16 to 255 of a program's palette from the look in use, in place of xterm's fixed ones
+
+### Language
+
+- The window's words are English unless `Display language` (Settings, General; `language` in the file) says `Русский` or `Automatic`, and Russian covers about half of the window's texts (3,800 rows in place of about 140); a place that has no Russian words yet stays English
+- `Display language` (Settings, General) is `English`, `Русский` or `Automatic`, and a quiet line under it says that the choice applies the next time Cursio opens
+
+### Updates
+
+- General opens with an `Updates` card that checks for updates and says when it last checked, and `Update channel` says under it the line of the channel that is chosen, in place of one line for both
+
 ## 0.1.0-alpha.5 - 2026-11-22
 
 ### In short
@@ -123,7 +441,6 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - The line `The adapter is 2.3.0, this Cursio uses 2.6.0` on an agent's row has one button, `Move now`, that moves the adapter in the background, and a window that starts moves a pinned adapter by itself.
 - omp: a Thread of omp signs omp in itself, over omp's own login; omp's IRC messages are quiet notes with who wrote and what, its tables are tables, and a slash reply such as `/context` is a card titled with the command. A multi-tick question of omp 19 is one card with its ticks, answered with `Send`, and an ask that omp 19.1.0 makes in a way this build does not know is cancelled and the Thread says so.
 - Where Cursio's tools are on for a Thread, Cursor Agent is given Cursio's own question tool at the Thread's address, so that a question with ticks and a line of your own comes as a card and not as a paragraph of its reply.
-- The adapter that Claude Code speaks through is now `claude-agent-acp` 0.112.0 (it was 0.102.0) and the one of Codex is `codex-acp` 2.12.0 (it was 2.6.0). The two list a Thread's options in another order than before, and Cursio finds the mode, the model, the effort and Fast mode by what each is and never by where it stands in the list.
 
 ### Browser
 
@@ -165,8 +482,6 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - A plugin can bring scenes of its own for the room of an empty Thread (data only: layers of pictures, with a parallax that follows the pointer). Settings, Appearance lists them with a small preview before each name, and `Scene parallax` stands under the background while one is chosen.
 - A plugin's panel can hold an image, and a plugin can put one chip beside the title of a pane's head.
 - `cursio plugin remove` and a `Remove` button take a plugin away for good, which only a person outside an agent pane may do.
-- A plugin can be a Python or a Node script: `cursio plugin new ID --python` or `--node` makes one that runs as it is (Python 3.8 or newer, Node 18 or newer, no compiler and nothing to build), with the same host calls and events as a Rust one, and `cursio plugin --skill` and the `cursio-plugins` skill of the Library tell an agent which language to pick. `--rust` is still the default.
-- What you turn on of a Python or a Node plugin is its script files, the copy of the SDK among them, so one that has script files beside its program asks to be turned on once more, and one edit of any of them asks again.
 - A plugin can ask to check each turn at its end (`checks_turns` in its manifest): the server keeps `Done` while the plugins are asked, a hold is `Needs you` with its reason on the rail and in the Thread, and `Done anyway` is the one release. A plugin can say No, and only No, at a helper's permission ask, and its notice can carry a button that runs one of its commands once.
 - An agent with Cursio's tools can ask you for a secret with `request_secret`: a card takes each one in a hidden line and writes it to a `.env` file of the project, and the agent is told the names and never a value.
 
@@ -501,7 +816,7 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - `Back` and `Forward` go through the places you have been in (the palette, the Window menu, ⌥⌘[ and ⌥⌘]), and Settings has two quiet buttons of its own for the pages you visited. `F6` and `⇧F6` (⌥F6 in a terminal) move the keyboard from one area to the next (the tab list, Sessions, the panes, the Files panel) with a ring round it, and ⌘, pressed again closes Settings.
 - ⌘-click and ⇧-click choose several tabs, and the x of a chosen tab or ⌘W closes them all. `Move tab up` and `Move tab down` (keys and palette) move a tab in the vertical list, a whole project can be dragged by its heading, and closing the tab in front shows the tab you came from.
 - `autobalance_panes` keeps a tab's panes even as they open and close, `fade_inactive` fades the panes that are not in front, and `focus_follows_mouse` gives a pane the keyboard when the pointer moves over it. `focus_border_color`, `focus_border_strength` and `focus_border_animation` set the line round the pane in front, and `pane_style` (`comfortable` or `compact`) sets the height and padding of a pane's head.
-- `tab_icon_colour` (`always`, `active_panes`, `active_tabs` or `never`) says when the icon of a tab shows its colour, `tabs_fill` stretches the tabs of the strip to equal widths, and `shell_icons` (`drawn` or `plain`) says what a pane with no agent wears; twelve more programs have a drawn icon. `tab_numbers` shows the number of its key on each of the first nine tabs once ⌘ has been held for 0.7 s, and is on at first; `tab_bounce` hops the icon of a tab behind when its agent ends its turn or asks, and is off at first.
+- `tab_icon_colour` (`always`, `active_panes`, `active_tabs` or `never`) says when the icon of a tab shows its colour, `tabs_fill` stretches the tabs of the strip to equal widths, and `shell_icons` (`drawn` or `plain`) says what a pane with no agent wears; twelve more programs have a drawn icon. `tab_numbers` shows the number of its key on each of the first nine tabs while ⌘ is held for 0.4 s, and `tab_bounce` hops the icon of a tab behind when its agent ends its turn or asks; both are off at first.
 - `Mute tab` and `Unmute tab` (after `Pin tab` in a tab's menu) mute one tab: a crossed bell shows on its chip or row, and it gives no banner, sound or Dock number while its dot stays.
 - The eye's list can be ordered by session or with what needs you first (`Group by` in the eye's menu, `eye_group`). `activity_idle` keeps a tab for a program that runs or ended unseen, and `activity_each_process` lists a line for each busy pane of a tab; both are off at first.
 - A name that you typed is never replaced by `cursio name`, `agents_name_tabs` (off at first) asks an agent to name its own tab, and `tab_title` (`shell` or `generated`) says whether a tab takes the program's own title or the running program and its folder. A program run through `sudo`, `env`, `nice`, `nohup`, `caffeinate`, `doas`, `time` or `command` is called by the command it runs.

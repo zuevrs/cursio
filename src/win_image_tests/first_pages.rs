@@ -73,8 +73,10 @@ fn the_first_pages_say_that_windows_runs_it_which_cards_offer_what_and_that_open
 
     // The changelog of the version says in one line what a PC is shown to get an agent and what it is told of Node.js, and its older line about the cards that offer their
     // `npm` line names Claude Code with the other two.
+    // Mended to the new fact at alpha.6's cut: the newest section is alpha.6's, which tells what changed on Windows since alpha.5 and has no line about Node.js (that line is alpha.5's), so the
+    // section is taken by its heading and not by its place.
     let changelog = unix(&read("CHANGELOG.md"));
-    let version = part(&changelog, "\n## ", "\n## ");
+    let version = part(&changelog, "\n## 0.1.0-alpha.5 - ", "\n## ");
     let section = part(version, "\n### Windows\n", "\n### ");
     let node: Vec<&str> = section.lines().filter(|line| line.contains("Node.js")).collect();
     let [one] = node.as_slice() else { panic!("one line of the Windows part of the changelog speaks of Node.js: {node:?}") };

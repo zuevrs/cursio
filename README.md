@@ -22,7 +22,7 @@ There is a one-line installer too, `release/install.sh`. It fetches the release'
 A release has a build for Macs with an Intel processor only when `Cursio-<version>-x86_64.dmg` is on its page, and that file is made when someone asks for it.
 Intel Mac or Windows on ARM? Open an issue on the [Issues page](https://github.com/zuevrs/cursio/issues). Cursio has not been tried on either, so you would be the first, and how many people ask tells us whether to build for them.
 
-This is an alpha (`0.1.0-alpha.5`), free under the [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) licence, as you choose, and [NOTICES.md](NOTICES.md) has the licences of the software inside the app. It is not signed with an Apple developer account yet, so macOS stops the disk image once: [docs/INSTALL.md](docs/INSTALL.md) has the checksum and the steps. The coding agents are not in the app: install the ones you use, and Cursio finds them on your Mac.
+This is an alpha (`0.1.0-alpha.6`), free under the [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) licence, as you choose, and [NOTICES.md](NOTICES.md) has the licences of the software inside the app. It is not signed with an Apple developer account yet, so macOS stops the disk image once: [docs/INSTALL.md](docs/INSTALL.md) has the checksum and the steps. The coding agents are not in the app: install the ones you use, and Cursio finds them on your Mac.
 
 On a PC? There is a first build for 64-bit Windows 11, and it has been run on no other Windows: [what does not work yet](docs/WINDOWS.md#what-does-not-work-yet) has the steps and the list.
 
