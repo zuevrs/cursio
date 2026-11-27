@@ -580,14 +580,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`Swing::wants_frame` is false when the pointer is read as at rest and the angle has come to where it goes, with a stepped clock and where motion is not wanted; a pill that is carried and not moved asks nothing",
     },
-    // A NEW row (b2341): the chip or the pill of a tab that is carried far from its row grows into the picture of the window it would become.
+    // A NEW row (b2341): the chip or the pill of a tab that is carried far from its row grows into the picture of the window it would become. Mended to the new fact (b4148): the morph is 0.1 s on a
+    // smoothstep, as Rex's preview is, and it runs back where the pointer comes back, so it asks while it is on its way in either direction (it was 0.18667 s, forward only).
     Row {
         file: "src/tabs/tear.rs",
         calls: 1,
-        what: "the chip of a tab on the strip, or its pill in the list, carried far from its row grows into the card of the window it would become (0.18667 s, the ease of a window's entrance)",
+        what: "the chip of a tab on the strip, or its pill in the list, carried far from its row grows into the card of the window it would become, and shrinks back where the pointer comes back (0.1 s each way, a smoothstep)",
         when: When::Moving,
         rate: Rate::Refresh,
-        reason: "`Torn::grown` asks only until the picture is whole, 0.18667 s after the tab got far enough, and never with a stepped clock or where motion is not wanted (the picture is whole at once); a tab that is carried near its row, or not carried, asks nothing",
+        reason: "`Torn::grown` asks only while the picture is on its way, 0.1 s after the tab got far enough or came back, and never with a stepped clock or where motion is not wanted (the picture is whole or gone at once); a tab that is carried near its row, or not carried, asks nothing",
     },
     // The sample under the Cursor rows of the Terminal page (b3458): a cursor on a few commands that plays a named look of the trail.
     Row {

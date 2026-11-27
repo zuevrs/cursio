@@ -109,8 +109,13 @@ fn the_chip_of_an_agent_in_front_is_the_picture_of_a_window_where_it_would_be_to
     assert!((grown[0] + grown[2] / 2.0 - far.0).abs() <= 1.5, "the pointer is in the middle of it, across: {grown:?} at {far:?}");
     assert!((0.0..60.0).contains(&(far.1 - grown[1])), "and on its bar: {grown:?} at {far:?}");
 
-    // Brought back to the strip it is the chip again, and carried far again it grows from the chip again.
+    // Brought back to the strip it shrinks into the chip as it grew (Rex's morph runs both ways), and carried far again it grows from the chip again. Mended to the new fact (b4148): the chip
+    // was back in the frame in which the pointer came back; the picture now goes back into it, so it is the chip once the morph has run.
     glide(cx, handle, along);
+    if crate::widgets::moves() {
+        assert!(place(cx, handle, "tab-tear").is_some(), "back at the strip the picture is on its way into the chip, and not gone at once");
+    }
+    settle(cx, handle);
     assert!(place(cx, handle, "tab-tear").is_none() && place(cx, handle, "tab-ghost").is_some(), "back at the strip it is a chip");
     glide(cx, handle, far);
     let again = place(cx, handle, "tab-tear").expect("far again it is the window again");
@@ -217,6 +222,8 @@ fn the_pill_of_an_agent_in_the_list_is_the_picture_of_a_window_far_from_the_list
     list_glide(cx, &opened, far);
     assert!(place(cx, opened.1, "tab-tear").is_some(), "far from the list it is the window it would become");
     list_glide(cx, &opened, (list[0] + list[2] / 2.0, list[1] + list[3] / 2.0));
+    // Mended to the new fact (b4148): the pill was back in the frame in which the pointer came back; the picture now goes back into it as it grew, so it is the pill once the morph has run.
+    list_settle(cx, &opened);
     assert!(place(cx, opened.1, "tab-tear").is_none(), "back over the list it is the pill again");
     list_glide(cx, &opened, far);
     list_release(cx, &opened, far);

@@ -350,13 +350,13 @@ impl HookGhost {
         self
     }
 
-    /// The picture of the window that the tab would become, while it would be torn out where the pointer is; none while it would not.
+    /// The picture of the window that the tab would become, while it would be torn out where the pointer is; where it would not any more it shrinks back into the pill, and there is none.
     fn torn_picture(&mut self, window: &mut Window) -> Option<gpui_kit::AnyElement> {
         let torn = self.tears.as_ref().is_some_and(|torn| torn.get());
         let grown = self.growth.grown(torn, window)?;
         let view = window.viewport_size();
         let size = crate::tabs::tear::picture_size((crate::scale::design(f32::from(view.width)), crate::scale::design(f32::from(view.height))));
-        let pill = (140.0, crate::tabs::HEIGHT + 4.0);
+        let pill = crate::tabs::tear::Chip { size: (140.0, crate::tabs::HEIGHT + 4.0), corner: design::POP.radius };
         Some(crate::tabs::tear::picture(self.label.clone(), &self.theme, pill, size, grown, (crate::scale::design(self.grab.0), crate::scale::design(self.grab.1))))
     }
 

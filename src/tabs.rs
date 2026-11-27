@@ -995,12 +995,13 @@ impl TabGhost {
         self
     }
 
-    /// The picture of the window that the tab would become, while it would be torn out where the pointer is: none while it would not, and the next time it would it grows from the chip again.
+    /// The picture of the window that the tab would become, while it would be torn out where the pointer is: where it would not any more the picture shrinks back into the chip (`tear::MORPH`) and
+    /// there is none, and the next time it would be torn it grows from the chip again.
     fn torn_picture(&mut self, window: &mut Window) -> Option<gpui_kit::AnyElement> {
         let torn = self.tears.as_ref().is_some_and(|torn| torn.get());
         let grown = self.growth.grown(torn, window)?;
         let (grab, drawn) = self.hold.as_ref().map_or(((0.0, 0.0), (0.0, 0.0)), |hold| (hold.grab, hold.size.get()));
-        let chip = (if drawn.0 > 0.0 { crate::scale::design(drawn.0) } else { 80.0 }, self.height);
+        let chip = tear::Chip { size: (if drawn.0 > 0.0 { crate::scale::design(drawn.0) } else { 80.0 }, self.height), corner: design::capsule_corner(self.height) };
         let view = window.viewport_size();
         let size = tear::picture_size((crate::scale::design(f32::from(view.width)), crate::scale::design(f32::from(view.height))));
         Some(tear::picture(self.label.clone(), &self.theme, chip, size, grown, (crate::scale::design(grab.0), crate::scale::design(grab.1))))
