@@ -1075,6 +1075,7 @@ impl RenderOnce for MessageScroller {
         let list = list(list_state.clone(), move |index, window, cx| {
             #[cfg(test)]
             rows_asked::one();
+            crate::frame_log::count("rows-built");
             // A row that is not among the rows in sight is laid out for the list's overdraw only, and its disclosures are drawn as they are (`motion::out_of_sight`).
             let built = super::motion::out_of_sight(!sight.contains(&index), || renderer(index, window, cx));
             let row = div()
