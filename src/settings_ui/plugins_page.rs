@@ -614,14 +614,14 @@ impl SettingsView {
                 .bg(tint.opacity(0.14))
                 .child(SharedString::from(words))
         });
-        // A plugin that comes with Cursio says so in a quiet capsule of its own, before its status: where it comes from is no state of it.
+        // A plugin that comes with Cursio says so in a quiet chip of its own, before its status: where it comes from is no state of it but the kind of it, which is a rectangle of the ladder.
         let included = plugin.included.then(|| {
             named(
                 div()
                     .flex_none()
                     .h(px(20.0))
                     .px(px(8.0))
-                    .rounded_full()
+                    .rounded(px(crate::design::R_SMALL))
                     .flex()
                     .items_center()
                     .text_size(px(11.5))

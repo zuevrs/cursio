@@ -148,13 +148,10 @@ if [ "${CURSIO_SHIPPED_PLUGINS:-1}" != "0" ]; then
         fi
         mkdir -p "$shipped/$name"
         cp "$src/plugin.toml" "$shipped/$name/plugin.toml"
-        (cd "$src" && find . -path ./tools -prune -o -name '*.luau' -type f -print) | while IFS= read -r file; do
+        (cd "$src" && find . -path ./tools -prune -o -type f \( -name '*.luau' -o \( -path './img/*' ! -name '.*' \) \) -print) | while IFS= read -r file; do
             mkdir -p "$shipped/$name/$(dirname "$file")"
             cp "$src/$file" "$shipped/$name/$file"
         done
-        if [ -d "$src/img" ]; then
-            cp -R "$src/img" "$shipped/$name/img"
-        fi
         title=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$src/plugin.toml" | head -1)
         about=$(sed -n 's/^description = "\(.*\)"$/\1/p' "$src/plugin.toml" | head -1)
         printf '[[plugin]]\nid = "%s"\nname = "%s"\ndescription = "%s"\nsource = "plugins/%s"\n\n' "$name" "$title" "$about" "$name" >> "$shipped/index.toml"

@@ -313,8 +313,9 @@ fn cargo_is_run_with_the_lock_in_every_workflow() {
 }
 
 /// What is copied into the app, named one by one: the program, two icons, the two programs for Linux computers and the one for Windows computers
-/// (`bundle.sh`; the last is the file that a Windows computer made, put in as it is), and the compiled
-/// icon (`icon/put_icon.sh`, which `bundle.sh` runs: the file that `actool` has just compiled, or the finished one that is kept in the tree).
+/// (`bundle.sh`; the last is the file that a Windows computer made, put in as it is), the manifest, the Luau files and the pictures of each plugin that
+/// `plugins/SHIPPED` names, and the compiled icon (`icon/put_icon.sh`, which `bundle.sh` runs: the file that `actool` has just compiled, or the finished
+/// one that is kept in the tree).
 /// A copy of a folder or of a pattern would put a `.git`, a `.par` or a fixture in the dmg without a line that says so; this fails when one is added.
 #[test]
 fn the_app_is_made_of_named_files_alone() {
@@ -331,11 +332,18 @@ fn the_app_is_made_of_named_files_alone() {
         r#"cp "$target/linux/$triple/release/cursio" "$app/Contents/Resources/remote/cursio-linux-$arch""#,
         // The program for Windows computers is one more named file, since the app carries it for "Install there" (b2450): the pin is mended to that fact.
         r#"cp "$CURSIO_WINDOWS_EXE" "$app/Contents/Resources/remote/cursio-windows-x86_64.exe""#,
+        // The plugins that come with the app (`plugins/SHIPPED` names the folders of `plugins/`): of each its manifest, and the files that the one `find` below names, which are its Luau code and
+        // the pictures under its `img` (never its `tools` folder, never a file that begins with a dot). No folder and no pattern is copied.
+        r#"cp "$src/plugin.toml" "$shipped/$name/plugin.toml""#,
+        r#"cp "$src/$file" "$shipped/$name/$file""#,
     ]
     .iter()
     .map(|line| line.to_string())
     .collect();
     assert_eq!(copies(&bundle, "cp "), expected, "bundle.sh copies something else into the app");
+    let finds = copies(&bundle, r#"(cd "$src" && find "#);
+    let named = r#"(cd "$src" && find . -path ./tools -prune -o -type f \( -name '*.luau' -o \( -path './img/*' ! -name '.*' \) \) -print) | while IFS= read -r file; do"#;
+    assert_eq!(finds, BTreeSet::from([named.to_string()]), "bundle.sh takes more or less than the Luau files and the pictures of a plugin that comes with the app");
     let programs: BTreeSet<String> =
         [r#"program="$target/release/cursio""#, r#"program="$target/$cargo_target/release/cursio""#].iter().map(|line| line.to_string()).collect();
     assert_eq!(copies(&bundle, "program="), programs, "bundle.sh takes the program of the app from a place that is not one of the two named ones");
