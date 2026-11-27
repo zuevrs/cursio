@@ -142,17 +142,16 @@ impl Workspace {
         let theme = self.theme;
         let Some(pane) = self.panes.get(&id) else { return Vec::new() };
         let Some(replay) = pane.view.read(cx).replay.as_ref().filter(|replay| replay.back()) else { return Vec::new() };
+        // The veil and the plate cover the room round the screen as well (`pane_body` gives the screen's view the room as padding), so that no edge of another grey is left where the screen stops.
+        let (side, foot) = (self.config.terminal.room_x(), self.config.terminal.room_y());
+        let whole = move || div().absolute().top_0().left(px(-side)).right(px(-side)).bottom(px(-foot));
         let mut layer = Vec::new();
         match replay.past() {
             Some(Past::Picture(screen)) => layer.push(
                 div().absolute().top_0().left_0().size_full().occlude().child(crate::replay_ui::picture(pane.view.clone(), screen.clone())).into_any_element(),
             ),
             Some(Past::Nothing) => layer.push(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
+                whole()
                     .occlude()
                     .bg(theme.card)
                     .flex()
@@ -165,7 +164,7 @@ impl Workspace {
             ),
             None => {}
         }
-        layer.push(div().absolute().top_0().left_0().size_full().bg(theme.card.opacity(0.14)).into_any_element());
+        layer.push(whole().bg(theme.card.opacity(0.14)).into_any_element());
         layer
     }
 
