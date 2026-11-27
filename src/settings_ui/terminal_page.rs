@@ -665,7 +665,7 @@ impl SettingsView {
         // list the choices are made from, so a background that is added to it is one more word of the chip: five are a chip and a list under it, `controls::select`). A scene whose plugin
         // is off is not in the list, and the chip shows what the Thread draws instead, while the file keeps the key it has (`backdrops::shown`).
         // Where a plugin gives a scene each name of the list has a preview before it (`scene_rows.rs`).
-        let thread_background = self.thread_background_control(cx);
+        let thread_background = self.thread_background_control("thread-background".to_string(), cx);
         // Whether each pane's card stands on a layer of glass of its own (`pane_glass`): a switch, off until the file says on.
         let pane_glass = self.switch("pane-glass", config.pane_glass, Pick::PaneGlass, cx);
         // How far the words of the window stand from what is behind them (`text_contrast`, b2025): every look as it is, or its three steps of words taken further towards white (a dark look) or black.

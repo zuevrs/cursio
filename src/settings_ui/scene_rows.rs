@@ -40,31 +40,62 @@ fn step_words(step: Follow) -> &'static str {
 /// How big the picture of the background in use is in a row, in points: the room of the Thread in miniature (`backdrops::THUMB_ROOM` is its shape), as tall as a button and a half.
 const THUMB: (f32, f32) = (72.0, 45.0);
 
+/// Whether the plugin `plugin` gives a scene to the list of backgrounds (an entry that is drawn from data and names it): the card of such a plugin on the Plugins page has the row `Scene`, and opens
+/// even where the plugin declares no setting of its own.
+pub(super) fn gives_scenes(list: &[Backdrop], plugin: &str) -> bool {
+    list.iter().any(|entry| matches!(&entry.draw, Draw::Scene(scene) if scene.plugin == plugin))
+}
+
 impl SettingsView {
-    /// The control of the row `Empty Thread background`: the picture of the one that stands (`backdrops::shown`: a scene whose plugin is off is not in the list, and the row shows what the Thread draws
-    /// instead), its name and `Choose...`. Its parts are known to scripts as `thread-background-thumb`, `thread-background-WORD` (the name, made of the name as the chips make their slugs) and
-    /// `thread-background-choose`.
-    pub(super) fn thread_background_control(&self, cx: &mut Context<Self>) -> Div {
+    /// The control of the row `Empty Thread background` and of the row `Scene` of a plugin's card: the picture of the one that stands (`backdrops::shown`: a scene whose plugin is off is not in the list,
+    /// and the row shows what the Thread draws instead), its name and `Choose...`. Its parts are known to scripts as `NAME-thumb`, `NAME-WORD` (the name of the background, made as the chips make their
+    /// slugs) and `NAME-choose`, where `NAME` is `thread-background` for the page's row and `plugin-scene-ID` for a plugin's.
+    pub(super) fn thread_background_control(&self, name: String, cx: &mut Context<Self>) -> Div {
         let list = backdrops::all();
         let shown = backdrops::shown(&self.config.thread_background);
         let at = list.iter().position(|entry| entry.setting() == shown).unwrap_or(0);
         // Two scenes of one name from two plugins would read alike, so each says its plugin (`backdrops::labels`); where no two are alike the words are the entry's own.
         let label = backdrops::labels(&list).into_iter().nth(at).unwrap_or_default();
-        self.scene_chooser("thread-background", &list[at], label, cx)
+        self.scene_chooser(name, &list[at], label, cx)
     }
 
     /// The picture of a background, its name and `Choose...`, which asks the window for the card that chooses (`SettingsEvent::ChooseScene`): the control of the row of this page and of the row of a plugin's
     /// card. `name` is what a script calls the parts by: `NAME-thumb`, `NAME-WORD` for the name and `NAME-choose` for the button.
-    pub(super) fn scene_chooser(&self, name: &'static str, entry: &Backdrop, label: SharedString, cx: &mut Context<Self>) -> Div {
+    fn scene_chooser(&self, name: String, entry: &Backdrop, label: SharedString, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
-        let picture = named(div().flex_none().w(px(THUMB.0)).h(px(THUMB.1)).child(scene_card::thumbnail(entry, &theme)), move || format!("{name}-thumb"));
+        let thumb_name = format!("{name}-thumb");
+        let picture = named(div().flex_none().w(px(THUMB.0)).h(px(THUMB.1)).child(scene_card::thumbnail(entry, &theme)), move || thumb_name);
         let slug = crate::probe::slug(&label, || label.to_string());
-        let words = named(div().min_w_0().truncate().text_size(px(13.0)).text_color(theme.text).child(label), move || format!("{name}-{slug}"));
+        let words_name = format!("{name}-{slug}");
+        let words = named(div().min_w_0().truncate().text_size(px(13.0)).text_color(theme.text).child(label), move || words_name);
+        let choose_name = format!("{name}-choose");
         let choose = named(
-            widgets::button(format!("{name}-choose"), tr!("Choose\u{2026}"), Kind::Secondary, theme).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::ChooseScene))),
-            move || format!("{name}-choose"),
+            widgets::button(SharedString::from(choose_name.clone()), tr!("Choose\u{2026}"), Kind::Secondary, theme).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::ChooseScene))),
+            move || choose_name,
         );
         div().flex().items_center().gap(px(controls::SM)).child(picture).child(words).child(choose)
+    }
+
+    /// The row `Scene` of the card of a plugin on the Plugins page: the picture and the name of what stands behind the Threads now, and `Choose...`, which asks for the very card of the row
+    /// `Thread background` (one chooser). It is the card of a plugin that gives scenes, above the settings that the plugin declares (`Scene parallax` among them), and it stands as one of them
+    /// does: the words beside the control, or the control under them in a narrow window. Its parts are `plugin-scene-ID-thumb`, `plugin-scene-ID-WORD` and `plugin-scene-ID-choose`.
+    pub(super) fn plugin_scene_row(&self, plugin: &str, stacked: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !gives_scenes(&backdrops::all(), plugin) {
+            return None;
+        }
+        let theme = self.theme;
+        let control = self.thread_background_control(format!("plugin-scene-{plugin}"), cx);
+        let words = div()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(div().text_size(px(13.0)).text_color(theme.text).child(SharedString::from(tr!("Scene"))))
+            .child(div().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(tr!(terminal_page::THREAD_BACKGROUND_ABOUT))));
+        Some(if stacked {
+            div().w_full().flex().flex_col().items_start().gap(px(controls::XS)).child(words.w_full()).child(control).into_any_element()
+        } else {
+            div().w_full().flex().items_center().gap(px(controls::MD)).child(words.flex_1()).child(control).into_any_element()
+        })
     }
 
     /// The scene that the Thread draws now, when it is a plugin's and that plugin offers steps in its own `[[settings]]`: the row `Scene parallax` is for it and for no other.
