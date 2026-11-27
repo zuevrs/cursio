@@ -275,7 +275,7 @@ pub(super) fn port_of(addr: SocketAddr, wait: Duration) -> Port {
     let got = stream.read(&mut first).unwrap_or(0);
     let said = String::from_utf8_lossy(&first[..got]);
     match said.lines().next().map(str::trim) {
-        Some(line) if line.starts_with("SSH-") => Port::Ssh(line.chars().take(80).collect()),
+        Some(line) if line.starts_with("SSH-") => Port::Ssh(crate::graphemes::head(line, 80).to_string()),
         _ => Port::Other,
     }
 }
