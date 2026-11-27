@@ -159,7 +159,7 @@ fn a_thread_never_answered_here_is_offered_nothing(cx: &mut TestAppContext) {
     tell(cx, handle, &terminal, &view, vec![user("an old question"), said("An old answer."), done()]);
     pass(cx, handle, &view, 30 * MINUTE);
     let found = boxes(cx, handle);
-    assert!(!card_is_up(&found), "nobody here knows when it was last used: the question before a cold resume is what such a Thread has: {:?}", names(&found));
+    assert!(!card_is_up(&found), "nobody here knows when it was last used, so nothing is offered: {:?}", names(&found));
 }
 
 #[gpui_kit::test]
