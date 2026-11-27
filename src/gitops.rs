@@ -2119,6 +2119,12 @@ fn track(said: &str) -> (usize, usize) {
     (count("ahead"), count("behind"))
 }
 
+/// Whether a ref of a remote, as it is named past `refs/remotes/`, is the `HEAD` of that remote (`origin/HEAD`): the symbolic ref that points at the branch the remote has checked out (that
+/// branch is listed under its own name). A branch that is only called `HEAD` at the end of a longer name (`origin/team/HEAD`) is a branch like any other.
+pub(crate) fn is_remote_head(past_remotes: &str) -> bool {
+    past_remotes.strip_suffix("/HEAD").is_some_and(|remote| !remote.is_empty() && !remote.contains('/'))
+}
+
 /// What `git for-each-ref` said, in the format that `branches` asks for.
 pub fn parse_branches(said: &str) -> Vec<BranchRef> {
     let mut found = Vec::new();
@@ -2135,8 +2141,8 @@ pub fn parse_branches(said: &str) -> Vec<BranchRef> {
         else {
             continue;
         };
-        // The one that a remote's `HEAD` points at is not a branch of its own.
-        if full.ends_with("/HEAD") {
+        // The one that a remote's `HEAD` points at is not a branch of its own; a branch that is called `HEAD` at the end of a longer name (`team/HEAD`) is.
+        if full.strip_prefix("refs/remotes/").is_some_and(is_remote_head) {
             continue;
         }
         let (ahead, behind) = track(tracked);
@@ -3106,6 +3112,17 @@ mod tests {
         for name in ["", "-d", "--detach", "a..b", "a b", "a~1", "a^", "a:b", "a?", "a*", "a[", "a\\b", "x@{u}", "dir/", "end.", "a\nb"] {
             assert!(!branch_name(name), "{name:?}");
         }
+    }
+
+    #[test]
+    fn a_branch_that_is_called_head_at_the_end_of_a_longer_name_is_a_branch_and_only_the_head_that_a_remote_points_with_is_not() {
+        let said = "\x1frefs/heads/team/HEAD\x1fteam/HEAD\x1f\x1f\x1faaa1\x1f1700000100\x1fa branch of the project\x1e\n\
+                    \x1frefs/remotes/origin/HEAD\x1forigin\x1f\x1f\x1fccc3\x1f1700000010\x1fx\x1e\n\
+                    \x1frefs/remotes/origin/team/HEAD\x1forigin/team/HEAD\x1f\x1f\x1fddd4\x1f1700000020\x1fa branch of the remote\x1e\n";
+        let branches = parse_branches(said);
+        let names: Vec<(&str, bool)> = branches.iter().map(|branch| (branch.name.as_str(), branch.remote)).collect();
+        assert_eq!(names, [("team/HEAD", false), ("origin/team/HEAD", true)], "the two that are called HEAD at the end of a name are branches, and the remote's own HEAD is none");
+        assert_eq!(branches[1].switch_name(), "team/HEAD", "to go to the remote's branch is to go to the name past the remote's");
     }
 
     // ---- running a program -------------------------------------------------------

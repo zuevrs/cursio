@@ -1478,7 +1478,7 @@ fn collect_packed_refs(packed_path: &Path, out: &mut Vec<Candidate>) {
         if let Some(branch) = ref_path.strip_prefix("refs/heads/") {
             out.push(Candidate::with_group(branch, "branch", "branches", false));
         } else if let Some(remote) = ref_path.strip_prefix("refs/remotes/") {
-            if !remote.ends_with("/HEAD") {
+            if !crate::gitops::is_remote_head(remote) {
                 out.push(Candidate::with_group(remote, "remote branch", "remotes", false));
             }
         } else if let Some(tag) = ref_path.strip_prefix("refs/tags/") {
@@ -2512,6 +2512,30 @@ mod tests {
         let cursio_subs = ask_in("cursio w");
         assert_eq!(words(&cursio_subs), ["worktree"]);
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_packed_branch_of_a_remote_that_is_called_head_at_the_end_of_a_longer_name_is_offered_and_the_head_of_the_remote_is_not() {
+        let root = std::env::temp_dir().join(format!("cursio-packed-heads-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let git_dir = root.join(".git");
+        std::fs::create_dir_all(&git_dir).unwrap();
+        std::fs::write(
+            git_dir.join("packed-refs"),
+            "# pack-refs with: peeled fully-peeled sorted\n\
+             0000 refs/heads/team/HEAD\n\
+             0000 refs/remotes/origin/HEAD\n\
+             0000 refs/remotes/origin/main\n\
+             0000 refs/remotes/origin/team/HEAD\n",
+        )
+        .unwrap();
+        let found = git_refs_in(&root);
+        let remote: Vec<&str> = found.iter().filter(|candidate| candidate.group == "remotes").map(|candidate| candidate.word.as_str()).collect();
+        assert!(remote.contains(&"origin/main"), "{remote:?}");
+        assert!(remote.contains(&"origin/team/HEAD"), "a branch of a remote that is called `team/HEAD` is a branch: {remote:?}");
+        assert!(!remote.contains(&"origin/HEAD"), "the head of the remote is the branch that it points at, offered under its own name: {remote:?}");
+        assert!(words(&found).contains(&"team/HEAD"), "and so is the project's: {:?}", words(&found));
         let _ = std::fs::remove_dir_all(&root);
     }
 
