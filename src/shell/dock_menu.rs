@@ -9,8 +9,9 @@ impl Shell {
     /// Makes the menu from what the rail lists and the recent projects of this Mac, and gives it to the system when it is not what the system has. A scripted window keeps what it
     /// would have given and touches no Dock icon.
     pub(super) fn keep_dock_menu(&mut self, agents: &[rail::Agent], cx: &mut Context<Self>) {
-        let projects = self.local().read(cx).dock_projects();
-        let lines = dock_menu::lines(agents, &projects, crate::procinfo::home().as_deref());
+        let workspace = self.local().read(cx);
+        let projects = workspace.dock_projects();
+        let lines = dock_menu::lines(agents, &projects, crate::procinfo::home().as_deref(), &|root| workspace.dock_label(root));
         if !self.dock.changed(lines) || self.scripted {
             return;
         }

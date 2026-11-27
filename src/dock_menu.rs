@@ -78,8 +78,9 @@ pub enum Line {
 
 /// What the menu says, from the agents the rail lists, the projects of the recent list (the latest first) and the home folder, which a project's place is said from where two have one name.
 /// New Thread and New Terminal are always there; the agents that wait come next (those that are in a pane of a window, on this computer or another: an agent that was not started in Cursio has no
-/// pane to go to, and a computer that cannot be reached has no agent that anyone knows to wait), and the projects last.
-pub fn lines(agents: &[rail::Agent], projects: &[PathBuf], home: Option<&Path>) -> Vec<Line> {
+/// pane to go to, and a computer that cannot be reached has no agent that anyone knows to wait), and the projects last, each by what the person calls it where the window draws it
+/// (`label`: `Config::project_label`, the name and the logo that it was given, or its folder's name where it was given none).
+pub fn lines(agents: &[rail::Agent], projects: &[PathBuf], home: Option<&Path>, label: &dyn Fn(&Path) -> String) -> Vec<Line> {
     let mut lines = vec![
         Line::Entry { words: tr!("New Thread").to_string(), act: Act::NewThread },
         Line::Entry { words: tr!("New Terminal").to_string(), act: Act::NewTerminal },
@@ -102,8 +103,8 @@ pub fn lines(agents: &[rail::Agent], projects: &[PathBuf], home: Option<&Path>) 
         lines.push(Line::Heading(tr!("Recent Projects").to_string()));
         for root in &shown {
             // A name that two of the listed projects have is told apart by where each is.
-            let twin = shown.iter().filter(|other| crate::projects::name_of(other) == crate::projects::name_of(root)).count() > 1;
-            let words = if twin { place_of(root, home) } else { crate::projects::name_of(root) };
+            let twin = shown.iter().filter(|other| label(other.as_path()) == label(root.as_path())).count() > 1;
+            let words = if twin { place_of(root, home) } else { label(root.as_path()) };
             lines.push(Line::Entry { words: crate::graphemes::middle(&words, MOST_WORDS), act: Act::Project((*root).clone()) });
         }
     }

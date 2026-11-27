@@ -37,5 +37,4 @@ It is the window drawn by the app's own renderer (Direct3D 11 and DirectWrite) i
 - `14_tab_overview`: the tab overview (Show All Tabs) with five tabs, a card under the pointer, the arrows. `15_board_manager`: the Board with a Manager's card and the cards of three helpers (stand-in agents).
 - `16_context_menus`: the context menu of a tab (pinned or not) and of a pane's head. `17_close_question`: the question that a close asks first (agent at work or waiting, pinned tab, restart).
 - `18_files_changes`: the Files tree (deep folder, long names, emoji, spaces), the Changes panel and the diff peek. `19_find_selection`: the find bar and the selection bar in a Terminal with long lines.
-- `20_firstrun_update`: the first-run screen and the update card (card, mark, list, Settings, About).
-- `21_pc_setup_page`: the page Set up this PC over the PC that runs it: the page while the first look is out, what the look found (its text and its picture), and the look made again with Check again.
+- `20_firstrun_update`: the first-run screen and the update card (card, mark, list, Settings, About). `21_pc_setup_page`: the page Set up this PC over the PC that runs it: while the first look is out, what it found (text and picture), and the look made again with Check again.

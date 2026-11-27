@@ -10,8 +10,9 @@ use super::*;
 
 const SHORT: [&str; 3] = ["Allow once", "Always allow", "Reject"];
 
-/// What a helper's ask puts in the middle of the pane: the composer, and the card and the row of the foot that open over it.
-const OF_THE_ASK: [&str; 3] = ["chat-field", "chat-foot-card", "chat-foot-row"];
+/// What a helper's ask puts in the middle of the pane: the composer, and the card of the foot that opens over it. The row of the foot is no part of it any more: a card whose chip stands
+/// aside with no other chip to hold stands on the field's top edge and the row is not drawn (`foot_chips`, `alone`), so the first frame of the strip is the card and the field.
+const OF_THE_ASK: [&str; 2] = ["chat-field", "chat-foot-card"];
 
 /// Eight pane heights in a row: what the pane has left is odd for one and even for the next, so the point under the block is there for one and not for the next.
 const HEIGHTS: [f32; 8] = [900.0, 901.0, 902.0, 903.0, 904.0, 905.0, 906.0, 907.0];
