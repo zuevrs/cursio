@@ -91,8 +91,10 @@ fn the_dot_of_a_picture_is_the_colour_of_how_the_agent_stands_and_a_picture_that
     let bare = picture_of(&look, None);
     for status in [Status::Needs, Status::Failed, Status::Limit, Status::Unseen, Status::Working] {
         let want = bytes_of(dot_colour(status, theme, widgets::card_painted(Place::square(128.0, widgets::tile_corner(128.0)), look.tint, &look.face, true, theme).plate));
-        assert!(count(&picture_of(&look, Some(status)), want) >= 150, "{status:?} is a dot of its own colour");
-        assert_eq!(count(&bare, want), 0, "a picture with no dot has none of {status:?}'s colour");
+        // The tile itself may have pixels near the colour of a state (48 pixels of the bare picture of the Claude tile are within three parts of Working's), so what the dot is is
+        // what the picture has MORE of that colour with it than without it, and the picture that says nothing is the one that lacks them.
+        let (with, without) = (count(&picture_of(&look, Some(status)), want), count(&bare, want));
+        assert!(with >= without + 150, "{status:?} is a dot of its own colour: {with} pixels of it with the dot, {without} in the picture with no dot");
     }
 }
 
