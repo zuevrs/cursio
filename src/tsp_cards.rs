@@ -398,9 +398,14 @@ fn truncate_utf8(mut text: String, max_bytes: usize) -> String {
     if text.len() <= max_bytes {
         return text;
     }
-    let mut end = max_bytes;
-    while end > 0 && !text.is_char_boundary(end) {
-        end -= 1;
+    // The cut is where a whole cluster ends (a flag, a family of emoji or a letter with its accents is never torn). A cluster that is longer than the whole count by itself
+    // is cut at a `char` as it always was, so that the field is not left empty.
+    let mut end = crate::graphemes::head_bytes(&text, max_bytes).len();
+    if end == 0 {
+        end = max_bytes;
+        while end > 0 && !text.is_char_boundary(end) {
+            end -= 1;
+        }
     }
     text.truncate(end);
     text
@@ -809,13 +814,8 @@ impl Node {
 
 fn preview_first_line(text: &str) -> Option<String> {
     let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
-    let mut chars = line.chars();
-    let cut: String = chars.by_ref().take(48).collect();
-    if chars.next().is_some() {
-        Some(format!("{cut}\u{2026}"))
-    } else {
-        Some(cut)
-    }
+    // A line of up to 48 letters is shown whole; a longer one ends at the last whole cluster within 48, not inside a flag, a family or a letter with its accents.
+    if line.chars().nth(48).is_none() { Some(line.to_string()) } else { Some(format!("{}\u{2026}", crate::graphemes::head(line, 48))) }
 }
 
 /// Projects all nodes in a slice into [`Card`] descriptors. Zero-cost when `nodes` is empty.
@@ -1290,6 +1290,8 @@ impl Session {
     }
 }
 
+#[cfg(test)]
+mod cut_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
