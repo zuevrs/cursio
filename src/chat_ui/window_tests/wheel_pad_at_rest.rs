@@ -1,26 +1,15 @@
 //! A finger of a pad over the Thread (`scroller.rs`, `wheel_glide`): over a list at rest it updates no entity, and over a glide it still lets go of it. The renderer that the program ships
 //! with (GPUI Fast) takes a frame for a scroll only when no listener of the wheel event updated an entity, an update that changes nothing included, so the finger's listener
-//! reads the state first and updates it only when there is a move to let go of. An update that changes nothing is not seen by the state (it notifies nobody), so the tests count what the
-//! listener did (`pad_lets_go`) as well as what the state was told.
+//! reads the state first and updates it only when there is a move to let go of. An update that changes nothing notifies nobody, so what the state is told could not show it: the tests
+//! count what the listener did (`pad_lets_go`) and read the rows.
 
 use super::scroll_scan::*;
 use super::*;
 use crate::chat_ui::scroller::pad_lets_go;
-use std::cell::Cell;
-use std::rc::Rc;
 
 /// The Thread of the tests: turns that are over, far more than the pane shows.
 fn thread() -> Scene {
     Scene { name: "pad_at_rest", history: finished(30), later: Vec::new(), front: true, find: false }
-}
-
-/// How many times the state of the list is told that it changed, from now on: the count, and the subscription that keeps it (dropping it ends the count).
-fn watch(opened: &Opened, cx: &mut TestAppContext) -> (Rc<Cell<usize>>, gpui_kit::Subscription) {
-    let state = cx.update(|cx| opened.view.read(cx).list.clone());
-    let count = Rc::new(Cell::new(0));
-    let counted = count.clone();
-    let watching = cx.update(|cx| cx.observe(&state, move |_, _| counted.set(counted.get() + 1)));
-    (count, watching)
 }
 
 /// Whether the list has a glide on its way.
@@ -29,13 +18,12 @@ fn going(opened: &Opened, cx: &mut TestAppContext) -> bool {
 }
 
 /// A swipe of a pad over a Thread that is at rest moves the rows by what the finger moved, and the listener of the wheel updates no entity for it: it reads the state, finds no move to let
-/// go of, and leaves it. The state is not told that it changed either.
+/// go of, and leaves it.
 #[gpui_kit::test]
 fn a_finger_over_a_thread_at_rest_moves_the_rows_and_updates_no_entity(cx: &mut TestAppContext) {
     let opened = thread().open(cx, BIG);
     opened.put(cx, Start::Above(400.0));
     assert!(!going(&opened, cx), "the Thread is at rest");
-    let (told, _watching) = watch(&opened, cx);
     let mut seen = opened.draw(cx);
     pad_lets_go::take();
     let mut moved = 0.0;
@@ -47,7 +35,6 @@ fn a_finger_over_a_thread_at_rest_moves_the_rows_and_updates_no_entity(cx: &mut 
     }
     assert!((moved - 60.0).abs() < 1.5, "five swipes of 12 points moved the rows by what the fingers moved: {moved}");
     assert_eq!(pad_lets_go::take(), 0, "no update of the state was made for a finger over a list at rest");
-    assert_eq!(told.get(), 0, "and the state was not told that it changed");
 }
 
 /// A finger that comes while a glide is on its way lets go of it: the state is updated once, the move is gone, and the rows are where the finger took them and stay there. The finger
