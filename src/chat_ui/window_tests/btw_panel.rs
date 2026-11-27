@@ -346,3 +346,20 @@ fn a_question_that_did_not_go_to_omp_because_the_link_is_down_stays_in_the_field
         "the words are in the field of the card, where Return asks them again: the field of the Thread let them go as a message that was sent does"
     );
 }
+
+#[gpui_kit::test]
+fn a_stop_that_did_not_go_because_the_link_dropped_leaves_the_square_live_and_a_second_press_asks_again(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = omp_thread_down(cx);
+    // The link is up while the question goes, and drops while the answer is on its way.
+    let link = crate::terminal::pretend_link_up();
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts ", Status::Running)]);
+    drawn(cx, handle, &view, 860.0, 700.0);
+    drop(link);
+    forget_told();
+    press_named(cx, handle, "btw-stop");
+    assert_eq!(said_so(), [Input::BtwCancel { topic: Some("t1".into()) }], "the stop was tried");
+    drawn(cx, handle, &view, 860.0, 700.0);
+    press_named(cx, handle, "btw-stop");
+    assert_eq!(said_so().len(), 2, "the first stop did not go, so the square is the live one still and a second press asks again: {:?}", said_so());
+}

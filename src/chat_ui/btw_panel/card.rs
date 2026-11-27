@@ -265,9 +265,10 @@ impl BtwCard {
         if self.stopping || !self.body(cx).busy {
             return;
         }
-        self.stopping = true;
         let topic = self.ui.stop_topic();
-        self.tell(&chat::Input::BtwCancel { topic }, cx);
+        // Asked once, when it went: a stop that did not (the link is down: `tell` says so under the list) leaves the square as it was, and a second press asks again, as a Stop of the
+        // Thread's own does (`ChatView::stop`).
+        self.stopping = self.tell(&chat::Input::BtwCancel { topic }, cx);
         cx.notify();
     }
 
