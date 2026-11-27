@@ -256,13 +256,16 @@ pub const REFUSAL: super::refusal::Refusal = super::refusal::Refusal::of(&["No"]
 
 /// How Codex's own screen draws what is typed and not sent (`draft_frame`, `build140` t1; mended on the real screens of Codex 0.166.0 that were
 /// captured on 2026-11-05, `real_screens/codex-0.166.0_*`, `fix203` t2): no rule, a mark before the first row and two columns of indent before the
-/// rest, ONE blank row, and under it the agent's own rows, two at most. The live box begins with `»` (`\u{bb}`); the start screen (nothing typed yet)
+/// rest, ONE blank row, and under it the agent's own rows, three at most. The live box begins with `»` (`\u{bb}`); the start screen (nothing typed yet)
 /// and a message that was sent and stays in the transcript begin with `›` (`\u{203a}`), and the older builds drew `▌`, so all three are read. The
 /// first of the rows under the box is a STATUS row (the model, its effort, the folder, and after a turn ` · ` and the title of the Thread:
 /// `GPT-6.1-Sol ultra · /work/app · Reply with PONG`), which has none of the words below, so it is known by its shape (`status_row`, `draft_frame::plain`
 /// says how and why a row of the transcript cannot be taken for it). The second is the hint row, which only an empty box has (`← for agents · ? for
 /// shortcuts`: the old word `for shortcuts` is in it already, and `for agents` is NOT a word of this card, because Claude Code's own foot says
 /// `· ← for agents` too). The older builds drew `? for shortcuts`, `⏎ send ...` and how much of the context is left there, and are read as before.
+/// The last row, from Codex 0.172.0, is the NOTICE row: while Codex has a warning to show it draws `(a warning sign) 1 warning · f2 to view` at the right
+/// of the screen under the other rows (`draft_check.py codex` met it on 2026-11-27, and `explain` said there was no prompt, for the last row was no foot
+/// row of the card and so no box was found), so it is known by its words `f2 to view` and is the third row that a box may have under it.
 /// Its empty box shows one of a few lines of its own (`Explain this codebase`, `Ask Codex to do anything`), which are never the person's words. A text
 /// that was pasted stands in the box as `[Pasted Content 1200 chars]`: the words are then not whole, and none are taken. The hand-written screens in
 /// `fixtures/draft_codex_*.txt` are the look of the builds before 0.166.0, which a Computer over ssh may still run, and stay read.
@@ -270,9 +273,9 @@ pub const DRAFT_FRAME: DraftFrame = DraftFrame {
     edge: Edge::Plain,
     marks: &["\u{203a}", "\u{bb}", "\u{258c}"],
     indent: 2,
-    foot: &["context left", "for shortcuts", "\u{23ce} send", "again to quit", "to edit previous"],
+    foot: &["context left", "for shortcuts", "\u{23ce} send", "again to quit", "to edit previous", "f2 to view"],
     status_row: true,
-    foot_rows: 2,
+    foot_rows: 3,
     ghost: false,
     placeholders: &[
         Placeholder::Line("Explain this codebase"),
