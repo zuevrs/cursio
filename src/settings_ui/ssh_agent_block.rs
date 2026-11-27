@@ -3,7 +3,7 @@
 //! A line says what the agent answers when it is asked which keys it holds, with a button that asks again (b3515).
 //! A note says that `~/.ssh/config` sets an `IdentityAgent` for some computers, where ssh follows that one and not this choice (b3516).
 //! A button opens that file (b3581).
-//! The block stands once the list has a computer, as the switch `Only online` does (`computers_items`): a page with none is as short as it was.
+//! The block stands with no computer in the list too (`computers_items`): a person who has none yet is the one who wants to know that ssh can reach their keys.
 
 use super::*;
 use crate::ssh_agent::{self, Choice, Place, Standing};
@@ -180,7 +180,7 @@ impl SettingsView {
 
     /// The page was opened: the agent is asked once (the line stays what it said until the choice or the list of computers changes, or the button is pressed).
     pub(super) fn ask_the_agent_once(&mut self, cx: &mut Context<Self>) {
-        if self.computers.agent.standing.is_none() && !self.computers.agent.asking && !self.config.machines.is_empty() {
+        if self.computers.agent.standing.is_none() && !self.computers.agent.asking {
             self.ask_the_agent(cx);
         }
     }
@@ -241,11 +241,8 @@ impl SettingsView {
 
     /// The line of the dump that scripts and tests read: the choice, and under `Custom` the path that is typed and what is at it
     /// and what the agent said
-    /// (the program's own words, never the window's). Nothing where the page has no block.
+    /// (the program's own words, never the window's).
     pub(super) fn describe_ssh_agent(&self, cx: &gpui_kit::App) -> Option<String> {
-        if self.config.machines.is_empty() {
-            return None;
-        }
         let typed = (self.config.ssh_agent == Choice::Custom).then(|| self.computers.agent.path.read(cx).text().to_string());
         let place = typed.as_deref().map(ssh_agent::place_of);
         let agent = &self.computers.agent;

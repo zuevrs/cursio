@@ -230,7 +230,8 @@ fn f6_is_the_next_areas_and_is_named_when_another_command_is_given_it(cx: &mut T
     assert!(picked.borrow().is_empty(), "nothing is written before the question is answered: {:?}", picked.borrow());
     assert!(said(cx, &view).contains("keys: asking whether new-tab takes F6 from focus-next-area"), "{}", said(cx, &view));
     touch(cx, handle, &view, "key-cancel-new-tab");
-    assert!(!said(cx, &view).contains("asking") && picked.borrow().is_empty(), "{}", said(cx, &view));
+    // MENDED to the new fact (his A1119, `computers_empty.rs`): the line of the ssh agent is in the page's description on every page now and says `asking false`, so the question of a key is told by its own line.
+    assert!(!said(cx, &view).contains("keys: asking") && picked.borrow().is_empty(), "{}", said(cx, &view));
 }
 
 #[gpui_kit::test]
@@ -245,7 +246,7 @@ fn a_key_that_another_command_has_names_it_and_is_given_only_when_replace_is_pre
     assert!(boxes.has("key-replace-split-right") && boxes.has("key-cancel-split-right"), "the page offers Replace and Cancel");
     // Cancel leaves everything as it is.
     touch(cx, handle, &view, "key-cancel-split-right");
-    assert!(!said(cx, &view).contains("asking") && picked.borrow().is_empty(), "{}", said(cx, &view));
+    assert!(!said(cx, &view).contains("keys: asking") && picked.borrow().is_empty(), "{}", said(cx, &view));
     // Replace writes both commands in one pick: the other loses the key and this one gets it.
     plus(cx, handle, &view, "split-right");
     hit(cx, handle, "cmd-t");
@@ -253,7 +254,7 @@ fn a_key_that_another_command_has_names_it_and_is_given_only_when_replace_is_pre
     let mut mine = row_of("split-right").expect("a command").default_chords().iter().map(|chord| chord.to_string()).collect::<Vec<_>>();
     mine.push("cmd-t".to_string());
     assert_eq!(*picked.borrow(), [Pick::Keys(vec![("new-tab", Some(Vec::new())), ("split-right", Some(mine))])]);
-    assert!(!said(cx, &view).contains("asking"));
+    assert!(!said(cx, &view).contains("keys: asking"));
 }
 
 #[gpui_kit::test]

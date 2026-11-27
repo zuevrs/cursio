@@ -5224,9 +5224,9 @@ impl SettingsView {
                 // The row `Only online` stands once the list has a computer (`computers_items`): the table has it under the same condition.
                 if !self.config.machines.is_empty() {
                     rows.push((tr!("Only online"), computers::only_online_about().to_string(), computers::ONLY_ONLINE_WORDS, None));
-                    // The block of the agent stands under the same condition, after that row (`computers_items`).
-                    rows.push((tr!("SSH agent"), String::new(), ssh_agent_block::SSH_AGENT_WORDS, None));
                 }
+                // The block of the agent stands with no computer too, after that row where there is one (`computers_items`).
+                rows.push((tr!("SSH agent"), String::new(), ssh_agent_block::SSH_AGENT_WORDS, None));
                 rows
             }
             Page::Schedules => self.schedules_searchable(),
