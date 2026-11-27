@@ -487,7 +487,8 @@ fn asks_while_at_work(cx: &mut TestAppContext, told: Vec<Event>, same: bool) {
         assert_eq!(
             seen.after(TURN_ENDS_MS + QUIET_AFTER_TURN_MS),
             Vec::<String>::new(),
-            "a window whose turn ended asked for frames after {QUIET_AFTER_TURN_MS} ms on a display of {hz} Hz"
+            "a window whose turn ended asked for frames after {QUIET_AFTER_TURN_MS} ms on a display of {hz} Hz; everything it asked for since the turn ended: {}",
+            seen.after(TURN_ENDS_MS).join(", ")
         );
     }
     // The same number of asks of the Thread on a display of 60 hertz and on one of 120: a timer asks, and the refresh does not. Under the agent's own words the line is silent and the Thread
