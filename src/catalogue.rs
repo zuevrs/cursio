@@ -80,8 +80,46 @@ pub fn slug(name: &str) -> String {
 
 /// A word as a shell takes it as it is, or in quotes where it has to be.
 fn shell_word(word: &str) -> String {
+    shell_word_on(word, cfg!(windows))
+}
+
+/// `shell_word` for a system (`windows`: it is a Windows). A path from a drive that is not plain (`C:\Program Files\Git\bin\bash.exe`: a `\` and a space) is put in DOUBLE quotes
+/// there: they are the quotes that all three shells of a Windows pane (a Git Bash, PowerShell and `cmd`) read as one word, where the single quotes are a letter to `cmd`, and a `'` inside
+/// them is written one way for a POSIX shell and another for PowerShell. What a double quote leaves alone is not the same in the three either (`$`, a backtick, `%` and `!`; PowerShell
+/// reads the curly quotes as quotes), and a `\` before the closing one is an escape in a Git Bash: a path that has one of those is put in quotes as any other word is.
+fn shell_word_on(word: &str, windows: bool) -> String {
     let plain = !word.is_empty() && word.chars().all(|ch| ch.is_ascii_alphanumeric() || "-_./:=@%+,".contains(ch));
-    if plain { word.to_string() } else { format!("'{}'", word.replace('\'', "'\\''")) }
+    if plain {
+        return word.to_string();
+    }
+    if windows
+        && is_drive_path(word)
+        && !word.ends_with('\\')
+        && !word.chars().any(|ch| ch.is_control() || matches!(ch, '"' | '`' | '$' | '%' | '!' | '\u{201c}' | '\u{201d}' | '\u{201e}'))
+    {
+        return format!("\"{word}\"");
+    }
+    format!("'{}'", word.replace('\'', "'\\''"))
+}
+
+/// Whether `word` is a path from a drive as Windows writes one: a letter, a colon, a `\` or a `/`, and something after them (`C:\tools\agent.exe`, `D:/x`). A place of the network
+/// (`\\server\share\agent.exe`), a path with no drive (`tools\agent.exe`) and a drive alone (`C:`, `C:\`, `C:x`) are none.
+fn is_drive_path(word: &str) -> bool {
+    let mut letters = word.chars();
+    let from_a_drive = matches!((letters.next(), letters.next(), letters.next()), (Some(drive), Some(':'), Some('\\' | '/')) if drive.is_ascii_alphabetic());
+    from_a_drive && letters.next().is_some()
+}
+
+/// Whether `word` is a path that only Windows writes and that `check_program_on` takes there: from a drive (`is_drive_path`), with the letters that the name of a folder or of a file has
+/// on a PC (spaces, the brackets of `Program Files (x86)`, the apostrophe of a person's name) and a `\` or a `/` between them, and no letter that a shell reads: no second `\`, no `:` but the
+/// drive's, no blank at either end (Windows takes it away) and no `$`, backtick, `"`, `%`, `!`, `;`, `&`, `|`, `<`, `>`, `^`, `*`, `?` or `=`.
+fn is_windows_path(word: &str) -> bool {
+    is_drive_path(word)
+        && word.trim() == word
+        && !word.ends_with(['\\', '/'])
+        && !word.contains("\\\\")
+        && !word[2..].contains(':')
+        && word.chars().all(|ch| ch.is_alphanumeric() || " -_.+@,~'()/\\:".contains(ch))
 }
 
 /// `~/x` as a path of the home folder; any other path as it is.
@@ -97,11 +135,16 @@ impl Entry {
     /// What is typed into a new shell to start it: a chat through `cursio acp` for an agent that speaks ACP (the same line the
     /// palette starts it with), and its own command for one that has a screen only.
     pub fn start_line(&self) -> String {
-        let words: Vec<String> = self.command.iter().map(|word| shell_word(word)).collect();
+        self.start_line_on(cfg!(windows))
+    }
+
+    /// `start_line` for a system (`windows`: it is a Windows, where a path from a drive is in double quotes: `shell_word_on`).
+    pub fn start_line_on(&self, windows: bool) -> String {
+        let words: Vec<String> = self.command.iter().map(|word| shell_word_on(word, windows)).collect();
         if self.kind == Kind::TerminalOnly {
             return words.join(" ");
         }
-        let cwd = self.cwd.as_deref().map(|cwd| format!(" --cwd {}", shell_word(&expand_home(cwd).to_string_lossy()))).unwrap_or_default();
+        let cwd = self.cwd.as_deref().map(|cwd| format!(" --cwd {}", shell_word_on(&expand_home(cwd).to_string_lossy(), windows))).unwrap_or_default();
         format!("\"$CURSIO_BIN\" acp --name \"{}\"{cwd} -- {}", self.name, words.join(" "))
     }
 
@@ -663,6 +706,13 @@ pub fn check_name(name: &str) -> Result<String, String> {
 
 /// The program of a command: one word, a name to look for or a path. Not an option, not an assignment, nothing for a shell.
 pub fn check_program(word: &str) -> Result<(), String> {
+    check_program_on(word, cfg!(windows))
+}
+
+/// `check_program` for a system (`windows`: it is a Windows). Where it is, a path from a drive is a program too, with the `\` between its names and the spaces in them
+/// (`C:\Program Files\Git\bin\bash.exe`): it is one word that is given to the process as one argument and read by no shell (`acp::cli::agent_command`), and where it is typed into a pane it is in
+/// double quotes (`shell_word_on`). A place of the network (`\\server\share\agent.exe`), a path that has no drive (`tools\agent.exe`) and a `..` are refused on every system.
+pub fn check_program_on(word: &str, windows: bool) -> Result<(), String> {
     if word.is_empty() {
         return Err(tr!("It needs a program to run").to_string());
     }
@@ -672,8 +722,13 @@ pub fn check_program(word: &str) -> Result<(), String> {
     if word.starts_with('-') || word.contains('=') {
         return Err(tr!("The program comes first: a name or a path, before its words").to_string());
     }
-    if !word.chars().all(|ch| ch.is_alphanumeric() || "-_./+@:,%~".contains(ch)) || word.contains("..") {
-        return Err(tr!("The program is a name or a path: letters, digits and - _ . / + @ only").to_string());
+    let a_name_or_a_path = word.chars().all(|ch| ch.is_alphanumeric() || "-_./+@:,%~".contains(ch)) || (windows && is_windows_path(word));
+    if !a_name_or_a_path || word.contains("..") {
+        return Err(if windows {
+            tr!("The program is a name or a path: letters, digits and - _ . / + @ only, or a path from a drive such as C:\\tools\\agent.exe").to_string()
+        } else {
+            tr!("The program is a name or a path: letters, digits and - _ . / + @ only").to_string()
+        });
     }
     Ok(())
 }
@@ -719,6 +774,12 @@ pub fn env_names(text: &str) -> Result<Vec<String>, String> {
 /// it as it is (a backslash escapes `"` and itself in double quotes only). A line that is for a shell (a pipe, a list, a
 /// redirection, a variable, a substitution) is refused, for it is not a program and its words, and is never given to a shell.
 pub fn split_command_line(line: &str) -> Result<Vec<String>, String> {
+    split_command_line_on(line, cfg!(windows))
+}
+
+/// `split_command_line` for a system (`windows`: it is a Windows). Where it is, a `\` in a word that begins with a drive (`C:\tools\agent.exe --acp`) is a letter of the path that
+/// Windows writes with it, and not the start of what a shell does with a `\`: the line is still not one for a shell. A `\` anywhere else is as it was (`tools\agent.exe` is refused).
+pub fn split_command_line_on(line: &str, windows: bool) -> Result<Vec<String>, String> {
     let mut words: Vec<String> = Vec::new();
     let mut current = String::new();
     let mut started = false;
@@ -739,6 +800,7 @@ pub fn split_command_line(line: &str) -> Result<Vec<String>, String> {
                     started = false;
                 }
             }
+            None if ch == '\\' && windows && is_begun_from_a_drive(&current) => current.push(ch),
             None if is_shell_syntax(ch) => {
                 return Err(tr_f!("That is a line for a shell ({ch} in it), and not a program and its words: put what has a {ch} in quotes", ch = ch));
             }
@@ -754,6 +816,12 @@ pub fn split_command_line(line: &str) -> Result<Vec<String>, String> {
     Ok(words)
 }
 
+/// Whether the word that is being read (`current`) has begun as a path from a drive and a `\` may follow: a letter and a colon, and then only the path (`C:`, `C:\tools`, `D:/x`).
+fn is_begun_from_a_drive(current: &str) -> bool {
+    let mut letters = current.chars();
+    matches!((letters.next(), letters.next(), letters.next()), (Some(drive), Some(':'), None | Some('\\' | '/')) if drive.is_ascii_alphabetic())
+}
+
 /// The words of a launch as one line to read: a word with a space, a quote or a shell character in it is put in double quotes, so
 /// that the line reads back (`split_command_line`) as the same words and nobody takes `two words` for two.
 pub fn shown_line(words: &[String]) -> String {
@@ -767,16 +835,21 @@ pub fn shown_line(words: &[String]) -> String {
 /// What the form of an agent asks: its name, the line that runs it and the variables it reads, checked against the entries
 /// that are there. What comes back is what is written to the config; what is wrong is said in a line for the form.
 pub fn from_form(name: &str, line: &str, env: &str, existing: &[Entry]) -> Result<AcpAgentConfig, String> {
+    from_form_on(cfg!(windows), name, line, env, existing)
+}
+
+/// `from_form` for a system (`windows`: it is a Windows, where the program may be a path from a drive: `check_program_on`).
+pub fn from_form_on(windows: bool, name: &str, line: &str, env: &str, existing: &[Entry]) -> Result<AcpAgentConfig, String> {
     let name = check_name(name)?;
     let id = slug(&name);
     if existing.iter().any(|entry| entry.own && (entry.id == id || entry.name.eq_ignore_ascii_case(&name))) {
         return Err(tr_f!("An agent called {name} is there already", name = name));
     }
-    let words = split_command_line(line)?;
+    let words = split_command_line_on(line, windows)?;
     let Some((command, args)) = words.split_first() else {
         return Err(tr!("It needs the program that runs the agent, like my-agent --acp").to_string());
     };
-    check_program(command)?;
+    check_program_on(command, windows)?;
     args.iter().try_for_each(|word| check_word(word))?;
     if args.len() > MOST_ARGS {
         return Err(tr_f!("At most {MOST_ARGS} words after the program", MOST_ARGS = MOST_ARGS));
@@ -788,11 +861,16 @@ pub fn from_form(name: &str, line: &str, env: &str, existing: &[Entry]) -> Resul
 /// line. The rules are the ones of the form of an agent of your own (`from_form`): a program that is a name or a path, words that are anything but a control character, a line that is
 /// not for a shell.
 pub fn program_words(line: &str) -> Result<Vec<String>, String> {
-    let words = split_command_line(line)?;
+    program_words_on(cfg!(windows), line)
+}
+
+/// `program_words` for a system (`windows`: it is a Windows, where the program may be a path from a drive: `check_program_on`).
+pub fn program_words_on(windows: bool, line: &str) -> Result<Vec<String>, String> {
+    let words = split_command_line_on(line, windows)?;
     let Some((program, args)) = words.split_first() else {
         return Err(tr!("It needs the program that runs the agent, like my-agent --acp").to_string());
     };
-    check_program(program)?;
+    check_program_on(program, windows)?;
     args.iter().try_for_each(|word| check_word(word))?;
     if args.len() > MOST_ARGS {
         return Err(tr_f!("At most {MOST_ARGS} words after the program", MOST_ARGS = MOST_ARGS));
@@ -802,8 +880,13 @@ pub fn program_words(line: &str) -> Result<Vec<String>, String> {
 
 /// The entry that an `[[acp_agent]]` is, or what is wrong with it.
 pub fn from_config(own: &AcpAgentConfig) -> Result<Entry, String> {
+    from_config_on(cfg!(windows), own)
+}
+
+/// `from_config` for a system (`windows`: it is a Windows, where the program may be a path from a drive: `check_program_on`).
+pub fn from_config_on(windows: bool, own: &AcpAgentConfig) -> Result<Entry, String> {
     let name = check_name(&own.name)?;
-    check_program(own.command.trim())?;
+    check_program_on(own.command.trim(), windows)?;
     own.args.iter().try_for_each(|word| check_word(word))?;
     if own.args.len() > MOST_ARGS {
         return Err(tr_f!("it has more than {MOST_ARGS} args", MOST_ARGS = MOST_ARGS));
@@ -1964,6 +2047,11 @@ mod hostile_tests;
 #[path = "catalogue_program_tests.rs"]
 mod program_tests;
 
+// The program of an agent of one's own on a Windows: a path from a drive, with the spaces in it, is a program there.
+#[cfg(test)]
+#[path = "catalogue_windows_program_tests.rs"]
+mod windows_program_tests;
+
 // The Check of an agent whose card says that its start is long waits as long as a Thread does.
 #[cfg(test)]
 #[path = "catalogue_card_wait_tests.rs"]
@@ -2220,7 +2308,7 @@ mod tests {
         assert_eq!(probe(&entry, &dirs, &HashSet::new()), State::Found);
         assert_eq!(probe(&entry, &[], &HashSet::new()), State::NotFound);
         assert_eq!(probe(&entry, &[], &HashSet::from(["an-agent".to_string()])), State::Found);
-        // A path is said with `/` in the line of a program (`check_program` takes no `\`, which a Unix has no use for in a path), and a Windows takes it so.
+        // A path is said with `/` here, so that the one test is the same on every system (`check_program` takes a `\` only on a Windows: `check_program_on`), and a Windows takes it so too.
         let said = |path: &Path| path.to_string_lossy().replace('\\', "/");
         let by_path = from_config(&own("B", &said(&program), &[], &[])).unwrap();
         assert_eq!(probe(&by_path, &[], &HashSet::new()), State::Found);
