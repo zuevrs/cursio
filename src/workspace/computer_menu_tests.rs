@@ -7,19 +7,19 @@ use crate::machines::Status;
 #[test]
 fn a_computer_that_answers_has_no_try_again_and_one_that_does_not_has_it() {
     // Up and answering, or being reached just now: nothing to try again.
-    assert_eq!(computer_rows(Status::Ready, false, false), [Edit, Remove]);
-    assert_eq!(computer_rows(Status::Connecting, false, false), [Edit, Remove]);
+    assert_eq!(computer_rows(Status::Ready, false, false), [Edit, Disconnect, Remove]);
+    assert_eq!(computer_rows(Status::Connecting, false, false), [Edit, Disconnect, Remove]);
     // Up and not answering: the chip's `Retry now`. Dropped and picked up again: its `Reconnect now`. Waiting for a person, or never reached: `Try again`.
-    assert_eq!(computer_rows(Status::Ready, true, false), [Again, Edit, Remove]);
-    assert_eq!(computer_rows(Status::Reconnecting(2), false, false), [Again, Edit, Remove]);
-    assert_eq!(computer_rows(Status::Stuck("host key changed"), false, false), [Again, Edit, Remove]);
-    assert_eq!(computer_rows(Status::Failed, false, false), [Again, Edit, Remove]);
+    assert_eq!(computer_rows(Status::Ready, true, false), [Again, Edit, Disconnect, Remove]);
+    assert_eq!(computer_rows(Status::Reconnecting(2), false, false), [Again, Edit, Disconnect, Remove]);
+    assert_eq!(computer_rows(Status::Stuck("host key changed"), false, false), [Again, Edit, Disconnect, Remove]);
+    assert_eq!(computer_rows(Status::Failed, false, false), [Again, Edit, Disconnect, Remove]);
 }
 
 #[test]
 fn the_ssh_line_is_offered_only_where_ssh_has_to_ask_and_the_computer_is_down() {
-    assert_eq!(computer_rows(Status::Failed, false, true), [Again, SetUp, Edit, Remove]);
-    assert_eq!(computer_rows(Status::Stuck("needs a login"), false, true), [Again, SetUp, Edit, Remove]);
+    assert_eq!(computer_rows(Status::Failed, false, true), [Again, SetUp, Edit, Disconnect, Remove]);
+    assert_eq!(computer_rows(Status::Stuck("needs a login"), false, true), [Again, SetUp, Edit, Disconnect, Remove]);
     // A computer that is up has nothing to log in to, whatever was said of an earlier failure; one being picked up again is not waiting for anybody.
     for status in [Status::Ready, Status::Connecting, Status::Reconnecting(1)] {
         for quiet in [false, true] {
@@ -53,10 +53,10 @@ fn the_answer_row_is_there_while_ssh_waits_and_stands_after_the_try_again_and_be
         assert_eq!(with_answer(rows.clone(), false), rows);
     }
     // A computer that is being reached has no try again, and ssh asking is what it waits for: the answer is the first row.
-    assert_eq!(with_answer(computer_rows(Status::Connecting, false, false), true), [Answer, Edit, Remove]);
+    assert_eq!(with_answer(computer_rows(Status::Connecting, false, false), true), [Answer, Edit, Disconnect, Remove]);
     // After the try again, where there is one, and before the line that logs in by hand.
-    assert_eq!(with_answer(computer_rows(Status::Reconnecting(2), false, false), true), [Again, Answer, Edit, Remove]);
-    assert_eq!(with_answer(computer_rows(Status::Failed, false, true), true), [Again, Answer, SetUp, Edit, Remove]);
+    assert_eq!(with_answer(computer_rows(Status::Reconnecting(2), false, false), true), [Again, Answer, Edit, Disconnect, Remove]);
+    assert_eq!(with_answer(computer_rows(Status::Failed, false, true), true), [Again, Answer, SetUp, Edit, Disconnect, Remove]);
 }
 
 #[test]

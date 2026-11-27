@@ -90,6 +90,7 @@ fn listen(cx: &mut TestAppContext, view: &Entity<Workspace>) -> (Asked, [gpui_ki
             cx.subscribe(view, move |_, event: &WorkspaceEvent, _| match event {
                 WorkspaceEvent::ComputerDo(name, what) => from_window.borrow_mut().push(format!("settings {name} {what:?}")),
                 WorkspaceEvent::Setting(Pick::ForgetMachine(name)) => from_window.borrow_mut().push(format!("forget {name}")),
+                WorkspaceEvent::Setting(Pick::ComputersDisconnected(names)) => from_window.borrow_mut().push(format!("disconnect {names:?}")),
                 _ => {}
             }),
         ]
@@ -106,17 +107,17 @@ fn a_right_press_on_the_heading_of_a_computer_opens_its_menu_with_the_rows_that_
     // `studio` answers: nothing to try again, and no ssh question; its line in the Settings, and Remove, last.
     right_press(cx, handle, "side-machine-1");
     assert_eq!(menu_layer(cx, &view), Some("computer-menu"));
-    assert_eq!(rows_drawn(cx, handle), ["computer-menu-edit", "computer-menu-remove"]);
+    assert_eq!(rows_drawn(cx, handle), ["computer-menu-edit", "computer-menu-disconnect", "computer-menu-remove"]);
     close_menu(cx, handle, &view);
 
     // `gone` could not be reached, and nothing says that ssh has to ask a person: the try again comes first.
     right_press(cx, handle, "side-machine-2");
-    assert_eq!(rows_drawn(cx, handle), ["computer-menu-again", "computer-menu-edit", "computer-menu-remove"]);
+    assert_eq!(rows_drawn(cx, handle), ["computer-menu-again", "computer-menu-edit", "computer-menu-disconnect", "computer-menu-remove"]);
     close_menu(cx, handle, &view);
 
     // `kept` dropped and is picked up again: the chip's own button is the first row.
     right_press(cx, handle, "side-machine-3");
-    assert_eq!(rows_drawn(cx, handle), ["computer-menu-again", "computer-menu-edit", "computer-menu-remove"]);
+    assert_eq!(rows_drawn(cx, handle), ["computer-menu-again", "computer-menu-edit", "computer-menu-disconnect", "computer-menu-remove"]);
     close_menu(cx, handle, &view);
 
     // This Mac is no computer to reach, edit or remove: its heading takes the right press and opens nothing.
@@ -135,31 +136,31 @@ fn the_ssh_row_is_there_for_a_computer_that_ssh_has_to_ask_and_that_has_a_line_t
 
     // The shell says that ssh has to ask, but the file has no entry of that name: there is no line to type, so there is no row.
     cx.update(|cx| machines.update(cx, |machines, cx| machines.set_by_hand("gone", true, cx)));
-    assert_eq!(rows(cx), [ComputerRow::Again, ComputerRow::Edit, ComputerRow::Remove]);
+    assert_eq!(rows(cx), [ComputerRow::Again, ComputerRow::Edit, ComputerRow::Disconnect, ComputerRow::Remove]);
 
     // With its entry in the file there is the line, after the try again and before the Settings.
     cx.update(|cx| view.update(cx, |ws, _| ws.config.machines.push(entry("me@gone.example.org"))));
-    assert_eq!(rows(cx), [ComputerRow::Again, ComputerRow::SetUp, ComputerRow::Edit, ComputerRow::Remove]);
+    assert_eq!(rows(cx), [ComputerRow::Again, ComputerRow::SetUp, ComputerRow::Edit, ComputerRow::Disconnect, ComputerRow::Remove]);
 
     // The row is drawn, and is the third of the menu from the top.
     right_press(cx, handle, "side-machine-2");
-    assert_eq!(rows_drawn(cx, handle), ["computer-menu-again", "computer-menu-set-up", "computer-menu-edit", "computer-menu-remove"]);
+    assert_eq!(rows_drawn(cx, handle), ["computer-menu-again", "computer-menu-set-up", "computer-menu-edit", "computer-menu-disconnect", "computer-menu-remove"]);
     close_menu(cx, handle, &view);
 
     // A place that ssh would read as an option has no line (`remote::setup_line`), and so no row.
     cx.update(|cx| view.update(cx, |ws, _| ws.config.machines[0] = entry("-oProxyCommand=x")));
-    assert_eq!(rows(cx), [ComputerRow::Again, ComputerRow::Edit, ComputerRow::Remove]);
+    assert_eq!(rows(cx), [ComputerRow::Again, ComputerRow::Edit, ComputerRow::Disconnect, ComputerRow::Remove]);
 
     // And a computer that was reached since has nothing to be asked: the shell takes the word back.
     cx.update(|cx| view.update(cx, |ws, _| ws.config.machines[0] = entry("me@gone.example.org")));
     cx.update(|cx| machines.update(cx, |machines, cx| machines.set_by_hand("gone", false, cx)));
-    assert_eq!(rows(cx), [ComputerRow::Again, ComputerRow::Edit, ComputerRow::Remove]);
+    assert_eq!(rows(cx), [ComputerRow::Again, ComputerRow::Edit, ComputerRow::Disconnect, ComputerRow::Remove]);
 
     // A link that waits for a person says why in the words of its chip, and needs no word from the shell.
     cx.update(|cx| machines.update(cx, |machines, cx| machines.set_status("gone", Status::Stuck("needs a login"), cx)));
-    assert_eq!(rows(cx), [ComputerRow::Again, ComputerRow::SetUp, ComputerRow::Edit, ComputerRow::Remove]);
+    assert_eq!(rows(cx), [ComputerRow::Again, ComputerRow::SetUp, ComputerRow::Edit, ComputerRow::Disconnect, ComputerRow::Remove]);
     cx.update(|cx| machines.update(cx, |machines, cx| machines.set_status("gone", Status::Stuck("host key changed"), cx)));
-    assert_eq!(rows(cx), [ComputerRow::Again, ComputerRow::Edit, ComputerRow::Remove], "a key that changed is looked into first, not answered with a yes");
+    assert_eq!(rows(cx), [ComputerRow::Again, ComputerRow::Edit, ComputerRow::Disconnect, ComputerRow::Remove], "a key that changed is looked into first, not answered with a yes");
 }
 
 #[gpui_kit::test]
@@ -184,6 +185,8 @@ fn each_row_asks_for_what_the_window_already_knows_how_to_ask_for_and_the_menu_g
     assert_eq!(asked.take(), ["set up 2"], "the line is typed where the shell opens the Terminal tab");
     press(cx, "computer-menu-edit");
     assert_eq!(asked.take(), ["settings gone Show"], "its line, open, in the Computers page");
+    press(cx, "computer-menu-disconnect");
+    assert_eq!(asked.take(), ["disconnect [\"gone\"]"], "the list of the disconnected with its name on it: the shell lets the computer go when it takes the file up, and the entry stays");
     // The file is written first and the connection ended after: when the window is the computer's own, ending it takes the window's subscription away.
     press(cx, "computer-menu-remove");
     assert_eq!(asked.take(), ["forget gone", "closed 2"]);
@@ -198,12 +201,12 @@ fn the_answer_row_is_there_while_ssh_waits_for_an_answer_and_asks_the_shell_to_b
     assert!(!rows(cx, 3).contains(&ComputerRow::Answer), "nothing waits for an answer: no row");
 
     cx.update(|cx| machines.update(cx, |machines, cx| machines.set_asking(&["kept".to_string()], cx)));
-    assert_eq!(rows(cx, 3), [ComputerRow::Again, ComputerRow::Answer, ComputerRow::Edit, ComputerRow::Remove]);
+    assert_eq!(rows(cx, 3), [ComputerRow::Again, ComputerRow::Answer, ComputerRow::Edit, ComputerRow::Disconnect, ComputerRow::Remove]);
     assert!(!rows(cx, 2).contains(&ComputerRow::Answer), "the menu of another computer is not changed by it");
 
     let (asked, _subs) = listen(cx, &view);
     right_press(cx, handle, "side-machine-3");
-    assert_eq!(rows_drawn(cx, handle), ["computer-menu-again", "computer-menu-answer", "computer-menu-edit", "computer-menu-remove"]);
+    assert_eq!(rows_drawn(cx, handle), ["computer-menu-again", "computer-menu-answer", "computer-menu-edit", "computer-menu-disconnect", "computer-menu-remove"]);
     click(cx, handle, "computer-menu", "computer-menu-answer");
     settle(cx);
     assert_eq!(asked.take(), ["answer 3"], "the shell is asked for the card of that computer's question");

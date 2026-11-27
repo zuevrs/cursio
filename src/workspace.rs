@@ -1573,6 +1573,9 @@ mod computer_menu_tests;
 // The menu in a window: the right press on a heading, its rows, and what each one asks for (`b3339`).
 #[cfg(all(test, feature = "offscreen"))]
 mod computer_menu_window_tests;
+// `Disconnect NAME` in the palette of the window: a line for each computer that is open, in the order Settings keeps, and what a pick asks for (`computers_disconnected`, b4147).
+#[cfg(all(test, feature = "offscreen"))]
+mod palette_disconnect_tests;
 // The hole that the list opens for the tabs that are carried: the rows in their working order while they are in the air (`b3346`).
 mod list_gap;
 // Where the hole stands and how it moves: no window, no frame (`b3346`).

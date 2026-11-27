@@ -1,7 +1,7 @@
 //! The menu of a computer's heading in the list of the tabs (his A1065a, `b3339`): a right press on the name of a computer that is not this Mac opens it. Rex's host header offers
 //! five things, and each has its place here by what the app can do: try to reach the computer again (the words and the state are the chip's own: `Reconnect now` while it is picked
 //! up again, `Try again` for one that waits for a person or could not be reached, `Retry now` for a link that is up and does not answer), log in by hand where ssh can ask (the line of
-//! the Computers page's `Set up in a Terminal tab`, typed in a Terminal tab of this Mac), its line in the Settings, and Remove. While ssh waits for an answer (`ssh_ask`: the card of its
+//! the Computers page's `Set up in a Terminal tab`, typed in a Terminal tab of this Mac), its line in the Settings, Disconnect (the entry stays, `computers_disconnected`, b4147) and Remove. While ssh waits for an answer (`ssh_ask`: the card of its
 //! question may have been put away) the menu has a row that brings the card back, after the try again. A row that has nothing to do in the state of the
 //! computer is not drawn: a computer that answers has no try again, one that is being reached has none either (the try is on), and the ssh line is offered only where ssh has to ask a
 //! person something (`Needs::asks_by_hand`: a login, a host key that was never trusted). This Mac's own heading has no menu: it is not a computer to reach, edit or remove.
@@ -23,6 +23,8 @@ pub(super) enum ComputerRow {
     Remove,
     /// Answer what ssh asks while the computer is reached: the card of the question, which was put away, comes back (`ssh_ask`).
     Answer,
+    /// Let it go and keep its entry: the list of the tabs has it under `Disconnected` with a `Connect`, and what runs there carries on (`computers_disconnected`, b4147).
+    Disconnect,
 }
 
 impl ComputerRow {
@@ -38,6 +40,7 @@ impl ComputerRow {
             ComputerRow::Edit => tr!("Edit in Settings"),
             ComputerRow::Remove => tr!("Remove"),
             ComputerRow::Answer => tr!("Answer what ssh asks"),
+            ComputerRow::Disconnect => tr!("Disconnect"),
         }
     }
 
@@ -48,6 +51,7 @@ impl ComputerRow {
             ComputerRow::Edit => assets::SETTINGS,
             ComputerRow::Remove => assets::TRASH,
             ComputerRow::Answer => assets::CHAT,
+            ComputerRow::Disconnect => assets::PLUG,
         }
     }
 
@@ -59,6 +63,7 @@ impl ComputerRow {
             ComputerRow::Edit => "computer-menu-edit",
             ComputerRow::Remove => "computer-menu-remove",
             ComputerRow::Answer => "computer-menu-answer",
+            ComputerRow::Disconnect => "computer-menu-disconnect",
         }
     }
 }
@@ -89,7 +94,10 @@ pub(super) fn computer_rows(status: Status, quiet: bool, asks: bool) -> Vec<Comp
         Status::Connecting => false,
     };
     let set_up = asks && matches!(status, Status::Stuck(_) | Status::Failed);
-    [again.then_some(ComputerRow::Again), set_up.then_some(ComputerRow::SetUp), Some(ComputerRow::Edit), Some(ComputerRow::Remove)].into_iter().flatten().collect()
+    [again.then_some(ComputerRow::Again), set_up.then_some(ComputerRow::SetUp), Some(ComputerRow::Edit), Some(ComputerRow::Disconnect), Some(ComputerRow::Remove)]
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 /// The rows of `computer_rows` with the one that answers ssh in them when ssh is waiting (`asking`): after the try again, before everything else, since what waits is what is
@@ -143,6 +151,14 @@ impl Workspace {
         self.show_tab_menu("computer-menu", None, at, popup, window, cx);
     }
 
+    /// `Disconnect` of the menu of a computer and of the palette (b4147): the list of the disconnected with the name on it is asked of the shell, which writes the file and lets the computer go as
+    /// removing it does (what runs there carries on). Its entry stays, and the list of the tabs has it under `Disconnected` with a `Connect`.
+    pub(super) fn disconnect_computer(&mut self, name: &str, cx: &mut Context<Self>) {
+        let told = tr_f!("Disconnected {name}: what runs there carries on", name = name);
+        cx.emit(WorkspaceEvent::Setting(Pick::ComputersDisconnected(crate::machines::presence::with(&self.config.computers_disconnected, name))));
+        self.say_here(told, false, cx);
+    }
+
     /// A row of the menu of the computer at `ix` was picked: the menu goes and the row is done. Each row is a thing that the window already knows how to ask for: the chip's try
     /// again, the typed line of the Computers page, its line opened in the Settings, and the forgetting that the page's own button does.
     pub(super) fn computer_menu_do(&mut self, ix: usize, row: ComputerRow, window: &mut Window, cx: &mut Context<Self>) {
@@ -157,6 +173,7 @@ impl Workspace {
             ComputerRow::SetUp => self.machines.update(cx, |machines, cx| machines.set_up(ix, cx)),
             ComputerRow::Answer => self.machines.update(cx, |machines, cx| machines.answer(ix, cx)),
             ComputerRow::Edit => cx.emit(WorkspaceEvent::ComputerDo(name, crate::settings_ui::Computing::Show)),
+            ComputerRow::Disconnect => self.disconnect_computer(&name, cx),
             ComputerRow::Remove => {
                 // The file is written first and the connection ended after: when this window is the computer's own, ending the connection takes the window's subscription
                 // with it, and what it said after that would not be heard.

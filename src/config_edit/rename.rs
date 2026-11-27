@@ -9,7 +9,7 @@ fn word(text: &str) -> String {
 }
 
 /// Renames the computer `from` to `to` in `doc`: its `[[machine]]` entry, the `machine` and the name (`box:3000`) of its `[[forward]]`s, the `machine` of the `[[schedule]]`s that run on it and its
-/// place in `machine_order`. What is written after a value on its line stays. The name of another computer, in whatever letters, is not taken, and a computer that is not in the file is an error.
+/// place in `machine_order` and in `computers_disconnected`. What is written after a value on its line stays. The name of another computer, in whatever letters, is not taken, and a computer that is not in the file is an error.
 pub(super) fn machine(doc: &mut DocumentMut, from: &str, to: &str) -> Result<(), String> {
     let (wanted, to) = (word(from), to.trim());
     let fresh = word(to);
@@ -55,13 +55,15 @@ pub(super) fn machine(doc: &mut DocumentMut, from: &str, to: &str) -> Result<(),
             }
         }
     }
-    if let Some(Item::Value(Value::Array(order))) = root.get_mut("machine_order") {
-        for value in order.iter_mut() {
-            if value.as_str().is_some_and(|named| word(named) == wanted) {
-                let decor = value.decor().clone();
-                let mut renamed = Value::from(to);
-                *renamed.decor_mut() = decor;
-                *value = renamed;
+    for key in ["machine_order", "computers_disconnected"] {
+        if let Some(Item::Value(Value::Array(order))) = root.get_mut(key) {
+            for value in order.iter_mut() {
+                if value.as_str().is_some_and(|named| word(named) == wanted) {
+                    let decor = value.decor().clone();
+                    let mut renamed = Value::from(to);
+                    *renamed.decor_mut() = decor;
+                    *value = renamed;
+                }
             }
         }
     }

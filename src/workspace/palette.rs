@@ -971,6 +971,12 @@ impl Workspace {
             Choice::Machine(name) => name.as_str(),
             _ => "",
         }));
+        // `Disconnect NAME` for each computer over ssh that is open, in the same order: found by typing, never at rest. The way back is the `Connect to NAME` that a computer that is not open has.
+        let leaving: Vec<Entry> = machines.chips.iter().filter(|chip| chip.is_remote()).map(|chip| Entry::disconnect(&chip.name)).collect();
+        entries.extend(crate::machine_order::sorted(leaving, &self.config.machine_order, |entry| match &entry.choice {
+            Choice::Disconnect(name) => name.as_str(),
+            _ => "",
+        }));
         // The computers that ssh knows by a name, and Cursio has not been to; the ones that only its known_hosts
         // remembers are fewer, and say so.
         let used: Vec<(String, String)> = machines
@@ -1048,7 +1054,7 @@ impl Workspace {
         });
     }
 
-    fn run_choice(&mut self, choice: Choice, alternate: bool, other: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn run_choice(&mut self, choice: Choice, alternate: bool, other: bool, window: &mut Window, cx: &mut Context<Self>) {
         match choice {
             Choice::Command(command) => self.run_command(command, window, cx),
             // The other form of an agent that has two, when that is asked for and there is one.
@@ -1061,6 +1067,8 @@ impl Workspace {
             Choice::Schedule(name) => self.run_schedule(name, cx),
             Choice::Revision { path, rev } => self.preview_open_at(&path, &rev, window, cx),
             Choice::Machine(name) => cx.emit(WorkspaceEvent::OpenMachine(name)),
+            // `Disconnect NAME` (b4147): the list of the disconnected with the name on it, as the menu of the computer's heading asks for it.
+            Choice::Disconnect(name) => self.disconnect_computer(&name, cx),
             // `New Thread on computer...` (b3539): that computer comes to the front and the Thread is started in its window, as `New tab on <Computer>` at its heading starts a tab (`Shell::start_on`).
             Choice::ThreadOn(computer) => cx.emit(WorkspaceEvent::StartOnComputer { computer, id: crate::chat_ui::agent_list::NEW_THREAD.to_string(), folder: None, words: String::new() }),
             // Written into the config first, and then gone to: the window takes the events in this order.

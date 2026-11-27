@@ -290,6 +290,8 @@ pub(super) struct SidebarState {
     pub(super) popup: activity_card::Popup,
     /// The card of the row that the pointer rests on, which stands beside the list (`beside_card.rs`). In memory, never saved.
     pub(super) beside: super::beside_card::Beside,
+    /// Whether the section `Disconnected` at the foot of the list is open (`computers::Disconnected`, b4147). Shut at first; in memory, never saved.
+    pub(super) disconnected_open: bool,
 }
 
 /// What the list keeps of its plate from one frame to the next. The list is drawn through `&self`, so it is kept in cells. The strip of tabs keeps one the same way (`strip_moves.rs`).
@@ -422,6 +424,7 @@ impl SidebarState {
             settled: Default::default(),
             popup: Default::default(),
             beside: Default::default(),
+            disconnected_open: false,
         }
     }
 
@@ -2467,6 +2470,9 @@ impl Workspace {
             if left_out > 0 {
                 want += computers::QUIET;
             }
+            // The section `Disconnected` after it: the computers that were disconnected, under their heading, at the foot of the list.
+            let disconnected = self.disconnected_section(cx);
+            want += disconnected.height();
 
             // The list alone has all that the first row and the foot leave.
             let view_height = column;
@@ -2711,6 +2717,11 @@ impl Workspace {
                 } else {
                     spacer += computers::QUIET;
                 }
+            }
+            // The section `Disconnected` is a few lines at the foot: it is always drawn, after the spacer that stands for what the lines above it left out of view.
+            if disconnected.height() > 0.0 {
+                flush_spacer(&mut list, &mut spacer);
+                list.extend(self.side_disconnected(&disconnected, cx));
             }
             flush_spacer(&mut list, &mut spacer);
             list

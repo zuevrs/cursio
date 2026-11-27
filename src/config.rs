@@ -5591,6 +5591,10 @@ pub struct Config {
     /// Whether the capsule of Back and Forward is drawn, in the top bar of the tabs along the top and in the head of the list of the vertical tabs (`nav_buttons`, `workspace/nav_buttons.rs`, b4145).
     /// Off unless the file says on: a window at rest shows none. The keys of the two halves, `⌥⌘[` and `⌥⌘]`, work either way.
     pub nav_buttons: bool,
+    /// The computers over ssh that were disconnected, by the name in their `[[machine]]` table (`computers_disconnected`, b4147, `machines/presence.rs`). The entry stays in the file and the
+    /// window holds nothing of such a computer: its panes are let go of as removing it lets them go, nothing opens it by itself, and nothing asks what its agents do. Empty unless the file
+    /// names some. Read as `machine_order` is: no blanks round a name, none empty, none twice.
+    pub computers_disconnected: Vec<String>,
 }
 
 impl Config {
@@ -5894,6 +5898,7 @@ impl Default for Config {
             tabs_wheel: false,
             put_away_at: PutAwayAt::BottomLeft,
             nav_buttons: false,
+            computers_disconnected: Vec::new(),
         }
     }
 }
@@ -6422,6 +6427,7 @@ impl Config {
         crate::machine_order::tidy(&mut config.machine_order);
         // The computers that the list of the tabs names are kept as plain names, with the same care as the order.
         crate::machine_order::tidy(&mut config.computers_shown);
+        crate::machine_order::tidy(&mut config.computers_disconnected);
         crate::machine_order::tidy(&mut config.voice.send_words);
         config.machines = crate::machine_order::sorted(std::mem::take(&mut config.machines), &config.machine_order, |machine| machine.name.trim());
         // A forward needs a computer, two ports that are ports, and a port here that no other forward has.
@@ -7020,6 +7026,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # that is left off them is left out of the list with its tabs, and the quiet line at the foot says how many are left out; This Mac is
 # always listed. It holds together with computers_only_online. The funnel's menu, under "Computers", writes this.
 # computers_shown = []
+
+# The computers over ssh that were disconnected, by their names. The entry stays here, and the window holds nothing of such a computer: its panes are let go of as removing it lets them
+# go (what runs there carries on), nothing opens it by itself when the window starts, and nothing asks what its agents do. The list of the tabs has it in the closed section
+# "Disconnected" at its foot, with a Connect button that takes the name off and connects. Settings, Computers (Disconnect), the palette and the menu of a computer's name write this.
+# computers_disconnected = []
 
 # Whether the palette (the one search, Command-P) opens with the words that were in it the last time, selected so that the first letter you type takes their place. false opens it empty. What is
 # kept stays in the open window and is never written to a file. Settings, Keyboard, "Keep the last text in the palette" writes this.
@@ -12313,3 +12324,7 @@ mod put_away_at_tests;
 // `nav_buttons` (b4145): whether the capsule of Back and Forward is drawn, off unless the file says `true`; the key, what Settings and the palette write, the template and the reference.
 #[cfg(test)]
 mod nav_buttons_tests;
+
+// The computers over ssh that were disconnected (`computers_disconnected`, b4147): read forgivingly, tidied, written as the one key, and followed by a computer's removal and its new name.
+#[cfg(test)]
+mod computers_disconnected_tests;

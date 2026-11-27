@@ -161,9 +161,13 @@ pub enum Change {
     /// it (`[plugin]` goes when it has nothing else in it). What else the file says stays as it is, and a plugin that is not named is left as it is.
     ForgetPlugin(String),
     /// Calls the `[[machine]]` named `from` by the name `to`, and every place that names it follows: its `[[forward]]` entries (their `machine`, and the `name` that begins with it),
-    /// the `machine` of a `[[schedule]]` and its place in `machine_order`. What else its entry says (the host, `watch`, a comment) stays. A computer that is not there, or a name that
+    /// the `machine` of a `[[schedule]]`, and its place in `machine_order` and in `computers_disconnected`. What else its entry says (the host, `watch`, a comment) stays. A computer that is not there, or a name that
     /// another computer has, is no change and is told why.
     RenameMachine { from: String, to: String },
+    /// Takes the computer called so out of the list of the disconnected (`computers_disconnected`, b4147), found as the file finds a computer: the blanks and the capitals round a name tell
+    /// no two apart. A list with none left is taken out of the file, as if none had been, and a file that has no such list, or one that is not a list, is left as it is. The removal of a
+    /// computer sends it, so that a computer added later under the same name is not born disconnected.
+    RemoveDisconnected(String),
 }
 
 /// What the id of an entry of `[keys]` that types a key begins with (`keymap::send`): it names a key and no command, so putting every command's keys
@@ -882,6 +886,9 @@ pub enum Pick {
     PutAwayAt(config::PutAwayAt),
     /// Whether the capsule of Back and Forward is drawn (`nav_buttons`, b4145): a plain yes or no, written in the top table of the file next to the other switches of the tabs.
     NavButtons(bool),
+    /// The computers over ssh that were disconnected, by name (`computers_disconnected`, b4147): the whole list, so that a press of `Disconnect` writes the list with the name on it and a press of
+    /// `Connect` the list without it. The entry of the computer is not touched.
+    ComputersDisconnected(Vec<String>),
 }
 
 /// What the name or the logo of a project writes: the words, trimmed, in the table of the project; no words, or nothing but blanks, take the key out (the project is then as it was
@@ -1082,6 +1089,7 @@ impl Pick {
             Pick::ForgetMachine(name) => vec![
                 Change::RemoveEntry { array: "forward", key: "machine", value: name.clone() },
                 Change::RemoveEntry { array: "machine", key: "name", value: name.clone() },
+                Change::RemoveDisconnected(name.clone()),
             ],
             Pick::AddForward { machine, local, remote, label } => {
                 vec![Change::AddForward { machine: machine.clone(), local: *local, remote: *remote, label: label.clone() }]
@@ -1470,6 +1478,7 @@ impl Pick {
             }
             Pick::PutAwayAt(at) => one("", "put_away_at", Setting::Text(at.word().to_string())),
             Pick::NavButtons(on) => one("", "nav_buttons", Setting::Bool(*on)),
+            Pick::ComputersDisconnected(names) => one("", "computers_disconnected", Setting::List(names.clone())),
         }
     }
 
@@ -2205,6 +2214,18 @@ fn remove_word(doc: &mut DocumentMut, key: &str, what: Listed, word: &str) -> Re
     Ok(())
 }
 
+/// Takes the computer called `name` out of the list `computers_disconnected` when the file has that key as a list. A file that has none, or a key that is no list, is left as it is: the read of
+/// the file leaves such a key out, and the removal of a computer is no place to find fault with it.
+fn forget_disconnected(doc: &mut DocumentMut, name: &str) {
+    let spellings: Vec<String> = match doc.as_table().get("computers_disconnected").and_then(Item::as_array) {
+        Some(list) => list.iter().filter_map(|one| one.as_str()).filter(|one| one.trim().eq_ignore_ascii_case(name.trim())).map(str::to_string).collect(),
+        None => return,
+    };
+    for spelling in spellings {
+        let _ = remove_word(doc, "computers_disconnected", Listed::Agent, &spelling);
+    }
+}
+
 /// What is said of a file that is not TOML: where, and what, in a line.
 fn mistake(text: &str, error: &toml_edit::TomlError) -> String {
     // The column is counted in letters, as the editor of the person shows it (`config::place_in`, which every file written by hand says its mistakes by).
@@ -2277,6 +2298,7 @@ fn apply_lf(text: &str, changes: &[Change]) -> Result<String, String> {
             Change::SetInEntry { array, name, key, value } => set_in_entry(&mut doc, array, name, key, value.value())?,
             Change::AddForward { machine, local, remote, label } => add_forward(&mut doc, machine, *local, *remote, label.as_deref())?,
             Change::RenameMachine { from, to } => rename::machine(&mut doc, from, to)?,
+            Change::RemoveDisconnected(name) => forget_disconnected(&mut doc, name),
             Change::AddAcpAgent { name, command, args, env, cwd } => add_acp_agent(&mut doc, name, command, args, env, cwd.as_deref())?,
             Change::AddSchedule(fields) => {
                 add_schedule(&mut doc, fields)?;
