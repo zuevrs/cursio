@@ -288,7 +288,7 @@ impl Workspace {
     /// `start_choice`, with what the Computer of the window says it has (`open_choice`).
     fn start_choice_judged(&mut self, id: &str, cwd: Option<PathBuf>, text: &str, there: Option<&HashSet<String>>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(pane) = self.open_choice(id, cwd, there, window, cx) else {
-            self.say_here("That agent cannot be started now".to_string(), true, cx);
+            self.say_here(tr!("That agent cannot be started now").to_string(), true, cx);
             return;
         };
         if text.is_empty() {

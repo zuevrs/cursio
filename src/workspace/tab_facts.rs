@@ -870,7 +870,7 @@ impl Render for FactsCard {
                     .pl(px(PROGRAM_MARK + 8.0))
                     .text_size(px(11.0))
                     .text_color(theme.text_faint)
-                    .child(SharedString::from(format!("+ {} more", self.more)))
+                    .child(SharedString::from(tr_f!("+ {} more", self.more)))
             });
             probe::named(div().flex().flex_col().gap(px(anatomy::ROW_GAP)), move || format!("tab-card-programs-{tab}")).children(rows).children(more)
         });
@@ -904,7 +904,7 @@ impl Render for FactsCard {
                     .pl(px(crate::design::SM))
                     .text_size(px(11.0))
                     .text_color(theme.text_faint)
-                    .child(SharedString::from(format!("+ {more} more")))
+                    .child(SharedString::from(tr_f!("+ {more} more", more = more)))
             });
             probe::named(div().flex().flex_col().gap(px(anatomy::ROW_GAP)), move || format!("tab-card-procs-{tab}")).children(rows).children(more)
         });
@@ -974,7 +974,7 @@ impl Render for FactsCard {
                     .pl(px(PROGRAM_MARK + 8.0))
                     .text_size(px(11.0))
                     .text_color(theme.text_faint)
-                    .child(SharedString::from(format!("+ {more} more")))
+                    .child(SharedString::from(tr_f!("+ {more} more", more = more)))
             });
             probe::named(div().flex().flex_col().gap(px(anatomy::ROW_GAP)), move || format!("tab-card-rows-{tab}")).children(rows).children(more)
         });

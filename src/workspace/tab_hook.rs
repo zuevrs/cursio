@@ -91,15 +91,14 @@ impl Why {
     /// The few words of the pill.
     pub(super) fn words(&self) -> SharedString {
         match self {
-            Why::NotAgent => "Not an agent".into(),
-            Why::NotManager => "Not a Manager".into(),
-            Why::Already { lead, .. } => format!("Already under {lead}").into(),
-            Why::Circle { lead, child } => format!("{lead} is under {child}").into(),
-            Why::TooDeep { carried_leads: true, .. } => "A Manager cannot be added".into(),
-            Why::TooDeep { lead, .. } => format!("{lead} is under another Manager").into(),
-            Why::Full { lead, count: 1 } => format!("{lead} has 1 agent already").into(),
-            Why::Full { lead, count } => format!("{lead} has {count} agents already").into(),
-            Why::Down => "Reconnecting".into(),
+            Why::NotAgent => tr!("Not an agent").into(),
+            Why::NotManager => tr!("Not a Manager").into(),
+            Why::Already { lead, .. } => tr_f!("Already under {lead}", lead = lead).into(),
+            Why::Circle { lead, child } => tr_f!("{lead} is under {child}", lead = lead, child = child).into(),
+            Why::TooDeep { carried_leads: true, .. } => tr!("A Manager cannot be added").into(),
+            Why::TooDeep { lead, .. } => tr_f!("{lead} is under another Manager", lead = lead).into(),
+            Why::Full { lead, count } => tr_n!(*count, "{lead} has {n} agent already", "{lead} has {n} agents already", lead = lead).into(),
+            Why::Down => tr!("Reconnecting").into(),
         }
     }
 
@@ -108,15 +107,15 @@ impl Why {
     pub(super) fn note(&self) -> String {
         let said = |note: String| note.strip_prefix("refused: ").unwrap_or(&note).to_string();
         match self {
-            Why::NotAgent => "Not added: there is no agent in that tab".to_string(),
+            Why::NotAgent => tr!("Not added: there is no agent in that tab").to_string(),
             Why::NotManager => super::managers::OLDER_SERVER_SHORT.to_string(),
-            Why::Already { lead, child } => format!("{child} is under {lead} already"),
-            Why::Circle { lead, child } => format!("Not added: {lead} is under {child}"),
-            Why::TooDeep { lead, levels, .. } => format!("Not added to {lead}: {}", said(family::refusal_note(&format!("max_depth = {levels}")))),
+            Why::Already { lead, child } => tr_f!("{child} is under {lead} already", child = child, lead = lead),
+            Why::Circle { lead, child } => tr_f!("Not added: {lead} is under {child}", lead = lead, child = child),
+            Why::TooDeep { lead, levels, .. } => tr_f!("Not added to {lead}: {}", said(family::refusal_note(&format!("max_depth = {levels}"))), lead = lead),
             Why::Full { lead, count } => {
-                format!("Not added to {lead}: {}", said(family::refusal_note(&format!("max_children, already started {count}"))))
+                tr_f!("Not added to {lead}: {}", said(family::refusal_note(&format!("max_children, already started {count}"))), lead = lead)
             }
-            Why::Down => "Not added: reconnecting".to_string(),
+            Why::Down => tr!("Not added: reconnecting").to_string(),
         }
     }
 }
@@ -201,11 +200,11 @@ pub(super) fn hook_of(f: &Facts, rel: f32, armed: bool) -> Hook {
 pub(super) fn words_of(hook: &Hook) -> Option<SharedString> {
     match hook {
         Hook::Idle => None,
-        Hook::Move { .. } => Some("Move here".into()),
-        Hook::Holds { lead, .. } => Some(format!("Hold to add to {lead}").into()),
-        Hook::HoldsMake { .. } => Some("Hold to make Manager".into()),
-        Hook::Takes(_, lead) => Some(format!("Add to {lead}").into()),
-        Hook::Makes(..) => Some("Make Manager and add".into()),
+        Hook::Move { .. } => Some(tr!("Move here").into()),
+        Hook::Holds { lead, .. } => Some(tr_f!("Hold to add to {lead}", lead = lead).into()),
+        Hook::HoldsMake { .. } => Some(tr!("Hold to make Manager").into()),
+        Hook::Takes(_, lead) => Some(tr_f!("Add to {lead}", lead = lead).into()),
+        Hook::Makes(..) => Some(tr!("Make Manager and add").into()),
         Hook::Refuses(why) => Some(why.words()),
     }
 }

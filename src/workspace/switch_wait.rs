@@ -22,7 +22,7 @@ const BREATH_LOW: f32 = 0.5;
 /// How strong the line is where it does not move: a bar that says that something is going on, quieter than the lit part of a sweep.
 const STEADY: f32 = 0.45;
 /// What follows the words once the wait has stood for a while, where the press of the switch or Escape goes back to the form that was left.
-pub(super) const HINT: &str = "Esc to go back";
+pub(super) const HINT: &str = tr_const!("Esc to go back");
 
 /// What the head says of a switch that is on its way, at one moment.
 #[derive(Clone, Debug, PartialEq, Eq)]

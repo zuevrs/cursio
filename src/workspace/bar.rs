@@ -929,7 +929,7 @@ impl Workspace {
                                 .flex_none()
                                 .flex()
                                 .items_center()
-                                .when(!menu_open, |this| this.tooltip(widgets::tip_of(super::tab_mute::MUTED_TIP.to_string(), None, theme)))
+                                .when(!menu_open, |this| this.tooltip(widgets::tip_of(tr!(super::tab_mute::MUTED_TIP).to_string(), None, theme)))
                                 .child(glyph(assets::BELL_OFF, controls::ICON_SMALL, theme.text_faint)),
                             move || format!("tab-mute-{ix}"),
                         ))

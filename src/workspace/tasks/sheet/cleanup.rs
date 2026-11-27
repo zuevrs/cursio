@@ -74,7 +74,7 @@ fn wall_secs() -> i64 {
 /// Asks git what can be cleaned up in `root`: the one question of the sheet, on the thread that waits for it.
 fn cleanup_read(place: &ship::Place, root: &Path) -> Result<Cleanup, String> {
     let said = ship::ask(place, root, &ship::Do::Cleanup).map_err(|error| error.to_string())?;
-    ship::field::<Cleanup>(&said, "cleanup").map(|found| model::home_as_tilde(found, crate::procinfo::home().as_deref())).ok_or_else(|| "what git said could not be read".to_string())
+    ship::field::<Cleanup>(&said, "cleanup").map(|found| model::home_as_tilde(found, crate::procinfo::home().as_deref())).ok_or_else(|| tr!("what git said could not be read").to_string())
 }
 
 impl Workspace {
@@ -241,7 +241,7 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move {
                     let said = ship::ask(&place, &root, &ship::Do::CleanupDelete { names, force }).map_err(|error| error.to_string())?;
-                    ship::field::<Cleaned>(&said, "cleaned").ok_or_else(|| "what git said could not be read".to_string())
+                    ship::field::<Cleaned>(&said, "cleaned").ok_or_else(|| tr!("what git said could not be read").to_string())
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| this.cleanup_done(done, window, cx));
@@ -296,12 +296,12 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move {
                     let said = ship::ask(&place, &root, &ship::Do::CleanupRestore { batch }).map_err(|error| error.to_string())?;
-                    ship::field::<Restored>(&said, "restored").ok_or_else(|| "what git said could not be read".to_string())
+                    ship::field::<Restored>(&said, "restored").ok_or_else(|| tr!("what git said could not be read").to_string())
                 })
                 .await;
             let _ = this.update(cx, |this, cx| match back {
                 Ok(back) => this.notice(model::restored_words(&back), false, cx),
-                Err(problem) => this.notice(format!("The branches were not brought back: {problem}"), true, cx),
+                Err(problem) => this.notice(tr_f!("The branches were not brought back: {problem}", problem = problem), true, cx),
             });
         })
         .detach();

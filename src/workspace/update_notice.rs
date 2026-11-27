@@ -153,7 +153,7 @@ pub(super) fn dot_over_a_head(count: usize, room_with_the_word: f32) -> bool {
 
 /// The word on the mark: `Update` for one thing, `3 updates` for several.
 pub(super) fn mark_word(count: usize) -> String {
-    if count == 1 { "Update".to_string() } else { format!("{count} updates") }
+    if count == 1 { tr!("Update").to_string() } else { tr_n!(count, "{n} update", "{n} updates") }
 }
 
 /// What the button of a row does.
@@ -175,19 +175,7 @@ impl Action {
     /// The words on the button; none where the row has no button.
     pub(super) fn label(&self) -> Option<&'static str> {
         match self {
-            Action::OpenPage(_) | Action::InWindow | Action::TypeLine { .. } => Some("Update"),
-            Action::Told { .. } => None,
-        }
-    }
-
-    /// What the button does, in the words of the card's second line; none where there is no button. `returns` is the switch that has Update
-    /// press Return (`agent_update_return`): the words say so for a line that is plain enough for it, and not for any other.
-    fn does(&self, returns: bool) -> Option<String> {
-        match self {
-            Action::OpenPage(_) => Some("opens the download page".to_string()),
-            Action::InWindow => Some("brings the new build in beside this one; nothing restarts until you say so".to_string()),
-            Action::TypeLine { line, .. } if returns && update_check::follow::is_plain(line) => Some(format!("types `{line}` in a new tab and presses Return")),
-            Action::TypeLine { line, .. } => Some(format!("types `{line}` in a new tab and waits for Return")),
+            Action::OpenPage(_) | Action::InWindow | Action::TypeLine { .. } => Some(tr!("Update")),
             Action::Told { .. } => None,
         }
     }
@@ -234,7 +222,7 @@ pub(super) struct Newer {
 impl Newer {
     /// What the card says first, and the tooltip of the mark: `Cursio 0.1.0-alpha.2 is out`.
     pub(super) fn headline(&self) -> String {
-        format!("{} {} is out", self.name, self.newest)
+        tr_f!("{} {} is out", self.name, self.newest)
     }
 
     /// The line under it: what runs, and what the button does (a row with no button says only what runs), with the switch that has Update press
@@ -246,9 +234,17 @@ impl Newer {
 
     /// `detail` with the words of the switch that has Update press Return (`returns`).
     fn detail_with(&self, returns: bool) -> String {
-        match (self.action.label(), self.action.does(returns)) {
-            (Some(label), Some(does)) => format!("You have {}. {label} {does}.", self.installed),
-            _ => format!("You have {}.", self.installed),
+        let installed = &self.installed;
+        // What the button does is the second sentence, one whole text for each way, so that a language words the button and its doing together. `returns` is
+        // the switch that has Update press Return (`agent_update_return`): the words say so for a line that is plain enough for it, and not for any other.
+        match &self.action {
+            Action::OpenPage(_) => tr_f!("You have {installed}. Update opens the download page.", installed = installed),
+            Action::InWindow => tr_f!("You have {installed}. Update brings the new build in beside this one; nothing restarts until you say so.", installed = installed),
+            Action::TypeLine { line, .. } if returns && update_check::follow::is_plain(line) => {
+                tr_f!("You have {installed}. Update types `{line}` in a new tab and presses Return.", installed = installed, line = line)
+            }
+            Action::TypeLine { line, .. } => tr_f!("You have {installed}. Update types `{line}` in a new tab and waits for Return.", installed = installed, line = line),
+            Action::Told { .. } => tr_f!("You have {installed}.", installed = installed),
         }
     }
 
@@ -268,7 +264,7 @@ impl Newer {
 pub(super) fn headline(rows: &[Newer]) -> String {
     match rows {
         [one] => one.headline(),
-        _ => format!("{} updates are out", rows.len()),
+        _ => tr_n!(rows.len(), "{n} update is out", "{n} updates are out"),
     }
 }
 
@@ -449,7 +445,7 @@ impl Notice {
         if let (Some(repo), Some(newest)) = (&self.repo, record.newer_than(&self.installed)) {
             // A window that runs from the folders of the builds on Windows brings the new one in beside itself; any other opens the page of the release.
             let action = if self.install.is_some() { Action::InWindow } else { Action::OpenPage(update_check::latest_url(repo)) };
-            rows.push(Newer { name: "Cursio".to_string(), installed: self.installed.clone(), newest: newest.to_string(), action });
+            rows.push(Newer { name: tr!("Cursio").to_string(), installed: self.installed.clone(), newest: newest.to_string(), action });
         }
         rows.extend(agent_rows(&record));
         self.rows = rows;
@@ -1021,7 +1017,7 @@ impl Workspace {
             let filled = filled_act(typed, labels.iter().flatten().count());
             let all = (filled == Filled::All).then(|| {
                 probe::named(
-                    card_kit::row_button("update-list-all", "Update all", widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    card_kit::row_button("update-list-all", tr!("Update all"), widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.update_all(window, cx);
                     })),
@@ -1038,7 +1034,7 @@ impl Workspace {
             // turn the look off, is said where that is set, Settings, About), and at the right the filled action where there is one (`Update all`) and the sign that puts the list away. No line runs under it:
             // the room of the rows does that.
             let title = probe::named(
-                div().min_w_0().truncate().text_size(px(card_kit::TITLE)).line_height(px(card_kit::TITLE_LINE)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child("Updates available"),
+                div().min_w_0().truncate().text_size(px(card_kit::TITLE)).line_height(px(card_kit::TITLE_LINE)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!("Updates available")),
                 || "update-list-title".to_string(),
             );
             let looked = self.update.looked.map(|at| {
@@ -1160,7 +1156,7 @@ impl Workspace {
             _ => None,
         };
         let later = probe::named(
-            widgets::button("update-card-later", choice.map_or("Later", |choice| choice.put_away()), widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            widgets::button("update-card-later", choice.map_or(tr!("Later"), |choice| choice.put_away()), widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.update_later(cx);
             })),
@@ -1171,7 +1167,7 @@ impl Workspace {
         let rows = self.update_rows();
         let second = match card.as_slice() {
             [_] if choice == Some(super::update_window::Choice::EndPanes) => Some(probe::named(
-                widgets::button("update-card-update", "Update and end the panes", widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                widgets::button("update-card-update", tr!("Update and end the panes"), widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     this.update_inside_leave(true, cx);
                 })),
@@ -1190,7 +1186,7 @@ impl Workspace {
                 )
             }),
             _ => Some(probe::named(
-                widgets::button("update-card-review", "Review", widgets::Kind::Primary, theme).on_click(cx.listener(
+                widgets::button("update-card-review", tr!("Review"), widgets::Kind::Primary, theme).on_click(cx.listener(
                     |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.toggle_update_list(window, cx);

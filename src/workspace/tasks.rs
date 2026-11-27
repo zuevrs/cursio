@@ -50,7 +50,7 @@ const PANES_END_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
 const MOST_BASES: usize = 12;
 
 /// What is said when a task was cancelled after its worktree was made: the worktree is there, and that is all that changed.
-pub(super) const CANCELLED: &str = "Task cancelled. Its worktree is still there";
+pub(super) const CANCELLED: &str = tr_const!("Task cancelled. Its worktree is still there");
 
 /// How wide the question is.
 const TASK_WIDTH: f32 = 640.0;
@@ -189,7 +189,7 @@ impl Workspace {
     /// Opens the question for the task that the tab in front is in: how it stands is looked at first, away from the window.
     pub(super) fn open_archive_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(here) = self.task_here(cx) else {
-            cx.emit(WorkspaceEvent::Tell("This tab is not in a task that Cursio made.".to_string()));
+            cx.emit(WorkspaceEvent::Tell(tr!("This tab is not in a task that Cursio made.").to_string()));
             return;
         };
         let focus = cx.focus_handle();
@@ -277,7 +277,7 @@ impl Workspace {
                             return Err(tr_f!("{why}: look at it again", why = tr!(worktree::UNREAD)));
                         }
                         if again.changed > 0 {
-                            return Err("files in it changed since the question was asked: look at it again".to_string());
+                            return Err(tr!("files in it changed since the question was asked: look at it again").to_string());
                         }
                     }
                     worktree::archive_with(&from, &from, mode, before.as_deref())
@@ -301,9 +301,9 @@ impl Workspace {
                 // left, as it was, and not given the keyboard back as Escape does (`keyboard_after_form`).
                 self.focus_current(window, cx);
                 let told = match (&done.state.branch, done.branch_deleted) {
-                    (Some(branch), true) => format!("{name} was archived, and its branch {branch} with it: it was merged."),
-                    (Some(branch), false) => format!("{name} was archived. Its branch {branch} is kept, with its commits."),
-                    (None, _) => format!("{name} was archived."),
+                    (Some(branch), true) => tr_f!("{name} was archived, and its branch {branch} with it: it was merged.", name = name, branch = branch),
+                    (Some(branch), false) => tr_f!("{name} was archived. Its branch {branch} is kept, with its commits.", name = name, branch = branch),
+                    (None, _) => tr_f!("{name} was archived.", name = name),
                 };
                 // The command that the person gave to run before it went is told where it did not end well: the task is gone all the same.
                 let told = match removal_command_words(&done.before) {
@@ -314,7 +314,7 @@ impl Workspace {
                 cx.notify();
                 return;
             }
-            Ok(done) => done.kept.unwrap_or_else(|| "it was not taken away".to_string()),
+            Ok(done) => done.kept.unwrap_or_else(|| tr!("it was not taken away").to_string()),
             Err(problem) => problem,
         };
         if let Some(Dialog::Archive(ask)) = &mut self.task {
@@ -331,7 +331,7 @@ impl Workspace {
     /// backend looks first, and what would be lost is not taken away), made away from the window. The line says that it is being done,
     /// and then what came of it.
     pub(super) fn remove_kept_worktree(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.notice("Removing the worktree\u{2026}", false, cx);
+        self.notice(tr!("Removing the worktree\u{2026}"), false, cx);
         let before = self.config.worktree_removed_command.clone();
         cx.spawn(async move |this, cx| {
             let done = cx.background_executor().spawn(async move { worktree::archive_with(&path, &path, Mode::Remove, before.as_deref()) }).await;
@@ -344,11 +344,11 @@ impl Workspace {
     fn kept_worktree_removed(&mut self, done: Result<worktree::Archived, String>, cx: &mut Context<Self>) {
         match done {
             Ok(done) if done.removed => match removal_command_words(&done.before) {
-                Some(words) => self.notice(format!("Worktree removed. {words}"), true, cx),
-                None => self.notice("Worktree removed", false, cx),
+                Some(words) => self.notice(tr_f!("Worktree removed. {words}", words = words), true, cx),
+                None => self.notice(tr!("Worktree removed"), false, cx),
             },
             Ok(done) => self.notice(kept_words(&done.state, done.kept.as_deref()), true, cx),
-            Err(problem) => self.notice(format!("The worktree was not removed: {problem}"), true, cx),
+            Err(problem) => self.notice(tr_f!("The worktree was not removed: {problem}", problem = problem), true, cx),
         }
     }
 
@@ -621,23 +621,32 @@ fn kept_words(state: &worktree::State, why: Option<&str>) -> String {
     if state.changed > 0 {
         let shown: Vec<&str> = state.files.iter().take(3).map(String::as_str).collect();
         let more = state.changed.saturating_sub(shown.len());
-        let names = match (shown.as_slice(), more) {
-            ([], _) => format!("{} files", crate::diff::thousands(state.changed)),
-            ([one], 0) => (*one).to_string(),
-            ([first, last], 0) => format!("{first} and {last}"),
-            ([first, second, last], 0) => format!("{first}, {second} and {last}"),
-            (shown, more) => format!("{} and {} more", shown.join(", "), crate::diff::thousands(more)),
-        };
-        reasons.push(format!("{names} {} not committed", if state.changed == 1 { "is" } else { "are" }));
+        // Each way of naming the files is a whole sentence with its own verb: the names are the person's, and a language joins them its own way.
+        reasons.push(match (shown.as_slice(), more) {
+            ([], _) => tr_n!(state.changed, "{count} file is not committed", "{count} files are not committed", count = crate::diff::thousands(state.changed)),
+            ([one], 0) => tr_f!("{name} is not committed", name = one),
+            ([first, last], 0) => tr_f!("{first} and {last} are not committed", first = first, last = last),
+            ([first, second, last], 0) => tr_f!("{first}, {second} and {last} are not committed", first = first, second = second, last = last),
+            (shown, more) => tr_n!(
+                more,
+                "{names} and {left} more are not committed",
+                "{names} and {left} more are not committed",
+                names = shown.join(", "),
+                left = crate::diff::thousands(more)
+            ),
+        });
     }
     if state.alone > 0 {
-        let commits = if state.alone == 1 { "1 commit".to_string() } else { format!("{} commits", state.alone) };
-        reasons.push(format!("it has {commits} that no other branch has"));
+        reasons.push(tr_n!(state.alone, "it has {n} commit that no other branch has", "it has {n} commits that no other branch has"));
     }
     if reasons.is_empty() {
-        reasons.push(why.unwrap_or("it was not taken away").to_string());
+        reasons.push(why.unwrap_or(tr!("it was not taken away")).to_string());
     }
-    format!("Worktree kept: {}", reasons.join(", and "))
+    match reasons.as_slice() {
+        [first, second, ..] => tr_f!("Worktree kept: {first}, and {second}", first = first, second = second),
+        [one] => tr_f!("Worktree kept: {}", one),
+        [] => String::new(),
+    }
 }
 
 /// How a line of a dialog is to be read.

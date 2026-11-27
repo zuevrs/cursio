@@ -84,8 +84,14 @@ impl Chosen {
 pub(super) fn group_asks(held: usize, total: usize) -> Option<String> {
     match (held, total) {
         (0, _) => None,
-        (held, total) if held >= total => Some(format!("Close {total} pinned or locked tabs? Do it again to confirm")),
-        (held, total) => Some(format!("Close {total} tabs, {held} of them pinned or locked? Do it again to confirm")),
+        // The lines are only asked for two tabs or more (a choice of one is no choice: `settle`), so the form for one is told for the sake of the rule.
+        (held, total) if held >= total => Some(tr_n!(total, "Close {n} pinned or locked tab? Do it again to confirm", "Close {n} pinned or locked tabs? Do it again to confirm")),
+        (held, total) => Some(tr_n!(
+            total,
+            "Close {n} tab, {held} of them pinned or locked? Do it again to confirm",
+            "Close {n} tabs, {held} of them pinned or locked? Do it again to confirm",
+            held = held
+        )),
     }
 }
 

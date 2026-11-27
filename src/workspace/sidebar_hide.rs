@@ -722,7 +722,7 @@ impl Workspace {
         probe::named(
             controls::bar_button("tabs-list", assets::LIST, self.theme)
                 .selected(up)
-                .tooltip(widgets::tip(if up { "Put the tab list away" } else { "Show the tab list" }, None, None, self.theme))
+                .tooltip(widgets::tip(if up { tr!("Put the tab list away") } else { tr!("Show the tab list") }, None, None, self.theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_the_drawer(cx))),
             || "tabs-list".to_string(),
         )
@@ -740,7 +740,7 @@ impl Workspace {
     pub(super) fn hide_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         probe::named(
             controls::bar_button("side-hide", self.panel_sign(), self.theme)
-                .tooltip(widgets::tip("Hide the tab list", None, None, self.theme))
+                .tooltip(widgets::tip(tr!("Hide the tab list"), None, None, self.theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.put_the_list_away(cx))),
             || "side-hide".to_string(),
         )
@@ -753,7 +753,7 @@ impl Workspace {
             controls::bar_button("side-show", self.panel_sign(), self.theme)
                 .in_plate(in_plate)
                 // In Zen mode this is the corner's one button, and it is the way out (`zen.rs`).
-                .tooltip(widgets::tip(if self.zen_on() { tr!(super::zen::LEAVE_ZEN) } else { "Show the tab list" }, None, None, self.theme))
+                .tooltip(widgets::tip(if self.zen_on() { tr!(super::zen::LEAVE_ZEN) } else { tr!("Show the tab list") }, None, None, self.theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     if this.zen_on() {
                         this.leave_zen(window, cx);

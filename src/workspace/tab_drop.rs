@@ -12,7 +12,7 @@ use crate::design::{self, Tone};
 pub(super) const MOST_DROPPED_TABS: usize = 8;
 
 /// Calm note shown when external paths dropped on the tab strip or vertical tab list include no folder.
-pub(super) const ONLY_FOLDERS_NOTE: &str = "Only folders open as tabs";
+pub(super) const ONLY_FOLDERS_NOTE: &str = tr_const!("Only folders open as tabs");
 
 #[cfg(test)]
 static LAST_STRIP_DRAG_LIT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -75,10 +75,14 @@ pub(super) fn folders_for_tabs(paths: &[PathBuf]) -> DroppedTabs {
     let folders: Vec<PathBuf> = all.into_iter().take(MOST_DROPPED_TABS).collect();
     let extra = total.saturating_sub(MOST_DROPPED_TABS);
     let note = if folders.is_empty() && !paths.is_empty() {
-        Some(ONLY_FOLDERS_NOTE.to_string())
+        Some(tr!(ONLY_FOLDERS_NOTE).to_string())
     } else if extra > 0 {
-        let verb = if extra == 1 { "was" } else { "were" };
-        Some(format!("Opened the first {MOST_DROPPED_TABS} folders as tabs; {extra} more {verb} left out"))
+        Some(tr_n!(
+            extra,
+            "Opened the first {MOST_DROPPED_TABS} folders as tabs; {n} more was left out",
+            "Opened the first {MOST_DROPPED_TABS} folders as tabs; {n} more were left out",
+            MOST_DROPPED_TABS = MOST_DROPPED_TABS
+        ))
     } else {
         None
     };

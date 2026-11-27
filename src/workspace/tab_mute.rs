@@ -12,7 +12,7 @@ use super::*;
 use std::collections::BTreeSet;
 
 /// What the bell on a muted tab says when it is rested on, and what the compact chip of a pinned tab adds to its own tip.
-pub(super) const MUTED_TIP: &str = "Muted: no banner, sound or Dock number";
+pub(super) const MUTED_TIP: &str = tr_const!("Muted: no banner, sound or Dock number");
 
 /// The tabs that are muted, by the id that each has while the window is open.
 #[derive(Debug, Default)]
