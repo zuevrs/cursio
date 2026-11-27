@@ -17,7 +17,7 @@
 use super::*;
 use crate::chat_states::Look;
 use crate::sessions::Product;
-use crate::switch_timeline::{Stage, Way};
+use crate::switch_timeline::{Carried, Stage, Way, Why};
 use alacritty_terminal::term::TermMode;
 use gpui_kit::AnyElement;
 
@@ -659,9 +659,13 @@ impl Workspace {
         // that is written has them in the window's own file, which the Thread that goes back to it reads.
         let seam = self.panes.get(&id).and_then(|pane| super::carry_on::seam_of_terminal(pane.terminal.read(cx)));
         let above = if back.session.is_none() { self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).held_above()) } else { None };
+        // What this press carries: the session that it goes back to, where it has one; and where it has none, what the press that is undone carried (the form that comes back begins anew for the
+        // reason that the one that was opened did).
+        let carry = if back.session.is_some() { (Carried::Yes, Why::Found) } else { Self::carry_of(id).unwrap_or((Carried::No, Why::Other)) };
         if let Some(new) = self.replace_for_switch(id, format!("{}\r", back.command), back.cwd, back.session, window, cx) {
             let early = [(Stage::Decided, decided), (Stage::OldEnded, Instant::now())];
             self.start_clock(new, way, agent, pressed, &early, cx);
+            Self::note_carry(new, carry.0, carry.1);
             if let (Some(seam), Some(pane)) = (seam, self.panes.get(&new)) {
                 pane.terminal.update(cx, |terminal, _| terminal.pending_seam = Some(seam));
             }

@@ -249,6 +249,92 @@ impl Way {
     }
 }
 
+/// Whether a press of the switch carried the earlier messages of the form it left (`Record::carried`): `yes` where they came along, `no` where something was said in that form and did not,
+/// and `none` where there was nothing to carry. A start that is no switch (a new Thread) has none of the three: nothing came before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Carried {
+    #[serde(rename = "yes")]
+    Yes,
+    #[serde(rename = "no")]
+    No,
+    #[serde(rename = "none")]
+    Nothing,
+}
+
+impl Carried {
+    pub const ALL: [Carried; 3] = [Carried::Yes, Carried::No, Carried::Nothing];
+
+    /// The word of the file.
+    pub fn word(self) -> &'static str {
+        match self {
+            Carried::Yes => "yes",
+            Carried::No => "no",
+            Carried::Nothing => "none",
+        }
+    }
+
+    /// The word of the file read back: none for a word that this build does not know (a file of a later build that has more).
+    pub fn from_word(word: &str) -> Option<Carried> {
+        Carried::ALL.into_iter().find(|carried| carried.word() == word)
+    }
+}
+
+/// Why a press carried what it did (`Record::why`): a CLOSED list that the code owns (`workspace::switch_carry` says which press finds which) and that a test lists. A cause that a later build adds is
+/// read here as `other`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Why {
+    /// The earlier messages were found (by the id the form had, by the agent's files, by what the agent said when it was asked) and went along.
+    Found,
+    /// Nothing was said in the form that was left: there was nothing to carry, and nothing was lost.
+    NothingAsked,
+    /// The agent was asked which messages the screen had and ended, or did not say before the time ran out.
+    NoAnswerInTime,
+    /// The agent was asked and answered that it has none for this screen (or cannot list them).
+    AgentSaidNone,
+    /// Another screen of the agent stands in the same folder with no id named, so what the agent or its files say cannot tell whose messages are whose.
+    Rival,
+    /// Something was said in the form that was left, and the agent's files (or the other store of Cursor Agent) do not hold it.
+    FileMissing,
+    /// None of the others: a place that cannot be looked into from here (a computer far away, a pane with no folder), or the copy was refused.
+    #[serde(other)]
+    Other,
+}
+
+impl Why {
+    pub const ALL: [Why; 7] = [Why::Found, Why::NothingAsked, Why::NoAnswerInTime, Why::AgentSaidNone, Why::Rival, Why::FileMissing, Why::Other];
+
+    /// The word of the file.
+    pub fn word(self) -> &'static str {
+        match self {
+            Why::Found => "found",
+            Why::NothingAsked => "nothing_asked",
+            Why::NoAnswerInTime => "no_answer_in_time",
+            Why::AgentSaidNone => "agent_said_none",
+            Why::Rival => "rival",
+            Why::FileMissing => "file_missing",
+            Why::Other => "other",
+        }
+    }
+
+    /// The cause of a word of the file: `other` for one that this build does not know.
+    pub fn from_word(word: &str) -> Why {
+        Why::ALL.into_iter().find(|why| why.word() == word).unwrap_or(Why::Other)
+    }
+}
+
+/// Reads `carried` of a line as none for a word that is not one of ours, and not as a line that cannot be read: a row of a later build is still a row.
+fn lenient_carried<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<Carried>, D::Error> {
+    let value = serde_json::Value::deserialize(de)?;
+    Ok(value.as_str().and_then(Carried::from_word))
+}
+
+/// The same for `why`, where a word that is not ours is `other`.
+fn lenient_why<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<Why>, D::Error> {
+    let value = serde_json::Value::deserialize(de)?;
+    Ok(value.as_str().map(Why::from_word))
+}
+
 /// A stage and how many milliseconds after the press it came.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mark {
@@ -271,9 +357,21 @@ pub struct Record {
     pub done: bool,
     /// In the order of the time they came.
     pub marks: Vec<Mark>,
+    /// Whether the press carried the earlier messages of the form it left: a row of a switch only, and none at all in the row of a new Thread or in one that a build before the key wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_carried")]
+    pub carried: Option<Carried>,
+    /// Why (`Why`): said with `carried`, and never without it.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_why")]
+    pub why: Option<Why>,
 }
 
 impl Record {
+    /// What the row says of the earlier messages: both words, or none where it has no word of it (the tests read a row by it).
+    #[cfg(test)]
+    pub fn carry(&self) -> Option<(Carried, Why)> {
+        self.carried.zip(self.why)
+    }
+
     /// How long the start took from the press to its last mark.
     pub fn total(&self) -> u64 {
         self.marks.last().map_or(0, |mark| mark.ms)
@@ -308,6 +406,8 @@ pub struct Clock {
     at: u64,
     press_unix_ms: u64,
     marks: Vec<Mark>,
+    /// What the press said it carried of the earlier messages, and why (`carried`).
+    carry: Option<(Carried, Why)>,
 }
 
 impl Clock {
@@ -320,6 +420,7 @@ impl Clock {
             at: press_unix_ms / 1000,
             press_unix_ms,
             marks: Vec::new(),
+            carry: None,
         };
         clock.mark(Stage::Press, 0);
         clock
@@ -338,6 +439,17 @@ impl Clock {
     /// How the adapter was started (`Record::how`).
     pub fn started_as(&mut self, how: &str) {
         self.how = how.to_string();
+    }
+
+    /// What the press carried of the earlier messages, and why (`Record::carried`, `Record::why`). The last word said is the one that stays: the press says what it thought, and the look
+    /// that ends after it, where the agent was asked, says what the agent answered.
+    pub fn carried(&mut self, carried: Carried, why: Why) {
+        self.carry = Some((carried, why));
+    }
+
+    /// What was said of what the press carried, when something was.
+    pub fn carry(&self) -> Option<(Carried, Why)> {
+        self.carry
     }
 
     /// Whether a stage was marked.
@@ -379,7 +491,18 @@ impl Clock {
     /// The record of the start. `done` is whether it ended in the stage that a person waits for.
     pub fn finish(self) -> Record {
         let done = self.has(Stage::last_for(self.way));
-        Record { at: self.at, way: self.way, agent: self.agent, how: self.how, done, marks: self.marks }
+        // A new Thread has nothing before it to carry: its row has neither word.
+        let carry = self.carry.filter(|_| self.way != Way::NewThread);
+        Record {
+            at: self.at,
+            way: self.way,
+            agent: self.agent,
+            how: self.how,
+            done,
+            marks: self.marks,
+            carried: carry.map(|(carried, _)| carried),
+            why: carry.map(|(_, why)| why),
+        }
     }
 }
 
@@ -622,3 +745,7 @@ mod shell_tests;
 #[cfg(test)]
 #[path = "switch_timeline_damage_tests.rs"]
 mod damage_tests;
+
+#[cfg(test)]
+#[path = "switch_timeline_carry_tests.rs"]
+mod carry_tests;

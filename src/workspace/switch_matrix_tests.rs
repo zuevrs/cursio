@@ -24,6 +24,8 @@ use super::switch_unwritten_tests::{
 use super::*;
 use crate::chat;
 use crate::sessions::{self, Homes, Product};
+use crate::switch_timeline::{Carried, Why};
+use crate::workspace::switch_timeline::{Seen as Looked, record_now};
 use gpui_kit::TestAppContext;
 use std::path::{Path, PathBuf};
 
@@ -282,7 +284,7 @@ fn thread_to_screen(cx: &mut TestAppContext, product: Product, setup: &Setup, pa
     if product.keeps_files() {
         file_session(&homes, product, &session, setup, &thread, &real);
     }
-    let (typed, will_say, said, replaced) = with(cx, handle, &workspace, |ws, window, cx| {
+    let (typed, will_say, said, replaced, row) = with(cx, handle, &workspace, |ws, window, cx| {
         ws.switch_form_with(pane, None, false, window, cx);
         let opening = ws.tabs[0].focused;
         let typed = command_of(ws, opening, cx);
@@ -290,7 +292,9 @@ fn thread_to_screen(cx: &mut TestAppContext, product: Product, setup: &Setup, pa
         screen_is_up(ws, opening, product.key(), &thread, cx);
         let_card_in(ws, opening, Duration::from_millis(400));
         ws.watch_switch(opening, cx);
-        (typed, will_say, note_of(ws, opening), opening != pane)
+        // The row that the start ends in, as the window would write it when the screen is up.
+        let row = record_now(opening, Looked { screen_up: true, ..Looked::default() }).and_then(|record| record.carry());
+        (typed, will_say, note_of(ws, opening), opening != pane, row)
     });
     let _ = std::fs::remove_dir_all(&dir);
     want(replaced, || "the press did nothing".to_string())?;
@@ -300,7 +304,8 @@ fn thread_to_screen(cx: &mut TestAppContext, product: Product, setup: &Setup, pa
         Expect::Back => {
             let back = terminal_command(product, Some(&session));
             want(typed == back, || format!("typed {typed:?}, not {back:?}"))?;
-            want(will_say.is_none() && said.is_none(), || format!("it says {will_say:?} / {said:?} of a beginning that was none"))
+            want(will_say.is_none() && said.is_none(), || format!("it says {will_say:?} / {said:?} of a beginning that was none"))?;
+            want(row == Some((Carried::Yes, Why::Found)), || format!("the row of the start says {row:?} for a screen that went back"))
         }
         Expect::Anew => {
             let anew = terminal_command(product, None);
@@ -308,7 +313,10 @@ fn thread_to_screen(cx: &mut TestAppContext, product: Product, setup: &Setup, pa
             let words = Workspace::begins_anew_words(product.name(), setup.asked);
             want(will_say.as_deref() == Some(words.as_str()) && said.as_deref() == Some(words.as_str()), || {
                 format!("it says {will_say:?} / {said:?}, not {words:?}")
-            })
+            })?;
+            // The row says the same fact in its own words: something was asked and the files do not have it, or nothing was asked.
+            let carried = if setup.asked { (Carried::No, Why::FileMissing) } else { (Carried::Nothing, Why::NothingAsked) };
+            want(row == Some(carried), || format!("the row of the start says {row:?}, not {carried:?}"))
         }
         Expect::Plain => Err(format!("{}: a plain beginning is the way of a screen to a Thread, and no case of the Thread's list has it", setup.name)),
     }
@@ -327,13 +335,21 @@ fn screen_to_thread(cx: &mut TestAppContext, product: Product, setup: &Setup, pa
     if product.keeps_files() {
         file_session(&homes, product, &session, setup, &thread, &real);
     }
-    let (typed, anew, replaced) = with(cx, handle, &workspace, |ws, window, cx| {
+    let (typed, anew, replaced, row) = with(cx, handle, &workspace, |ws, window, cx| {
         ws.switch_form_with(pane, None, false, window, cx);
         let opening = ws.tabs[0].focused;
-        (command_of(ws, opening, cx), ws.panes[&opening].terminal.read(cx).began_anew(), opening != pane)
+        // The row that the start ends in, as the window would write it when the Thread is ready.
+        let row = record_now(opening, Looked { rows: true, ready: true, field: true, ..Looked::default() }).and_then(|record| record.carry());
+        (command_of(ws, opening, cx), ws.panes[&opening].terminal.read(cx).began_anew(), opening != pane, row)
     });
     let _ = std::fs::remove_dir_all(&dir);
     want(replaced, || "the press did nothing".to_string())?;
+    let carried = match setup.expect {
+        Expect::Back => (Carried::Yes, Why::Found),
+        Expect::Anew => (Carried::No, Why::FileMissing),
+        Expect::Plain => (Carried::Nothing, Why::NothingAsked),
+    };
+    want(row == Some(carried), || format!("the row of the start says {row:?}, not {carried:?}"))?;
     match setup.expect {
         Expect::Back => want(goes_back_to(&typed, &session) && !anew, || format!("typed {typed:?}, and begins anew: {anew}")),
         Expect::Anew => want(!typed.contains("--resume") && anew, || format!("typed {typed:?}, and begins anew: {anew}")),
