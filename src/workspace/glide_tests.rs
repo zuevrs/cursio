@@ -4,7 +4,7 @@
 use super::glide::*;
 use crate::design::motion::Curve;
 use crate::layout::Rect;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[test]
 fn every_move_has_the_time_and_the_curve_that_tern_has() {
@@ -61,4 +61,97 @@ fn a_rectangle_glides_side_by_side_and_ends_where_it_was_going() {
     assert_eq!(lerp_rect(from, to, 0.0), from);
     assert_eq!(lerp_rect(from, to, 1.0), to);
     assert_eq!(lerp_rect(from, to, 0.5), Rect::new(25.0, 20.0, 150.0, 50.0));
+}
+
+// ---- the rows of the vertical tab list (b4260): logic only, no time or curve of the list is pinned here ----
+
+#[test]
+fn the_rows_of_one_change_take_one_start_and_fade_in_together_whatever_their_number() {
+    let t0 = Instant::now();
+    let mut arrivals = Arrivals::default();
+    arrivals.pass(&[1, 2], t0, true);
+    assert_eq!(arrivals.clear_of(1, t0), None, "the tabs that the window had when the list was first looked at are no arrival");
+    let t1 = t0 + Duration::from_secs(30);
+    arrivals.pass(&[1, 2, 3, 4, 5], t1, true);
+    for share in [0.0_f32, 0.1, 0.4, 0.75, 0.99] {
+        let now = t1 + ROW_IN.time.mul_f32(share);
+        let clear = arrivals.clear_of(3, now).expect("a new row is on its way in");
+        assert_eq!(arrivals.clear_of(4, now), Some(clear), "the second row of the change is as clear as the first at {share}");
+        assert_eq!(arrivals.clear_of(5, now), Some(clear), "and the third");
+        assert_eq!(arrivals.clear_of(1, now), None, "a row that was there is whole");
+    }
+    assert_eq!(arrivals.clear_of(3, t1), Some(0.0), "a row comes in from nothing");
+}
+
+#[test]
+fn a_row_comes_in_and_never_goes_back_and_is_whole_for_good_when_its_fade_is_over() {
+    let t0 = Instant::now();
+    let mut arrivals = Arrivals::default();
+    arrivals.pass(&[1], t0, true);
+    arrivals.pass(&[1, 2], t0, true);
+    let mut last = -1.0;
+    for step in 0..ROW_IN.time.as_millis() as u32 {
+        let now = t0 + Duration::from_millis(u64::from(step));
+        assert!(arrivals.running(now), "the window asks for frames while a row comes in");
+        let clear = arrivals.clear_of(2, now).expect("on its way in");
+        assert!((0.0..=1.0).contains(&clear) && clear + 1e-4 >= last, "{clear} after {last}");
+        last = clear;
+    }
+    let over = t0 + ROW_IN.time;
+    assert_eq!((arrivals.clear_of(2, over), arrivals.running(over)), (None, false), "over: whole, and no more frames asked for");
+    // A pass that comes after it is over drops the change: scrolling away and back much later draws the row as any other.
+    arrivals.pass(&[1, 2], over + Duration::from_secs(60), true);
+    assert_eq!(arrivals.clear_of(2, over + Duration::from_secs(60)), None);
+}
+
+#[test]
+fn a_later_change_begins_its_own_fade_and_does_not_cut_the_one_before() {
+    let t0 = Instant::now();
+    let mut arrivals = Arrivals::default();
+    arrivals.pass(&[1], t0, true);
+    arrivals.pass(&[1, 2], t0, true);
+    let half = t0 + ROW_IN.time / 2;
+    let second_before = arrivals.clear_of(2, half).expect("the first change is half done");
+    arrivals.pass(&[1, 2, 3], half, true);
+    assert_eq!(arrivals.clear_of(2, half), Some(second_before), "the next change leaves the fade of the first where it was");
+    assert_eq!(arrivals.clear_of(3, half), Some(0.0), "and begins its own from nothing");
+    let later = half + ROW_IN.time / 4;
+    let (a, b) = (arrivals.clear_of(2, later).expect("still on"), arrivals.clear_of(3, later).expect("on its way"));
+    assert!(a > second_before && b > 0.0 && a > b, "the first goes on and is ahead of the second: {a} {b}");
+    let first_over = t0 + ROW_IN.time;
+    assert_eq!(arrivals.clear_of(2, first_over), None, "the first ends on its own start");
+    assert!(arrivals.clear_of(3, first_over).is_some(), "while the second is still on its way");
+}
+
+#[test]
+fn no_row_fades_in_where_motion_is_not_wanted_and_a_tab_that_came_unseen_is_not_one_later() {
+    let t0 = Instant::now();
+    let mut arrivals = Arrivals::default();
+    arrivals.pass(&[1], t0, false);
+    arrivals.pass(&[1, 2], t0, false);
+    assert_eq!((arrivals.clear_of(2, t0), arrivals.running(t0)), (None, false), "motion is not wanted: the row is whole at once");
+    arrivals.pass(&[1, 2], t0 + Duration::from_secs(1), true);
+    assert_eq!(arrivals.clear_of(2, t0 + Duration::from_secs(1)), None, "and when motion is wanted again the tab is one that the list knows");
+    arrivals.pass(&[1, 2, 3], t0 + Duration::from_secs(2), true);
+    assert!(arrivals.clear_of(3, t0 + Duration::from_secs(2)).is_some(), "a tab that comes now does fade in");
+    arrivals.pass(&[1, 3], t0 + Duration::from_secs(2), true);
+    assert!(arrivals.clear_of(3, t0 + Duration::from_secs(2)).is_some(), "a row that stays in the list goes on");
+}
+
+#[test]
+fn a_closed_row_is_kept_until_its_fade_ends_and_goes_with_the_last_of_its_moves() {
+    assert!(LEAVING >= ROW_OUT.time && LEAVING >= ROW_GLIDE.time, "the picture is not let go of before its fade or the glide of the rows under it is over");
+    assert_eq!(going(Duration::ZERO), Some(Going { room: 1.0, clear: 1.0 }), "at the moment it is closed it is as it was");
+    assert_eq!(going(LEAVING), None, "and it is let go of when the later move ends");
+    let (mut room, mut clear) = (1.0_f32, 1.0_f32);
+    for step in 0..LEAVING.as_millis() as u64 {
+        let age = Duration::from_millis(step);
+        let now = going(age).expect("kept while the moves go on");
+        assert!(now.room <= room + 1e-4 && now.clear <= clear + 1e-4, "it only goes: {now:?} after {room} {clear}");
+        if age < ROW_OUT.time {
+            assert!(now.clear > 0.0, "the picture is there, fading, until its own fade ends: {age:?}");
+        }
+        (room, clear) = (now.room, now.clear);
+    }
+    assert!(room >= 0.0 && clear >= 0.0, "and what is left of it never goes below nothing: {room} {clear}");
 }

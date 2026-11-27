@@ -285,6 +285,8 @@ pub(super) struct SidebarState {
     /// The tabs that were let go of last (a drop put them down, or a carry that was given up sent them home), and which let-go it was: their rows settle into their places
     /// by a short fade that begins again for each let-go (`list_gap.rs`). In memory, never saved.
     pub(super) settled: std::cell::RefCell<super::list_gap::Settled>,
+    /// The rows that came into the list, one change at a time: every row of a change fades in on the one start of it (`glide::Arrivals`, b4260). Told of the tabs in `follow_sidebar`. In memory, never saved.
+    pub(super) arrivals: super::glide::Arrivals,
     /// The card of the eye of the tabs along the top (b3344): where it stands, how a hand holds it, where the eye is and the keyboard it takes while it hangs from the bar
     /// (`sidebar_activity.rs`). In memory, never saved.
     pub(super) popup: activity_card::Popup,
@@ -422,6 +424,7 @@ impl SidebarState {
             glances: Default::default(),
             list_gap: std::cell::RefCell::new(None),
             settled: Default::default(),
+            arrivals: Default::default(),
             popup: Default::default(),
             beside: Default::default(),
             disconnected_open: false,
@@ -814,11 +817,10 @@ pub(super) fn title_ink(row: &Row, lit: bool, theme: Theme) -> gpui_kit::Hsla {
     }
 }
 
-/// How much of its height the picture of a tab that was closed a moment ago still has: the room it takes in the list as it
-/// narrows (`side_leaving` draws it with the same look), none once it is gone.
+/// How much of its height the picture of a tab that was closed a moment ago still has: the room it takes in the list while the rows under it glide up
+/// into it (`side_leaving` draws it with the same look, `glide::going`), none once it is gone.
 fn ghost_height(ghost: &tab_ops::Leaving) -> f32 {
-    let done = (ghost.age().as_secs_f32() / tabs::CLOSING.as_secs_f32()).min(1.0);
-    ghost.height * tabs::closing_look(done).0
+    ghost.height * super::glide::going(ghost.age()).map_or(0.0, |going| going.room)
 }
 
 impl Workspace {
@@ -879,8 +881,8 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// The picture of a tab that was closed a moment ago, as its row was: it narrows to nothing in height, and the rows under it
-    /// come up as it goes. It takes no click.
+    /// The picture of a tab that was closed a moment ago, as its row was: it stays where the row stood and fades (`glide::ROW_OUT`) while the room it took goes to nothing in height, and the rows
+    /// under it glide up into that room (`glide::ROW_GLIDE`). The list lays it before them, so they are drawn over it until it is let go of. It takes no click.
     pub(super) fn side_leaving(&self, ghost: &tab_ops::Leaving) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (title_size, line_size) = self.list_text();
@@ -923,10 +925,12 @@ impl Workspace {
                         )
                     }),
             );
+        let inside = probe::named(inside, move || format!("side-leaving-{serial}"));
         let outside = div().h(px(height)).flex_none().overflow_hidden().child(inside);
-        widgets::eased(true, outside, ("side-leaves", serial), tabs::CLOSING, move |outside: gpui_kit::Div, done| {
-            let (left, _) = tabs::closing_look(done);
-            outside.h(px(height * left))
+        widgets::eased(true, outside, ("side-leaves", serial), super::glide::LEAVING, move |outside: gpui_kit::Div, done| {
+            // The room and the picture each go by their own move, read off the time that has gone: the picture is let go of when the later of the two is over, not before its fade ends.
+            let (room, clear) = super::glide::going(super::glide::LEAVING.mul_f32(done)).map_or((0.0, 0.0), |going| (going.room, going.clear));
+            outside.h(px(height * room)).opacity(clear)
         })
     }
 
@@ -1133,6 +1137,9 @@ impl Workspace {
         // The plate of the list is told that the window is drawn once more (`PlateMemory::passes`), and so are the glides of its rows (`MorphMemory::pass`).
         self.sidebar.plate.pass();
         self.sidebar.morph.pass();
+        // The tabs that came since the pass before are one change, and their rows fade in together (`glide::Arrivals`).
+        let tabs: Vec<u64> = self.tabs.iter().map(|tab| tab.id).collect();
+        self.sidebar.arrivals.pass(&tabs, widgets::now(), widgets::moves());
         // A tab that has no panes to list any more has no well open for the next time it has.
         self.forget_gone_wells();
         // The folds that have come to their end are let go: the frame after them is the list that the presses made.
@@ -1843,8 +1850,11 @@ impl Workspace {
         let body = probe::named(body, move || format!("drop-tab-{ix}"));
         // A row that was just let go of (dropped, or sent home) comes into its place by a short fade, which begins again for every let-go (`list_gap.rs`).
         let settling = widgets::moves().then(|| self.sidebar.settled.borrow().serial_of(id, widgets::now())).flatten();
-        let body = if widgets::moves() && self.arrived == Some(id) {
-            body.with_animation(("side-arrives", id), Animation::new(widgets::FADE), |row, done| row.opacity(widgets::settle(done))).into_any_element()
+        // A row that came into the list fades in on the start of the change that brought it, with every other row of that change (`glide::Arrivals`, b4260): the clock is the window's motion
+        // clock, so the share of the fade a frame draws is the same for the rows of one change whatever order they are built in.
+        let arriving = widgets::moves().then(|| self.sidebar.arrivals.clear_of(id, widgets::now())).flatten();
+        let body = if let Some(clear) = arriving {
+            probe::with_opacity(clear, (0.0, 0.0), body.opacity(clear))
         } else if let Some(serial) = settling {
             body.with_animation(("side-settles", id + (serial << 40)), Animation::new(widgets::FADE), |row, done| {
                 row.opacity(super::list_gap::SETTLE_FROM + (1.0 - super::list_gap::SETTLE_FROM) * widgets::settle(done))
@@ -2509,6 +2519,10 @@ impl Workspace {
             // the layout moved it), and a frame of its own for as long as it has some way to go. It lies inside what the rows fill, so that it never makes the list longer.
             let plate = self.sidebar.plate.step(front_row, now);
             if plate.is_some_and(|plate| plate.wants_frame(now)) {
+                window.request_animation_frame();
+            }
+            // The rows that are on their way in need the frames of their fade (`glide::Arrivals`).
+            if widgets::moves() && self.sidebar.arrivals.running(now) {
                 window.request_animation_frame();
             }
             // The rows that this frame did not draw are forgotten by the glides, and the list asks for the frame after this one for as long as something in it is on its way: the rows that a fold

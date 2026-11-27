@@ -6,7 +6,7 @@
 
 use crate::design::motion::{Curve, Move, ms};
 use crate::layout::Rect;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Tern's `--out`.
 pub(super) const OUT: Curve = Curve::OUT_QUINT;
@@ -47,6 +47,73 @@ pub(super) const PILE_DODGE_OPACITY: f32 = 0.28;
 pub(super) const PILE_FADE: Move = Move { time: ms(250), curve: EASE };
 /// The bell lights a pane for this long (Tern's is .5 s; ours was 300 ms).
 pub(super) const BELL: Duration = ms(500);
+
+// ---- the rows of the vertical tab list (b4260) ----
+//
+// The list's rows move to Rex Beta's numbers (the study of 2026-11-27, `numbers.tsv` 25 to 31). They are the list's own: the strip's moves above and the 100 ms of `widgets::FADE`
+// stay what they are for the strip and for everything else that only fades.
+
+/// A row that comes into the list fades in.
+pub(super) const ROW_IN: Move = Move { time: ms(220), curve: Curve::EASE_OUT };
+/// The rows go to their places: the rows under a row that went come up, and the rows between the hole of a carried tab and the place it would take slide aside.
+pub(super) const ROW_GLIDE: Move = Move { time: ms(280), curve: Curve::EASE_IN_OUT };
+/// The rows of the other view cross-fade in when the funnel turns the list.
+pub(super) const ROW_SWAP: Move = Move { time: ms(120), curve: Curve::LINEAR };
+/// The picture of a row that was closed fades out while it stays where it was.
+pub(super) const ROW_OUT: Move = Move { time: ms(120), curve: Curve::LINEAR };
+/// How long the picture of a closed row is kept: until the later of its fade and the glide of the rows that come up into its room. A kept picture that is let go of before its fade
+/// ends is a picture that blinks out.
+pub(super) const LEAVING: Duration = if ROW_GLIDE.time.as_nanos() > ROW_OUT.time.as_nanos() { ROW_GLIDE.time } else { ROW_OUT.time };
+
+/// What is left of a closed row `age` after it was closed: how much of its room the rows under it have not yet come up into, and how clear its picture still is. None once the picture
+/// is let go of. The picture stays where the row stood, and is drawn UNDER the rows that come up into its room (the list lays it before them), until its fade ends.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Going {
+    pub(super) room: f32,
+    pub(super) clear: f32,
+}
+
+pub(super) fn going(age: Duration) -> Option<Going> {
+    (age < LEAVING).then(|| Going { room: 1.0 - along(ROW_GLIDE, age), clear: 1.0 - along(ROW_OUT, age) })
+}
+
+/// The rows that came into the list, one change at a time, and when. Every row of one change takes the one start of that change, so they fade in together (Rex Beta's rows of one
+/// transition begin on one clock); a later change begins its own and does not cut the fade of the one before. The tabs that the window had when the list was first looked at are
+/// no arrival, and a row that is scrolled away and back after its fade is over is drawn as any other.
+#[derive(Debug, Default)]
+pub(super) struct Arrivals {
+    /// The tabs as the pass before this one saw them: none before the first pass.
+    known: Option<Vec<u64>>,
+    /// The changes whose fade is not over, each with its one start and the tabs it brought.
+    changes: Vec<(Instant, Vec<u64>)>,
+}
+
+impl Arrivals {
+    /// The window is drawn once more with `tabs` in it. With `moves` false nothing fades in, and the tabs are only taken note of.
+    pub(super) fn pass(&mut self, tabs: &[u64], now: Instant, moves: bool) {
+        self.changes.retain(|(since, _)| now.saturating_duration_since(*since) < ROW_IN.time);
+        let before = self.known.replace(tabs.to_vec());
+        let Some(before) = before.filter(|_| moves) else {
+            return;
+        };
+        let new: Vec<u64> = tabs.iter().copied().filter(|tab| !before.contains(tab)).collect();
+        if !new.is_empty() {
+            self.changes.push((now, new));
+        }
+    }
+
+    /// How clear the row of `tab` is at `now` while it comes in: none when it is whole.
+    pub(super) fn clear_of(&self, tab: u64, now: Instant) -> Option<f32> {
+        let (since, _) = self.changes.iter().find(|(_, tabs)| tabs.contains(&tab))?;
+        let elapsed = now.saturating_duration_since(*since);
+        (elapsed < ROW_IN.time).then(|| along(ROW_IN, elapsed))
+    }
+
+    /// Whether some row is still on its way in: the window asks for the next frame.
+    pub(super) fn running(&self, now: Instant) -> bool {
+        self.changes.iter().any(|(since, _)| now.saturating_duration_since(*since) < ROW_IN.time)
+    }
+}
 
 /// How far along its way a move is when `elapsed` of it has gone by: 0 at the start and exactly 1 at the end.
 pub(super) fn along(motion: Move, elapsed: Duration) -> f32 {

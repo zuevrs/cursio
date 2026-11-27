@@ -319,6 +319,9 @@ mod header_split_tests;
 mod pane_keys_tests;
 #[cfg(test)]
 mod glide_tests;
+// The rows of the vertical list in a window: the rows of one change fade in together, and a closed row's picture stays under the rows that come up until its fade ends (b4260).
+#[cfg(all(test, feature = "offscreen"))]
+mod row_moves_window_tests;
 #[cfg(test)]
 mod drop_preview_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1360,7 +1363,7 @@ mod pane_well_tests;
 // Which tabs have their panes unfurled and which lines they have, as the model of the list says them (`b3340`): no window, no frame.
 #[cfg(test)]
 mod pane_well_state_tests;
-// The rows of the list in motion (`b3341`): the quiet rows of a heading that is pressed go and come over 200 ms, and the rows of the other view come in over 180 ms.
+// The rows of the list in motion (`b3341`): the quiet rows of a heading that is pressed go and come over 200 ms, and the rows of the other view cross-fade in over the list's own move (`glide::ROW_SWAP`).
 mod list_motion;
 // How much of a fold's rows is listed as a function of the clock (`b3341`): no window, no frame.
 #[cfg(test)]

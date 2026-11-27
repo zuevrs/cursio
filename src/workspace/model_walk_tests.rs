@@ -1383,13 +1383,14 @@ impl Walk {
         self.tidy(cx);
         self.tell_the_session(cx);
         if self.stands_still {
-            // Once for each closed tab: the picture of one stays in the window until the clock that the walk steps takes it away.
+            // Once for each closed tab: the picture of one stays in the window until the clock that the walk steps takes it away: the strip's `CLOSING`, or where the list stands the longer
+            // `glide::LEAVING` (b4260), so the wait is the longer of the two.
             let fresh: Vec<u64> = self.view.read_with(cx, |ws, _| {
                 ws.leaving.iter().map(|ghost| ghost.serial).filter(|serial| !self.stood_for.contains(serial)).collect()
             });
             if !fresh.is_empty() {
                 self.stood_for.extend(fresh);
-                std::thread::sleep(crate::tabs::CLOSING + Duration::from_millis(100));
+                std::thread::sleep(crate::tabs::CLOSING.max(super::glide::LEAVING) + Duration::from_millis(100));
             }
         }
         let ran = began.elapsed();
