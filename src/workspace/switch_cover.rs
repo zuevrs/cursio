@@ -149,13 +149,13 @@ impl Switching {
     /// that instead, with the seconds once they are worth telling (`adapters::preparing_line`, the words of the Thread's own start line).
     pub(super) fn words(&self) -> String {
         match self.to {
-            Form::Terminal => format!("Opening {} in Terminal...", self.agent),
+            Form::Terminal => tr_f!("Opening {} in Terminal...", self.agent),
             Form::Chat => match self.seen.preparing {
                 Some(secs) => {
                     let who = crate::adapters::display_of(&self.agent).map_or(self.agent.as_str(), |display| display);
                     crate::adapters::preparing_line(who, secs)
                 }
-                None => "Opening the Thread...".to_string(),
+                None => tr!("Opening the Thread...").to_string(),
             },
         }
     }
@@ -163,8 +163,8 @@ impl Switching {
     /// What the card says when the pane ended before the other form was up.
     fn failure(&self) -> String {
         match self.to {
-            Form::Terminal => format!("{} did not open in Terminal", self.agent),
-            Form::Chat => "The Thread did not open".to_string(),
+            Form::Terminal => tr_f!("{} did not open in Terminal", self.agent),
+            Form::Chat => tr!("The Thread did not open").to_string(),
         }
     }
 
@@ -173,8 +173,8 @@ impl Switching {
     fn gave_up(&self, waited: Duration) -> String {
         let after = crate::elapsed::span(waited.as_secs());
         let said = match self.to {
-            Form::Terminal => format!("{} did not open in Terminal after {after}. This is the pane as it is.", self.agent),
-            Form::Chat => format!("The Thread did not open after {after}. This is the pane as it is."),
+            Form::Terminal => tr_f!("{} did not open in Terminal after {after}. This is the pane as it is.", self.agent, after = after),
+            Form::Chat => tr_f!("The Thread did not open after {after}. This is the pane as it is.", after = after),
         };
         match &self.then_says {
             Some(then) => format!("{said} {then}"),
@@ -185,8 +185,8 @@ impl Switching {
     /// What the button says that opens the form it came from.
     pub(super) fn way_back_label(&self) -> &'static str {
         match self.to {
-            Form::Terminal => "Back to Thread",
-            Form::Chat => "Back to Terminal",
+            Form::Terminal => tr!("Back to Thread"),
+            Form::Chat => tr!("Back to Terminal"),
         }
     }
 
@@ -609,7 +609,7 @@ impl Workspace {
             return None;
         };
         // Once the wait has stood for `OFFERS_BACK_AFTER` the head says the way out, where there is one.
-        let hint = (held.back.is_some() && now.saturating_duration_since(held.since) >= OFFERS_BACK_AFTER).then_some(switch_wait::HINT);
+        let hint = (held.back.is_some() && now.saturating_duration_since(held.since) >= OFFERS_BACK_AFTER).then_some(tr!(switch_wait::HINT));
         // The head says the words without their three dots (or the one sign that stands for them): the line that sweeps says that it goes on (the tab's tooltip drops them as well).
         let words = words.trim_end_matches(['.', '\u{2026}']).to_string();
         Some(switch_wait::Wait { words, hint, at: widgets::now().saturating_duration_since(held.pressed) })

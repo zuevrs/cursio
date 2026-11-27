@@ -65,8 +65,8 @@ impl Held {
     fn asks(self) -> Option<&'static str> {
         match self {
             Held::Free => None,
-            Held::Pinned => Some("Close pinned tab? Close it again to confirm"),
-            Held::Locked => Some("Close locked tab? Close it again to confirm"),
+            Held::Pinned => Some(tr!("Close pinned tab? Close it again to confirm")),
+            Held::Locked => Some(tr!("Close locked tab? Close it again to confirm")),
         }
     }
 }
@@ -87,27 +87,24 @@ pub(super) fn closing_asks_with_children(
         [] => match started_busy {
             [] if panes == 1 && held != Held::Free => held.asks().map(str::to_string),
             [] => None,
-            [Busy::Waiting] => {
-                Some("1 agent it started is waiting for your answer. Close it again to confirm".to_string())
-            }
-            [Busy::Working] => Some("1 agent it started is still working. Close it again to confirm".to_string()),
+            // One agent or more, by the number: `Busy` has two kinds, so the one-agent lines are the one-forms of these two.
             many => {
                 let count = many.len();
                 if many.contains(&Busy::Waiting) {
-                    Some(format!("{count} agents it started are waiting for your answer. Close it again to confirm"))
+                    Some(tr_n!(count, "{n} agent it started is waiting for your answer. Close it again to confirm", "{n} agents it started are waiting for your answer. Close it again to confirm"))
                 } else {
-                    Some(format!("{count} agents it started are still working. Close it again to confirm"))
+                    Some(tr_n!(count, "{n} agent it started is still working. Close it again to confirm", "{n} agents it started are still working. Close it again to confirm"))
                 }
             }
         },
-        [(Busy::Waiting, who)] => Some(format!("{who} is waiting for your answer. Close it again to confirm")),
-        [(Busy::Working, who)] => Some(format!("{who} is working. Close it again to confirm")),
+        [(Busy::Waiting, who)] => Some(tr_f!("{who} is waiting for your answer. Close it again to confirm", who = who)),
+        [(Busy::Working, who)] => Some(tr_f!("{who} is working. Close it again to confirm", who = who)),
         many => {
             let count = many.len();
             if many.iter().any(|(state, _)| *state == Busy::Waiting) {
-                Some(format!("{count} agents are waiting for your answer. Close it again to confirm"))
+                Some(tr_n!(count, "{n} agent is waiting for your answer. Close it again to confirm", "{n} agents are waiting for your answer. Close it again to confirm"))
             } else {
-                Some(format!("{count} agents are working. Close it again to confirm"))
+                Some(tr_n!(count, "{n} agent is working. Close it again to confirm", "{n} agents are working. Close it again to confirm"))
             }
         }
     }
@@ -133,19 +130,18 @@ const QUIT_CONFIRM_KEY: u64 = 1_u64 << 63;
 pub(crate) fn quit_and_end_asks(alive: usize) -> Option<String> {
     match alive {
         0 => None,
-        1 => Some("End 1 session and quit? Do it again to confirm".to_string()),
-        n => Some(format!("End {n} sessions and quit? Do it again to confirm")),
+        n => Some(tr_n!(n, "End {n} session and quit? Do it again to confirm", "End {n} sessions and quit? Do it again to confirm")),
     }
 }
 
 /// What a window says, once, when it could not reach the session server that keeps the programs of its panes through a quit and a restart (`app.rs`): the panes are run by the
 /// window itself, end with it, and are not brought back. The same fact that the line on the command line has always said, in the window where a person looks.
-pub(crate) const NO_SERVER_WORDS: &str = "The session server is not available: panes end with this window and are not brought back";
+pub(crate) const NO_SERVER_WORDS: &str = tr_const!("The session server is not available: panes end with this window and are not brought back");
 
 impl Workspace {
     /// Says that nothing persists in this window (`NO_SERVER_WORDS`): one quiet line at the foot, for as long as a sentence takes to read, that a click on its words puts away.
     pub fn tell_no_server(&mut self, cx: &mut Context<Self>) {
-        self.tell_to_read(NO_SERVER_WORDS.to_string(), cx);
+        self.tell_to_read(tr!(NO_SERVER_WORDS).to_string(), cx);
     }
 
     /// Whether `Opt-Cmd-Q` may end the sessions now. When any pane holds something that ending them would stop (an agent that works or waits, a Thread that is up, a program
@@ -253,7 +249,7 @@ impl Workspace {
                     .map(|process| self.program_name(process));
                 tabs::first_non_empty(
                     [status_agent, told_by, prog.as_deref(), terminal.is_tsp_active().then_some("omp")],
-                    "Agent",
+                    tr!("Agent"),
                 )
             });
             out.push((state, name));
@@ -931,9 +927,9 @@ impl Workspace {
             Some(root) => {
                 let name = self.config.project_label(&root);
                 self.set_kept_with(id, Some(root), cx);
-                self.say_here(format!("Kept with {name}: it stays among that project's tabs"), false, cx);
+                self.say_here(tr_f!("Kept with {name}: it stays among that project's tabs", name = name), false, cx);
             }
-            None => self.say_here("This tab is not in a project: there is nothing to keep it with".to_string(), true, cx),
+            None => self.say_here(tr!("This tab is not in a project: there is nothing to keep it with").to_string(), true, cx),
         }
     }
 
@@ -944,11 +940,11 @@ impl Workspace {
         };
         let id = tab.id;
         if tab.kept_with.is_none() {
-            self.say_here("This tab is not kept with a project".to_string(), true, cx);
+            self.say_here(tr!("This tab is not kept with a project").to_string(), true, cx);
             return;
         }
         self.set_kept_with(id, None, cx);
-        self.say_here("Let go: it goes with the project its shell is in".to_string(), false, cx);
+        self.say_here(tr!("Let go: it goes with the project its shell is in").to_string(), false, cx);
     }
 
     // ---- closing tabs, and bringing one back ------------------------------
@@ -995,7 +991,7 @@ impl Workspace {
         let doomed: Vec<u64> =
             tabs::to_close(&order, &flags, kept, after_only).into_iter().map(|ix| self.tabs[ix].id).collect();
         if doomed.is_empty() {
-            self.say_here("There is no tab to close".to_string(), true, cx);
+            self.say_here(tr!("There is no tab to close").to_string(), true, cx);
             return;
         }
         let panes: Vec<PaneId> = doomed
@@ -1031,7 +1027,7 @@ impl Workspace {
     /// once, as a pinned tab does: the same ask again, once the question could be read and in a few seconds, closes them.
     pub(super) fn close_project_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.tab_root_at(self.active) else {
-            self.say_here("This tab is not in a project: there are no tabs of it to close".to_string(), true, cx);
+            self.say_here(tr!("This tab is not in a project: there are no tabs of it to close").to_string(), true, cx);
             return;
         };
         let doomed: Vec<u64> = {
@@ -1041,11 +1037,11 @@ impl Workspace {
         };
         let name = self.config.project_label(&root);
         if doomed.is_empty() {
-            self.say_here(format!("The tabs of {name} are pinned: there is none to close"), true, cx);
+            self.say_here(tr_f!("The tabs of {name} are pinned: there is none to close", name = name), true, cx);
             return;
         }
         if doomed.len() >= self.tabs.len() {
-            self.say_here(format!("All the tabs are of {name}: closing them would leave none"), true, cx);
+            self.say_here(tr_f!("All the tabs are of {name}: closing them would leave none", name = name), true, cx);
             return;
         }
         if !self.closing_project.press(root.clone(), Instant::now(), false) {
@@ -1071,7 +1067,7 @@ impl Workspace {
             return;
         }
         if ids.len() >= self.tabs.len() {
-            self.say_here("All the tabs are chosen: closing them would leave none".to_string(), true, cx);
+            self.say_here(tr!("All the tabs are chosen: closing them would leave none").to_string(), true, cx);
             return;
         }
         let words = {
@@ -1230,7 +1226,7 @@ impl Workspace {
             self.close_palette(window, cx);
         }
         if at >= self.closed.len() {
-            self.say_here("No tab was closed lately".to_string(), false, cx);
+            self.say_here(tr!("No tab was closed lately").to_string(), false, cx);
             return;
         }
         let closed = self.closed.remove(at);
@@ -1245,7 +1241,7 @@ impl Workspace {
             && let Some(dir) = cwd.as_ref().filter(|dir| !dir.is_dir())
         {
             let shown = projects::shown(dir, crate::procinfo::home().as_deref());
-            self.say_here(format!("{shown} is not there any more."), true, cx);
+            self.say_here(tr_f!("{shown} is not there any more.", shown = shown), true, cx);
             self.touch(cx);
             cx.notify();
             return;
@@ -1306,9 +1302,9 @@ impl Workspace {
         let said = if resume.is_some() && blank {
             tr_f!("Reopened {title} (as a new Thread: nothing was said in it)", title = closed.title)
         } else if resume.is_some() {
-            format!("Reopened {} (back in its session)", closed.title)
+            tr_f!("Reopened {} (back in its session)", closed.title)
         } else {
-            "Reopened (the program was not restored)".to_string()
+            tr!("Reopened (the program was not restored)").to_string()
         };
         self.say_here(said, false, cx);
         self.touch(cx);

@@ -128,7 +128,7 @@ impl Workspace {
                     .w(px(place.w))
                     .h(px(place.h))
                     .cursor_pointer()
-                    .when(!menu_open, |this| this.tip_beside(widgets::tip_of(said, Some("Right click marks it"), theme)))
+                    .when(!menu_open, |this| this.tip_beside(widgets::tip_of(said, Some(tr!("Right click marks it")), theme)))
                     // A click on the card in front is a click on the pane that it stands for.
                     .on_click(bring)
                     .on_mouse_down(MouseButton::Right, mark_at)
@@ -168,7 +168,7 @@ impl Workspace {
                     .w(px(w))
                     .h(px(h))
                     .cursor_pointer()
-                    .when(!menu_open, |this| this.tip_beside(widgets::tip_of(said, Some("Right click marks it"), theme)))
+                    .when(!menu_open, |this| this.tip_beside(widgets::tip_of(said, Some(tr!("Right click marks it")), theme)))
                     .on_click(bring)
                     .on_mouse_down(MouseButton::Right, mark_at),
                 move || format!("tab-disc-{ix}-{depth}"),

@@ -20,11 +20,6 @@ pub(in crate::workspace::tasks) struct MergeView {
     pub(in crate::workspace::tasks) ready: bool,
 }
 
-/// `count` of a thing, in the singular or the plural.
-fn many(count: usize, one: &str, more: &str) -> String {
-    format!("{count} {}", if count == 1 { one } else { more })
-}
-
 /// What was said of a pull request that something holds back, after `Not yet:`: GitHub's words are sentences that begin with a capital, and
 /// after a colon they are plain words again (a name, `GitHub`, and a digit keep what they are).
 fn after_colon(words: &str) -> String {
@@ -37,12 +32,12 @@ fn after_colon(words: &str) -> String {
 
 /// One line for what holds the pull request back: what it is, what to do about it where there is something, and how it is told.
 fn held_line(hold: &Hold, number: u64, base: &str) -> (String, Line) {
-    let not_yet = |rest: &str| format!("Not yet: {}", after_colon(rest));
+    let not_yet = |rest: &str| tr_f!("Not yet: {}", after_colon(rest));
     match hold {
-        Hold::Merged => (format!("#{number} is merged already: nothing is left to merge."), Line::Good),
-        Hold::Closed => (format!("#{number} was closed without being merged, so there is nothing to merge."), Line::Bad),
-        Hold::Failing { .. } => (format!("{} Fix it, and push.", not_yet(&hold.says(base))), Line::Bad),
-        Hold::Conflicts => (format!("{} Open the tab, resolve the conflicts and push.", not_yet(&hold.says(base))), Line::Bad),
+        Hold::Merged => (tr_f!("#{number} is merged already: nothing is left to merge.", number = number), Line::Good),
+        Hold::Closed => (tr_f!("#{number} was closed without being merged, so there is nothing to merge.", number = number), Line::Bad),
+        Hold::Failing { .. } => (tr_f!("{} Fix it, and push.", not_yet(&hold.says(base))), Line::Bad),
+        Hold::Conflicts => (tr_f!("{} Open the tab, resolve the conflicts and push.", not_yet(&hold.says(base))), Line::Bad),
         Hold::ChangesRequested => (not_yet(&hold.says(base)), Line::Bad),
         Hold::Pending { .. } | Hold::ReviewRequired | Hold::Draft | Hold::Unsure | Hold::Unclear => (not_yet(&hold.says(base)), Line::Warning),
     }
@@ -52,27 +47,29 @@ fn held_line(hold: &Hold, number: u64, base: &str) -> (String, Line) {
 fn ready_lines(pr: &gitops::Pr, state: &worktree::State, branch: &str, base: &str, clean_days: u32) -> Vec<(String, Line)> {
     let passed = pr.checks.items.iter().filter(|check| check.state == CheckState::Passed).count();
     let checks = match passed {
-        0 => format!("It has no checks to wait for, and it merges cleanly into {base}."),
-        1 => format!("Its one check passed, and it merges cleanly into {base}."),
-        passed => format!("All {passed} checks passed, and it merges cleanly into {base}."),
+        0 => tr_f!("It has no checks to wait for, and it merges cleanly into {base}.", base = base),
+        passed => tr_n!(passed, "Its one check passed, and it merges cleanly into {base}.", "All {n} checks passed, and it merges cleanly into {base}.", base = base),
     };
     // What is in the pull request is what was pushed: the commits after the last push are the worktree's own, and are said so below.
     let goes = match state.ahead.saturating_sub(state.alone) {
-        0 => format!("The commits of {branch} go into {base} on GitHub as one commit (squash). It is never forced."),
-        1 => format!("1 commit of {branch} goes into {base} on GitHub as one commit (squash). It is never forced."),
-        count => format!("{count} commits of {branch} go into {base} on GitHub as one commit (squash). It is never forced."),
+        0 => tr_f!("The commits of {branch} go into {base} on GitHub as one commit (squash). It is never forced.", branch = branch, base = base),
+        count => tr_n!(
+            count,
+            "{n} commit of {branch} goes into {base} on GitHub as one commit (squash). It is never forced.",
+            "{n} commits of {branch} go into {base} on GitHub as one commit (squash). It is never forced.",
+            branch = branch,
+            base = base
+        ),
     };
     let mut lines = vec![(checks, Line::Good), (goes, Line::Plain)];
     // Said, and not held: the person may want exactly this, and the pull request is what GitHub has.
     if state.alone > 0 {
-        let (words, verb) = (many(state.alone, "commit", "commits"), if state.alone == 1 { "is" } else { "are" });
-        lines.push((format!("{words} after the last push {verb} not in it."), Line::Warning));
+        lines.push((tr_n!(state.alone, "{n} commit after the last push is not in it.", "{n} commits after the last push are not in it."), Line::Warning));
     }
     if state.changed > 0 {
-        let (words, verb) = (many(state.changed, "file", "files"), if state.changed == 1 { "is" } else { "are" });
-        lines.push((format!("{words} in the worktree {verb} not committed."), Line::Warning));
+        lines.push((tr_n!(state.changed, "{n} file in the worktree is not committed.", "{n} files in the worktree are not committed."), Line::Warning));
     }
-    lines.push((format!("{} {base} in your folder is behind until you pull.", stay_words(clean_days)), Line::Plain));
+    lines.push((tr_f!("{} {base} in your folder is behind until you pull.", stay_words(clean_days), base = base), Line::Plain));
     lines
 }
 
@@ -81,8 +78,8 @@ fn ready_lines(pr: &gitops::Pr, state: &worktree::State, branch: &str, base: &st
 /// `clean_days` days after the merge, where nothing in it would be lost, and the branch stays either way.
 fn stay_words(clean_days: u32) -> String {
     match clean_days {
-        0 => "The branch and the worktree stay.".to_string(),
-        days => format!(
+        0 => tr!("The branch and the worktree stay.").to_string(),
+        days => tr_f!(
             "The branch stays. The worktree is cleaned away {} after the merge if nothing in it would be lost.",
             crate::worktree::clean::days_said(days)
         ),
@@ -100,23 +97,23 @@ pub(super) fn merge_view(facts: Option<&Result<MergeFacts, String>>, branch: &st
 pub(super) fn merge_view_for(facts: Option<&Result<MergeFacts, String>>, branch: &str, working: bool, clean_days: u32) -> MergeView {
     let held = |title: String, lines: Vec<(String, Line)>, button: String| MergeView { title, lines, button, ready: false };
     let facts = match facts {
-        None => return held(format!("Merge {branch}?"), vec![("Looking at the pull request\u{2026}".to_string(), Line::Plain)], "Merge".to_string()),
+        None => return held(tr_f!("Merge {branch}?", branch = branch), vec![(tr!("Looking at the pull request\u{2026}").to_string(), Line::Plain)], tr!("Merge").to_string()),
         Some(Err(problem)) => {
-            let lines = vec![(format!("The pull request did not load: {problem}"), Line::Bad)];
-            return held(format!("Merge {branch}?"), lines, "Merge".to_string());
+            let lines = vec![(tr_f!("The pull request did not load: {problem}", problem = problem), Line::Bad)];
+            return held(tr_f!("Merge {branch}?", branch = branch), lines, tr!("Merge").to_string());
         }
         Some(Ok(facts)) => facts,
     };
     let base = facts.pr.as_ref().map_or(facts.state.base.as_str(), |pr| pr.base.as_str());
-    let button = if working { "Merging\u{2026}".to_string() } else { format!("Merge into {base}") };
+    let button = if working { tr!("Merging\u{2026}").to_string() } else { tr_f!("Merge into {base}", base = base) };
     let Some(pr) = &facts.pr else {
         let lines = vec![
-            (format!("{branch} has no pull request, and Cursio merges only a pull request."), Line::Warning),
-            ("Ship it first: the Changes panel makes the pull request.".to_string(), Line::Plain),
+            (tr_f!("{branch} has no pull request, and Cursio merges only a pull request.", branch = branch), Line::Warning),
+            (tr!("Ship it first: the Changes panel makes the pull request.").to_string(), Line::Plain),
         ];
-        return held(format!("Merge {branch} into {base}?"), lines, button);
+        return held(tr_f!("Merge {branch} into {base}?", branch = branch, base = base), lines, button);
     };
-    let title = format!("Merge #{} into {base}?", pr.number);
+    let title = tr_f!("Merge #{} into {base}?", pr.number, base = base);
     let mut lines = vec![(pr.title.clone(), Line::Plain)];
     let holds = pr.holds();
     if !holds.is_empty() {
@@ -138,10 +135,10 @@ fn merge_facts(root: &Path) -> Result<MergeFacts, String> {
 fn merged_told(number: u64, after: Option<&gitops::Pr>, clean_days: u32) -> String {
     match after {
         Some(pr) if pr.state == gitops::PrState::Merged => {
-            format!("#{number} was merged into {}. {}", pr.base, stays_after_merge(clean_days))
+            tr_f!("#{number} was merged into {}. {}", pr.base, stays_after_merge(clean_days), number = number)
         }
-        Some(_) => format!("GitHub took the merge of #{number}, but does not say it is merged yet: it may be waiting in a merge queue."),
-        None => format!("GitHub took the merge of #{number}. The card follows when GitHub says so."),
+        Some(_) => tr_f!("GitHub took the merge of #{number}, but does not say it is merged yet: it may be waiting in a merge queue.", number = number),
+        None => tr_f!("GitHub took the merge of #{number}. The card follows when GitHub says so.", number = number),
     }
 }
 
@@ -150,8 +147,8 @@ fn merged_told(number: u64, after: Option<&gitops::Pr>, clean_days: u32) -> Stri
 /// would be lost.
 fn stays_after_merge(clean_days: u32) -> String {
     match clean_days {
-        0 => "The branch and the worktree stay until you archive the task.".to_string(),
-        days => format!(
+        0 => tr!("The branch and the worktree stay until you archive the task.").to_string(),
+        days => tr_f!(
             "The branch stays. The worktree stays for {}, or until you archive the task, and is then cleaned away if nothing in it would be lost.",
             crate::worktree::clean::days_said(days)
         ),
@@ -162,7 +159,7 @@ impl Workspace {
     /// Opens the sheet for the task that the tab in front is in: the pull request and the worktree are looked at first, away from the window.
     pub(in crate::workspace) fn open_merge_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(here) = self.task_here(cx) else {
-            cx.emit(WorkspaceEvent::Tell("This tab is not in a task that Cursio made.".to_string()));
+            cx.emit(WorkspaceEvent::Tell(tr!("This tab is not in a task that Cursio made.").to_string()));
             return;
         };
         let focus = cx.focus_handle();
@@ -286,7 +283,7 @@ impl Workspace {
         let theme = self.theme;
         let view = self.merge_task_view(ask);
         let cancel = probe::named(
-            widgets::button("task-merge-cancel", "Cancel", widgets::Kind::Secondary, theme)
+            widgets::button("task-merge-cancel", tr!("Cancel"), widgets::Kind::Secondary, theme)
                 .when(ask.working, |button| button.opacity(0.5))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_task(window, cx))),
             || "task-merge-cancel".to_string(),

@@ -26,9 +26,10 @@ pub(super) fn panel(theme: &Theme) -> Div {
 /// What the question of an archive says of what is lost: one sentence, and how it is told. Taking a task away loses what is not
 /// committed and leaves the commits on the branch; the words say what is true of this task and nothing more.
 pub(super) fn archive_words(state: &worktree::State, agent_working: bool) -> (String, Line) {
-    let many = |count: usize, one: &str, more: &str| format!("{count} {}", if count == 1 { one } else { more });
-    let exist = |count: usize| if count == 1 { "exists" } else { "exist" };
-    let branch = state.branch.as_deref().unwrap_or("its branch");
+    // What is lost and what is only here are clauses that each tell their own count, so a language gives each its own form; the sentences join them.
+    let lost = |changed: usize| tr_n!(changed, "{n} uncommitted file will be lost", "{n} uncommitted files will be lost");
+    let only_here = |alone: usize| tr_n!(alone, "{n} commit exists only here", "{n} commits exist only here");
+    let branch = state.branch.as_deref().unwrap_or(tr!("its branch"));
     let (mut words, how) = match (state.changed, state.alone) {
         // Git could not say what is not committed: nothing is promised, whatever else is true (`State::unread`).
         _ if state.unread => (unread_words(state), Line::Warning),
@@ -36,25 +37,18 @@ pub(super) fn archive_words(state: &worktree::State, agent_working: bool) -> (St
         (0, 0) if state.merged && state.adopted => {
             (tr_f!("All of it is in {base}. {branch} is kept: it was there before the task.", base = state.base.as_str(), branch = branch), Line::Good)
         }
-        (0, 0) if state.merged => (format!("All of it is in {}: the branch goes too.", state.base), Line::Good),
-        (0, 0) => (format!("Nothing is lost: {branch} keeps its commits."), Line::Plain),
-        (changed, 0) => (format!("{} will be lost.", many(changed, "uncommitted file", "uncommitted files")), Line::Bad),
+        (0, 0) if state.merged => (tr_f!("All of it is in {}: the branch goes too.", state.base), Line::Good),
+        (0, 0) => (tr_f!("Nothing is lost: {branch} keeps its commits.", branch = branch), Line::Plain),
+        (changed, 0) => (tr_f!("{lost}.", lost = lost(changed)), Line::Bad),
         (0, alone) => (
-            format!("{} {} only here; {branch} keeps {}.", many(alone, "commit", "commits"), exist(alone), if alone == 1 { "it" } else { "them" }),
+            tr_n!(alone, "{n} commit exists only here; {branch} keeps it.", "{n} commits exist only here; {branch} keeps them.", branch = branch),
             Line::Warning,
         ),
-        (changed, alone) => (
-            format!(
-                "{} will be lost, and {} {} only here.",
-                many(changed, "uncommitted file", "uncommitted files"),
-                many(alone, "commit", "commits"),
-                exist(alone)
-            ),
-            Line::Bad,
-        ),
+        (changed, alone) => (tr_f!("{lost}, and {here}.", lost = lost(changed), here = only_here(alone)), Line::Bad),
     };
     if agent_working {
-        words.push_str(" An agent is working in it and will be stopped.");
+        words.push(' ');
+        words.push_str(tr!("An agent is working in it and will be stopped."));
     }
     (words, how)
 }
@@ -77,15 +71,15 @@ fn unread_words(state: &worktree::State) -> String {
 /// branch that git itself finds merged says its own words, and so does a status that git could not give (nothing is calm while the files are not known).
 pub(super) fn archive_words_for(state: &worktree::State, agent_working: bool, merged_pr: Option<u64>) -> (String, Line) {
     let Some(number) = merged_pr.filter(|_| state.changed == 0 && !state.merged && !state.unread) else { return archive_words(state, agent_working) };
-    let branch = state.branch.as_deref().unwrap_or("its branch");
+    let branch = state.branch.as_deref().unwrap_or(tr!("its branch"));
     let kept = match state.alone {
-        0 => format!("Nothing is lost: {branch} keeps its commits."),
-        1 => format!("1 commit of {branch} is only here, and it keeps it."),
-        alone => format!("{alone} commits of {branch} are only here, and it keeps them."),
+        0 => tr_f!("Nothing is lost: {branch} keeps its commits.", branch = branch),
+        alone => tr_n!(alone, "{n} commit of {branch} is only here, and it keeps it.", "{n} commits of {branch} are only here, and it keeps them.", branch = branch),
     };
-    let mut words = format!("Merged into {} as #{number}. {kept}", state.base);
+    let mut words = tr_f!("Merged into {} as #{number}. {kept}", state.base, number = number, kept = kept);
     if agent_working {
-        words.push_str(" An agent is working in it and will be stopped.");
+        words.push(' ');
+        words.push_str(tr!("An agent is working in it and will be stopped."));
     }
     (words, Line::Good)
 }
@@ -137,9 +131,9 @@ pub(super) fn archive_mode(force: bool, state: &worktree::State, merged_pr: Opti
 /// of the card says a plain "Archive".
 pub(super) fn archive_button(risky: bool, working: bool) -> &'static str {
     match (working, risky) {
-        (true, _) => "Removing Worktree\u{2026}",
-        (false, false) => "Archive and remove Worktree",
-        (false, true) => "Archive and remove Worktree anyway",
+        (true, _) => tr!("Removing Worktree\u{2026}"),
+        (false, false) => tr!("Archive and remove Worktree"),
+        (false, true) => tr!("Archive and remove Worktree anyway"),
     }
 }
 
@@ -164,7 +158,7 @@ impl Workspace {
     pub(super) fn archive_task_lines(&self, ask: &ArchiveTask, cx: &gpui_kit::App) -> (Vec<(String, Line)>, bool) {
         let working = self.task_agent_working(&ask.here.root, cx);
         match &ask.standing {
-            None => (vec![("Looking at what is in it\u{2026}".to_string(), Line::Plain)], false),
+            None => (vec![(tr!("Looking at what is in it\u{2026}").to_string(), Line::Plain)], false),
             Some(Err(problem)) => (vec![(sentence(problem), Line::Bad)], false),
             Some(Ok((state, _))) => (archive_lines(state, working, ask.merged_pr, &self.task_programs(&ask.here.root, cx)), archive_risky(state, ask.merged_pr)),
         }
@@ -177,7 +171,7 @@ impl Workspace {
         let ready = matches!(ask.standing, Some(Ok(_))) && !ask.working && !self.build.busy();
         let build_rows = self.archive_build_rows(ask, cx);
         let cancel = probe::named(
-            widgets::button("task-archive-cancel", "Cancel", widgets::Kind::Secondary, theme)
+            widgets::button("task-archive-cancel", tr!("Cancel"), widgets::Kind::Secondary, theme)
                 .when(ask.working, |button| button.opacity(0.5))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_task(window, cx))),
             || "task-archive-cancel".to_string(),
@@ -200,7 +194,7 @@ impl Workspace {
         };
         let status = ask.problem.as_ref().map(|problem| self.task_line(problem.clone(), Line::Bad));
         // The same card as the sheet: its name is the one head of a card, and its two actions are the one foot, the main one last.
-        let title = probe::named(anatomy::head(&theme, format!("Archive {}?", ask.here.name), std::iter::empty()), || "task-archive-title".to_string());
+        let title = probe::named(anatomy::head(&theme, tr_f!("Archive {}?", ask.here.name), std::iter::empty()), || "task-archive-title".to_string());
         let foot = probe::named(anatomy::foot([cancel.into_any_element(), go.into_any_element()]), || "task-archive-foot".to_string());
         probe::named(
             panel(&theme)

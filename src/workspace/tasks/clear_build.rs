@@ -17,7 +17,7 @@ use crate::worktree::size::{self, Cleared, Size, Sizes};
 const CARD_ROW: f32 = 24.0;
 
 /// The first words of the one refusal of a press while an agent is at work in the Worktree.
-pub(super) const AGENT_AT_WORK: &str = "An agent is at work in this Worktree: clear its build output when it is done.";
+pub(super) const AGENT_AT_WORK: &str = tr_const!("An agent is at work in this Worktree: clear its build output when it is done.");
 
 /// What the window keeps of the sizes of Worktrees and of a clearing.
 #[derive(Default)]
@@ -135,7 +135,7 @@ impl Workspace {
             let has_build = sizes.is_some_and(|sizes| sizes.build.bytes > 0 || sizes.build.at_least);
             let button = has_build.then(|| {
                 probe::named(
-                    widgets::button("worktree-clear-build", if clearing { "Clearing\u{2026}" } else { "Clear build output" }, widgets::Kind::Quiet, theme)
+                    widgets::button("worktree-clear-build", if clearing { tr!("Clearing\u{2026}") } else { tr!("Clear build output") }, widgets::Kind::Quiet, theme)
                         .when(ask.working || clearing, |button| button.opacity(0.5))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_build_pressed(window, cx))),
                     || "worktree-clear-build".to_string(),
@@ -184,7 +184,7 @@ impl Workspace {
         }
         let (root, name) = (ask.here.root.clone(), ask.here.name.clone());
         if self.task_agent_working(&root, cx) {
-            self.build.said = Some((root, AGENT_AT_WORK.to_string(), true));
+            self.build.said = Some((root, tr!(AGENT_AT_WORK).to_string(), true));
             cx.notify();
             return;
         }
@@ -194,21 +194,21 @@ impl Workspace {
     /// The palette's `Clear build output of this Worktree`: for the Task that the tab in front is in.
     pub(in crate::workspace) fn clear_build_here(&mut self, cx: &mut Context<Self>) {
         if let Some(machine) = self.machine.as_deref() {
-            cx.emit(WorkspaceEvent::Tell(format!(
-                "A Worktree on the Computer {machine} is cleared from there: run cursio worktree clear-build NAME --machine {machine} in a terminal."
+            cx.emit(WorkspaceEvent::Tell(tr_f!(
+                "A Worktree on the Computer {machine} is cleared from there: run cursio worktree clear-build NAME --machine {machine} in a terminal.", machine = machine
             )));
             return;
         }
         let Some(here) = self.task_here(cx) else {
-            cx.emit(WorkspaceEvent::Tell("This tab is not in a task that Cursio made.".to_string()));
+            cx.emit(WorkspaceEvent::Tell(tr!("This tab is not in a task that Cursio made.").to_string()));
             return;
         };
         if self.task_agent_working(&here.root, cx) {
-            cx.emit(WorkspaceEvent::Tell(AGENT_AT_WORK.to_string()));
+            cx.emit(WorkspaceEvent::Tell(tr!(AGENT_AT_WORK).to_string()));
             return;
         }
         if self.build.busy() {
-            cx.emit(WorkspaceEvent::Tell("Build output is being cleared already.".to_string()));
+            cx.emit(WorkspaceEvent::Tell(tr!("Build output is being cleared already.").to_string()));
             return;
         }
         self.clear_build_run(here.root, here.name, cx);

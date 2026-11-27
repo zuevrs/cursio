@@ -23,8 +23,8 @@ impl Workspace {
             return;
         }
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(document));
-        self.say(id, "Thread copied as markdown".to_string(), false, cx);
-        cx.emit(WorkspaceEvent::Tell("Thread copied as markdown".to_string()));
+        self.say(id, tr!("Thread copied as markdown").to_string(), false, cx);
+        cx.emit(WorkspaceEvent::Tell(tr!("Thread copied as markdown").to_string()));
     }
 
     /// What `Export Thread...` writes for the Thread of `id` and the name that it offers for the file: none where the pane is gone, shows no Thread or has had nothing said in it.

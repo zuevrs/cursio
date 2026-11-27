@@ -184,7 +184,7 @@ impl Workspace {
             }
         }
         let why = match &project {
-            Ok(project) if project.without_commits() => sentence(worktree::NO_COMMITS),
+            Ok(project) if project.without_commits() => sentence(tr!(worktree::NO_COMMITS)),
             _ => tr!("This folder is not a git repository, so there is no worktree to make.").to_string(),
         };
         for id in refused {
@@ -460,13 +460,13 @@ impl Workspace {
     fn isolation_made(&mut self, token: u64, plan: &worktree::Plan, made: worktree::Made, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, making)) = self.isolation_done(token) else {
             // The pane was closed while the worktree was made: what was made is kept, and the line says so.
-            self.notice_asking(CANCELLED, notice::Action::RemoveWorktree(made.path.clone()), window, cx);
-            cx.emit(WorkspaceEvent::Tell(CANCELLED.to_string()));
+            self.notice_asking(tr!(CANCELLED), notice::Action::RemoveWorktree(made.path.clone()), window, cx);
+            cx.emit(WorkspaceEvent::Tell(tr!(CANCELLED).to_string()));
             return;
         };
         if making.stop.asked() {
-            self.notice_asking(CANCELLED, notice::Action::RemoveWorktree(made.path.clone()), window, cx);
-            cx.emit(WorkspaceEvent::Tell(CANCELLED.to_string()));
+            self.notice_asking(tr!(CANCELLED), notice::Action::RemoveWorktree(made.path.clone()), window, cx);
+            cx.emit(WorkspaceEvent::Tell(tr!(CANCELLED).to_string()));
             cx.notify();
             return;
         }
