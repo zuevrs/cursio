@@ -34,7 +34,8 @@ const SOURCES: [(&str, &str); 12] = [
 /// Every file of the program that has a `Command::new(`: how many it has, which of `SOURCES` the programs come from, and in words which call
 /// starts what. The calls that the tests make are not here.
 const PROGRAMS: &[(&str, usize, &str, &str)] = &[
-    ("src/acp/cli.rs", 2, "find", "`start_agent_in` starts the agent's own command line and `run_login_within` its sign-in line: the first word of each goes through `agents::on_path`"),
+    // Mended to the new fact (b1702): three, one more for `fenced`, which starts the words that put OpenCode, omp or Pi under a Mac's fence (`sandbox-exec`, a way from the root) in front of the agent.
+    ("src/acp/cli.rs", 3, "find+root", "`start_agent_in` starts the agent's own command line and `run_login_within` its sign-in line: the first word of each goes through `agents::on_path`; `fenced` starts `fence::SANDBOX_EXEC`, written out from the root, with the agent behind it"),
     // fix188 t3 (a new row, the table is mended to the new fact): the client's terminal runs the command that the AGENT names in `terminal/create`, as a
     // child of the engine in the Thread's folder. It is a spike that no card turns on (`client_terminal` is false in all ten cards): only a stand-in
     // begun with `--client-terminal` is ever answered, and an agent that was not told is refused as before.

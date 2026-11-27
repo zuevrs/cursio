@@ -265,6 +265,7 @@ agents	agents	Add a Thread agent
 agents	agents	Programs to follow
 agents	agents	Agents in the palette
 agents	agents	Offer to compact a quiet Thread
+agents	agents	Fence OpenCode, omp and Pi
 rail	-	Show
 rail	-	Side
 rail	-	Position
