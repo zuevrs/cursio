@@ -110,6 +110,11 @@ impl Terminal {
     /// agent is not up yet (`live_line::START_AFTER` and `quiet_start::LOADING_AFTER` are counted on it). The pane is the start: a Thread is shown from its first frame (`begin_thread_view`) and asks
     /// for its agent at once, so the age does not depend on whether anything has drawn the Thread (a tab in the background is as old as it is).
     pub fn start_age(&self) -> std::time::Duration {
+        // Nothing starts while the agent is asked which conversation the screen was in: the pane is held, it says that it looks (`finding_the_conversation`), and the start
+        // is counted from the moment it is let go (`finish_switch_lookup`), so that it never says that the agent is starting for seconds that were spent asking.
+        if self.finding_the_conversation() {
+            return std::time::Duration::ZERO;
+        }
         crate::widgets::now().saturating_duration_since(self.start_began)
     }
 }

@@ -3529,3 +3529,5 @@ Stopped {service} in {task}	Остановлено {service} в задаче {ta
 {task} is up on port {port}: open localhost:{port} in the Browser	Задача {task} запущена на порту {port}: откройте localhost:{port} в Браузере
 # What the foot of the Browser says when a press outside the page ended the pick of an element
 Stopped selecting an element	Выбор элемента остановлен
+Finding the earlier messages…	Ищем прежние сообщения…
+{who} did not say in time which earlier messages this screen had, so this Thread starts a new one.	{who} не успел сказать, какие сообщения были на этом экране, поэтому этот Тред начинает новый.

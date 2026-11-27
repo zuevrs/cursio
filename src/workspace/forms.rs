@@ -1083,6 +1083,10 @@ impl Workspace {
                 if lookup.is_some() || bridge_now.is_some() || !omp_ending.is_empty() {
                     terminal.hold_for_switch_lookup();
                 }
+                // The held pane says what it is waiting for where the wait is the agent's answer (up to the ceiling), and not the copy of a conversation or the end of a program.
+                if lookup.is_some() {
+                    terminal.finds_the_conversation();
+                }
             });
         }
         self.session.replace_pane(id, new);
@@ -1143,16 +1147,16 @@ impl Workspace {
         // Read here, on the window's own thread: the wait ends when the agent has answered, or has ended, and this is only how long an agent that says nothing is waited for.
         let ceiling = lookup_ceiling();
         cx.spawn(async move |this, cx| {
-            let (found, bridged) = cx
+            let (found, bridged, unanswered) = cx
                 .background_executor()
                 .spawn(async move {
-                    if let Some(asker) = &asker {
-                        let _ = crate::asked::refresh_direct(&dir, &cwd, asker, ceiling);
-                    }
+                    // An agent that ended, would not start or said nothing before the ceiling has said NOTHING of the screen's conversation, which is not the same as saying that it has none
+                    // (`asked::keep` makes the answer of an agent that does not list its sessions an empty list, and that is no `Err`): the Thread that begins anew tells which of the two it was.
+                    let unanswered = asker.as_ref().is_some_and(|asker| crate::asked::refresh_direct(&dir, &cwd, asker, ceiling).is_err());
                     let found = sessions::live_of(product, None, &dir, &cwd, since, &held);
                     // The session that was found is brought to the store of the form that opens, once the old program has ended.
                     let bridged = found.as_ref().zip(bridging.as_ref()).and_then(|(past, bridging)| bridging.job_for(&past.id)).map(|job| job.run());
-                    (found, bridged)
+                    (found, bridged, unanswered)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -1180,6 +1184,9 @@ impl Workspace {
                     return;
                 }
                 pane.terminal.update(cx, |terminal, cx| {
+                    if unanswered && session.is_none() {
+                        terminal.lookup_unanswered();
+                    }
                     terminal.finish_switch_lookup(resume_input, session, cx);
                 });
                 cx.notify();

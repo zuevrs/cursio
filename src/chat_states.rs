@@ -1083,9 +1083,23 @@ impl States {
         {
             return ended_state(&ended::folder_gone_line(&folder));
         }
+        if let Some(line) = self.lookup_line(&state, &who, cx) {
+            return line;
+        }
         let holder = self.holder_in_window(cx);
         let command = self.terminal.read(cx).chat_command().map(str::to_string);
         describe_with_command(&state, &who, holder.as_ref().map(|h| h.tab.as_str()), command.as_deref())
+    }
+
+    /// What a script reads of a Thread that is held while its agent says which conversation the screen was in (`finding: ...`), and of one that began anew because the
+    /// agent did not say (`new: ...` in the words of that): the two states that `describe_with_command` knows nothing of, as it is not told what the pane was asked.
+    fn lookup_line(&self, state: &State, who: &str, cx: &App) -> Option<String> {
+        let terminal = self.terminal.read(cx);
+        match state {
+            State::Plain if says_it_looks(terminal) => Some(["finding:", finding_line().as_str()].join(" ")),
+            State::Anew if terminal.was_unanswered() => Some(["new:", anew_words(who, true).as_str()].join(" ")),
+            _ => None,
+        }
     }
 
     /// A session that was loaded and told nothing is looked for among the files of the agent, once: if it had something in it, the
@@ -1512,8 +1526,18 @@ impl States {
     }
 
     /// The line under an empty conversation that is new for want of the old one's id: at the foot of the room above the field, where
-    /// the eye goes when it looks for what it came back to.
-    fn anew(&self, who: &str) -> AnyElement {
+    /// the eye goes when it looks for what it came back to. It says why: the agent said it has no earlier messages, or it did not say in time (`unanswered`).
+    fn anew(&self, who: &str, unanswered: bool) -> AnyElement {
+        self.line_at_the_foot(anew_words(who, unanswered), "chat-state-anew")
+    }
+
+    /// The one quiet line of a Thread that is held while its agent is asked which conversation the screen was in, where the line of one that began anew stands.
+    fn finding(&self) -> AnyElement {
+        self.line_at_the_foot(finding_line(), "chat-state-finding")
+    }
+
+    /// A line of the quiet kind at the foot of the room above the field (`anew`, `finding`).
+    fn line_at_the_foot(&self, words: String, name: &'static str) -> AnyElement {
         named(
             div()
                 .absolute()
@@ -1526,8 +1550,8 @@ impl States {
                 .text_center()
                 .text_size(px(META))
                 .text_color(self.look.dim)
-                .child(SharedString::from(anew_line(who))),
-            || "chat-state-anew".to_string(),
+                .child(SharedString::from(words)),
+            || name.to_string(),
         )
         .into_any_element()
     }
@@ -1842,13 +1866,19 @@ impl Render for States {
             (who, cwd, loaded, total)
         };
         let fresh = self.fresh(cx);
+        let (finding, unanswered) = {
+            let terminal = self.terminal.read(cx);
+            (says_it_looks(terminal), terminal.was_unanswered())
+        };
         match state {
+            // A pane that is held while its agent says which conversation the screen was in has nothing to show yet and would look frozen: one quiet line says that it looks.
+            State::Plain if finding => self.finding(),
             // The room of a Thread that has nothing in it is the field in the middle of the pane (`chat_ui::newroom`), and nothing hangs under
             // it, for every agent (fix394): what is drawn here is nothing, as it already was for an agent that told its commands.
             State::Plain => div().into_any_element(),
             // The line that says why it is empty goes under the room, where it stood under the greeting.
-            State::Anew if fresh => div().absolute().inset_0().child(self.room(&who, &cwd)).child(self.anew(&who)).into_any_element(),
-            State::Anew => self.anew(&who),
+            State::Anew if fresh => div().absolute().inset_0().child(self.room(&who, &cwd)).child(self.anew(&who, unanswered)).into_any_element(),
+            State::Anew => self.anew(&who, unanswered),
             // A Thread on its way back to a session whose last rows are being read from the agent's file draws nothing for the first moments:
             // they are there in a few tens of milliseconds, and the card of the wait that goes in two frames is a flash. The field is where it
             // stands for the wait, and the list is hidden as for it (`hides_the_list`): only the card is held back (`Terminal::preview_pending`).
@@ -1871,6 +1901,31 @@ impl Render for States {
             State::Ended(_) => div().into_any_element(),
         }
     }
+}
+
+// ---- the conversation that the screen was in ---------------------------------------------------------------------------
+
+/// The one quiet line of a Thread that is held while its agent is asked which conversation the screen it came from was in (`Terminal::finds_the_conversation`): the agent may need
+/// several seconds to answer (`asked::WITHIN_SWITCH`), and a pane that draws nothing for that long looks frozen.
+pub fn finding_line() -> String {
+    tr!("Finding the earlier messages…").to_string()
+}
+
+/// Whether the Thread says that it looks for the conversation of its screen: it is held while the agent is asked (`Terminal::finding_the_conversation`) and has nothing else to show. A screen
+/// that was used is a Thread that begins anew where nothing is found, with its field at the foot and an empty room (`began_anew`); a screen that nothing was sent into is a plain new Thread
+/// that shows the start that every new Thread shows, and is not told twice.
+fn says_it_looks(terminal: &Terminal) -> bool {
+    terminal.finding_the_conversation() && terminal.began_anew()
+}
+
+/// What a Thread that began anew says of why. Where the agent was asked which conversation the screen was in and did not say (it ended, or the time ran out: `unanswered`),
+/// that it did not say in time; where it answered and named none, that it could not find the earlier messages (`anew_line`).
+pub fn anew_words(who: &str, unanswered: bool) -> String {
+    if !unanswered {
+        return anew_line(who);
+    }
+    let who = if who.is_empty() { tr!("The agent") } else { who };
+    tr_f!("{who} did not say in time which earlier messages this screen had, so this Thread starts a new one.", who = who)
 }
 
 #[cfg(test)]
@@ -2722,3 +2777,6 @@ mod primary_pill_tests;
 // The first way of the card of a Thread that did not open rests as the bright pill that it is, and not as a fifth of it (his A1103).
 #[cfg(all(test, feature = "offscreen"))]
 mod failure_card_rest_tests;
+// What a Thread says while the conversation of its screen is looked for, and why it began anew when the agent did not say which it was (his A1135b).
+#[cfg(all(test, feature = "offscreen"))]
+mod finding_tests;
