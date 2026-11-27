@@ -3159,6 +3159,8 @@ Custom model	Своя модель
 {day} December	{day} декабря
 {date} {year}, {time}	{date} {year} г., {time}
 Folder made {when}	Папка создана {when}
+# src/keymap/table.rs: the key back from the field of a Thread to the chips over it and the strip of the person's messages (his A1131b)
+Go back from the field to the chips and your messages	Вернуться из поля к меткам и вашим сообщениям
 # src/transfer.rs
 {path} is there already. Replace it?	{path} уже есть. Заменить?
 This file is {size}. Move it?	Этот файл весит {size}. Переместить?
