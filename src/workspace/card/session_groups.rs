@@ -365,20 +365,43 @@ fn group_of(by: GroupBy, row: &Row, now: SystemTime, offset: i64) -> (String, St
     }
 }
 
+/// What two ids of a group are held against each other by: the id itself, except that on Windows, which does not tell `C:\Work\App` from `c:/work/app` (`os_fs::same_place`), the folder or the
+/// project of a way that groups by a place is read as that rule reads it, so that rows that spell one folder two ways are one group. Only a path with a drive or a share is read so: a folder that
+/// an agent wrote as a Unix path (a WSL or a remote session) is told apart by its case, as it always was. Made once for each row, not once for each pair.
+#[cfg(windows)]
+fn group_key(by: GroupBy, id: &str) -> String {
+    let of_this_machine = |place: &str| place.starts_with("\\\\") || place.starts_with("//") || matches!(place.as_bytes(), [drive, b':', ..] if drive.is_ascii_alphabetic());
+    match id.split_once(':') {
+        Some((way, place)) if matches!(by, GroupBy::Project | GroupBy::Folder) && of_this_machine(place) => format!("{way}:{}", crate::os_fs::place_key(place)),
+        _ => id.to_string(),
+    }
+}
+
+#[cfg(not(windows))]
+fn group_key(_by: GroupBy, id: &str) -> String {
+    id.to_string()
+}
+
 /// The groups of a way for the rows `rows`, each with its newest row's time, in the order the rows came.
 fn auto_sections(by: GroupBy, rows: &[&Row], now: SystemTime, offset: i64) -> Vec<(Section, Option<SystemTime>)> {
     let mut sections: Vec<(Section, Option<SystemTime>)> = Vec::new();
+    let mut keys: Vec<String> = Vec::new();
     for row in rows {
         let (id, label) = group_of(by, row, now, offset);
         let id = format!("{}:{id}", by.key());
-        match sections.iter_mut().find(|(section, _)| section.id == id) {
-            Some((section, newest)) => {
+        let key = group_key(by, &id);
+        match keys.iter().position(|have| *have == key) {
+            Some(at) => {
+                let (section, newest) = &mut sections[at];
                 section.rows.push(row.at);
                 if row.updated > *newest {
                     *newest = row.updated;
                 }
             }
-            None => sections.push((Section { id, label, kind: Kind::Auto, rows: vec![row.at] }, row.updated)),
+            None => {
+                keys.push(key);
+                sections.push((Section { id, label, kind: Kind::Auto, rows: vec![row.at] }, row.updated));
+            }
         }
     }
     sections
@@ -463,3 +486,6 @@ mod tests;
 #[cfg(test)]
 #[path = "session_group_scratch_tests.rs"]
 mod scratch_tests;
+
+#[cfg(test)]
+mod text_folding_tests;

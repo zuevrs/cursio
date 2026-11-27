@@ -459,7 +459,7 @@ pub fn is_far_from(path: &Path, base: Option<&Path>) -> bool {
 /// first plane (Deseret and the like), which NTFS does not fold and `to_lowercase` does. A folder that was made case-sensitive for WSL is the other
 /// exception. The key decides by the words whether two places are one; nothing here asks the disk.
 #[cfg(any(windows, test))]
-fn place_key(path: &str) -> String {
+pub(crate) fn place_key(path: &str) -> String {
     let path = path.replace('/', "\\");
     let whole = match path.strip_prefix("\\\\?\\UNC\\") {
         Some(rest) => format!("\\\\{rest}"),
