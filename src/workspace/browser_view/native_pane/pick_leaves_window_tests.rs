@@ -245,8 +245,13 @@ fn tab_and_nonce(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> (TabId, Str
 
 /// What the script of the pick says when an element was clicked in the page (`browser::native::pick::decode`).
 fn the_page_says_an_element_was_picked(nonce: &str) -> String {
+    the_page_says_a_pick(nonce, false)
+}
+
+/// The same with the Shift key held at the click, which picks one element and keeps the pick on.
+fn the_page_says_a_pick(nonce: &str, shift: bool) -> String {
     serde_json::json!({
-        "k": "pick", "nonce": nonce, "x": 40, "y": 60, "shift": false, "vw": 900, "vh": 600,
+        "k": "pick", "nonce": nonce, "x": 40, "y": 60, "shift": shift, "vw": 900, "vh": 600,
         "node": {"nodeType": 1, "nodeName": "BUTTON", "localName": "button", "attributes": ["id", "buy"], "childNodeCount": 1,
                  "children": [{"nodeType": 3, "nodeName": "#text", "nodeValue": "Buy"}]},
         "quad": [10, 20, 210, 20, 210, 60, 10, 60], "role": "button", "name": "Buy", "reading": null
@@ -474,4 +479,104 @@ fn the_lines_of_a_pick_say_what_the_window_believed_and_what_the_host_says_and_n
     let believed = his.told.believed.borrow().clone();
     assert!(believed.iter().any(|words| words.contains("pick yes")), "the host was told that the window picks: {believed:?}");
     assert!(believed.last().is_some_and(|words| words.contains("pick no")), "and that it does not any more: {believed:?}");
+}
+
+// ---- a press that ends the pick ---------------------------------------------------------------------------------------
+
+/// What the foot of the card says now, if it says anything.
+fn the_foot_says(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Option<String> {
+    read(cx, ws, |ws| ws.browser.said.as_ref().map(|(said, _)| said.clone()))
+}
+
+/// The page answers that an element was clicked, with the Shift key held or not.
+fn the_page_answers_a_pick(cx: &mut TestAppContext, his: &His, shift: bool) {
+    let (tab, nonce) = tab_and_nonce(cx, &his.ws);
+    cx.update(|cx| his.ws.update(cx, |ws, cx| ws.native_script_said(tab, &the_page_says_a_pick(&nonce, shift), cx)));
+    settle(cx, his.handle);
+}
+
+/// The pointer comes to the head's button and presses it.
+fn press_the_pick_button(cx: &mut TestAppContext, his: &His) {
+    let button = middle_of(names(cx, his.handle)["browser-annotate"]);
+    point_at(cx, his.handle, button);
+    kit::click(cx, his.handle, "browser-", "browser-annotate");
+    settle(cx, his.handle);
+}
+
+/// A press on one of the window's own controls, which is not the page and not the pick button: the show of the list, which the pill brings under the pointer.
+fn press_a_control_of_the_window(cx: &mut TestAppContext, his: &His) {
+    let seen = bring_the_pill(cx, his);
+    press_at(cx, his.handle, middle_of(seen["side-show"]));
+    settle(cx, his.handle);
+}
+
+/// What the person does while a pick is on and the page does not answer: he uses the window. A press on one of its controls (the page is not the window's to press: the system takes those)
+/// ends the pick, as Escape does, so the pick is never left on behind a window that does something else. The page is told to take the listeners of the pick off, the foot says that it stopped, and
+/// the window's log says why, which is how the next window of his tells whether it was this press or something else that ended it.
+#[gpui_kit::test]
+fn while_the_pick_is_on_a_press_on_a_control_of_the_window_ends_it_and_says_so(cx: &mut TestAppContext) {
+    let his = his_window(cx);
+    let before = window_said().len();
+    turn_the_pick_on(cx, &his);
+    let (first, _) = tab_and_nonce(cx, &his.ws);
+    press_a_control_of_the_window(cx, &his);
+    assert!(!picker_is_on(cx, &his.ws), "a press on a control of the window ended the pick");
+    assert_eq!(the_foot_says(cx, &his.ws).as_deref(), Some(annotating::STOPPED_ELSEWHERE), "the foot says that it stopped");
+    assert_eq!(scripts_of(&his, first).last().map(String::as_str), Some(picker::STOP), "and the page was told to take the listeners of the pick off");
+    let lines = written_since(before);
+    assert!(lines.iter().any(|line| line == pick_elsewhere::ENDED_BY_A_PRESS), "the log says what ended it: {lines:?}");
+    assert!(lines.iter().any(|line| line.starts_with("pick off:")), "and the pick's own end is written as it was: {lines:?}");
+}
+
+/// A press on the button that is lit is the person's own end of the pick: it ends once, says nothing of a press elsewhere, and does not hold the pick off, so the next press on it turns the pick
+/// on again (the two never fight over the state).
+#[gpui_kit::test]
+fn a_press_on_the_button_that_is_lit_ends_the_pick_once_and_the_next_one_turns_it_on_again(cx: &mut TestAppContext) {
+    let his = his_window(cx);
+    let before = window_said().len();
+    turn_the_pick_on(cx, &his);
+    press_the_pick_button(cx, &his);
+    assert!(!picker_is_on(cx, &his.ws), "the button that is lit ended the pick");
+    assert_ne!(the_foot_says(cx, &his.ws).as_deref(), Some(annotating::STOPPED_ELSEWHERE), "its own end is not said to be a press elsewhere");
+    assert!(!written_since(before).iter().any(|line| line.contains("press outside")), "and the log does not say so");
+    press_the_pick_button(cx, &his);
+    assert!(picker_is_on(cx, &his.ws), "the next press on the button turned the pick on again: nothing held it off");
+    press_the_pick_button(cx, &his);
+    assert!(!picker_is_on(cx, &his.ws), "and the one after it ended it again");
+}
+
+/// What a press on the page is: the system's, not the window's. The stand-in sends the window the press that the page got, and the pick stays on; a Shift-click picks an element and keeps it on, and
+/// so does the next; the click without Shift picks the last and ends it. A press elsewhere ends a pick that Shift kept on, as it ends one that nothing picked yet.
+#[gpui_kit::test]
+fn a_press_on_the_page_and_a_shift_click_leave_the_pick_on_and_a_press_elsewhere_ends_it(cx: &mut TestAppContext) {
+    let his = his_window(cx);
+    turn_the_pick_on(cx, &his);
+    point_at(cx, his.handle, ON_THE_PAGE);
+    press_at(cx, his.handle, ON_THE_PAGE);
+    the_system_tells(cx, &his, web::Event::Pressed);
+    assert!(picker_is_on(cx, &his.ws), "a press on the page is the page's: the pick stays on");
+    the_page_answers_a_pick(cx, &his, true);
+    assert!(picker_is_on(cx, &his.ws), "a Shift-click picks an element and the pick stays on");
+    point_at(cx, his.handle, ON_THE_PAGE);
+    press_at(cx, his.handle, ON_THE_PAGE);
+    the_system_tells(cx, &his, web::Event::Pressed);
+    the_page_answers_a_pick(cx, &his, true);
+    assert!(picker_is_on(cx, &his.ws), "so does the next one, with the presses on the page between them");
+    press_a_control_of_the_window(cx, &his);
+    assert!(!picker_is_on(cx, &his.ws), "a press on a control of the window ended the pick that Shift had kept on");
+    assert_eq!(the_foot_says(cx, &his.ws).as_deref(), Some(annotating::STOPPED_ELSEWHERE), "and the foot says that it stopped");
+    turn_the_pick_on(cx, &his);
+    the_page_answers_a_pick(cx, &his, false);
+    assert!(!picker_is_on(cx, &his.ws), "a click that is not Shift-clicked ends the pick");
+}
+
+/// With no pick on, a press on the window's own controls is what it always was: nothing is said of a pick.
+#[gpui_kit::test]
+fn with_no_pick_a_press_on_a_control_of_the_window_says_nothing_of_a_pick(cx: &mut TestAppContext) {
+    let his = his_window(cx);
+    let before = window_said().len();
+    press_a_control_of_the_window(cx, &his);
+    assert!(!picker_is_on(cx, &his.ws), "no pick was turned on");
+    assert_ne!(the_foot_says(cx, &his.ws).as_deref(), Some(annotating::STOPPED_ELSEWHERE), "the foot says nothing of a pick that was not on");
+    assert!(written_since(before).is_empty(), "and the log has no line of one: {:?}", written_since(before));
 }

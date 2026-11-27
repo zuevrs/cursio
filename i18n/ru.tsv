@@ -3527,3 +3527,5 @@ Nothing runs in {task} from here	В задаче {task} отсюда ничег�
 Stopped {service} in {task}	Остановлено {service} в задаче {task}
 {task} is up on port {port}: opened in the Browser	Задача {task} запущена на порту {port}: открыта в Браузере
 {task} is up on port {port}: open localhost:{port} in the Browser	Задача {task} запущена на порту {port}: откройте localhost:{port} в Браузере
+# What the foot of the Browser says when a press outside the page ended the pick of an element
+Stopped selecting an element	Выбор элемента остановлен

@@ -26,6 +26,7 @@ use crate::config::BrowserView;
 use log::warn;
 
 mod suggest;
+mod pick_elsewhere;
 #[cfg(all(feature = "offscreen", target_os = "macos"))]
 mod stand_in;
 #[cfg(all(test, windows, feature = "native-browser"))]
@@ -1563,10 +1564,11 @@ impl Workspace {
 
     /// The last child of the window: it hides the system's view in a frame that did not draw the page's place (the card is not there: another tab is in front, the pane is
     /// closed, a sheet covers it). None where the pages are pictures.
-    pub(in crate::workspace) fn native_sentinel(&self) -> Option<gpui_kit::AnyElement> {
+    pub(in crate::workspace) fn native_sentinel(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let native = self.browser.native.as_ref()?;
         let (host, placed) = (native.host.clone(), native.placed.clone());
         let ears = native.host.clone();
+        let this = cx.weak_entity();
         Some(
             canvas(
                 move |_, window, _| {
@@ -1592,6 +1594,18 @@ impl Workspace {
                     window.on_mouse_event(move |_: &gpui_kit::MouseMoveEvent, phase, _, _| {
                         if phase.capture() {
                             host.took(web::Took::Move);
+                        }
+                    });
+                    // A lift of the left button that comes to the window while a pick is on ends the pick unless it is on the page (`pick_elsewhere.rs`). The window is asked in the capture phase, before any
+                    // control has the lift, and the end is decided after them, so the pick button and this one never fight over the state.
+                    window.on_mouse_event(move |event: &gpui_kit::MouseUpEvent, phase, window, cx| {
+                        if phase.capture() && event.button == gpui_kit::MouseButton::Left {
+                            let at = event.position;
+                            let _ = this.update(cx, |ws, cx| {
+                                if ws.browser.annotate.is_on() {
+                                    cx.defer_in(window, move |ws, _, cx| ws.native_pick_lifted(at, cx));
+                                }
+                            });
                         }
                     });
                 },
