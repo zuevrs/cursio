@@ -109,11 +109,16 @@ fn the_page_says_in_what_form_a_refusal_comes_to_the_code() {
     assert!(page().contains("`place: permission_denied: words`"), "docs/plugins.md does not show the form of a refusal");
 }
 
-/// A check's words with what changes from one run to the next taken out: the time and the memory of the load, and the note that this Cursio is older than the plugin asks.
+/// A check's words with what changes from one run to the next taken out: the time and the memory of the load, what the pictures of a scene weigh (they are files that a script draws again, and another
+/// encoder gives other bytes), and the note that this Cursio is older than the plugin asks.
 fn steady(words: &str) -> String {
     let kept = words.lines().filter(|line| !(line.trim_start().starts_with("note") && line.contains("needs Cursio")));
     kept.map(|line| match line.find(" in ") {
         Some(at) if line.trim_start().starts_with("loaded") => format!("{} in N ms, N KiB held", &line[..at]),
+        _ if line.trim_start().starts_with("scene") && line.ends_with(" bytes") => match line.rfind(", ") {
+            Some(at) => format!("{}, N bytes", &line[..at]),
+            None => line.to_string(),
+        },
         _ => line.to_string(),
     })
     .collect::<Vec<_>>()

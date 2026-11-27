@@ -1,65 +1,148 @@
 id = "project-grounds"
 name = "Project Grounds"
-version = "0.1.0"
-description = "A ground behind the empty Thread that depends on the project: four scenes, and a few lines of Luau that choose one"
+version = "0.2.0"
+description = "Eight painted grounds for the empty Thread, each in three layers that drift as the pointer moves"
 kind = "luau"
 capabilities = ["places"]
 
 [engines]
 cursio = "0.1.0-alpha.6"
 
-[[panels]]
-id = "grounds"
-title = "Grounds"
+# Each scene is a sky, far ridges and a near edge, from the back to the front. `parallax` is how far a layer of depth 1 would move, in points, with the pointer at the edge of the room,
+# and each layer moves its `depth` of that: the sky least and the near edge most. A number below zero moves them against the pointer, as the view from a window does.
 
 [[backgrounds]]
 id = "dawn"
 name = "Dawn"
-parallax = { x = 10, y = 5 }
+parallax = { x = -26, y = -12 }
 
 [[backgrounds.layers]]
-picture = "img/dawn-back.png"
+picture = "img/dawn-sky.webp"
 depth = 0.2
 
 [[backgrounds.layers]]
-picture = "img/dawn-front.png"
+picture = "img/dawn-far.png"
+depth = 0.5
+
+[[backgrounds.layers]]
+picture = "img/dawn-near.png"
 depth = 0.8
 
 [[backgrounds]]
 id = "dusk"
 name = "Dusk"
-parallax = { x = 10, y = 5 }
+parallax = { x = -26, y = -12 }
 
 [[backgrounds.layers]]
-picture = "img/dusk-back.png"
+picture = "img/dusk-sky.webp"
 depth = 0.2
 
 [[backgrounds.layers]]
-picture = "img/dusk-front.png"
+picture = "img/dusk-far.png"
+depth = 0.5
+
+[[backgrounds.layers]]
+picture = "img/dusk-near.png"
 depth = 0.8
 
 [[backgrounds]]
 id = "night"
 name = "Night"
-parallax = { x = 10, y = 5 }
+parallax = { x = -24, y = -11 }
 
 [[backgrounds.layers]]
-picture = "img/night-back.png"
+picture = "img/night-sky.webp"
 depth = 0.2
 
 [[backgrounds.layers]]
-picture = "img/night-front.png"
+picture = "img/night-far.png"
+depth = 0.5
+
+[[backgrounds.layers]]
+picture = "img/night-near.png"
 depth = 0.8
 
 [[backgrounds]]
 id = "paper"
 name = "Paper"
-parallax = { x = 6, y = 3 }
+parallax = { x = -16, y = -8 }
 
 [[backgrounds.layers]]
-picture = "img/paper-back.png"
+picture = "img/paper-sky.webp"
 depth = 0.2
 
 [[backgrounds.layers]]
-picture = "img/paper-front.png"
+picture = "img/paper-far.png"
+depth = 0.5
+
+[[backgrounds.layers]]
+picture = "img/paper-near.png"
+depth = 0.8
+
+[[backgrounds]]
+id = "fjord"
+name = "Fjord"
+parallax = { x = -28, y = -12 }
+
+[[backgrounds.layers]]
+picture = "img/fjord-sky.webp"
+depth = 0.2
+
+[[backgrounds.layers]]
+picture = "img/fjord-far.png"
+depth = 0.5
+
+[[backgrounds.layers]]
+picture = "img/fjord-near.png"
+depth = 0.8
+
+[[backgrounds]]
+id = "dunes"
+name = "Dunes"
+parallax = { x = -24, y = -11 }
+
+[[backgrounds.layers]]
+picture = "img/dunes-sky.webp"
+depth = 0.2
+
+[[backgrounds.layers]]
+picture = "img/dunes-far.png"
+depth = 0.5
+
+[[backgrounds.layers]]
+picture = "img/dunes-near.png"
+depth = 0.8
+
+[[backgrounds]]
+id = "harbor"
+name = "Harbor"
+parallax = { x = -22, y = -10 }
+
+[[backgrounds.layers]]
+picture = "img/harbor-sky.webp"
+depth = 0.2
+
+[[backgrounds.layers]]
+picture = "img/harbor-far.png"
+depth = 0.5
+
+[[backgrounds.layers]]
+picture = "img/harbor-near.png"
+depth = 0.8
+
+[[backgrounds]]
+id = "forest"
+name = "Forest"
+parallax = { x = -28, y = -12 }
+
+[[backgrounds.layers]]
+picture = "img/forest-sky.webp"
+depth = 0.2
+
+[[backgrounds.layers]]
+picture = "img/forest-far.png"
+depth = 0.5
+
+[[backgrounds.layers]]
+picture = "img/forest-near.png"
 depth = 0.8
