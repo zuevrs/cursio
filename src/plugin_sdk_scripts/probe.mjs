@@ -60,7 +60,7 @@ class Probe extends Plugin {
   async all(ctx, pane) {
     console.log("stray line from console.log");
     process.stdout.write("stray line from process.stdout\n");
-    execFileSync("echo", ["stray line from a program"], { stdio: ["ignore", "pipe", "inherit"] });
+    execFileSync(process.execPath, ["-e", "console.log('stray line from a program')"], { stdio: ["ignore", "pipe", "inherit"] });
     await ctx.hostInfo();
     await ctx.panesList();
     await ctx.panesFocused();

@@ -81,7 +81,7 @@ class Probe(Plugin):
 
     def all(self, ctx, pane):
         print("stray line from print")
-        subprocess.run(["echo", "stray line from a program"])
+        subprocess.run([sys.executable, "-c", "print('stray line from a program')"])
         ctx.host_info()
         ctx.panes_list()
         ctx.panes_focused()
