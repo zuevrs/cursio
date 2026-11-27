@@ -67,6 +67,8 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     ("src/mark.rs", "-", "elsewhere 1, tab 1", "the tile of a mark asks for a helper, a card or a chip, and the lone mark of a line asks for a tab"),
     // MENDED to the new fact (design58_rail_modern_look): the corner mark of the strip's tile (`corner::view`) is asked for the same dots, a call more.
     ("src/rail_ui.rs", "-", "rail 3", "the rail's tile, its open tile and the corner mark of its tile turn the same dots as the tab's mark; the sliver it rests as has no mark of an agent and draws nothing that moves"),
+    // b4156, a new row (the table is mended to the new fact): the strip of three sample tabs over the tab switches of Settings has one tab at work, and draws its sign as the bar does.
+    ("src/settings_ui/tab_icons_preview.rs", "-", "tab 1", "the sample tab at work in the strip over the tab switches asks the rule for the sign of its work, as the tab bar does, and is in front, where the rule keeps it still"),
     ("src/shell.rs", "breathing 1", "-", "the dot of a computer that is connecting: a link, not an agent's work"),
     ("src/tsp_view.rs", "breathing 1", "-", "the dot that omp's own screen draws for a document it shows: the program tells its work there, in its own surface"),
     // The first card's line that says the agents are being looked for has the ring that turns (2026-11-22): the person is told that it is being done and that nothing is stuck.
