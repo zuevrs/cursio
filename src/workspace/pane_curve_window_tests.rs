@@ -6,7 +6,7 @@
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{spots, window};
 use super::*;
-use crate::config::{FocusBorderAnimation, FocusBorderColor, FocusBorderStrength};
+use crate::config::{FadeInactive, FocusBorderAnimation, FocusBorderColor, FocusBorderStrength};
 use crate::design::continuous::{Area, REACH};
 use crate::design::skin::{Laid, forget_laid, laid};
 use gpui_kit::test::TestWindowExt as _;
@@ -54,6 +54,8 @@ fn the_card_of_a_pane_is_a_fill_and_a_ring_with_continuous_corners(cx: &mut Test
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, view) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
+        // A pane that is not in front is drawn with 0.3 less of its own colour by default (`pane_fade`): the colours of the card's box are read on panes that are drawn whole.
+        ws.config.fade_inactive = FadeInactive::None;
         tab_of(&mut ws, &[A, B], "panes", window, cx);
         ws
     });
