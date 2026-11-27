@@ -91,3 +91,5 @@ mod theme_modes;
 mod animation_caption;
 // The card of the settings for a window of a given size and the room that the page of an agent has in it (his A1085j: the sheet was too small for the settings in it).
 mod sheet_room;
+// The line `Last checked`: a number of seconds in the file of the check that no clock reaches is no time, and the line is not said for it.
+mod last_checked_reach;
