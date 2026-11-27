@@ -56,6 +56,14 @@ fn the_banner_of_a_server_is_cut_to_its_first_line_and_a_length_that_the_page_ca
 }
 
 #[test]
+fn the_banner_of_a_server_is_cut_between_whole_letters_and_not_through_a_letter_and_its_accent() {
+    // The 80th character is an `e` and the 81st is the accent that goes on it: a cut after the 80th shows the `e` without its accent.
+    let said: &'static [u8] = Box::leak(format!("SSH-2.0-{}e\u{301}\r\n", "a".repeat(71)).into_bytes().into_boxed_slice());
+    let Port::Ssh(banner) = port_of(serve(said), Duration::from_secs(10)) else { panic!("ssh") };
+    assert_eq!(banner, format!("SSH-2.0-{}", "a".repeat(71)), "the letter that does not fit with its accent is left out whole");
+}
+
+#[test]
 fn the_keys_of_a_file_are_the_lines_that_have_a_type_of_key_and_its_base64() {
     assert_eq!(count_keys(KEY), 1);
     assert_eq!(count_keys(&format!("{KEY}\r\n{KEY}\r\n")), 2, "the line end of Windows");
