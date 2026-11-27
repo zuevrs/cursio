@@ -371,9 +371,11 @@ impl Theme {
 
     fn dark() -> Self {
         // The pane's own background and text, said once: the tones are worked out from the one and the find bar's current match from both.
-        let (bg, fg) = (c(0x131313), c(0xe4e4e4));
-        let (ground, raised, sunken) = tones(to_hsla(bg), true);
-        let (text, chip, overlay): (Hsla, Hsla, Hsla) = (rgb(0xf2f2f2).into(), white().opacity(0.08), hsla(0.0, 0.0, 0.105, 1.0));
+        let (bg, fg) = (c(0x191919), c(0xe4e4e4));
+        // Cursor Dark's grey: the window behind the panes and the list at the side are one grey, darker than a pane. `tones` works the ground from the pane and goes darker still, so it is said here.
+        let (_, raised, sunken) = tones(to_hsla(bg), true);
+        let ground = to_hsla(c(0x141414));
+        let (text, chip, overlay): (Hsla, Hsla, Hsla) = (rgb(0xf5f5f5).into(), white().opacity(0.08), hsla(0.0, 0.0, 0.13, 1.0));
         let focus = focus_of(text, &[sunken, overlay, raised, ground, field_ground_of(raised, chip, true)], true);
         Theme {
             appearance: Appearance::Dark,
@@ -388,7 +390,7 @@ impl Theme {
             sunken,
             // One neutral grey for the window, the cards and the terminal, told apart by their outlines and not by
             // their fills (r = g = b: no hue). Mostly solid, so that the desktop is a hint and not a tint.
-            card: hsla(0.0, 0.0, 0.075, 0.78),
+            card: hsla(0.0, 0.0, 0.098, 0.78),
             card_border: white().opacity(0.055),
             focus,
             card_shadow: transparent_black(),
@@ -402,8 +404,8 @@ impl Theme {
             // What is pointed at is the text's own ink at `HOVER_STEP`, as everywhere (`design::wash`).
             pill_hover: wash_of(text, HOVER_STEP),
             chip,
-            accent: rgb(0x7aa2f7).into(),
-            on_fill: rgb(0x0e1220).into(),
+            accent: rgb(0x8fbfff).into(),
+            on_fill: rgb(0x0f0f0f).into(),
             danger: rgb(0xff6b63).into(),
             waiting: hsla(28.0 / 360.0, 0.95, 0.58, 1.0),
             done: hsla(145.0 / 360.0, 0.62, 0.50, 1.0),
@@ -411,7 +413,7 @@ impl Theme {
             ok: rgb(0x62d08c).into(),
             overlay,
             overlay_border: white().opacity(0.09),
-            sidebar: hsla(0.0, 0.0, 0.085, 1.0),
+            sidebar: ground,
             scrim: black().opacity(0.30),
             find_match: rgba(0xe0af6860).into(),
             // The orange of the match that the search is on, as the derived dark schemes have it: laid on only as far as the pane's text is read on it
@@ -421,25 +423,26 @@ impl Theme {
                 fg,
                 bg,
                 // A block of the accent, and not of the text's own colour, as the cursor of the focused pane is.
-                cursor: c(0x7aa2f7),
-                cursor_text: c(0x131313),
-                selection: rgba(0x7aa2f750).into(),
+                cursor: c(0x8fbfff),
+                cursor_text: c(0x191919),
+                selection: rgba(0x8fbfff50).into(),
                 selection_text: None,
                 extended: None,
+                // Red, green, yellow and blue are Cursor Dark's, and each bright one is a step lighter; the other entries are as they were.
                 ansi: [
                     c(0x151515),
-                    c(0xf7768e),
-                    c(0x9ece6a),
-                    c(0xe0af68),
-                    c(0x7aa2f7),
+                    c(0xff7f7a),
+                    c(0x73d697),
+                    c(0xf9b25a),
+                    c(0x8fbfff),
                     c(0xbb9af7),
                     c(0x7dcfff),
                     c(0xc4c4c4),
                     c(0x666666),
-                    c(0xff899d),
-                    c(0xb9f27c),
-                    c(0xffc777),
-                    c(0x8db0ff),
+                    c(0xff918d),
+                    c(0x87dca6),
+                    c(0xfabd71),
+                    c(0x9fc8ff),
                     c(0xc9a8ff),
                     c(0xa4daff),
                     c(0xf2f2f2),
@@ -1642,6 +1645,10 @@ mod contrast_tests;
 // The letter under the block of the cursor: the background unless a scheme says another, and which schemes need one.
 #[cfg(test)]
 mod cursor_letter_tests;
+
+// The dark look a new person gets (`Theme::dark`): Cursor Dark's neutral grey, the list as dark as the window and darker than the pane (his A1129a).
+#[cfg(test)]
+mod default_dark_tests;
 
 // `caret_ink`: the caret of the library's fields in a picture that must not depend on the time (fix96, p3).
 #[cfg(test)]

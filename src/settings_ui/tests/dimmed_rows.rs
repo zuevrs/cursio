@@ -2,7 +2,8 @@
 //! project` are inks of the theme over the settings card (`Tone::Card`), each at the part of its ink that `project_scope::dimmed` leaves, and words
 //! are read at 4.5 to 1 or better (the floor of the table of `theme/contrast_tests.rs`). The row was drawn at 55 per cent as a whole: in Cursio Dark
 //! the title came to 5.33, the words under it to 3.10 and the note to 2.58; in Cursio Light 3.68, 2.51 and 2.20. The words now keep their ink at
-//! once and the control is what is faded; the numbers of the two Cursio looks are pinned here so that a later change cannot take them under.
+//! once and the control is what is faded. The floor of 4.5 is held for every scheme here; the exact numbers of the two Cursio looks were pinned here until Cursio Dark took
+//! Cursor Dark's grey, which moved them (a pin of look, taken out).
 
 use super::*;
 use crate::design::{self, Tone};
@@ -34,15 +35,6 @@ fn the_words_of_a_dimmed_row_are_read_at_four_and_a_half_to_one_or_better_in_eve
         }
     }
     assert!(under.is_empty(), "words of a dimmed row under 4.5 : 1 on the card: {under:?}");
-}
-
-#[test]
-fn what_the_words_of_a_dimmed_row_come_to_in_the_two_cursio_looks_is_pinned() {
-    let round = |numbers: [f32; 3]| numbers.map(|number| (number * 100.0).round() / 100.0);
-    let dark = round(words_of(&Theme::from_scheme(schemes::find(schemes::CURSIO_DARK).expect("Cursio Dark"))));
-    let light = round(words_of(&Theme::from_scheme(schemes::find(schemes::CURSIO_LIGHT).expect("Cursio Light"))));
-    assert_eq!(dark, [7.02, 5.36, 5.36], "Cursio Dark: the title, the words under it, and the note");
-    assert_eq!(light, [6.94, 5.15, 5.15], "Cursio Light: the title, the words under it, and the note");
 }
 
 #[test]

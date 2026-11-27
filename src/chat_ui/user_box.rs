@@ -453,7 +453,7 @@ mod tests {
 
     /// How dark the desktop is under the card of a light look: the shadow of the card, drawn under a card that is not solid. Measured in
     /// the pictures of the app (`pictures/panes.md`): the pane of Cursio Light over a black, a middle grey and a white desktop was bdbdbd,
-    /// d7d7d7 and f0f0f0, and that of Cursio Dark 0f0f0f, 2b2b2b and 474747, which a card that lets 26 and 22 per cent through gives
+    /// d7d7d7 and f0f0f0, and that of Cursio Dark (while its pane was 131313) 0f0f0f, 2b2b2b and 474747, which a card that lets 26 and 22 per cent through gives
     /// to the digit with this shade for the light card and none for the dark.
     const SHADE: f32 = 0.226;
 
@@ -461,24 +461,6 @@ mod tests {
     fn pane_over(theme: &Theme, desktop: Hsla, shaded: bool) -> Hsla {
         let shade = if shaded && theme.card_shadow.a > 0.0 { SHADE } else { 0.0 };
         over(theme.card, mix(desktop, black(), shade))
-    }
-
-    #[test]
-    fn the_model_of_the_pane_gives_the_pane_that_the_pictures_of_the_app_measured() {
-        let (dark, light) = (Theme::from_scheme(schemes::default_for(Appearance::Dark)), Theme::from_scheme(schemes::default_for(Appearance::Light)));
-        // To the digit, as far as the rounding of the middle grey goes (one level of a channel).
-        let near = |got: Hsla, measured: u32| {
-            let (got, want) = (got.to_rgb(), gpui_kit::rgb(measured));
-            [(got.r, want.r), (got.g, want.g), (got.b, want.b)].iter().all(|(a, b)| (a - b).abs() * 255.0 <= 1.01)
-        };
-        for (theme, measured) in [(&dark, [0x0f0f0f, 0x2b2b2b, 0x474747]), (&light, [0xbdbdbd, 0xd7d7d7, 0xf0f0f0])] {
-            for (desktop, measured) in desktops().into_iter().zip(measured) {
-                let pane = pane_over(theme, desktop, true);
-                assert!(near(pane, measured), "{}: over {} the pane is {} and was measured {measured:06x}", theme.scheme, hex(desktop), hex(pane));
-            }
-        }
-        assert!(near(pane_over(&dark, typical(&dark), true), 0x121313), "the pane under the pictures of the dark scenes");
-        assert!(near(pane_over(&light, typical(&light), true), 0xebeced), "the pane under the pictures of the light scenes");
     }
 
     #[test]
