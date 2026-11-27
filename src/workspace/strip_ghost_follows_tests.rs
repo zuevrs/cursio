@@ -91,8 +91,10 @@ fn a_chip_carried_while_the_window_is_made_narrower_is_held_with_the_strip_as_it
     let (end_before, end_now) = (before[0] + before[2], now[0] + now[2]);
     assert!(end_now + 5.0 * WITHIN < end_before, "the strip ends before where it ended, by more than a place is read to: it ended at {end_before} and ends at {end_now}");
 
-    // The pointer goes to a place far past the end of the strip as it is now, which was inside the strip as it was.
-    let far = (end_now + 400.0, start.1);
+    // The pointer goes to a place past the end of the strip as it is now, which was inside the strip as it was. Mended to the new fact (b4148, every tab can be torn out): this pin put the
+    // pointer 400 points past the end of the strip, which is outside the window that was made 800 wide, and a tab carried that far from its row is the picture of the window it would become
+    // and not the chip that the band holds. The place is now just past what the band lets a chip go (`SHADOW` and `MOST`), which is inside the window and the strip's row.
+    let far = (end_now + SHADOW + MOST + 20.0, start.1);
     pointer(cx, handle, far, true);
     let ghost = place(cx, handle, "tab-ghost", "tab-ghost");
     let edge = ghost[0] + ghost[2];
