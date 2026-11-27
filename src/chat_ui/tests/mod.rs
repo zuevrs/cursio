@@ -148,6 +148,7 @@ mod batch_line_words;
 mod verb_entry;
 mod say_it_once;
 mod wheel_glide;
+mod slow_frames;
 mod thread_cards;
 mod air_goal;
 mod reflow_ease;

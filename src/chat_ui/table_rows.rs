@@ -86,6 +86,28 @@ pub(super) fn pipes_added(text: &str) -> Option<String> {
     Some(out)
 }
 
+/// Whether `text` has a table in it, found as `pipes_added` finds one (a block of code holds none): the record of a slow frame (`slow_frames`) tells the row of a table from the row of
+/// another paragraph by it, in the frames that were slow only.
+pub(super) fn has_table(text: &str) -> bool {
+    if !text.as_bytes().contains(&b'|') {
+        return false;
+    }
+    let mut fenced: Option<String> = None;
+    let mut lines = lines_of(text).peekable();
+    while let Some((_, line)) = lines.next() {
+        if let Some(fence) = &fenced {
+            if fence_close(line, fence) {
+                fenced = None;
+            }
+        } else if let Some((fence, _)) = fence_open(line) {
+            fenced = Some(fence);
+        } else if lines.peek().is_some_and(|(_, next)| head_of(line, next).is_some()) {
+            return true;
+        }
+    }
+    false
+}
+
 /// Where the pass is in the text.
 enum State {
     /// In no table and no block of code.

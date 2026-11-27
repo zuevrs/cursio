@@ -288,9 +288,32 @@ impl ChatView {
         item.map_or("other", |(ix, item)| kind_word(item, self.slots.get(ix).map(|slot| slot.shown)))
     }
 
+    /// `row_kind` told finer, for the record of the frames that were slow (`slow_frames::KINDS`): the block of an answer that is a table is a `table` and one that is code is `code` (a
+    /// short answer that is one row says the dearest of what it holds), and a call that put lines into a file or took them out is a `diff`; every other row says what `row_kind` says.
+    pub(super) fn row_kind_fine(&self, row: usize, cx: &App) -> &'static str {
+        let built = self.from;
+        if built > 0 && row == 0 {
+            return "other";
+        }
+        let entry = self.rows.get(row - usize::from(built > 0)).copied();
+        let ix = entry.map(|entry| entry.ix).or_else(|| chat_msgs::item_at(row, built));
+        let item = ix.and_then(|ix| self.terminal.read(cx).chat().and_then(|log| log.items.get(ix)).map(|item| (ix, item)));
+        let Some((ix, item)) = item else { return "other" };
+        match (kind_word(item, self.slots.get(ix).map(|slot| slot.shown)), item) {
+            ("answer", Item::Said(text)) => {
+                let cached = ensure_said(&self.said_blocks, ix, text);
+                super::slow_frames::answer_kind(&cached.blocks, entry.filter(|entry| entry.parts_len > 1).map(|entry| entry.part))
+            }
+            ("tool", Item::Tool(tool)) if super::slow_frames::is_diff(&tool.details) => "diff",
+            (kind, _) => kind,
+        }
+    }
+
     /// The frame of the Thread. `Render::render` (`undrawable.rs`) asks for it inside the guard that catches a panic of the drawing: a Thread that cannot be
     /// drawn is a card with Reload, and the window goes on (`build156_when_things_go_away`, D4).
     pub(super) fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The frame of a Thread begins here for the record of the slow ones, whatever else the window draws before it (a view that only a scroll made dirty is drawn without its parents).
+        super::slow_frames::began();
         let theme = self.theme;
         // Where the files that the words of the Thread name are looked for, for the chips of them (`file_chip`): the folder of an agent that works on this computer.
         file_chip::keep_root(cx.entity_id(), if self.local { self.agent_root(cx) } else { None });
@@ -582,6 +605,8 @@ impl ChatView {
             let guard = view.clone();
             // And for the record of a page that jumped, which asks what kind of row a number is (`row_kind`) when a frame jumps and never otherwise.
             let kinds = view.clone();
+            // And for the record of the frames that were slow, which asks the same of the rows of a frame that took long, in more kinds (`row_kind_fine`).
+            let fine_kinds = view.clone();
             // The row at `at`, and whether it is the end of the last item that has a row.
             let row_at = move |at: usize, window: &mut Window, cx: &mut App| -> (AnyElement, bool) {
                 if built > 0 && at == 0 {
@@ -645,6 +670,7 @@ impl ChatView {
             .with_list_padding(px(S4 + if has_todos { TODOS_ROOM } else { 0.0 }), px(END))
             .with_log_room(room)
             .with_kind(move |row, cx| kinds.read_with(cx, |this, cx| this.row_kind(row, cx)).unwrap_or("other"))
+            .with_slow_kind(move |row, cx| fine_kinds.read_with(cx, |this, cx| this.row_kind_fine(row, cx)).unwrap_or("other"))
             .with_jump_button_label(tr!("Back to the latest"))
             // The pill comes up and goes down over `Tempo::ARRIVE` (the table's `normal`, the one fade that the button of Cursor's Thread has both ways); where motion is not
             // wanted it is there or not.
