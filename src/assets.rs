@@ -119,6 +119,8 @@ pub const LOCK_OPEN: &str = "cursio/lock-open.svg";
 /// Two four-pointed stars, a large one and a small one: what an agent decides for itself (`ModeKind::Auto`: the mode whose own judge says what is asked). It is the file of the
 /// mark that a person may give a tab (`mark::GLYPHS`), named once more here for the window's own use.
 pub const SPARKLES: &str = "cursio/mark-sparkles.svg";
+/// A die with five dots on a rounded square, drawn by hand on the grid of the set: what makes up a name for a new look, at the end of the name's field of the scheme editor.
+pub const DICE: &str = "cursio/dice.svg";
 /// A page with a grid on it: a file of rows and columns, in the Files tree and on the pill that shows a text as a table.
 pub const FILE_TABLE: &str = "cursio/file-table.svg";
 /// Pages one over the other: a PDF, in the Files tree.
@@ -333,6 +335,7 @@ const ICONS: &[(&str, &str)] = &[
     icon_file!("italic"),
     icon_file!("underline"),
     icon_file!("strikethrough"),
+    icon_file!("dice"),
     icon_file!("code"),
     icon_file!("link"),
     icon_file!("list-ordered"),
