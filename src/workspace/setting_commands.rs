@@ -35,7 +35,7 @@ impl Workspace {
     /// it to what it is already, which writes the same word again.
     pub(super) fn run_setting(&mut self, id: &str, to: bool, cx: &mut Context<Self>) {
         if let Some(why) = switches::blocked(id, &self.config) {
-            self.notice(format!("{why}: nothing was changed"), false, cx);
+            self.notice(tr_f!("{why}: nothing was changed", why = why), false, cx);
             return;
         }
         if let Some(pick) = switches::pick_for(id, to) {

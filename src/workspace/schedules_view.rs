@@ -143,21 +143,20 @@ fn recent(history: &[Run], now: i64, most: usize) -> Vec<Recent> {
 /// A line for the tooltip of the bar's button: how many schedules there are, and what the person has not seen of their runs.
 pub(super) fn bar_words(schedules: usize, news: &[Run]) -> String {
     let count = match schedules {
-        0 => crate::settings_ui::NOTHING_RUNS.to_string(),
-        1 => "1 automation".to_string(),
-        count => format!("{count} automations"),
+        0 => tr!(crate::settings_ui::NOTHING_RUNS).to_string(),
+        count => tr_n!(count, "{n} automation", "{n} automations"),
     };
     let failed = news.iter().filter(|run| went_of(run.status) == Went::Badly).count();
     let asking = news.iter().filter(|run| run.status == Status::NeedsYou).count();
     let mut said = vec![count];
     if failed > 0 {
-        said.push(format!("{failed} failed"));
+        said.push(tr_n!(failed, "{n} failed", "{n} failed"));
     }
     if asking > 0 {
-        said.push(format!("{asking} {}", if asking == 1 { "needs you" } else { "need you" }));
+        said.push(tr_n!(asking, "{n} needs you", "{n} need you"));
     }
     if failed == 0 && asking == 0 && !news.is_empty() {
-        said.push(format!("{} new", news.len()));
+        said.push(tr_n!(news.len(), "{n} new", "{n} new"));
     }
     said.join(" \u{b7} ")
 }
@@ -320,15 +319,15 @@ impl SchedulesView {
             .items_center()
             .gap(px(8.0))
             .child(glyph(assets::CALENDAR_CLOCK, controls::ICON, theme.text_dim))
-            .child(div().flex_1().min_w_0().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Automations"))
+            .child(div().flex_1().min_w_0().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(tr!("Automations")))
             .child(probe::named(
-                widgets::button("schedules-pop-settings", "Open in Settings", widgets::Kind::Quiet, theme)
+                widgets::button("schedules-pop-settings", tr!("Open in Settings"), widgets::Kind::Quiet, theme)
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SchedulesEvent::Settings(None)))),
                 || "schedules-pop-settings".to_string(),
             ))
             .child(probe::named(
                 widgets::round_button("schedules-pop-close", assets::CLOSE, theme, 22.0)
-                    .tooltip(widgets::tip("Close", None, Some("Esc".to_string()), theme))
+                    .tooltip(widgets::tip(tr!("Close"), None, Some(tr!("Esc").to_string()), theme))
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SchedulesEvent::Close))),
                 || "schedules-pop-close".to_string(),
             ))
@@ -340,9 +339,9 @@ impl SchedulesView {
     fn starting(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let new = cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SchedulesEvent::Settings(Some(crate::settings_ui::NEW_FORM))));
         vec![
-            crate::controls::state_block(crate::controls::Phase::Empty, crate::controls::Room::Panel, crate::settings_ui::NOTHING_RUNS, &self.theme)
+            crate::controls::state_block(crate::controls::Phase::Empty, crate::controls::Room::Panel, tr!(crate::settings_ui::NOTHING_RUNS), &self.theme)
                 .icon(assets::CALENDAR_CLOCK)
-                .action("schedules-pop-new", "New automation", new)
+                .action("schedules-pop-new", tr!("New automation"), new)
                 .named("state-schedules-empty")
                 .into_any_element(),
         ]
@@ -359,7 +358,7 @@ impl SchedulesView {
             widgets::dot(color, 8.0)
         };
         let name = one.name.clone();
-        let button = widgets::chip(("schedules-pop-run", ix), if asking { "Asking\u{2026}" } else { "Run now" }, false, theme)
+        let button = widgets::chip(("schedules-pop-run", ix), if asking { tr!("Asking\u{2026}") } else { tr!("Run now") }, false, theme)
             .when(asking, |button| button.opacity(controls::DISABLED))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.run_now(name.clone(), cx)));
         let slug = probe::slug(&one.name, || ix.to_string());
@@ -443,14 +442,14 @@ impl SchedulesView {
         if self.schedules.is_empty() {
             content.extend(self.starting(cx));
         } else {
-            content.push(self.title("Coming up"));
+            content.push(self.title(tr!("Coming up")));
             for (ix, one) in coming(&self.schedules, &self.history, now).iter().enumerate() {
                 content.push(self.coming_row(ix, one, cx));
             }
-            content.push(self.title("Recent runs"));
+            content.push(self.title(tr!("Recent runs")));
             let runs = recent(&self.history, now, MOST_RECENT);
             if runs.is_empty() {
-                content.push(div().px(px(8.0)).py(px(5.0)).text_size(px(12.0)).text_color(theme.text_faint).child("No runs yet").into_any_element());
+                content.push(div().px(px(8.0)).py(px(5.0)).text_size(px(12.0)).text_color(theme.text_faint).child(tr!("No runs yet")).into_any_element());
             }
             content.extend(runs.iter().map(|one| self.recent_row(one)));
         }

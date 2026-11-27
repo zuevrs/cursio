@@ -332,7 +332,7 @@ impl Workspace {
                 div().mx(px(SIDE)).child(
                     controls::state_block(controls::Phase::Empty, controls::Room::Panel, tr!("No agent is running here"), &theme)
                         .icon(assets::BOT)
-                        .hint(NO_AGENT_FILLS)
+                        .hint(tr!(NO_AGENT_FILLS))
                         .named("activity-card-empty"),
                 ),
             )

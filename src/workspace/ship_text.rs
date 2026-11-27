@@ -683,11 +683,13 @@ pub(super) fn argv_of(line: &str) -> Option<Vec<String>> {
 /// error, and what `words_test` holds), and why, in the words that the writer and git give (lower case after the colon, no full stop, never
 /// more than a line).
 pub(super) fn failure_words(aim: Aim, why: &str) -> String {
-    let what = match aim {
-        Aim::Commit => "The message was",
-        Aim::PullRequest => "The title and text were",
-    };
-    format!("{what} not written: {}", line_of(why, 200).trim_end_matches('.'))
+    // One whole sentence for each thing that was not written: the subject and its verb are not put together from two pieces.
+    let why = line_of(why, 200);
+    let why = why.trim_end_matches('.');
+    match aim {
+        Aim::Commit => tr_f!("The message was not written: {}", why),
+        Aim::PullRequest => tr_f!("The title and text were not written: {}", why),
+    }
 }
 
 // ---- reading and asking ----------------------------------------------------------------------
@@ -725,7 +727,7 @@ pub(super) fn gather_pr(root: &Path, base: &str) -> Result<(Facts, String), Stri
     let diff = gitops::branch_diff(root, &base).map_err(said)?;
     let added = gitops::branch_commits(root, &base, BRANCH_SUBJECTS).map_err(said)?;
     if diff.trim().is_empty() && added.count == 0 {
-        return Err(format!("this branch adds nothing to {}", line_of(&base, NAME_CHARS)));
+        return Err(tr_f!("this branch adds nothing to {}", line_of(&base, NAME_CHARS)));
     }
     // Where the base cannot be read for its words there are none to word it by: that is not a reason not to write.
     let style = gitops::base_subjects(root, &base, SUBJECTS).unwrap_or_default();

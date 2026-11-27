@@ -106,7 +106,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let Some(pane) = self.panes.get(&id) else {
-            return Err("That agent is not there any more".to_string());
+            return Err(tr!("That agent is not there any more").to_string());
         };
         let terminal = pane.terminal.clone();
         let base = terminal.read(cx).cwd.clone().or_else(start_directory).unwrap_or_default();
@@ -114,30 +114,30 @@ impl Workspace {
         let text = owned.as_str();
         if let Some(log) = terminal.read(cx).chat() {
             if log.over {
-                return Err("That Thread has ended".to_string());
+                return Err(tr!("That Thread has ended").to_string());
             }
             if !log.ready {
-                return Err("That Thread is not ready for a message yet".to_string());
+                return Err(tr!("That Thread is not ready for a message yet").to_string());
             }
             let files = carry.attach.iter().map(|path| path.to_string_lossy().into_owned()).collect();
             let input = crate::chat::Input::Say { text: text.to_string(), files };
             if crate::chat::too_long_to_say(&input) {
-                return Err("That is too long to send as one message".to_string());
+                return Err(tr!("That is too long to send as one message").to_string());
             }
             if terminal.read(cx).send_chat(&input) {
                 return Ok(());
             }
             return Err(if terminal.read(cx).signing_in() {
-                "The agent is signing in: try again in a moment".to_string()
+                tr!("The agent is signing in: try again in a moment").to_string()
             } else {
-                "Reconnecting: try again when it is back".to_string()
+                tr!("Reconnecting: try again when it is back").to_string()
             });
         }
         if crate::menu::find(&terminal.read(cx).screen_text_marked()).is_some() {
-            return Err("It is asking something on its screen: answer that first".to_string());
+            return Err(tr!("It is asking something on its screen: answer that first").to_string());
         }
         if text.contains('\n') && !self.keeps_pastes(id, cx) {
-            return Err("That program would run each line as a command: send one line".to_string());
+            return Err(tr!("That program would run each line as a command: send one line").to_string());
         }
         self.reply_to(id, text, cx);
         Ok(())
@@ -157,18 +157,18 @@ impl Workspace {
     /// paste into the pane would not answer it. Why it was not sent comes back as one line, for whoever sent it to keep the words.
     pub fn answer_chat_with_words(&mut self, id: PaneId, text: &str, cx: &mut Context<Self>) -> Result<(), String> {
         let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else {
-            return Err("That agent is not there any more".to_string());
+            return Err(tr!("That agent is not there any more").to_string());
         };
         let Some(ask) = terminal.read(cx).chat().and_then(|log| log.asked().map(|ask| ask.id)) else {
-            return Err("That question is not asked any more".to_string());
+            return Err(tr!("That question is not asked any more").to_string());
         };
         if terminal.read(cx).send_chat(&crate::chat::Input::Reply { ask, text: text.trim().to_string() }) {
             return Ok(());
         }
         Err(if terminal.read(cx).signing_in() {
-            "The agent is signing in: try again in a moment".to_string()
+            tr!("The agent is signing in: try again in a moment").to_string()
         } else {
-            "Reconnecting: try again when it is back".to_string()
+            tr!("Reconnecting: try again when it is back").to_string()
         })
     }
 
@@ -187,7 +187,7 @@ impl Workspace {
             return Err(crate::controls::no_agent_found_line(crate::controls::AgentKind::Thread, crate::controls::Host::ThisMac));
         }
         let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else {
-            return Err("The Thread could not be opened".to_string());
+            return Err(tr!("The Thread could not be opened").to_string());
         };
         let words = text.trim().to_string();
         cx.spawn(async move |this, cx| {
@@ -204,7 +204,7 @@ impl Workspace {
                     Some(true) => {
                         let _ = this.update(cx, |this, cx| {
                             if let Err(why) = this.say_to_agent(id, &words, &carry, cx) {
-                                this.say_for(id, format!("Not sent: {why}. Your words: {words}"), true, TROUBLED, cx);
+                                this.say_for(id, tr_f!("Not sent: {why}. Your words: {words}", why = why, words = words), true, TROUBLED, cx);
                             }
                         });
                         return;
@@ -212,7 +212,7 @@ impl Workspace {
                 }
             }
             let _ = this.update(cx, |this, cx| {
-                this.say_for(id, format!("The Thread did not start in time. Your words: {words}"), true, TROUBLED, cx);
+                this.say_for(id, tr_f!("The Thread did not start in time. Your words: {words}", words = words), true, TROUBLED, cx);
             });
         })
         .detach();
@@ -289,7 +289,7 @@ impl Workspace {
             };
             if attached {
                 if matches!(send, Send::Picture(..)) {
-                    said = "Picture attached to the message: say what about it";
+                    said = tr!("Picture attached to the message: say what about it");
                 }
             } else {
                 chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
@@ -431,7 +431,7 @@ impl Workspace {
         let text = if text.ends_with('\n') { text } else { format!("{text} ") };
         self.when_thread_up(
             pane,
-            "The Thread did not start: select the text and ask again",
+            tr!("The Thread did not start: select the text and ask again"),
             move |this, chat, window, cx| {
                 chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
                 this.say_for(pane, Send::Ask(String::new()).said().to_string(), false, SETTLED, cx);
