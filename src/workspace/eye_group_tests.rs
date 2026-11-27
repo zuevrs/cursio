@@ -155,6 +155,7 @@ fn a_right_press_on_the_eye_opens_group_by_with_the_two_lines_and_does_not_turn_
     assert!(workspace.read_with(cx, |ws, _| ws.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == "eye-menu")), "the right press opens the menu of the eye");
     // b755: the menu has the block `Keep in the list` over `Group by` now (`eye_keeps_tests.rs` pins its order and its lines). Mended to the new fact (his A858, R6, rule 8): the
     // Board's line `eye-menu-board` is the first line of the menu, over the two blocks. Mended again to the new fact: `Sort by` is a third block, under `Group by`, with a caption and four lines.
+    // Mended once more to the new fact (his A1089a): the block `Keep in the list` has the switch `Past sessions` after its two filters (`eye_keeps_tests.rs` pins that block), so `eye-menu-past` is drawn.
     assert_eq!(
         drawn(cx, handle, "eye-menu"),
         [
@@ -165,6 +166,7 @@ fn a_right_press_on_the_eye_opens_group_by_with_the_two_lines_and_does_not_turn_
             "eye-menu-idle",
             "eye-menu-keep-heading",
             "eye-menu-needs-you",
+            "eye-menu-past",
             "eye-menu-session",
             "eye-menu-sort-created",
             "eye-menu-sort-heading",
