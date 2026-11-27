@@ -2048,7 +2048,7 @@ impl SettingsView {
 
     /// `Disconnect` under a computer's line: the list of the disconnected with its name on it is picked, and the window lets the computer go as it takes the file up. The entry stays.
     fn disconnect_machine(&mut self, name: &str, cx: &mut Context<Self>) {
-        let list = crate::machines::presence::with(&self.config.computers_disconnected, name);
+        let list = crate::machines::presence::list_after(&self.config.computers_disconnected, name, crate::machines::presence::Verb::Disconnect);
         self.pick(Pick::ComputersDisconnected(list), cx);
     }
 
@@ -2378,7 +2378,7 @@ impl SettingsView {
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_renaming(&rename_name, window, cx))),
                         move || format!("rename-machine-{ix}"),
                     ))
-                    .when(!disconnected, |row| {
+                    .when(crate::machines::presence::Presence::of(None, disconnected).can(crate::machines::presence::Verb::Disconnect), |row| {
                         row.child(named(
                             widgets::button(("disconnect-machine", ix), tr!("Disconnect"), Kind::Secondary, theme)
                                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.disconnect_machine(&disconnect_name, cx))),

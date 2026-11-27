@@ -81,6 +81,14 @@ pub fn without(list: &[String], name: &str) -> Vec<String> {
     list.iter().filter(|named| !named.trim().eq_ignore_ascii_case(name.trim())).cloned().collect()
 }
 
+/// The list the file should have after the person's `verb` for the computer called `name`: `Disconnect` puts the name on it, `Connect` takes it off.
+pub fn list_after(list: &[String], name: &str, verb: Verb) -> Vec<String> {
+    match verb {
+        Verb::Disconnect => with(list, name),
+        Verb::Connect => without(list, name),
+    }
+}
+
 /// The computers of the file that the list names, in the order the file has them (the person's order of the computers). A name that no computer has is passed over, as the order of the
 /// computers passes it.
 pub fn listed<'a>(list: &[String], machines: &'a [MachineConfig]) -> Vec<&'a MachineConfig> {

@@ -83,6 +83,15 @@ fn the_list_is_written_with_a_name_added_once_and_taken_off_whatever_blanks_and_
 }
 
 #[test]
+fn each_verb_writes_the_list_it_means() {
+    let list = vec!["studio".to_string()];
+    assert_eq!(list_after(&list, "lab", Verb::Disconnect), ["studio", "lab"]);
+    assert_eq!(list_after(&list, "Studio", Verb::Disconnect), ["studio"], "a computer that is on the list stays as it is");
+    assert!(list_after(&list, "STUDIO", Verb::Connect).is_empty());
+    assert_eq!(list_after(&list, "lab", Verb::Connect), ["studio"], "a computer that is not on the list has nothing to take off");
+}
+
+#[test]
 fn the_listed_computers_are_the_ones_of_the_file_that_the_list_names_in_the_order_of_the_file() {
     let machines = [machine("alpha"), machine("beta"), machine("gamma")];
     let list = vec!["gamma".to_string(), "alpha".to_string(), "gone".to_string()];

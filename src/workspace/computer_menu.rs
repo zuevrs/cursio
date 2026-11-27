@@ -94,7 +94,9 @@ pub(super) fn computer_rows(status: Status, quiet: bool, asks: bool) -> Vec<Comp
         Status::Connecting => false,
     };
     let set_up = asks && matches!(status, Status::Stuck(_) | Status::Failed);
-    [again.then_some(ComputerRow::Again), set_up.then_some(ComputerRow::SetUp), Some(ComputerRow::Edit), Some(ComputerRow::Disconnect), Some(ComputerRow::Remove)]
+    // A computer of the list is held, so it takes `Disconnect` in every state of its link: the table of `machines::presence` says which verbs a state takes.
+    let disconnect = crate::machines::presence::Presence::of(Some(status), false).can(crate::machines::presence::Verb::Disconnect);
+    [again.then_some(ComputerRow::Again), set_up.then_some(ComputerRow::SetUp), Some(ComputerRow::Edit), disconnect.then_some(ComputerRow::Disconnect), Some(ComputerRow::Remove)]
         .into_iter()
         .flatten()
         .collect()
@@ -155,7 +157,7 @@ impl Workspace {
     /// removing it does (what runs there carries on). Its entry stays, and the list of the tabs has it under `Disconnected` with a `Connect`.
     pub(super) fn disconnect_computer(&mut self, name: &str, cx: &mut Context<Self>) {
         let told = tr_f!("Disconnected {name}: what runs there carries on", name = name);
-        cx.emit(WorkspaceEvent::Setting(Pick::ComputersDisconnected(crate::machines::presence::with(&self.config.computers_disconnected, name))));
+        cx.emit(WorkspaceEvent::Setting(Pick::ComputersDisconnected(crate::machines::presence::list_after(&self.config.computers_disconnected, name, crate::machines::presence::Verb::Disconnect))));
         self.say_here(told, false, cx);
     }
 
