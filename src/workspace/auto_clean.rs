@@ -36,14 +36,12 @@ pub(super) struct State {
 impl State {
     /// Whether a pass is out, for a test that waits for it.
     #[cfg(test)]
-    #[cfg(unix)]
     pub(super) fn is_out(&self) -> bool {
         self.pass.is_some()
     }
 
     /// Whether the look that comes round is started.
     #[cfg(test)]
-    #[cfg(unix)]
     pub(super) fn is_looking(&self) -> bool {
         self.timer.is_some()
     }

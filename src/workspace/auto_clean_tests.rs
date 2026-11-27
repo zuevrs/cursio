@@ -5,51 +5,36 @@
 //! pinned where a test reads it.
 
 use super::auto_clean::looks_by_itself;
-#[cfg(unix)]
 use super::auto_clean::{EVERY, FIRST_LOOK};
-#[cfg(unix)]
 use super::door_tests::{quiet_workspace, tab_of};
-#[cfg(unix)]
 use super::popover_kit::window;
-#[cfg(unix)]
 use super::*;
-#[cfg(unix)]
 use crate::gitops;
-#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
-#[cfg(unix)]
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-#[cfg(unix)]
 use std::fs;
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt as _;
-#[cfg(unix)]
 use std::process::Command;
-#[cfg(unix)]
 use std::time::{Duration, UNIX_EPOCH};
 
 /// The day GitHub merged the pull request of the Task `fix`, and the day the window looks: eight days after.
-#[cfg(unix)]
 const MERGED_ON: &str = "2026-11-04T00:00:00Z";
-#[cfg(unix)]
 const LOOKS_ON: &str = "2026-11-12T00:00:00Z";
 
 /// The pane of the window's one tab.
-#[cfg(unix)]
 const PANE: PaneId = 40;
 
-#[cfg(unix)]
 fn at(stamp: &str) -> i64 {
     crate::limits::rfc3339(stamp).expect("a time that is written whole")
 }
 
 /// Runs git for the test's own setup: nobody in particular, with no hooks and no signing of whoever runs the tests.
-#[cfg(unix)]
 fn git(dir: &Path, args: &[&str]) -> String {
     let mut command = Command::new("git");
     crate::testkit::git::hermetic(&mut command)
         .current_dir(dir)
-        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "init.defaultBranch=main", "-c", "core.hooksPath=/dev/null"])
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "init.defaultBranch=main"])
+        .arg("-c")
+        .arg(format!("core.hooksPath={}", crate::os_paths::null_device()))
         .args(args);
     let said = command.output().expect("git runs");
     assert!(said.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&said.stderr));
@@ -58,7 +43,6 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 /// A window whose one project has one Task of Cursio's, `fix`: pushed (what the last fetch left of its branch) and squashed into `main`, which is
 /// what GitHub's merge does and why the branch is "not merged" for git.
-#[cfg(unix)]
 struct Scene {
     _guard: crate::probe::WindowGuard,
     handle: AnyWindowHandle,
@@ -69,7 +53,6 @@ struct Scene {
     tip: String,
 }
 
-#[cfg(unix)]
 impl Drop for Scene {
     fn drop(&mut self) {
         gitops::forget_gh_in_tests();
@@ -77,7 +60,6 @@ impl Drop for Scene {
 }
 
 /// `days` is the setting; `signed_in` is whether the stand-in `gh` lists the merged pull request or says that nobody is signed in.
-#[cfg(unix)]
 fn scene(cx: &mut TestAppContext, name: &str, days: u32, signed_in: bool) -> Scene {
     let base = Scratch::new(name);
     let root = crate::os_fs::canonical(base.create()).expect("the folder of the test");
@@ -98,12 +80,20 @@ fn scene(cx: &mut TestAppContext, name: &str, days: u32, signed_in: bool) -> Sce
     fs::create_dir_all(&bin).unwrap();
     let json = format!(r#"[{{"number":12,"headRefName":"cursio/fix","headRefOid":"{tip}","baseRefName":"main","mergedAt":"{MERGED_ON}"}}]"#);
     fs::write(bin.join("merged.json"), json).unwrap();
-    let script = if signed_in {
-        "#!/bin/sh\nD=\"$(dirname \"$0\")\"\necho \"$*\" >> \"$D/calls\"\ncase \"$1 $2\" in\n  \"pr list\") cat \"$D/merged.json\"; exit 0 ;;\nesac\necho \"stand-in gh: not supported: $*\" >&2\nexit 2\n"
+    // The stand-in is a script on a Unix and a batch file on Windows (`stage_windows::program`), and says the same: a line in `calls` for each time it is run, the merged
+    // pull request for `pr list`, and, signed out, the words that `gh` says before it asks for a sign-in.
+    let (unix, windows) = if signed_in {
+        (
+            "#!/bin/sh\nD=\"$(dirname \"$0\")\"\necho \"$*\" >> \"$D/calls\"\ncase \"$1 $2\" in\n  \"pr list\") cat \"$D/merged.json\"; exit 0 ;;\nesac\necho \"stand-in gh: not supported: $*\" >&2\nexit 2\n",
+            "echo called>>\"%~dp0calls\"\nif \"%~1 %~2\"==\"pr list\" (\n  type \"%~dp0merged.json\"\n  exit /b 0\n)\necho stand-in gh: not supported 1>&2\nexit /b 2\n",
+        )
     } else {
-        "#!/bin/sh\nD=\"$(dirname \"$0\")\"\necho \"$*\" >> \"$D/calls\"\necho 'To get started with GitHub CLI, please run:  gh auth login' >&2\nexit 4\n"
+        (
+            "#!/bin/sh\nD=\"$(dirname \"$0\")\"\necho \"$*\" >> \"$D/calls\"\necho 'To get started with GitHub CLI, please run:  gh auth login' >&2\nexit 4\n",
+            "echo called>>\"%~dp0calls\"\necho To get started with GitHub CLI, please run:  gh auth login 1>&2\nexit /b 4\n",
+        )
     };
-    gitops::use_gh_in_tests(Some(crate::testkit::stage::executable(&bin.join("gh"), script)));
+    gitops::use_gh_in_tests(Some(crate::testkit::stage_windows::program(&bin, "gh", unix, windows)));
 
     let history = root.join("worktree-clean.jsonl");
     let known = vec![project.clone()];
@@ -122,7 +112,6 @@ fn scene(cx: &mut TestAppContext, name: &str, days: u32, signed_in: bool) -> Sce
     scene
 }
 
-#[cfg(unix)]
 impl Scene {
     fn with<R>(&self, cx: &mut TestAppContext, run: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R) -> R {
         self.handle.update(cx, |_, window, cx| self.workspace.update(cx, |ws, cx| run(ws, window, cx))).expect("the window is open")
@@ -174,7 +163,6 @@ impl Scene {
     }
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn a_merged_task_whose_days_are_over_is_cleaned_away_by_the_window_and_the_line_and_the_history_say_so(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-cleans", 7, true);
@@ -198,10 +186,14 @@ fn a_merged_task_whose_days_are_over_is_cleaned_away_by_the_window_and_the_line_
     assert_eq!(history[0]["merged_days_ago"], 8);
     let words = history[0]["words"].as_str().expect("words");
     assert!(words.starts_with("The Worktree of fix was cleaned away: its pull request #12 was merged 8 days ago"), "{words}");
-    assert_eq!(fs::metadata(scene.history_file()).unwrap().permissions().mode() & 0o777, 0o600, "the history is the person's alone");
+    // A mode is read where the system has one to read; a file on Windows is open to whoever its folder is open to.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(fs::metadata(scene.history_file()).unwrap().permissions().mode() & 0o777, 0o600, "the history is the person's alone");
+    }
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn with_the_setting_off_nothing_is_asked_of_github_and_nothing_is_cleaned_or_written(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-off", 0, true);
@@ -213,7 +205,6 @@ fn with_the_setting_off_nothing_is_asked_of_github_and_nothing_is_cleaned_or_wri
     assert!(!scene.is_out(cx));
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn a_task_whose_days_are_not_over_is_left_alone_and_nothing_is_said(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-waits", 7, true);
@@ -226,7 +217,6 @@ fn a_task_whose_days_are_not_over_is_left_alone_and_nothing_is_said(cx: &mut Tes
     assert!(!scene.task.exists());
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn a_look_that_is_out_is_not_started_again_and_the_window_of_a_computer_does_not_look_at_all(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-one", 7, true);
@@ -247,7 +237,6 @@ fn a_look_that_is_out_is_not_started_again_and_the_window_of_a_computer_does_not
     assert!(there.task.is_dir() && there.calls().is_empty(), "the folders of a Computer are not here: {:?}", there.calls());
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn a_task_with_a_tab_open_in_it_stays_and_says_so_once_and_is_cleaned_when_the_tab_is_gone(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-open", 7, true);
@@ -278,7 +267,6 @@ fn a_task_with_a_tab_open_in_it_stays_and_says_so_once_and_is_cleaned_when_the_t
     assert_eq!(scene.history()[1]["event"], "cleaned");
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn a_task_with_a_file_that_is_not_committed_stays_as_it_was_and_says_why(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-dirty", 7, true);
@@ -290,7 +278,6 @@ fn a_task_with_a_file_that_is_not_committed_stays_as_it_was_and_says_why(cx: &mu
     assert_eq!(scene.history()[0]["why"], "changed");
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn when_github_cannot_be_asked_nothing_is_cleaned_or_said_and_the_next_look_asks_again(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-signed-out", 7, false);
@@ -304,7 +291,6 @@ fn when_github_cannot_be_asked_nothing_is_cleaned_or_said_and_the_next_look_asks
     assert_eq!(scene.calls().len(), 2, "asked again at the next look: {:?}", scene.calls());
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn the_look_comes_round_by_itself_a_while_after_the_window_starts_and_every_half_hour_after(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-round", 7, true);
@@ -332,7 +318,6 @@ fn the_look_comes_round_by_itself_a_while_after_the_window_starts_and_every_half
     assert!(scene.task.is_dir(), "the tab is still in it");
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn the_look_is_not_started_in_the_window_of_a_computer(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-computer", 7, true);
@@ -346,13 +331,11 @@ fn the_look_is_not_started_in_the_window_of_a_computer(cx: &mut TestAppContext) 
 }
 
 /// The window's settings are the general ones in `general` and a table of the scene's project that says `own`, as a file says them (b1554: a project's own days over the general ones).
-#[cfg(unix)]
 fn say(scene: &Scene, cx: &mut TestAppContext, general: &str, own: &str) {
     let text = format!("{general}\n[projects.\"{}\"]\n{own}\n", crate::testkit::in_toml(&scene.project));
     scene.with(cx, |ws, _, _| ws.config = crate::config::Config::parse(&text).unwrap_or_else(|error| panic!("{error}\n{text}")));
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn a_projects_own_days_after_a_merge_count_in_its_folder_while_the_general_setting_is_off(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-own-days", 0, true);
@@ -362,7 +345,6 @@ fn a_projects_own_days_after_a_merge_count_in_its_folder_while_the_general_setti
     assert_eq!(scene.calls().len(), 1, "GitHub was asked about the project: {:?}", scene.calls());
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn a_project_that_says_no_days_is_left_alone_and_github_is_not_asked_while_the_general_setting_is_on(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-own-off", 7, true);
@@ -373,7 +355,6 @@ fn a_project_that_says_no_days_is_left_alone_and_github_is_not_asked_while_the_g
     assert_eq!(scene.line(cx), "");
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn a_project_that_waits_longer_than_the_general_setting_keeps_its_task_until_its_own_days_are_over(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-own-later", 7, true);
