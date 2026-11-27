@@ -263,8 +263,16 @@ fn is_function_key(key: &str) -> bool {
     key.strip_prefix('f').is_some_and(|number| number.parse::<u8>().is_ok_and(|number| (1..=35).contains(&number)))
 }
 
+/// Whether a press is the AltGr key of a PC keyboard typing a character: Windows says AltGr as Control and Alt held together, and what the key makes on a layout that has it (the `@` of the Q of a German
+/// keyboard, `€`, `ł`) is the press's `key_char`. Such a press is text and no chord of the letter that the key sits on, as the field reads it (`chat_ui::field_keys::altgr_types`). A Mac says no such thing, so
+/// the caller asks it of a PC alone.
+fn altgr_types(press: &Keystroke) -> bool {
+    let held = &press.modifiers;
+    held.control && held.alt && !held.platform && !held.function && press.key_char.as_deref().is_some_and(|typed| typed.chars().any(|ch| !ch.is_control() && !ch.is_whitespace()))
+}
+
 /// What a press is when it is recorded as a shortcut of the window. `layout` is the keyboard in use, where it can be asked: a sign that Shift made
-/// (`}` on a US keyboard) is written as the table writes its own (`shift-]`), so that the chord is the same one the table has.
+/// (`}` on a US keyboard) is written as the table writes its own (`shift-]`), so that the chord is the same one the table has. On a PC a press of AltGr that types a character is no shortcut at all (`altgr_types`).
 pub fn hear(press: &Keystroke, layout: Option<&Layout>) -> Heard {
     let mods = mods_of(press);
     let key = press.key.as_str();
@@ -275,6 +283,11 @@ pub fn hear(press: &Keystroke, layout: Option<&Layout>) -> Heard {
         "shift" | "control" | "alt" | "platform" if mods == Mods::NONE => return Tap::of_key(key).map_or(Heard::Waiting, Heard::Tapped),
         "shift" | "control" | "alt" | "platform" | "function" | "fn" => return Heard::Waiting,
         _ => {}
+    }
+    // On a PC, Control with Alt and a character is the AltGr key typing it: the person's text, which the table keeps clear of (rule 4 of `windows.rs`). Recorded as the chord of the letter it sits on
+    // (`ctrl-alt-q` for the `@` of a German keyboard) it would take that character away from every program, in every pane and field of the window.
+    if super::windows::windows_keys() && altgr_types(press) {
+        return Heard::Refused(tr!("That key cannot be used for a shortcut"));
     }
     // Only a press that holds Command, Control or Option is a shortcut of the window: a plain key, and Shift with it, belongs to the program in the pane.
     if !mods.cmd && !mods.ctrl && !mods.alt && !is_function_key(key) {

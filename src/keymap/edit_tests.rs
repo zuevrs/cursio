@@ -124,6 +124,30 @@ fn a_plain_key_belongs_to_the_program_in_the_pane_and_cannot_be_a_shortcut() {
     }
 }
 
+/// AltGr is Control and Alt held together on a PC, and on a keyboard that has the key the press types a character (the `@` on the Q of a German one): Windows says it with the key that the press
+/// sits on and the character in `key_char` (b4312). That press is the person's text and no chord of the letter, so the recorder does not make `ctrl-alt-q` of it, which would then take the `@` from
+/// every program (rule 4 of `windows.rs` keeps the table clear of such chords). Where the same press types nothing, and on a Mac, whose Option types characters and whose chords of Option are
+/// shortcuts, it is heard as it was.
+#[test]
+fn an_altgr_press_that_types_a_character_is_text_and_no_chord_of_the_letter_it_sits_on() {
+    let typing = |source: &str, typed: &str| Keystroke { key_char: Some(typed.to_string()), ..press(source) };
+    super::windows::as_a_pc(|| {
+        for (source, typed) in [("ctrl-alt-q", "@"), ("ctrl-alt-e", "\u{20ac}"), ("ctrl-alt-l", "\u{142}"), ("ctrl-alt-7", "{")] {
+            let heard = edit::hear(&typing(source, typed), None);
+            assert!(matches!(heard, Heard::Refused(_)), "{source} types {typed} on a keyboard with AltGr, and is no shortcut: {heard:?}");
+        }
+        // The same press on a keyboard that types nothing there, or only a control character, is the chord that it names.
+        assert_eq!(edit::hear(&press("ctrl-alt-q"), None), Heard::Chord(chord("ctrl-alt-q")));
+        assert_eq!(edit::hear(&typing("ctrl-alt-q", "\u{11}"), None), Heard::Chord(chord("ctrl-alt-q")), "a control character is no text");
+        // Alt alone, or Control alone, with a character is no AltGr.
+        assert_eq!(edit::hear(&typing("alt-x", "x"), None), Heard::Chord(chord("alt-x")));
+        assert_eq!(edit::hear(&typing("ctrl-shift-,", ","), None), Heard::Chord(chord("ctrl-shift-,")));
+    });
+    // A Mac has no AltGr: Option types characters and its chords are shortcuts.
+    assert_eq!(edit::hear(&typing("alt-q", "\u{153}"), None), Heard::Chord(chord("alt-q")));
+    assert_eq!(edit::hear(&typing("ctrl-alt-q", "@"), None), Heard::Chord(chord("ctrl-alt-q")));
+}
+
 #[test]
 fn a_sign_that_shift_made_is_written_as_the_table_writes_it() {
     // GPUI names ⇧⌘] as `cmd-}`: Shift is spent on the sign. Recorded on a US keyboard, the chord is the table's own `cmd-shift-]`.
