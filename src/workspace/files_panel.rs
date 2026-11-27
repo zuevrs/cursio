@@ -1111,8 +1111,8 @@ impl Workspace {
         }
     }
 
-    /// A click on a line of the files: a folder opens or closes, a file that has changed shows what changed in it (the change is looked at over the panes, which is the next pack's: it
-    /// stays as it was), and any other is read in the panel, at the right of the tree (the name of a file is put on the line of the pane from the menu of the file, and from there).
+    /// A click on a line of the files: a folder opens or closes, and a file is read in the panel, at the right of the tree, whether it has changed or not: what changed in a file is the Changes
+    /// tab's to show (the name of a file is put on the line of the pane from the menu of the file, and from there).
     pub(super) fn file_clicked(&mut self, path: &Path, dir: bool, window: &mut Window, cx: &mut Context<Self>) {
         if dir {
             let needs_local_list = self.files.tree.as_mut().is_some_and(|tree| tree.toggle_deferred(path));
@@ -1125,15 +1125,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let changed = self.files.tree.as_ref().and_then(|tree| {
-            let mark = tree.mark_of(path)?;
-            let rel = crate::os_fs::git_name(path.strip_prefix(tree.root()).ok()?);
-            Some(crate::disk::Change { path: rel, mark })
-        });
-        match changed {
-            Some(change) => self.card_peek(change, None, window, cx),
-            None => self.preview_open(path, window, cx),
-        }
+        self.preview_open(path, window, cx);
     }
 
     /// Puts the name of a file or a folder on the line of the pane the
@@ -1309,7 +1301,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A file that was found is clicked: it is read in the panel (a file that has changed shows its change, as in the tree), and the words that found it are cleared so that the tree is there
+    /// A file that was found is clicked: it is read in the panel, as in the tree, and the words that found it are cleared so that the tree is there
     /// with the file's row (Enter names it on the line of the pane).
     pub(super) fn found_clicked(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         self.file_clicked(path, false, window, cx);
