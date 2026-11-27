@@ -1961,3 +1961,6 @@ mod session_text_tests;
 
 #[cfg(test)]
 mod compact_summary_tests;
+
+#[cfg(test)]
+mod queued_prompt_tests;

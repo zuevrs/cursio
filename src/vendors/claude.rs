@@ -1604,6 +1604,16 @@ impl SessionFold for ClaudeFold {
     }
 }
 
+/// What the person typed while a turn was at work, from the line that Claude Code 2.1.292 writes for it: no `user` line, but an attachment of the kind `queued_command` with the words in
+/// `prompt`. Only what was typed as words (`commandMode` is `prompt`) by the person (`origin.kind` is `human`, or the line has no origin, as an older file's has none) is theirs: what a program
+/// queued, such as the notice that a task has ended, has another origin.
+fn queued_prompt(line: &Value) -> Option<String> {
+    let attachment = line.get("attachment")?;
+    let typed = attachment.get("type").and_then(Value::as_str) == Some("queued_command") && attachment.get("commandMode").and_then(Value::as_str) == Some("prompt");
+    let by_the_person = attachment.pointer("/origin/kind").and_then(Value::as_str).is_none_or(|kind| kind == "human");
+    (typed && by_the_person).then(|| crate::handoff::words_of(attachment.get("prompt").unwrap_or(&Value::Null)))
+}
+
 pub(crate) fn claude_handoff_line(line: &Value, into: &mut crate::handoff::Builder) {
     if crate::handoff::is_unsaid(line) {
         return;
@@ -1614,6 +1624,15 @@ pub(crate) fn claude_handoff_line(line: &Value, into: &mut crate::handoff::Build
         "user" => {
             let said = crate::handoff::words_of(message.get("content").unwrap_or(&Value::Null));
             if !said.trim().is_empty() && !crate::handoff::is_added(&said) {
+                into.asked(&said);
+            }
+        }
+        // A prompt that was typed in the middle of a turn is read as a `user` line is.
+        "attachment" => {
+            if let Some(said) = queued_prompt(line)
+                && !said.trim().is_empty()
+                && !crate::handoff::is_added(&said)
+            {
                 into.asked(&said);
             }
         }
