@@ -330,6 +330,7 @@ fn a_narrow_first_head_gives_the_files_door_up_first_and_keeps_its_name_the_dots
     ];
     let thread = HeaderChips { heading_chars: 8, find: true, ..Default::default() };
     let mut told = Vec::new();
+    let mut cards = Vec::new();
     for (width, panes, card_open) in scenes {
         let head = read_the_head(cx, width, panes, card_open);
         let what = format!("{width} points, {} panes, card of Files {}", panes.len(), if card_open { "open" } else { "away" });
@@ -345,17 +346,19 @@ fn a_narrow_first_head_gives_the_files_door_up_first_and_keeps_its_name_the_dots
             assert_ne!(fit.name, ChipFit::Hidden, "{what}: the door is drawn and the name of the head is not: {head:?} {fit:?}");
         }
         told.push((what, head.door));
+        cards.push(head.card);
     }
     // A head of one or two panes has the room for the door at every width of the table but one. The head of one of three panes at 700 points is a third of the window: whether its card keeps the room
     // beyond the corner depends on the corner (a Mac's takes 131 of its 336 points, a Windows window's is smaller), and what it has is already asserted above for each scene (the door where
     // `files_door_fits` says, the line where it is not), so no claim is made about that one scene beyond the rule.
-    // Mended to the new fact (his A1089a, rule 8): the work panel is half of the room, so at 700 points with its card open the panel is 342 and the head is left 332, which has no room for the door
-    // beyond the corner: there the window's menu has the line (the door and the line are one thing, asserted above). Where the card is away, or the window is 560 and the panel has no room, the head has it.
+    // The work panel is half of the room (his A1089a, rule 8), so at 700 points with its card open the panel is 342 and the head is left 332. Whether that has the room for the door beyond the corner is the
+    // corner's, as for the head of three panes: a Mac's corner leaves it none and the window's menu has the line (the door and the line are one thing, asserted above), a Windows window's corner is smaller and
+    // leaves it. Where the card is away, or the window is 560 and the panel has no room, the head has it on every system.
     assert!(
         told.iter().zip(scenes).all(|((_, door), (width, panes, card_open))| panes.len() > 2 || (width == 700.0 && card_open) || *door),
         "a head of one or two panes has the room for the door at every width of the table but the one that has the panel at its half beside it: {told:?}"
     );
-    assert!(!told[5].1, "700 points with the card of Files open: the head beside the panel at its half has no room for the door: {told:?}");
+    assert!(cards[5] < cards[3], "700 points: the panel of Files takes its half, so the head beside it is left less than the head of the same window with the card away: {cards:?}");
     // A head that has the least beyond the two doors has both; one that has a point less gives the Files door up and keeps the window's: in the frame of a window of 700 points and of 560.
     for width in [700.0, 560.0] {
         let (_guard, handle, workspace) = open(cx, width, &[100], &HIS_HIDDEN, true);
