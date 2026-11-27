@@ -49,6 +49,11 @@ pub(super) const BEHIND_A_COMPUTER_ROW: &str = behind_a_computer_row!();
 pub(super) const COMPUTERS_FOOTER: &str =
     tr_const!("The list is kept in the settings file. Cursio connects to a computer when you open a tab on it, press Check or Try again, or turn on Watch for it");
 
+/// The one quiet line at the end of the page of the computers when git is much slower here than the size of the projects needs (`git_pace`): what slows it down most often, and the two
+/// things that are the person's to do. It names no setting of the system and changes none.
+pub(super) const GIT_SLOW: &str =
+    tr_const!("Git is much slower here than the size of your projects needs. An antivirus that scans project folders is the usual cause: leave them out of its scans, or keep projects on a Dev Drive.");
+
 /// The words that find the page of the computers (its list and the form that adds one): its own, and what is behind a row.
 pub(super) const COMPUTERS_WORDS: &str =
     concat!("computers machines ssh remote server host install connect add mac mini cpu memory disk load meters rename ", behind_a_computer_row!());

@@ -3776,3 +3776,5 @@ There is something in it that you have not looked at. Close it again to confirm	
 # src/settings_ui/catalogue_page/more.rs, src/chat_ui/view_spell.rs: the lines under the words of the field of a Thread
 Check spelling while typing	Проверять орфографию при вводе
 A wavy line under the words of the field that the system's dictionary does not know. Right click one for the right word. Off: no lines.	Волнистая линия под словами поля, которых нет в словаре системы. Правый клик по слову покажет подходящее. Выкл.: линий нет.
+# src/settings_ui/page_words.rs: the line at the end of the computers page when git is slow
+Git is much slower here than the size of your projects needs. An antivirus that scans project folders is the usual cause: leave them out of its scans, or keep projects on a Dev Drive.	Git здесь работает гораздо медленнее, чем нужно для таких проектов. Обычно виноват антивирус, который проверяет папки проектов: исключите их из проверки или держите проекты на Dev Drive.

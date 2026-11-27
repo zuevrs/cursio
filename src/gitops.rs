@@ -232,6 +232,9 @@ mod init_tests;
 /// A project that is a folder of a bigger repository: the names that `status` gives are the names that the calls that take paths read (b3921).
 #[cfg(test)]
 mod subfolder_tests;
+/// The `status` of the window is timed for the line of Settings about a slow git (`git_pace`): what is a sample and what is not.
+#[cfg(all(test, feature = "gui"))]
+mod pace_tests;
 /// The top of the working tree that a project's folder is in: where the files that `status` names are found (b4014). The window alone asks it.
 #[cfg(feature = "gui")]
 mod top;
@@ -1344,7 +1347,12 @@ pub fn parse_status(said: &[u8]) -> Status {
 
 /// What has changed in a project, in the index and in the folder, and which branch it is on.
 pub fn status(root: &Path) -> Result<Status, Error> {
+    #[cfg(feature = "gui")]
+    let started = Instant::now();
     let ran = git_ok(root, &["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal"], QUICK, true, None)?;
+    // How long it took is kept in memory for the one line of Settings that says git is slow (`git_pace`).
+    #[cfg(feature = "gui")]
+    crate::git_pace::seen(root, started.elapsed());
     Ok(status_of(&ran.stdout, ran.cut))
 }
 

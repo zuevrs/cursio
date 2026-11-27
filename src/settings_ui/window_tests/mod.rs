@@ -772,3 +772,5 @@ mod task_budget_row;
 mod pc_setup_page;
 // The row `Check spelling while typing` of the More of the Agents page: off until the file says on, and a press picks the other end.
 mod spell_check_row;
+// The one quiet line at the end of the page of the computers when git is much slower than its work needs: a PC draws it, only while that is so.
+mod computers_git_slow;
