@@ -81,6 +81,7 @@ mod tests {
         };
         let some = make(&folder, 100_000, SystemTime::now(), Duration::from_secs(1), slow).unwrap();
         assert!(some.files < 100_000, "{some:?}");
+        assert!(some.took >= Duration::from_secs(1), "the making stops when its time is over, and says how long it took: {some:?}");
         assert_eq!(names_in(&folder).len(), some.files, "the files that are there are the ones that it says");
     }
 
