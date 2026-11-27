@@ -363,3 +363,54 @@ fn a_screen_that_is_torn_for_a_moment_with_a_cell_missing_at_the_edge_carries_wh
     assert_eq!(band.len(), 3, "{band:?}");
     assert!(numbers(&band[0].0)[3] > 0.0);
 }
+
+/// The window made this many points wider and taller (narrower and shorter when negative) and the pane drawn: its grid is another size.
+fn resize_pane(cx: &mut TestAppContext, pane: &Pane, wide: f32, high: f32) {
+    cx.update_window(pane.handle, |_, window, cx| {
+        let now = window.viewport_size();
+        window.resize(gpui_kit::size(now.width + px(wide), now.height + px(high)));
+        window.bounds_changed(cx);
+    })
+    .expect("the window is open");
+    pane.draw(cx);
+}
+
+#[gpui_kit::test]
+fn a_pane_made_another_size_keeps_the_programs_colour_while_the_program_draws_again_and_lets_go_when_it_does_not(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let pane = Pane::open_with(cx, 7771, Keys { follow: true, extend: ground::Extend::Always, ..Keys::default() });
+    pane.print(cx, &editor(30, 30, 46));
+    pane.draw(cx);
+    let (worn, band) = (pane.worn(cx), pane.band(cx));
+    assert!(worn.is_some() && !band.is_empty(), "the editor's colour is worn and carried into the band");
+    let grid = pane.size(cx);
+    // The pane is made bigger; the editor has not drawn its screen again, so the cells that are new have no colour, and the edge is not one.
+    resize_pane(cx, &pane, 120.0, 60.0);
+    assert_ne!(pane.size(cx), grid, "the grid is another size");
+    // Frames for longer than the settle takes, and the pane still wears what it wore: without the hold the settle would have let it go by the second.
+    for _ in 0..3 {
+        crate::widgets::advance_clock(ground::SETTLE);
+        pane.draw(cx);
+        assert_eq!(pane.worn(cx), worn, "held while the hold is on");
+    }
+    // The editor draws its screen again: the colour stands as it stood, with no frame between that had another.
+    pane.print(cx, "\x1b[48;2;30;30;46m\x1b[2J\x1b[H\x1b[0m");
+    crate::widgets::advance_clock(ground::RESCAN * 2);
+    pane.draw(cx);
+    assert_eq!(pane.worn(cx), worn);
+    // Made another size once more, and this time the program clears its screen and does not draw: not one cell of the edge has a colour, and the
+    // strips of the band are the ones from before, laid on the grid as it is, while the hold is on.
+    resize_pane(cx, &pane, -120.0, -60.0);
+    pane.print(cx, "\x1b[0m\x1b[2J");
+    crate::widgets::advance_clock(ground::RESCAN * 2);
+    pane.draw(cx);
+    assert_eq!(pane.worn(cx), worn, "held at the first frame of a screen that is blank");
+    assert!(!pane.band(cx).is_empty(), "the band is held with it");
+    // After the hold and the settle the pane is its own colour again.
+    crate::widgets::advance_clock(ground::RESIZE_SETTLE);
+    pane.draw(cx);
+    crate::widgets::advance_clock(ground::SETTLE + Duration::from_millis(1));
+    pane.draw(cx);
+    assert_eq!(pane.worn(cx), None, "a screen that stays blank is the program's own");
+    assert!(pane.band(cx).is_empty(), "and the band is the pane's own colour with it");
+}
