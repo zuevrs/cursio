@@ -1056,7 +1056,6 @@ What starts it, like my-agent --fast	Что его запускает, напр�
 Name	Название
 Search	Поиск
 A program, like fish or tmux new -A -s main	Программа, например fish или tmux new -A -s main
-A name, like Studio	Название, например Studio
 A command or a key	Команда или клавиша
 e.g., send, submit	например, send, submit
 Advanced	Дополнительно
@@ -3612,3 +3611,8 @@ Active	Активен
 Built-in	Встроенные
 + New	+ Новая
 A Ghostty or iTerm theme file, from any folder; its background says whether it stands under Light Mode or Dark Mode	Файл темы Ghostty или iTerm из любой папки; по цвету фона видно, в светлом он режиме или в тёмном
+Check for updates	Проверить обновления
+Updates	Обновления
+Last checked {ago}	Последняя проверка: {ago}
+The newest release; versions marked as pre-release are left out	Самый новый выпуск; версии с пометкой пред-выпуска не берутся
+The newest release, and versions marked as pre-release too; none exists today	Самый новый выпуск и версии с пометкой пред-выпуска; сегодня их нет

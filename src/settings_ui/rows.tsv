@@ -1,6 +1,7 @@
 # The rows of the settings pages that the palette opens Settings at, by their names (`settings_ui/rows.rs`). Made from the rows that the pages list by the test
 # `window_tests/setting_doors.rs`; when a page gains or loses a row, `CURSIO_BLESS=1 cargo test --locked --release --features offscreen setting_doors` makes it again.
 # One line for a row: the page, the group of advanced settings that it sits behind (a dash for none) and its title, with a tab between them.
+general	-	Updates
 general	-	New tab opens
 general	-	Show app icon
 general	-	App icon artwork

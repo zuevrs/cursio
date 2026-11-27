@@ -1303,7 +1303,8 @@ impl SettingsView {
             field
         });
         let this_mac_name = cx.new(|cx| {
-            let mut field = Field::new(tr!("A name, like Studio"), theme, 13.0, window, cx);
+            // The grey hint is what the system calls this computer, as Rex Beta's label field shows it: the name a person would give it first.
+            let mut field = Field::new(crate::osc::this_mac(), theme, 13.0, window, cx);
             field.preset(&config.this_mac_name, window, cx);
             field
         });
@@ -4590,6 +4591,8 @@ impl SettingsView {
             // The four rows that stood at the end of Appearance, in the order the page draws them (`general_page.rs`); their words are those of the rows.
             Page::General => {
                 let mut rows = vec![
+                    // The card that opens the page (`about_page.rs`).
+                    (tr!(about_page::UPDATE_CARD), self.update_line().unwrap_or_default(), about_page::UPDATE_WORDS, None),
                     (tr!("New tab opens"), new_tab_row::other_key(self.config.new_tab()).to_string(), new_tab_row::NEW_TAB_WORDS, None),
                     {
                         // The row of the icon, in the words of the system: `Show app icon` on a Mac, the `Tray icon` on a PC (`general_page::icon_row_words`).

@@ -180,9 +180,11 @@ fn the_channel_is_a_choice_of_two_that_says_that_no_preview_exists_today(cx: &mu
     let boxes = drawn(cx, handle);
     assert!(boxes.has("about-channel-stable") && boxes.has("about-channel-preview"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(boxes.at("about-channel-stable").x < boxes.at("about-channel-preview").x, "stable first");
+    // MENDED to the new fact (`general_updates.rs`): the line under the row is the chosen channel's own, so a file that says nothing (Stable) has the line of Stable, and the line of
+    // Preview, which is where it says that no preview exists today, stands under the row once the file says Preview.
     let said = detail(cx, &view, "Update channel");
-    assert_eq!(said, about_page::CHANNEL_DETAIL);
-    assert!(said.contains("none exists today"), "the row says it: {said}");
+    assert_eq!(said, about_page::channel_detail(crate::config::UpdateChannel::Stable));
+    assert!(about_page::channel_detail(crate::config::UpdateChannel::Preview).contains("none exists today"), "the row of Preview says it");
     click(cx, handle, "about-channel-preview");
     assert_eq!(*picked.borrow(), [Pick::UpdateChannel(crate::config::UpdateChannel::Preview)]);
     // Nothing offers a channel that is not built.

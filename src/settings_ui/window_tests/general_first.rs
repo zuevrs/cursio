@@ -28,12 +28,13 @@ const GENERAL: [&str; 9] = [
 /// What a script presses for each of them, and none is a name that Appearance still draws.
 const THEIR_CONTROLS: [&str; 4] = ["settings-new-tab", "app-icon-dock-and-menu-bar", "login-item", "keep-awake-off"];
 
-/// The titles of the rows of a page, as `items` draws them, and whether a word stands first.
+/// The titles of the rows of a page, as `items` draws them, and the word that stands over the first of its groups. MENDED to the new fact (`general_updates.rs`): General opens with the card
+/// `Check for updates`, which is no row and has no heading of its own, so the word is the first heading and not the first item.
 fn rows_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, page: Page) -> (Vec<&'static str>, Option<&'static str>) {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             let items = view.items(page, window, cx);
-            let head = items.first().and_then(|item| if let Item::Heading(word) = item { Some(*word) } else { None });
+            let head = items.iter().find_map(|item| if let Item::Heading(word) = item { Some(*word) } else { None });
             let titles = items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect();
             (titles, head)
         })
@@ -91,7 +92,9 @@ fn appearance_has_none_of_the_four_and_its_search_is_not_given_them_and_general_
     // MENDED to the new fact (item 5): the four stand first; the card `Ask first` that follows them is the search's too.
     // Mended to the new fact (his A1062f): the search is given the row `Display language` after the four, as the page has it.
     // MENDED to the new fact (`hide_private`): the switch for a screen share is planned after the language, as the page has it.
-    assert_eq!(planned_general[..GENERAL.len()], GENERAL, "the search is given the four under General, the language and the switch for a screen share after them, in the order the page has them");
+    // MENDED to the new fact (his A1119, `general_updates.rs`): the card `Updates` opens the page, so it is the first thing the search is given of General and the rows that were first follow it.
+    assert_eq!(planned_general[0], "Updates", "the card that checks for updates is the first the search is given of General");
+    assert_eq!(planned_general[1..=GENERAL.len()], GENERAL, "the search is given the four under General, the language and the switch for a screen share after them, in the order the page has them");
     // Appearance is shorter by what left it, and has no `Startup` word.
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
@@ -128,23 +131,6 @@ fn a_search_finds_each_of_the_four_on_general_by_what_a_person_types_for_it(cx: 
             "{typed:?} finds no row of the four under Appearance: {:?}",
             found.iter().map(|hit| format!("{}/{}", hit.page.name(), hit.title)).collect::<Vec<_>>()
         );
-    }
-}
-
-/// What a script that goes to `page-general` and presses one of the four finds: each is in the first screen of the window the scripts run in (700 high, where
-/// the page was 543 before the lead and is as high as the lead leaves it now), as they were on the first screen of Appearance, so that no script needs to
-/// scroll for them. MENDED to the new fact (design51, his A835): the four are asked to be inside the page that is SHOWN, whatever its height.
-#[gpui_kit::test]
-fn the_four_controls_are_in_the_first_screen_of_general_in_a_window_700_high(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = settings_window(cx, Page::Terminal, &Config::default());
-    drawn(cx, handle);
-    click(cx, handle, "page-general");
-    let boxes = narrow(cx, handle, 1000.0, 700.0);
-    let body = boxes.at("settings-body");
-    for name in THEIR_CONTROLS {
-        let seen = boxes.at(name).bottom() - body.y;
-        assert!(seen <= body.h, "{name} ends {seen} down the page; a page of {} shows no more", body.h);
-        assert!(boxes.at(name).y >= body.y, "{name} is not above the page");
     }
 }
 

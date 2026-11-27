@@ -144,6 +144,35 @@ fn mock_halves(blocks: &[Block], left: &Theme, right: &Theme) -> Div {
         )
 }
 
+/// The sides of the icon's tile in a card: one tile alone, and each of the two that stand side by side for Automatic, in design points.
+const ICON_TILE: f32 = 44.0;
+const ICON_PAIR: f32 = 30.0;
+const ICON_PAIR_GAP: f32 = 6.0;
+
+/// The room of a card's picture that the tile or tiles of the icon stand in, in the middle of it.
+fn icon_plate() -> Div {
+    let (width, height) = PICTURE;
+    div().flex_none().w(px(width)).h(px(height)).flex().items_center().justify_center()
+}
+
+/// The app's icon as a small tile: the plate of the look (the Ground it stands on, with an edge, so that the light one is seen on a light card), and on it the mark, a rounded body in the
+/// ink of the look with two eyes in the colour of the plate. The two artworks differ in nothing else, which is how they are told apart in the Dock.
+fn icon_tile(theme: &Theme, side: f32) -> Div {
+    let plate = Hsla { a: 1.0, ..design::fill(theme, Tone::Ground) };
+    let eye = |left: f32| div().absolute().left(relative(left)).top(relative(0.40)).w(relative(0.08)).h(relative(0.17)).rounded(px(design::R_SMALL)).bg(plate);
+    div()
+        .relative()
+        .flex_none()
+        .w(px(side))
+        .h(px(side))
+        .rounded(px(widgets::tile_corner(side)))
+        .bg(plate)
+        .edged(design::edge_on(theme, plate))
+        .child(div().absolute().left(relative(0.28)).top(relative(0.22)).w(relative(0.44)).h(relative(0.54)).rounded(px(design::R_CONTROL)).bg(theme.text))
+        .child(eye(0.40))
+        .child(eye(0.55))
+}
+
 /// Cursio's own look of a mode: the picture of "Dark" is the dark window Cursio opens with, whatever scheme is in use.
 fn mode_theme(appearance: Appearance) -> Theme {
     Theme::from_scheme(schemes::default_for(appearance))
@@ -241,6 +270,24 @@ impl SettingsView {
             self.preset("theme", &group, 0, chosen == ThemeChoice::Dark, mock(&blocks, &dark), cx),
             self.preset("theme", &group, 1, chosen == ThemeChoice::Light, mock(&blocks, &light), cx),
             self.preset("theme", &group, 2, chosen == ThemeChoice::Auto, mock_halves(&blocks, &dark, &light), cx),
+        ])
+    }
+
+    /// The artwork of the app's icon as three tiles (`app_icon_art`): the light one, the dark one and Automatic, which is both side by side, each with its name under it. The tile is the
+    /// icon's own plan, a rounded square with the mark on it, in the colours of Cursio's own light and dark looks, which is what the two artworks are.
+    pub(super) fn app_icon_presets(&self, cx: &mut Context<Self>) -> Div {
+        let (dark, light) = (mode_theme(Appearance::Dark), mode_theme(Appearance::Light));
+        let chosen = self.config.app_icon_art;
+        let group = [
+            (tr!("Automatic"), Pick::AppIconArt(config::AppIconArt::Auto)),
+            (tr!("Light"), Pick::AppIconArt(config::AppIconArt::Light)),
+            (tr!("Dark"), Pick::AppIconArt(config::AppIconArt::Dark)),
+        ];
+        let auto = icon_plate().gap(px(ICON_PAIR_GAP)).child(icon_tile(&light, ICON_PAIR)).child(icon_tile(&dark, ICON_PAIR));
+        controls::picture_track(&self.theme).children([
+            self.preset("app-icon-art", &group, 0, chosen == config::AppIconArt::Auto, auto, cx),
+            self.preset("app-icon-art", &group, 1, chosen == config::AppIconArt::Light, icon_plate().child(icon_tile(&light, ICON_TILE)), cx),
+            self.preset("app-icon-art", &group, 2, chosen == config::AppIconArt::Dark, icon_plate().child(icon_tile(&dark, ICON_TILE)), cx),
         ])
     }
 
