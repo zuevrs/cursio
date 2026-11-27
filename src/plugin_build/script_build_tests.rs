@@ -44,14 +44,14 @@ fn a_build_line_or_a_cargo_toml_is_a_build_as_it_was() {
     assert_eq!(build_words(Some(&[]), &plugin_dir).as_deref(), Some("cargo build --release"));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_plugin_that_names_a_build_is_built_and_leaves_its_log() {
     let scratch = Scratch::new("plugin-build-named");
     let plugin_dir = scratch.create().join("plugin");
     fs::create_dir_all(&plugin_dir).unwrap();
     let data_dir = scratch.path().join("data");
-    let words = argv(&["sh", "-c", "echo made-it"]);
+    // A build line that says something, in the shell that the system has: `sh -c` on a Unix, `cmd /C` on Windows.
+    let words = if cfg!(windows) { argv(&["cmd", "/C", "echo made-it"]) } else { argv(&["sh", "-c", "echo made-it"]) };
     let outcome = build_plugin_dir("demo", &plugin_dir, &data_dir, Some(&words), None, &Budgets::default()).expect("the build runs");
     assert_ne!(outcome.status.message.as_deref(), Some(NOTHING_TO_BUILD), "{:?}", outcome.status);
     assert_eq!(outcome.exit_code, 0);
