@@ -2411,6 +2411,12 @@ impl Terminal {
         self.sent_at.get().is_some_and(|at| self.running_since.is_none_or(|began| at >= began))
     }
 
+    /// When a Return last went from this window into the program (`sent_at`), none until one did: what the ask ahead of a press (`workspace::switch_ahead`) counts a line by, so that a screen is
+    /// asked once for each line sent into it.
+    pub fn last_line_sent(&self) -> Option<Instant> {
+        self.sent_at.get()
+    }
+
     /// Whether the program is running and is not being brought back: it was asked for, it is not held for its slot in a line of agents that
     /// start one after another, and it is not in the first moments of resuming a session.
     pub fn is_up(&self) -> bool {

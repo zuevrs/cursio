@@ -185,6 +185,17 @@ pub fn due(cache: Option<&Cache>, now: u64) -> bool {
     }
 }
 
+/// How soon an agent is asked AHEAD of a press again for the same folder (`workspace::switch_ahead`): what it said a moment ago is as good for the press as what it would say now, and an agent that is asked
+/// again and again for nothing is a program started for nothing. The press itself looks at whatever was kept (`older_than_pane`).
+pub const AHEAD_EVERY: Duration = Duration::from_secs(60);
+
+/// Whether the agent `agent` is to be asked ahead of a press about `folder`: it never answered for this folder, or it did `AHEAD_EVERY` ago or longer. An answer that is dated in the future (the clock
+/// was set back) is not believed.
+pub fn ahead_is_due(dir: &Path, agent: &str, folder: &Path, now: u64) -> bool {
+    let every = AHEAD_EVERY.as_secs();
+    load(dir, None, agent, folder).is_none_or(|cache| now >= cache.when.saturating_add(every) || cache.when > now.saturating_add(every))
+}
+
 // ---- which agents are asked -----------------------------------------------------------------------
 
 /// An agent of the chat list that can be asked which sessions it has.
