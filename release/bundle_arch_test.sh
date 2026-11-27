@@ -2,7 +2,7 @@
 # The cases of the CPU that bundle.sh builds the app for (CURSIO_MAC_ARCH: arm64, x86_64, or nothing, which is the build of this Mac as it always was).
 # A stand-in `cargo` writes where cargo would put the program, a real Mach-O of the CPU it was asked for (clang makes one of each, so `lipo -archs` says
 # what it says on a real file), and a stand-in `rustc` says which Rust targets are installed. What is looked at is how bundle.sh calls cargo, which program
-# it puts into the app, and when it refuses. No real build is made, and the app is made in a folder of the test's own. The last cases are of a
+# it puts into the app, which SDK that program says it was linked with, and when it refuses. No real build is made, and the app is made in a folder of the test's own. The last cases are of a
 # RELEASE (CURSIO_RELEASE_REPO is set): the flag that writes the cargo home as /cargo, the symbols that the app's program does not keep, and the
 # folder of the builder, which the stand-in programs carry in their debug entries (clang -g), as a program that is built with debug information does.
 #
@@ -87,7 +87,7 @@ run() {
     mkdir -p "$target/release"
     cp "$standin/arm64" "$target/release/cursio"
     rc=0
-    said=$(env -u CURSIO_MAC_ARCH -u CURSIO_LINUX -u CURSIO_WINDOWS_EXE -u CURSIO_RELEASE_REPO -u CURSIO_NATIVE_BROWSER -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u CARGO_PROFILE_RELEASE_STRIP -u CARGO_HOME \
+    said=$(env -u CURSIO_MAC_ARCH -u CURSIO_LINUX -u CURSIO_WINDOWS_EXE -u CURSIO_RELEASE_REPO -u CURSIO_NATIVE_BROWSER -u CURSIO_LINK_SDK -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u CARGO_PROFILE_RELEASE_STRIP -u CARGO_HOME \
         PATH="$tmp/bin:$PATH" CARGO_TARGET_DIR="$target" CALLS="$calls" ENVS="$envs" STANDIN="$standin" LIBS="$tmp/libs-$runs" \
         INSTALLED="x86_64-apple-darwin" CURSIO_DEV_KEYCHAIN="$tmp/no-keychain" CURSIO_LINUX=0 "$@" sh "$bundle" 2>&1) || rc=$?
     calls=$(cat "$calls")
@@ -241,6 +241,26 @@ run CURSIO_RELEASE_REPO=owner/name CURSIO_WINDOWS_EXE="$standin/windows.exe"
 missing=silent
 case "$said" in *"no program for Windows"*) missing=said ;; esac
 expect "a release with the program has it in the app, and says nothing of its being missing" "$(remote_of)|$missing" "cursio-windows-x86_64.exe |silent"
+
+# The SDK that the program in the app says it was linked with (his A1142b: macOS 26 draws the window's buttons at 14 points for a program that says 26 and at 12 for one that says 15.5, which is what
+# the minis' link writes): the newer number unless told otherwise, the oldest system as the link wrote it, and the app signed after the change. The stand-in programs say what this Mac's clang says, so
+# the case of a number given uses one no SDK has yet (27.0), and the case that leaves the field alone compares with the stand-in itself.
+sdk_line() { otool -l "$1" 2>/dev/null | awk '/LC_BUILD_VERSION/{f=1} f&&$1=="minos"{m=$2} f&&$1=="sdk"{s=$2; f=0} END{printf "minos %s, sdk %s", m, s}'; }
+minos_of() { sdk_line "$1" | sed 's/, sdk.*//'; }
+run
+expect "the program in the app says the SDK of the new look and keeps the minimum that the link wrote" "$rc $(sdk_line "$(app_program)")" "0 $(minos_of "$standin/arm64"), sdk 26.2"
+expect "the app is signed after the SDK is set" "$(codesign --verify --deep --strict "$target/Cursio.app" 2>&1 && echo signed)" signed
+expect "the program that cargo made keeps what the link wrote (only the copy in the app is set)" "$(sdk_line "$(cargo_made)")" "$(sdk_line "$standin/arm64")"
+run CURSIO_LINK_SDK=27.0
+expect "a number of CURSIO_LINK_SDK is the number that is set, and the minimum stays" "$rc $(sdk_line "$(app_program)")" "0 $(minos_of "$standin/arm64"), sdk 27.0"
+run CURSIO_LINK_SDK=0
+expect "CURSIO_LINK_SDK=0 leaves the field as the link wrote it" "$rc $(sdk_line "$(app_program)")" "0 $(sdk_line "$standin/arm64")"
+expect "CURSIO_LINK_SDK=0: the app is signed all the same" "$(codesign --verify --deep --strict "$target/Cursio.app" 2>&1 && echo signed)" signed
+run CURSIO_RELEASE_REPO=owner/name CURSIO_LINK_SDK=27.0
+expect "a release: the stripped program says the number too, and the app is signed" "$rc $(sdk_line "$(app_program)") $(codesign --verify --deep --strict "$target/Cursio.app" 2>&1 && echo signed)" \
+    "0 $(minos_of "$standin/arm64"), sdk 27.0 signed"
+run CURSIO_MAC_ARCH=x86_64 MADE_X86=x86_64 CURSIO_LINK_SDK=27.0
+expect "an Intel program says the number as well, and keeps its own minimum" "$rc $(sdk_line "$(app_program)")" "0 $(minos_of "$standin/x86_64"), sdk 27.0"
 
 echo
 echo "$((total - bad)) of $total cases went as they should"
