@@ -2,7 +2,7 @@
 //! choice writes, and what the Threads wear while the card tries one. The logic only; the card in a window is `settings_ui::window_tests::scene_card` and the shell's hold of it `shell::scene_tests`.
 
 use crate::chat_ui::backdrops::{self, LIST};
-use crate::chat_ui::scene_card::{COLUMNS, Go, LIGHT_FROM, Line, Made, changes, line_of, lines, made_for, walk};
+use crate::chat_ui::scene_card::{COLUMNS, Front, Go, LIGHT_FROM, Line, Made, Scope, changes, forget, line_of, lines, made_for, walk};
 use crate::config::ThreadBackground;
 use crate::config_edit::Pick;
 use gpui_kit::Hsla;
@@ -128,11 +128,38 @@ fn a_place_that_is_on_no_row_stays_where_it_is_under_every_key() {
 }
 
 #[test]
-fn a_choice_writes_the_general_setting_and_nothing_else() {
+fn a_choice_writes_the_general_setting_and_nothing_else_where_no_project_is_in_front() {
     for entry in LIST.iter() {
-        assert_eq!(changes(entry.setting()), Pick::ThreadBackground(entry.setting()).changes(), "{}: the change of the file is the Settings row's own", entry.key);
+        assert_eq!(changes(entry.setting(), Scope::All, None), Pick::ThreadBackground(entry.setting()).changes(), "{}: the change of the file is the Settings row's own", entry.key);
     }
-    assert_eq!(changes(ThreadBackground::Scene("forest/dawn".to_string())), Pick::ThreadBackground(ThreadBackground::Scene("forest/dawn".to_string())).changes(), "a scene is its key");
+    let scene = ThreadBackground::Scene("forest/dawn".to_string());
+    assert_eq!(changes(scene.clone(), Scope::All, None), Pick::ThreadBackground(scene.clone()).changes(), "a scene is its key");
+    assert_eq!(changes(scene.clone(), Scope::This, None), Pick::ThreadBackground(scene).changes(), "with no project there is no choice of one: the general key");
+}
+
+fn alpha(own: Option<ThreadBackground>) -> Front {
+    Front { name: "alpha".to_string(), folder: "/work/alpha".to_string(), own }
+}
+
+#[test]
+fn a_choice_for_one_project_writes_its_table_and_a_choice_for_all_takes_the_front_projects_own_key_out() {
+    let (none, own) = (alpha(None), alpha(Some(ThreadBackground::Aurora)));
+    let general = Pick::ThreadBackground(ThreadBackground::Dusk).changes();
+    assert_eq!(changes(ThreadBackground::Dusk, Scope::All, Some(&none)), general, "a project that says nothing has nothing to take out");
+    let mut with_reset = general.clone();
+    with_reset.extend(forget(&own));
+    assert_eq!(changes(ThreadBackground::Dusk, Scope::All, Some(&own)), with_reset, "the Threads of the project in front would go on wearing its own key, so it goes");
+    let for_it = changes(ThreadBackground::Dusk, Scope::This, Some(&own));
+    assert_eq!(for_it, Pick::ThreadBackground(ThreadBackground::Dusk).changes_for("/work/alpha"));
+    assert!(matches!(for_it.as_slice(), [crate::config_edit::Change::SetForProject { folder, key: "thread_background", .. }] if folder == "/work/alpha"), "{for_it:?}");
+}
+
+#[test]
+fn the_way_back_takes_the_key_out_of_the_table_of_the_project_and_nothing_else() {
+    assert_eq!(
+        forget(&alpha(Some(ThreadBackground::Aurora))),
+        [crate::config_edit::Change::ResetForProject { folder: "/work/alpha".to_string(), table: "", key: "thread_background" }]
+    );
 }
 
 #[test]

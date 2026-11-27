@@ -12,20 +12,27 @@ fn the_choice_is_for_the_four_pages_that_hold_a_row_a_project_may_say_and_for_no
 
 #[test]
 fn every_key_a_project_may_say_has_its_row_on_one_of_those_pages() {
-    // The keys that the allow-list names and the page whose row says each: a new key in `ALLOWED` needs a row on a page, or this says so.
+    // The keys that the allow-list names and the page whose row says each: a new key in `ALLOWED` needs a row on a page, or this says so. MENDED to the new fact (A1145): the scene behind the
+    // Threads is a project's own too, and its choice is the card of scenes (`chat_ui::scene_card`, two choices at its head: all projects, this project), not a row of a page, so it is on none.
     let page_of = |key: config::project::Key| match key {
-        config::project::Key::DefaultChatAgent | config::project::Key::Checkpoints => Page::Agents,
-        config::project::Key::ChatTools => Page::Tools,
-        config::project::Key::WorktreeCleanDays | config::project::Key::WorktreeIdleDays => Page::Projects,
+        config::project::Key::DefaultChatAgent | config::project::Key::Checkpoints => Some(Page::Agents),
+        config::project::Key::ChatTools => Some(Page::Tools),
+        config::project::Key::WorktreeCleanDays | config::project::Key::WorktreeIdleDays => Some(Page::Projects),
         config::project::Key::NotifyEnabled
         | config::project::Key::NotifyBell
         | config::project::Key::NotifyPrograms
         | config::project::Key::NotifyFinishedAfter
-        | config::project::Key::NotifyAgentIdle => Page::Notifications,
+        | config::project::Key::NotifyAgentIdle => Some(Page::Notifications),
+        config::project::Key::ThreadBackground => None,
     };
+    let mut said_in_a_card = Vec::new();
     for row in config::project::ALLOWED {
-        assert!(page_of(row.key).has_project_rows(), "{} is said on a page that has the choice", row.key.path());
+        match page_of(row.key) {
+            Some(page) => assert!(page.has_project_rows(), "{} is said on a page that has the choice", row.key.path()),
+            None => said_in_a_card.push(row.key),
+        }
     }
+    assert_eq!(said_in_a_card, [config::project::Key::ThreadBackground], "only the scene is chosen in a card of its own");
 }
 
 #[test]

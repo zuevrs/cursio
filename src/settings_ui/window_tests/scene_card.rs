@@ -5,9 +5,9 @@
 
 use super::*;
 use crate::chat_ui::backdrops;
-use crate::chat_ui::scene_card::{SceneCard, SceneCardEvent, changes};
+use crate::chat_ui::scene_card::{Front, Scope, SceneCard, SceneCardEvent, changes, forget};
 use crate::config::ThreadBackground;
-use crate::config_edit::Change;
+use crate::config_edit::{Change, Setting};
 use crate::plugin_scenes::{SceneData, key_of};
 use crate::testkit::scene_plugin::{self, Fixture, NIGHT, PALE, PLUGIN};
 use std::sync::Arc;
@@ -44,12 +44,17 @@ impl Drop for Given {
 
 /// The card in a window of its own, on the background that `general` says, with the pictures asked for as far as they will be read.
 fn card_window(cx: &mut TestAppContext, general: ThreadBackground) -> (WindowGuard, AnyWindowHandle, Entity<SceneCard>) {
+    card_window_in(cx, general, None)
+}
+
+/// The same, where the front tab is in the project `front`.
+fn card_window_in(cx: &mut TestAppContext, general: ThreadBackground, front: Option<Front>) -> (WindowGuard, AnyWindowHandle, Entity<SceneCard>) {
     let guard = lock_window();
     backdrops::set_preview(None);
     let theme = Theme::new(Appearance::Dark);
     let (handle, card) = cx.update(|cx| {
         gpui_kit::init(cx);
-        gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| cx.new(|cx| SceneCard::new(theme, general, cx))).expect("a window")
+        gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| cx.new(|cx| SceneCard::new(theme, general, front, cx))).expect("a window")
     });
     cx.update_window(handle, |_, window, cx| card.update(cx, |card, cx| card.take_keyboard(window, cx))).expect("the window is open");
     (guard, handle, card)
@@ -181,7 +186,7 @@ fn the_pointer_on_a_tile_tries_it_and_a_press_on_it_chooses_it_and_a_press_on_th
     point_on(cx, handle, &tile("dusk"));
     assert_eq!(told.borrow().len(), tries, "a pointer that stays on a tile says nothing more");
     click(cx, handle, &tile("dusk"));
-    assert_eq!(told.borrow().last(), Some(&Heard::Save(changes(ThreadBackground::Dusk))), "a press chooses the tile: the changes of the file, as the Settings row had written them");
+    assert_eq!(told.borrow().last(), Some(&Heard::Save(changes(ThreadBackground::Dusk, Scope::All, None))), "a press chooses the tile: the changes of the file, as the Settings row had written them");
     click(cx, handle, &tile("glyphs"));
     assert_eq!(told.borrow().last(), Some(&Heard::Close), "a press on the one that stands writes nothing and puts the card away");
 }
@@ -198,7 +203,7 @@ fn the_arrow_keys_try_one_tile_after_another_return_chooses_the_one_pointed_at_a
     cx.simulate_keystrokes(handle, "left");
     assert_eq!(told.borrow().last(), Some(&Heard::Try(Some(ThreadBackground::Aurora))), "and one back");
     cx.simulate_keystrokes(handle, "enter");
-    assert_eq!(told.borrow().last(), Some(&Heard::Save(changes(ThreadBackground::Aurora))), "Return chooses the one that the keys are on");
+    assert_eq!(told.borrow().last(), Some(&Heard::Save(changes(ThreadBackground::Aurora, Scope::All, None))), "Return chooses the one that the keys are on");
     cx.simulate_keystrokes(handle, "escape");
     assert_eq!(told.borrow().last(), Some(&Heard::Close), "Escape puts the card away");
 }
@@ -263,4 +268,65 @@ fn the_card_asks_for_the_layers_of_every_scene_it_names_and_a_layer_that_cannot_
         assert!(boxes.has(&tile(word)), "{word}: its tile is there");
     }
     assert!(boxes.has(&tile(&key(PALE))) && boxes.has(&tile(&key(NIGHT))), "and so are the tiles of both scenes, the one with a layer that is gone too");
+}
+
+/// The project of the front tab that the window gives the card: a folder's name, the folder its table is written under, and what the table says.
+fn alpha(own: Option<ThreadBackground>) -> Front {
+    Front { name: "alpha".to_string(), folder: "/work/alpha".to_string(), own }
+}
+
+#[gpui_kit::test]
+fn a_card_with_no_project_behind_it_has_no_choices_at_its_head(cx: &mut TestAppContext) {
+    let (_guard, handle, card) = card_window(cx, ThreadBackground::Glyphs);
+    let boxes = settle(cx, handle);
+    assert!(!boxes.has("scene-card-scope-all") && !boxes.has("scene-card-scope-this") && !boxes.has("scene-card-reset"), "the front tab is in no project");
+    assert!(!said(cx, &card).contains("scene card scope"), "and the card says nothing of a scope");
+}
+
+#[gpui_kit::test]
+fn where_the_front_tab_is_in_a_project_the_card_has_two_choices_and_opens_on_all_projects_while_the_project_says_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, card) = card_window_in(cx, ThreadBackground::Dusk, Some(alpha(None)));
+    let boxes = settle(cx, handle);
+    assert!(boxes.has("scene-card-scope-all") && boxes.has("scene-card-scope-this"), "All projects and This project");
+    let (all, this) = (boxes.at("scene-card-scope-all"), boxes.at("scene-card-scope-this"));
+    assert!(same(all.y, this.y) && all.x < this.x, "one track, all projects first: {all:?} {this:?}");
+    assert!(!boxes.has("scene-card-reset"), "a project that says nothing has nothing to go back from");
+    let told = said(cx, &card);
+    assert!(told.contains("scene card scope: all project alpha, the project says nothing"), "{told}");
+    assert!(told.contains("stands dusk"), "the general background stands: {told}");
+}
+
+#[gpui_kit::test]
+fn a_choice_for_all_projects_is_the_general_key_and_a_choice_for_this_project_is_the_projects_own(cx: &mut TestAppContext) {
+    let (_guard, handle, card) = card_window_in(cx, ThreadBackground::Glyphs, Some(alpha(None)));
+    let (told, _listening) = listening(cx, &card);
+    settle(cx, handle);
+    click(cx, handle, &tile("aurora"));
+    assert_eq!(told.borrow().last(), Some(&Heard::Save(changes(ThreadBackground::Aurora, Scope::All, Some(&alpha(None))))), "all projects: the general key");
+    assert!(matches!(told.borrow().last(), Some(Heard::Save(written)) if written.iter().all(|change| matches!(change, Change::Set { key: "thread_background", .. }))));
+    click(cx, handle, "scene-card-scope-this");
+    assert_eq!(told.borrow().last(), Some(&Heard::Try(None)), "the choice puts the pointer on what stands for the project and tries nothing");
+    click(cx, handle, &tile("dots"));
+    let Some(Heard::Save(written)) = told.borrow().last().cloned() else { panic!("{:?}", told.borrow()) };
+    assert_eq!(written, [Change::SetForProject { folder: "/work/alpha".to_string(), table: "", key: "thread_background", value: Setting::Text("dots".to_string()) }], "this project: its table");
+}
+
+#[gpui_kit::test]
+fn a_project_with_a_background_of_its_own_opens_on_this_project_with_its_tick_and_a_way_back(cx: &mut TestAppContext) {
+    let own = alpha(Some(ThreadBackground::Aurora));
+    let (_guard, handle, card) = card_window_in(cx, ThreadBackground::Glyphs, Some(own.clone()));
+    let (told, _listening) = listening(cx, &card);
+    let boxes = settle(cx, handle);
+    let now = said(cx, &card);
+    assert!(now.contains("stands aurora") && now.contains("scene card scope: this project alpha, the project says aurora"), "{now}");
+    assert!(boxes.has("scene-card-reset"), "the way back is there");
+    click(cx, handle, "scene-card-reset");
+    assert_eq!(told.borrow().last(), Some(&Heard::Save(forget(&own))), "it takes the project's key out of its table");
+    click(cx, handle, "scene-card-scope-all");
+    let all = said(cx, &card);
+    assert!(all.contains("stands glyphs"), "all projects: the general background stands: {all}");
+    assert!(!drawn(cx, handle).has("scene-card-reset"), "and the way back is not drawn");
+    click(cx, handle, &tile("dusk"));
+    let Some(Heard::Save(written)) = told.borrow().last().cloned() else { panic!("{:?}", told.borrow()) };
+    assert!(written.contains(&forget(&own)[0]), "a choice for all projects takes the front project's own key out, or its Threads would go on wearing it: {written:?}");
 }

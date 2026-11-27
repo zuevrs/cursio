@@ -12058,6 +12058,10 @@ mod draw_visuals_tests;
 #[cfg(test)]
 mod thread_background_scene_tests;
 
+// A project's own scene (A1145): `thread_background` in `[projects."FOLDER"]`, what a folder under it sees, what is told of a word that is no background, and the pick for one project and its reset.
+#[cfg(test)]
+mod project_scene_tests;
+
 // `strip_at`: which edge of the window the strip of the horizontal tabs stands at, the one choice of the place of the tabs, and what the hide key reads with the strip (the owner's A1039f).
 #[cfg(test)]
 mod strip_at_tests;

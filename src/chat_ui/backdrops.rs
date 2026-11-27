@@ -242,9 +242,80 @@ pub fn preview() -> Option<ThreadBackground> {
     held
 }
 
-/// What a Thread wears now: what the card is trying where it is trying one, else what the setting says. Every Thread asks it in every frame, so it reads two slots and no file.
+/// What a Thread wears now, where it is in no project that says a background of its own: what the card is trying where it is trying one, else what the setting says. Every Thread asks it in every
+/// frame, so it reads two slots and no file.
 pub fn worn() -> ThreadBackground {
-    preview().unwrap_or_else(super::glyph_field::background)
+    worn_in(|| None)
+}
+
+/// What the person's file says of the projects, as the Threads read it: the config the window holds (`set_projects`), and what it came to for each folder that a Thread was asked about, kept
+/// until the config is set again, so that a frame looks a folder up once and the disk is not looked at in every frame (`Config::for_folder` does).
+struct Own {
+    config: crate::config::Config,
+    seen: std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, Option<ThreadBackground>>>,
+}
+
+impl Own {
+    /// What the project of `folder` says of the background, if its table says one.
+    fn in_folder(&self, folder: &std::path::Path) -> Option<ThreadBackground> {
+        let mut seen = self.seen.lock().ok()?;
+        seen.entry(folder.to_path_buf())
+            .or_insert_with(|| {
+                let view = self.config.for_folder(folder);
+                view.is_set(crate::config::project::Key::ThreadBackground).then(|| view.thread_background.clone())
+            })
+            .clone()
+    }
+}
+
+/// The projects' own words, while some project has one: none, and no Thread has to ask which project it is in, while no table says a background (the usual case).
+#[cfg(not(test))]
+static OWN: Slot<Option<std::sync::Arc<Own>>> = Slot::new(None);
+
+#[cfg(test)]
+std::thread_local! {
+    static OWN: Slot<Option<std::sync::Arc<Own>>> = const { Slot::new(None) };
+}
+
+/// Tells the Threads what the file says of the projects: the window calls it with the setting, at its start and each time the file is read again (A1145: a project may have a scene of its own,
+/// `config::project::Key::ThreadBackground`).
+pub fn set_projects(config: &crate::config::Config) {
+    let held = config.projects_say_thread_background().then(|| std::sync::Arc::new(Own { config: config.clone(), seen: Default::default() }));
+    #[cfg(not(test))]
+    OWN.set(held);
+    #[cfg(test)]
+    OWN.with(|slot| slot.set(held));
+}
+
+fn own() -> Option<std::sync::Arc<Own>> {
+    #[cfg(not(test))]
+    let held = OWN.get();
+    #[cfg(test)]
+    let held = OWN.with(Slot::get);
+    held
+}
+
+/// What a Thread in `folder` wears now: what the card is trying where it is trying one (every Thread wears it, whatever its project), else the background that the table of its project says,
+/// else what the setting says. `folder` is asked for only where some project says a background of its own, so a Thread of a person who has none spends nothing in a frame; None is a Thread that is
+/// in no folder of this Mac (on another computer).
+pub fn worn_in(folder: impl FnOnce() -> Option<std::path::PathBuf>) -> ThreadBackground {
+    if let Some(trying) = preview() {
+        return trying;
+    }
+    if let Some(own) = own()
+        && let Some(folder) = folder()
+        && let Some(setting) = own.in_folder(&folder)
+    {
+        return setting;
+    }
+    super::glyph_field::background()
+}
+
+impl ChatView {
+    /// The folder that the Thread is in, as its project is found by it: its terminal's, where the Thread runs on this Mac.
+    pub(super) fn scene_folder(&self, cx: &gpui_kit::App) -> Option<std::path::PathBuf> {
+        if self.local { self.terminal.read(cx).cwd.clone() } else { None }
+    }
 }
 
 /// The room, in points, that the thumbnail of a picture drawn by code is made for: a Thread's pane is about this big, and the thumbnail is the whole of it in miniature.

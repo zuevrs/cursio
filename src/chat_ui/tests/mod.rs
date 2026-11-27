@@ -203,6 +203,8 @@ mod thread_backdrop_labels;
 mod thread_scene_stands;
 // The card that chooses the background: the kind of look a picture is made for, the groups and rows of its tiles, where the arrows go, what a choice writes, what the Threads wear while it tries one (A1145).
 mod scene_card_logic;
+// A project's own scene: what a Thread wears in a project whose table says a background, in one that does not, and while the card tries one (A1145)
+mod thread_scene_projects;
 // The faint ink as the thing of a row: quieter than the verb's in every scheme, in the ways a window wears one, and the numbers of Cursio's two looks (his A1038a).
 mod thing_inks;
 // Two calls that differ only in the words of what they are for are two rows (b3193).

@@ -30,7 +30,7 @@
 //! `.`, `..` and trailing slashes, in the case it was written (on Windows, which has no inode to ask, the words of every folder are compared as
 //! `os_fs::same_place` compares them: in no case). The disk is looked at only when there is a table: no table, no look.
 
-use super::{ChatTools, Config, NotificationConfig};
+use super::{ChatTools, Config, NotificationConfig, ThreadBackground};
 use std::path::{Component, Path, PathBuf};
 
 /// The most rows that `ALLOWED` may have: a list that is longer is a second settings window, and a project's own is not that.
@@ -58,6 +58,7 @@ pub enum Key {
     NotifyAgentIdle,
     WorktreeCleanDays,
     WorktreeIdleDays,
+    ThreadBackground,
 }
 
 /// One row of the allow-list: the key as the file says it (`table` is empty for a key at the top), whether it has to do with power,
@@ -73,7 +74,7 @@ pub struct Allowed {
 
 /// What a project may say, and why. A new row needs a reason that a person who reads the file understands; one that changes what an
 /// agent may do must be `Power::NotAboveGeneral`, and one that cannot be said to be safe is not added.
-pub const ALLOWED: [Allowed; 10] = [
+pub const ALLOWED: [Allowed; 11] = [
     Allowed {
         key: Key::DefaultChatAgent,
         table: "",
@@ -144,6 +145,13 @@ pub const ALLOWED: [Allowed; 10] = [
         power: Power::Free,
         reason: "how many days a Worktree of a Task of this project may lie unused before it is cleaned away, where nothing in it would be lost: a busy project wants a few weeks, a slow one a year",
     },
+    Allowed {
+        key: Key::ThreadBackground,
+        table: "",
+        name: "thread_background",
+        power: Power::Free,
+        reason: "what stands behind the Threads of this project, its empty room and its conversation: a scene that says which project a person is in, at a glance",
+    },
 ];
 
 // The table is held to its own rules where it is compiled: no more than `MOST_ROWS` rows, a reason for each, and each row where its
@@ -161,7 +169,7 @@ const _: () = {
 impl Key {
     /// Every key, in the order of `ALLOWED`. For the tests that go through all of them.
     #[cfg(test)]
-    pub const ALL: [Key; 10] = [
+    pub const ALL: [Key; 11] = [
         Key::DefaultChatAgent,
         Key::ChatTools,
         Key::Checkpoints,
@@ -172,6 +180,7 @@ impl Key {
         Key::NotifyAgentIdle,
         Key::WorktreeCleanDays,
         Key::WorktreeIdleDays,
+        Key::ThreadBackground,
     ];
 
     /// The row of the allow-list for it.
@@ -276,6 +285,7 @@ pub struct Table {
     notifications: Notify,
     worktree_clean_days: Option<u32>,
     worktree_idle_days: Option<u32>,
+    thread_background: Option<ThreadBackground>,
     about: About,
 }
 
@@ -305,6 +315,10 @@ impl Table {
                 "worktree_idle_days" => match days_of(value) {
                     Some(days) => kept.worktree_idle_days = Some(days),
                     None => problems.push(format!("{label}.worktree_idle_days is not a number of days, 0 or more: the general one is used")),
+                },
+                "thread_background" => match value.as_str().and_then(ThreadBackground::from_word) {
+                    Some(setting) => kept.thread_background = Some(setting),
+                    None => problems.push(format!("{label}.thread_background is not a background (glyphs, off, aurora, dots, dusk or the key of a plugin's scene): the general one is used")),
                 },
                 "name" => match text_of(value, NAME_MOST) {
                     Some(name) => kept.about.name = Some(name),
@@ -540,6 +554,8 @@ pub struct View {
     /// Days after a merge when the Worktree of a Task is cleaned away (0 is off), and days unused when it is.
     pub worktree_clean_days: u32,
     pub worktree_idle_days: u32,
+    /// What stands behind the Threads of the folder: the setting `thread_background`, or the project's own word for it (`chat_ui::backdrops::worn_in`).
+    pub thread_background: ThreadBackground,
     set: Vec<Key>,
     key: Option<String>,
 }
@@ -554,6 +570,7 @@ impl View {
             notifications: config.notifications.clone(),
             worktree_clean_days: config.worktree_clean_days,
             worktree_idle_days: config.worktree_idle_days,
+            thread_background: config.thread_background.clone(),
             set: Vec::new(),
             key: None,
         }
@@ -618,6 +635,10 @@ impl Config {
                 view.set.push(key);
             }
         }
+        if let Some(setting) = &table.thread_background {
+            view.thread_background = setting.clone();
+            view.set.push(Key::ThreadBackground);
+        }
         let (here, says) = (&mut view.notifications, &table.notifications);
         for (key, set) in [
             (Key::NotifyEnabled, says.enabled.map(|on| here.enabled = on).is_some()),
@@ -649,6 +670,11 @@ impl Config {
     /// general number or a project's own, whichever is less (0 is Off). How often the window looks for such agents is set by it.
     pub fn agent_idle_anywhere(&self) -> u64 {
         shortest(self.notifications.agent_idle, self.projects.entries.iter().map(|entry| entry.table.notifications.agent_idle))
+    }
+
+    /// Whether the table of any project says a background of its own: where none does, no Thread has to ask which project it is in (`chat_ui::backdrops::worn_in`).
+    pub fn projects_say_thread_background(&self) -> bool {
+        self.projects.entries.iter().any(|entry| entry.table.thread_background.is_some())
     }
 
     /// What the file says of the project at `folder` itself (its own table; the folders under it are not it): nothing, for a project that has no table or says none of the three.

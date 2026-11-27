@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::chat_ui::backdrops;
-use crate::chat_ui::scene_card::{SceneCard, SceneCardEvent};
+use crate::chat_ui::scene_card::{Front, SceneCard, SceneCardEvent};
 
 /// The card while it is open: the view, and what it is listened to by.
 pub(super) struct OpenCard {
@@ -25,7 +25,8 @@ impl Shell {
         let Some(workspace) = self.workspace() else { return };
         let theme = workspace.read(cx).theme;
         let general = self.config.thread_background.clone();
-        let view = cx.new(|cx| SceneCard::new(theme, general, cx));
+        let front = self.front_of_card(cx);
+        let view = cx.new(|cx| SceneCard::new(theme, general, front, cx));
         view.update(cx, |card, cx| card.take_keyboard(window, cx));
         let events = cx.subscribe_in(&view, window, Self::on_scene_card);
         self.scene_card = Some(OpenCard { view, _events: events });
@@ -67,10 +68,25 @@ impl Shell {
         let Some(open) = &self.scene_card else { return };
         let theme = self.local().read(cx).theme;
         let general = self.config.thread_background.clone();
+        let front = self.front_of_card(cx);
         open.view.update(cx, |card, cx| {
             card.set_look(theme, cx);
             card.set_general(general, cx);
+            card.set_front(front, cx);
         });
+    }
+
+    /// The project of the front tab, for the two choices at the head of the card (A1145): its folder's name, the folder its table is written under (the table that speaks for it already, as the file
+    /// spells that, else its root: the same that Settings writes `This project` under) and the background that table says, where it says one. None where the front tab is in no project folder of
+    /// this Mac.
+    fn front_of_card(&self, cx: &App) -> Option<Front> {
+        let (root, name) = self.workspace()?.read(cx).front_project()?;
+        let view = self.config.for_folder(&root);
+        Some(Front {
+            name,
+            folder: view.project_key().map_or_else(|| root.to_string_lossy().into_owned(), str::to_string),
+            own: view.is_set(crate::config::project::Key::ThreadBackground).then(|| view.thread_background.clone()),
+        })
     }
 
     /// The card, while it is open, for a script and for tests.

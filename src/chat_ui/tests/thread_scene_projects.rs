@@ -1,0 +1,88 @@
+//! What a Thread wears when a project may have a scene of its own (A1145, `backdrops::worn_in`): the background that the table of the Thread's project says, the setting where it says none, what the card
+//! tries over both, and that a Thread of a person whose projects say nothing of the kind is never asked which project it is in. The logic only: a folder is a path, no window and no disk.
+
+use crate::chat_ui::backdrops;
+use crate::config::{Config, ThreadBackground};
+use std::cell::Cell;
+use std::path::PathBuf;
+
+/// What the file says, given to the Threads for the length of a test, and the field of letters put back when the guard goes (a slot that a test leaves is the next test's).
+struct Told;
+
+impl Told {
+    fn new(text: &str) -> Told {
+        let config = Config::parse(text).unwrap_or_else(|why| panic!("{text:?}: {why}"));
+        backdrops::set_preview(None);
+        crate::chat_ui::set_thread_background(&config.thread_background);
+        crate::chat_ui::set_thread_projects(&config);
+        Told
+    }
+
+    fn again(&self, text: &str) {
+        let config = Config::parse(text).unwrap_or_else(|why| panic!("{text:?}: {why}"));
+        crate::chat_ui::set_thread_background(&config.thread_background);
+        crate::chat_ui::set_thread_projects(&config);
+    }
+}
+
+impl Drop for Told {
+    fn drop(&mut self) {
+        backdrops::set_preview(None);
+        crate::chat_ui::set_thread_background(ThreadBackground::Glyphs);
+        crate::chat_ui::set_thread_projects(&Config::default());
+    }
+}
+
+fn in_folder(folder: &str) -> ThreadBackground {
+    backdrops::worn_in(|| Some(PathBuf::from(folder)))
+}
+
+#[test]
+fn a_thread_in_a_project_that_says_a_background_wears_it_and_one_anywhere_else_wears_the_setting() {
+    let _told = Told::new("thread_background = \"dots\"\n[projects.\"/work/alpha\"]\nthread_background = \"aurora\"\n");
+    assert_eq!(in_folder("/work/alpha"), ThreadBackground::Aurora, "the project's folder");
+    assert_eq!(in_folder("/work/alpha/src/deep"), ThreadBackground::Aurora, "a folder under it");
+    assert_eq!(in_folder("/work/beta"), ThreadBackground::Dots, "another project says nothing: the setting");
+    assert_eq!(in_folder("/elsewhere"), ThreadBackground::Dots, "a folder that is in no project");
+    assert_eq!(backdrops::worn_in(|| None), ThreadBackground::Dots, "a Thread on another computer is in no folder of this Mac");
+    assert_eq!(backdrops::worn(), ThreadBackground::Dots, "and one that is asked for no folder wears the setting");
+}
+
+#[test]
+fn what_the_card_tries_is_worn_in_every_project_over_what_the_project_says() {
+    let _told = Told::new("thread_background = \"dots\"\n[projects.\"/work/alpha\"]\nthread_background = \"aurora\"\n");
+    backdrops::set_preview(Some(ThreadBackground::Dusk));
+    assert_eq!(in_folder("/work/alpha"), ThreadBackground::Dusk, "the project's own does not hide what the card tries");
+    assert_eq!(in_folder("/work/beta"), ThreadBackground::Dusk);
+    backdrops::set_preview(None);
+    assert_eq!(in_folder("/work/alpha"), ThreadBackground::Aurora, "the card put away: the project's own again");
+}
+
+#[test]
+fn a_scene_of_a_plugin_is_what_a_project_wears_when_its_table_names_it() {
+    let _told = Told::new("[projects.\"/work/alpha\"]\nthread_background = \"project-grounds/dusk\"\n");
+    assert_eq!(in_folder("/work/alpha"), ThreadBackground::Scene("project-grounds/dusk".to_string()));
+    assert_eq!(in_folder("/work/beta"), ThreadBackground::Glyphs, "a project that says nothing wears the setting, which is the field of letters here");
+}
+
+#[test]
+fn where_no_project_says_a_background_no_folder_is_asked_for() {
+    let _told = Told::new("thread_background = \"dusk\"\n[projects.\"/work/alpha\"]\nchat_tools = \"none\"\n");
+    let asked = Cell::new(0);
+    let worn = backdrops::worn_in(|| {
+        asked.set(asked.get() + 1);
+        Some(PathBuf::from("/work/alpha"))
+    });
+    assert_eq!(worn, ThreadBackground::Dusk);
+    assert_eq!(asked.get(), 0, "a frame of a Thread of a person who has no scene of a project's spends nothing on its folder");
+}
+
+#[test]
+fn a_change_of_the_file_is_read_by_the_next_frame_and_what_was_said_of_a_folder_is_not_kept_past_it() {
+    let told = Told::new("[projects.\"/work/alpha\"]\nthread_background = \"aurora\"\n");
+    assert_eq!(in_folder("/work/alpha"), ThreadBackground::Aurora);
+    told.again("[projects.\"/work/alpha\"]\nthread_background = \"dots\"\n");
+    assert_eq!(in_folder("/work/alpha"), ThreadBackground::Dots, "the project says another one now");
+    told.again("thread_background = \"off\"\n");
+    assert_eq!(in_folder("/work/alpha"), ThreadBackground::Off, "the project says nothing now: the setting");
+}

@@ -380,3 +380,41 @@ fn a_change_of_the_setting_takes_the_one_away_and_brings_the_other_in_at_the_nex
     assert_eq!(state(cx), (false, false, false, false), "plain: nothing is drawn, in that very frame");
     assert!(!on(cx, &view) && !asleep(cx, &view), "no task is made for nothing");
 }
+
+/// What the file says of the projects' own backgrounds, taken away when the guard goes (a slot that a test leaves is the next test's).
+struct ProjectsSay;
+
+impl ProjectsSay {
+    fn new(text: &str) -> ProjectsSay {
+        let config = crate::config::Config::parse(text).unwrap_or_else(|why| panic!("{text:?}: {why}"));
+        crate::chat_ui::set_thread_projects(&config);
+        ProjectsSay
+    }
+}
+
+impl Drop for ProjectsSay {
+    fn drop(&mut self) {
+        crate::chat_ui::set_thread_projects(&crate::config::Config::default());
+    }
+}
+
+#[gpui_kit::test]
+fn a_thread_in_a_project_that_says_a_background_draws_it_and_a_thread_in_another_draws_the_setting(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = slash_window(cx, Vec::new());
+    key_to_the_field(cx, handle, &view);
+    let _chosen = Chosen::new(ThreadBackground::Off);
+    let _says = ProjectsSay::new("thread_background = \"off\"\n[projects.\"/work/alpha\"]\nthread_background = \"aurora\"\n");
+    terminal.update(cx, |terminal, _| terminal.cwd = Some(std::path::PathBuf::from("/work/alpha/src")));
+    cx.update_window(handle, |_, window, cx| {
+        assert!(picture(&view, window, cx, 1440.0, 900.0).is_some(), "the project says Aurora: the Thread in its folder draws it though the setting is plain");
+        assert!(box_of(MARK).is_some(), "and it is known by its name as any of the list is");
+    })
+    .unwrap();
+    terminal.update(cx, |terminal, _| terminal.cwd = Some(std::path::PathBuf::from("/work/beta")));
+    cx.update_window(handle, |_, window, cx| {
+        assert!(picture(&view, window, cx, 1440.0, 900.0).is_none(), "another project says nothing: the setting, which is plain, and nothing is drawn");
+        assert!(box_of(MARK).is_none(), "and no name of a picture stands");
+    })
+    .unwrap();
+}
