@@ -216,6 +216,22 @@ fn files_of_the_install(names: &[&str]) -> impl Fn(&Path) -> bool + use<> {
     move |path| there.iter().any(|one| one == path)
 }
 
+/// What a bare `cursio` asks of the copy that runs is whether it can start the window it opens the folder in (b4313): on a Mac that is being in an app, and a PC has none, so the copy of an install,
+/// with the launcher and the file that names the build beside its builds, is the one that can. `OPEN_USAGE` and docs/REFERENCE.md say that a bare `cursio` opens the folder on both.
+#[test]
+fn a_bare_cursio_on_a_pc_is_asked_of_the_install_that_starts_the_window_and_not_of_an_app() {
+    let installed = pc_root().join("0.9.4").join("cursio.exe");
+    assert!(in_an_install_with(&installed, true, &files_of_the_install(&["cursio-launch.exe", "current"])), "the launcher stands beside the builds: this copy can start the window");
+    // A copy that is run from the folder of the source, an install with no launcher or no file that names a build, and one with neither: none can, and a bare `cursio` there starts as it always did.
+    let source = PathBuf::from("/work/cursio/target/release/cursio.exe");
+    assert!(!in_an_install_with(&source, true, &files_of_the_install(&["cursio-launch.exe", "current"])));
+    assert!(!in_an_install_with(&installed, true, &files_of_the_install(&["cursio-launch.exe"])));
+    assert!(!in_an_install_with(&installed, true, &files_of_the_install(&["current"])));
+    assert!(!in_an_install_with(&installed, true, &files_of_the_install(&[])));
+    // A Mac asks for an app and never for the launcher: a copy laid out as a PC's install is no app there, whatever stands beside it.
+    assert!(!in_an_install_with(&installed, false, &|_| true));
+}
+
 #[test]
 fn a_pc_starts_the_launcher_that_a_double_click_runs_whichever_build_asked() {
     let is_file = files_of_the_install(&["cursio-launch.exe", "current"]);
