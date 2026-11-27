@@ -557,7 +557,7 @@ const WIDE_BASH_LOOKUP: bool = false;
 
 /// The shell that runs the status line of the person, and the line as that shell reads it. On a Unix `/bin/sh`, as it was written out in place. On Windows the line was written
 /// for the bash that Claude Code starts it with (`bash ~/.claude/statusline.sh` is no line of PowerShell), so it goes to that bash where Cursio finds it (`original_bash`), and where it
-/// does not, to the shell of the pane, with the call operator put in front of a line that begins in quotes (`spelt_for`).
+/// does not, to the shell of the pane, with the line spelt as that shell reads it (`pane_line`).
 fn original_shell(command: &str) -> (PathBuf, String) {
     #[cfg(windows)]
     let bash = original_bash();
@@ -572,8 +572,22 @@ fn original_shell_in(command: &str, bash: Option<PathBuf>, plain: impl FnOnce() 
         return (bash, command.to_string());
     }
     let shell = plain();
-    let line = spelt_for(&shell, command);
+    let line = pane_line(&shell, command);
     (shell, line)
+}
+
+/// `command` as the shell of the pane reads it. On Windows that is what a line that starts a program in a pane is made (`os_shell::start_line_for`): a program that npm made a shim of
+/// (`npx -y ccstatusline@latest`: a `.cmd` with a `.ps1` beside it, which PowerShell takes first and a computer that has not allowed scripts, as Windows has it by default, refuses, so the bar
+/// stays empty) goes through `cmd /c`, found where an agent is, and a line that begins in quotes has the call operator put before it. Elsewhere only the second (`spelt_for`).
+#[cfg(windows)]
+fn pane_line(shell: &Path, command: &str) -> String {
+    crate::os_shell::start_line_for(shell, command, |name| crate::agents::find(name, &crate::agents::search_dirs()))
+}
+
+/// What a Unix reads: the line as it was written, spelt for the shell.
+#[cfg(not(windows))]
+fn pane_line(shell: &Path, command: &str) -> String {
+    spelt_for(shell, command)
 }
 
 /// The bash that the status line of the person goes to on Windows: what Claude Code's own variable names, else the one beside Git's `git` (`claude_bash_in`), and, only when
@@ -2148,3 +2162,6 @@ mod left_tests;
 // Which bash the status line of the person goes to on Windows, how a line written for bash is told from one that is not, and what the doctor needs of both.
 #[cfg(test)]
 mod status_line_bash_tests;
+// The status line of the person where its program is a shim of npm and the shell of the pane is PowerShell (a line that is run by the real one).
+#[cfg(all(test, windows))]
+mod status_line_shim_tests;
