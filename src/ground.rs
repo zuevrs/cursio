@@ -12,6 +12,12 @@
 //! once where the pane wore none; any other change (a colour for another, or for none, while the program is still on its screen) has to
 //! stand for `SETTLE` first, so that a program that repaints through a half-drawn screen, or fades one, does not flicker the pane. A
 //! pane that wore a colour of another look of the window does not wear it any more: it takes what the screen says in the new palette.
+//!
+//! A RESIZE is its own case (b4265, Rex Beta's `resizeSettleDuration`): the program is told the new size and draws its screen again, and for a
+//! while the cells at the edge say nothing. For `RESIZE_SETTLE` after the grid changed size the pane keeps what it wears when the edge goes
+//! blank, and the band keeps the strips it had (laid again on the grid as it is now), so the redraw does not flash the padding and the head
+//! through the pane's own colour. Where the pane has both a colour and a band, the band is what is drawn over the colour in every frame, so the
+//! extended colour is the one that shows. A change of colour for another, and a program that leaves its screen, are not held.
 
 use crate::config::{PaddingColour, TerminalConfig};
 use crate::theme::{TermPalette, Theme, contrast};
@@ -30,6 +36,10 @@ const PAD_BOTTOM: f32 = 10.0;
 /// How long a change of what the edge says has to stand before the pane follows it (a colour for another, or for none), and the most that a
 /// look at the edge asks for: the change is looked at again after this long, drawn or not.
 pub const SETTLE: Duration = Duration::from_millis(120);
+
+/// How long a pane holds what it wears after its grid was made another size (b4265): a program that is told of the new size draws its screen again, and the cells at the edge that the redraw has not
+/// reached say nothing for a moment. Longer than `SETTLE`, which still decides every change that is not that.
+pub const RESIZE_SETTLE: Duration = Duration::from_millis(500);
 
 /// How soon the edge is read again when nothing is waiting: a screen that is drawn sixty times a second is read about sixteen times.
 pub const RESCAN: Duration = Duration::from_millis(60);
@@ -131,6 +141,11 @@ pub struct Ground {
     pending: Option<(Option<Hsla>, Instant)>,
     /// When the edge was last read.
     read: Option<Instant>,
+    /// The grid of the pane in the frame before (columns, rows), and when it last became another one: a resize, which begins the hold of `RESIZE_SETTLE`.
+    grid: Option<(usize, usize)>,
+    resized: Option<Instant>,
+    /// What the band carried the last time it carried anything, for the hold: strips of rows and columns, laid again on the grid by `band`.
+    kept: Option<Carried>,
 }
 
 impl Ground {
@@ -140,6 +155,7 @@ impl Ground {
         self.keys = keys;
         self.pending = None;
         self.read = None;
+        self.kept = None;
         if !keys.extend.is_on() {
             self.painted.clear();
         }
@@ -149,6 +165,38 @@ impl Ground {
     /// The colour the pane wears in this palette: none for a pane that wears nothing, and for one whose colour is of another palette.
     pub fn worn(&self, palette: &TermPalette) -> Option<Hsla> {
         self.worn.filter(|_| self.palette.as_ref() == Some(palette))
+    }
+
+    /// The pane's grid in this frame, `grid` as (columns, rows): a grid that is not the one of the frame before is a resize, which holds what the pane wears for `RESIZE_SETTLE` (`look`,
+    /// `hold_band`). The first frame is no resize.
+    pub fn resized(&mut self, now: Instant, grid: (usize, usize)) {
+        if self.grid.is_some_and(|before| before != grid) {
+            self.resized = Some(now);
+        }
+        self.grid = Some(grid);
+    }
+
+    /// How much of the hold of a resize is left at `now`: none when the pane was not made another size within `RESIZE_SETTLE`.
+    fn hold_left(&self, now: Instant) -> Option<Duration> {
+        let since = now.saturating_duration_since(self.resized?);
+        RESIZE_SETTLE.checked_sub(since).filter(|left| !left.is_zero())
+    }
+
+    /// What the band carries in this frame: `carried`, or, while the hold of a resize is on, the pane is on its alternate screen and the cells at the edge say nothing, what the band carried
+    /// before. The strips are rows and columns of cells, so `band` lays them on the grid the pane has now and never on the pixels of the old one. With the answer comes how long to wait before the
+    /// edge is looked at again, where something was held.
+    pub fn hold_band(&mut self, now: Instant, alternate: bool, carried: Carried) -> (Carried, Option<Duration>) {
+        if !carried.is_empty() {
+            self.kept = Some(carried.clone());
+            return (carried, None);
+        }
+        match (self.hold_left(now).filter(|_| alternate), self.kept.as_ref()) {
+            (Some(left), Some(kept)) => (kept.clone(), Some(left)),
+            _ => {
+                self.kept = None;
+                (carried, None)
+            }
+        }
     }
 
     /// A look at the pane's screen at `now`: whether it is on its alternate screen (`alternate`), and, asked only when the edge is to be read,
@@ -189,6 +237,14 @@ impl Ground {
             self.pending = None;
             return Look { changed: true, again_in: None };
         }
+        // A pane that was made another size a moment ago and whose edge says nothing is a program that draws its screen again: what it wears is kept until the hold is over, and the edge is looked
+        // at again then. A colour for another colour is a change of the program's own and goes by the settle.
+        if seen.is_none()
+            && let Some(left) = self.hold_left(now)
+        {
+            self.pending = None;
+            return Look { changed, again_in: Some(left) };
+        }
         match self.pending {
             Some((then, since)) if then == seen => {
                 let stood = now.saturating_duration_since(since);
@@ -227,8 +283,7 @@ pub struct Carried {
 }
 
 impl Carried {
-    /// Whether nothing at all is carried out (what the tests pin for a screen with no edge colour to carry).
-    #[cfg(test)]
+    /// Whether nothing at all is carried out (a screen with no edge colour to carry, which the hold of a resize does not take for a change).
     pub fn is_empty(&self) -> bool {
         self.left.is_empty() && self.right.is_empty() && self.bottom.is_empty()
     }
@@ -553,6 +608,106 @@ mod tests {
         ground.set_keys(Keys { follow: true, ..Keys::default() });
         let look = ground.look(start + Duration::from_millis(1), &palette, true, || Some(ink));
         assert_eq!((look.changed, ground.worn(&palette)), (true, Some(ink)));
+    }
+
+    // ---- the hold after a resize (b4265) ---------------------------------------------------------------------------------------------------
+
+    #[test]
+    fn a_pane_keeps_what_it_wears_when_its_edge_goes_blank_after_a_resize_and_lets_go_when_the_hold_is_over() {
+        let (mut ground, palette, start) = (follow(), palette(), Instant::now());
+        let ink = colour(0x1e1e2e);
+        ground.resized(start, (80, 24));
+        ground.look(start, &palette, true, || Some(ink));
+        // The pane is made another size and the program has not drawn its screen again: the edge says nothing.
+        let drag = start + Duration::from_secs(2);
+        ground.resized(drag, (90, 24));
+        let held = ground.look(drag + RESCAN, &palette, true, || None);
+        assert_eq!((held.changed, ground.worn(&palette)), (false, Some(ink)));
+        assert_eq!(held.again_in, Some(RESIZE_SETTLE - RESCAN), "the edge is looked at again when the hold is over");
+        // Past what the settle alone would allow, the hold still keeps it: that is what changed.
+        let late = ground.look(drag + SETTLE * 3, &palette, true, || None);
+        assert_eq!((late.changed, ground.worn(&palette)), (false, Some(ink)));
+        // The program draws its screen again and the edge has its colour: nothing changed for the person, and nothing is waiting.
+        let drawn = ground.look(drag + SETTLE * 3 + RESCAN, &palette, true, || Some(ink));
+        assert_eq!((drawn.changed, drawn.again_in, ground.worn(&palette)), (false, None, Some(ink)));
+        // A screen that stays blank after the hold is the program's own: the settle decides then, as it always did.
+        let over = drag + RESIZE_SETTLE;
+        let waits = ground.look(over, &palette, true, || None);
+        assert_eq!((waits.changed, waits.again_in), (false, Some(SETTLE)));
+        let gone = ground.look(over + SETTLE, &palette, true, || None);
+        assert_eq!((gone.changed, ground.worn(&palette)), (true, None));
+    }
+
+    #[test]
+    fn a_colour_for_another_colour_after_a_resize_goes_by_the_settle_and_a_program_that_leaves_is_not_held() {
+        let (mut ground, palette, start) = (follow(), palette(), Instant::now());
+        let (one, two) = (colour(0x1e1e2e), colour(0x282c34));
+        ground.resized(start, (80, 24));
+        ground.look(start, &palette, true, || Some(one));
+        ground.resized(start + SETTLE, (80, 30));
+        let at = start + SETTLE + RESCAN;
+        let waits = ground.look(at, &palette, true, || Some(two));
+        assert_eq!((waits.changed, waits.again_in), (false, Some(SETTLE)), "the settle, not the hold");
+        let stood = ground.look(at + SETTLE, &palette, true, || Some(two));
+        assert_eq!((stood.changed, ground.worn(&palette)), (true, Some(two)));
+        // The program leaves its screen in the middle of a hold: the pane's own colour is back at once.
+        ground.resized(at + SETTLE * 2, (80, 24));
+        let left = ground.look(at + SETTLE * 2 + RESCAN, &palette, false, || panic!("not read off the alternate screen"));
+        assert_eq!((left.changed, ground.worn(&palette)), (true, None));
+    }
+
+    #[test]
+    fn the_first_frame_and_a_grid_that_stays_are_no_resize_and_hold_nothing() {
+        let (mut ground, palette, start) = (follow(), palette(), Instant::now());
+        let ink = colour(0x1e1e2e);
+        ground.resized(start, (80, 24));
+        ground.look(start, &palette, true, || Some(ink));
+        ground.resized(start + RESCAN, (80, 24));
+        ground.look(start + RESCAN * 2, &palette, true, || None);
+        let gone = ground.look(start + RESCAN * 2 + SETTLE, &palette, true, || None);
+        assert_eq!((gone.changed, ground.worn(&palette)), (true, None), "nothing was held: the settle alone decided");
+    }
+
+    #[test]
+    fn a_drag_that_goes_on_keeps_the_hold_to_half_a_second_after_its_last_step() {
+        let (mut ground, palette, start) = (follow(), palette(), Instant::now());
+        let ink = colour(0x1e1e2e);
+        ground.resized(start, (80, 24));
+        ground.look(start, &palette, true, || Some(ink));
+        for step in 1..=4 {
+            ground.resized(start + Duration::from_millis(300 * step), (80 + step as usize, 24));
+        }
+        // The first step is 1.3 s back and the last 0.4 s: the hold counts from the last.
+        let now = start + Duration::from_millis(1600);
+        let held = ground.look(now, &palette, true, || None);
+        assert_eq!((held.changed, held.again_in, ground.worn(&palette)), (false, Some(RESIZE_SETTLE - Duration::from_millis(400)), Some(ink)));
+    }
+
+    #[test]
+    fn the_band_keeps_its_strips_through_the_hold_of_a_resize_on_the_alternate_screen_and_nowhere_else() {
+        let start = Instant::now();
+        let edge = carried(80, 24, |_, _| Some(colour(0x1e1e2e)));
+        let with_strips = || {
+            let mut ground = Ground::default();
+            ground.resized(start, (80, 24));
+            let (same, wait) = ground.hold_band(start, true, edge.clone());
+            assert_eq!((same == edge, wait), (true, None), "a band that has strips is what it is");
+            ground.resized(start + SETTLE, (90, 30));
+            ground
+        };
+        let blank = Carried::default;
+        let mut ground = with_strips();
+        let (held, wait) = ground.hold_band(start + SETTLE * 2, true, blank());
+        assert_eq!((held == edge, wait), (true, Some(RESIZE_SETTLE - SETTLE)), "the strips of the frame before stand in for an edge that says nothing");
+        let (over, wait) = ground.hold_band(start + SETTLE + RESIZE_SETTLE, true, blank());
+        assert_eq!((over.is_empty(), wait), (true, None), "and the hold is over");
+        let (plain, wait) = with_strips().hold_band(start + SETTLE * 2, false, blank());
+        assert_eq!((plain.is_empty(), wait), (true, None), "a program that left its screen has no band to hold");
+        let (new, wait) = with_strips().hold_band(start + SETTLE * 2, true, carried(90, 30, |_, _| Some(colour(0x282c34))));
+        assert_eq!((new.is_empty(), new == edge, wait), (false, false, None), "strips of the frame are what they are, held or not");
+        let mut never = Ground::default();
+        let (none, wait) = never.hold_band(start, true, blank());
+        assert_eq!((none.is_empty(), wait), (true, None), "no resize, nothing kept, nothing held");
     }
 
     // ---- extend: what the edge cells carry out into the band (`padding_colour`) --------------------------------------------------------------

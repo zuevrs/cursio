@@ -1014,10 +1014,14 @@ impl Element for TerminalElement {
 
         // What the pane wears while a program on the alternate screen paints the whole edge of its screen in one colour (`ground`): looked at
         // in the cells just read, so that nothing is read twice, and only where the key is on. The window is told when it changes, and the pane
-        // is drawn again later where a change is waiting to stand.
-        if self.view.read(cx).ground.keys.follow {
-            let now = crate::widgets::now();
-            let alternate = mode.contains(TermMode::ALT_SCREEN);
+        // is drawn again later where a change is waiting to stand. A grid that is another size than in the frame before is a resize, and begins
+        // the hold that keeps what the pane wears through the redraw the program makes of its screen (`ground::RESIZE_SETTLE`).
+        let ground_keys = self.view.read(cx).ground.keys;
+        let alternate = mode.contains(TermMode::ALT_SCREEN);
+        if ground_keys.follow || ground_keys.extend.is_on() {
+            self.view.update(cx, |view, _| view.ground.resized(now, (cols, rows)));
+        }
+        if ground_keys.follow {
             let look = self.view.update(cx, |view, _| {
                 view.ground.look(now, &palette, alternate, || crate::ground::edge_colour(cols, rows, |row, col| builds[row].bg[col]))
             });
@@ -1043,6 +1047,11 @@ impl Element for TerminalElement {
             let (side, foot) = (crate::config::padding_of(self.view.read(cx).padding), crate::config::padding_y_of(self.view.read(cx).padding_y));
             let cell_bg = |row: usize, col: usize| builds[row].bg[col];
             let carried = if extend == crate::ground::Extend::Always { crate::ground::carried(cols, rows, cell_bg) } else { crate::ground::carried_checked(cols, rows, cell_bg) };
+            // While the hold of a resize is on the strips of the frames before stand in for an edge that says nothing; the pane is drawn again when it ends.
+            let (carried, held) = self.view.update(cx, |view, _| view.ground.hold_band(now, alternate, carried));
+            if let Some(after) = held {
+                self.view.update(cx, |view, cx| view.wake_ground(after, cx));
+            }
             crate::ground::band(&carried, grid, (cell_w, cell_h), (cols, rows), shift, (side, foot))
         } else {
             Vec::new()
