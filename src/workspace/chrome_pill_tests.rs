@@ -755,7 +755,7 @@ fn lights_are_centred_in_their_capsule_both_ways_by_the_size_the_system_draws_th
     // The usual size (12 on 20: the top is the middle less six, as it always was) and the one of this Mac (14 on 23: less seven, a capsule of 76).
     for (diameter, pitch, above, width) in [(12.0, 20.0, 6.0, 68.0), (14.0, 23.0, 7.0, 76.0)] {
         for middle in [22.0, 27.0, 33.5] {
-            let (first, top, capsule) = lights_fit(middle, LightsSize { diameter, pitch });
+            let (first, top, capsule) = lights_fit(middle, LightsSize::square(diameter, pitch));
             let what = format!("buttons of {diameter} on {pitch} in a row whose middle is {middle}");
             // Down the capsule: the system puts a button's centre half its height below the top it is told.
             assert!((top + diameter / 2.0 - middle).abs() < 0.01, "{what}: their centre is {} down and the capsule's middle {middle}", top + diameter / 2.0);
@@ -768,6 +768,24 @@ fn lights_are_centred_in_their_capsule_both_ways_by_the_size_the_system_draws_th
     }
 }
 
+/// A1142 (his picture of the pill at 2x, beside Rex's): the circles stood a point BELOW the middle of their capsule, 11 points of room above them and 9 below. The classic buttons have a frame 14
+/// across and 16 high (the circle in it is 12), and GPUI puts a button's centre half its frame's HEIGHT below the top it is told, so a top made from half the width, the middle less seven, put the
+/// centre at the middle plus one. Down the capsule the place is made from the height and along it the room from the width. No window: the function that both the first placing and every later one
+/// take. Red while `lights_fit` halved the width.
+#[test]
+fn lights_whose_frame_is_higher_than_it_is_wide_are_centred_down_their_capsule_by_the_height() {
+    use crate::sidebar::reveal::LightsSize;
+    let size = LightsSize { diameter: 14.0, height: 16.0, pitch: 20.0 };
+    for middle in [22.0, 27.0, 33.5] {
+        let (first, top, capsule) = lights_fit(middle, size);
+        let centre = top + size.height / 2.0;
+        assert!((centre - middle).abs() < 0.01, "a row whose middle is {middle}: the buttons' centre is {centre} down");
+        // Along the capsule nothing changes: the width and the pitch say where the last button ends, and the room before the first is the room after the last.
+        let (before, after) = (first - reveal::EDGE, reveal::EDGE + capsule - (first + 2.0 * size.pitch + size.diameter));
+        assert!((before - after).abs() < 0.01, "{before} points of room before the first button and {after} after the last");
+    }
+}
+
 /// fix422: the pill's first capsule is as wide as the buttons need, whatever size the window has read the system's to be (the test platform has none to ask, so it keeps the usual one),
 /// and the second capsule follows it (the band that brings the pill is the window's whole width, and so reaches past both). On a window of another system there is no capsule of the window's
 /// own buttons at all.
@@ -776,7 +794,7 @@ fn the_pill_is_made_for_the_size_the_system_draws_the_windows_buttons(cx: &mut T
     use crate::sidebar::reveal::LightsSize;
     let (_guard, _handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
     let usual = read(cx, &workspace, |ws| ws.chrome_shape());
-    edit(cx, &workspace, |ws, _| ws.sidebar.one_row.lights_size.set(Some(LightsSize { diameter: 14.0, pitch: 23.0 })));
+    edit(cx, &workspace, |ws, _| ws.sidebar.one_row.lights_size.set(Some(LightsSize::square(14.0, 23.0))));
     let drawn = read(cx, &workspace, |ws| ws.chrome_shape());
     if cfg!(target_os = "macos") {
         let scale = crate::scale::factor();

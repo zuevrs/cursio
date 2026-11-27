@@ -1342,7 +1342,7 @@ mod tests {
         // is the middle less half of it. `chrome_pill_tests` pins both ways (room before and after, the middle of the circles) for both sizes.
         // The window's first placing (`run`) asks `lights_fit` for the bar's middle, and the move to one row (`put_the_lights`) for the row's own: one rule.
         for (diameter, pitch, above) in [(12.0, 20.0, 6.0), (14.0, 23.0, 7.0)] {
-            let size = LightsSize { diameter, pitch };
+            let size = LightsSize::square(diameter, pitch);
             assert_eq!(lights_fit(BAR_HEIGHT / 2.0, size).1, BAR_HEIGHT / 2.0 - above, "the bar's lights, {diameter} across");
             assert_eq!(lights_fit(30.0, size).1, 30.0 - above, "the lights of a row whose middle is lower stand as much lower, {diameter} across");
         }

@@ -223,7 +223,7 @@ fn the_band_is_the_width_of_the_window_and_the_corners_is_never_narrower_than_th
     assert!(plain.right + ZONE_MARGIN <= ZONE_WIDTH, "the usual pill ends at {} inside a strip of {ZONE_WIDTH}", plain.right);
     assert_eq!(corner(), Zone { width: ZONE_WIDTH, height: 44.0, margin: ZONE_MARGIN });
     // The buttons the system draws on this Mac (14 across on a pitch of 23, fix422) make the pill 8 points wider, and the strip is made for it: it grows with the pill, to 166.
-    let drawn = shape(1.0, 2, Some(LightsSize { diameter: 14.0, pitch: 23.0 }.capsule()));
+    let drawn = shape(1.0, 2, Some(LightsSize::square(14.0, 23.0).capsule()));
     assert_eq!(drawn.right, plain.right + 8.0, "the capsule is 76 wide and not 68");
     assert_eq!(Zone::of(drawn.right, 44.0).width, drawn.right + ZONE_MARGIN, "{drawn:?} is past what the usual strip holds");
     // A window drawn smaller (an interface scale of 0.8) has the window's own buttons wider in design points: the strip grows with the pill.

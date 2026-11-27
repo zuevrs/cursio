@@ -51,18 +51,26 @@ pub const EDGE: f32 = 10.0;
 /// (the window puts it at `EDGE + PAD`) and the last button's right edge `PAD` inside its right edge, so that the three are centred in their capsule along it.
 pub const PAD: f32 = 8.0;
 
-/// How big the system draws the window's own three buttons, in real points (`macos::lights_size` asks the window): one button is `diameter` across and the left edge of each is
-/// `pitch` from the left edge of the one before it. It is what the capsule behind them is made for, so that it fits whatever the system draws.
+/// How big the system draws the window's own three buttons, in real points (`macos::lights_size` asks the window): one button's frame is `diameter` across and `height` high, and the left
+/// edge of each is `pitch` from the left edge of the one before it. It is what the capsule behind them is made for, so that it fits whatever the system draws. The two sizes are not always
+/// one: the classic buttons (the ones macOS 15 draws) have a frame 14 across and 16 high round a circle of 12, and the system puts a button's centre half its HEIGHT below the top it is told,
+/// so the place down the capsule is made from `height` and the room along it from `diameter`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LightsSize {
     pub diameter: f32,
+    pub height: f32,
     pub pitch: f32,
 }
 
 impl LightsSize {
     /// 12 across on a pitch of 20: the numbers the code took for the system's before it asked. They stand where there is no window to ask (the offscreen app, a window of another
     /// system) and for the window's first placing, which is made before the window exists.
-    pub const USUAL: LightsSize = LightsSize { diameter: 12.0, pitch: 20.0 };
+    pub const USUAL: LightsSize = LightsSize::square(12.0, 20.0);
+
+    /// A button whose frame is as high as it is wide.
+    pub const fn square(diameter: f32, pitch: f32) -> LightsSize {
+        LightsSize { diameter, height: diameter, pitch }
+    }
 
     /// How wide the capsule behind the three buttons is, in real points: the buttons themselves (two pitches and a diameter) and `PAD` at each end.
     pub fn capsule(self) -> f32 {
