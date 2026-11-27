@@ -20,18 +20,25 @@ pub(super) struct NotNow {
     pub says: &'static str,
 }
 
+impl NotNow {
+    /// The same two texts in the language of the window: the consts keep the English words, which are the keys.
+    fn asked(self) -> NotNow {
+        NotNow { title: tr!(self.title), says: tr!(self.says) }
+    }
+}
+
 /// An agent runs in the pane: it is not a shell, and the way to end it is the person's Close.
-pub(super) const NOT_A_SHELL: NotNow = NotNow { title: "Not a shell", says: "An agent runs in this pane, not a shell. Close the pane to end it." };
+pub(super) const NOT_A_SHELL: NotNow = NotNow { title: tr_const!("Not a shell"), says: tr_const!("An agent runs in this pane, not a shell. Close the pane to end it.") };
 
 /// The server was started by a Cursio that does not know the word (`Welcome::reads` has no `restart`): it outlived an update, on this Mac or on the
 /// Computer. The way out is the person's own, so it is said where they look.
 pub(super) const OLDER_SERVER: NotNow = NotNow {
-    title: "Older Cursio server",
-    says: "This Cursio server was started by an older app. Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again to restart a shell.",
+    title: tr_const!("Older Cursio server"),
+    says: tr_const!("This Cursio server was started by an older app. Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again to restart a shell."),
 };
 
 /// The link to the Computer is being mended: a restart is not kept for later, as typing is not.
-pub(super) const NO_LINK: NotNow = NotNow { title: "Not connected", says: "This Computer is not connected now. Try again when it is back." };
+pub(super) const NO_LINK: NotNow = NotNow { title: tr_const!("Not connected"), says: tr_const!("This Computer is not connected now. Try again when it is back.") };
 
 /// What marks the question of a restart among the questions that `closing_pinned` asks (a pane's close, a tab's, a project's, the quit).
 const RESTART_ASKED: u64 = 1_u64 << 59;
@@ -43,7 +50,7 @@ pub(super) fn restart_key(id: PaneId) -> u64 {
 
 /// What is said while the press is waited for: the program that would end, by the name a person knows it by.
 pub(super) fn restart_asks(program: &str) -> String {
-    format!("{program} is running in this pane. Restart the shell again to confirm")
+    tr_f!("{program} is running in this pane. Restart the shell again to confirm", program = program)
 }
 
 impl Workspace {
@@ -53,12 +60,12 @@ impl Workspace {
         let pane = self.panes.get(&id)?;
         let terminal = pane.terminal.read(cx);
         if terminal.status.is_some() || terminal.process.as_deref().is_some_and(|process| self.is_agent(process)) {
-            return Some(NOT_A_SHELL);
+            return Some(NOT_A_SHELL.asked());
         }
         if !self.session.serves(crate::wire::READS_RESTART) {
-            return Some(OLDER_SERVER);
+            return Some(OLDER_SERVER.asked());
         }
-        (!self.session.can_restart()).then_some(NO_LINK)
+        (!self.session.can_restart()).then(|| NO_LINK.asked())
     }
 
     /// The program that is in front of the shell of the pane `id`, by the name a person knows it by, when it is not the shell. None for a pane whose

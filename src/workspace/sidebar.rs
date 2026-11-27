@@ -45,7 +45,7 @@ const NO_ROWS: f32 = 64.0;
 /// What fills the list that has nothing in it (`build134_rex_small_words`, row 14 of Rex's 40 small things): the line under the block's sentence,
 /// as the Files panel says what shows up in an empty folder (`A file you make shows up here`). It is no longer than 29 letters so that it is one
 /// line of the usual column, and what is listed in this mode is what the agents are doing.
-pub(super) const NO_AGENT_FILLS: &str = "Agents you start show up here";
+pub(super) const NO_AGENT_FILLS: &str = tr_const!("Agents you start show up here");
 /// What the head of the list keeps clear at its right: its last button is not at the very edge of the column.
 const HEAD_RIGHT: f32 = 12.0;
 /// How tall the head's second row is (`build_vertical_list_project_chip`, his A983a): the strip's chip of the projects, 28 high with four points above and below it. The list of
@@ -554,7 +554,7 @@ fn tab_color_row(tint: Option<usize>, tab: u64, this: gpui_kit::WeakEntity<Works
         .justify_between()
         .text_size(px(12.5))
         .text_color(theme.text_dim)
-        .child("Color")
+        .child(tr!("Color"))
         .child(
             div()
                 .flex()
@@ -569,18 +569,18 @@ fn tab_color_row(tint: Option<usize>, tab: u64, this: gpui_kit::WeakEntity<Works
 /// project (which it can be let go of even when its shell is in none); `in_project` one that has a project, which the strip can fold into one chip;
 /// `vertical` says which way "after" goes. No line sets the link to a project: a tab that is not kept has none about it (his A949c).
 pub(super) fn tab_menu_items(pinned: bool, kept: bool, in_project: bool, vertical: bool) -> Vec<(&'static str, &'static str, TabDo)> {
-    let mut items = vec![("Rename tab", "rename", TabDo::Rename), ("Mark agent\u{2026}", "mark", TabDo::Mark)];
-    items.push(if pinned { ("Unpin tab", "unpin", TabDo::Unpin) } else { ("Pin tab", "pin", TabDo::Pin) });
+    let mut items = vec![(tr!("Rename tab"), "rename", TabDo::Rename), (tr!("Mark agent\u{2026}"), "mark", TabDo::Mark)];
+    items.push(if pinned { (tr!("Unpin tab"), "unpin", TabDo::Unpin) } else { (tr!("Pin tab"), "pin", TabDo::Pin) });
     if kept {
-        items.push(("Let go of project", "let-go", TabDo::LetGo));
+        items.push((tr!("Let go of project"), "let-go", TabDo::LetGo));
     }
     // The strip folds the tabs of a project into one chip; the pill on every tab's label that did it is gone, and it is here and in the palette.
     if in_project && !vertical {
-        items.push(("Fold project\u{2019}s tabs", "fold", TabDo::Fold));
+        items.push((tr!("Fold project\u{2019}s tabs"), "fold", TabDo::Fold));
     }
-    items.push((if pinned { "Close pinned tab\u{2026}" } else { "Close tab" }, "close", TabDo::Close));
-    items.push(("Close other tabs", "close-others", TabDo::CloseOthers));
-    let after = if vertical { "Close tabs below" } else { "Close tabs to the right" };
+    items.push((if pinned { tr!("Close pinned tab\u{2026}") } else { tr!("Close tab") }, "close", TabDo::Close));
+    items.push((tr!("Close other tabs"), "close-others", TabDo::CloseOthers));
+    let after = if vertical { tr!("Close tabs below") } else { tr!("Close tabs to the right") };
     items.push((after, "close-after", TabDo::CloseAfter));
     items
 }
@@ -674,7 +674,7 @@ pub(super) fn with_done_line(mut lines: Vec<(&'static str, &'static str, TabDo, 
 
 /// The Board's line at the top of the funnel's menu (his A858, the study `research95`, R6): the door to the Board that the funnel carries beside its count, there whether anything waits
 /// or not (the count is only there while something does). The name scripts know it by, and its words; its picture and its keys are the Board button's own.
-pub(super) const EYE_BOARD: (&str, &str) = ("eye-menu-board", "Board");
+pub(super) const EYE_BOARD: (&str, &str) = ("eye-menu-board", tr_const!("Board"));
 
 /// One line of the menu of the eye: the name scripts know it by, its words, the order it picks, and whether it is the one in force.
 #[derive(Clone, Copy)]
@@ -689,8 +689,8 @@ pub(super) struct EyeLine {
 pub(super) fn eye_menu_lines(now: crate::config::EyeGroup) -> [EyeLine; 2] {
     use crate::config::EyeGroup;
     [
-        EyeLine { key: "eye-menu-session", label: "Session", group: EyeGroup::Session, ticked: now == EyeGroup::Session },
-        EyeLine { key: "eye-menu-needs-you", label: "Needs you first", group: EyeGroup::NeedsYou, ticked: now == EyeGroup::NeedsYou },
+        EyeLine { key: "eye-menu-session", label: tr!("Session"), group: EyeGroup::Session, ticked: now == EyeGroup::Session },
+        EyeLine { key: "eye-menu-needs-you", label: tr!("Needs you first"), group: EyeGroup::NeedsYou, ticked: now == EyeGroup::NeedsYou },
     ]
 }
 
@@ -742,8 +742,8 @@ pub(super) struct KeepLine {
 /// no new command for the first two, and the switch is the window's own (`SidebarState::past`).
 pub(super) fn keep_lines(idle: bool, each: bool, past: bool, archived: Option<bool>) -> Vec<KeepLine> {
     let mut lines = vec![
-        KeepLine { key: "eye-menu-idle", label: "Programs that ended", keep: Keep::Idle, ticked: idle },
-        KeepLine { key: "eye-menu-each", label: "Each busy pane", keep: Keep::Each, ticked: each },
+        KeepLine { key: "eye-menu-idle", label: tr!("Programs that ended"), keep: Keep::Idle, ticked: idle },
+        KeepLine { key: "eye-menu-each", label: tr!("Each busy pane"), keep: Keep::Each, ticked: each },
         KeepLine { key: "eye-menu-past", label: tr!("Past sessions"), keep: Keep::Past, ticked: past },
     ];
     // `archived` is `Some(on)` where the line is wanted: with the past rows on, and some sessions put away or the switch already on.
@@ -756,20 +756,20 @@ pub(super) fn keep_lines(idle: bool, each: bool, past: bool, archived: Option<bo
 /// What a press on the filter's funnel (`side-eye`, at the left of the foot) does, as its tip and the line of the bar's one menu say it: where the list goes (the line is for
 /// a list that is put away and for the drawer of a list that hides itself, `funnel_has_a_line`).
 pub(super) fn eye_words(on: bool) -> &'static str {
-    if on { "Every tab" } else { "Only what the agents do" }
+    if on { tr!("Every tab") } else { tr!("Only what the agents do") }
 }
 
 /// What the tip of the eye says under its name: how the eye is used (its two parts, which state it is in), and the menu that a right press opens.
 pub(super) fn eye_tip_hint(on: bool) -> &'static str {
     if on {
-        "Back to all the tabs, a line each. Right-click: what the list keeps and how it is ordered"
+        tr!("Back to all the tabs, a line each. Right-click: what the list keeps and how it is ordered")
     } else {
-        "List only the tabs with an agent in them, and how each is. Right-click: what the list keeps and how it is ordered"
+        tr!("List only the tabs with an agent in them, and how each is. Right-click: what the list keeps and how it is ordered")
     }
 }
 
 /// What the list of the closed tabs says when there is none to bring back.
-const NONE_CLOSED: &str = "No tab was closed lately";
+const NONE_CLOSED: &str = tr_const!("No tab was closed lately");
 
 /// A line of the list of the closed tabs: what the tab was called, and under it where it goes back to and how (`tabs::closed_line`). The list of places of Back and Forward draws its rows the same way (`nav_buttons.rs`).
 pub(super) fn closed_line(title: &str, detail: &str, theme: Theme) -> gpui_kit::Div {
@@ -1584,7 +1584,7 @@ impl Workspace {
                 div()
                     .id(("side-bell", id))
                     .flex_none()
-                    .when(!menu_open, |this| this.tooltip(widgets::tip_of(super::tab_mute::MUTED_TIP.to_string(), None, theme)))
+                    .when(!menu_open, |this| this.tooltip(widgets::tip_of(tr!(super::tab_mute::MUTED_TIP).to_string(), None, theme)))
                     .child(glyph(assets::BELL_OFF, crate::controls::ICON_SMALL, theme.text_faint)),
                 move || format!("side-mute-{ix}"),
             )
@@ -1694,7 +1694,7 @@ impl Workspace {
                 div()
                     .id(("side-kid", id))
                     .flex_none()
-                    .when(!menu_open, |this| this.tooltip(widgets::tip_of(format!("Started by {who}"), None, theme)))
+                    .when(!menu_open, |this| this.tooltip(widgets::tip_of(tr_f!("Started by {who}", who = who), None, theme)))
                     .child(mark),
                 move || format!("side-kid-{ix}"),
             )
@@ -2089,7 +2089,7 @@ impl Workspace {
                 .rounded(px(design::R_SMALL))
                 .cursor_pointer()
                 .hover(move |style| style.bg(controls::hover_fill(&theme)))
-                .tooltip(widgets::tip_of(format!("New tab in {}", widgets::tip_words(name, 40)), None, theme))
+                .tooltip(widgets::tip_of(tr_f!("New tab in {}", widgets::tip_words(name, 40)), None, theme))
                 .child(glyph(assets::PLUS, controls::ICON_SMALL, theme.text_faint))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     // The heading under it folds on a press: this one is not that.
@@ -2535,7 +2535,7 @@ impl Workspace {
                     let block = if filtering {
                         controls::state_block(controls::Phase::Empty, controls::Room::Panel, tr!("No tab matches"), &theme).icon(assets::SEARCH).hint(tr!("Try fewer words"))
                     } else {
-                        controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No agent is running here", &theme).icon(assets::BOT).hint(NO_AGENT_FILLS)
+                        controls::state_block(controls::Phase::Empty, controls::Room::Panel, tr!("No agent is running here"), &theme).icon(assets::BOT).hint(tr!(NO_AGENT_FILLS))
                     };
                     list.push(div().mx(px(SIDE)).child(block.named("side-empty")).into_any_element());
                     y += NO_ROWS;
@@ -2811,7 +2811,7 @@ impl Workspace {
         let plus = (!self.config.bar_buttons().has("new-tab")).then(|| probe::named(
             controls::bar_button("new-tab", assets::PLUS, theme)
                 .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
-                    btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), tip_keys("new-tab", "\u{2318}T"), theme))
+                    btn.tooltip(widgets::tip(tr!("New tab"), Some(tr!("Right click: closed tabs")), tip_keys("new-tab", "\u{2318}T"), theme))
                 })
                 // A Thread, or a plain shell where `new_tab` says so (`agent_switch.rs`): what the key of New Tab does.
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_tab(window, cx)))
@@ -3018,7 +3018,7 @@ impl Workspace {
                     controls::chip("tabs-all", count.to_string(), theme)
                         .on(Tone::Ground)
                         .chevron()
-                        .tooltip(widgets::tip("All tabs", None, None, theme))
+                        .tooltip(widgets::tip(tr!("All tabs"), None, None, theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_tabs(window, cx))),
                     || "tabs-all".to_string(),
                 ))
@@ -3138,9 +3138,9 @@ impl Workspace {
         // the Thread where `new_tab` says `terminal` (the closed tabs stay first, so that Return still brings the latest back).
         let thread_first = self.config.new_tab() == crate::config::NewTabOpens::Thread;
         let (other, other_icon, other_keys, other_name) = if thread_first {
-            ("New Terminal", assets::TERMINAL, keys_or("new-terminal", "\u{2325}\u{2318}T"), "closed-menu-terminal")
+            (tr!("New Terminal"), assets::TERMINAL, keys_or("new-terminal", "\u{2325}\u{2318}T"), "closed-menu-terminal")
         } else {
-            ("New Thread", assets::CHAT, keys_or("new-thread", "\u{2325}\u{2318}N"), "closed-menu-thread")
+            (tr!("New Thread"), assets::CHAT, keys_or("new-thread", "\u{2325}\u{2318}N"), "closed-menu-thread")
         };
         // The profiles of the config (`[[profile]]`) stand under the closed tabs: a press starts a Thread of that agent with its model, effort and mode.
         let profiles = self.profile_lines();
@@ -3158,7 +3158,7 @@ impl Workspace {
             menu = menu.min_w(px(236.0)).max_h(px(340.0)).scrollable(true);
             if lines.is_empty() {
                 let none = PopupMenuItem::element(move |_, _| {
-                    probe::named(controls::menu_line(NONE_CLOSED, controls::MenuLook::default(), false, theme), || "closed-menu-none".to_string())
+                    probe::named(controls::menu_line(tr!(NONE_CLOSED), controls::MenuLook::default(), false, theme), || "closed-menu-none".to_string())
                 });
                 menu = menu.item(none.disabled(true));
             }
@@ -3211,7 +3211,7 @@ impl Workspace {
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
                         let look = controls::MenuLook { icon: Some(assets::PLUG), ..Default::default() };
-                        probe::named(controls::menu_line("Join a session\u{2026}", look, true, theme), || "closed-menu-join".to_string())
+                        probe::named(controls::menu_line(tr!("Join a session\u{2026}"), look, true, theme), || "closed-menu-join".to_string())
                     })
                     .on_click(move |_, window, cx| {
                         join_this.update(cx, |this, cx| this.closed_menu_join(window, cx)).ok();
@@ -3222,7 +3222,7 @@ impl Workspace {
             menu.separator().item(
                 PopupMenuItem::element(move |_, _| {
                     let look = controls::MenuLook { icon: Some(assets::EYE), ..Default::default() };
-                    probe::named(controls::menu_line("Customize view\u{2026}", look, true, theme), || "closed-menu-customize".to_string())
+                    probe::named(controls::menu_line(tr!("Customize view\u{2026}"), look, true, theme), || "closed-menu-customize".to_string())
                 })
                 .on_click(move |_, window, cx| {
                     view_this.update(cx, |this, cx| this.closed_menu_customize(window, cx)).ok();
@@ -3260,7 +3260,7 @@ impl Workspace {
                 let this = this.clone();
                 PopupMenuItem::element(move |_, _| {
                     let look = controls::MenuLook { icon: Some(assets::KANBAN), keys: board_keys.map(Into::into), ..Default::default() };
-                    probe::named(controls::menu_line(EYE_BOARD.1, look, true, theme), || EYE_BOARD.0.to_string())
+                    probe::named(controls::menu_line(tr!(EYE_BOARD.1), look, true, theme), || EYE_BOARD.0.to_string())
                 })
                 .on_click(move |_, window, cx| {
                     this.update(cx, |this, cx| this.eye_menu_board(window, cx)).ok();
@@ -3268,7 +3268,7 @@ impl Workspace {
             });
             menu = menu.separator();
             menu = menu.item(
-                PopupMenuItem::element(move |_, _| probe::named(super::popover_kit::caption("Keep in the list", theme), || "eye-menu-keep-heading".to_string())).disabled(true),
+                PopupMenuItem::element(move |_, _| probe::named(super::popover_kit::caption(tr!("Keep in the list"), theme), || "eye-menu-keep-heading".to_string())).disabled(true),
             );
             for line in keep_lines(idle, each, past, archived) {
                 let this = this.clone();
@@ -3284,7 +3284,7 @@ impl Workspace {
             }
             menu = menu.separator();
             menu = menu.item(
-                PopupMenuItem::element(move |_, _| probe::named(super::popover_kit::caption("Group by", theme), || "eye-menu-heading".to_string())).disabled(true),
+                PopupMenuItem::element(move |_, _| probe::named(super::popover_kit::caption(tr!("Group by"), theme), || "eye-menu-heading".to_string())).disabled(true),
             );
             for line in eye_menu_lines(now) {
                 let this = this.clone();

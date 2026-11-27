@@ -7,6 +7,6 @@ impl Workspace {
     /// Puts the path of the settings file (`config::config_path`) on the clipboard as one line of text: the file that the window reads and Settings writes.
     pub fn copy_settings_path(&mut self, cx: &mut Context<Self>) {
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(crate::config::config_path_text()));
-        cx.emit(WorkspaceEvent::Tell("Copied the settings path".to_string()));
+        cx.emit(WorkspaceEvent::Tell(tr!("Copied the settings path").to_string()));
     }
 }

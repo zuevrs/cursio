@@ -9,7 +9,7 @@ use super::*;
 use crate::recent_paths::{self, Sources as Looked};
 
 /// What the list says when it has nothing in it.
-pub(super) const NOTHING: &str = "No recent paths yet. The folders your panes are in, and the paths of the commands you ran in them, are listed here.";
+pub(super) const NOTHING: &str = tr_const!("No recent paths yet. The folders your panes are in, and the paths of the commands you ran in them, are listed here.");
 
 /// What a window of another computer says: the commands and the folders that are remembered are this Mac's.
 pub(super) fn paths_not_here() -> String {
@@ -63,7 +63,7 @@ impl Workspace {
             .iter()
             .map(|path| Entry::recent_path(path, &recent_paths::shown_folder(path, home.as_deref()), path.is_dir()))
             .collect();
-        (entries, NOTHING.to_string())
+        (entries, tr!(NOTHING).to_string())
     }
 
     /// The folders that the panes of the tab in front are in now, as the shells said (`OSC 7`): the pane with the keyboard first, then the others in

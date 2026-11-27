@@ -335,25 +335,25 @@ impl Do {
     /// The word for what is going on while it is, in the button that was pressed.
     pub(super) fn doing(&self) -> &'static str {
         match self {
-            Do::Commit { amend: true, .. } => "Amending\u{2026}",
-            Do::Commit { .. } => "Committing\u{2026}",
-            Do::Push { .. } | Do::Force => "Pushing\u{2026}",
-            Do::Pull => "Pulling\u{2026}",
-            Do::PrCreate { .. } => "Making the pull request\u{2026}",
-            Do::Discard(_) => "Discarding\u{2026}",
-            Do::Switch { create: true, .. } => "Making the branch\u{2026}",
-            Do::Switch { .. } => "Switching\u{2026}",
-            Do::Undo => "Taking the commit back\u{2026}",
-            Do::CiReport | Do::PrComments => "Reading the pull request\u{2026}",
-            Do::IssueView(_) | Do::PullView(_) => "Reading it from GitHub\u{2026}",
-            Do::CleanupDelete { .. } => "Deleting\u{2026}",
-            Do::CleanupRestore { .. } => "Bringing them back\u{2026}",
-            Do::StashSave => "Putting it aside\u{2026}",
-            Do::StashApply(_) => "Bringing it back\u{2026}",
-            Do::StashDrop(_) => "Dropping\u{2026}",
-            Do::TagNew(_) => "Tagging\u{2026}",
-            Do::TagDelete(_) => "Deleting the tag\u{2026}",
-            _ => "Working\u{2026}",
+            Do::Commit { amend: true, .. } => tr!("Amending\u{2026}"),
+            Do::Commit { .. } => tr!("Committing\u{2026}"),
+            Do::Push { .. } | Do::Force => tr!("Pushing\u{2026}"),
+            Do::Pull => tr!("Pulling\u{2026}"),
+            Do::PrCreate { .. } => tr!("Making the pull request\u{2026}"),
+            Do::Discard(_) => tr!("Discarding\u{2026}"),
+            Do::Switch { create: true, .. } => tr!("Making the branch\u{2026}"),
+            Do::Switch { .. } => tr!("Switching\u{2026}"),
+            Do::Undo => tr!("Taking the commit back\u{2026}"),
+            Do::CiReport | Do::PrComments => tr!("Reading the pull request\u{2026}"),
+            Do::IssueView(_) | Do::PullView(_) => tr!("Reading it from GitHub\u{2026}"),
+            Do::CleanupDelete { .. } => tr!("Deleting\u{2026}"),
+            Do::CleanupRestore { .. } => tr!("Bringing them back\u{2026}"),
+            Do::StashSave => tr!("Putting it aside\u{2026}"),
+            Do::StashApply(_) => tr!("Bringing it back\u{2026}"),
+            Do::StashDrop(_) => tr!("Dropping\u{2026}"),
+            Do::TagNew(_) => tr!("Tagging\u{2026}"),
+            Do::TagDelete(_) => tr!("Deleting the tag\u{2026}"),
+            _ => tr!("Working\u{2026}"),
         }
     }
 }
@@ -403,7 +403,7 @@ pub(super) fn place_of(config: &crate::config::Config, machine: Option<&str>) ->
         Some(name) => config
             .machine(name)
             .map(|machine| Place::There(machine.clone()))
-            .ok_or_else(|| format!("{name} is not in the config any more, so git cannot be asked there.")),
+            .ok_or_else(|| tr_f!("{name} is not in the config any more, so git cannot be asked there.", name = name)),
     }
 }
 
@@ -417,7 +417,7 @@ fn report_in<T: serde::de::DeserializeOwned>(value: &Value, name: &str, machine:
         None | Some(Value::Null) => Ok(None),
         Some(found) => serde_json::from_value(found.clone())
             .map(Some)
-            .map_err(|problem| gitops::Error::Failed { code: None, output: format!("what {machine} said of the pull request could not be read: {problem}") }),
+            .map_err(|problem| gitops::Error::Failed { code: None, output: tr_f!("what {machine} said of the pull request could not be read: {problem}", machine = machine, problem = problem) }),
     }
 }
 
@@ -427,7 +427,7 @@ fn unknown_there(machine: &str, error: gitops::Error) -> gitops::Error {
     match error {
         gitops::Error::Failed { output, .. } if output.contains("not something to do") || output.contains("unknown option git") => gitops::Error::Failed {
             code: None,
-            output: format!("the Cursio on {machine} is older than this one and cannot read that: update it there"),
+            output: tr_f!("the Cursio on {machine} is older than this one and cannot read that: update it there", machine = machine),
         },
         other => other,
     }
@@ -483,10 +483,10 @@ impl Group {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Group::Conflicts => "Conflicts",
-            Group::Staged => "Staged",
-            Group::Changes => "Changes",
-            Group::Untracked => "Untracked",
+            Group::Conflicts => tr!("Conflicts"),
+            Group::Staged => tr!("Staged"),
+            Group::Changes => tr!("Changes"),
+            Group::Untracked => tr!("Untracked"),
         }
     }
 
@@ -575,25 +575,32 @@ impl Row {
     pub(super) fn word(&self) -> String {
         use gitops::{Conflict, Kind};
         match (self.group, self.kind()) {
-            (Group::Conflicts, _) if self.settled => "no marker left: stage it to settle it".to_string(),
+            (Group::Conflicts, _) if self.settled => tr!("no marker left: stage it to settle it").to_string(),
             (Group::Conflicts, _) => match self.file.conflict {
-                Some(Conflict::BothModified) => "both changed it",
-                Some(Conflict::BothAdded) => "both added it",
-                Some(Conflict::BothDeleted) => "both deleted it",
-                Some(Conflict::AddedByUs) => "added by you",
-                Some(Conflict::AddedByThem) => "added by them",
-                Some(Conflict::DeletedByUs) => "deleted by you, changed by them",
-                Some(Conflict::DeletedByThem) => "deleted by them, changed by you",
-                None => "in conflict",
+                Some(Conflict::BothModified) => tr!("both changed it"),
+                Some(Conflict::BothAdded) => tr!("both added it"),
+                Some(Conflict::BothDeleted) => tr!("both deleted it"),
+                Some(Conflict::AddedByUs) => tr!("added by you"),
+                Some(Conflict::AddedByThem) => tr!("added by them"),
+                Some(Conflict::DeletedByUs) => tr!("deleted by you, changed by them"),
+                Some(Conflict::DeletedByThem) => tr!("deleted by them, changed by you"),
+                None => tr!("in conflict"),
             }
             .to_string(),
-            (Group::Untracked, _) => "new".to_string(),
-            (_, Some(Kind::Added)) => "new".to_string(),
-            (_, Some(Kind::Deleted)) => "deleted".to_string(),
-            (_, Some(Kind::Renamed)) => format!("renamed from {}", self.file.from.as_deref().unwrap_or("another name")),
-            (_, Some(Kind::Copied)) => format!("copied from {}", self.file.from.as_deref().unwrap_or("another file")),
-            (_, Some(Kind::TypeChanged)) => "type changed".to_string(),
-            _ => "changed".to_string(),
+            (Group::Untracked, _) => tr!("new").to_string(),
+            (_, Some(Kind::Added)) => tr!("new").to_string(),
+            (_, Some(Kind::Deleted)) => tr!("deleted").to_string(),
+            // A rename or a copy whose source git did not say is one whole sentence of its own, not a name that a noun is put into.
+            (_, Some(Kind::Renamed)) => match self.file.from.as_deref() {
+                Some(from) => tr_f!("renamed from {from}", from = from),
+                None => tr!("renamed from another name").to_string(),
+            },
+            (_, Some(Kind::Copied)) => match self.file.from.as_deref() {
+                Some(from) => tr_f!("copied from {from}", from = from),
+                None => tr!("copied from another file").to_string(),
+            },
+            (_, Some(Kind::TypeChanged)) => tr!("type changed").to_string(),
+            _ => tr!("changed").to_string(),
         }
     }
 
@@ -640,13 +647,13 @@ pub(super) fn commit_key() -> &'static str {
 /// Why the Commit button does not commit, in the words of its tooltip; none when it does.
 pub(super) fn commit_block(staged: usize, conflicts: usize, message_empty: bool, amend: bool, busy: bool) -> Option<&'static str> {
     if busy {
-        Some("Something is being done: wait for it")
+        Some(tr!("Something is being done: wait for it"))
     } else if conflicts > 0 {
-        Some("Files are in conflict: settle them first")
+        Some(tr!("Files are in conflict: settle them first"))
     } else if staged == 0 && !amend {
-        Some("Nothing is staged: tick the files to commit")
+        Some(tr!("Nothing is staged: tick the files to commit"))
     } else if message_empty {
-        Some("Write the message first")
+        Some(tr!("Write the message first"))
     } else {
         None
     }
@@ -656,16 +663,16 @@ pub(super) fn commit_block(staged: usize, conflicts: usize, message_empty: bool,
 /// put in the singular (b52). None staged among the files that are kept is still "nothing staged".
 pub(super) fn staged_said(count: usize, cut: bool) -> String {
     match count {
-        0 => "nothing staged".to_string(),
-        1 if !cut => "1 file staged".to_string(),
-        more => format!("{} files staged", crate::diff::at_least(more, cut)),
+        0 => tr!("nothing staged").to_string(),
+        // The number is told as `at_least` tells it (`2,999`, `500+`); a cut count is a lower bound and takes the plural, so it picks the form as 0 does.
+        _ => tr_n!(if cut { 0 } else { count }, "{shown} file staged", "{shown} files staged", shown = crate::diff::at_least(count, cut)),
     }
 }
 
 /// How many files are in conflict, in the words of the foot that says so before anything else. Where git's answer was cut (`cut`) there
 /// are at least that many (b52).
 pub(super) fn conflicts_to_settle(count: usize, cut: bool) -> String {
-    format!("{} conflict{} to settle first", crate::diff::at_least(count, cut), if count == 1 && !cut { "" } else { "s" })
+    tr_n!(if cut { 0 } else { count }, "{shown} conflict to settle first", "{shown} conflicts to settle first", shown = crate::diff::at_least(count, cut))
 }
 
 // ---- push and pull -----------------------------------------------------------------
@@ -694,9 +701,9 @@ pub(super) struct PushRow {
 pub(super) fn pushed_note(value: &Value, what: &Do) -> Option<String> {
     let pushed = field::<gitops::Pushed>(value, "pushed")?;
     Some(match (pushed.up_to_date, matches!(what, Do::Push { first: true })) {
-        (true, _) => format!("{} is up to date on {}", pushed.branch, pushed.remote),
-        (false, true) => format!("Pushed {} to {}, and it follows it now", pushed.branch, pushed.remote),
-        (false, false) => format!("Pushed {} to {}", pushed.branch, pushed.remote),
+        (true, _) => tr_f!("{} is up to date on {}", pushed.branch, pushed.remote),
+        (false, true) => tr_f!("Pushed {} to {}, and it follows it now", pushed.branch, pushed.remote),
+        (false, false) => tr_f!("Pushed {} to {}", pushed.branch, pushed.remote),
     })
 }
 
@@ -704,16 +711,16 @@ pub(super) fn push_row(branch: &gitops::Branch) -> PushRow {
     let name = branch.name.clone();
     let followed = branch.upstream.clone();
     let block = if branch.detached() {
-        Some("HEAD is not on a branch: switch to one to push")
+        Some(tr!("HEAD is not on a branch: switch to one to push"))
     } else if branch.oid.is_none() {
-        Some("There is no commit to push yet")
+        Some(tr!("There is no commit to push yet"))
     } else if followed.is_some() && branch.ahead == 0 {
-        Some("Nothing new to push: it is up to date")
+        Some(tr!("Nothing new to push: it is up to date"))
     } else {
         None
     };
     PushRow {
-        branch: name.clone().unwrap_or_else(|| if branch.oid.is_some() { "detached HEAD".to_string() } else { "no commits yet".to_string() }),
+        branch: name.clone().unwrap_or_else(|| if branch.oid.is_some() { tr!("detached HEAD").to_string() } else { tr!("no commits yet").to_string() }),
         counts: followed.as_ref().map(|_| format!("\u{2191}{} \u{2193}{}", branch.ahead, branch.behind)),
         first: followed.is_none() && name.is_some() && branch.oid.is_some(),
         block,
@@ -735,17 +742,17 @@ pub(super) fn explain(error: &gitops::Error) -> (String, Option<String>) {
     }
     let (words, command): (String, Option<&str>) = match error {
         Error::NoIdentity => (
-            "Git does not know who you are, so it cannot sign a commit.".into(),
+            tr!("Git does not know who you are, so it cannot sign a commit.").into(),
             Some("git config --global user.name \"Your Name\" && git config --global user.email you@example.com"),
         ),
-        Error::NoRemote => ("This project has no remote to push to.".into(), Some("git remote add origin URL")),
-        Error::Auth { .. } => ("The remote did not accept who git is.".into(), Some("gh auth login")),
-        Error::GhNotSignedIn => ("gh is not signed in.".into(), Some("gh auth login")),
-        Error::GhMissing => ("gh, the GitHub command line, is not installed.".into(), Some("brew install gh")),
+        Error::NoRemote => (tr!("This project has no remote to push to.").into(), Some("git remote add origin URL")),
+        Error::Auth { .. } => (tr!("The remote did not accept who git is.").into(), Some("gh auth login")),
+        Error::GhNotSignedIn => (tr!("gh is not signed in.").into(), Some("gh auth login")),
+        Error::GhMissing => (tr!("gh, the GitHub command line, is not installed.").into(), Some("brew install gh")),
         Error::NotFastForward { .. } => {
-            ("This branch and the one it follows have each moved: merge or rebase in a terminal.".into(), Some("git pull --rebase"))
+            (tr!("This branch and the one it follows have each moved: merge or rebase in a terminal.").into(), Some("git pull --rebase"))
         }
-        Error::Rejected { .. } => ("The remote has commits that this branch does not: pull first.".into(), None),
+        Error::Rejected { .. } => (tr!("The remote has commits that this branch does not: pull first.").into(), None),
         other => (other.to_string(), None),
     };
     (words, command.map(str::to_string))
@@ -793,7 +800,7 @@ fn base_of(pr: &gitops::Pr) -> &str {
 /// The sentence for a pull request that conflicts with its base: the Board's card says it of a task that is done (`overview::merge::line_of`),
 /// and the popover of the chip says it over the list of the checks.
 pub(super) fn conflict_said(pr: &gitops::Pr) -> String {
-    format!("Conflicts with {}: it cannot be merged yet", base_of(pr))
+    tr_f!("Conflicts with {}: it cannot be merged yet", base_of(pr))
 }
 
 impl Light {
@@ -809,13 +816,12 @@ impl Light {
 
 /// What the checks come to, in words.
 pub(super) fn checks_said(checks: &Checks) -> String {
-    let count = |count: usize, what: &str| if count == 1 { format!("1 check {what}") } else { format!("{count} checks {what}") };
     match checks.summary {
-        Summary::Passing => "all checks passed".to_string(),
-        Summary::Failing(count_) => count(count_, "failing"),
-        Summary::Pending(count_) => count(count_, "running"),
-        Summary::None => "no checks".to_string(),
-        Summary::Unknown => "what the checks say is not known".to_string(),
+        Summary::Passing => tr!("all checks passed").to_string(),
+        Summary::Failing(count) => tr_n!(count, "{n} check failing", "{n} checks failing"),
+        Summary::Pending(count) => tr_n!(count, "{n} check running", "{n} checks running"),
+        Summary::None => tr!("no checks").to_string(),
+        Summary::Unknown => tr!("what the checks say is not known").to_string(),
     }
 }
 
@@ -823,32 +829,36 @@ pub(super) fn checks_said(checks: &Checks) -> String {
 /// since the checks cannot make it mergeable), and what the checks come to.
 pub(super) fn pr_said(pr: &gitops::Pr) -> String {
     let state = match pr.state {
-        gitops::PrState::Open if pr.draft => "draft",
-        gitops::PrState::Open => "open",
-        gitops::PrState::Closed => "closed",
-        gitops::PrState::Merged => "merged",
+        gitops::PrState::Open if pr.draft => tr!("draft"),
+        gitops::PrState::Open => tr!("open"),
+        gitops::PrState::Closed => tr!("closed"),
+        gitops::PrState::Merged => tr!("merged"),
     };
-    let conflict = if conflicts_with_base(pr) { format!(", conflicts with {}", base_of(pr)) } else { String::new() };
-    format!("#{} {state}{conflict}, {}", pr.number, checks_said(&pr.checks))
+    let checks = checks_said(&pr.checks);
+    if conflicts_with_base(pr) {
+        tr_f!("#{} {state}, conflicts with {}, {checks}", pr.number, base_of(pr), state = state, checks = checks)
+    } else {
+        tr_f!("#{} {state}, {checks}", pr.number, state = state, checks = checks)
+    }
 }
 
 pub(super) fn check_word(state: CheckState) -> &'static str {
     match state {
-        CheckState::Passed => "passed",
-        CheckState::Failed => "failed",
-        CheckState::Pending => "running",
-        CheckState::Skipped => "skipped",
-        CheckState::Cancelled => "cancelled",
-        CheckState::Unknown => "unknown",
+        CheckState::Passed => tr!("passed"),
+        CheckState::Failed => tr!("failed"),
+        CheckState::Pending => tr!("running"),
+        CheckState::Skipped => tr!("skipped"),
+        CheckState::Cancelled => tr!("cancelled"),
+        CheckState::Unknown => tr!("unknown"),
     }
 }
 
 /// `checked just now`, `last checked 5m ago`: how long it is since GitHub was asked, in a few words.
 pub(super) fn checked_said(since: Option<Duration>) -> String {
-    let Some(since) = since else { return "not checked yet".to_string() };
+    let Some(since) = since else { return tr!("not checked yet").to_string() };
     match since.as_secs() {
-        0..60 => "checked just now".to_string(),
-        secs => format!("last checked {}", crate::elapsed::ago(secs)),
+        0..60 => tr!("checked just now").to_string(),
+        secs => tr_f!("last checked {}", crate::elapsed::ago(secs)),
     }
 }
 
@@ -1073,7 +1083,7 @@ pub(super) struct Halfway {
 }
 
 /// Why the Commit buttons do nothing while a switch stands halfway, in the words of their tooltip.
-pub(super) const HALFWAY_BLOCK: &str = "The switch stopped halfway: put the files back first";
+pub(super) const HALFWAY_BLOCK: &str = tr_const!("The switch stopped halfway: put the files back first");
 
 /// Everything that the Changes view keeps beyond what git says.
 #[derive(Default)]
@@ -1350,7 +1360,7 @@ impl Ship {
 impl Workspace {
     /// Where git is run for the project that is shown, and its folder; why not, when it cannot be.
     pub(super) fn ship_target(&self) -> Result<(Place, PathBuf), String> {
-        let tree = self.files.tree.as_ref().ok_or_else(|| "There is no folder to show.".to_string())?;
+        let tree = self.files.tree.as_ref().ok_or_else(|| tr!("There is no folder to show.").to_string())?;
         let root = tree.root().to_path_buf();
         Ok((place_of(&self.config, self.machine.as_deref())?, root))
     }
@@ -1521,7 +1531,7 @@ impl Workspace {
 
     /// The same for the project of the pane `id` (the Thread's pill over the field turns itself off by it), as the words of the tooltip that say why.
     pub(in crate::workspace) fn halfway_words_of(&self, id: PaneId) -> Option<String> {
-        self.files.card.ship.halfway.get(&self.branch_folder_of(id)?).map(|_| HALFWAY_BLOCK.to_string())
+        self.files.card.ship.halfway.get(&self.branch_folder_of(id)?).map(|_| tr!(HALFWAY_BLOCK).to_string())
     }
 
     /// After a look at the folder: while a switch stands halfway in it, asks whether it still does. The answer is what ends it: whole means that the person
@@ -1686,7 +1696,7 @@ impl Workspace {
             }
         }
         if self.files.open && self.files.card.view == card::View::Changes && self.files.card.ship.message.is_none() {
-            let message = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(2, 6).placeholder(format!("Message ({} commits)", commit_key())));
+            let message = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(2, 6).placeholder(tr_f!("Message ({} commits)", commit_key())));
             let typing = cx.subscribe_in(&message, window, |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::PressEnter { secondary: true, .. } => this.ship_commit(window, cx),
                 InputEvent::Change => {
@@ -1876,7 +1886,7 @@ impl Workspace {
                     }
                     Do::Pull => {
                         let pulled = field::<gitops::Pulled>(&value, "pulled");
-                        let note = if pulled.is_some_and(|pulled| pulled.up_to_date) { "Already up to date" } else { "Pulled, as a fast-forward" };
+                        let note = if pulled.is_some_and(|pulled| pulled.up_to_date) { tr!("Already up to date") } else { tr!("Pulled, as a fast-forward") };
                         ship.noted(&root, Some(note.to_string()));
                         ship.stale = true;
                     }
@@ -2020,7 +2030,7 @@ impl Workspace {
         let ship = &self.files.card.ship;
         // A folder that holds the files of another branch under this one: a commit would put them on this one.
         if self.halfway_standing().is_some() {
-            return Some(HALFWAY_BLOCK);
+            return Some(tr!(HALFWAY_BLOCK));
         }
         commit_block(ship.staged(), ship.conflicts(), self.ship_text(cx).trim().is_empty(), ship.amend, ship.busy.is_some())
     }
@@ -2092,7 +2102,7 @@ impl Workspace {
 
     pub(super) fn ship_push(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(read) = self.files.card.ship.read.as_ref() else {
-            cx.emit(WorkspaceEvent::Tell("Git has not said where the branch stands yet: try again in a moment".to_string()));
+            cx.emit(WorkspaceEvent::Tell(tr!("Git has not said where the branch stands yet: try again in a moment").to_string()));
             return;
         };
         let row = push_row(&read.status.branch);
@@ -2153,8 +2163,8 @@ impl Workspace {
             Some(error @ (gitops::Error::GhMissing | gitops::Error::GhNotSignedIn | gitops::Error::NoGithubRemote)) => Some(error.clone()),
             _ => None,
         };
-        let title = cx.new(|cx| Field::new("Title", theme, 13.0, window, cx));
-        let body = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(3, 8).placeholder("What it is, and why (optional)"));
+        let title = cx.new(|cx| Field::new(tr!("Title"), theme, 13.0, window, cx));
+        let body = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(3, 8).placeholder(tr!("What it is, and why (optional)")));
         let typing = vec![cx.subscribe_in(&title, window, |this, _, _: &FieldEvent, _, cx| {
             if let Some(sheet) = this.files.card.ship.sheet.as_mut()
                 && matches!(sheet.state, SheetState::Failed(_))
@@ -2295,7 +2305,7 @@ impl Workspace {
 
     pub(super) fn ship_copy(&mut self, text: String, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        cx.emit(WorkspaceEvent::Tell("Copied".to_string()));
+        cx.emit(WorkspaceEvent::Tell(tr!("Copied").to_string()));
     }
 
     pub(super) fn ship_toggle_chip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2342,7 +2352,7 @@ impl Workspace {
         }
         let Ok((place, root)) = self.ship_target() else { return };
         let theme = self.theme;
-        let query = cx.new(|cx| Field::new("Find a branch, or name a new one", theme, 12.0, window, cx));
+        let query = cx.new(|cx| Field::new(tr!("Find a branch, or name a new one"), theme, 12.0, window, cx));
         let typing = cx.subscribe_in(&query, window, |_, _, _: &FieldEvent, _, cx| cx.notify());
         let keys = query.read(cx).focus.clone();
         let asked = root.clone();
@@ -2505,7 +2515,7 @@ impl Workspace {
         let text = failure_message(&check, &log);
         if self.who(cx).0 == Who::Nobody {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
-            cx.emit(WorkspaceEvent::Tell("No agent is open: the failure of the check was copied to the clipboard".to_string()));
+            cx.emit(WorkspaceEvent::Tell(tr!("No agent is open: the failure of the check was copied to the clipboard").to_string()));
         } else {
             self.send_to_agent(Send::Ask(text), window, cx);
         }
@@ -2751,10 +2761,10 @@ pub(super) fn trunk_of(branches: &[gitops::BranchRef]) -> Option<String> {
 /// read as if they were two.
 pub(super) fn base_words(branch: &str, bases: &[String], trunk: Option<&str>, reading: bool) -> String {
     match (reading, bases.is_empty(), trunk) {
-        (true, _, _) => "Reading the branches\u{2026}".to_string(),
-        (false, false, _) => format!("{branch} into"),
-        (false, true, Some(trunk)) => format!("Into {trunk}, the default branch"),
-        (false, true, None) => "Into the default branch of the project".to_string(),
+        (true, _, _) => tr!("Reading the branches\u{2026}").to_string(),
+        (false, false, _) => tr_f!("{branch} into", branch = branch),
+        (false, true, Some(trunk)) => tr_f!("Into {trunk}, the default branch", trunk = trunk),
+        (false, true, None) => tr!("Into the default branch of the project").to_string(),
     }
 }
 

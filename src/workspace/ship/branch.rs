@@ -666,7 +666,7 @@ impl Workspace {
     pub(in crate::workspace) fn branch_ask_agent(&mut self, ask: super::git_asks::Ask, root: &Path, window: &mut Window, cx: &mut Context<Self>) {
         match self.branch_git(root) {
             Some(git) => self.ask_the_agent_of(ask, &git, window, cx),
-            None => self.say_here("That ask does not fit the project as it is now.".to_string(), true, cx),
+            None => self.say_here(tr!("That ask does not fit the project as it is now.").to_string(), true, cx),
         }
     }
 }
