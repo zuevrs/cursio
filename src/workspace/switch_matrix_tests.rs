@@ -702,11 +702,9 @@ fn back_while_opening(cx: &mut TestAppContext, product: Product, pane: PaneId) -
 
 #[gpui_kit::test]
 fn a_press_back_while_the_screen_is_still_opening_goes_to_the_thread_in_the_same_session_for_every_agent(cx: &mut TestAppContext) {
-    let mut pane: PaneId = 2400;
     let mut red = Vec::new();
-    for &product in Product::all() {
+    for (pane, &product) in (2400..).zip(Product::all()) {
         let found = back_while_opening(cx, product, pane);
-        pane += 1;
         let row = format!(
             "| {:<8} | {:<62} | {} |",
             product.key(),
