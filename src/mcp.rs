@@ -483,7 +483,7 @@ impl Arg {
                     // A field that is not one of the record's is an error that names the ones it has, as a tool that is `strict` does: a misspelt
                     // field that was let be would be a start that quietly does something else.
                     if let Some(unknown) = record.keys().find(|key| !fields.contains(&key.as_str())) {
-                        let unknown: String = unknown.chars().take(40).collect();
+                        let unknown = crate::graphemes::head(unknown, 40);
                         return Err(format!("{} {} has {unknown:?}, which it does not take (it takes: {})", item_word(name), at + 1, fields.join(", ")));
                     }
                     let mut out = Map::new();
@@ -541,7 +541,7 @@ impl Params {
             && let Some(unknown) = map.keys().find(|key| !args.iter().any(|arg| arg.name == key.as_str()))
         {
             let names: Vec<&str> = args.iter().map(|arg| arg.name).collect();
-            let unknown: String = unknown.chars().take(40).collect();
+            let unknown = crate::graphemes::head(unknown, 40);
             return Err(format!("{unknown:?} is not an argument of this tool (it takes: {})", names.join(", ")));
         }
         Params::check(args, given)
@@ -4013,6 +4013,7 @@ mod tests {
     mod next_work_words;
     mod handshake;
     mod handshake_fallback;
+    mod unknown_names_cut;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
