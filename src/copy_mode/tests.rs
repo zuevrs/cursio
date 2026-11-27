@@ -746,3 +746,95 @@ fn control_and_alt_that_type_nothing_and_a_macs_control_with_option_are_read_as_
     let press = Press::of(&altgr("7", "{"));
     assert_eq!((press.ctrl, press.other), (true, true));
 }
+
+// ---- the ten lines of the palette (b4267): each is done by the function of its key --------------------------------------------------------
+
+/// A screen with the mode begun, a find made (so that `;` has one) and a selection started: the state in which each line is done, once as the line and once as its key.
+fn prepared() -> (Term<Quiet>, State) {
+    let (mut term, mut state) = begun(30, 5, "banana split\r\nmore banana");
+    press(&mut state, &mut term, "g g f a v");
+    (term, state)
+}
+
+/// What a press or a line came to: where the cursor is, what is selected as text, what the badge says, and what the pane does next.
+fn outcome(term: &Term<Quiet>, state: &State, step: Step) -> (Point, Option<String>, Status, Step) {
+    (cursor(term), selected(term), state.status(term), step)
+}
+
+#[test]
+fn each_line_of_the_palette_does_what_its_key_does_by_the_same_function() {
+    let pairs = [(PaletteLine::Exit, "q"), (PaletteLine::Search, "/"), (PaletteLine::Find, "f"), (PaletteLine::RepeatFind, ";"), (PaletteLine::Select, "v"), (PaletteLine::SwapEnds, "o"), (PaletteLine::Copy, "y")];
+    for (line, key) in pairs {
+        let action = line.action().expect("a line that a key does");
+        assert!(TABLE.iter().any(|bind| !bind.ctrl && bind.key == key && bind.action == action), "{line:?} is not what {key} does");
+        let (mut by_line, mut state) = prepared();
+        let step = state.line(&mut by_line, line);
+        let from_line = outcome(&by_line, &state, step);
+        let (mut by_key, mut state) = prepared();
+        let step = press(&mut state, &mut by_key, key);
+        assert_eq!(from_line, outcome(&by_key, &state, step), "{line:?} and {key}");
+    }
+    // The state that they are tried in is one where they do something: a find that goes on moves the cursor, and a copy ends the mode.
+    let (mut term, mut state) = prepared();
+    assert_eq!(cursor(&term), at(0, 1));
+    state.line(&mut term, PaletteLine::RepeatFind);
+    assert_eq!(cursor(&term), at(0, 3), "the find that was made goes on to the next `a`");
+    assert_eq!(state.line(&mut term, PaletteLine::Copy), Step::Leave { copy: true });
+}
+
+#[test]
+fn the_line_that_moves_the_cursor_does_the_next_key_as_a_motion_and_gives_up_on_any_other() {
+    for keys in ["w", "$", "k", "G", "g g", "ctrl-u"] {
+        let (mut by_line, mut state) = prepared();
+        state.line(&mut by_line, PaletteLine::Move);
+        let step = press(&mut state, &mut by_line, keys);
+        let from_line = outcome(&by_line, &state, step);
+        let (mut by_key, mut state) = prepared();
+        let step = press(&mut state, &mut by_key, keys);
+        assert_eq!(from_line, outcome(&by_key, &state, step), "{keys}");
+    }
+    // Not a motion: nothing is done, and the line is spent, so the key after it is a key of the table as it is.
+    let (mut term, mut state) = prepared();
+    state.line(&mut term, PaletteLine::Move);
+    assert_eq!(press(&mut state, &mut term, "y"), Step::Stay, "a key that is not a motion is not done after the line");
+    assert!(selected(&term).is_some(), "and the selection is still there");
+    assert_eq!(press(&mut state, &mut term, "y"), Step::Leave { copy: true }, "the line is spent: the next key is its own");
+}
+
+#[test]
+fn the_line_that_types_a_count_takes_the_next_digits_as_one_and_the_first_other_key_as_its_own() {
+    let rows = "abcdefgh\r\nabcdefgh\r\nabcdefgh\r\nabcdefgh\r\nabcdefgh\r\nabcdefgh";
+    for keys in ["3 j", "1 2 k", "2 l"] {
+        let (mut by_line, mut state) = begun(30, 20, rows);
+        press(&mut state, &mut by_line, "g g j j");
+        state.line(&mut by_line, PaletteLine::Count);
+        let step = press(&mut state, &mut by_line, keys);
+        let from_line = outcome(&by_line, &state, step);
+        let (mut by_key, mut state) = begun(30, 20, rows);
+        press(&mut state, &mut by_key, "g g j j");
+        let step = press(&mut state, &mut by_key, keys);
+        assert_eq!(from_line, outcome(&by_key, &state, step), "{keys}");
+    }
+    // The one difference: a `0` that comes first is a digit of the count after the line, and the key of the start of the line without it.
+    let walk = |counting: bool| {
+        let (mut term, mut state) = begun(30, 20, rows);
+        press(&mut state, &mut term, "g g j l l l");
+        if counting {
+            state.line(&mut term, PaletteLine::Count);
+        }
+        press(&mut state, &mut term, "0 j");
+        cursor(&term)
+    };
+    assert_eq!(walk(false), at(2, 0), "0 goes to the start of the line, then j goes down");
+    assert_eq!(walk(true), at(2, 3), "after the line 0 is a digit, and j goes down once with the column where it was");
+}
+
+#[test]
+fn the_line_that_enters_has_no_key_and_leaves_a_mode_that_is_on_as_it_is() {
+    assert_eq!(PaletteLine::Enter.action(), None, "no key of the mode begins it: the pane's own key does");
+    assert_eq!((PaletteLine::Move.action(), PaletteLine::Count.action()), (None, None), "the two that wait for a key have none to name");
+    let (mut term, mut state) = prepared();
+    let before = outcome(&term, &state, Step::Stay);
+    let step = state.line(&mut term, PaletteLine::Enter);
+    assert_eq!(outcome(&term, &state, step), before);
+}

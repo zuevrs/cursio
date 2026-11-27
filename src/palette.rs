@@ -791,6 +791,28 @@ pub enum Command {
     /// pane, a handle to pull, how far back, and `Live`. It is listed over a Terminal pane when the server reads the question that asks for the tape, and has no key of its own; the row says `Hide replay bar`
     /// while the bar is open.
     ToggleReplayBar,
+    /// The ten lines for copy mode that Rex Beta's palette has (b4267, `copy_mode::PaletteLine`): each is what a key of the mode does, done by the same function, and none has a key of its own (a person may give
+    /// one on the Keyboard page). They are listed while a Terminal pane has the keyboard, and a line that needs the mode takes the pane into it first. This one begins the mode, and leaves one that is on as it is
+    /// (`Copy mode` is the one line that goes both ways).
+    CopyModeEnter,
+    /// `q`: ends copy mode and puts the pane back where it was scrolled to.
+    CopyModeExit,
+    /// The next key moves the cursor, as it does anywhere in the mode.
+    CopyModeMove,
+    /// `/`: the line that a search of the whole history is typed in.
+    CopyModeSearch,
+    /// `f`: a letter to go to in the line.
+    CopyModeFind,
+    /// `;`: the last find again.
+    CopyModeRepeatFind,
+    /// `v`: a selection by character from the cursor, or its end.
+    CopyModeSelect,
+    /// `o`: the cursor goes to the other end of the selection.
+    CopyModeSwapEnds,
+    /// The next keys are the digits of a count for the next move.
+    CopyModeCount,
+    /// `y`: copies the selection and ends the mode.
+    CopyModeCopy,
 }
 
 impl Command {
@@ -1069,6 +1091,16 @@ impl Command {
         Command::MovePutAwayWindows,
         Command::NavButtons,
         Command::ToggleReplayBar,
+        Command::CopyModeEnter,
+        Command::CopyModeExit,
+        Command::CopyModeMove,
+        Command::CopyModeSearch,
+        Command::CopyModeFind,
+        Command::CopyModeRepeatFind,
+        Command::CopyModeSelect,
+        Command::CopyModeSwapEnds,
+        Command::CopyModeCount,
+        Command::CopyModeCopy,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1351,6 +1383,16 @@ impl Command {
             Command::MovePutAwayWindows => tr_const!("Move put-away windows..."),
             Command::NavButtons => tr_const!("Show back and forward buttons"),
             Command::ToggleReplayBar => tr_const!("Show replay bar"),
+            Command::CopyModeEnter => tr_const!("Copy mode: enter"),
+            Command::CopyModeExit => tr_const!("Copy mode: exit"),
+            Command::CopyModeMove => tr_const!("Copy mode: move cursor"),
+            Command::CopyModeSearch => tr_const!("Copy mode: search"),
+            Command::CopyModeFind => tr_const!("Copy mode: find character"),
+            Command::CopyModeRepeatFind => tr_const!("Copy mode: repeat find"),
+            Command::CopyModeSelect => tr_const!("Copy mode: select"),
+            Command::CopyModeSwapEnds => tr_const!("Copy mode: swap selection ends"),
+            Command::CopyModeCount => tr_const!("Copy mode: type count"),
+            Command::CopyModeCopy => tr_const!("Copy mode: copy"),
         }
     }
 
@@ -1404,8 +1446,37 @@ impl Command {
             Command::ClearBuildOutput => Some(tr!("Takes target and .next out of the task's Worktree")),
             Command::RunTask => Some(tr!("Starts the dev command in the task's Worktree on a port of its own, and opens the Browser on it")),
             Command::CleanUpBranches => Some(tr!("Lists merged branches and those whose upstream is gone, to delete the ticked ones")),
+            // The ten lines of copy mode: one sentence each, which says what the line does and which key of the mode does the same (b4267).
+            Command::CopyModeEnter => Some(tr!("Puts the Terminal pane in front into copy mode: a cursor that the keys move over its screen and history")),
+            Command::CopyModeExit => Some(tr!("Leaves copy mode and puts the pane back where it was scrolled to, as q does")),
+            Command::CopyModeMove => Some(tr!("Moves the cursor with the next key: the arrows or h j k l, w b e, 0 and $, gg and G")),
+            Command::CopyModeSearch => Some(tr!("Opens the line that a search of the whole history is typed in, as / does")),
+            Command::CopyModeFind => Some(tr!("Waits for a letter and moves the cursor to it in the line, as f does")),
+            Command::CopyModeRepeatFind => Some(tr!("Goes on to the next one of the letter last looked for in the line, as ; does")),
+            Command::CopyModeSelect => Some(tr!("Starts a selection by character at the cursor, or lets it go, as v does")),
+            Command::CopyModeSwapEnds => Some(tr!("Moves the cursor to the other end of the selection, as o does")),
+            Command::CopyModeCount => Some(tr!("Takes the next digits as a number that the next move is done that many times for")),
+            Command::CopyModeCopy => Some(tr!("Copies the selection and ends copy mode, as y does")),
             _ => None,
         }
+    }
+
+    /// The line of copy mode that the command is (`copy_mode::PaletteLine`, b4267): the ten commands that the palette lists for it, and none for any other.
+    pub fn copy_mode_line(self) -> Option<crate::copy_mode::PaletteLine> {
+        use crate::copy_mode::PaletteLine;
+        Some(match self {
+            Command::CopyModeEnter => PaletteLine::Enter,
+            Command::CopyModeExit => PaletteLine::Exit,
+            Command::CopyModeMove => PaletteLine::Move,
+            Command::CopyModeSearch => PaletteLine::Search,
+            Command::CopyModeFind => PaletteLine::Find,
+            Command::CopyModeRepeatFind => PaletteLine::RepeatFind,
+            Command::CopyModeSelect => PaletteLine::Select,
+            Command::CopyModeSwapEnds => PaletteLine::SwapEnds,
+            Command::CopyModeCount => PaletteLine::Count,
+            Command::CopyModeCopy => PaletteLine::Copy,
+            _ => return None,
+        })
     }
 
     /// Whether it sets something that the settings hold, so that `set ` lists it with the switches of the pages (`build106`, t3): the look, the
@@ -1529,6 +1600,16 @@ impl Command {
             | Command::CopyVersionInfo
             | Command::CopyDiagnostics
             | Command::ToggleReplayBar
+            | Command::CopyModeEnter
+            | Command::CopyModeExit
+            | Command::CopyModeMove
+            | Command::CopyModeSearch
+            | Command::CopyModeFind
+            | Command::CopyModeRepeatFind
+            | Command::CopyModeSelect
+            | Command::CopyModeSwapEnds
+            | Command::CopyModeCount
+            | Command::CopyModeCopy
             | Command::TogglePaneStyle
             | Command::ToggleExtendedPalette
             | Command::HideTabListUntilNeeded
@@ -2122,6 +2203,16 @@ impl Command {
             Command::MovePutAwayWindows => tr_const!("put away windows floating minimized minimised hidden strip capsules chips taskbar corner move top bottom left right panes"),
             Command::NavButtons => tr_const!("show hide back forward buttons capsule arrows chevrons history navigate places previous next tabs bar list sidebar appearance settings"),
             Command::ToggleReplayBar => tr_const!("replay scrub rewind back earlier past history tape timeline slider handle live now agent screen pane bar show hide"),
+            Command::CopyModeEnter
+            | Command::CopyModeExit
+            | Command::CopyModeMove
+            | Command::CopyModeSearch
+            | Command::CopyModeFind
+            | Command::CopyModeRepeatFind
+            | Command::CopyModeSelect
+            | Command::CopyModeSwapEnds
+            | Command::CopyModeCount
+            | Command::CopyModeCopy => tr_const!("copy mode vim vi keyboard select selection visual yank mark cursor search find scrollback history tmux wezterm"),
         }
     }
 }

@@ -13,6 +13,10 @@
 //! (`SwapEnds`), yank (`Yank`), copy to line end (`YankToLineEnd`), count (`Count`), find (`Find`), find again (`FindAgain`), search (`Search`) and search again
 //! (`SearchAgain`); entering the mode is the pane's own command (`copy-mode`), which is why it is not one of these.
 //!
+//! The palette lists ten lines for the mode (b4267, `PaletteLine`: the ten that Rex Beta's palette has): each is what a key of the table does and is done by the very same `State::run`, so that a
+//! line and its key cannot part, and none has a key of its own. Two of them take what they need from the next key, as the palette cannot hand a line an argument: `PaletteLine::Move` waits for a
+//! key that moves the cursor and `PaletteLine::Count` for the digits of a count.
+//!
 //! This file knows no window. A press arrives as a `Press` (`Press::of` reads GPUI's keystroke), `State::press` does it to the screen it is given and says what the
 //! pane is to do next (`Step`), and `State::status` says what the pane's badge is to show. GPUI names a key by the Latin letter of its place even on a Russian
 //! keyboard (`always_use_command_layout` of its macOS platform), so the table needs no twin for a layout; what a key TYPES (`Press::text`) is what a search or a
@@ -286,6 +290,47 @@ pub enum Step {
     Leave { copy: bool },
 }
 
+/// A line of the palette for copy mode (b4267): the ten that Rex Beta's palette lists. Each is what a key of the table does, except the two that wait for the next key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaletteLine {
+    /// Begins the mode: the pane does that, with `State::begin`, and a line that comes to a pane that is in the mode already leaves it as it is.
+    Enter,
+    /// `q`: ends the mode and puts the pane back.
+    Exit,
+    /// The next key is a motion (any key of the table that moves the cursor, `gg` too) and is done as it is anywhere; another key gives the line up.
+    Move,
+    /// `/`: opens the line that a search is typed in.
+    Search,
+    /// `f`: waits for a letter and goes to it in the line.
+    Find,
+    /// `;`: the last find again.
+    RepeatFind,
+    /// `v`: begins a selection by character, or lets the one there is go.
+    Select,
+    /// `o`: the cursor goes to the other end of the selection.
+    SwapEnds,
+    /// The next keys are the digits of a count, the first `0` one of them; the first key that is not a digit is a key of the table as it is.
+    Count,
+    /// `y`: copies the selection and ends the mode.
+    Copy,
+}
+
+impl PaletteLine {
+    /// The action of the key that does what the line does: none for `Enter`, which no key of the mode does, and for the two that wait for the next key.
+    pub fn action(self) -> Option<Action> {
+        match self {
+            PaletteLine::Exit => Some(Action::Exit),
+            PaletteLine::Search => Some(Action::Search { way: FORWARD }),
+            PaletteLine::Find => Some(Action::Find { way: FORWARD, till: false }),
+            PaletteLine::RepeatFind => Some(Action::FindAgain { opposite: false }),
+            PaletteLine::Select => Some(Action::Select(Kind::Char)),
+            PaletteLine::SwapEnds => Some(Action::SwapEnds),
+            PaletteLine::Copy => Some(Action::Yank),
+            PaletteLine::Enter | PaletteLine::Move | PaletteLine::Count => None,
+        }
+    }
+}
+
 /// What a search or a find has to say that is not a place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Note {
@@ -311,6 +356,10 @@ enum Waiting {
     Find { way: Way, till: bool },
     /// The words of a search, as far as they are typed.
     Prompt { way: Way, text: String },
+    /// The line `Move` asked for a motion (`PaletteLine::Move`).
+    Motion,
+    /// The line `Count` asked for the digits of a count (`PaletteLine::Count`).
+    Digits,
 }
 
 /// The last find, for `;` and `,`.
@@ -402,7 +451,7 @@ impl State {
             Waiting::Prompt { way, text } => (Some((*way, text.clone())), None, false),
             Waiting::Find { way, till } => (None, Some((*way, *till)), false),
             Waiting::Top => (None, None, true),
-            Waiting::Nothing => (None, None, false),
+            Waiting::Nothing | Waiting::Motion | Waiting::Digits => (None, None, false),
         };
         Status {
             selecting: selecting(term),
@@ -437,6 +486,24 @@ impl State {
                 }
                 return Step::Stay;
             }
+            // `PaletteLine::Move`: a key that moves the cursor is done as it is anywhere (the first `g` of `gg` waits for its second as usual), and any other key gives the line up.
+            Waiting::Motion => {
+                return match lookup(press) {
+                    Some(action @ (Action::Move(_) | Action::Top)) => self.run(term, action),
+                    _ => {
+                        self.count = None;
+                        Step::Stay
+                    }
+                };
+            }
+            // `PaletteLine::Count`: the digits are the count, the first `0` one of them; a key that is not a digit ends the line and is a key of the table as it is.
+            Waiting::Digits => {
+                if let Some(Action::Count(digit)) = lookup(press) {
+                    self.count = Some((self.count.unwrap_or(0) * 10 + u32::from(digit)).min(MOST));
+                    self.waiting = Waiting::Digits;
+                    return Step::Stay;
+                }
+            }
             Waiting::Nothing => {}
         }
         match lookup(press) {
@@ -447,6 +514,25 @@ impl State {
                 Step::Stay
             }
         }
+    }
+
+    /// Does a line of the palette to the screen (`PaletteLine`): the action of the key that does what the line does goes through `run`, as that key's press does, so that the two are one. A key that
+    /// was waited for (a letter to find, the words of a search) is given up for the line. `Enter` leaves a mode that is on as it is, and `Move` and `Count` wait for their next key.
+    pub fn line<T: EventListener>(&mut self, term: &mut Term<T>, line: PaletteLine) -> Step {
+        self.note = None;
+        keep_in_grid(term);
+        self.waiting = Waiting::Nothing;
+        match line {
+            PaletteLine::Move => self.waiting = Waiting::Motion,
+            PaletteLine::Count => self.waiting = Waiting::Digits,
+            PaletteLine::Enter => {}
+            _ => {
+                if let Some(action) = line.action() {
+                    return self.run(term, action);
+                }
+            }
+        }
+        Step::Stay
     }
 
     fn run<T: EventListener>(&mut self, term: &mut Term<T>, action: Action) -> Step {
