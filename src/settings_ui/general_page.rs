@@ -24,7 +24,8 @@ pub(super) const APP_ICON_WORDS: &str = "show app icon dock menu bar tray status
 /// The line under `App icon artwork`: what the first word follows. A Mac's row alone, as the Dock is (`mac_only::ABSENT`).
 pub(super) const APP_ICON_ART_ABOUT: &str = tr_const!("Automatic follows the light and dark look of the Mac");
 /// What finds the row `App icon artwork`, beside its title.
-pub(super) const APP_ICON_ART_WORDS: &str = "app icon artwork art picture logo image dock light dark appearance look automatic follow mac theme";
+pub(super) const APP_ICON_ART_WORDS: &str =
+    "app icon artwork art picture logo image dock light dark appearance look automatic follow mac theme colourway colorway colour color ember moss slate orange red green grey gray blue creature mascot";
 
 /// The title, the line under it and the words that find the row of Cursio's icon, in the words of the system the page is drawn for: a Mac has the Dock and the menu bar, so its
 /// row is `Show app icon`; a PC has the tray alone, so its row is the `Tray icon` that it has always been (`terminal_page::menu_bar_title`). The page and the index of its search both read

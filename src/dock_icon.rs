@@ -6,6 +6,8 @@
 //! bundle names an icon of the new form (`CFBundleIconName`, from Icon Composer) macOS 26 and later follow the look by
 //! themselves, so this does nothing there; older systems do not read that form and still get the file for their look from here.
 //! The row `App icon artwork` (`app_icon_art`) puts one of the two files over the look: `choose` sets the light or the dark artwork whatever the Mac is, and Automatic is all of the above.
+//! The three colourways (Ember, Moss, Slate) are pictures that the program carries, not files of the bundle: each is written once into the program's own folder, where the system reads it from,
+//! and is the same on a light Mac and on a dark one. The Dock keeps such an icon only while the app runs: a tile that is pinned to the Dock shows the bundle's own icon again once the app is closed.
 //! A scripted run never gets here (`Shell::set_up_summoning` returns first).
 
 use crate::config::AppIconArt;
@@ -24,16 +26,26 @@ pub fn app_icon_for(dark: bool) -> &'static str {
 }
 
 /// The file in Resources that the Dock shows for the artwork `art` on a Mac that is `system_dark`: Automatic is the one for the Mac's look, Light and Dark are the artwork that was asked for
-/// whatever the look is.
+/// whatever the look is. A colourway has no file there (`carried` is its picture); the file for the Mac's look is what stands in for it when its picture cannot be put in the Dock.
 pub fn icon_file(art: AppIconArt, system_dark: bool) -> &'static str {
     match art {
-        AppIconArt::Auto => app_icon_for(system_dark),
+        AppIconArt::Auto | AppIconArt::Ember | AppIconArt::Moss | AppIconArt::Slate => app_icon_for(system_dark),
         AppIconArt::Light => app_icon_for(false),
         AppIconArt::Dark => app_icon_for(true),
     }
 }
 
-/// The artwork that `app_icon_art` says, as the number it is kept by: 0 Automatic, 1 Light, 2 Dark.
+/// The picture of a colourway, as the PNG that `tools/make_app_icons.py` drew (512 by 512 pixels); none for the three artworks that are files of the bundle.
+pub fn carried(art: AppIconArt) -> Option<&'static [u8]> {
+    match art {
+        AppIconArt::Auto | AppIconArt::Light | AppIconArt::Dark => None,
+        AppIconArt::Ember => Some(include_bytes!("../assets/app-icons/ember.png")),
+        AppIconArt::Moss => Some(include_bytes!("../assets/app-icons/moss.png")),
+        AppIconArt::Slate => Some(include_bytes!("../assets/app-icons/slate.png")),
+    }
+}
+
+/// The artwork that `app_icon_art` says, as the number it is kept by: 0 Automatic, 1 Light, 2 Dark, 3 Ember, 4 Moss, 5 Slate.
 static ART: AtomicU8 = AtomicU8::new(0);
 
 fn art_code(art: AppIconArt) -> u8 {
@@ -41,15 +53,36 @@ fn art_code(art: AppIconArt) -> u8 {
         AppIconArt::Auto => 0,
         AppIconArt::Light => 1,
         AppIconArt::Dark => 2,
+        AppIconArt::Ember => 3,
+        AppIconArt::Moss => 4,
+        AppIconArt::Slate => 5,
+    }
+}
+
+fn art_of(code: u8) -> AppIconArt {
+    match code {
+        1 => AppIconArt::Light,
+        2 => AppIconArt::Dark,
+        3 => AppIconArt::Ember,
+        4 => AppIconArt::Moss,
+        5 => AppIconArt::Slate,
+        _ => AppIconArt::Auto,
     }
 }
 
 fn art_chosen() -> AppIconArt {
-    match ART.load(Ordering::Relaxed) {
-        1 => AppIconArt::Light,
-        2 => AppIconArt::Dark,
-        _ => AppIconArt::Auto,
+    art_of(ART.load(Ordering::Relaxed))
+}
+
+/// The file the system reads the picture of a colourway from: the program writes it into its own folder the first time, and again when the file is not the picture that this build carries
+/// (an update that redraws the icons). `None` when the folder cannot be written, and then the Dock keeps what it has.
+fn carried_file(art: AppIconArt, bytes: &[u8]) -> Option<std::path::PathBuf> {
+    let path = crate::config::data_dir().join("app-icons").join(format!("{}.png", art.word()));
+    if std::fs::read(&path).ok().as_deref() != Some(bytes) {
+        std::fs::create_dir_all(path.parent()?).ok()?;
+        crate::atomic_file::write(&path, bytes, crate::atomic_file::Mode::Usual).ok()?;
     }
+    Some(path)
 }
 
 /// The system's major version (26 for macOS 26.5) from the kernel's product version, or `None` when it cannot be read.
@@ -78,9 +111,22 @@ fn draws_new_icon_itself(major: Option<u32>) -> bool {
     major.is_some_and(|major| major >= 26)
 }
 
-/// Puts the Dock's icon right for the look the Mac has now. Nothing is done when the file is not there.
+/// Puts the Dock's icon right for the artwork that is chosen and the look the Mac has now. Nothing is done when the file is not there.
 fn set_icon(mtm: MainThreadMarker) {
     let app = NSApplication::sharedApplication(mtm);
+    // A colourway is the same picture on a light Mac and on a dark one, so the look is not asked; when its picture cannot be put in the Dock what follows gives the Mac's own.
+    let art = art_chosen();
+    if let Some(bytes) = carried(art) {
+        let image = carried_file(art, bytes).and_then(|path| {
+            let path = NSString::from_str(path.to_str()?);
+            NSImage::initWithContentsOfFile(NSImage::alloc(), &path)
+        });
+        if let Some(image) = image {
+            // SAFETY: a live image, set from the main thread.
+            unsafe { app.setApplicationIconImage(Some(&image)) };
+            return;
+        }
+    }
     // SAFETY: the two names are the system's own statics. `bestMatch` is how a look is told from the others (high contrast
     // and the vibrant looks included), and the list holds the two that Cursio has an icon for.
     let dark = unsafe {
@@ -88,7 +134,7 @@ fn set_icon(mtm: MainThreadMarker) {
         let best = app.effectiveAppearance().bestMatchFromAppearancesWithNames(&looks);
         best.is_some_and(|name| name.isEqualToString(NSAppearanceNameDarkAqua))
     };
-    let name = NSString::from_str(icon_file(art_chosen(), dark));
+    let name = NSString::from_str(icon_file(art, dark));
     let Some(path) = NSBundle::mainBundle().pathForResource_ofType(Some(&name), Some(ns_string!("icns"))) else {
         return;
     };
@@ -121,9 +167,9 @@ fn system_draws_the_icon() -> bool {
     NSBundle::mainBundle().objectForInfoDictionaryKey(ns_string!("CFBundleIconName")).is_some() && draws_new_icon_itself(system_major())
 }
 
-/// Puts the artwork that `app_icon_art` says in the Dock now, and keeps it there (`set_icon` reads it whenever the look changes). Light and Dark are set as the Dock's image, over what the
-/// system draws by itself; Automatic gives the bundle's own icon back where the system draws it, and the file for the Mac's look where it does not. Nothing is done when the choice is
-/// the one that is in the Dock already.
+/// Puts the artwork that `app_icon_art` says in the Dock now, and keeps it there while the app runs (`set_icon` reads it whenever the look changes). Light, Dark and the colourways are set as the
+/// Dock's image, over what the system draws by itself; Automatic gives the bundle's own icon back where the system draws it, and the file for the Mac's look where it does not. Nothing is done
+/// when the choice is the one that is in the Dock already.
 pub fn choose(art: AppIconArt) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
@@ -198,7 +244,35 @@ mod tests {
             assert_eq!(icon_file(AppIconArt::Dark, dark), app_icon_for(true), "Dark is the dark artwork, the Mac dark or not: {dark}");
         }
         let files: std::collections::BTreeSet<&str> = AppIconArt::ALL.iter().flat_map(|art| [false, true].map(|dark| icon_file(*art, dark))).collect();
-        assert_eq!(files.len(), 2, "the two artworks that Cursio has, and no third file: {files:?}");
+        assert_eq!(files.len(), 2, "the two artworks that Cursio has in the bundle, and no third file (a colourway is a picture it carries): {files:?}");
+    }
+
+    /// A colourway is a picture that the program carries and the Dock gets whatever the Mac's look is; the three artworks that are files of the bundle carry nothing. The picture is the PNG that
+    /// the script drew, 512 pixels square in 8 bits of red, green, blue and alpha, and no two colourways have the same one.
+    #[test]
+    fn a_colourway_is_a_picture_the_program_carries_and_the_others_are_files_of_the_bundle() {
+        let mut seen = std::collections::BTreeSet::new();
+        for art in AppIconArt::ALL {
+            let picture = carried(art);
+            assert_eq!(picture.is_some(), art.plate().is_some(), "{art:?}: a colourway carries its picture, the artworks of the bundle do not");
+            let Some(bytes) = picture else { continue };
+            assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{art:?} is a PNG");
+            let be = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().expect("four bytes"));
+            assert_eq!((be(16), be(20), bytes[24], bytes[25]), (512, 512, 8, 6), "{art:?}: width, height, depth and colour type of its header");
+            assert!(seen.insert(bytes), "{art:?}: its picture is its own");
+        }
+        assert_eq!(seen.len(), 3);
+    }
+
+    /// The number that an artwork is kept by is read back as the same artwork, and one that is no artwork's is Automatic.
+    #[test]
+    fn each_artwork_is_read_back_from_the_number_it_is_kept_by() {
+        let codes: std::collections::BTreeSet<u8> = AppIconArt::ALL.iter().map(|art| art_code(*art)).collect();
+        assert_eq!(codes.len(), AppIconArt::ALL.len(), "no two artworks share a number");
+        for art in AppIconArt::ALL {
+            assert_eq!(art_of(art_code(art)), art, "{art:?}");
+        }
+        assert_eq!(art_of(200), AppIconArt::Auto);
     }
 
     /// The new form of the icon is the system's to draw on macOS 26 and later only: an older system has to be given the file for

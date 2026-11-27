@@ -5309,7 +5309,7 @@ pub struct Config {
     /// How the panes, the line round the pane that has the keyboard and the list of tabs move (`animation_style`): `snappy` (the default, the way they always moved), `natural`
     /// (a little slower, with a slight swing past the end) or `off` (at once). `reduce_motion` is stronger than all three.
     pub animation_style: AnimationStyle,
-    /// Which artwork of the app's icon the Dock shows on a Mac (`app_icon_art`): `auto` (the default) is the one for the Mac's look, `light` and `dark` are that artwork whatever the look is.
+    /// Which artwork of the app's icon the Dock shows on a Mac (`app_icon_art`): `auto` (the default) is the one for the Mac's look, `light` and `dark` are that artwork whatever the look is, and `ember`, `moss` and `slate` are the creature on a plate of that colour.
     pub app_icon_art: AppIconArt,
     /// Secure Keyboard Entry (macOS): while the window is in front, no other program can read what is typed into it. On here means on for as
     /// long as the window is in front, as the item of Terminal's menu is; off (the default) leaves it to `auto_secure_input` (`secure_input.rs`).
@@ -6615,7 +6615,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # animation_style = "snappy"
 
 # Which artwork the app's icon shows in the Dock (a Mac): "auto" (the light one on a light Mac and the dark one on a dark Mac), "light" or "dark" (that
-# artwork whatever the Mac's look is). Read when the file changes.
+# artwork whatever the Mac's look is), or "ember", "moss" or "slate" (the same creature on a plate of that colour). Read when the file changes.
 # app_icon_art = "auto"
 
 # How big the interface is, in per cent: 85 to 140, in steps of 5. The text of
