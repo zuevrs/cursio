@@ -7,10 +7,11 @@ use crate::computer_looks;
 /// The list has a field to narrow it from this many computers (this Mac and the ones that were added): over fewer, a field is more to look at than the list is.
 pub(super) const FILTER_FROM: usize = 5;
 
-/// Whether what was typed in the filter names a computer: a part of its name or of where ssh goes to it, whatever the case. Nothing typed names every computer.
+/// Whether what was typed in the filter names a computer: a part of its name or of where ssh goes to it, whatever the case and whichever way a letter is written (a letter and its mark apart
+/// are the letter in one character, as the find bars read them). Nothing typed names every computer.
 pub(super) fn matches_filter(typed: &str, name: &str, host: &str) -> bool {
-    let typed = typed.trim().to_lowercase();
-    typed.is_empty() || name.to_lowercase().contains(&typed) || host.to_lowercase().contains(&typed)
+    let typed = crate::fold::lower(typed.trim());
+    typed.is_empty() || crate::find_kit::contains_folded(name, &typed) || crate::find_kit::contains_folded(host, &typed)
 }
 
 impl SettingsView {
@@ -120,3 +121,6 @@ impl SettingsView {
             })
     }
 }
+
+#[cfg(test)]
+mod text_folding_tests;
