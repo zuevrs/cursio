@@ -6,7 +6,7 @@
 //! the outline of the element under the pointer with a flag that names it and gives its size, and a numbered outline for each element
 //! that was picked, kept until its chip is taken off the message or the message is sent. While the picker is on the page gets no click
 //! and no key of the person's: it is a picker, not a page. A click picks one element and ends the mode, Shift-click picks one and stays,
-//! Escape or the button ends it, and the page moving to another address ends it and drops the outlines.
+//! Escape or the button ends it, a press on any control of the window ends it too (`native_pane/pick_elsewhere.rs`), and the page moving to another address ends it and drops the outlines.
 //!
 //! Which Thread takes the chip: the browser does not know which agent drives it, so the front Thread of the tab (the focused pane first,
 //! then the others as they stand). A tab that has none (a Browser opened by itself) still picks: the click copies the element's words and the
@@ -39,6 +39,9 @@ pub(super) const ON_FOOT: &str = tr_const!("Click an element to add it to the Th
 pub(super) const ON_FOOT_ALONE: &str = tr_const!("Click an element to copy it. Esc stops.");
 /// What the foot says after a click in a tab that has no Thread: the element's words are on the clipboard and nothing was added to a prompt.
 pub(super) const COPIED_ALONE: &str = tr_const!("Copied the element: this tab has no Thread to add it to");
+/// What the foot says after a press outside the page ended the picker (`native_pane/pick_elsewhere.rs`): the button went dark and this says why. The person's own ends of it (the button, Escape,
+/// a click on an element) say nothing.
+pub(super) const STOPPED_ELSEWHERE: &str = tr_const!("Stopped selecting an element");
 /// What the foot says when the question about a page that did not load was put on the prompt of an agent (`Ask agent` on the page's failure): it is added and nothing is sent. The name of
 /// the agent follows it in brackets (`browser_deliver`).
 pub(super) const FAILURE_ADDED: &str = tr_const!("Added the page's error to the prompt");
