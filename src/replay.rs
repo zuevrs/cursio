@@ -153,7 +153,7 @@ impl Replay {
     pub fn drag_to(&mut self, fraction: f32, now: Instant) -> Option<Request> {
         let fraction = if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 1.0 };
         if fraction >= NOW_EDGE {
-            self.to_now();
+            self.go_now();
             return None;
         }
         // Before the server has said how far the tape goes there is nothing to measure the place against: the place waits for the answer.
@@ -170,7 +170,7 @@ impl Replay {
     }
 
     /// The pane is at Now again: the screen over it goes, and an answer that is still on its way is not wanted.
-    pub fn to_now(&mut self) {
+    pub fn go_now(&mut self) {
         self.back = None;
         self.past = None;
         self.wanted = None;
@@ -196,7 +196,7 @@ impl Replay {
         }
         // A tape that is gone leaves nothing to stand back on.
         if self.reach.is_none() {
-            self.to_now();
+            self.go_now();
         }
         self.ask(now)
     }

@@ -103,7 +103,7 @@ fn a_picture_that_comes_after_the_return_to_now_is_not_kept() {
     let t0 = Instant::now();
     let mut replay = open(t0);
     assert!(replay.drag_to(0.5, t0).is_some());
-    replay.to_now();
+    replay.go_now();
     assert_eq!(replay.told(picture(300_000, "late"), &palette(), t0), None);
     assert!(!replay.back());
     assert!(replay.past().is_none());
@@ -189,7 +189,7 @@ fn the_head_has_words_only_while_the_pane_stands_back_and_the_label_follows_the_
     let words = replay.head_words().expect("it stands back");
     assert!(words.contains('5'), "{words}");
     assert!(replay.label().contains("5:00"), "{}", replay.label());
-    replay.to_now();
+    replay.go_now();
     assert!(replay.head_words().is_none());
     assert_eq!(replay.label(), tr!("Now"));
 }

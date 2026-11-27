@@ -1553,9 +1553,12 @@ impl Workspace {
         let ended_is_said = ended.is_some();
         // While the pane's other form is on its way the head says so (`switch_wait`): the words in the place of the folder, the mark breathing and a line that sweeps under the head.
         let waiting = if ended.is_none() { self.switch_wait(id, cx) } else { None };
-        // What the quiet line says: where the pane is and its branch, then what the agent said last; or what became of the pane, or the wait.
+        // A pane that stands back in its tape says how far, in the place of the folder, unless it ended or waits for its other form.
+        let replay_said = if ended_is_said || waiting.is_some() { None } else { self.replay_words(id, cx) };
+        let replaying = replay_said.is_some();
+        // What the quiet line says: where the pane is and its branch, then what the agent said last; or what became of the pane, or the wait, or the replay.
         let mut words = quiet_words(
-            ended.or_else(|| waiting.as_ref().map(|wait| wait.words.clone())).or_else(|| self.replay_words(id, cx)),
+            ended.or_else(|| waiting.as_ref().map(|wait| wait.words.clone())).or(replay_said),
             dir,
             branch.clone(),
             said_message.clone(),
@@ -1595,7 +1598,7 @@ impl Workspace {
             open: held_open,
         };
         let at_rest = AtRest::of(asks);
-        let at_rest = AtRest { who: at_rest.who || helpers_ask, ..at_rest };
+        let at_rest = AtRest { who: at_rest.who || helpers_ask || replaying, words: at_rest.words || replaying, ..at_rest };
         // With `pane_head` hidden, a head that asks the person nothing is not drawn at all, not even under the pointer, and keeps its room (`pane_head_shows.rs`).
         let head_hidden = self.head_is_hidden(id, asks, helpers_ask);
         // `pane_buttons_at_rest` (b3452): the head's tools stay in sight, faint, while the pointer is elsewhere, and come whole with the pointer on the head. Their pictures then wait for

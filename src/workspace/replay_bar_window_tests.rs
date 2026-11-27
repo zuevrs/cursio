@@ -6,7 +6,8 @@ use super::float_window_tests::{open, run, settle};
 use super::*;
 use crate::replay::Told;
 use crate::wire::Moment;
-use gpui_kit::{AnyWindowHandle, TestAppContext, point, px};
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext, point, px};
 
 /// The session of the window says that it reads the question for the tape.
 fn serve(cx: &mut TestAppContext, workspace: &Entity<Workspace>) {
@@ -36,6 +37,25 @@ fn words_of_head(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: Pan
 
 fn layer_len(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId) -> usize {
     cx.update(|cx| workspace.read(cx).replay_layer(id, cx).len())
+}
+
+/// The pointer is in the body of pane `id`, well under every head, where a hand that works the bar of another pane leaves it.
+fn point_into_body_of(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) {
+    let rect = cx.update(|cx| workspace.read(cx).layout.rect_of(id)).expect("the pane is drawn");
+    let at = point(px(rect.x + rect.w / 2.0), px(rect.y + rect.h - 60.0));
+    cx.update_window(handle, |_, window, cx| {
+        let _ = window.dispatch_event(gpui_kit::MouseMoveEvent { position: at, pressed_button: None, modifiers: Default::default() }.to_platform_input(), cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    settle(cx, handle);
+}
+
+/// Whether the tile of the head of pane `id` is drawn, and not clear.
+fn head_is_drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, id: PaneId) -> bool {
+    cx.update_window(handle, |_, window, _| window.try_find(("pane-head-tile", id)).map(|part| part.visible()))
+        .expect("the window is open")
+        .unwrap_or_else(|| panic!("the head of pane {id} is not in the window"))
 }
 
 /// The server's answer to the question of how far the tape goes: ten minutes.
@@ -108,6 +128,21 @@ fn a_pane_that_stands_back_is_sent_nothing_that_is_typed_and_escape_brings_it_to
     let before = sent_to(cx, &workspace, 1).len();
     cx.simulate_keystrokes(handle, "ctrl-c");
     assert_eq!(sent_to(cx, &workspace, 1).len(), before + 1, "typing goes to the program again");
+}
+
+#[gpui_kit::test]
+fn the_head_of_a_pane_that_stands_back_stays_drawn_with_the_pointer_away_and_is_clear_again_at_now(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, &[&[1, 2]]);
+    give_the_keyboard(cx, handle, &workspace, 1);
+    point_into_body_of(cx, handle, &workspace, 2);
+    assert!(!head_is_drawn(cx, handle, 1), "a head that asks nothing is clear until the pointer comes");
+    stand_back(cx, handle, &workspace, 1);
+    settle(cx, handle);
+    assert!(head_is_drawn(cx, handle, 1), "the head of a pane that stands back says it where the person looks, with the pointer on the bar");
+    assert!(!head_is_drawn(cx, handle, 2), "the head of the pane beside it is as it was");
+    run(cx, handle, &workspace, |ws, _, cx| ws.replay_now(1, cx));
+    settle(cx, handle);
+    assert!(!head_is_drawn(cx, handle, 1), "at Now the head is clear again");
 }
 
 #[gpui_kit::test]
