@@ -193,7 +193,7 @@ impl SettingsView {
             Some(Pick::TaskBudget(budget)),
             budget.map(|_| Pick::TaskBudget(crate::task_budget::lower(budget))),
             Some(Pick::TaskBudget(crate::task_budget::higher(budget))).filter(|up| *up != Pick::TaskBudget(budget)),
-            number_drag::Walk::along([0].into_iter().chain(crate::task_budget::STEPS).map(f64::from).collect(), budget.map_or(0.0, f64::from), |dollars| Pick::TaskBudget((dollars > 0.0).then(|| dollars as u32))),
+            number_drag::Walk::along([0].into_iter().chain(crate::task_budget::STEPS).map(f64::from).collect(), budget.map_or(0.0, f64::from), |dollars| Pick::TaskBudget((dollars > 0.0).then_some(dollars as u32))),
             cx,
         );
         items.push(self.row(tr!(TASK_BUDGET), tr!(TASK_BUDGET_ABOUT), TASK_BUDGET_WORDS, budget_stepper));

@@ -103,6 +103,8 @@ impl Walk {
 
 /// A number that is being pulled: which row, where the pointer was when it was pressed, what the row said then, and what has been written since.
 pub(super) struct Pulled {
+    /// Which row, for the test that asks which one is pulled (`pulled_row`).
+    #[cfg(test)]
     id: &'static str,
     origin: f32,
     walk: Walk,
@@ -145,7 +147,7 @@ impl SettingsView {
                     window.focus(&stop, cx);
                     let (walk, before) = pressed.clone();
                     let (origin, written) = (crate::scale::design(f32::from(event.position.x)), walk.start);
-                    this.pulled = Some(Pulled { id, origin, walk, before, written, wrote: false });
+                    this.pulled = Some(Pulled { #[cfg(test)] id, origin, walk, before, written, wrote: false });
                     cx.stop_propagation();
                 }),
             )
