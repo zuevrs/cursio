@@ -4196,7 +4196,7 @@ Turn on Dock badge above to use the Badge column	Включите «Значок
 Turn on Banners and Dock badge above to use the Banner and Badge columns	Включите «Баннеры» и «Значок в Dock» выше, чтобы пользоваться столбцами Banner и Badge
 
 # Settings: src/settings_ui/page_leads.rs
-What a new tab opens, what Cursio does when it starts, and whether the computer sleeps while agents work.	Что открывает новая вкладка, что делает Cursio при запуске и засыпает ли компьютер, пока работают агенты.
+Updates, what a new tab opens, what Cursio does at start, and whether the computer sleeps while agents work.	Обновления, что открывает новая вкладка, что делает Cursio при запуске и засыпает ли компьютер, пока работают агенты.
 How the window looks: theme and colours, tabs, size, icons and style.	Как выглядит окно: тема и цвета, вкладки, размер, значки и стиль.
 When Cursio tells you that an agent has finished or needs you.	Когда Cursio сообщает, что агент закончил или ждёт вас.
 The keys that work from any app and the key of each command in the window.	Клавиши, которые работают из любого приложения, и клавиша каждой команды в окне.
@@ -4205,7 +4205,7 @@ How a Terminal pane works: copy and paste, scrolling, commands, history, the cur
 The rail of agents at the edge of the window: when it shows, where it sits, and how tabs show activity.	Боковая полоса агентов у края окна: когда она показывается, где стоит и как вкладки показывают активность.
 Computers you reach over ssh: add one, check that Cursio is there, and open tabs and agents on it.	Компьютеры, к которым вы подключаетесь по ssh: добавьте один, проверьте, что там есть Cursio, и открывайте на нём вкладки и агентов.
 Automations start an agent for you at set times, and keep a record of what each run did.	Автоматизации запускают для вас агента в заданное время и хранят запись о том, что сделал каждый запуск.
-The version of Cursio you run, how it looks for and gets updates, and where its settings file is.	Версия Cursio, которую вы запускаете, как он ищет и получает обновления и где лежит его файл настроек.
+The version of Cursio you run, what holds its panes, and where its settings file is.	Версия Cursio, которую вы запускаете, что держит его панели и где лежит его файл настроек.
 
 # Settings: src/settings_ui/page_words.rs
 Applies to the next Thread, with the MCP servers that are on; a running Thread keeps what it began with	Применяется к следующему Треду, вместе с включёнными MCP-серверами; уже идущий Тред сохраняет то, с чем начал
