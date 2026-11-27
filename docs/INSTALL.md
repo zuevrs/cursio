@@ -140,19 +140,33 @@ Your settings (`%APPDATA%\cursio\config.toml`) and what Cursio keeps (`%LOCALAPP
 
 ## 8. Remove
 
-First, if you let Cursio set up your agents, take it out of them: Settings, Agents, pick each agent in the list and use **Take Cursio out of it**. Or run this in Terminal:
+First, if you let Cursio set up your agents, take it out of them, and do it before you delete anything: the link that gives an agent the `cursio` skill points into `~/Library/Application Support/Cursio`, so if that folder goes first the link is left in the agent's folder and points at nothing. Settings, Agents, pick each agent in the list and use **Take Cursio out of it**. Or run these in Terminal (the first takes Cursio's hooks out of the agents' files, the second takes the skill link away, and the first alone leaves the link):
 
 ```sh
 /Applications/Cursio.app/Contents/MacOS/cursio hooks uninstall
+/Applications/Cursio.app/Contents/MacOS/cursio library uninstall cursio
 ```
 
-What is left in an agent without Cursio does nothing.
+Neither of them takes Cursio's tools off an agent's list or Claude Code's status line: the list of what stays, below, says how.
 
 Second, if Cursio put the `cursio` command where your terminal finds it (section 4 says when), take that link away: Settings, on the Terminal page, the row **Command line**, **Remove**. It removes only a link that Cursio made.
 
 Then quit Cursio with **Quit and End All Panes** (⌥⌘Q) and drag it from Applications to the Trash. **Quit Cursio** (⌘Q) alone leaves the session server and the programs in your panes running; if that happened, run `/Applications/Cursio.app/Contents/MacOS/cursio --kill-server` before you drag the app to the Trash, and it ends them.
 
-Cursio keeps your settings and plugins in `~/.config/cursio`, and its state and logs in `~/Library/Application Support/Cursio` (the adapters of section 6 are in its folder `adapters`). The link that its own panes use for the `cursio` command is in `~/.cursio/bin`. Delete them too if you want it gone entirely.
+Cursio keeps your settings and plugins in `~/.config/cursio`, and its state and logs in `~/Library/Application Support/Cursio` (the adapters of section 6 are in its folder `adapters`, and the folder of each Thread that began with no project is in its folder `scratch`: one with files in it is kept when the Thread closes, so copy out what you want from it first). The link that its own panes use for the `cursio` command is in `~/.cursio/bin`. Delete them too if you want it gone entirely.
+
+**What stays.** Deleting those folders does not take away what Cursio wrote outside them. Each line says how to take it away by hand, where there is a way.
+
+- Completions, if you ran `cursio completions install`: the script (zsh: `_cursio` in a folder of your `fpath` that is yours to write in, else `~/.zsh/completions`; bash: `~/.local/share/bash-completion/completions/cursio`; fish: `~/.config/fish/completions/cursio.fish`) and, if you said yes when it asked, a comment "Added by `cursio completions install`" with the lines under it, at the end of `~/.zshrc` (for bash, `~/.bash_profile`). No command takes them away: delete the script, and the comment with its lines.
+- Copies of agent files: beside each agent file that Cursio changed, it keeps the file as it was before the last change, named `NAME.cursio-backup` (`settings.json.cursio-backup` beside Claude Code's `settings.json`). They stay on purpose, as the way back, and the one that `hooks uninstall` leaves still has Cursio's hooks in it. Delete the ones you do not want.
+- Cursio's tools on an agent's list: `cursio mcp uninstall` takes them off the list of each agent (**Take away** in an agent's row, Settings, Tools, does it for one). An agent whose list still has them starts a `cursio` that is no longer there.
+- What Cursio wrote into an agent's own settings, because you asked it to. Claude Code's status line: switch off **Show Claude Code's limits** (Settings, Tools, under More) or run `cursio hooks uninstall claude --usage`, and your own status line comes back; Cursio keeps it in the Application Support folder, so do this before you delete the folder. The model roles that you picked for omp are in omp's `config.yml` (in `~/.omp/agent`), and `config.yml.cursio-backup` beside it is the file as it was before the first change. Codex's page in Settings, Agents writes four keys of Codex's own `~/.codex/config.toml` when you change them there: `approval_policy`, `sandbox_mode`, `network_access` and `model_reasoning_effort`. omp and Codex go on reading what is there, so edit those by hand to what you want.
+- In each project: checkpoints are commits kept under `refs/cursio/checkpoints/` in the project's own `.git`. `cursio checkpoint prune --keep 0 --days 0`, run in the project, removes them all (plain `cursio checkpoint prune` keeps the last 50 turns and what is under 7 days old). A Task's Worktree is the folder `<project>-worktrees/<task>` next to the project (unless `worktree_dir` says another place), on a branch `cursio/<task>`: `cursio worktree archive <task>` takes the folder away, and the branch with it when it is merged.
+- On each Computer that you gave a build with **Install there** (Settings, Computers): the builds are in `~/.cursio/bin` on that computer (`cursio-<build>`, the last three, and the link `current`). Delete that folder there. A Windows PC keeps its builds in `%LOCALAPPDATA%\Programs\Cursio`.
+- Pictures from **Point at the screen**: each frame that you drew is a picture in `~/Library/Caches/Cursio/points`, which is not in either folder above. Cursio puts the older pictures away as new ones come and nothing takes the last ones away. Delete `~/Library/Caches/Cursio`.
+- Open Cursio at login, if you turned it on: Cursio registers it with macOS, it is not a file of Cursio's, so deleting the folders leaves it. Switch it off first, in Settings, General, **Open Cursio at login**, or later in System Settings, General, Login Items.
+- Spotlight: the names of up to 300 of your newest Threads, with the agent and the project, are in Spotlight's index. Cursio gave each a life of ninety days, so they go by themselves; it has no button or command that takes them out sooner.
+- Privacy: macOS keeps what you allowed (section 5) under the name of the app. `tccutil reset All dev.cursio.terminal`, run in Terminal, takes all of it back; or take each one out in System Settings, Privacy & Security.
 
 ## Licences
 
