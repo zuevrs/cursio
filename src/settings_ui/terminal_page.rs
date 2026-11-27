@@ -644,12 +644,13 @@ impl SettingsView {
             cx,
         );
         // How many pane icons a tab shows at the most (`tab_icon_count`, b3483): a step down and a step up, with `3`, the stack a tab has always had, to begin with.
-        let tab_icon_count = self.stepper(
+        let tab_icon_count = self.stepper_walk(
             "tab-icon-count",
             config.tab_icon_count.shown(),
             Some(Pick::TabIconCount(config.tab_icon_count.0)),
             (config.tab_icon_count.0 > config::TabIconCount::LEAST).then(|| Pick::TabIconCount(config.tab_icon_count.stepped(false).0)),
             (config.tab_icon_count.0 < config::TabIconCount::MOST).then(|| Pick::TabIconCount(config.tab_icon_count.stepped(true).0)),
+            Some(number_drag::Walk::new(f64::from(config.tab_icon_count.0), number_drag::Step::whole(1.0), (f64::from(config::TabIconCount::LEAST), f64::from(config::TabIconCount::MOST)), |count| Pick::TabIconCount(count as i32))),
             cx,
         );
         // What stands behind the room of an empty Thread: the field of letters that moves while the person is there, the plain ground, or a picture of code (`backdrops::all` is the one
@@ -710,12 +711,13 @@ impl SettingsView {
             cx,
         );
         // How much of the desktop shows through the Glass (`glass_amount`): a step down and a step up, with `0` the Glass as it was between them.
-        let glass_amount = self.stepper(
+        let glass_amount = self.stepper_walk(
             "glass-amount",
             config.glass_amount.shown(),
             Some(Pick::GlassAmount(config.glass_amount.0)),
             (config.glass_amount.0 > config::GlassAmount::LEAST).then(|| Pick::GlassAmount(config.glass_amount.stepped(false).0)),
             (config.glass_amount.0 < config::GlassAmount::MOST).then(|| Pick::GlassAmount(config.glass_amount.stepped(true).0)),
+            Some(number_drag::Walk::new(f64::from(config.glass_amount.0), number_drag::Step::whole(1.0), (f64::from(config::GlassAmount::LEAST), f64::from(config::GlassAmount::MOST)), |steps| Pick::GlassAmount(steps as i32))),
             cx,
         );
         // When the head of a pane is drawn (`pane_head`): always, with the pointer as it always was, or not at all while its pane asks nothing.
@@ -726,12 +728,13 @@ impl SettingsView {
             Pick::PaneHead,
             cx,
         );
-        let ui_scale = self.stepper(
+        let ui_scale = self.stepper_walk(
             "ui-scale",
             format!("{}%", config.ui_scale.0),
             Some(Pick::UiScale(config.ui_scale.0)),
             (config.ui_scale.0 > config::UiScale::LEAST).then(|| Pick::UiScale(config.ui_scale.stepped(false).0)),
             (config.ui_scale.0 < config::UiScale::MOST).then(|| Pick::UiScale(config.ui_scale.stepped(true).0)),
+            Some(number_drag::Walk::new(f64::from(config.ui_scale.0), number_drag::Step::whole(f64::from(config::UiScale::STEP)), (f64::from(config::UiScale::LEAST), f64::from(config::UiScale::MOST)), |percent| Pick::UiScale(percent as u32))),
             cx,
         );
         // How big the text of the sidebar's rows is (`sidebar_text_size`): a step down and a step up. It begins at the system's size, which is followed until a step leaves it, and a step
@@ -1199,12 +1202,13 @@ impl SettingsView {
             cx,
         );
         let now = config.terminal.scrollback;
-        let scrollback = self.stepper(
+        let scrollback = self.stepper_walk(
             "scrollback",
             lines_shown(now),
             Some(Pick::Scrollback(now)),
             SCROLLBACK_STEPS.iter().rev().find(|steps| **steps < now).map(|steps| Pick::Scrollback(*steps)),
             SCROLLBACK_STEPS.iter().find(|steps| **steps > now).map(|steps| Pick::Scrollback(*steps)),
+            number_drag::Walk::along(SCROLLBACK_STEPS.iter().map(|lines| *lines as f64).collect(), now as f64, |lines| Pick::Scrollback(lines as usize)),
             cx,
         );
         // The room round the text, in whole points, as two numbers: at the sides and under the last row. The arrows move each by two and stop at
@@ -1212,24 +1216,26 @@ impl SettingsView {
         let (room_least, room_most) = config::PADDING_RANGE;
         let room_x = config.terminal.room_x().round();
         let room_x_stepper = named(
-            self.stepper(
+            self.stepper_walk(
                 "terminal-padding-x",
                 points_shown(room_x),
                 Some(Pick::TerminalPaddingX(room_x)),
                 (room_x > room_least + 0.001).then(|| Pick::TerminalPaddingX((room_x - PADDING_STEP).max(room_least))),
                 (room_x < room_most - 0.001).then(|| Pick::TerminalPaddingX((room_x + PADDING_STEP).min(room_most))),
+                Some(number_drag::Walk::new(f64::from(room_x), number_drag::Step::whole(f64::from(PADDING_STEP)), (f64::from(room_least), f64::from(room_most)), |points| Pick::TerminalPaddingX(points as f32))),
                 cx,
             ),
             || "terminal-padding-x".to_string(),
         );
         let room_y = config.terminal.room_y().round();
         let room_y_stepper = named(
-            self.stepper(
+            self.stepper_walk(
                 "terminal-padding-y",
                 points_shown(room_y),
                 Some(Pick::TerminalPaddingY(room_y)),
                 (room_y > room_least + 0.001).then(|| Pick::TerminalPaddingY((room_y - PADDING_STEP).max(room_least))),
                 (room_y < room_most - 0.001).then(|| Pick::TerminalPaddingY((room_y + PADDING_STEP).min(room_most))),
+                Some(number_drag::Walk::new(f64::from(room_y), number_drag::Step::whole(f64::from(PADDING_STEP)), (f64::from(room_least), f64::from(room_most)), |points| Pick::TerminalPaddingY(points as f32))),
                 cx,
             ),
             || "terminal-padding-y".to_string(),
@@ -1758,12 +1764,13 @@ impl SettingsView {
 
         let size = font.size;
         let size_stepper = named(
-            self.stepper(
+            self.stepper_walk(
                 "font-size",
                 points_shown(size),
                 Some(Pick::FontSize(size)),
                 (size - 1.0 >= TEXT_SIZES.0).then_some(Pick::FontSize(size - 1.0)),
                 (size + 1.0 <= TEXT_SIZES.1).then_some(Pick::FontSize(size + 1.0)),
+                Some(number_drag::Walk::new(f64::from(size), number_drag::Step::tenth(1.0), (f64::from(TEXT_SIZES.0), f64::from(TEXT_SIZES.1)), |points| Pick::FontSize(points as f32))),
                 cx,
             ),
             || "font-size".to_string(),
@@ -1772,12 +1779,13 @@ impl SettingsView {
         let (lowest, highest) = config::LINE_HEIGHTS;
         let tidy = |value: f32| (value * 100.0).round() / 100.0;
         let line_stepper = named(
-            self.stepper(
+            self.stepper_walk(
                 "font-line-height",
                 format!("{line:.2}"),
                 Some(Pick::FontLineHeight(line)),
                 (line - LINE_STEP >= lowest - 0.001).then(|| Pick::FontLineHeight(tidy((line - LINE_STEP).max(lowest)))),
                 (line + LINE_STEP <= highest + 0.001).then(|| Pick::FontLineHeight(tidy((line + LINE_STEP).min(highest)))),
+                Some(number_drag::Walk::new(f64::from(line), number_drag::Step::down_to(f64::from(LINE_STEP), 0.01), (f64::from(lowest), f64::from(highest)), move |height| Pick::FontLineHeight(tidy(height as f32)))),
                 cx,
             ),
             || "font-line-height".to_string(),
@@ -1856,12 +1864,13 @@ impl SettingsView {
         let code_percent = font.code_size.round();
         let (least_code, most_code) = config::CODE_SIZES;
         let code_stepper = named(
-            self.stepper(
+            self.stepper_walk(
                 "code-size",
                 format!("{code_percent:.0}%"),
                 Some(Pick::FontCodeSize(font.code_size)),
                 (code_percent - CODE_STEP >= least_code - 0.001).then(|| Pick::FontCodeSize((code_percent - CODE_STEP).max(least_code))),
                 (code_percent + CODE_STEP <= most_code + 0.001).then(|| Pick::FontCodeSize((code_percent + CODE_STEP).min(most_code))),
+                Some(number_drag::Walk::new(f64::from(code_percent), number_drag::Step::whole(f64::from(CODE_STEP)), (f64::from(least_code), f64::from(most_code)), |percent| Pick::FontCodeSize(percent as f32))),
                 cx,
             ),
             || "code-size".to_string(),

@@ -126,12 +126,13 @@ impl SettingsView {
             Pick::RailSide,
             cx,
         );
-        let undo_stepper = self.stepper(
+        let undo_stepper = self.stepper_walk(
             "undo",
             if undo <= 0.0 { tr!("Off").to_string() } else { crate::elapsed::took(std::time::Duration::from_secs_f32(undo)) },
             Some(Pick::RailUndo(undo)),
             (undo - UNDO_STEP >= UNDO_SECONDS.0).then_some(Pick::RailUndo(undo - UNDO_STEP)),
             (undo + UNDO_STEP <= UNDO_SECONDS.1).then_some(Pick::RailUndo(undo + UNDO_STEP)),
+            Some(number_drag::Walk::new(f64::from(undo), number_drag::Step::whole(f64::from(UNDO_STEP)), (f64::from(UNDO_SECONDS.0), f64::from(UNDO_SECONDS.1)), |seconds| Pick::RailUndo(seconds as f32))),
             cx,
         );
         let outside = self.switch("rail-outside", config.rail.outside, Pick::RailOutside, cx);

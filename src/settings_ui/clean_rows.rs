@@ -115,14 +115,14 @@ impl SettingsView {
         ];
         if days > 0 {
             let (down, up) = neighbours(days);
-            let stepper = self.stepper("clean-days", days.to_string(), Some(Pick::CleanMergedAfter(days)), down.map(Pick::CleanMergedAfter), up.map(Pick::CleanMergedAfter), cx);
+            let stepper = self.stepper_walk("clean-days", days.to_string(), Some(Pick::CleanMergedAfter(days)), down.map(Pick::CleanMergedAfter), up.map(Pick::CleanMergedAfter), number_drag::Walk::along(DAY_STEPS.iter().map(|days| f64::from(*days)).collect(), f64::from(days), |days| Pick::CleanMergedAfter(days as u32)), cx);
             items.push(self.may_differ(self.row(tr!(DAYS_TITLE), tr!(DAYS_ABOUT), DAYS_WORDS, stepper)));
         }
         let idle_on = self.switch("clean-idle", idle > 0, |on| Pick::CleanIdleAfter(if on { CLEAN_DAYS_ON } else { 0 }), cx);
         items.push(self.differing(&view, Key::WorktreeIdleDays, self.row_told(tr!(IDLE_TITLE), told(idle_about(idle)), IDLE_WORDS, idle_on), cx));
         if idle > 0 {
             let (down, up) = neighbours(idle);
-            let stepper = self.stepper("idle-days", idle.to_string(), Some(Pick::CleanIdleAfter(idle)), down.map(Pick::CleanIdleAfter), up.map(Pick::CleanIdleAfter), cx);
+            let stepper = self.stepper_walk("idle-days", idle.to_string(), Some(Pick::CleanIdleAfter(idle)), down.map(Pick::CleanIdleAfter), up.map(Pick::CleanIdleAfter), number_drag::Walk::along(DAY_STEPS.iter().map(|days| f64::from(*days)).collect(), f64::from(idle), |days| Pick::CleanIdleAfter(days as u32)), cx);
             items.push(self.may_differ(self.row(tr!(IDLE_DAYS_TITLE), tr!(IDLE_DAYS_ABOUT), IDLE_DAYS_WORDS, stepper)));
         }
         // What a merge leaves in its message: after the clean-up of what was merged, the other thing that happens after a merge.

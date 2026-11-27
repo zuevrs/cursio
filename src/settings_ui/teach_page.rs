@@ -317,20 +317,22 @@ impl SettingsView {
         let tell_switch = self.switch("tell-agents", self.config.tell_agents, Pick::TellAgents, cx);
         let name_tabs = self.config.agents_name_tabs;
         let name_tabs_switch = self.switch("agents-name-tabs", name_tabs, Pick::AgentsNameTabs, cx);
-        let levels_stepper = self.stepper(
+        let levels_stepper = self.stepper_walk(
             "agent-levels",
             levels.to_string(),
             Some(Pick::AgentLevels(levels)),
             (levels > LEVELS.0).then(|| Pick::AgentLevels(levels - 1)),
             (levels < LEVELS.1).then(|| Pick::AgentLevels(levels + 1)),
+            Some(number_drag::Walk::new(f64::from(levels), number_drag::Step::whole(1.0), (f64::from(LEVELS.0), f64::from(LEVELS.1)), |count| Pick::AgentLevels(count as u32))),
             cx,
         );
-        let each_stepper = self.stepper(
+        let each_stepper = self.stepper_walk(
             "agent-each",
             each.to_string(),
             Some(Pick::AgentsEach(each)),
             (each > EACH.0).then(|| Pick::AgentsEach(each - 1)),
             (each < EACH.1).then(|| Pick::AgentsEach(each + 1)),
+            Some(number_drag::Walk::new(f64::from(each), number_drag::Step::whole(1.0), (f64::from(EACH.0), f64::from(EACH.1)), |count| Pick::AgentsEach(count as u32))),
             cx,
         );
         // The most Threads that work at once on this computer (`max_working_threads`): off until a person sets a number. It is the count of every Thread of this

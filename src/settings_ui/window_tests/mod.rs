@@ -778,3 +778,5 @@ mod computers_git_slow;
 mod put_away_row;
 // The row `Show back and forward buttons` of the Appearance page (b4145): off until the file says on, a press picks the other end and writes only its key, and a search finds it.
 mod nav_buttons_row;
+// A number pulled sideways (b4157): a step for each six points, Shift and Option, the ends of the range, a press that does not move, Escape, and a stepper with no walk.
+mod number_drag;

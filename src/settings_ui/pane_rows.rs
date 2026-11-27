@@ -134,12 +134,13 @@ impl SettingsView {
         let line_switch = self.switch("focus-border", line_on, Pick::FocusBorder, cx);
         // The opacity goes by a tenth, from the tenth that is nearest to what the file says (it may say any number of the range); an arrow that has nowhere to go is dimmed.
         let said = self.config.focus_border_opacity;
-        let opacity = self.stepper(
+        let opacity = self.stepper_walk(
             "focus-border-opacity",
             format!("{}%", (line_opacity_of(said) * 100.0).round() as u32),
             Some(Pick::FocusBorderOpacity(said)),
             line_opacity_step(said, false).map(Pick::FocusBorderOpacity),
             line_opacity_step(said, true).map(Pick::FocusBorderOpacity),
+            Some(number_drag::Walk::new((line_opacity_of(said) * 10.0).round() as f64, number_drag::Step::whole(1.0), (1.0, 10.0), |tenths| Pick::FocusBorderOpacity(tenths as f32 / 10.0))),
             cx,
         );
         let strength = self.segments(
