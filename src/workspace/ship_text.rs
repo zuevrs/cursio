@@ -493,10 +493,10 @@ pub(super) fn parse(answer: &str) -> Result<Written, String> {
     let answer = answer.replace("\r\n", "\n").replace('\r', "\n");
     let text = unwrapped(&answer);
     let mut lines = text.lines().skip_while(|line| line.trim().is_empty());
-    let Some(first) = lines.next() else { return Err("the agent answered with nothing to use".to_string()) };
+    let Some(first) = lines.next() else { return Err(tr!("the agent answered with nothing to use").to_string()) };
     let subject = subject_of(first);
     if subject.is_empty() {
-        return Err("the agent answered with nothing to use".to_string());
+        return Err(tr!("the agent answered with nothing to use").to_string());
     }
     let rest: Vec<&str> = lines.collect();
     let mut body = String::new();
@@ -699,7 +699,7 @@ pub(super) fn failure_words(aim: Aim, why: &str) -> String {
 pub(super) fn gather_commit(root: &Path) -> Result<Facts, String> {
     let status = gitops::status(root).map_err(|error| error.to_string())?;
     if status.staged().next().is_none() {
-        return Err("nothing is staged".to_string());
+        return Err(tr!("nothing is staged").to_string());
     }
     let diff = gitops::diff_all(root, None, Scope::Staged).map_err(|error| error.to_string())?;
     Ok(Facts {
@@ -721,7 +721,7 @@ pub(super) fn gather_pr(root: &Path, base: &str) -> Result<(Facts, String), Stri
     let said = |error: gitops::Error| error.to_string();
     let base = if base.is_empty() { gitops::base_merge_oid(root).map_err(said)?.0 } else { base.to_string() };
     if base == "HEAD" {
-        return Err("there is no branch that this one goes into".to_string());
+        return Err(tr!("there is no branch that this one goes into").to_string());
     }
     let status = gitops::status(root).map_err(said)?;
     let diff = gitops::branch_diff(root, &base).map_err(said)?;
@@ -761,7 +761,7 @@ pub(super) fn run_as(command: &[String], root: &Path, kind: &Kind, cancel: &Atom
         }
     };
     if cancel.load(Ordering::Relaxed) {
-        return Err("it was stopped".to_string());
+        return Err(tr!("it was stopped").to_string());
     }
     let wrote = crate::acp::write_within_as(command, &prompt(&kind, &facts), WITHIN, cancel, model);
     let written = parse(&wrote.answer?)?;
