@@ -694,6 +694,8 @@ mod focus_line_rows;
 mod animation_style_row;
 // The row `App icon artwork` of General, right after `Show app icon`: Automatic, Light and Dark pick `app_icon_art`, the dump says it, the search finds it, and a Windows page has none.
 mod app_icon_art_row;
+// His A1119, the General page: the card that opens it (`Updates`), the line of the channel that is chosen, the tiles of the icon's artwork.
+mod general_updates;
 // The list `Your schemes` and the field over it (b3509): the looks of a person's own, narrowed by what is typed.
 mod own_themes_window_tests;
 // The row `Diff view` of More, after `Wrap long lines`: unified or split, what a press picks and writes, and the fold that opens for `split`.

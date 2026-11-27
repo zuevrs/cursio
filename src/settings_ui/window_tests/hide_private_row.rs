@@ -27,8 +27,10 @@ fn the_switch_is_the_last_row_of_the_pages_first_card_after_how_cursio_starts_an
     let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::General, window, cx))).expect("the window is open");
     // Mended to the new fact (the stack of the wave): the card `Ask first` (`ask_first.rs`) stands after this card now, so the switch is the last row of the FIRST card, the rows before the next
     // head, and no longer of the page; the page has two cards and not one.
+    // MENDED to the new fact (his A1119, `general_updates.rs`): the card `Updates` stands before the first head, so the rows are read from that head on.
     let rows: Vec<&str> = items
         .iter()
+        .skip_while(|item| !matches!(item, Item::Heading(_)))
         .skip(1)
         .take_while(|item| !matches!(item, Item::Heading(_)))
         .filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None })

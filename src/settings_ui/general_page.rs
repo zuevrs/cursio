@@ -62,6 +62,8 @@ impl SettingsView {
         let gestures = self.switch("trackpad-gestures", config.trackpad_gestures, Pick::TrackpadGestures, cx);
         let launch = self.switch("show-window-on-launch", config.show_window_on_launch, Pick::ShowWindowOnLaunch, cx);
         let mut items = vec![
+            // Rex Beta's page opens with its app card; ours holds the check for a newer version (`about_page.rs`, one state for both pages).
+            self.update_card_item(cx),
             Item::Heading(tr!("Startup")),
             self.new_tab_item(cx),
             self.app_icon_item(cx),
@@ -108,14 +110,8 @@ impl SettingsView {
     /// Which artwork the app's icon has in the Dock: the Mac's own look, the light one or the dark one (`app_icon_art`, `dock_icon.rs`). It stands right after the row of where the icon
     /// is. A Mac's alone, so a Windows page does not draw it (`mac_only::ABSENT`).
     fn app_icon_art_item(&self, cx: &mut Context<Self>) -> Item {
-        let choice = self.segments(
-            "app-icon-art",
-            &[(tr!("Automatic"), config::AppIconArt::Auto), (tr!("Light"), config::AppIconArt::Light), (tr!("Dark"), config::AppIconArt::Dark)],
-            self.config.app_icon_art,
-            Pick::AppIconArt,
-            cx,
-        );
-        self.row(tr!("App icon artwork"), tr!(APP_ICON_ART_ABOUT), APP_ICON_ART_WORDS, choice)
+        // Three tiles, each the picture of its artwork with its name under it, the one in use raised (`presets.rs`), as the cards of the theme are.
+        self.row_tall(tr!("App icon artwork"), tr!(APP_ICON_ART_ABOUT), APP_ICON_ART_WORDS, self.app_icon_presets(cx))
     }
 }
 

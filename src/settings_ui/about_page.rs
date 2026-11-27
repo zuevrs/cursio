@@ -57,8 +57,15 @@ pub(super) const INSTALL_DETAIL: &str =
 pub(super) const INSTALL_WORDS: &str =
     "install updates automatically automatic update restart relaunch new version download background hidden minimized visible window panes keep running card windows setup";
 
-/// What the row `Update channel` says. No preview exists today, and it says so.
-pub(super) const CHANNEL_DETAIL: &str = tr_const!("Stable is the newest release. Preview also takes versions marked as pre-release; none exists today");
+/// What the row `Update channel` says under its title: the line of the channel that is chosen, and not of both (Rex Beta's row does the same). No preview exists today, and its line says so.
+pub(super) const CHANNEL_STABLE: &str = tr_const!("The newest release; versions marked as pre-release are left out");
+pub(super) const CHANNEL_PREVIEW: &str = tr_const!("The newest release, and versions marked as pre-release too; none exists today");
+pub(super) fn channel_detail(channel: crate::config::UpdateChannel) -> &'static str {
+    match channel {
+        crate::config::UpdateChannel::Stable => tr!(CHANNEL_STABLE),
+        crate::config::UpdateChannel::Preview => tr!(CHANNEL_PREVIEW),
+    }
+}
 pub(super) const CHANNEL_WORDS: &str = "update channel stable preview pre-release prerelease beta alpha release feed versions newest releases";
 
 /// What the row `Press Return for me when I update an agent` says: what Update does with the line it types, what the switch adds, and where.
@@ -71,6 +78,11 @@ pub(super) const AGENT_RETURN_WORDS: &str =
 /// What a search for the row `Look for updates` is matched against besides what it says; `Check now` is found by the same words.
 pub(super) const LOOK_WORDS: &str =
     "update updates check look now github npm agents agent release version versions newest newer once a day start automatic network ask off on switch";
+
+/// The title of the card of General that holds the same `Check now`, and what finds it besides its title. It is not `Check for updates`, which is the name of a command of the
+/// Keyboard page, because a setting has one title in the whole of Settings (`one_place.rs`).
+pub(super) const UPDATE_CARD: &str = tr_const!("Updates");
+pub(super) const UPDATE_WORDS: &str = "check for updates update updates now last checked newer version look github release latest up to date";
 
 /// The button of the row `Look for updates`, and what it says while its press is out.
 pub(super) const CHECK_LABEL: &str = tr_const!("Check now");
@@ -210,6 +222,8 @@ pub(super) struct About {
     /// words of the row `Look for updates`. A press that is still out is `checking`.
     pub(super) checked: Option<String>,
     pub(super) checking: bool,
+    /// When the last answer of the look came, in seconds since 1970 (`Record::answered`), read with the page; 0 where none has: the line `Last checked` is said only where it is known.
+    pub(super) answered: u64,
     /// What the record and the folder say of the download of the newer version (`download::standing`), read with the page.
     pub(super) standing: Standing,
     /// What the window last told the page of the download (`SettingsView::update_standing`): a download that waits or goes is the window's own to say.
@@ -243,6 +257,7 @@ impl About {
             path_copied: false,
             checked: None,
             checking: false,
+            answered: 0,
             standing: Standing::Nothing,
             told: None,
             said: Vec::new(),
@@ -260,7 +275,17 @@ impl About {
             Some(root) if repo.is_some() => download::standing(&record, &installed, root),
             _ => Standing::Nothing,
         };
-        About { installed, newer, agents, path_copied: false, checked: None, checking: false, standing, told: None, said: Vec::new(), server: None, panes: 0, ending: false }
+        About { installed, newer, agents, path_copied: false, checked: None, checking: false, answered: record.answered, standing, told: None, said: Vec::new(), server: None, panes: 0, ending: false }
+    }
+
+    /// `Last checked 5m ago`: how long since the look last had an answer, from the file of the check; none where the file names none (a look that never ran, a switch that is off, a
+    /// window of a test). The Updates card of General and the row `Look for updates` of About both say it from here, so that there is one reading of the time and not two.
+    pub(super) fn last_checked(&self, now: std::time::SystemTime) -> Option<String> {
+        if self.answered == 0 {
+            return None;
+        }
+        let then = std::time::UNIX_EPOCH + std::time::Duration::from_secs(self.answered);
+        Some(tr_f!("Last checked {ago}", ago = crate::elapsed::ago_at(now, then)))
     }
 
     /// `read` again, as a page that is opened again reads it: what the file says now, and what the page itself was told (the sentence of a
@@ -404,7 +429,7 @@ impl SettingsView {
             Pick::UpdateChannel,
             cx,
         );
-        items.push(self.row(tr!("Update channel"), tr!(CHANNEL_DETAIL), CHANNEL_WORDS, channel));
+        items.push(self.row(tr!("Update channel"), channel_detail(self.config.update_channel()), CHANNEL_WORDS, channel));
         // The agents' own Update (the mark's list and the Agents page) is not Cursio's download, and stays as it was unless this is turned on: it types the
         // line and the person runs it. The switch is off until it is turned on, in every state of the look.
         let press = self.switch("settings-agent-update-return", self.config.agent_update_return(), Pick::AgentUpdateReturn, cx);
@@ -521,15 +546,45 @@ impl SettingsView {
     /// What the row `Look for updates` says under its title: what is asked, of whom and when, and under it the sentence of the last press of
     /// `Check now` once there is one.
     fn look_detail(&self) -> String {
-        match &self.about.checked {
+        match self.about.checked.clone().or_else(|| self.about.last_checked(std::time::SystemTime::now())) {
             Some(sentence) => format!("{}\n{sentence}", tr!(LOOK_DETAIL)),
             None => tr!(LOOK_DETAIL).to_string(),
         }
     }
 
+    /// What the Updates card of General says under its title: the sentence of the press that was made while the settings are open, else that a newer version is out, else
+    /// when the look last had an answer. None where nothing of those is known.
+    pub(super) fn update_line(&self) -> Option<String> {
+        if let Some(sentence) = &self.about.checked {
+            return Some(sentence.clone());
+        }
+        if let Some((newest, _)) = self.about_newer() {
+            return Some(tr_f!("{} is out, you have {}", newest, self.about.installed));
+        }
+        self.about.last_checked(std::time::SystemTime::now())
+    }
+
+    /// The Updates card at the top of General (the page of Rex Beta opens with its app card): its title, what the look last said under it (`update_line`) and the same `Check now`
+    /// as the row of About, which asks the window the same way and keeps its state in the same `About`, so that a press on either page is seen on both. A card of its own, drawn by the
+    /// page's own row line, so that it reads like the rows under it; the row's title is what a search lights.
+    pub(super) fn update_card_item(&self, cx: &mut Context<Self>) -> Item {
+        let theme = self.theme;
+        let check = named(
+            widgets::button("general-check-now", if self.about.checking { tr!(CHECKING_LABEL) } else { tr!(CHECK_LABEL) }, Kind::Secondary, theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.check_now(cx))),
+            || "general-check-now".to_string(),
+        );
+        let told = self.update_line().map(|line| (SharedString::from(line), theme.text_dim));
+        let body = match self.row_told(tr!(UPDATE_CARD), told, UPDATE_WORDS, check) {
+            Item::Row(row) => controls::settings_card(&theme).child(self.row_line(Row { detail_name: Some("general-update-line"), ..row }, false)).into_any_element(),
+            _ => div().into_any_element(),
+        };
+        Item::Card { label: tr!(UPDATE_CARD), words: UPDATE_WORDS, body }
+    }
+
     /// `Check now` was pressed: the button says it is looking, and the window asks (`SettingsEvent::CheckForUpdates`). Its sentence comes back
     /// through `update_checked`.
-    fn check_now(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn check_now(&mut self, cx: &mut Context<Self>) {
         self.about.checking = true;
         cx.emit(SettingsEvent::CheckForUpdates);
         cx.notify();
@@ -599,7 +654,7 @@ impl SettingsView {
         if super::mac_only::windows_here() {
             entries.push((tr!(INSTALL_TITLE), tr!(INSTALL_DETAIL).to_string(), INSTALL_WORDS, None));
         }
-        entries.push((tr!("Update channel"), tr!(CHANNEL_DETAIL).to_string(), CHANNEL_WORDS, None));
+        entries.push((tr!("Update channel"), channel_detail(self.config.update_channel()).to_string(), CHANNEL_WORDS, None));
         entries.push((tr!(AGENT_RETURN_TITLE), tr!(AGENT_RETURN_DETAIL).to_string(), AGENT_RETURN_WORDS, None));
         entries.push((tr!("Settings file"), tr!(SETTINGS_FILE_DETAIL).to_string(), SETTINGS_FILE_WORDS, None));
         entries.extend(SettingsView::about_links_searchable());
