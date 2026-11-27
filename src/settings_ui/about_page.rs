@@ -172,6 +172,21 @@ pub(super) fn server_row(told: Option<&Holder>, ours: &str) -> ServerRow {
     ServerRow { value, apart }
 }
 
+/// What the line over the list of pages says of the server (his A1119: Rex Beta puts the state of its server, a dot and a word, at the head of the list of its pages): one word, and whether the
+/// state is one at rest. It is read from the same place as the row `Server` of About (`server_row`), so the two never disagree, and it is none where the window was told nothing: a line says what is
+/// known and never guesses (the row of About says `Not known`). Where the panes run in the window itself there is no other server to speak of, and the word is the row's own, `This window`.
+pub(super) fn server_status(told: Option<&Holder>) -> Option<(&'static str, bool)> {
+    let apart = server_row(told, crate::BUILD).apart;
+    match told? {
+        Holder::ThisWindow => Some((tr!("This window"), true)),
+        Holder::Server(_) => Some(match apart {
+            Apart::Not => (tr!("Running"), true),
+            Apart::Older => (tr!("Older build"), false),
+            Apart::Other => (tr!("Other build"), false),
+        }),
+    }
+}
+
 /// The one line for a server of another build (b2275): the panes keep running, and what the window's build brings that is new may wait for a server of its own.
 pub(super) fn server_other() -> &'static str {
     tr!("This server is from another build. Panes keep running; what is new in this build may wait for a new server.")
@@ -509,6 +524,28 @@ impl SettingsView {
             Item::Row(row) => Item::Row(Row { fit: RowFit::Tall, detail_name: Some(name), ..row }),
             other => other,
         }
+    }
+
+    /// The line over the list of pages: a dot, `Server`, and at the right end the word that says how it stands (`server_status`). The dot is the colour of a state at rest, or the one of a state that
+    /// wants a look (a server that is not of this build). None where the window was told nothing, and in the strip of a narrow window, which has no room for a line of its own.
+    pub(super) fn server_status_line(&self) -> Option<AnyElement> {
+        let (word, at_rest) = server_status(self.about.server.as_ref())?;
+        let theme = self.theme;
+        let dot = if at_rest { theme.done } else { theme.waiting };
+        let line = div()
+            .w_full()
+            .h(px(controls::ICON_BUTTON))
+            .flex_none()
+            .px(px(controls::MD))
+            .flex()
+            .items_center()
+            .gap(px(controls::SM))
+            .text_size(px(12.0))
+            .text_color(theme.text_dim)
+            .child(widgets::dot(dot, controls::card_kit::DOT))
+            .child(div().flex_1().min_w_0().truncate().child(tr!("Server")))
+            .child(div().flex_none().text_color(theme.text_faint).child(word));
+        Some(named(line, || "settings-server-status".to_string()).into_any_element())
     }
 
     /// The window tells the page what holds its panes (`Session::holder`): the row `Server` says it, and where the server is older than the window, or of another build, it says that and has its button.
