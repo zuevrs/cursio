@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::plugin_host::{ApprovalStore, Budgets, Engine, discover_one};
-use crate::plugin_proto::PluginStatus;
+use crate::plugin_proto::{LUAU_SINCE, PluginStatus};
 use crate::testkit::scratch::Scratch;
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -13,7 +13,8 @@ use std::time::Instant;
 fn luau(root: &Path, id: &str) -> PathBuf {
     let dir = root.join(id);
     fs::create_dir_all(&dir).expect("the folder");
-    fs::write(dir.join("plugin.toml"), format!("id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\nkind = \"luau\"\ncapabilities = [\"places\"]\n")).expect("the manifest");
+    let manifest = format!("id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\nkind = \"luau\"\nengines = {{ cursio = \"{LUAU_SINCE}\" }}\ncapabilities = [\"places\"]\n");
+    fs::write(dir.join("plugin.toml"), manifest).expect("the manifest");
     fs::write(dir.join("init.luau"), "return 1").expect("the code");
     dir
 }
