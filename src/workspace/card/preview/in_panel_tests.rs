@@ -1,5 +1,5 @@
 //! A file is read in the panel (his A1089a, way B of the sessions study): `render_preview` fills the slot `files-read` of the Files tab, at the right of the tree. Which way in opens the file,
-//! on which tab, in windows 900, 1280 and 1600 points wide; that the Thread keeps the room it has whether a file is open or not, so a file never covers it; what the tab shows where the panel
+//! on which tab, in windows 900, 1280 and 1600 points wide (a file that has changed is read like any other when it is picked in the tree: what changed in it is the Changes tab's); that the Thread keeps the room it has whether a file is open or not, so a file never covers it; what the tab shows where the panel
 //! is too narrow for the tree and the file side by side; what a file that is gone says; what a second file, Esc, the cross and shutting the panel do; where `Add to prompt` writes; Back and
 //! Forward; and the state that once kept a width for the viewer. GPUI's test platform with the app's keys; the panes are stand-ins (a closed session, nothing is spawned) and a pane is a Thread
 //! when it has heard a conversation. The files are those of a folder made for the test. The sums of the two columns come first, with no window.
@@ -243,6 +243,26 @@ fn every_way_in_opens_the_file_in_the_panel_on_its_files_tab_at_900_1280_and_160
             }
         }
     }
+}
+
+#[gpui_kit::test]
+fn a_file_that_has_changed_is_read_in_the_panel_when_it_is_picked_in_the_tree_and_no_diff_comes_over_the_panes(cx: &mut TestAppContext) {
+    let project = project("in-panel-changed");
+    let file = project.root.join("a.rs");
+    let opened = open(cx, &project.root, 1280.0, &[1], &[1]);
+    // The tree has been told what git said: a.rs has changed.
+    step(cx, &opened, |ws, window, cx| {
+        ws.files.tree.as_mut().expect("the window has a tree").set_changes(vec![crate::disk::Change { path: "a.rs".into(), mark: crate::files::Mark::Modified }]);
+        ws.toggle_files(window, cx);
+    });
+    let marked = opened.2.read_with(cx, |ws, _| ws.files.tree.as_ref().is_some_and(|tree| tree.mark_of(&file).is_some()));
+    assert!(marked, "the tree knows that the file has changed, so the pick below is of a changed file");
+    let now = step(cx, &opened, |ws, window, cx| ws.file_clicked(&file, false, window, cx));
+    assert!(now.open && now.view == View::Files, "the panel is open on the Files: {now:?}");
+    assert_eq!(now.file.as_deref(), Some(file.as_path()), "the text of the file is what is read in the panel");
+    assert!(now.read.is_some(), "and it is drawn there: {now:?}");
+    let diff = opened.2.read_with(cx, |ws, _| ws.files.card.peek.is_some());
+    assert!(!diff, "no diff is opened: what changed in a file is the Changes tab's to show");
 }
 
 #[gpui_kit::test]
