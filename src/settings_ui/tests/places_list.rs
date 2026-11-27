@@ -20,7 +20,10 @@ fn the_page_of_a_throwaway_home_has_a_place_for_every_agent_that_has_hooks_and_n
     for &agent in welcome::Agent::all() {
         let card = agent.spec();
         // `Open`: the folder where its hooks go was looked in and has none of Cursio's. An agent with no place to look in would stand `Absent`, and one with no hooks has no standing to show.
-        assert_eq!(places.look(agent).hooks, card.hooks.map(|_| Hooks::Open), "{}", card.key);
+        // Hermes where Cursio does not offer its hooks (`hermes_hooks::offered_on`: a Windows) is the one card whose folder answers with the words that say why (`Trouble`), which no page turns into a `Set up`.
+        let refused = if agent.id() == VendorId::Hermes { crate::vendors::hermes_hooks::refusal_on(cfg!(windows)) } else { None };
+        let wanted = card.hooks.map(|_| refused.map_or(Hooks::Open, |why| Hooks::Trouble(why.to_string())));
+        assert_eq!(places.look(agent).hooks, wanted, "{}", card.key);
     }
     let _ = std::fs::remove_dir_all(&home);
 }
