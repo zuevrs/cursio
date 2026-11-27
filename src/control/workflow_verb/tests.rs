@@ -133,7 +133,8 @@ fn commands_named(words: &str) -> Vec<(Vec<String>, u64)> {
     let tokens: Vec<&str> = words.split_whitespace().collect();
     let mut found = Vec::new();
     for at in 0..tokens.len().saturating_sub(2) {
-        if tokens[at] != "cursio" || tokens[at + 1] != "workflow" {
+        // A command in a bracket (`(cursio workflow resume 7 takes it up again ...)`) begins with the bracket on the word.
+        if tokens[at].trim_start_matches('(') != "cursio" || tokens[at + 1] != "workflow" {
             continue;
         }
         let bare = |token: &str| token.trim_end_matches([',', ')', '.']).to_string();
