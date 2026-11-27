@@ -57,12 +57,12 @@ pub(super) struct WhatsNew {
 impl WhatsNew {
     /// What the card says first.
     pub(super) fn headline(&self) -> String {
-        format!("Cursio updated to {}", self.version)
+        tr_f!("Cursio updated to {}", self.version)
     }
 
     /// The line under it.
     pub(super) fn detail(&self) -> String {
-        format!("You had {}.", self.before)
+        tr_f!("You had {}.", self.before)
     }
 }
 
@@ -158,14 +158,14 @@ impl Workspace {
             cx.defer_in(window, |this, _, _| this.remember_running_version());
         }
         let close = probe::named(
-            widgets::button("whats-new-close", "Close", widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            widgets::button("whats-new-close", tr!("Close"), widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.whats_new_done(false, cx);
             })),
             || "whats-new-close".to_string(),
         );
         let open = probe::named(
-            widgets::button("whats-new-open", "What's new", widgets::Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            widgets::button("whats-new-open", tr!("What's new"), widgets::Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.whats_new_done(true, cx);
             })),
@@ -197,7 +197,7 @@ impl Workspace {
     pub fn open_release_notes(&mut self, cx: &mut Context<Self>) {
         match self.update.repo.clone().or_else(update_check::release_repo) {
             Some(repo) => crate::links::open(&update_check::release_url(&repo, &self.update.installed), cx),
-            None => self.notice("This build has no page of release notes", false, cx),
+            None => self.notice(tr!("This build has no page of release notes"), false, cx),
         }
     }
 }

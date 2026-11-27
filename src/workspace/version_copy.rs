@@ -7,6 +7,6 @@ impl Workspace {
     /// Puts the line that says which build this is on the clipboard: one line, with no path, no name and no setting in it (`version_info.rs`).
     pub fn copy_version_info(&mut self, cx: &mut Context<Self>) {
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(crate::version_info::copy_line()));
-        cx.emit(WorkspaceEvent::Tell("Copied the version info".to_string()));
+        cx.emit(WorkspaceEvent::Tell(tr!("Copied the version info").to_string()));
     }
 }

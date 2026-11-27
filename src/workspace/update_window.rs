@@ -21,11 +21,11 @@ use crate::win_install::beside::{self, Checked};
 use crate::win_install::says::{self, Language};
 
 /// What the card says besides the state of the update, once the new build is there: what an update from a window does not change.
-pub(super) const LAUNCHER_NOTE: &str = "The launcher and the small program that starts Cursio stay as they are. When a release says so, run the setup again.";
+pub(super) const LAUNCHER_NOTE: &str = tr_const!("The launcher and the small program that starts Cursio stay as they are. When a release says so, run the setup again.");
 
 /// What the card says, where the panes keep running, of a Thread that is open: its engine is a program that the server started, so it stays the old build's until a new Thread is
 /// started. Where the panes are ended instead (another language) the engines end with them, and the card does not say it.
-pub(super) const THREAD_KEEPS_ENGINE: &str = "A Thread that is open keeps its old engine until you start a new one.";
+pub(super) const THREAD_KEEPS_ENGINE: &str = tr_const!("A Thread that is open keeps its old engine until you start a new one.");
 
 /// Where the update that a press of `Update` began has got to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,9 +61,9 @@ impl Choice {
     /// The words on the second button of the card; none where there is no second button.
     pub(super) fn label(self) -> Option<&'static str> {
         match self {
-            Choice::Update => Some("Update"),
-            Choice::Restart => Some("Restart to update"),
-            Choice::EndPanes => Some("Update and end the panes"),
+            Choice::Update => Some(tr!("Update")),
+            Choice::Restart => Some(tr!("Restart to update")),
+            Choice::EndPanes => Some(tr!("Update and end the panes")),
             Choice::Nothing => None,
         }
     }
@@ -71,14 +71,14 @@ impl Choice {
     /// The words on the button of the list: the list has no room for a sentence, so a build of another language is asked about on the card, which the button brings back.
     pub(super) fn list_label(self) -> Option<&'static str> {
         match self {
-            Choice::EndPanes => Some("Restart to update"),
+            Choice::EndPanes => Some(tr!("Restart to update")),
             other => other.label(),
         }
     }
 
     /// The words on the first button of the card, which puts the card away and leaves the mark: where the card asks, it is `Not now`.
     pub(super) fn put_away(self) -> &'static str {
-        if self == Choice::EndPanes { "Not now" } else { "Later" }
+        if self == Choice::EndPanes { tr!("Not now") } else { tr!("Later") }
     }
 }
 
@@ -96,26 +96,26 @@ pub(super) fn choice(phase: Option<&Phase>) -> Choice {
 /// (`so try again in a minute`, `so run the setup again`) is not told a second time.
 pub(super) fn update_failed_words(why: &str) -> String {
     let why = why.trim().trim_end_matches('.');
-    let said = format!("The update stopped: {why}");
+    let said = tr_f!("The update stopped: {why}", why = why);
     if why.contains("try again") || why.contains("run the setup") {
         return format!("{said}.");
     }
-    format!("{}.", crate::io_words::with_next(&said, "Press Update to try again"))
+    format!("{}.", crate::io_words::with_next(&said, tr!("Press Update to try again")))
 }
 
 impl Phase {
     /// The sentence of the card in this phase, in the person's words (Pane, Tab and Thread, not the words of the machinery).
     pub(super) fn sentence(&self) -> String {
         match self {
-            Phase::File => "Downloading.".to_string(),
-            Phase::Open => "Opening the download.".to_string(),
-            Phase::Check => "Checking the new build.".to_string(),
-            Phase::Ready(Language::Same) => format!("Downloaded and checked. Restart to update opens the new build and closes this window; your panes and agents keep running. {THREAD_KEEPS_ENGINE}"),
+            Phase::File => tr!("Downloading.").to_string(),
+            Phase::Open => tr!("Opening the download.").to_string(),
+            Phase::Check => tr!("Checking the new build.").to_string(),
+            Phase::Ready(Language::Same) => tr_f!("Downloaded and checked. Restart to update opens the new build and closes this window; your panes and agents keep running. {keeps}", keeps = tr!(THREAD_KEEPS_ENGINE)),
             Phase::Ready(Language::Another { .. }) => {
-                "Downloaded and checked. This build speaks another language than the server that holds your panes, so they cannot go on in it. Update and end the panes closes them and opens the new build; Not now leaves everything as it is."
+                tr!("Downloaded and checked. This build speaks another language than the server that holds your panes, so they cannot go on in it. Update and end the panes closes them and opens the new build; Not now leaves everything as it is.")
                     .to_string()
             }
-            Phase::Leaving => "Starting the new build.".to_string(),
+            Phase::Leaving => tr!("Starting the new build.").to_string(),
             Phase::Failed(words) => update_failed_words(words),
         }
     }
@@ -123,13 +123,13 @@ impl Phase {
     /// The one word that the list and a script say of it, in the place of the word of the download.
     pub(super) fn word(&self) -> &'static str {
         match self {
-            Phase::File => "downloading",
-            Phase::Open => "opening",
-            Phase::Check => "checking",
-            Phase::Ready(Language::Same) => "ready to restart",
-            Phase::Ready(Language::Another { .. }) => "ready, panes must end",
-            Phase::Leaving => "starting",
-            Phase::Failed(_) => "update stopped",
+            Phase::File => tr!("downloading"),
+            Phase::Open => tr!("opening"),
+            Phase::Check => tr!("checking"),
+            Phase::Ready(Language::Same) => tr!("ready to restart"),
+            Phase::Ready(Language::Another { .. }) => tr!("ready, panes must end"),
+            Phase::Leaving => tr!("starting"),
+            Phase::Failed(_) => tr!("update stopped"),
         }
     }
 }
@@ -167,14 +167,14 @@ impl Workspace {
         let inside = self.update.inside_of(row)?;
         Some(match inside.phase {
             Phase::Ready(_) => inside.phase.sentence(),
-            _ => format!("You have {}. {}", row.installed, inside.phase.sentence()),
+            _ => tr_f!("You have {}. {}", row.installed, inside.phase.sentence()),
         })
     }
 
     /// The second line of the card's text, where there is one: what an update from a window does not change.
     pub(super) fn update_inside_note(&self, card: &[Newer]) -> Option<&'static str> {
         match card {
-            [one] if self.update.inside_of(one).is_some_and(|inside| matches!(inside.phase, Phase::Ready(_))) => Some(LAUNCHER_NOTE),
+            [one] if self.update.inside_of(one).is_some_and(|inside| matches!(inside.phase, Phase::Ready(_))) => Some(tr!(LAUNCHER_NOTE)),
             _ => None,
         }
     }
@@ -215,7 +215,7 @@ impl Workspace {
             Standing::Whole(zip) => self.update_inside_open(zip, cx),
             _ => {
                 if !self.update_download_begin(true, cx) {
-                    self.update_inside_failed("the download could not be started".to_string(), cx);
+                    self.update_inside_failed(tr!("the download could not be started").to_string(), cx);
                 }
             }
         }
@@ -332,7 +332,7 @@ impl Workspace {
         if end_panes {
             // The new build must not meet the old server: where that does not end, the update stops here and says so, and nothing is started.
             if let Err(words) = self.end_panes() {
-                self.update_inside_failed(format!("{words}, so the new build was not started"), cx);
+                self.update_inside_failed(tr_f!("{words}, so the new build was not started", words = words), cx);
                 return;
             }
         } else {
