@@ -15,7 +15,7 @@
 //! is at work asks by a timer, the same on a display of 60 and one of 120 hertz, and no callback is left for the next refresh: since A829 only the
 //! Thread asks, for its live line, which is the one thing that moves for the Thread in front (about 24 times a second; before, the dots of the tab
 //! and of the head and the dots and the words of the pill moved too: about 60 for the Thread and 23 for the window), and the window asks for nothing
-//! (a tab behind that works is what makes it ask, 24 times a second since b3316, which gave it a sign of three dots in place of the grid: `one_working_window_tests`); within a second of the turn's end it all stops.
+//! (a tab behind that works is what makes it ask, 24 times a second since b3316, which gave it a sign of three dots in place of the grid: `one_working_window_tests`); within the hold of the live line's words (`Dur::HOLD`, 1.2 s) of the turn's end it all stops.
 //!
 //! The window of seven tabs (the last test) asks for the next refresh for between 1.5 and 2.7 s of the stepped clock after it comes up, and for
 //! nothing after that, except that one screen is told every 1.7 s for as long as the test runs. The first was traced in fix139 (b405 a): it is
@@ -82,8 +82,11 @@ const RUN_MS: u64 = 6_000;
 /// When the turn of the agent that is at work ends, in the test of a Thread at work.
 const TURN_ENDS_MS: u64 = 3_000;
 
-/// How long after the end of a turn the last ask may come (the line that says what the agent does leaves in 300 ms, and fades for 150).
-const QUIET_AFTER_TURN_MS: u64 = 1_000;
+/// How long after the end of a turn the last ask may come: the line that says what the agent does leaves in 300 ms and fades for 150, and a line that was asked for other words
+/// just before the turn ended has a look set for the end of their hold (`Roll::wake_at`, `Dur::HOLD`), which still comes up to a hold after the last frame in which the line was
+/// drawn. The second that stood here was shorter than that hold: a look at 4025 ms of a turn that ended at 3000 ms failed this test in three runs of five at a load of 25.
+/// The hundred milliseconds over are for the step of a loaded machine.
+const QUIET_AFTER_TURN_MS: u64 = crate::widgets::Dur::HOLD.as_millis() as u64 + 100;
 
 /// The most asks a second (not frames: the asks of all the views together) that a window with an agent at work may make. The window asks about
 /// 25 times a second at 60 Hz and the same at 120 Hz (the Thread's live line, the one thing that moves: A829), since what asks is a timer; a loop
