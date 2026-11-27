@@ -704,7 +704,9 @@ pub fn check_name(name: &str) -> Result<String, String> {
     Ok(name)
 }
 
-/// The program of a command: one word, a name to look for or a path. Not an option, not an assignment, nothing for a shell.
+/// The program of a command: one word, a name to look for or a path. Not an option, not an assignment, nothing for a shell. The words of a form, of a config and of a table of programs say
+/// which system they read it for (`check_program_on`), so only the tests ask for the system this is.
+#[cfg(test)]
 pub fn check_program(word: &str) -> Result<(), String> {
     check_program_on(word, cfg!(windows))
 }
