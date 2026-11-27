@@ -1650,7 +1650,7 @@ impl Workspace {
             })
             .collect();
 
-        let card = hud_card("pane-services-popover", id, 268.0, CardHead { title: tr!("Services"), line: None, end: None }, rows, &theme, cx);
+        let card = hud_card("pane-services-popover", id, 268.0, CardHead { title: tr!("Services").into(), line: None, end: None }, rows, &theme, cx);
         Some(probe::named(card, move || format!("pane-services-popover-{id}")).into_any_element())
     }
 
