@@ -104,7 +104,8 @@ impl SettingsView {
             }
         };
         let (bg_note, fg_note) = (note(&typed_bg, verdict.fill_left_out), note(&typed_fg, verdict.text_left_out));
-        let column = |label: &'static str, field: Stateful<Div>, note: Option<SharedString>| {
+        // `which` is the part of the note's name that a script presses it by (`bg` or `fg`); the label is what a person reads and changes with the language.
+        let column = |label: &'static str, which: &'static str, field: Stateful<Div>, note: Option<SharedString>| {
             div()
                 .flex_1()
                 .min_w_0()
@@ -113,7 +114,7 @@ impl SettingsView {
                 .gap(px(controls::XS))
                 .child(div().px(px(controls::MD)).text_size(px(12.0)).text_color(theme.text_dim).child(label))
                 .child(field)
-                .child(named(self.note_under_field(note.clone()), move || format!("selection-{}-note", if label == "Fill" { "bg" } else { "fg" })))
+                .child(named(self.note_under_field(note.clone()), move || format!("selection-{which}-note")))
         };
         let bg_field = self.text_box("selection-bg-field", &self.selection.bg, bg_note.is_some(), window, cx);
         let fg_field = self.text_box("selection-fg-field", &self.selection.fg, fg_note.is_some(), window, cx);
@@ -123,7 +124,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(controls::SM))
             .child(self.block_title(tr!("Selection colours"), tr!("As #rrggbb; empty is the look's own")))
-            .child(div().flex().gap(px(controls::SM)).child(column(tr!("Fill"), bg_field, bg_note)).child(column(tr!("Text"), fg_field, fg_note)))
+            .child(div().flex().gap(px(controls::SM)).child(column(tr!("Fill"), "bg", bg_field, bg_note)).child(column(tr!("Text"), "fg", fg_field, fg_note)))
             .child(
                 div()
                     .flex()
