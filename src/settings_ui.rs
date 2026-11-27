@@ -6079,11 +6079,10 @@ impl Render for SettingsView {
                 }
             }))
             .on_key_down(cx.listener(Self::key_down))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(SettingsEvent::Close)),
-            )
-            // The top strip moves or zooms the window instead of closing the sheet.
+            // A press on the margin round the card closes nothing: a click that missed a control must not take the page away with its place, its search and its folds. The ways out are
+            // the button at the head, Escape and the key that opened the settings (`Shell::open_settings`); the scrim still takes the press (`occlude`), so it never reaches the window
+            // behind, and it takes the keyboard back to the settings, as a press inside the card does.
+            // The top strip moves or zooms the window.
             .child(
                 div()
                     .absolute()
