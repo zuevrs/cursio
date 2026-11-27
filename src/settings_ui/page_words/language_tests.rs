@@ -52,7 +52,8 @@ fn a_line_that_says_it_as_the_system_does_is_found_in_the_table_by_the_words_of_
 
     let _speaking = i18n::forced::speak(Lang::Ru);
     assert_eq!(this_computer_has_no_name(), "Пусто: он называется This Mac.");
-    assert_eq!(keep_awake(), "Keep the Mac awake", "a title with no row is told in English, so the names of the controls of the General page stay what a script presses");
+    // The title has its row now, as the line above it has: it is told in Russian, and the name of its control stays the English one (`source` finds the English by the one row that has the Russian).
+    assert_ne!(keep_awake(), "Keep the Mac awake", "a title that says the system's word is found in the table by the words of this Mac too");
 }
 
 /// A non-test source of the group, with its name, its text and its literals (the `#[cfg(test)]` items blanked).

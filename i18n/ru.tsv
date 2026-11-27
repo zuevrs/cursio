@@ -4336,7 +4336,7 @@ Draft release notes from this week’s commits	Черновик заметок �
 {}  (in {})	{}  (через {})
 Optional, like Summarize open PRs	Необязательно, например «Сводка по открытым PR»
 Optional, like ~/app	Необязательно, например ~/app
-Next: {}	Далее: {}
+Next: {}	Следующий запуск: {}
 
 # Settings: src/settings_ui/schedule_form/view.rs
 Your automations	Ваши автоматизации
@@ -4386,7 +4386,7 @@ UTC{from_utc}	UTC{from_utc}
 # Settings: src/settings_ui/schedules.rs
 No automations yet	Автоматизаций пока нет
 Not run	Не запускалась
-Next: {next}	Далее: {next}
+Next: {next}	Следующий запуск: {next}
 Automation {place}	Автоматизация {place}
 Not read: {said}	Не прочитано: {said}
 Asking Cursio's background server	Спрашиваем фоновый сервер Cursio
