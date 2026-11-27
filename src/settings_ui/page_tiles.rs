@@ -23,7 +23,7 @@ impl Page {
             Page::General | Page::Appearance | Page::Notifications | Page::Shortcuts | Page::Dictation => Some(4),
             Page::Projects | Page::Terminal => Some(2),
             Page::Agents | Page::Rail | Page::Customize | Page::Subscriptions | Page::Accounts => Some(5),
-            Page::Tools | Page::Computers | Page::Permissions => Some(6),
+            Page::Tools | Page::Computers | Page::PcSetup | Page::Permissions => Some(6),
             Page::Schedules | Page::Plugins | Page::Places => Some(3),
             Page::About | Page::Diagnostics => None,
         }
