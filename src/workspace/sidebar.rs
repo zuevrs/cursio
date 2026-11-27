@@ -2232,9 +2232,14 @@ impl Workspace {
         // The second row of the head holds the strip's own chip of the projects where the plan puts it in this column (`Home::Chip`, his A983a), and the list is narrowed by what the chip
         // says. The frames in which the list fades out keep the row (the plan has already moved the chip to the bar then), so that the rows do not jump up while the column goes.
         let with_chip = doors.projects == chrome_buttons::Home::Chip || self.sidebar_leaving().is_some();
+        // Where the window hides the list's title row until the pointer reaches the top (`chrome_when_list_away = hover`, `chrome_pill.rs`), the stack of the list begins at the window's top at rest and goes
+        // down with the row as its buttons come (his A1117): the first row is as tall as the stack leaves it. The drawer's head and a list at the right edge are not that row, and a column that
+        // is going keeps the stack and the buttons it had (`head_shown_while`).
+        let head_shown = (!in_drawer && !self.list_at_right()).then(|| self.sidebar.chrome.head_shown_while(self.sidebar_leaving().is_some())).flatten();
+        let head_h = super::chrome_pill::head_height(head_shown);
         // The limits of the agents that have told stand over the foot, a line for each (b2837, `list_limits.rs`): the rows have what they leave, and nothing of the list moves where none has told.
         let limit_lines = self.list_limit_lines();
-        let column = (f32::from(viewport.height) - bar_row() - FOOT - list_limits::height(limit_lines.len()) - if with_chip { CHIP_ROW } else { 0.0 }).max(0.0);
+        let column = (f32::from(viewport.height) - head_h - FOOT - list_limits::height(limit_lines.len()) - if with_chip { CHIP_ROW } else { 0.0 }).max(0.0);
         // What a carried tab would do where the pointer rests: the pill says it, and the rows show it.
         let hook = self.hook_now(cx);
         *self.sidebar.says.borrow_mut() = tab_hook::Says::of(hook.as_ref());
@@ -2755,9 +2760,7 @@ impl Workspace {
         // them is the chip's menu and a line of its `...` menu, and the plus in the foot is the one new tab button there.
         // The place at the far end of the head is the search's.
         let search = (doors.search == chrome_buttons::Home::Head).then(|| self.search_button("side-search", cx));
-        // Where the window hides the list's title row until the pointer reaches the top (`chrome_when_list_away = hover`, `chrome_pill.rs`), the row keeps its height and its buttons are drawn as
-        // far as the row has come in: none at rest, so that they take no press, and the window's own buttons in the row are as clear. The drawer's head and a list at the right edge are not that row.
-        let head_shown = (!in_drawer && !at_right).then(|| self.sidebar.chrome.head_shown()).flatten();
+        // The buttons of that row are drawn as far as the row has come in (`head_shown`): none at rest, so that they take no press, and the window's own buttons in the row are as clear.
         let hide_button = hide_button.and_then(|button| super::chrome_pill::in_the_list_head(head_shown, button.into_any_element()));
         let search = search.and_then(|button| super::chrome_pill::in_the_list_head(head_shown, button.into_any_element()));
         // The list's first row is the window's top row, the bar's: as tall as the bar in the look now (`design::top_row`). In the Glass of a Mac, where the cards have no row over them
@@ -2789,7 +2792,7 @@ impl Workspace {
             // The column's left edge is the window's, or `width` from the window's right edge for a list at the right.
             let left = if at_right { f32::from(viewport.width) - width } else { 0.0 };
             let control = design::rhythm::CONTROL;
-            let hangs = gpui_kit::point(px(left + CHIP_SIDE), px(bar_row() + (CHIP_ROW + control) / 2.0 + 2.0));
+            let hangs = gpui_kit::point(px(left + CHIP_SIDE), px(head_h + (CHIP_ROW + control) / 2.0 + 2.0));
             let chip = self.scope_chip_in_list(width - 2.0 * CHIP_SIDE, hangs, &self.agents(cx), cx);
             div().flex_none().h(px(CHIP_ROW)).px(px(CHIP_SIDE)).flex().items_center().child(chip)
         });
@@ -2933,6 +2936,13 @@ impl Workspace {
                 ),
             || "side-edge".to_string(),
         );
+        // Where the row is hidden at rest the column's first child only holds the stack's place (`head_h` tall, which is all of the row once its buttons are in) and the row itself, with the buttons
+        // that are drawn, stands over the stack where it always stood: the buttons fade and come down, the stack goes down under them. At rest there is no row to draw, and what is at the
+        // window's top is the stack.
+        let (first, over) = match head_shown {
+            None => (top, None),
+            Some(shown) => (div().flex_none().h(px(head_h)), (shown > 0.0).then(|| top.absolute().top_0().left_0().w(px(width)))),
+        };
         probe::named(
             div()
                 .absolute()
@@ -2946,12 +2956,13 @@ impl Workspace {
                 // The list paints no fill and no line of its own, on the Glass as in Classic: it is the window's ground. On the Glass that ground is the
                 // sidebar's fill, laid once under the whole window (`Workspace::render`), so the rim round the cards and the gaps between them are the
                 // list's colour and there is no band of the raw glass, nor a second hairline, between the list and the first card.
-                .child(top)
+                .child(first)
                 .children(chip_row)
                 .child(scrolling)
                 .children(limits)
                 .child(foot)
-                .child(edge),
+                .child(edge)
+                .children(over),
             || "sidebar".to_string(),
         )
     }

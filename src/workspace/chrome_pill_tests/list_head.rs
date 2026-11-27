@@ -1,7 +1,7 @@
 //! The title row of a list that is SHOWN, under the rule of the pill (`chrome_when_list_away = "hover"`, b3172, his A1065a: Rex hides the title row of its sidebar until the pointer
-//! reaches the top): at rest the row draws no button and the window's own buttons are away, the pointer in the top row of the window brings them, the row keeps its height so that
-//! nothing in the list or beside it moves, and the places that keep the row as it always was (the key at `always`, a window under 700 points, a list at the right edge) are drawn
-//! whole. The pill's own rule is `sidebar::reveal_tests`; the pill itself is `chrome_pill_tests`.
+//! reaches the top): at rest the row draws no button and the window's own buttons are away, the pointer in the top row of the window brings them, the stack of the list goes down with them
+//! (his A1117, `list_top_stack_tests`) and the panes and the foot of the list stay where they were, and the places that keep the row as it always was (the key at `always`, a window under 700
+//! points, a list at the right edge) are drawn whole. The pill's own rule is `sidebar::reveal_tests`; the pill itself is `chrome_pill_tests`.
 
 use super::*;
 use crate::config::TabsSide;
@@ -61,8 +61,10 @@ fn at_rest_a_shown_list_has_no_button_in_its_title_row_and_the_windows_own_are_a
     assert!(said.contains("list row down") && said.contains("lights 0.00"), "{said}");
 }
 
+// Mended to the new fact (his A1117): the row no longer keeps its height at rest, so "nothing in the list moves" is not true of the stack, which goes down with the buttons (`list_top_stack_tests`);
+// what stays is that the foot of the list and the panes are not laid out again for the buttons.
 #[gpui_kit::test]
-fn the_pointer_in_the_top_row_brings_the_buttons_and_nothing_in_the_list_or_beside_it_moves(cx: &mut TestAppContext) {
+fn the_pointer_in_the_top_row_brings_the_buttons_and_the_foot_of_the_list_and_the_panes_stay_where_they_were(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, false, &[100, 101]);
     let rest = names(cx, handle);
     let cards = panes(cx, &workspace);
@@ -75,7 +77,7 @@ fn the_pointer_in_the_top_row_brings_the_buttons_and_nothing_in_the_list_or_besi
     assert!(up.contains_key("side-hide"), "the button that puts the list away is drawn: {up:?}");
     assert!(!up.contains_key("chrome-pill"), "and no pill");
     for name in ["side-eye", "new-tab"] {
-        assert_eq!(up.get(name), rest.get(name), "{name} of the foot of the list stands where it stood: the row keeps its height");
+        assert_eq!(up.get(name), rest.get(name), "{name} of the foot of the list stands where it stood: the stack goes down, the foot is at the window's bottom");
     }
     assert_eq!(panes(cx, &workspace), cards, "a row that comes lays nothing out again");
     let said = read(cx, &workspace, |ws| ws.describe_chrome()).expect("the key says hover");
@@ -104,7 +106,7 @@ fn the_margin_under_the_band_holds_the_row_and_brings_nothing_and_a_press_outsid
     assert!(head_up(cx, &workspace), "the margin holds it");
     point_at(cx, handle, (300.0, zone.height + zone.margin + 4.0));
     assert!(!head_up(cx, &workspace), "and it goes the moment the pointer is past the margin");
-    // A press outside the band puts a row that is up away at once.
+    // A press outside the band puts a row that is up away. (One that is still down holds the stack of the list where it is, `list_top_stack_tests`; a click is over in its own frame.)
     point_at(cx, handle, (300.0, zone.height / 2.0));
     assert!(head_up(cx, &workspace));
     press_at(cx, handle, MouseButton::Left, OVER_THE_PANES, 1);
