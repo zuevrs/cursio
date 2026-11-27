@@ -83,9 +83,6 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("settings-new-tab-*", "a segment: the pill of a tab whose root is 24 high (build115, t4: the two words of what a new tab opens; a press just over or under one picks it, `new_tab_row.rs`)"),
     // MENDED to the new fact (his A980b): `sidebar-swipe-*` (Off, Option and Always of the swipe of the tab list, build118 t4) went with its row; `tabs-hide-*` are the two segments of the row `Tab list`.
     ("tabs-hide-*", "a segment: the pill of a tab whose root is 24 high (his A980b: whether the tab list hides until the pointer touches its edge; his A1039f: the words are Always and On hover, and the strip hides by them too; his A1046b: and Hidden, a third)"),
-    // MENDED to the new fact (his A1039f): the row of the place is a choice of four words, a list under the chip `select-tabs-side`, and `tabs-side-*` are the words of that list while it is open (they were the pills of a
-    // segment, Left and Right, build187, b673).
-    ("tabs-side-*", "a word of the open list under the chip `select-tabs-side` (Top, Bottom, Left and Right, where the tabs stand)"),
     ("helpers-open-*", "a segment: the pill of a tab whose root is 24 high (In tabs and Beside the Manager: where a helper opens, `helpers_open`)"),
     ("chrome-when-list-away-*", "a segment: the pill of a tab whose root is 24 high (design40: Always and On hover, what the window's top buttons do while the tab list is away)"),
     // MENDED to the new fact (the row `Button order`, rule 8): its two segments are of the one kind that the others are, 18 high in a root of 24 that takes the press; the rule is not loosened.

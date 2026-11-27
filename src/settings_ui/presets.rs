@@ -15,6 +15,9 @@ use gpui_kit::relative;
 /// its other settings in view under the two rows of pictures.
 pub(crate) const PICTURE: (f32, f32) = (96.0, 52.0);
 
+/// How big the picture of one of the four places of the tabs is: the window of `PICTURE` made smaller so that the four cards stand in one line of their track where the page is narrowest.
+const PLACE_PICTURE: (f32, f32) = (64.0, 36.0);
+
 /// What a part of a miniature window is, which says what it is filled with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Part {
@@ -80,6 +83,42 @@ pub(super) fn window(layout: config::TabsLayout) -> Vec<Block> {
     }
 }
 
+/// The window with its tabs at one of the four places a choice can put them (`TabsPlace`): the strip along the top or the bottom, the list down the left or the right edge. The top and the left
+/// are the two windows `window` draws; the other two are those turned over, the bar and its tabs at the opposite edge and the pane on the side that is left.
+pub(super) fn window_at(place: config::TabsPlace) -> Vec<Block> {
+    use Part::*;
+    match place {
+        config::TabsPlace::Top => window(config::TabsLayout::Horizontal),
+        config::TabsPlace::Left => window(config::TabsLayout::Vertical),
+        config::TabsPlace::Bottom => vec![
+            at(Window, 0.0, 0.0, 1.0, 1.0),
+            at(Bar, 0.0, 0.78, 1.0, 0.22),
+            at(TabFront, 0.05, 0.83, 0.27, 0.12),
+            at(TabBack, 0.35, 0.83, 0.22, 0.12),
+            at(TabBack, 0.60, 0.83, 0.22, 0.12),
+            at(Pane, 0.04, 0.04, 0.92, 0.68),
+            at(Prompt, 0.09, 0.14, 0.12, 0.07),
+            at(Line, 0.24, 0.14, 0.40, 0.07),
+            at(Line, 0.09, 0.28, 0.62, 0.06),
+            at(Line, 0.09, 0.40, 0.46, 0.06),
+            at(Line, 0.09, 0.52, 0.54, 0.06),
+        ],
+        config::TabsPlace::Right => vec![
+            at(Window, 0.0, 0.0, 1.0, 1.0),
+            at(Bar, 0.70, 0.0, 0.30, 1.0),
+            at(TabFront, 0.74, 0.10, 0.22, 0.14),
+            at(TabBack, 0.74, 0.29, 0.22, 0.14),
+            at(TabBack, 0.74, 0.48, 0.22, 0.14),
+            at(Pane, 0.04, 0.08, 0.62, 0.84),
+            at(Prompt, 0.10, 0.20, 0.09, 0.07),
+            at(Line, 0.22, 0.20, 0.30, 0.07),
+            at(Line, 0.10, 0.34, 0.46, 0.06),
+            at(Line, 0.10, 0.46, 0.34, 0.06),
+            at(Line, 0.10, 0.58, 0.40, 0.06),
+        ],
+    }
+}
+
 /// What a part is filled with, in the colours of a theme: the tones the real parts have. The window and what holds the tabs are
 /// the Ground, the tab in front is raised on it and a tab behind it is lit a little, the pane is the terminal's own colour, and
 /// what is written on it is that colour taken towards the text's. Nothing in it is see-through.
@@ -109,7 +148,11 @@ fn radius(part: Part) -> f32 {
 
 /// A miniature window, drawn from its blocks in the colours of a theme.
 pub(super) fn mock(blocks: &[Block], theme: &Theme) -> Div {
-    let (width, height) = PICTURE;
+    mock_in(blocks, theme, PICTURE)
+}
+
+/// The same window at a size of its own (`PLACE_PICTURE`): the blocks are fractions, so they follow it.
+fn mock_in(blocks: &[Block], theme: &Theme, (width, height): (f32, f32)) -> Div {
     div().relative().flex_none().w(px(width)).h(px(height)).overflow_hidden().children(blocks.iter().map(|block| {
         div()
             .absolute()
@@ -291,6 +334,26 @@ impl SettingsView {
         ])
     }
 
+    /// Where the tabs stand, as four small windows of the look that is in use, a word under each: along the top, along the bottom, down the left side or down the right (`TabsPlace`). The
+    /// cards keep the names the words of the old list had (`tabs-side-top` ...), so a script that pressed a word presses the card.
+    pub(super) fn tab_position_presets(&self, cx: &mut Context<Self>) -> Div {
+        use config::TabsPlace::{Bottom, Left, Right, Top};
+        let chosen = config::TabsPlace::of(&self.config);
+        let group = [
+            (tr!("Top"), Pick::TabsPlace(Top)),
+            (tr!("Bottom"), Pick::TabsPlace(Bottom)),
+            (tr!("Left"), Pick::TabsPlace(Left)),
+            (tr!("Right"), Pick::TabsPlace(Right)),
+        ];
+        let track = controls::picture_track(&self.theme).flex_shrink_1().children([Top, Bottom, Left, Right].into_iter().enumerate().map(|(at, place)| {
+            self.preset("tabs-side", &group, at, chosen == place, mock_in(&window_at(place), &self.theme, PLACE_PICTURE), cx)
+        }));
+        // The small Reset that a row of choices has when it is not at its default (`row_reset`), at the left of the cards: it takes out every key that any place writes, so a strip at the bottom goes with its edge.
+        // The cards give up the room that the button takes, and wrap inside what is left.
+        let reset = super::row_reset::of_choice(&[Top, Bottom, Left, Right], &chosen, Pick::TabsPlace);
+        self.with_reset("tabs-side", track, reset, cx).max_w_full().min_w_0()
+    }
+
     /// Where the tabs are, as two small windows of the look that is in use: along the top, or down the left side.
     pub(super) fn tabs_presets(&self, cx: &mut Context<Self>) -> Div {
         let chosen = self.config.tabs;
@@ -375,6 +438,36 @@ mod tests {
             let first = blocks.iter().find(|block| block.part == Part::Line).unwrap();
             assert!(prompt.x + prompt.w <= first.x && prompt.y == first.y);
         }
+    }
+
+    #[test]
+    fn the_bar_of_a_place_stands_at_the_edge_the_place_names_and_holds_its_tabs() {
+        let bar = |blocks: &[Block]| *blocks.iter().find(|block| block.part == Part::Bar).unwrap();
+        let edge = 1e-4;
+        for place in config::TabsPlace::ALL {
+            let blocks = window_at(place);
+            let (whole, bar) = (blocks[0], bar(&blocks));
+            assert_eq!((whole.part, whole.w, whole.h), (Part::Window, 1.0, 1.0), "{place:?}");
+            for block in &blocks {
+                assert!(block.w > 0.0 && block.h > 0.0 && inside(block, &whole), "{place:?}: {block:?}");
+            }
+            match place {
+                config::TabsPlace::Top => assert!(bar.y.abs() < edge && bar.w == 1.0, "{bar:?}"),
+                config::TabsPlace::Bottom => assert!((bar.y + bar.h - 1.0).abs() < edge && bar.w == 1.0, "{bar:?}"),
+                config::TabsPlace::Left => assert!(bar.x.abs() < edge && bar.h == 1.0, "{bar:?}"),
+                config::TabsPlace::Right => assert!((bar.x + bar.w - 1.0).abs() < edge && bar.h == 1.0, "{bar:?}"),
+            }
+            // One tab in front and two behind it, all inside the bar; the pane is clear of the bar and holds its text.
+            assert_eq!((count(&blocks, Part::TabFront), count(&blocks, Part::TabBack)), (1, 2), "{place:?}");
+            assert!(blocks.iter().filter(|block| matches!(block.part, Part::TabFront | Part::TabBack)).all(|tab| inside(tab, &bar)), "{place:?}");
+            let pane = *blocks.iter().find(|block| block.part == Part::Pane).unwrap();
+            let clear = pane.y + pane.h <= bar.y + edge || pane.y >= bar.y + bar.h - edge || pane.x + pane.w <= bar.x + edge || pane.x >= bar.x + bar.w - edge;
+            assert!(clear, "{place:?}: the pane runs under the bar");
+            assert!(blocks.iter().filter(|block| matches!(block.part, Part::Line | Part::Prompt)).all(|line| inside(line, &pane)), "{place:?}");
+        }
+        // The two places that are a strip draw the strip's window, and the two that are a list draw the list's.
+        assert_eq!(window_at(config::TabsPlace::Top), window(config::TabsLayout::Horizontal));
+        assert_eq!(window_at(config::TabsPlace::Left), window(config::TabsLayout::Vertical));
     }
 
     #[test]

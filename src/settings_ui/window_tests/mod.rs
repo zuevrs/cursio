@@ -442,6 +442,9 @@ mod terminal_cards;
 mod scheme_editor_row;
 // The choice `Tab list side`: Left or Right, in the group of the list (`tabs_side`, build187, b673).
 mod tabs_side_row;
+// The four cards of `Tab position` (a small window for each place, a word under it) and the note under the card of the tab list.
+mod tab_position_cards;
+// The line over the list of pages that says how the server stands (his A1119): drawn for what the window was told, none in the strip of a narrow window.
 // The quiet word of a row of the Agents page, `Heard 2m ago` or `Not heard yet` (build195, h4).
 mod agents_heard_row;
 mod agents_health;
@@ -618,8 +621,6 @@ mod computers_empty;
 mod computer_looks;
 // The row `Pane head` at the end of the look's rows of Appearance: Always, On hover or Hidden; a press on each picks it, and the search finds the row.
 mod pane_head;
-// The select `Tab position` in a window 600 wide and 640 high, its chip at every place the page can put it: the list is whole and inside the window, and inside the page where the page has the room (b3240).
-mod tabs_select_foot_640;
 // The flash of a refusal over the well of a field that is refused, which ends and which a window that wants no motion has not (b3414).
 mod refusal_flash;
 
