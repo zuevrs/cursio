@@ -8,6 +8,15 @@ capabilities = ["places"]
 [engines]
 cursio = "0.1.0-alpha.6"
 
+# The steps of the row `Scene parallax` in Settings, Appearance, which stands under the background while one of these scenes is chosen: how far the layers follow the pointer. Normal is the
+# `parallax` that a scene gives, Subtle half of it, Deep a little under twice, and Off keeps every layer still. The step a person picks is kept in `[plugin.project-grounds]`.
+[[settings]]
+key = "parallax"
+label = "Scene Parallax"
+kind = "choice"
+default = "normal"
+choices = ["off", "subtle", "normal", "deep"]
+
 # Each scene is a sky, far ridges and a near edge, from the back to the front. `parallax` is how far a layer of depth 1 would move, in points, with the pointer at the edge of the room,
 # and each layer moves its `depth` of that: the sky least and the near edge most. A number below zero moves them against the pointer, as the view from a window does.
 
