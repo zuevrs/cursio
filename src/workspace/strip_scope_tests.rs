@@ -39,7 +39,6 @@ fn said(lines: &[Line]) -> Vec<String> {
             Line::Row(Target::Folder(path)) => format!("folder:{}", path.display()),
             Line::Row(Target::OpenFolder) => "open".to_string(),
             Line::Row(Target::AddComputer) => "computer".to_string(),
-            Line::Row(Target::Past) => "past".to_string(),
         })
         .collect()
 }
@@ -50,14 +49,34 @@ fn two_projects() -> Facts {
 
 #[test]
 fn the_menu_lists_all_projects_each_project_that_has_tabs_a_hairline_and_the_doors() {
-    assert_eq!(said(&plan(&two_projects(), "", None)), ["all", "alpha", "beta", "---", "open", "computer", "past"]);
+    // MENDED to the new fact (his A1146d, rule 8): the last door, `Past sessions…`, is gone (the test below says why).
+    assert_eq!(said(&plan(&two_projects(), "", None)), ["all", "alpha", "beta", "---", "open", "computer"]);
     assert_eq!(two_projects().tabs(), 4, "the tabs of both projects and the one of none");
+}
+
+/// His A1146d: the menu of the chip holds the projects and the two ways to ADD one (a folder, a computer), and no line that opens the Sessions. Every layout has another way to them:
+/// the clock beside the chip in the strip (at any width: it is the one thing of the bar's row that never gives way, and the chip is the folder alone under 576 points), their
+/// past rows in the list of the vertical tabs (its funnel has the switch), and a line of the `...` menu where the person hid the clock or the list is put away. A line here was a second door
+/// to the one room, and the words that found it find nothing now.
+#[test]
+fn the_menu_has_no_line_that_opens_the_sessions_and_the_words_that_found_it_find_nothing() {
+    for (what, facts) in [
+        ("two projects", two_projects()),
+        ("a computer's window", Facts { local: false, ..two_projects() }),
+        ("one project", facts(vec![listed("/w/alpha", "alpha", 2)], 0, None)),
+    ] {
+        let doors: Vec<String> = said(&plan(&facts, "", None)).into_iter().skip_while(|line| line != "---").skip(1).collect();
+        assert!(doors == ["open", "computer"] || doors == ["computer"], "{what}: the doors under the hairline are the ways to add a project and no more: {doors:?}");
+    }
+    for word in ["past", "sessions", "earlier"] {
+        assert_eq!(said(&plan(&two_projects(), word, None)), ["nothing"], "`{word}` is the word of no row of the menu");
+    }
 }
 
 #[test]
 fn all_projects_is_no_row_for_one_project_alone_and_is_always_the_way_out_of_a_scope() {
     let one = |loose: usize, scope: Option<&str>| said(&plan(&facts(vec![listed("/w/alpha", "alpha", 2)], loose, scope), "", None));
-    assert_eq!(one(0, None), ["alpha", "---", "open", "computer", "past"], "it would only say the project again");
+    assert_eq!(one(0, None), ["alpha", "---", "open", "computer"], "it would only say the project again");
     assert_eq!(one(1, None)[0], "all", "a tab of none is the one more thing to be all of");
     assert_eq!(one(0, Some("/w/alpha"))[0], "all", "a scope that is on has its way out, always");
 }
@@ -65,7 +84,7 @@ fn all_projects_is_no_row_for_one_project_alone_and_is_always_the_way_out_of_a_s
 #[test]
 fn a_computers_window_has_no_open_folder_door_and_its_other_doors_are_the_same() {
     let far = Facts { local: false, ..two_projects() };
-    assert_eq!(said(&plan(&far, "", None)), ["all", "alpha", "beta", "---", "computer", "past"]);
+    assert_eq!(said(&plan(&far, "", None)), ["all", "alpha", "beta", "---", "computer"]);
 }
 
 #[test]
@@ -73,7 +92,7 @@ fn typing_narrows_every_row_alike_and_a_field_nothing_matches_says_so() {
     let facts = two_projects();
     assert_eq!(said(&plan(&facts, "alp", None)), ["alpha"], "a project by its name, with no hairline when no door is left");
     assert_eq!(said(&plan(&facts, "  ALPHA ", None)), ["alpha"], "lower case, and spaces round the words do not count");
-    assert_eq!(said(&plan(&facts, "past", None)), ["past"], "the doors are rows of the field too");
+    assert_eq!(said(&plan(&facts, "comp", None)), ["computer"], "the doors are rows of the field too");
     assert_eq!(said(&plan(&facts, "all proj", None)), ["all"], "every word, in any order of the letters of the row");
     assert_eq!(said(&plan(&facts, "zzz", None)), ["nothing"]);
     assert_eq!(said(&plan(&facts, "   ", None)), said(&plan(&facts, "", None)), "a field of spaces says nothing, so every row stays");
@@ -425,9 +444,11 @@ fn the_chip_opens_a_menu_of_the_projects_that_have_tabs_and_a_row_picks_the_scop
     click(cx, handle, "strip-scope-", "strip-scope-chip");
     settle(cx);
     let seen = spots(cx, handle, "strip-scope-");
-    for name in ["strip-scope-filter", "strip-scope-all", "strip-scope-row-0", "strip-scope-row-1", "strip-scope-open-folder", "strip-scope-add-computer", "strip-scope-earlier"] {
+    for name in ["strip-scope-filter", "strip-scope-all", "strip-scope-row-0", "strip-scope-row-1", "strip-scope-open-folder", "strip-scope-add-computer"] {
         assert!(seen.contains_key(name), "{name} is a line of the menu: {:?}", seen.keys().collect::<Vec<_>>());
     }
+    // MENDED to the new fact (his A1146d, rule 8): the line `Past sessions…` is gone, the clock beside the chip is the door to them.
+    assert!(!seen.contains_key("strip-scope-earlier"), "the menu has no line for the sessions: {:?}", seen.keys().collect::<Vec<_>>());
     assert!(report(cx, &view).contains("strip scope menu: open"), "{}", report(cx, &view));
     assert!(seen.contains_key("strip-scope-all-check"), "the row of the scope in force has the check: {:?}", seen.keys().collect::<Vec<_>>());
     click(cx, handle, "strip-scope-", "strip-scope-row-1");
@@ -462,14 +483,18 @@ fn a_folder_that_was_typed_opens_as_a_project_as_open_folder_does(cx: &mut TestA
     assert!(cx.update(|cx| view.read(cx).projects.recents.list().contains(&places.elsewhere)), "and the folder is a project that is remembered");
 }
 
+/// MENDED to the new fact (his A1146d, rule 8): the chip's line `Past sessions…` was the door this pinned, and it is gone; the command behind it (⌥⌘S, the palette's line) stays, and what it
+/// promised stays with it: it asks for the sessions and never shuts them, a second press leaves them open (the clock is the one that toggles).
 #[gpui_kit::test]
-fn the_past_sessions_row_opens_the_past_rows_and_never_shuts_them(cx: &mut TestAppContext) {
+fn the_command_to_the_sessions_opens_them_and_never_shuts_them(cx: &mut TestAppContext) {
     let places = Places::new("earlier");
     let (_guard, handle, view) = open(cx, 1000.0, TabsLayout::Horizontal, &places);
     assert!(!cx.update(|cx| view.read(cx).files.sessions.open));
-    pick(cx, handle, &view, Target::Past);
+    with(cx, handle, &view, |ws, window, cx| ws.run_command(Command::Sessions, window, cx));
+    settle(cx);
     assert!(cx.update(|cx| view.read(cx).files.sessions.open), "the door is asked");
-    pick(cx, handle, &view, Target::Past);
+    with(cx, handle, &view, |ws, window, cx| ws.run_command(Command::Sessions, window, cx));
+    settle(cx);
     assert!(cx.update(|cx| view.read(cx).files.sessions.open), "a door is not a switch: the second press leaves it open");
 }
 
@@ -495,6 +520,8 @@ fn the_chip_gives_its_words_up_in_a_window_under_576_points(cx: &mut TestAppCont
     for width in [480.0_f32, 540.0, 575.0, 576.0, 700.0] {
         let (_guard, handle, _view) = open(cx, width, TabsLayout::Horizontal, &places);
         let seen = spots(cx, handle, "");
+        // His A1146d: the chip's menu has no line for the sessions because the clock beside the chip is the door to them at every width, the compact chip's too.
+        assert!(seen.contains_key("sessions"), "{width}: the clock is drawn beside the chip: {:?}", seen.keys().collect::<Vec<_>>());
         at.push((width, seen["strip-scope-chip"][2]));
     }
     for (width, chip) in &at {
