@@ -1404,7 +1404,6 @@ Looking…	Смотрим…
 Check again	Проверить снова
 Copy report	Копировать отчёт
 # Settings, Diagnostics: the live views, the connections and the console of the session server (src/settings_ui/diagnostics_live.rs, src/diag_live/)
-Live	Сейчас
 What is happening to this window now. It is kept in memory only, and a card that is closed does no work.	Что происходит с этим окном сейчас. Всё хранится только в памяти, а закрытая карточка ничего не делает.
 Events	События
 GPU	GPU
@@ -3816,7 +3815,7 @@ show hide back forward buttons capsule arrows chevrons history navigate places p
 Two chevrons that go back and forward through the places you were at	Две стрелки: назад и вперёд по местам, где вы были
 Hold to list the places	Удержите, чтобы увидеть список мест
 
-# The bar under an agent's pane that goes back through what its screen was (src/replay.rs, src/workspace/replay_bar.rs, b1703)
+# The bar under an agent's pane that goes back through what its screen was (src/replay.rs, src/workspace/replay_bar.rs, b1703). Its `Live` is also the heading of the live views in Settings, Diagnostics: a table has one row for a text.
 Show replay bar	Показать шкалу повтора
 Hide replay bar	Скрыть шкалу повтора
 replay scrub rewind back earlier past history tape timeline slider handle live now agent screen pane bar show hide	повтор шкала перемотка назад раньше прошлое история запись лента ползунок сейчас эфир агент экран панель показать скрыть
