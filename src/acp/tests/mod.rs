@@ -1013,6 +1013,8 @@ mod warm_look;
 // What the process of Droid is given besides what it inherits: the two variables that keep it from updating itself in a Thread, and nothing of the person's own overwritten.
 mod droid_env;
 mod fence;
+// The program of an agent of one's own in a folder with a space in its name is one argument of the process that starts it, which no shell reads.
+mod program_with_space;
 // What the one real fact of Droid (its answer to `initialize`) makes of a Thread: its name, its fork and pictures, the two ways to sign in, an ask and a Stop.
 mod droid_dialect;
 // Hermes Agent as its card and a stand-in of its handshake say it is: greeted, a read, a change asked about, a stop, a fork and its terminal sign-in.

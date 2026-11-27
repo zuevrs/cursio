@@ -2350,6 +2350,7 @@ It needs a program to run	Нужна программа для запуска
 The program is too long	Слишком длинное название программы
 The program comes first: a name or a path, before its words	Сначала идёт программа: имя или путь, а потом её слова
 The program is a name or a path: letters, digits and - _ . / + @ only	Программа — это имя или путь: только буквы, цифры и - _ . / + @
+The program is a name or a path: letters, digits and - _ . / + @ only, or a path from a drive such as C:\\tools\\agent.exe	Программа — это имя или путь: только буквы, цифры и - _ . / + @, либо путь от диска, например C:\\tools\\agent.exe
 A word of the command is too long or has a control character in it	Слово команды слишком длинное или содержит управляющий символ
 Give only the name of the variable ({before}), never its value: a key is kept where you set it, in your shell	Укажите только имя переменной ({before}), но не её значение: ключ хранится там, где вы его задаёте, — в вашей оболочке
 At most {MOST_ENV} variables	Не больше {MOST_ENV} переменных
