@@ -22,7 +22,8 @@ pub struct Reading {
     pub clients: Vec<Client>,
 }
 
-/// The pid and the name out of an entry's `IOUserClientCreator`: `pid 412, WindowServer`. A text of another shape is no one.
+/// The pid and the name out of an entry's `IOUserClientCreator`: `pid 412, WindowServer`. A text of another shape is no one. Only the Mac's registry reads it (and the tests), so no other system's build has it.
+#[cfg(any(target_os = "macos", test))]
 pub fn parse_creator(text: &str) -> Option<(u32, String)> {
     let rest = text.trim().strip_prefix("pid ")?;
     let (pid, name) = rest.split_once(',')?;
