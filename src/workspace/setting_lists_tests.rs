@@ -5,18 +5,20 @@
 use super::palette_scene_tests::{find_command, list_is_open, open, palette_says, press, type_words};
 use super::setting_lists::values_of;
 use super::*;
-use crate::config::{BoldItalic, FontWeight, NoticePosition, SoundVolume};
+use crate::config::{BoldItalic, FontWeight, NoticePosition, PutAwayAt, SoundVolume};
 use crate::palette::Command;
 use gpui_kit::TestAppContext;
 
 // Mended to the new fact (his b4163): six lists, with `Set update channel...` and `Set update automation...` after the four.
-const LISTS: [Command; 6] = [
+// Mended to the new fact (b4149): seven, the corner of the strip of the put-away windows (`Move put-away windows...`) after them.
+const LISTS: [Command; 7] = [
     Command::ChangeFontWeight,
     Command::ChangeSoundVolume,
     Command::ChangeNoticePosition,
     Command::ChangeFontStyle,
     Command::SetUpdateChannel,
     Command::SetUpdateAutomation,
+    Command::MovePutAwayWindows,
 ];
 
 #[test]
@@ -136,16 +138,18 @@ fn every_place() -> Vec<NoticePosition> {
 }
 
 #[gpui_kit::test]
-fn the_lists_of_the_notice_place_and_of_the_font_style_have_every_value_of_their_enum_and_a_pick_hands_on_the_value_picked(cx: &mut TestAppContext) {
+fn the_lists_of_the_notice_place_the_font_style_and_the_put_away_corner_have_every_value_of_their_enum_and_a_pick_hands_on_the_value_picked(cx: &mut TestAppContext) {
     // The file says a value that is neither the first nor the last of its list, so that the tick is not on a row only because the list starts there, and a key can reach a row from it.
-    let file = "[notifications]\nposition = \"top_right\"\n[font]\nbold_italic = \"bold\"\n";
+    let file = "put_away_at = \"top_right\"\n[notifications]\nposition = \"top_right\"\n[font]\nbold_italic = \"bold\"\n";
     let o = open(cx, file);
     let places: Vec<Pick> = every_place().into_iter().map(Pick::NoticePosition).collect();
     let styles: Vec<Pick> = BoldItalic::ALL.into_iter().map(Pick::FontBoldItalic).collect();
+    let corners: Vec<Pick> = [PutAwayAt::BottomLeft, PutAwayAt::TopLeft, PutAwayAt::TopRight, PutAwayAt::BottomRight].into_iter().map(Pick::PutAwayAt).collect();
     // The command, every pick its enum has, the pick that the file says is in use, the key that goes from it to the next row to be picked, and the pick of that row.
     let cases = [
         (Command::ChangeNoticePosition, places, Pick::NoticePosition(NoticePosition::TopRight), "up", Pick::NoticePosition(NoticePosition::TopCenter)),
         (Command::ChangeFontStyle, styles, Pick::FontBoldItalic(BoldItalic::Bold), "down", Pick::FontBoldItalic(BoldItalic::Italic)),
+        (Command::MovePutAwayWindows, corners, Pick::PutAwayAt(PutAwayAt::TopRight), "up", Pick::PutAwayAt(PutAwayAt::TopLeft)),
     ];
     for (command, every, in_use, key, chosen) in cases {
         find_command(cx, &o, command);
@@ -162,9 +166,10 @@ fn the_lists_of_the_notice_place_and_of_the_font_style_have_every_value_of_their
         assert!(!list_is_open(cx, &o), "{command:?}: the page is gone");
         assert_eq!(o.heard.borrow().last(), Some(&chosen), "{command:?}: the pick hands on the value that was picked");
     }
-    assert_eq!(o.heard.borrow().len(), 2, "one pick for each page, and nothing else is handed on");
+    assert_eq!(o.heard.borrow().len(), 3, "one pick for each page, and nothing else is handed on");
     // What those picks write is read back as the values that were picked.
     let written = |pick: &Pick| Config::parse(&crate::config_edit::apply(file, &pick.changes()).unwrap()).unwrap();
     assert_eq!(written(&Pick::NoticePosition(NoticePosition::TopCenter)).notifications.position, NoticePosition::TopCenter);
     assert_eq!(written(&Pick::FontBoldItalic(BoldItalic::Italic)).font.bold_italic, BoldItalic::Italic);
+    assert_eq!(written(&Pick::PutAwayAt(PutAwayAt::TopLeft)).put_away_at, PutAwayAt::TopLeft);
 }

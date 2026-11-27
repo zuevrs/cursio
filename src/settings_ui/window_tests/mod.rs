@@ -774,3 +774,5 @@ mod pc_setup_page;
 mod spell_check_row;
 // The one quiet line at the end of the page of the computers when git is much slower than its work needs: a PC draws it, only while that is so.
 mod computers_git_slow;
+// The row `Put-away windows` of the Terminal page (b4149): the corner of the strip of the floating windows that are put away, four words in a list under a chip, one key written, and a search that finds it.
+mod put_away_row;

@@ -3,7 +3,7 @@
 //! cursor's and the scrolling's rows do (`terminal_page.rs`).
 
 use super::*;
-use crate::config::{FADE_STEPS, FadeInactive, FocusBorderAnimation, FocusBorderColor, FocusBorderStrength, GridAnchor, fade_step, line_opacity_of, line_opacity_step};
+use crate::config::{FADE_STEPS, FadeInactive, FocusBorderAnimation, FocusBorderColor, FocusBorderStrength, GridAnchor, PutAwayAt, fade_step, line_opacity_of, line_opacity_step};
 
 /// What the row of autobalance says under its title, and the words a search for it goes by.
 pub(super) const AUTOBALANCE: (&str, &str) = (
@@ -27,6 +27,12 @@ pub(super) const FADE_AMOUNT: (&str, &str) = (
 pub(super) const FADE_WINDOW: (&str, &str) = (
     tr_const!("Draws every pane less clear while another window or app is in front"),
     "fade window inactive background unfocused behind other app away all panes dim",
+);
+
+/// The row `Put-away windows` (`put_away_at`, b4149): which corner of the panes the strip of the floating windows that are put away stands in, what it says under its title and the words a search for it goes by.
+pub(super) const PUT_AWAY: (&str, &str) = (
+    tr_const!("The strip of the windows that are put away stands at this corner"),
+    "put away windows floating minimized minimised hidden strip capsules chips taskbar corner bottom top left right panes where",
 );
 
 /// The switch that draws the line round the pane that has the keyboard, or leaves it out, and the words a search for it goes by.
@@ -164,6 +170,14 @@ impl SettingsView {
             Pick::GridAnchor,
             cx,
         );
+        // The corner of the strip of the windows that are put away (`put_away_at`): four words, so a list under a chip, as every choice of more than three words is.
+        let put_away = self.segments(
+            "put-away-at",
+            &[(tr!("Bottom left"), PutAwayAt::BottomLeft), (tr!("Top left"), PutAwayAt::TopLeft), (tr!("Top right"), PutAwayAt::TopRight), (tr!("Bottom right"), PutAwayAt::BottomRight)],
+            self.config.put_away_at,
+            Pick::PutAwayAt,
+            cx,
+        );
         vec![
             Item::Heading(tr!("Panes")),
             self.row(tr!("Keep panes even"), tr!(AUTOBALANCE.0), AUTOBALANCE.1, autobalance),
@@ -173,6 +187,8 @@ impl SettingsView {
             self.row(tr!("Fade panes that are not in front"), tr!(FADE.0), FADE.1, fade),
             self.row(tr!("Amount of the fade"), tr!(FADE_AMOUNT.0), FADE_AMOUNT.1, amount),
             self.row(tr!("Fade panes when the window is in the back"), tr!(FADE_WINDOW.0), FADE_WINDOW.1, window),
+            // Where the strip of the floating windows that are put away stands (`put_away_at`, b4149): the last row of the card, so that nothing above it moves.
+            self.row(tr!("Put-away windows"), tr!(PUT_AWAY.0), PUT_AWAY.1, put_away),
             Item::Heading(tr!("Pane in front")),
             self.row(tr!("Highlight the pane in front"), tr!(BORDER_ON_ABOUT), BORDER_ON_WORDS, line_switch),
             self.row(tr!("Line round the pane in front"), tr!(BORDER_COLOUR.0), BORDER_COLOUR.1, colour),

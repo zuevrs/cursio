@@ -5058,6 +5058,7 @@ impl SettingsView {
                 (tr!("Fade panes that are not in front"), pane_rows::FADE.0.to_string(), pane_rows::FADE.1, None),
                 (tr!("Amount of the fade"), pane_rows::FADE_AMOUNT.0.to_string(), pane_rows::FADE_AMOUNT.1, None),
                 (tr!("Fade panes when the window is in the back"), pane_rows::FADE_WINDOW.0.to_string(), pane_rows::FADE_WINDOW.1, None),
+                (tr!("Put-away windows"), tr!(pane_rows::PUT_AWAY.0).to_string(), pane_rows::PUT_AWAY.1, None),
                 (tr!("Highlight the pane in front"), tr!(pane_rows::BORDER_ON_ABOUT).to_string(), pane_rows::BORDER_ON_WORDS, None),
                 (tr!("Line round the pane in front"), pane_rows::BORDER_COLOUR.0.to_string(), pane_rows::BORDER_COLOUR.1, None),
                 (tr!("Palette colour for the line"), pane_rows::BORDER_PALETTE.0.to_string(), pane_rows::BORDER_PALETTE.1, None),

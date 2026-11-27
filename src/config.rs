@@ -3025,6 +3025,31 @@ impl StripAt {
     }
 }
 
+/// The corner of the panes that the strip of the floating windows that are put away stands in, as `put_away_at` says it (b4149): ONE corner for the strip of every tab. `bottom_left` is
+/// where the strip has always stood, along the foot at the left, so nothing is different until the file says another word or a chip is let go over another quarter of the panes. A strip
+/// at a corner at the top stands under the heads of the panes.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum PutAwayAt {
+    #[default]
+    BottomLeft,
+    TopLeft,
+    TopRight,
+    BottomRight,
+}
+
+impl PutAwayAt {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            PutAwayAt::BottomLeft => "bottom_left",
+            PutAwayAt::TopLeft => "top_left",
+            PutAwayAt::TopRight => "top_right",
+            PutAwayAt::BottomRight => "bottom_right",
+        }
+    }
+}
+
 /// Where the tabs stand, as the ONE choice of Settings says it: four words for what two layouts and their two edges write (`tabs` with `strip_at` for the strip,
 /// `tabs` with `tabs_side` for the list). `Top` and `Bottom` are the strip, `Left` and `Right` the list. Choosing a place writes `tabs` and the key of that layout's
 /// edge and nothing else (`config_edit::Pick::TabsPlace`): the other layout's edge, and `tabs_hide`, stay as the file has them.
@@ -5560,6 +5585,9 @@ pub struct Config {
     /// Whether a scroll over the list of the vertical tabs walks the tabs: a notch of a wheel goes to the next tab or the one before it, and a trackpad goes one tab for each stretch of its
     /// travel (`workspace/sidebar_wheel.rs`). Off unless the file says on: the list scrolls under the wheel as it always did.
     pub tabs_wheel: bool,
+    /// Which corner of the panes the strip of the floating windows that are put away stands in (`put_away_at`, `workspace/float/put_away.rs`): `bottom_left`, the foot at the left, where it has
+    /// always stood, `top_left`, `top_right` or `bottom_right`. One corner for the strip of every tab; a chip that is carried and let go over another quarter of the panes writes it.
+    pub put_away_at: PutAwayAt,
 }
 
 impl Config {
@@ -5861,6 +5889,7 @@ impl Default for Config {
             computers_hidden: Vec::new(),
             computers_shown: Vec::new(),
             tabs_wheel: false,
+            put_away_at: PutAwayAt::BottomLeft,
         }
     }
 }
@@ -6948,6 +6977,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # stretch of its travel, from the tab in front; the walk stops at the first and the last tab, and the list does not scroll under the wheel (it follows the tab in front).
 # Off: the list scrolls under the wheel as it always did. Settings, Appearance, "Switch tabs with the wheel" writes this.
 # tabs_wheel = false
+
+# Which corner of the panes the strip of the floating windows that are put away stands in: "bottom_left" (along the foot at the left, where it has always stood), "top_left", "top_right"
+# or "bottom_right". It is ONE corner for the strip of every tab; at a corner at the top the strip stands under the heads of the panes. Settings, Terminal, "Put-away windows", the
+# palette's "Move put-away windows..." and a chip that is let go over another corner of the panes write this.
+# put_away_at = "bottom_left"
 
 # Whether the list of the tabs names only the computers that are connected now. The computer in front and any computer that has a tab in
 # the window are listed whether or not they are connected, and one quiet line at the foot of the list says how many are left out. Settings,
@@ -12258,3 +12292,7 @@ mod show_status_bar_tests;
 // `terminal.alt_click_moves_cursor` (b3631): an Option-click at a prompt moves the cursor of the line, on unless the file says `false`; the key, the template and what a word instead of a yes or a no does.
 #[cfg(test)]
 mod alt_click_moves_cursor_tests;
+
+// `put_away_at` (b4149): which corner of the panes the strip of the windows that are put away stands in, the foot at the left unless the file says another of the four words; the key, its words, what Settings writes, the template and the reference.
+#[cfg(test)]
+mod put_away_at_tests;

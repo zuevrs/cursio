@@ -15,6 +15,7 @@ mod fresh;
 pub(super) mod frame;
 mod minimize;
 pub(super) mod model;
+mod put_away;
 mod state;
 pub(super) mod strip;
 

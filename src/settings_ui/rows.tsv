@@ -190,6 +190,7 @@ terminal	-	Terminal anchoring
 terminal	-	Fade panes that are not in front
 terminal	-	Amount of the fade
 terminal	-	Fade panes when the window is in the back
+terminal	-	Put-away windows
 terminal	-	Highlight the pane in front
 terminal	-	Line round the pane in front
 terminal	-	Palette colour for the line

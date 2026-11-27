@@ -3805,3 +3805,8 @@ Move {n} tab up	Переместить {n} вкладку вверх	Перем�
 Move {n} tab down	Переместить {n} вкладку вниз	Переместить {n} вкладки вниз	Переместить {n} вкладок вниз
 Move {n} tab into current tab	Переместить {n} вкладку в текущую вкладку	Переместить {n} вкладки в текущую вкладку	Переместить {n} вкладок в текущую вкладку
 Close {n} tab	Закрыть {n} вкладку	Закрыть {n} вкладки	Закрыть {n} вкладок
+Put-away windows	Убранные окна
+The strip of the windows that are put away stands at this corner	Полоса убранных окон стоит в этом углу
+Move put-away windows...	Переместить убранные окна...
+Select Corner for Put-away Windows...	Выберите угол для убранных окон...
+put away windows floating minimized minimised hidden strip capsules chips taskbar corner move top bottom left right panes	убрать убранные окна плавающие свёрнутые спрятанные полоса капсулы чипы панель угол переместить вверху внизу слева справа панели
