@@ -270,7 +270,8 @@ mod tests {
 
     #[test]
     fn a_switch_of_the_group_that_is_flipped_changes_what_the_strip_is_made_from() {
-        let each: [(&str, Box<dyn FnOnce(&mut Config)>); 8] = [
+        type Change = Box<dyn FnOnce(&mut Config)>;
+        let each: [(&str, Change); 8] = [
             ("tab_status", Box::new(|config| config.tab_status = !config.tab_status)),
             ("tab_words", Box::new(|config| config.tab_words = Some(!config.tab_words()))),
             ("tabs_fill", Box::new(|config| config.tabs_fill = !config.tabs_fill)),
