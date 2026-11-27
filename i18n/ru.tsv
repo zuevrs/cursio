@@ -3773,3 +3773,6 @@ is marked as unread	отмечено как непрочитанное
 has new output you have not seen	вывел новое, а вы ещё не смотрели
 There is something in it that you have not looked at.	В ней есть то, что вы ещё не смотрели.
 There is something in it that you have not looked at. Close it again to confirm	В ней есть то, что вы ещё не смотрели. Закройте ещё раз, чтобы подтвердить
+# src/settings_ui/catalogue_page/more.rs, src/chat_ui/view_spell.rs: the lines under the words of the field of a Thread
+Check spelling while typing	Проверять орфографию при вводе
+A wavy line under the words of the field that the system's dictionary does not know. Right click one for the right word. Off: no lines.	Волнистая линия под словами поля, которых нет в словаре системы. Правый клик по слову покажет подходящее. Выкл.: линий нет.

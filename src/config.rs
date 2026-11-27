@@ -5100,6 +5100,10 @@ pub struct Config {
     /// Whether a Thread shows the card of the windows that the agent looks at while it works with a computer (the pictures its own calls bring): it does, unless this says `false`, and then no
     /// card is drawn and the rows of the calls show their pictures as before. Read it through `computer_card()`; the file's own word is kept so that a default is not written out.
     pub computer_card: Option<bool>,
+    /// Whether the field of a Thread has the spell check: a line under the words that the system's own dictionary calls wrong (the languages that were chosen in the system). It has none
+    /// unless this says `true`. The menu of the right button offers the right word for the word under the caret whatever this says. Read it through `spell_check()`; the file's own word is
+    /// kept so that a default is not written out.
+    pub spell_check: Option<bool>,
     /// The models that were starred in a Thread's list of models, for each agent (`[model_stars]`, by the agent's key: `claude`, `codex` ...), as the
     /// values that the agent gave the models, in the order they were starred. A starred model stands first in its group of the list. An agent that
     /// has none has no key (the last star taken off takes it out), and a value that the agent no longer lists marks nothing (`stars_of`).
@@ -5718,6 +5722,7 @@ impl Default for Config {
             sticky_prompt: None,
             sticky_todos: None,
             computer_card: None,
+            spell_check: None,
             model_stars: std::collections::BTreeMap::new(),
             model_hidden: std::collections::BTreeMap::new(),
             agent_program: std::collections::BTreeMap::new(),
@@ -6108,6 +6113,11 @@ impl Config {
     /// Whether a Thread shows the card of the windows that the agent looks at while it works with a computer: it does, unless the file says it does not.
     pub fn computer_card(&self) -> bool {
         self.computer_card.unwrap_or(true)
+    }
+
+    /// Whether the field of a Thread underlines the words that the system's dictionary calls wrong: it does not, unless the file says it does.
+    pub fn spell_check(&self) -> bool {
+        self.spell_check.unwrap_or(false)
     }
 
     /// The models starred for the agent whose key is `agent` (`claude`), in the order they were starred: none where the file has none.
@@ -7589,6 +7599,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # the pictures its own calls bring (Cursio takes none itself). false shows no card, and the rows of the calls
 # show their pictures as before. (The settings, Agents, More, switch it on or off.)
 # computer_card = true
+# Whether the field of a thread draws a wavy line under the words that the system's own dictionary calls wrong
+# (the languages you chose in the system). Nothing is sent anywhere. Words of code, names and words with
+# digits are left alone. The menu of the right button offers the right word for the word under the cursor
+# whether this is on or off. (The settings, Agents, More, switch it on or off.)
+# spell_check = false
 # Whether a thread sends a turn again by itself when the service failed it before the agent said or did
 # anything (it was overloaded, or the connection dropped): after 8, 16 and 32 seconds, with a line at the
 # end of the thread that says so and a Stop, and the card that it has now once the third try fails. A login,
@@ -12165,6 +12180,10 @@ mod sticky_cards_tests;
 // `computer_card`: whether a Thread shows the card of the windows that the agent looks at while it works with a computer.
 #[cfg(test)]
 mod computer_card_tests;
+
+// `spell_check`: whether the field of a Thread underlines the words that the system's dictionary calls wrong.
+#[cfg(test)]
+mod spell_check_tests;
 
 // `thread_text`: how big the agent's words are in a Thread, apart from the window.
 #[cfg(test)]

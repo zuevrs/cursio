@@ -479,6 +479,8 @@ mod strip_nest;
 #[cfg(feature = "gui")]
 mod speech;
 #[cfg(feature = "gui")]
+mod spelling;
+#[cfg(feature = "gui")]
 mod summon;
 #[cfg(feature = "gui")]
 mod swap_keys;

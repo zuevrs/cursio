@@ -869,7 +869,7 @@ mod btw_panel;
 mod task_budget;
 // The result of a tool of a server that is JSON: a tree whose entries open, its first level open at rest, and nothing folded that is not one object or list (b1695).
 mod json_fold;
-// The right-click menu of the field: the guesses of the spell checker for the word at the cursor, `No Guesses Found`, and the field's own lines under them (b1695).
+// The right-click menu of the field: the guesses of the dictionary for the word at the cursor, `No Guesses Found`, and the field's own lines under them (b1695), with the lines under the words off.
 mod spelling_menu;
 // The card of the agents while it stands (his A1116): the strip does not draw the chip `Agents N`, the head of the card is its name and its press shuts it, and the chips that stay do not move.
 mod agents_card_without_chip;
@@ -877,3 +877,5 @@ mod agents_card_without_chip;
 mod field_kept_while_loading;
 // What a screen reader finds in the Thread's window: a role and a name on each row, the line of a run that says whether it is open, the status of the work, and no box moved.
 mod screen_reader_rows;
+// The spell check of the field: the lines under the words that the dictionary calls wrong, the word that is being typed, and a chosen word of the menu that reaches the field.
+mod spell_check;

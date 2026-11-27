@@ -859,6 +859,7 @@ impl ChatView {
                 named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(button), move || id.to_string())
             }
         };
+        let spell_layer = self.spell_layer(usable, window, cx);
         // The words stand `field::SIDE` from the edge of the card, where the words of every row of the Thread begin, wherever nothing stands before them: the
         // box of the text is `field::TEXT_INSET` in from the edge (the bar's own room in a one row that has no `+`, the box that holds it in the stacked card),
         // and what the kit leaves at the side of its smallest textarea, inside the box, is the rest. In the one row with the `+` it is the `+` that stands
@@ -1047,7 +1048,9 @@ impl ChatView {
             )
             // The quiet `Tab` key at the end of the first line while a prediction of the agent stands in the empty field (`suggest.rs`).
             .relative()
-            .children(self.suggestion_tab(cx));
+            .children(self.suggestion_tab(cx))
+            // The lines under the words that the system calls wrong, over the field (`view_spell`).
+            .children(spell_layer);
         let input = named(input, || "chat-input".to_string());
         // What goes along the bottom control bar of the card, with no rule above it (the field is one card): the `+` attachment button at the left, and the voice and the
         // Send/Stop button at the right, one row of 24 point controls (`slots`). The model, the settings, where the Thread works and the ring of the context are the foot row

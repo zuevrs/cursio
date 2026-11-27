@@ -5189,6 +5189,7 @@ impl SettingsView {
                     (tr!(catalogue_page::more::SHOW_TIPS), tr!(catalogue_page::more::SHOW_TIPS_ABOUT).to_string(), catalogue_page::more::SHOW_TIPS_WORDS, more),
                     (tr!(catalogue_page::more::SCRATCH_THREADS), tr!(catalogue_page::more::SCRATCH_THREADS_ABOUT).to_string(), catalogue_page::more::SCRATCH_THREADS_WORDS, more),
                     (tr!(catalogue_page::more::SHOW_STATUS_BAR), tr!(catalogue_page::more::SHOW_STATUS_BAR_ABOUT).to_string(), catalogue_page::more::SHOW_STATUS_BAR_WORDS, more),
+                    (tr!(catalogue_page::more::SPELL_CHECK), tr!(catalogue_page::more::SPELL_CHECK_ABOUT).to_string(), catalogue_page::more::SPELL_CHECK_WORDS, more),
                     (catalogue_page::more::ADD_AGENT, String::new(), catalogue_page::more::ADD_AGENT_WORDS, more),
                     (catalogue_page::more::PROGRAMS, String::new(), catalogue_page::more::PROGRAMS_WORDS, more),
                     (catalogue_page::more::PALETTE_AGENTS, String::new(), catalogue_page::more::PALETTE_AGENTS_WORDS, more),

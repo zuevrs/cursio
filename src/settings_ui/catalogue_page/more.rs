@@ -99,6 +99,11 @@ pub(in crate::settings_ui) const STICKY_TODOS_WORDS: &str = "pin pinned sticky t
 pub(in crate::settings_ui) const COMPUTER_CARD: &str = tr_const!("Show the windows the agent looks at");
 pub(in crate::settings_ui) const COMPUTER_CARD_ABOUT: &str = tr_const!("While the agent uses the computer, a card at the top right of the Thread shows each window it looks at. Off: no card.");
 pub(in crate::settings_ui) const COMPUTER_CARD_WORDS: &str = "computer use screen screenshot picture pictures window windows card agent looks sees preview thread chat top right";
+/// The spell check of the field of a Thread (`spell_check`): one switch after the status bar. The row says what is drawn and where the right word is; that the dictionary is the system's, that a word of code
+/// or a name is left alone and that nothing is sent is told in the file's template and in the reference, where a line has room for it.
+pub(in crate::settings_ui) const SPELL_CHECK: &str = tr_const!("Check spelling while typing");
+pub(in crate::settings_ui) const SPELL_CHECK_ABOUT: &str = tr_const!("A wavy line under the words of the field that the system's dictionary does not know. Right click one for the right word. Off: no lines.");
+pub(in crate::settings_ui) const SPELL_CHECK_WORDS: &str = "spell spelling check checker typo typos misspelled misspelling mistake mistakes dictionary underline wavy squiggle correct words field message thread chat";
 /// The row of the search of what was said in the Threads (find anything): the one search finds a message by its words, out of an index that is
 /// one file in Cursio's data folder. The row says who can read it, that it stays here and what off does (his A1013d: not what the search finds, which the title says, and not where the file lies).
 pub(in crate::settings_ui) const SEARCH_THREADS: &str = tr_const!("Search the words of Threads");
@@ -201,6 +206,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.sticky_prompt() != start.sticky_prompt()
         || config.sticky_todos() != start.sticky_todos()
         || config.computer_card() != start.computer_card()
+        || config.spell_check() != start.spell_check()
         || config.retry_failed_turns() != start.retry_failed_turns()
         || config.thread_sleep() != start.thread_sleep()
         || config.resume_agents() != start.resume_agents()
@@ -380,6 +386,9 @@ impl SettingsView {
         // The status bar of a Thread: where it works and where the work will run, in the foot line under the field; on, as it always stood; off, the line has the rest.
         let show_status_bar = self.switch("settings-show-status-bar", config.show_status_bar, Pick::ShowStatusBar, cx);
         inside.push(self.row(tr!(SHOW_STATUS_BAR), tr!(SHOW_STATUS_BAR_ABOUT), SHOW_STATUS_BAR_WORDS, show_status_bar));
+        // The wavy line under the words of the field that the system's dictionary calls wrong; off, as the field has always been. The right word in the menu of the right button is there with it on or off.
+        let spell_check = self.switch("settings-spell-check", config.spell_check(), Pick::SpellCheck, cx);
+        inside.push(self.row(tr!(SPELL_CHECK), tr!(SPELL_CHECK_ABOUT), SPELL_CHECK_WORDS, spell_check));
         // The form of an agent of your own, which programs are followed, and which the palette starts.
         inside.push(Item::Block { label: tr!(ADD_AGENT), words: ADD_AGENT_WORDS, body: self.catalogue_form(window, cx).into_any_element() });
         inside.push(Item::Block { label: tr!(PROGRAMS), words: PROGRAMS_WORDS, body: self.programs(window, cx).into_any_element() });
