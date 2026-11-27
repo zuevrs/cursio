@@ -1,7 +1,7 @@
-//! The buttons of a command block belong to the pointer that is ON the block: while something that blocks the pointer (a float's frame is
-//! `occlude`d, as a menu and the palette are) lies over the pane where the pointer is, the block is not lit. They used to go out only with the
-//! next move over the pane, which a pointer that goes INTO a float is not making, and which a float that lands over a pointer at rest never
-//! makes: the copy and more buttons of the block under it stayed lit.
+//! The lit block belongs to the pointer that is ON the block: while something that blocks the pointer (a float's frame is `occlude`d, as a menu
+//! and the palette are) lies over the pane where the pointer is, the block is not lit. It used to go out only with the next move over the pane,
+//! which a pointer that goes INTO a float is not making, and which a float that lands over a pointer at rest never makes: the block under it
+//! stayed lit, with whatever stood on it.
 //! A window of GPUI's test platform holds one pane that has a block and, over part of it, a frame that blocks the pointer as a float does.
 
 use super::*;
@@ -135,7 +135,7 @@ impl Scene {
 }
 
 #[gpui_kit::test]
-fn the_buttons_of_a_block_light_while_the_pointer_is_on_it_and_a_frame_that_does_not_take_the_pointer_leaves_them(cx: &mut TestAppContext) {
+fn a_block_is_lit_while_the_pointer_is_on_it_and_a_frame_that_does_not_take_the_pointer_leaves_it_so(cx: &mut TestAppContext) {
     let _guard = crate::probe::lock_window();
     let scene = Scene::open(cx);
     assert_eq!(scene.lit(cx), None, "nothing is lit before the pointer comes");
