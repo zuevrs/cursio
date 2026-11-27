@@ -64,6 +64,8 @@ mod tools_screen;
 mod tools_marks;
 mod tools_cost;
 mod released;
+// Settings that stay open until they are put away, and are where they were left when they are opened again (his A1145d).
+mod settings_stay_open;
 mod about;
 mod agents_update;
 mod one_size_rows;
