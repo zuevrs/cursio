@@ -38,12 +38,14 @@ fn a_program_that_has_a_card_is_named_by_the_card_with_or_without_the_ending() {
     }
 }
 
-/// A program that is spelled with its folder in front, in quotes (an unquoted backslash is the splitter's to refuse: a custom agent's line keeps being read as it was), is named by the name of
-/// its file on Windows, with the folder and the ending off.
+/// A program that is spelled with its folder in front, in quotes or as a path from a drive, is named by the name of its file on Windows, with the folder and the ending off. The splitter keeps the
+/// backslashes of a word that begins with a drive there (`catalogue::split_command_line`), and a backslash in any other word is still the splitter's to refuse.
 #[cfg(windows)]
 #[test]
 fn a_program_with_its_folder_in_front_names_its_worktree_by_the_name_of_its_file() {
     assert_eq!(agent_word(r#""C:\tools\aider.exe" --yes"#).as_deref(), Some("aider"));
     assert_eq!(agent_word(r#""C:\Program Files\My Agent\my-agent.cmd" run"#).as_deref(), Some("my-agent"));
-    assert_eq!(agent_word(r"C:\tools\aider.exe --yes"), None, "a bare backslash is refused by the splitter, and that is not changed here");
+    // A pin that the change of the splitter breaks, mended to the new fact: a path from a drive that is not in quotes used to be refused here (`None`), and is a program now.
+    assert_eq!(agent_word(r"C:\tools\aider.exe --yes").as_deref(), Some("aider"));
+    assert_eq!(agent_word(r"tools\aider.exe --yes"), None, "a backslash in a word that does not begin with a drive is still refused by the splitter");
 }
