@@ -300,7 +300,7 @@ struct ByHand {
 }
 
 /// The four faces of one setting of the font's features.
-struct Faces {
+pub(crate) struct Faces {
     regular: Font,
     bold: Font,
     italic: Font,
@@ -308,7 +308,7 @@ struct Faces {
 }
 
 impl Faces {
-    fn new(family: &SharedString, look: &Look, features: &[(&str, u32)]) -> Faces {
+    pub(crate) fn new(family: &SharedString, look: &Look, features: &[(&str, u32)]) -> Faces {
         let mut regular = font(family.clone());
         // The words are 300, 400 and 500 (GPUI's LIGHT, NORMAL and MEDIUM), so that a file that says none of the numbers draws as it always did.
         regular.weight = FontWeight(f32::from(look.weight.number()));
@@ -323,11 +323,11 @@ impl Faces {
     }
 
     /// Which of the four a cell is drawn in: 0 regular, 1 bold, 2 italic, 3 both.
-    fn kind(bold: bool, italic: bool) -> u8 {
+    pub(crate) fn kind(bold: bool, italic: bool) -> u8 {
         u8::from(bold) + 2 * u8::from(italic)
     }
 
-    fn get(&self, kind: u8) -> &Font {
+    pub(crate) fn get(&self, kind: u8) -> &Font {
         match kind {
             0 => &self.regular,
             1 => &self.bold,

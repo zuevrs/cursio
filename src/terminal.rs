@@ -443,6 +443,8 @@ pub struct Terminal {
     /// (`server::window_write`, which is what begins its `HUMAN_TYPING_COOLDOWN`); none until one did. The loop of a pull request asks it
     /// (`typed_since`) before it types a line into an agent's own screen.
     typed_at: std::cell::Cell<Option<Instant>>,
+    /// The window shows the pane as it was and not as it is (`replay`): what a person types is not sent, for it would answer a screen that is not the live one.
+    replaying: std::cell::Cell<bool>,
     /// When a Return last went from this window into the program (`sends_a_line`: a line was sent, which words typed into its box, a click and the wheel do not do); none
     /// until one did. A Thread that finds no earlier session for a screen says so only for a screen that sent a line (`sent_into_program`).
     sent_at: std::cell::Cell<Option<Instant>>,
@@ -758,6 +760,7 @@ impl Terminal {
             unanswered: false,
             resuming_until: None,
             typed_at: std::cell::Cell::new(None),
+            replaying: std::cell::Cell::new(false),
             sent_at: std::cell::Cell::new(None),
             carry_on_pending: None,
             quiet_note: None,
@@ -2431,7 +2434,7 @@ impl Terminal {
     /// login shell is not asked for yet are kept and go out with its start (`held_input`), and say that they were not sent now.
     pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) -> bool {
         let bytes = bytes.into();
-        if bytes.is_empty() {
+        if bytes.is_empty() || (self.replaying.get() && crate::server::window_write(&bytes).is_typing()) {
             return false;
         }
         #[cfg(test)]
@@ -2448,6 +2451,11 @@ impl Terminal {
             return false;
         }
         self.session.input(self.id, &bytes)
+    }
+
+    /// Puts typing into the pane off while the window shows it as it was (`replay`), and on again at Now.
+    pub fn set_replaying(&self, on: bool) {
+        self.replaying.set(on);
     }
 
     /// Whether what is typed now into this pane is kept for its start and not lost: the pane has not been started, and what will start in it is

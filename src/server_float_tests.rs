@@ -88,6 +88,7 @@ fn a_server_says_in_its_greeting_that_it_reads_float_and_the_request_needs_that_
     // Mended in b2918 to the new fact: it gained `plugin_prompts` after that, for the questions that plugins ask (`server_plugin_prompts_tests.rs` pins that word on its own).
     // And for the screen of an earlier time (b1704): it gained `read_at` after that (`server_read_at_tests.rs` and `wire/gate_tests.rs` pin that word on their own).
     // Mended in b2778 to the new fact: it gained `workflow` last, for the runs that agents keep (`server_workflow_tests.rs` and `wire/gate_tests.rs` pin that word on their own).
+    // Mended in b1703 to the new fact: it gained `tape_at` last, for the bar under a pane that goes back (`server_tape_at_tests.rs` pins that word on its own).
     assert_eq!(
         wire::reads(),
         vec![
@@ -100,6 +101,7 @@ fn a_server_says_in_its_greeting_that_it_reads_float_and_the_request_needs_that_
             "plugin_prompts".to_string(),
             "read_at".to_string(),
             "workflow".to_string(),
+            "tape_at".to_string()
         ]
     );
     assert_eq!(Request::Float { pane: 1, on: true }.needs_read(), Some(wire::READS_FLOAT));
@@ -122,6 +124,8 @@ fn a_server_says_in_its_greeting_that_it_reads_float_and_the_request_needs_that_
     let said = serde_json::to_string(&welcome).unwrap();
     // Mended in build109 (t5) to the new fact: the greeting says `notify` after `restart`; and in build214 (t3): `wake_mode` after `notify`; and `plugin_remove` after it; and `away` after it (b3716); and `plugin_prompts` after it (b2918); and `read_at` after it (b1704); and `workflow` last (b2778).
     assert!(said.contains("\"reads\":[\"float\",\"restart\",\"notify\",\"wake_mode\",\"plugin_remove\",\"away\",\"plugin_prompts\",\"read_at\",\"workflow\"]"), "{said}");
+    // Mended in build109 (t5) to the new fact: the greeting says `notify` after `restart`; and in build214 (t3): `wake_mode` after `notify`; and `plugin_remove` after it; and `away` after it (b3716); and `plugin_prompts` after it (b2918); and `read_at` after it (b1704); and `tape_at` last (b1703).
+    assert!(said.contains("\"reads\":[\"float\",\"restart\",\"notify\",\"wake_mode\",\"plugin_remove\",\"away\",\"plugin_prompts\",\"read_at\",\"tape_at\"]"), "{said}");
     assert_eq!(serde_json::from_str::<Reply>(&said).unwrap(), welcome);
     // A welcome from before has no `reads`, and reads as a server that says no word.
     let before = br#"{"Welcome":{"version":2,"server_id":7,"pid":1,"panes":[],"chat_tokens":true,"parent_panes":[],"manager":true,"park":true}}"#;

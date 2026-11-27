@@ -36,6 +36,45 @@ impl Server {
     }
 }
 
+impl Server {
+    /// What the tape of pane `id` holds and, with `ago_ms`, the screen as it stood that long ago as a picture for a window to draw (`Request::TapeAt`). A time further back than the tape goes is the oldest time that it
+    /// holds: a bar that is dragged to its end asks for more than the last answer said it reached. Whatever is the matter is said in the reply (`said`), and nothing is sent as an `Error`. The pane is let go of
+    /// before the segment is read and played again, as `read_at` does it.
+    pub(super) fn tape_at(&self, id: u32, ago_ms: Option<u64>) -> Reply {
+        let nothing = |said: String| Reply::Tape { pane: id, reach_ms: None, bursts: Vec::new(), moment: None, said: Some(said) };
+        let Some(pane) = self.pane(id) else { return nothing("no such pane".to_string()) };
+        let (reach, bursts, found) = {
+            let inner = lock(&pane.inner);
+            let now = now_ms();
+            let reach = inner.tape.reach(now);
+            let ago = ago_ms.map(|ago| ago.min(reach.unwrap_or(0)));
+            let bursts = if ago.is_none() { inner.tape.bursts(now) } else { Vec::new() };
+            (reach, bursts, ago.map(|ago| (ago, inner.tape.find(now, ago))))
+        };
+        let (mut moment, mut said) = (None, None);
+        match found {
+            None => {}
+            Some((_, Err(missing))) => said = Some(missing.words(id)),
+            Some((ago, Ok(hit))) => match hit.picture() {
+                Some(picture) => {
+                    moment = Some(wire::Moment {
+                        ago_ms: ago,
+                        cols: picture.cols,
+                        rows: picture.rows,
+                        screen: String::from_utf8_lossy(&picture.screen).into_owned(),
+                    })
+                }
+                None => said = Some(format!("the tape of pane {id} cannot be read for that time: its file is gone or damaged")),
+            },
+        }
+        // A pane with no tape says why in the reply to the question with no time as well, as it does to one with a time.
+        if reach.is_none() && moment.is_none() && said.is_none() {
+            said = Some(pane_tape::Missing::Nothing.words(id));
+        }
+        Reply::Tape { pane: id, reach_ms: reach, bursts, moment, said }
+    }
+}
+
 impl PaneInner {
     /// What the program printed, told to the pane's tape before the terminal takes it. For a pane that has no tape it is one check.
     pub(super) fn tape_heard(&mut self, bytes: &[u8]) {

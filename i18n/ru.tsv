@@ -3815,3 +3815,19 @@ Hide back and forward buttons	Скрывать кнопки «Назад» и «
 show hide back forward buttons capsule arrows chevrons history navigate places previous next tabs bar list sidebar appearance settings	показать скрыть назад вперёд кнопки капсула стрелки шевроны история переход места предыдущий следующий вкладки панель список боковая внешний вид настройки
 Two chevrons that go back and forward through the places you were at	Две стрелки: назад и вперёд по местам, где вы были
 Hold to list the places	Удержите, чтобы увидеть список мест
+
+# The bar under an agent's pane that goes back through what its screen was (src/replay.rs, src/workspace/replay_bar.rs, b1703)
+Show replay bar	Показать шкалу повтора
+Hide replay bar	Скрыть шкалу повтора
+replay scrub rewind back earlier past history tape timeline slider handle live now agent screen pane bar show hide	повтор шкала перемотка назад раньше прошлое история запись лента ползунок сейчас эфир агент экран панель показать скрыть
+Now	Сейчас
+Live	В реальном времени
+replaying {when} ago · typing is off	повтор: {when} назад · ввод отключён
+{n} s	{n} с
+{n} min	{n} мин
+{n} h	{n} ч
+{h} h {m} min	{h} ч {m} мин
+Nothing was kept for that time	За это время ничего не сохранилось
+Nothing is kept for this pane: a tape is kept only while an agent runs in it	Для этой панели ничего не сохраняется: запись ведётся, только пока в ней работает агент
+This session server keeps no tape to go back through	Этот сервер сессий не ведёт записи, по которой можно вернуться назад
+Typing is off while the pane shows an earlier time. Escape goes back to Now.	Ввод отключён, пока панель показывает прошлое. Escape возвращает к «Сейчас».

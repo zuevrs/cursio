@@ -1688,6 +1688,10 @@ mod rail_outside_tests;
 // A menu that is open keeps the keyboard when the Thread of a new page comes up under it (b4091).
 #[cfg(all(test, feature = "offscreen"))]
 mod menu_late_focus_tests;
+// The bar under an agent's pane that goes back through what its screen was (`replay.rs`, b1703): what the window does when it opens, stands back, hears the server and comes back to Now.
+mod replay_bar;
+#[cfg(all(test, feature = "offscreen"))]
+mod replay_bar_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

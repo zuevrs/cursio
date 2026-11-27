@@ -196,6 +196,9 @@ pub enum News {
     /// The workflow runs changed (`Reply::Workflow` with no `id`, told to a window that said `Watch`): what the card of the agents shows of the run of its agent is drawn again
     /// (`Session::workflow_runs_of` has what the server said).
     Workflow,
+    /// The answer to a question about the tape of a pane (`Reply::Tape`, of `Request::TapeAt`): how far it reaches, when its program began to print again, and the screen of the time that was asked for as a picture, or why there is none.
+    /// The bar under a pane that goes back is drawn from it. Not kept for a window that is not listening: the bar asks again when it is.
+    Tape { pane: u32, reach_ms: Option<u64>, bursts: Vec<u64>, moment: Option<crate::wire::Moment>, said: Option<String> },
 }
 
 /// Whether an error from the server is about a plugin: the host starts its errors with a small word that says why, and the rest
@@ -2750,6 +2753,7 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                 bring_news(shared, News::Workflow);
             }
             Outgoing::Reply(Reply::Workflow { .. }) => {}
+            Outgoing::Reply(Reply::Tape { pane, reach_ms, bursts, moment, said }) => bring_news(shared, News::Tape { pane, reach_ms, bursts, moment, said }),
             Outgoing::Reply(Reply::PluginPlace { plugin, place, chip }) => {
                 // Kept while nothing listens, as the panels are: the server says what every place holds to a window that joins, at once.
                 let news_guard = lock(&shared.news);

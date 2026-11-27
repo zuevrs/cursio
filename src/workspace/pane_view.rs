@@ -968,7 +968,7 @@ impl Workspace {
             .and_then(head_sentence)
             .filter(|_| !asking && keeps_line);
         let waits_for_a_person = matches!(self.session.condition(), crate::session::Condition::Stuck { .. });
-        let quiet = quiet_words(ended_words(exited, lost, reconnecting, waits_for_a_person), dir, branch, sentence);
+        let quiet = quiet_words(ended_words(exited, lost, reconnecting, waits_for_a_person).or_else(|| self.replay_words(id, cx)), dir, branch, sentence);
         let helpers = if exited.is_none() && !lost {
             status.as_ref().map_or(0, |status| status.subagents.iter().filter(|sub| !sub.done).count())
         } else {
@@ -1554,7 +1554,12 @@ impl Workspace {
         // While the pane's other form is on its way the head says so (`switch_wait`): the words in the place of the folder, the mark breathing and a line that sweeps under the head.
         let waiting = if ended.is_none() { self.switch_wait(id, cx) } else { None };
         // What the quiet line says: where the pane is and its branch, then what the agent said last; or what became of the pane, or the wait.
-        let mut words = quiet_words(ended.or_else(|| waiting.as_ref().map(|wait| wait.words.clone())), dir, branch.clone(), said_message.clone());
+        let mut words = quiet_words(
+            ended.or_else(|| waiting.as_ref().map(|wait| wait.words.clone())).or_else(|| self.replay_words(id, cx)),
+            dir,
+            branch.clone(),
+            said_message.clone(),
+        );
         // The way out stands after the words, quieter still, where the head has room for it (the sentence is the first piece that a narrow head gives up).
         if let Some(hint) = waiting.as_ref().and_then(|wait| wait.hint) {
             words.sentence = Some(hint.to_string());
@@ -2485,6 +2490,8 @@ impl Workspace {
             // The document of a program that speaks the Tern Surface Protocol, over its screen while it has one open.
             .when(!shows_chat && pane.tsp.read(cx).shows(cx), |this| this.child(pane.tsp.clone()))
             .when_some(pane.chat.clone().filter(|_| shows_chat), |this, chat| this.child(layer.live.wrap(id, chat)))
+            // The screen of an earlier time over the live one, while the bar under the pane stands back (`replay_bar.rs`).
+            .children(self.replay_layer(id, cx).into_iter().filter(|_| !shows_chat))
             // Outside the terminal's own view, so that its keys (paste,
             // select all) are not the find field's.
             .children(pane.view.read(cx).find.clone().filter(|_| !shows_chat))
@@ -2503,6 +2510,7 @@ impl Workspace {
             .into_any_element();
         let mut parts = vec![body];
         parts.extend(pane.view.read(cx).prompt_bar.clone().filter(|_| !shows_chat).map(|bar| bar.into_any_element()));
+        parts.extend(self.replay_bar(id, rect, cx).filter(|_| !shows_chat));
         parts
     }
 

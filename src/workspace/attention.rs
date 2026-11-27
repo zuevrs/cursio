@@ -553,6 +553,8 @@ impl Workspace {
                 cx.notify();
                 self.notify_agent_windows(cx);
             }
+            // The server answered the bar under a pane that goes back through its tape (`replay_bar.rs`).
+            News::Tape { pane, reach_ms, bursts, moment, said } => self.replay_told(pane, crate::replay::Told { reach_ms, bursts, moment, said }, cx),
             News::TabOpened { name, panes, layout, ratio, focus, .. } => {
                 self.adopt_tab(name, &panes, layout.as_deref(), ratio, focus, window, cx);
             }

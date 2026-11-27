@@ -1380,6 +1380,11 @@ mod storage;
 // are commands for PowerShell, the values that a look reads, and the codes of what the page says, so it is no module of the window for the lint of the words.
 #[cfg(any(feature = "gui", test))]
 mod pc_setup;
+// Going back through the tape of an agent's pane (b1703): what the window holds of it and how the screen of an earlier time is drawn.
+#[cfg(feature = "gui")]
+mod replay;
+#[cfg(feature = "gui")]
+mod replay_ui;
 
 #[cfg(test)]
 mod tests {

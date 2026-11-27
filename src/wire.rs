@@ -897,6 +897,14 @@ pub struct WorkflowRun {
     /// The words it ended with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub said: Option<String>,
+    /// What the tape of `pane` holds and, with `ago_ms`, the screen as it stood that long ago as a picture that a window draws again (the bar under a pane that goes back). With no time it is how far back the tape
+    /// reaches and when the program began to print after a quiet stretch. Always answered with `Tape`, which says in `said` what is the matter: an `Error` would reach the pane as a problem of its own. Only a server
+    /// that said `tape_at` in `Welcome::reads` can read it.
+    TapeAt {
+        pane: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ago_ms: Option<u64>,
+    },
 }
 
 /// A request from the command line or a tool to start several programs at once as one tab.
@@ -972,6 +980,7 @@ impl Request {
             Request::PluginPrompts | Request::PluginPromptAnswer { .. } => Some(READS_PLUGIN_PROMPTS),
             Request::ReadAt { .. } => Some(READS_READ_AT),
             Request::Workflow { .. } => Some(READS_WORKFLOW),
+            Request::TapeAt { .. } => Some(READS_TAPE_AT),
             _ => None,
         }
     }
@@ -995,6 +1004,8 @@ pub const READS_PLUGIN_PROMPTS: &str = "plugin_prompts";
 pub const READS_READ_AT: &str = "read_at";
 /// A server that says this reads `Request::Workflow` (`cursio workflow`, b2778) and tells the windows that said `Watch` the workflow runs.
 pub const READS_WORKFLOW: &str = "workflow";
+/// A server that says this reads `Request::TapeAt` (the bar under an agent's pane that goes back through its tape: how far the tape reaches, and the screen of a time as a picture).
+pub const READS_TAPE_AT: &str = "tape_at";
 
 /// All of them: what a server of this build says.
 pub fn reads() -> Vec<String> {
@@ -1008,6 +1019,7 @@ pub fn reads() -> Vec<String> {
         READS_PLUGIN_PROMPTS.to_string(),
         READS_READ_AT.to_string(),
         READS_WORKFLOW.to_string(),
+        READS_TAPE_AT.to_string(),
     ]
 }
 
@@ -1657,6 +1669,33 @@ pub enum Reply {
         #[serde(default)]
         now: u64,
     },
+    /// The answer to `TapeAt`: how far back the tape of `pane` reaches in milliseconds (none where it holds nothing), how long before now the program began to print after a quiet stretch (newest first; told only to a
+    /// question with no time), the screen of the time that was asked for, or in `said` why there is none to give, in the server's words.
+    Tape {
+        pane: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reach_ms: Option<u64>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        bursts: Vec<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        moment: Option<Moment>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        said: Option<String>,
+    },
+}
+
+/// The screen of a pane at a time on its tape (`Reply::Tape`): how long before now that was (the time asked for, or the oldest that the tape holds where that was older), the size the screen had, and the escape
+/// sequences that draw it on a terminal of its own (`snapshot::screen_snapshot`).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct Moment {
+    #[serde(default)]
+    pub ago_ms: u64,
+    #[serde(default)]
+    pub cols: u16,
+    #[serde(default)]
+    pub rows: u16,
+    #[serde(default)]
+    pub screen: String,
 }
 
 /// A hold that a plugin put on the end of a turn (`Reply::TurnHold`), as a window is told it.
@@ -2270,6 +2309,8 @@ mod tests {
             Request::Read { pane: 5, lines: 40, marked: false },
             Request::Read { pane: 5, lines: 0, marked: true },
             Request::ReadAt { pane: 5, ago_ms: 600_000 },
+            Request::TapeAt { pane: 5, ago_ms: Some(600_000) },
+            Request::TapeAt { pane: 5, ago_ms: None },
             Request::Rename { pane: 5, name: Some("build".into()) },
             Request::Rename { pane: 5, name: None },
             Request::Say {
@@ -2328,6 +2369,15 @@ mod tests {
             Reply::Launched { pane: 7 },
             Reply::Restarted { pane: 5, into: 9 },
             Reply::Text { pane: 7, text: "$ ls\nfile\n".into() },
+            Reply::Tape { pane: 7, reach_ms: Some(600_000), bursts: vec![4_000, 61_000], moment: None, said: None },
+            Reply::Tape {
+                pane: 7,
+                reach_ms: Some(600_000),
+                bursts: Vec::new(),
+                moment: Some(Moment { ago_ms: 90_000, cols: 80, rows: 24, screen: "\u{1b}c\u{1b}[31mred\u{1b}[0m".into() }),
+                said: None,
+            },
+            Reply::Tape { pane: 7, reach_ms: None, bursts: Vec::new(), moment: None, said: Some("pane 7 has no tape".into()) },
             Reply::Appeared(info.clone()),
             Reply::Appeared(PaneInfo { restarted_from: Some(5), ..info.clone() }),
             Reply::Named { pane: 7, name: None },

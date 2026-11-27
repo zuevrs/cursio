@@ -787,6 +787,10 @@ pub enum Command {
     /// Buttons`): the switch of Settings, Appearance, saved the same way. ONE command that says the state it goes to in its title. It has no key of its own: the keys of the two halves are
     /// `Go back` and `Go forward` (`⌥⌘[`, `⌥⌘]`).
     NavButtons,
+    /// The bar under the Terminal pane in front that goes back through what its screen was (b1703, `workspace/replay_bar.rs`): a track along the last hour of the tape that the session server keeps of the
+    /// pane, a handle to pull, how far back, and `Live`. It is listed over a Terminal pane when the server reads the question that asks for the tape, and has no key of its own; the row says `Hide replay bar`
+    /// while the bar is open.
+    ToggleReplayBar,
 }
 
 impl Command {
@@ -1064,6 +1068,7 @@ impl Command {
         Command::MarkAsUnread,
         Command::MovePutAwayWindows,
         Command::NavButtons,
+        Command::ToggleReplayBar,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1345,6 +1350,7 @@ impl Command {
             Command::MarkAsUnread => tr_const!("Mark as unread"),
             Command::MovePutAwayWindows => tr_const!("Move put-away windows..."),
             Command::NavButtons => tr_const!("Show back and forward buttons"),
+            Command::ToggleReplayBar => tr_const!("Show replay bar"),
         }
     }
 
@@ -1374,6 +1380,7 @@ impl Command {
             Command::TabsStripAt => tr!("Put the tabs at the top"),
             Command::ChromeOnHover => tr!("Always show the top buttons while the tab list is away"),
             Command::TogglePromptBar => tr!("Disable prompt bar"),
+            Command::ToggleReplayBar => tr!("Hide replay bar"),
             Command::ToggleSecureKeyboardEntry => tr!("Disable secure keyboard entry"),
             Command::ToggleFullScreen => tr!("Exit full screen"),
             Command::ZenMode => tr!("Leave Zen mode"),
@@ -1521,6 +1528,7 @@ impl Command {
             | Command::ChangeKeybinding
             | Command::CopyVersionInfo
             | Command::CopyDiagnostics
+            | Command::ToggleReplayBar
             | Command::TogglePaneStyle
             | Command::ToggleExtendedPalette
             | Command::HideTabListUntilNeeded
@@ -2113,6 +2121,7 @@ impl Command {
             Command::MarkAsUnread => tr_const!("mark as unread read unseen ring dot bell badge flag later come back tab pane terminal browser thread agent notification"),
             Command::MovePutAwayWindows => tr_const!("put away windows floating minimized minimised hidden strip capsules chips taskbar corner move top bottom left right panes"),
             Command::NavButtons => tr_const!("show hide back forward buttons capsule arrows chevrons history navigate places previous next tabs bar list sidebar appearance settings"),
+            Command::ToggleReplayBar => tr_const!("replay scrub rewind back earlier past history tape timeline slider handle live now agent screen pane bar show hide"),
         }
     }
 }
