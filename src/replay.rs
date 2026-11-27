@@ -253,8 +253,7 @@ pub fn how_long(ms: u64) -> String {
 pub struct Screen {
     pub cols: usize,
     pub rows: Vec<Row>,
-    /// What a cell with no colour of its own is on, and the ink of its text.
-    pub ground: Rgb,
+    /// The ink of a cell's text that has no colour of its own.
     pub ink: Rgb,
 }
 
@@ -331,9 +330,9 @@ impl Screen {
         Processor::<StdSyncHandler>::new().advance(&mut term, moment.screen.as_bytes());
         let colors = term.colors();
         let rows = (0..lines).map(|line| row_of(&term.grid()[Line(line as i32)], cols, palette, colors)).collect();
-        // A program may have set its own colours for the text and the ground (`OSC 10` and `OSC 11`), which the escape sequences of the moment say again.
-        let (ground, ink) = (palette.resolve(Color::Named(NamedColor::Background), colors), palette.resolve(Color::Named(NamedColor::Foreground), colors));
-        Screen { cols, rows, ground, ink }
+        // A program may have set its own colour for the text (`OSC 10`), which the escape sequences of the moment say again.
+        let ink = palette.resolve(Color::Named(NamedColor::Foreground), colors);
+        Screen { cols, rows, ink }
     }
 }
 

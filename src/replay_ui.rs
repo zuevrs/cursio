@@ -21,7 +21,8 @@ struct Seen {
     look: Look,
 }
 
-/// The layer that draws `screen` where the grid of `view` was drawn in this frame.
+/// The layer that draws `screen` where the grid of `view` was drawn in this frame, on no ground of its own: the live rows below it are not drawn while the pane stands back, so the pane's own colour is what
+/// the picture lies on, as it is for the live ones.
 pub fn picture(view: Entity<TerminalView>, screen: Rc<Screen>) -> impl IntoElement {
     gpui_kit::canvas(
         move |_, _, cx| {
@@ -56,7 +57,6 @@ fn paint(screen: &Screen, seen: &Seen, window: &mut Window, cx: &mut App) {
     let text_system = window.text_system().clone();
     let origin = seen.grid.origin;
     window.with_content_mask(Some(ContentMask { bounds: seen.grid }), |window| {
-        window.paint_quad(fill(seen.grid, to_hsla(screen.ground)));
         for (index, row) in screen.rows.iter().enumerate() {
             let top = origin.y + px(index as f32 * cell_h + seen.shift);
             let at = |col: usize| point(origin.x + px(col as f32 * cell_w), top);
