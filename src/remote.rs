@@ -1492,8 +1492,9 @@ pub(crate) trait Asked {
 /// What a person is told when ssh asked and nothing answered it in all the time that is given to answers: `needs_of` takes it for a login that is refused.
 pub(crate) const UNANSWERED: &str = "nobody answered what ssh asked";
 
-/// The variables of ssh's questions: the first three are ssh's own, the other two are given to the ssh of a connection and to nothing else (`ssh_ask`).
-#[cfg(feature = "gui")]
+/// The variables of ssh's questions: the first three are ssh's own, the other two are given to the ssh of a connection and to nothing else (`ssh_ask`). Only a Unix
+/// gives them: a Windows makes no socket for the questions.
+#[cfg(all(feature = "gui", unix))]
 pub(crate) mod askpass_vars {
     /// The program that ssh runs in place of a terminal.
     pub const PROGRAM: &str = "SSH_ASKPASS";

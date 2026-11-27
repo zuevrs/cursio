@@ -3,11 +3,15 @@
 //! program that it runs for a question is a small script that talks to the hub's socket as Cursio's own program does (the test binary is not Cursio).
 
 use super::*;
+#[cfg(unix)]
 use crate::ssh_ask::{Hub, Kind, Reply, Through};
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use crate::testkit::stage;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(unix)]
 fn devbox() -> MachineConfig {
     MachineConfig { name: "devbox".into(), host: "me@devbox".into(), command: None, ssh_args: Vec::new(), watch: false }
 }
