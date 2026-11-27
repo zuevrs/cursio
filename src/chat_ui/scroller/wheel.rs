@@ -196,6 +196,11 @@ impl Wheel {
         self.land = None;
     }
 
+    /// Whether nothing of a move is left to let go of, so that `cancel` would change nothing: no glide, nothing given to the list from one, no end that a jump was to land on.
+    pub(in crate::chat_ui) fn is_idle(&self) -> bool {
+        self.glide.is_none() && self.given == 0.0 && self.land.is_none()
+    }
+
     /// Whether a move is on its way (for the tests: the list's own frames ask `step`).
     #[cfg(test)]
     pub(in crate::chat_ui) fn is_going(&self) -> bool {
