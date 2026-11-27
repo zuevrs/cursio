@@ -299,6 +299,26 @@ Nothing is selected	Ничего не выделено
 Nothing to copy	Нечего копировать
 v selects, / searches, q leaves	v выделяет, / ищет, q выходит
 y copies, o swaps ends	y копирует, o меняет конец
+Copy mode: enter	Режим копирования: войти
+Copy mode: exit	Режим копирования: выйти
+Copy mode: move cursor	Режим копирования: двигать курсор
+Copy mode: search	Режим копирования: поиск
+Copy mode: find character	Режим копирования: найти символ
+Copy mode: repeat find	Режим копирования: повторить поиск символа
+Copy mode: select	Режим копирования: выделить
+Copy mode: swap selection ends	Режим копирования: поменять концы выделения
+Copy mode: type count	Режим копирования: ввести число
+Copy mode: copy	Режим копирования: копировать
+Puts the Terminal pane in front into copy mode: a cursor that the keys move over its screen and history	Включает режим копирования в панели терминала: курсор, который клавиши двигают по её экрану и истории
+Leaves copy mode and puts the pane back where it was scrolled to, as q does	Выходит из режима копирования и возвращает панель на прежнее место прокрутки, как клавиша q
+Moves the cursor with the next key: the arrows or h j k l, w b e, 0 and $, gg and G	Двигает курсор следующей клавишей: стрелки или h j k l, w b e, 0 и $, gg и G
+Opens the line that a search of the whole history is typed in, as / does	Открывает строку для поиска по всей истории, как клавиша /
+Waits for a letter and moves the cursor to it in the line, as f does	Ждёт букву и переводит курсор на неё в строке, как клавиша f
+Goes on to the next one of the letter last looked for in the line, as ; does	Переходит к следующей такой же букве в строке, как клавиша ;
+Starts a selection by character at the cursor, or lets it go, as v does	Начинает выделение по символам от курсора или снимает его, как клавиша v
+Moves the cursor to the other end of the selection, as o does	Переносит курсор на другой конец выделения, как клавиша o
+Takes the next digits as a number that the next move is done that many times for	Принимает следующие цифры как число повторов следующего движения
+Copies the selection and ends copy mode, as y does	Копирует выделенное и выходит из режима копирования, как клавиша y
 # The number beside each colour of the scheme sheet, and the pair it is of, told when the pointer rests on it (src/theme_editor_ui.rs, b2773)
 Text on the background	Текст на фоне
 The window's own text on its surfaces	Текст самого окна на его поверхностях

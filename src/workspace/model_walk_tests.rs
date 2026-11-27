@@ -337,6 +337,8 @@ fn part_of(command: Command) -> Part {
         Notices => Part::Out(A_LIST),
         // The pane in front takes a mode of its own keyboard (copy mode): that is the view's state and the screen's, and a stand-in pane keeps nothing to go over.
         CopyMode => Part::Out(A_PANE_MODE),
+        // The ten lines of the palette for it (b4267): each is the same state of the pane's view.
+        CopyModeEnter | CopyModeExit | CopyModeMove | CopyModeSearch | CopyModeFind | CopyModeRepeatFind | CopyModeSelect | CopyModeSwapEnds | CopyModeCount | CopyModeCopy => Part::Out(A_PANE_MODE),
         // The tabs that the setting `hidden` takes out of every layout (his A1046b): the walk's window never has that setting, and what the command brings is a drawer over the panes, no part of the model.
         RevealTabs => Part::Out(ONLY_WHILE_HIDDEN),
         // The two keys that show for a few seconds what the window keeps away at rest (`glance.rs`): the top bar's, and the heads of the panes.

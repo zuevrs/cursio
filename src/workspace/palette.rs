@@ -902,6 +902,9 @@ impl Workspace {
                         command.listed_when(crate::os_words::windows_words())
                             && front.and_then(|tab| self.panes.get(&tab.focused)).is_some_and(|pane| !pane.shows_chat() && pane.browser.is_none())
                     }
+                    // The ten lines for copy mode (b4267) are listed while a Terminal pane has the keyboard: a Thread and the Browser have no screen to go over. `Copy mode`, the one line that goes both
+                    // ways, stays listed over any pane and says why it cannot (`Copy mode is for a terminal`).
+                    command if command.copy_mode_line().is_some() => front.and_then(|tab| self.panes.get(&tab.focused)).is_some_and(|pane| !pane.shows_chat() && pane.browser.is_none()),
                     // The same for the list of the links of that screen: a Windows palette has it too (a click opens a link there as well).
                     Command::OpenScreenLink => front.and_then(|tab| self.panes.get(&tab.focused)).is_some_and(|pane| !pane.shows_chat() && pane.browser.is_none()),
                     // A manager is an agent that the person marked: the mark is offered for an agent that has none, and its taking away

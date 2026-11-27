@@ -6,7 +6,13 @@
 //! reset that the program sends does not leave the pane taking keys for a mode that is gone.
 
 use super::*;
-use crate::copy_mode::{self, Press, State, Step};
+use crate::copy_mode::{self, PaletteLine, Press, State, Step};
+
+/// What is done to the screen of a pane that is in copy mode: a key that was pressed, or a line of the palette.
+enum Did<'a> {
+    Key(&'a Press),
+    Line(PaletteLine),
+}
 
 impl TerminalView {
     /// Whether the pane is in copy mode.
@@ -70,12 +76,37 @@ impl TerminalView {
     /// A key while the pane is in copy mode: the table of the mode answers it, and the mode ends when the table says so. A copy that comes to nothing (the cells were blanks)
     /// leaves the mode on and says so in the badge.
     pub(super) fn copy_mode_key(&mut self, keystroke: &gpui_kit::Keystroke, cx: &mut Context<Self>) {
-        let Some(mut state) = self.copy_mode.take() else { return };
         let press = Press::of(keystroke);
+        self.copy_mode_did(Did::Key(&press), cx);
+    }
+
+    /// A line of the palette for the mode (`copy_mode::PaletteLine`, b4267): it is done as the key that it stands for is, by the same function of the mode, and ends the mode when that says so. A pane that is
+    /// not in the mode is taken into it first, except by `Exit`, which has nothing to end. False when the screen could not be taken into the mode.
+    pub fn copy_mode_line(&mut self, line: PaletteLine, cx: &mut Context<Self>) -> bool {
+        if self.copy_mode.is_none() {
+            if line == PaletteLine::Exit {
+                return true;
+            }
+            if !self.toggle_copy_mode(cx) {
+                return false;
+            }
+        }
+        if line != PaletteLine::Enter {
+            self.copy_mode_did(Did::Line(line), cx);
+        }
+        true
+    }
+
+    /// Does `did` to the screen of the pane in the mode, and goes on with what the mode says is next.
+    fn copy_mode_did(&mut self, did: Did<'_>, cx: &mut Context<Self>) {
+        let Some(mut state) = self.copy_mode.take() else { return };
         let step = {
             let terminal = self.terminal.read(cx);
             let mut term = terminal.term.lock();
-            term.mode().contains(TermMode::VI).then(|| state.press(&mut term, &press))
+            term.mode().contains(TermMode::VI).then(|| match did {
+                Did::Key(press) => state.press(&mut term, press),
+                Did::Line(line) => state.line(&mut term, line),
+            })
         };
         match step {
             // The screen left the mode by itself: the mode is over with it.

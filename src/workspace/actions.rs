@@ -375,6 +375,27 @@ impl Workspace {
                     self.say_here(tr!("Copy mode is for a terminal").to_string(), false, cx);
                 }
             }
+            // The ten lines of the palette for copy mode (b4267, `copy_mode::PaletteLine`): the Terminal pane in front does what the key of each does, and the window says so when the pane in front has no screen to go over.
+            Command::CopyModeEnter
+            | Command::CopyModeExit
+            | Command::CopyModeMove
+            | Command::CopyModeSearch
+            | Command::CopyModeFind
+            | Command::CopyModeRepeatFind
+            | Command::CopyModeSelect
+            | Command::CopyModeSwapEnds
+            | Command::CopyModeCount
+            | Command::CopyModeCopy => {
+                let went = command.copy_mode_line().is_some_and(|line| {
+                    self.focused_pane()
+                        .filter(|pane| !pane.shows_chat() && pane.browser.is_none())
+                        .map(|pane| pane.view.clone())
+                        .is_some_and(|view| view.update(cx, |view, cx| view.copy_mode_line(line, cx)))
+                });
+                if !went {
+                    self.say_here(tr!("Copy mode is for a terminal").to_string(), false, cx);
+                }
+            }
             // The tree and the table of a command of a program that prints one: the pane in front does it, and the window says so when the pane has none.
             Command::TreeLens => self.use_command_lens(crate::blocks::OutputLens::Tree, tr!("No tree here"), cx),
             Command::ListingLens => self.use_command_lens(crate::blocks::OutputLens::Listing, tr!("No listing here"), cx),

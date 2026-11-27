@@ -1322,6 +1322,9 @@ mod zen_tests;
 // The palette's `Copy mode`: the Terminal pane in front goes into the mode and out of it (`b3462`).
 #[cfg(all(test, feature = "offscreen"))]
 mod copy_mode_command_tests;
+// The ten lines of the palette for copy mode (b4267): listed over a Terminal, each reaching the mode of the pane in front.
+#[cfg(all(test, feature = "offscreen"))]
+mod copy_mode_lines_window_tests;
 // The switcher of recent agents on Control-Tab and Control-Shift-Tab (b3699): the agents used last, opened by the chord and taken when Control is let go of.
 mod recent_agents;
 #[cfg(all(test, feature = "offscreen"))]
