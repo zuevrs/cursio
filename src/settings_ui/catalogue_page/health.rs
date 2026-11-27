@@ -105,12 +105,9 @@ pub(in crate::settings_ui) struct Told {
 /// hooks. None for the buttons of the card (Set up and Take out say what they did in the head of the row), and for a press that failed: that one is told in the
 /// colour of a fault, under the line (`health_failed`).
 pub(in crate::settings_ui) fn told_of(press: Press, course: &Course, fresh: bool, extension: bool) -> Option<Told> {
-    // Each sentence is whole for each case, so that a language that bends the noun and the verb says it right.
-    let installing = if extension { tr!("Installing the extension") } else { tr!("Installing hooks") }.to_string();
-    let installed = if extension { tr!("The extension is installed") } else { tr!("Hooks are installed") }.to_string();
     let (kind, words, going) = match (press, course) {
-        (Press::Hooks, Course::Going(_)) => (Of::Hooks, installing, true),
-        (Press::Hooks, Course::Done(_)) => (Of::Hooks, installed, false),
+        (Press::Hooks, Course::Going(_)) => (Of::Hooks, agents_health::hooks_going(extension).to_string(), true),
+        (Press::Hooks, Course::Done(_)) => (Of::Hooks, agents_health::hooks_done(extension).to_string(), false),
         (Press::Move, Course::Going(Some(to))) => (Of::Adapter, tr_f!("Moving to {to}", to = to), true),
         (Press::Move, Course::Done(Some(version))) => (Of::Adapter, tr_f!("Version {version}", version = version), false),
         _ => return None,

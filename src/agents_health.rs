@@ -402,10 +402,21 @@ pub fn is_extension(card: &VendorSpec) -> bool {
 }
 
 /// What a line calls what Cursio puts into an agent, and the verb that goes with it: the extension that pi and OpenCode load, or the hooks of the others. The three words
-/// are the start of a sentence, the middle of one, and `is` or `are`. They live here, with the other words of the facts. The page that says what a press of the
-/// button came to (`catalogue_page::health::told_of`) writes its own whole sentences for the two cases, in the same words.
+/// are the start of a sentence, the middle of one, and `is` or `are`. They live here, with the other words of the facts.
 pub fn hooks_words(extension: bool) -> (&'static str, &'static str, &'static str) {
     if extension { ("The extension", "extension", "is") } else { ("Hooks", "hooks", "are") }
+}
+
+/// What the line under a row says while the button of the hooks puts them in (or the extension that pi and OpenCode load). The sentence is whole for each of the two
+/// cases, so that a language that bends the noun and the verb says it right. It lives here with `hooks_words` because the window's own files do not carry the
+/// word `hooks` (the words test); the page that shows the sentence (`catalogue_page::health::told_of`) takes it from here.
+pub fn hooks_going(extension: bool) -> &'static str {
+    if extension { tr!("Installing the extension") } else { tr!("Installing hooks") }
+}
+
+/// What the line says when that press has ended (`hooks_going`).
+pub fn hooks_done(extension: bool) -> &'static str {
+    if extension { tr!("The extension is installed") } else { tr!("Hooks are installed") }
 }
 
 fn hooks(card: &VendorSpec, found: &Found) -> Fact {

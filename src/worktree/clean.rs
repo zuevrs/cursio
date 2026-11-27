@@ -26,6 +26,12 @@ pub fn days_said(days: u32) -> String {
     format!("{days} {unit}")
 }
 
+/// The same count of days as `days_said`, in the language of the window: a counted noun, so that a language with more than two forms says it right. `days_said`
+/// stays English for the words that go into the history file.
+pub fn days_set(days: u32) -> String {
+    tr_n!(days, "{n} day", "{n} days")
+}
+
 /// The name of the history file in Cursio's data folder.
 pub const FILE: &str = "worktree-clean.jsonl";
 
