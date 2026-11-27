@@ -8,7 +8,7 @@ A test version comes as it is, with no warranty. The two licences say so in full
 
 ## Software of other people in the app
 
-The Mac app is built from Cursio's own code and from a few hundred Rust crates, all from crates.io. Each is under its own open-source licence: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, Zlib, Unicode-3.0, CC0-1.0, 0BSD, BSL-1.0, the Unlicense or MPL-2.0, and most crates give a choice of two or more. `deny.toml` lists the licences that may be built in, and the CI job `Dependencies` (`cargo deny`) stops a crate that is under none of them.
+The Mac app is built from Cursio's own code and from a few hundred Rust crates, all from crates.io. Each is under its own open-source licence: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, CC0-1.0, 0BSD, BSL-1.0, the Unlicense or MPL-2.0, and most crates give a choice of two or more. `deny.toml` lists the licences that may be built in, and the CI job `Dependencies` (`cargo deny`) stops a crate that is under none of them.
 
 The full text of every licence, with the name and version of each crate, is in `THIRD-PARTY-LICENSES.txt`:
 
