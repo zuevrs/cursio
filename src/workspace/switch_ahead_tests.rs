@@ -81,7 +81,7 @@ fn a_screen_that_was_quiet_after_its_line_is_asked_ahead_and_the_press_goes_back
     assert!(!ended.anew && goes_back_to(&ended.command, &named_by(Product::Antigravity)), "it says nothing of a beginning, and it goes back: {}", ended.command);
     assert!(!slow_list::was_asked(&program), "the press did not ask the agent again: it found what was asked for ahead");
     assert!(took < slack_below(Duration::from_millis(300), LATE), "the press found the answer that was asked for ahead and did not wait for the agent: {took:?}");
-    let carried = with(cx, scene.1, &scene.2, |ws, _, _| Workspace::carry_of(new));
+    let carried = with(cx, scene.1, &scene.2, |_, _, _| Workspace::carry_of(new));
     assert_eq!(carried, Some((Carried::Yes, Why::Found)), "and the timeline says that it carried");
 }
 
