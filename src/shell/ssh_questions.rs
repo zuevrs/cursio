@@ -135,14 +135,14 @@ impl Shell {
         self.show_card(chosen, window, cx);
     }
 
-    /// The questions of this window, for a test.
-    #[cfg(test)]
+    /// The questions of this window, for a test (`ssh_questions_tests`, which only a Unix runs).
+    #[cfg(all(test, unix))]
     pub(crate) fn questions(&self) -> &crate::ssh_ask::Hub {
         &self.questions
     }
 
     /// The card that is over the window, for a test.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn ask_card(&self) -> Option<&Entity<AskView>> {
         self.ask.as_ref()
     }

@@ -99,7 +99,8 @@ impl AskView {
         cx.emit(AskEvent::Refused(self.question.id));
     }
 
-    /// The two buttons of a yes or a no.
+    /// The two buttons of a yes or a no, which a question that only a Unix asks has (`Kind::Confirm`).
+    #[cfg(unix)]
     pub fn say(&mut self, yes: bool, cx: &mut Context<Self>) {
         let text = if yes { crate::ssh_ask::YES } else { crate::ssh_ask::NO };
         cx.emit(AskEvent::Answered { id: self.question.id, text: text.to_string() });
@@ -132,7 +133,7 @@ impl Render for AskView {
         let (id, kind) = (self.question.id, self.question.kind);
         let lead = match kind {
             Kind::Note => tr!("ssh shows this while it goes on"),
-            Kind::Secret | Kind::Confirm => tr!("ssh needs an answer to go on"),
+            _ => tr!("ssh needs an answer to go on"),
         };
         let heading = div()
             .flex()
@@ -193,6 +194,7 @@ impl Render for AskView {
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.submit(cx))),
                     || "ssh-ask-answer".to_string(),
                 )),
+            #[cfg(unix)]
             Kind::Confirm => buttons
                 .child(named(
                     widgets::button("ssh-ask-no", tr!("No"), Weight::Secondary, theme)

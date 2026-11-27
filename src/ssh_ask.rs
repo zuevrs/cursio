@@ -11,12 +11,22 @@
 //! attempt ends, however it ends, its questions are withdrawn, so a card never stays for an ssh that has given up. What is typed is never kept
 //! or written down: it goes from the card to the socket to ssh, and the types that carry it print no more than its length.
 
-use crate::os_fs;
-use crate::remote::askpass_vars as vars;
-use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+
+// What only a Unix runs (the socket, the program that ssh runs, the attempt that asks) stands behind `cfg(unix)`, with what only it uses: a Windows makes no socket for ssh's questions
+// (`Inner::listening` has none to give there and `remote::connector_asking` gives it the ordinary connector), so nothing there asks, and what asks is not in its build (`dead_rules`).
+#[cfg(unix)]
+use crate::os_fs;
+#[cfg(unix)]
+use crate::remote::askpass_vars as vars;
+#[cfg(unix)]
+use serde::{Deserialize, Serialize};
+#[cfg(unix)]
+use std::path::Path;
+#[cfg(unix)]
+use std::process::Command;
+#[cfg(unix)]
 use std::time::Duration;
 
 #[cfg(unix)]
@@ -32,10 +42,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 mod tests;
 
 /// What ssh reads as the two answers to a host's key and to a use of a key that an agent asks leave for.
+#[cfg(unix)]
 pub const YES: &str = "yes";
+#[cfg(unix)]
 pub const NO: &str = "no";
 /// The most that all the answers of one attempt may take: a passphrase is looked up and a code is waited for, but a card that stays untouched does not hold the
 /// attempt for ever.
+#[cfg(unix)]
 pub const ANSWERS_WITHIN: Duration = Duration::from_secs(10 * 60);
 /// The most bytes in the name of a socket, with the mark that ends it: `sockaddr_un` has 104 on macOS and 108 on Linux.
 #[cfg(unix)]
@@ -44,8 +57,10 @@ const SOCKET_PATH_MAX: usize = 104;
 #[cfg(unix)]
 const MAX_LINE: u64 = 16 * 1024;
 /// How many letters of a question the card gets: the words about a host's key are the longest that ssh asks.
+#[cfg(unix)]
 const MOST_TEXT: usize = 2000;
 /// How long a question waits before it looks again whether the one who asked has gone.
+#[cfg(unix)]
 const LOOK: Duration = Duration::from_millis(250);
 /// How long a program that connected has to say what it asks, and how long the window has to take what it answered.
 #[cfg(unix)]
@@ -57,11 +72,13 @@ pub enum Kind {
     /// A passphrase, a password or a code: typed, and not shown.
     Secret,
     /// Yes or no: a host's key that ssh has not met, or a use of a key that an agent asks leave for.
+    #[cfg(unix)]
     Confirm,
     /// Something to read while ssh goes on, such as a key to touch: nothing is answered.
     Note,
 }
 
+#[cfg(unix)]
 impl Kind {
     /// ssh says what it wants in `SSH_ASKPASS_PROMPT` when it knows (`confirm` is yes or no, `none` is only to be read) and says nothing when
     /// it wants a secret. The question that a host's key is comes as a line to type, so it is known by its words.
@@ -101,6 +118,7 @@ pub enum Reply {
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Typed(String);
 
+#[cfg(unix)]
 impl Typed {
     pub fn into_text(self) -> String {
         self.0
@@ -126,6 +144,7 @@ impl std::fmt::Debug for Typed {
 }
 
 /// What the program of ssh says over the socket.
+#[cfg(unix)]
 #[derive(Serialize, Deserialize)]
 struct Request {
     ticket: String,
@@ -135,6 +154,7 @@ struct Request {
 }
 
 /// What it is told back: the answer, or nothing when there is none.
+#[cfg(unix)]
 #[derive(Serialize, Deserialize, Default)]
 struct Response {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -148,6 +168,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// The attempt that ssh is making.
 struct Live {
     id: u64,
+    /// The name that the program which ssh runs gives for this attempt, which only the socket's side reads.
+    #[cfg(unix)]
     token: String,
     machine: String,
     /// The person said no to a question of it: the rest are not asked.
@@ -162,7 +184,9 @@ struct Open {
 
 #[derive(Default)]
 struct State {
+    #[cfg(unix)]
     next_ticket: u64,
+    #[cfg(unix)]
     next_question: u64,
     tickets: Vec<Live>,
     open: Vec<Open>,
@@ -177,6 +201,7 @@ struct Inner {
     /// Where the socket is, once there is one: it is made at the first attempt that asks, and not before.
     socket: Mutex<Option<PathBuf>>,
     /// The folder that the socket's own folder is made in, for a test that must not use the system's.
+    #[cfg(unix)]
     base: Option<PathBuf>,
 }
 
@@ -190,6 +215,7 @@ impl Inner {
 
     /// The question of a program that ssh ran, waited for until it is answered, withdrawn, or `gone` says that the program was ended.
     /// `None` is no answer. A note is answered at once and stays among the open ones until its attempt ends: it is something to read.
+    #[cfg(unix)]
     fn ask(&self, request: Request, mut gone: impl FnMut() -> bool) -> Option<Reply> {
         let kind = Kind::of(&request.prompt, request.hint.as_deref());
         let id = {
@@ -241,11 +267,6 @@ impl Inner {
         *slot = Some(path.clone());
         Ok(path)
     }
-
-    #[cfg(not(unix))]
-    fn listening(self: &Arc<Self>) -> std::io::Result<PathBuf> {
-        Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
-    }
 }
 
 impl Drop for Inner {
@@ -280,18 +301,22 @@ impl Hub {
     }
 
     /// A hub whose socket's folder is made in `base`, for a test.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn in_folder(base: &Path) -> Hub {
         Hub::made_in(Some(base.to_path_buf()))
     }
 
     fn made_in(base: Option<PathBuf>) -> Hub {
+        // No socket is made on a Windows, so there is no folder to make it in.
+        #[cfg(not(unix))]
+        let _ = base;
         Hub {
             inner: Arc::new(Inner {
                 state: Mutex::new(State::default()),
                 answered: Condvar::new(),
                 wake: Mutex::new(None),
                 socket: Mutex::new(None),
+                #[cfg(unix)]
                 base,
             }),
         }
@@ -304,6 +329,7 @@ impl Hub {
 
     /// An attempt to reach `machine`: what ssh is given to ask through the window (`Ticket::apply`). It fails when there is no place for the
     /// socket; the attempt is then made as before, with no questions.
+    #[cfg(unix)]
     pub fn ticket(&self, machine: &str) -> std::io::Result<Ticket> {
         let socket = self.inner.listening()?;
         let token = token();
@@ -380,6 +406,7 @@ impl Hub {
         self.inner.tell();
     }
 
+    #[cfg(unix)]
     fn end(&self, ticket: u64) {
         {
             let mut state = lock(&self.inner.state);
@@ -392,6 +419,7 @@ impl Hub {
 }
 
 /// One attempt of ssh to reach a Computer. It lives as long as the attempt does: when it is dropped its questions are withdrawn.
+#[cfg(unix)]
 pub struct Ticket {
     hub: Hub,
     id: u64,
@@ -399,6 +427,7 @@ pub struct Ticket {
     socket: PathBuf,
 }
 
+#[cfg(unix)]
 impl Ticket {
     /// What ssh needs to ask through the window: `askpass` is the program that it runs for each question.
     pub fn apply(&self, command: &mut Command, askpass: &Path) {
@@ -431,6 +460,7 @@ impl Ticket {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Ticket {
     fn drop(&mut self) {
         self.hub.end(self.id);
@@ -438,6 +468,7 @@ impl Drop for Ticket {
 }
 
 /// A name for an attempt that no other has, from the system's random numbers.
+#[cfg(unix)]
 fn token() -> String {
     let mut bytes = [0_u8; 16];
     if os_fs::random_bytes(&mut bytes).is_none() {
@@ -619,12 +650,14 @@ pub fn ask_over(socket: &Path, ticket: &str, prompt: &str, hint: Option<&str>) -
 // ---- the connection that asks ------------------------------------------------------------------
 
 /// What the window gives one attempt to put its questions through: the attempt, the program that ssh runs for each of them, and how long the answers may take.
+#[cfg(unix)]
 pub struct Through<'a> {
     pub ticket: &'a Ticket,
     pub askpass: &'a Path,
     pub patience: Duration,
 }
 
+#[cfg(unix)]
 impl crate::remote::Asked for Through<'_> {
     fn ready(&self, command: &mut Command) {
         self.ticket.apply(command, self.askpass);
@@ -707,6 +740,7 @@ fn version_of(program: &str) -> Option<(u32, u32)> {
 
 /// The major and minor number in what `ssh -V` says (`OpenSSH_10.2p1, LibreSSL 3.3.6`, `OpenSSH_for_Windows_9.5p2, LibreSSL 3.8.2`): the first two numbers after
 /// `OpenSSH_`.
+#[cfg(unix)]
 pub fn version_in(text: &str) -> Option<(u32, u32)> {
     let after = text.split_once("OpenSSH_")?.1;
     let numbers = after.trim_start_matches(|c: char| !c.is_ascii_digit());
