@@ -23,11 +23,12 @@ const MOST_HEIGHT: f32 = 260.0;
 /// How many letters of a folder's path are shown: the end of it, which is what tells one folder from another.
 const FOLDER_MOST: usize = 36;
 
-/// The folder as a person reads it: the home as `~`, and a path that is long cut at its front.
+/// The folder as a person reads it: the home as `~`, and a path that is long cut at its front. What stands between the names is what the system writes (`os_paths::separators`: a
+/// Windows tells the folder of a program as `C:\Users\ann\proj`), and `~` goes on with `/` between them, as every other card of the window writes a folder below the home.
 pub(crate) fn folder_words(folder: &str, home: Option<&str>) -> String {
-    let at_home = home.filter(|home| home.len() > 1 && folder.starts_with(*home) && matches!(folder[home.len()..].chars().next(), None | Some('/')));
+    let at_home = home.filter(|home| home.len() > 1 && folder.starts_with(*home) && folder[home.len()..].chars().next().is_none_or(|next| crate::os_paths::separators().contains(&next)));
     let short = match at_home {
-        Some(home) => format!("~{}", &folder[home.len()..]),
+        Some(home) => format!("~{}", crate::os_paths::with_slashes(&folder[home.len()..])),
         None => folder.to_string(),
     };
     if short.chars().count() <= FOLDER_MOST {
@@ -163,6 +164,16 @@ mod tests {
         let cut = folder_words(long, Some("/Users/ann"));
         assert!(cut.starts_with('\u{2026}') && cut.ends_with("packages/frontend"), "{cut}");
         assert_eq!(cut.chars().count(), FOLDER_MOST);
+    }
+
+    #[test]
+    fn a_folder_that_windows_tells_with_backslashes_is_read_from_the_home_too_and_a_unix_keeps_a_backslash_in_a_name() {
+        // `procinfo::cwd_of` tells the folder of a program of Windows as `C:\Users\ann\proj`, and the home is written so too: only a `/` after the home made the `~`, and a Windows
+        // never had one. A Unix has a `\` as a letter of a name: what goes on with one after the home is another folder, and is not cut.
+        let (folder, home) = (r"C:\Users\ann\proj\web", Some(r"C:\Users\ann"));
+        assert_eq!(folder_words(folder, home), if cfg!(windows) { "~/proj/web" } else { folder }, "below the home, the names joined with `/` as the other cards of the window write them");
+        assert_eq!(folder_words(r"C:\Users\ann", home), "~", "the home itself");
+        assert_eq!(folder_words(r"C:\Users\annabel\proj", home), r"C:\Users\annabel\proj", "a folder that only begins with the same letters is another's");
     }
 
     #[test]
