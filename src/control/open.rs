@@ -80,12 +80,11 @@ fn begins_as_a_windows_path(word: &str) -> bool {
 }
 
 /// Whether `cursio` with nothing after it was typed in a shell to say "open this folder": a terminal is on its input and on its output,
-/// nobody scripts the app (`CURSIO_SCRIPT`), and the program is the one inside Cursio.app. The Dock, Finder and `open` start the app with no
-/// terminal on it, and a build that is run from a folder of the source has no app around it to start, so both start as they always did.
+/// nobody scripts the app (`CURSIO_SCRIPT`), and the program is the one of an install that can start the window: inside Cursio.app on a Mac, with the launcher beside its builds on a PC
+/// (`in_an_install_with`). The Dock, Finder and `open` start the app with no terminal on it, and a build that is run from a folder of the source has nothing around it to start, so both start as they always did.
 #[cfg(unix)]
 pub fn typed_alone() -> bool {
-    let in_an_app = std::env::current_exe().ok().and_then(|program| app_around(&program)).is_some();
-    typed_alone_with(crate::ttyio::is_tty(0), crate::ttyio::is_tty(1), std::env::var_os("CURSIO_SCRIPT").is_some(), in_an_app)
+    typed_alone_with(crate::ttyio::is_tty(0), crate::ttyio::is_tty(1), std::env::var_os("CURSIO_SCRIPT").is_some(), in_an_install())
 }
 
 /// The same on Windows, where the standard library says whether input and output are a console (and the terminal's own descriptors are not
@@ -93,12 +92,22 @@ pub fn typed_alone() -> bool {
 #[cfg(windows)]
 pub fn typed_alone() -> bool {
     use std::io::IsTerminal as _;
-    let in_an_app = std::env::current_exe().ok().and_then(|program| app_around(&program)).is_some();
-    typed_alone_with(std::io::stdin().is_terminal(), std::io::stdout().is_terminal(), std::env::var_os("CURSIO_SCRIPT").is_some(), in_an_app)
+    typed_alone_with(std::io::stdin().is_terminal(), std::io::stdout().is_terminal(), std::env::var_os("CURSIO_SCRIPT").is_some(), in_an_install())
 }
 
-fn typed_alone_with(terminal_in: bool, terminal_out: bool, scripted: bool, in_an_app: bool) -> bool {
-    terminal_in && terminal_out && !scripted && in_an_app
+fn typed_alone_with(terminal_in: bool, terminal_out: bool, scripted: bool, in_an_install: bool) -> bool {
+    terminal_in && terminal_out && !scripted && in_an_install
+}
+
+/// Whether the program that runs is in an install that can start the window (`in_an_install_with`), as `start_app` asks of it.
+fn in_an_install() -> bool {
+    std::env::current_exe().is_ok_and(|program| in_an_install_with(&program, cfg!(windows), &|path| path.is_file()))
+}
+
+/// Whether the copy of cursio at `program` can start the window, which is what a bare `cursio` needs of it to open a folder in one (b4313): the app that it is inside on a Mac, the launcher of the install beside
+/// its builds on a PC (`way_to_start`, the way `start_app` starts it; a PC has no app, so asking for one never found any). `is_file` says whether a file is there, so that a test has no disk to look at.
+fn in_an_install_with(program: &Path, pc: bool, is_file: &dyn Fn(&Path) -> bool) -> bool {
+    way_to_start(program, pc, is_file).is_ok()
 }
 
 /// Where the command was typed: the folder the shell says it is in (`$PWD`) when that is still the folder this program is in, which keeps a
