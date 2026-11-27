@@ -318,3 +318,31 @@ fn a_list_that_fits_in_the_card_is_not_scrolled_and_its_first_row_begins_under_t
     press_named(cx, handle, "btw-earlier");
     under_the_head(&drawn(cx, handle, &view, 860.0, 700.0), "btw-earlier-label");
 }
+
+/// A Thread of omp over its own protocol whose link to the session server is down, as a far computer's is when its link drops: what is said to omp goes nowhere.
+fn omp_thread_down(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    let (guard, handle, terminal, view) = chat_window(cx, false, Vec::new());
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.started_as("\"$CURSIO_BIN\" acp --name omp --omp-rpc -- omp");
+            terminal.hears(&[Event::Hello { who: "omp".into(), cwd: super::side::work_folder(), ready: true, session: Some("s1".into()) }], cx);
+        });
+    });
+    (guard, handle, terminal, view)
+}
+
+#[gpui_kit::test]
+fn a_question_that_did_not_go_to_omp_because_the_link_is_down_stays_in_the_field_of_the_card_and_is_not_lost(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = omp_thread_down(cx);
+    forget_told();
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    assert!(is_open(cx, &view), "the panel is open, to say what happened");
+    assert!(said_so().contains(&Input::Btw { question: QUESTION.into(), topic: None }), "the question was tried: {:?}", said_so());
+    assert!(shown(cx, &view).is_empty(), "it did not go: no question is on the card as asked");
+    assert_eq!(cx.update(|cx| view.read(cx).btw_card_entity().and_then(|card| card.read(cx).said_under())), Some(NOT_SENT_RECONNECTING.to_string()), "and the card says so");
+    assert_eq!(
+        cx.update(|cx| view.read(cx).btw_card_entity().map(|card| card.read(cx).field_words(cx))),
+        Some(QUESTION.to_string()),
+        "the words are in the field of the card, where Return asks them again: the field of the Thread let them go as a message that was sent does"
+    );
+}
