@@ -433,6 +433,10 @@ pub struct Terminal {
     initial_command: Option<String>,
     /// Held back from starting on the server until its stagger turn comes (`workspace/carry_on`).
     hold_launch: bool,
+    /// The hold is the wait for an agent to say which conversation the screen it came from was in (`finds_the_conversation`): the Thread says that it looks while it lasts.
+    finding: bool,
+    /// The agent was asked which conversation the screen was in and did not say (it ended, or the time ran out): see `lookup_unanswered`.
+    unanswered: bool,
     /// Until when the initial `"Resuming"` status is kept while the agent starts up and before its first hook or `Hello`.
     resuming_until: Option<Instant>,
     /// When something a person does (a key, a paste, a click, the wheel) last went from this window into the program, as the server takes it
@@ -748,6 +752,8 @@ impl Terminal {
             chat_command: None,
             initial_command: None,
             hold_launch: false,
+            finding: false,
+            unanswered: false,
             resuming_until: None,
             typed_at: std::cell::Cell::new(None),
             sent_at: std::cell::Cell::new(None),
@@ -1495,6 +1501,29 @@ impl Terminal {
         self.hold_launch = true;
     }
 
+    /// The hold of [`Self::hold_for_switch_lookup`] is the agent being asked which conversation the screen was in: the Thread says that it looks while the wait goes on
+    /// (`finding_the_conversation`), and not while a pane is held for another reason (the stagger of a restart, the copy of a conversation to the other store of Cursor Agent).
+    pub fn finds_the_conversation(&mut self) {
+        self.finding = true;
+    }
+
+    /// Whether the Thread is held while the agent says which conversation the screen was in.
+    pub fn finding_the_conversation(&self) -> bool {
+        self.finding && self.hold_launch
+    }
+
+    /// The agent was asked which conversation the screen was in and did not say: it ended, or the time ran out. The Thread that begins anew for want of one says that, and not
+    /// that the agent has no earlier messages, which an agent that answered and named none does say (`was_unanswered`).
+    pub fn lookup_unanswered(&mut self) {
+        self.unanswered = true;
+    }
+
+    /// Whether a Thread that began anew did so because the agent did not say which conversation the screen was in (see `lookup_unanswered`). A Thread that is not new, or that found
+    /// its conversation (`finish_switch_lookup` clears `began_anew`), has no such reason.
+    pub fn was_unanswered(&self) -> bool {
+        self.unanswered && self.began_anew
+    }
+
     /// Releases a pane held by [`Self::hold_for_switch_lookup`], optionally replacing its initial command with a resume
     /// command and clearing `began_anew` when a live session was found.
     pub fn finish_switch_lookup(&mut self, input: Option<String>, session: Option<String>, cx: &mut Context<Self>) {
@@ -1502,6 +1531,10 @@ impl Terminal {
             return;
         }
         self.hold_launch = false;
+        if std::mem::take(&mut self.finding) {
+            // The agent starts now: the quiet of its start is counted from this moment and not from the press that began the wait for the answer (`start_age`).
+            self.start_began = crate::widgets::now();
+        }
         if let Some(input) = input {
             self.chat_command = crate::agents::fresh_chat_command(&input);
             self.initial_command = Some(input.clone());
