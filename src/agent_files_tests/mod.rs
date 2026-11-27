@@ -30,6 +30,8 @@ mod mcp_stand_in_tests;
 #[cfg(windows)]
 mod mcp_stand_in_windows_tests;
 mod odd_places_tests;
+#[cfg(target_os = "macos")]
+mod removal_leaves_tests;
 mod statusline_tests;
 mod cursor_hooks_folder_tests;
 mod two_agents_tests;
