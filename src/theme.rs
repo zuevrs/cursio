@@ -31,6 +31,8 @@ mod text_contrast;
 mod neutral_chrome;
 // The colours of a change for the setting `diff_colours`: a blue and an orange, or marks that read 7 to 1, in place of the green and the red of a look that is made.
 mod diff_colours;
+// A made-up name for a new look: the dice of the scheme editor's name field.
+pub mod names;
 
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};

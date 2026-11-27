@@ -21,7 +21,7 @@ use crate::import;
 use crate::probe::{self, named};
 use crate::theme::custom::edit::{self, Draft, Pair, Reading, Slot, Well};
 use crate::theme::custom::save;
-use crate::theme::{Appearance, Scheme, Theme, to_hsla};
+use crate::theme::{Appearance, Scheme, Theme, names, to_hsla};
 use crate::widgets::{self, Kind};
 use crate::workspace::{BAR_HEIGHT, glyph, round_button};
 use gpui_kit::base::FocusTrapElement as _;
@@ -137,6 +137,8 @@ pub struct ThemeEditorView {
     shown: Scheme,
     /// Why the last press of Save wrote nothing, in words; what is typed takes it away.
     refusal: Option<SharedString>,
+    /// The place of the walk of made-up names (`theme::names`) that the dice at the end of the name's field comes to at its next press.
+    dice: usize,
     scroll: ScrollHandle,
     _typing: Vec<Subscription>,
 }
@@ -168,6 +170,8 @@ impl ThemeEditorView {
             theme,
             shown: draft.preview(),
             refusal: None,
+            // The number of looks there are moves the first name of the dice along with each look that is saved, and a sheet opened again does not begin on the same one.
+            dice: others.len(),
             draft,
             others,
             name,
@@ -242,6 +246,20 @@ impl ThemeEditorView {
         }
         self.show_picked(window, cx);
         self.ask_for_preview(cx);
+        cx.notify();
+    }
+
+    /// The dice was pressed: the name's field says a made-up name that no look has and that is not what it said a moment ago, and the draft has it too. It is put in the
+    /// field as typed text is, so the field stays one to type in, and the keyboard is in it.
+    fn make_up_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let held = self.name.read(cx).text().to_string();
+        let name = names::made_up(self.dice, &|name| edit::same_name(name, &held) || self.others.iter().any(|(_, other)| edit::same_name(other, name)));
+        self.dice = self.dice.wrapping_add(1);
+        self.refusal = None;
+        self.draft.set_name(&name);
+        self.name.update(cx, |field, cx| field.preset(&name, window, cx));
+        let focus = self.name.read(cx).focus.clone();
+        window.focus(&focus, cx);
         cx.notify();
     }
 
@@ -465,11 +483,21 @@ impl ThemeEditorView {
         )
     }
 
-    /// The row of a name: the words, and the field.
+    /// The row of a name: the words, and the field, with the dice at the right end of it, inside its well, which makes up a name.
     fn name_row(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let trouble = self.draft.name_trouble(&self.others).map(SharedString::from);
-        let field = self.well_of("theme-editor-name".into(), &self.name, trouble.is_some(), window, cx);
+        let dice = named(
+            controls::small_button("theme-editor-name-dice", assets::DICE, theme)
+                .on(design::Tone::Well)
+                .tip(tr!("Make up a name"), None)
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.make_up_name(window, cx);
+                })),
+            || "theme-editor-name-dice".to_string(),
+        );
+        let field = self.well_of("theme-editor-name".into(), &self.name, trouble.is_some(), window, cx).child(dice);
         div()
             .flex_none()
             .flex()
@@ -823,3 +851,5 @@ mod readings_window_tests;
 mod ansi_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod picker_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod dice_window_tests;
