@@ -147,10 +147,10 @@ fn view_show(view: &Entity<SettingsView>, config: &Config, cx: &mut gpui_kit::Ap
 }
 
 #[gpui_kit::test]
-fn the_icon_artwork_is_three_tiles_with_the_names_a_script_clicks_and_a_press_picks_what_it_names(cx: &mut TestAppContext) {
+fn the_icon_artwork_is_six_tiles_with_the_names_a_script_clicks_and_a_press_picks_what_it_names(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let boxes = drawn(cx, handle);
-    let tiles = ["app-icon-art-automatic", "app-icon-art-light", "app-icon-art-dark"];
+    let tiles = ["app-icon-art-automatic", "app-icon-art-light", "app-icon-art-dark", "app-icon-art-ember", "app-icon-art-moss", "app-icon-art-slate"];
     for name in tiles {
         assert!(boxes.has(name), "{name} is a tile of the row: {:?}", boxes.0.keys().filter(|name| name.starts_with("app-icon")).collect::<Vec<_>>());
     }

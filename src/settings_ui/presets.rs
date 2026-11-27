@@ -9,7 +9,7 @@
 
 use super::*;
 use crate::theme::{Appearance, mix, to_hsla};
-use gpui_kit::relative;
+use gpui_kit::{linear_color_stop, linear_gradient, relative};
 
 /// How big a card's picture is, in design points: a window is a little wider than it is tall. It is low, so that the page has
 /// its other settings in view under the two rows of pictures.
@@ -189,13 +189,32 @@ fn mock_halves(blocks: &[Block], left: &Theme, right: &Theme) -> Div {
 
 /// The sides of the icon's tile in a card: one tile alone, and each of the two that stand side by side for Automatic, in design points.
 const ICON_TILE: f32 = 44.0;
-const ICON_PAIR: f32 = 30.0;
-const ICON_PAIR_GAP: f32 = 6.0;
+const ICON_PAIR: f32 = 28.0;
+const ICON_PAIR_GAP: f32 = 4.0;
+/// How wide the room of an icon card's picture is: narrower than a miniature window's, so that the six choices stand in one line where the page is narrowest.
+const ICON_ROOM: f32 = 64.0;
 
 /// The room of a card's picture that the tile or tiles of the icon stand in, in the middle of it.
 fn icon_plate() -> Div {
-    let (width, height) = PICTURE;
-    div().flex_none().w(px(width)).h(px(height)).flex().items_center().justify_center()
+    div().flex_none().w(px(ICON_ROOM)).h(px(PICTURE.1)).flex().items_center().justify_center()
+}
+
+/// A colourway of the creature as a small tile: a plate that goes from the colour of its top to the colour of its foot (`AppIconArt::plate`, the colours its picture is drawn with), and on it
+/// the white body and the two eyes in the foot's colour, in the places of `icon_tile`.
+fn colourway_tile((top, foot): ([u8; 3], [u8; 3]), side: f32) -> Div {
+    let colour = |[r, g, b]: [u8; 3]| -> Hsla { gpui_kit::rgb(u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)).into() };
+    let (top, foot) = (colour(top), colour(foot));
+    let eye = |left: f32| div().absolute().left(relative(left)).top(relative(0.40)).w(relative(0.08)).h(relative(0.17)).rounded(px(design::R_SMALL)).bg(foot);
+    div()
+        .relative()
+        .flex_none()
+        .w(px(side))
+        .h(px(side))
+        .rounded(px(widgets::tile_corner(side)))
+        .bg(linear_gradient(180.0, linear_color_stop(top, 0.0), linear_color_stop(foot, 1.0)))
+        .child(div().absolute().left(relative(0.28)).top(relative(0.22)).w(relative(0.44)).h(relative(0.54)).rounded(px(design::R_CONTROL)).bg(gpui_kit::white()))
+        .child(eye(0.40))
+        .child(eye(0.55))
 }
 
 /// The app's icon as a small tile: the plate of the look (the Ground it stands on, with an edge, so that the light one is seen on a light card), and on it the mark, a rounded body in the
@@ -316,21 +335,30 @@ impl SettingsView {
         ])
     }
 
-    /// The artwork of the app's icon as three tiles (`app_icon_art`): the light one, the dark one and Automatic, which is both side by side, each with its name under it. The tile is the
-    /// icon's own plan, a rounded square with the mark on it, in the colours of Cursio's own light and dark looks, which is what the two artworks are.
+    /// The artwork of the app's icon as six tiles (`app_icon_art`): Automatic, which is the light one and the dark one side by side, the light one, the dark one, and the three colourways of the
+    /// creature (Ember, Moss, Slate), each with its name under it. The tile is the icon's own plan, a rounded square with the mark on it: in the colours of Cursio's own light and dark looks for the
+    /// first three, and on the colourway's own plate for the others.
     pub(super) fn app_icon_presets(&self, cx: &mut Context<Self>) -> Div {
+        use config::AppIconArt::{Auto, Dark, Ember, Light, Moss, Slate};
         let (dark, light) = (mode_theme(Appearance::Dark), mode_theme(Appearance::Light));
         let chosen = self.config.app_icon_art;
         let group = [
-            (tr!("Automatic"), Pick::AppIconArt(config::AppIconArt::Auto)),
-            (tr!("Light"), Pick::AppIconArt(config::AppIconArt::Light)),
-            (tr!("Dark"), Pick::AppIconArt(config::AppIconArt::Dark)),
+            (tr!("Automatic"), Pick::AppIconArt(Auto)),
+            (tr!("Light"), Pick::AppIconArt(Light)),
+            (tr!("Dark"), Pick::AppIconArt(Dark)),
+            (tr!("Ember"), Pick::AppIconArt(Ember)),
+            (tr!("Moss"), Pick::AppIconArt(Moss)),
+            (tr!("Slate"), Pick::AppIconArt(Slate)),
         ];
         let auto = icon_plate().gap(px(ICON_PAIR_GAP)).child(icon_tile(&light, ICON_PAIR)).child(icon_tile(&dark, ICON_PAIR));
+        let colourway = |art: config::AppIconArt| icon_plate().children(art.plate().map(|plate| colourway_tile(plate, ICON_TILE)));
         controls::picture_track(&self.theme).children([
-            self.preset("app-icon-art", &group, 0, chosen == config::AppIconArt::Auto, auto, cx),
-            self.preset("app-icon-art", &group, 1, chosen == config::AppIconArt::Light, icon_plate().child(icon_tile(&light, ICON_TILE)), cx),
-            self.preset("app-icon-art", &group, 2, chosen == config::AppIconArt::Dark, icon_plate().child(icon_tile(&dark, ICON_TILE)), cx),
+            self.preset("app-icon-art", &group, 0, chosen == Auto, auto, cx),
+            self.preset("app-icon-art", &group, 1, chosen == Light, icon_plate().child(icon_tile(&light, ICON_TILE)), cx),
+            self.preset("app-icon-art", &group, 2, chosen == Dark, icon_plate().child(icon_tile(&dark, ICON_TILE)), cx),
+            self.preset("app-icon-art", &group, 3, chosen == Ember, colourway(Ember), cx),
+            self.preset("app-icon-art", &group, 4, chosen == Moss, colourway(Moss), cx),
+            self.preset("app-icon-art", &group, 5, chosen == Slate, colourway(Slate), cx),
         ])
     }
 
