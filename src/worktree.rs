@@ -190,7 +190,7 @@ pub const STOPPED_FIRST: &str = "it was stopped before anything was made";
 /// What is said of a folder whose repository has no commit at all (it was begun with `git init`, and nothing was committed): a worktree
 /// is made from a commit, so there is nothing to make it from. In lower case as the rest of what `plan` says; the window says it as a
 /// sentence.
-pub const NO_COMMITS: &str = "this folder has no commits yet, so a worktree cannot be made";
+pub const NO_COMMITS: &str = tr_const!("this folder has no commits yet, so a worktree cannot be made");
 
 /// A request to stop the making of a task. Whoever holds a copy (the window's Cancel) asks, and the code that makes the task
 /// looks: before git is asked for the worktree (nothing is made then), before the setup is started (it is not run), and
@@ -225,7 +225,7 @@ impl Said {
     fn complaint(&self) -> String {
         let mut lines = self.err.lines().map(str::trim).filter(|line| !line.is_empty());
         let said = lines.clone().find(|line| line.starts_with("fatal: ") || line.starts_with("error: "));
-        let line = said.or_else(|| lines.next()).unwrap_or("git failed without saying why");
+        let line = said.or_else(|| lines.next()).unwrap_or(tr!("git failed without saying why"));
         line.strip_prefix("fatal: ").or_else(|| line.strip_prefix("error: ")).unwrap_or(line).to_string()
     }
 }
@@ -289,7 +289,7 @@ fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
     crate::gitops::forget_repository(&mut command);
     // Its own group, so that a hook that never ends is ended with the git that was given up on, and not left running in the new folder.
     crate::gitops::lead_group(&mut command);
-    let mut child = command.spawn().map_err(|error| format!("cannot run git: {}", crate::io_words::why_not_run("git", &error)))?;
+    let mut child = command.spawn().map_err(|error| tr_f!("cannot run git: {}", crate::io_words::why_not_run("git", &error)))?;
     let following = crate::gitops::follow_group(&child);
     let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
     let deadline = Instant::now() + patience;
@@ -303,7 +303,7 @@ fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
             }
         }
     };
-    let status = status.ok_or_else(|| format!("git did not answer in {}: try again", crate::elapsed::span(patience.as_secs())))?;
+    let status = status.ok_or_else(|| tr_f!("git did not answer in {}: try again", crate::elapsed::span(patience.as_secs())))?;
     following.stand_down();
     let until = Instant::now() + crate::gitops::GRACE;
     let (out, err) = (out.take(until), err.take(until));
@@ -341,28 +341,29 @@ pub(crate) fn yes(dir: &Path, args: &[&str]) -> bool {
 pub fn tidy_name(name: &str) -> Result<String, String> {
     let name = name.split_whitespace().collect::<Vec<_>>().join("-");
     if name.is_empty() {
-        return Err("a task needs a name".to_string());
+        return Err(tr!("a task needs a name").to_string());
     }
     if name.chars().count() > MOST_NAME {
-        return Err(format!("a name is at most {MOST_NAME} letters"));
+        return Err(tr_f!("a name is at most {MOST_NAME} letters", MOST_NAME = MOST_NAME));
     }
     if name.contains('/') || name.contains('\\') {
-        return Err("a name is one folder: it has no / in it".to_string());
+        return Err(tr!("a name is one folder: it has no / in it").to_string());
     }
     if name.contains("..") {
-        return Err("a name has no .. in it".to_string());
+        return Err(tr!("a name has no .. in it").to_string());
     }
     if name.starts_with(['-', '.']) {
-        return Err("a name does not begin with a dash or a dot".to_string());
+        return Err(tr!("a name does not begin with a dash or a dot").to_string());
     }
     if name.ends_with(['.', '/']) || name.ends_with(".lock") {
-        return Err("git does not take a name that ends so".to_string());
+        return Err(tr!("git does not take a name that ends so").to_string());
     }
     if let Some(bad) = name.chars().find(|ch| ch.is_control() || crate::graphemes::is_unseen(*ch) || matches!(ch, '~' | '^' | ':' | '?' | '*' | '[' | '@' | '{' | '}' | '"' | '\'' | '`' | '$' | '&' | '|' | ';' | '<' | '>' | '(' | ')' | '!' | '#' | '%' | '=' | '+' | ',')) {
-        return Err(format!("a name has no {} in it", if bad.is_control() || crate::graphemes::is_unseen(bad) { "control character".to_string() } else { bad.to_string() }));
+        // The control character is told as a sentence of its own: the name of the thing is not a noun that a language puts into the hole of another.
+        return Err(if bad.is_control() || crate::graphemes::is_unseen(bad) { tr!("a name has no control character in it").to_string() } else { tr_f!("a name has no {} in it", bad) });
     }
     if cfg!(windows) && reserved_on_windows(&name) {
-        return Err(format!("{name} is a name that Windows keeps for a device"));
+        return Err(tr_f!("{name} is a name that Windows keeps for a device", name = name));
     }
     Ok(name)
 }
@@ -397,7 +398,7 @@ pub fn resolve_dir(setting: &str, home: Option<&Path>) -> Result<PathBuf, String
     let written = expand(setting, home);
     let path = PathBuf::from(&written);
     if !path.is_absolute() {
-        return Err(format!("worktree_dir is {setting:?}: it has to be a whole path, or begin with ~/"));
+        return Err(tr_f!("worktree_dir is {setting}: it has to be a whole path, or begin with ~/", setting = format!("{setting:?}")));
     }
     Ok(path)
 }
@@ -425,9 +426,9 @@ fn too_long_for_windows(path: &Path) -> Option<String> {
     const MOST: usize = 247;
     let units = path.to_string_lossy().encode_utf16().count();
     (units > MOST).then(|| {
-        format!(
+        tr_f!(
             "the folder for the task would be {units} characters long, and Windows cannot make a folder with more than {MOST}: \
-             a shorter name for the task, or a shorter worktree_dir"
+             a shorter name for the task, or a shorter worktree_dir", units = units, MOST = MOST
         )
     })
 }
@@ -464,7 +465,7 @@ fn read_settings(top: &Path) -> (Settings, Option<String>) {
         Ok(file) => {
             let mut text = String::new();
             if file.take(MOST_SETTINGS + 1).read_to_string(&mut text).is_err() {
-                return (Settings::default(), Some(format!("{SETTINGS} cannot be read")));
+                return (Settings::default(), Some(tr_f!("{SETTINGS} cannot be read", SETTINGS = SETTINGS)));
             }
             text
         }
@@ -474,20 +475,20 @@ fn read_settings(top: &Path) -> (Settings, Option<String>) {
             let through_a_file = crate::start_folder::runs_through_a_file(&path, &error);
             let trouble = through_a_file.then(|| {
                 let words = crate::io_words::why(&std::io::Error::from(std::io::ErrorKind::NotADirectory));
-                format!("{SETTINGS} cannot be read: {words}")
+                tr_f!("{SETTINGS} cannot be read: {words}", SETTINGS = SETTINGS, words = words)
             });
             return (Settings::default(), trouble);
         }
-        Err(error) => return (Settings::default(), Some(format!("{SETTINGS} cannot be read: {}", crate::io_words::why(&error)))),
+        Err(error) => return (Settings::default(), Some(tr_f!("{SETTINGS} cannot be read: {}", crate::io_words::why(&error), SETTINGS = SETTINGS))),
     };
     if text.len() as u64 > MOST_SETTINGS {
-        return (Settings::default(), Some(format!("{SETTINGS} is too big to be a list of files and a command")));
+        return (Settings::default(), Some(tr_f!("{SETTINGS} is too big to be a list of files and a command", SETTINGS = SETTINGS)));
     }
     match toml::from_str::<Settings>(&text) {
         Ok(mut settings) => {
             settings.setup = settings.setup.map(|command| command.trim().to_string()).filter(|command| !command.is_empty());
             if settings.setup.as_deref().is_some_and(|command| command.contains('\0') || command.len() > 4096) {
-                return (Settings::default(), Some(format!("the setup in {SETTINGS} is not a command")));
+                return (Settings::default(), Some(tr_f!("the setup in {SETTINGS} is not a command", SETTINGS = SETTINGS)));
             }
             settings.copy.truncate(MOST_LISTED);
             settings.caches.truncate(MOST_LISTED);
@@ -623,9 +624,9 @@ pub fn look(dir: &Path) -> Result<Project, String> {
     let top = ask(dir, &["rev-parse", "--show-toplevel"]).map_err(|error| {
         let home = crate::procinfo::home();
         if error.starts_with("not a git repository") {
-            format!("{} is not in a git repository", shown(dir, home.as_deref()))
+            tr_f!("{} is not in a git repository", shown(dir, home.as_deref()))
         } else {
-            format!("git cannot look at {}: {error}", shown(dir, home.as_deref()))
+            tr_f!("git cannot look at {}: {error}", shown(dir, home.as_deref()), error = error)
         }
     })?;
     let top = crate::os_fs::git_path(&top);
@@ -749,10 +750,10 @@ pub fn plan(project: &Project, name: &str, base: Option<&str>, options: &Options
         None => branch_for(options.prefix.as_deref(), &name),
     };
     if !plain(&branch) || !yes(&project.top, &["check-ref-format", &format!("refs/heads/{branch}")]) {
-        return Err(format!("git does not take {branch:?} as the name of a branch"));
+        return Err(tr_f!("git does not take {branch} as the name of a branch", branch = format!("{branch:?}")));
     }
     if yes(&project.top, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")]) {
-        return Err(format!("a branch called {branch} is there already: another name, or archive the task that has it"));
+        return Err(tr_f!("a branch called {branch} is there already: another name, or archive the task that has it", branch = branch));
     }
     plan_in(project, name, branch, Start::New, base, base_commit, options)
 }
@@ -786,19 +787,19 @@ fn base_of(project: &Project, base: Option<&str>) -> Result<(String, String), St
     let base = base.map(str::trim).filter(|base| !base.is_empty()).map(str::to_string);
     let base = base.or_else(|| project.branch.clone()).unwrap_or_else(|| "HEAD".to_string());
     if !plain(&base) {
-        return Err(format!("{base:?} is not a branch, a tag or a commit"));
+        return Err(tr_f!("{base} is not a branch, a tag or a commit", base = format!("{base:?}")));
     }
     // A branch of the repository, a tag or a commit; and a branch that only the remote has is taken from there.
     start_of(&project.top, &base).ok_or_else(|| {
-        if project.without_commits() { NO_COMMITS.to_string() } else { format!("there is no branch, tag or commit called {base}") }
+        if project.without_commits() { tr!(NO_COMMITS).to_string() } else { tr_f!("there is no branch, tag or commit called {base}", base = base) }
     })
 }
 
 /// The rest of a plan, the same for every way a branch comes: the folder is a place of its own and is not there, and what is copied to it.
 fn plan_in(project: &Project, name: String, branch: String, start: Start, base: String, base_commit: String, options: &Options) -> Result<Plan, String> {
-    let path = place(&project.main, &name, options.dir.as_deref()).ok_or("the project has no place to put a task")?;
+    let path = place(&project.main, &name, options.dir.as_deref()).ok_or(tr!("the project has no place to put a task"))?;
     if crate::os_fs::is_within(&path, &project.top) || crate::os_fs::is_within(&path, &project.main) {
-        return Err(format!("{} is inside the project: its files would show as changes of it", path.display()));
+        return Err(tr_f!("{} is inside the project: its files would show as changes of it", path.display()));
     }
     // A project that has `core.longpaths` on has told git to ask Windows for long paths in the form it takes, so that one is not refused here.
     #[cfg(windows)]
@@ -808,7 +809,7 @@ fn plan_in(project: &Project, name: String, branch: String, start: Start, base: 
         return Err(words);
     }
     if fs::symlink_metadata(&path).is_ok() {
-        return Err(format!("{} is there already: another name", path.display()));
+        return Err(tr_f!("{} is there already: another name", path.display()));
     }
     let cow = options.cow.or(project.cow).unwrap_or(cfg!(target_os = "macos"));
     Ok(Plan { project: project.clone(), name, branch, start, base, base_commit, path, cow })
@@ -879,12 +880,14 @@ pub struct Created {
 fn cannot_make(complaint: &str, under_claude: bool) -> String {
     let lower = complaint.to_lowercase();
     let refused_to_write = lower.contains("read-only file system") || lower.contains("operation not permitted");
-    let note = if under_claude && refused_to_write {
-        " (if Claude's sandbox is on, it makes the project read-only to this command: use the `worktree_new` tool, or put `cursio` in `sandbox.excludedCommands`)"
+    if under_claude && refused_to_write {
+        tr_f!(
+            "cannot make a worktree of the project: {complaint} (if Claude's sandbox is on, it makes the project read-only to this command: use the `worktree_new` tool, or put `cursio` in `sandbox.excludedCommands`)",
+            complaint = complaint
+        )
     } else {
-        ""
-    };
-    format!("cannot make a worktree of the project: {complaint}{note}")
+        tr_f!("cannot make a worktree of the project: {complaint}", complaint = complaint)
+    }
 }
 
 /// `git worktree add -b`: the folder, on a branch of its own that begins where the base is. No network: the base is
@@ -914,7 +917,7 @@ pub fn create(plan: &Plan) -> Result<Created, String> {
     }
     // The path git made, however the system names it, and the mark.
     let made = crate::os_fs::canonical(&plan.path).unwrap_or_else(|_| plan.path.clone());
-    let admin = git_dir_of(&made).ok_or("git made the worktree and did not say where it keeps it")?;
+    let admin = git_dir_of(&made).ok_or(tr!("git made the worktree and did not say where it keeps it"))?;
     let marker = Marker {
         name: plan.name.clone(),
         base: plan.base.clone(),
@@ -924,7 +927,7 @@ pub fn create(plan: &Plan) -> Result<Created, String> {
         copied: Vec::new(),
         manifest: BTreeMap::new(),
     };
-    write_marker(&admin, &marker).map_err(|error| format!("the worktree is made but could not be marked as a task: {error}"))?;
+    write_marker(&admin, &marker).map_err(|error| tr_f!("the worktree is made but could not be marked as a task: {error}", error = error))?;
     Ok(Created { path: made, branch: plan.branch.clone() })
 }
 
@@ -972,7 +975,7 @@ thread_local! {
 /// filesystems (`EXDEV`) or on a volume that does not support `clonefile`.
 pub fn try_clonefile(from: &Path, to: &Path) -> Result<CowOutcome, String> {
     if fs::symlink_metadata(to).is_ok() {
-        return Err("it is there already".to_string());
+        return Err(tr!("it is there already").to_string());
     }
     #[cfg(test)]
     if TEST_FORCE_NO_COW.with(std::cell::Cell::get) {
@@ -982,8 +985,8 @@ pub fn try_clonefile(from: &Path, to: &Path) -> Result<CowOutcome, String> {
     {
         use std::ffi::CString;
         use std::os::unix::ffi::OsStrExt;
-        let from_c = CString::new(from.as_os_str().as_bytes()).map_err(|_| "invalid source path".to_string())?;
-        let to_c = CString::new(to.as_os_str().as_bytes()).map_err(|_| "invalid target path".to_string())?;
+        let from_c = CString::new(from.as_os_str().as_bytes()).map_err(|_| tr!("invalid source path").to_string())?;
+        let to_c = CString::new(to.as_os_str().as_bytes()).map_err(|_| tr!("invalid target path").to_string())?;
         // SAFETY: `from_c` and `to_c` are valid NUL-terminated paths; `CLONE_NOFOLLOW` (0x0001) refuses to follow a symlink at the root.
         const CLONE_NOFOLLOW: u32 = 0x0001;
         let rc = unsafe { libc::clonefile(from_c.as_ptr(), to_c.as_ptr(), CLONE_NOFOLLOW) };
@@ -992,7 +995,7 @@ pub fn try_clonefile(from: &Path, to: &Path) -> Result<CowOutcome, String> {
         }
         let err = std::io::Error::last_os_error();
         match err.raw_os_error() {
-            Some(libc::EEXIST) => return Err("it is there already".to_string()),
+            Some(libc::EEXIST) => return Err(tr!("it is there already").to_string()),
             Some(libc::EXDEV | libc::ENOTSUP | libc::EOPNOTSUPP | libc::ENOSYS | libc::EINVAL) => {
                 return Ok(CowOutcome::Unsupported);
             }
@@ -1034,12 +1037,12 @@ pub fn carry_env(top: &Path, new: &Path, list: &[String]) -> Carried {
 pub fn carry_env_with_cow(top: &Path, new: &Path, list: &[String], cow: bool) -> Carried {
     let mut done = Carried::default();
     let (Ok(top), Ok(new)) = (crate::os_fs::canonical(top), crate::os_fs::canonical(new)) else {
-        done.skipped.push((String::new(), "the folders are not there".to_string()));
+        done.skipped.push((String::new(), tr!("the folders are not there").to_string()));
         return done;
     };
     for name in list {
         let Some(relative) = safe_relative(name) else {
-            done.skipped.push((name.clone(), "it is not a path inside the project".to_string()));
+            done.skipped.push((name.clone(), tr!("it is not a path inside the project").to_string()));
             continue;
         };
         match carry_one(&top, &new, &relative, cow) {
@@ -1068,37 +1071,37 @@ fn ensure_parent_inside(new: &Path, relative: &Path) -> Result<(), String> {
                 Ok(meta) if meta.is_dir() => {}
                 Ok(meta) if meta.file_type().is_symlink() => {
                     if !crate::os_fs::canonical(&at).is_ok_and(|real| crate::os_fs::is_within(&real, new) && real.is_dir()) {
-                        return Err("its place in the task is a link that leaves it".to_string());
+                        return Err(tr!("its place in the task is a link that leaves it").to_string());
                     }
                 }
-                Ok(_) => return Err("its place in the task is not a folder".to_string()),
+                Ok(_) => return Err(tr!("its place in the task is not a folder").to_string()),
                 Err(_) => fs::create_dir(&at).map_err(|error| crate::io_words::why(&error))?,
             }
         }
         // A folder of the new worktree that is a link must not take the file out of it.
         if !really_inside(folder, new) {
-            return Err("its place in the task is a link that leaves it".to_string());
+            return Err(tr!("its place in the task is a link that leaves it").to_string());
         }
     }
     Ok(())
 }
 
 fn carry_one(top: &Path, new: &Path, relative: &Path, cow: bool) -> Result<(), String> {
-    let from = crate::os_fs::canonical(top.join(relative)).map_err(|_| "it is not there".to_string())?;
+    let from = crate::os_fs::canonical(top.join(relative)).map_err(|_| tr!("it is not there").to_string())?;
     if !crate::os_fs::is_within(&from, top) {
-        return Err("it is a link that leaves the project".to_string());
+        return Err(tr!("it is a link that leaves the project").to_string());
     }
     let meta = fs::metadata(&from).map_err(|error| crate::io_words::why(&error))?;
     if !meta.is_file() {
-        return Err("it is not a file".to_string());
+        return Err(tr!("it is not a file").to_string());
     }
     if meta.len() > MOST_COPIED {
-        return Err("it is too big to be one of these".to_string());
+        return Err(tr!("it is too big to be one of these").to_string());
     }
     ensure_parent_inside(new, relative)?;
     let to = new.join(relative);
     if fs::symlink_metadata(&to).is_ok() {
-        return Err("it is there already".to_string());
+        return Err(tr!("it is there already").to_string());
     }
     let mode = meta.permissions().mode() & 0o7777;
     if cow && try_clonefile(&from, &to).is_ok_and(CowOutcome::was_cloned) {
@@ -1111,7 +1114,7 @@ fn carry_one(top: &Path, new: &Path, relative: &Path, cow: bool) -> Result<(), S
     let mut source = fs::File::open(&from).map_err(|error| crate::io_words::why(&error))?;
     let mut target = match fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&to) {
         Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Err("it is there already".to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Err(tr!("it is there already").to_string()),
         Err(error) => return Err(crate::io_words::why(&error)),
     };
     let copied = std::io::copy(&mut source, &mut target)
@@ -1328,12 +1331,12 @@ fn run_command(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str,
     let failed = |why: String| Setup::Failed { command: command.to_string(), why, log: log.clone() };
     let file = match fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&log) {
         Ok(file) => file,
-        Err(error) => return failed(format!("cannot keep its words in {}: {}", log.display(), crate::io_words::why(&error))),
+        Err(error) => return failed(tr_f!("cannot keep its words in {}: {}", log.display(), crate::io_words::why(&error))),
     };
     use std::io::Write as _;
     let _ = writeln!(&file, "$ {command}");
     let (Ok(out), Ok(err)) = (file.try_clone(), file.try_clone()) else {
-        return failed("cannot keep its words".to_string());
+        return failed(tr!("cannot keep its words").to_string());
     };
     let mut process = crate::os_exec::command(shell);
     process.args(flags);
@@ -1352,7 +1355,7 @@ fn run_command(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str,
     crate::os_process::lead_session(&mut process);
     let mut child = match process.spawn() {
         Ok(child) => child,
-        Err(error) => return failed(format!("cannot run {}: {}", shell.display(), crate::io_words::why_not_run(shell.display(), &error))),
+        Err(error) => return failed(tr_f!("cannot run {}: {}", shell.display(), crate::io_words::why_not_run(shell.display(), &error))),
     };
     let group = child.id() as crate::os_process::Pid;
     let deadline = Instant::now() + patience;
@@ -1374,14 +1377,14 @@ fn run_command(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str,
     match status {
         Some(status) if status.success() => Setup::Done { command: command.to_string(), log },
         Some(status) => failed(match status.code() {
-            Some(code) => format!("it ended with {code}"),
-            None => "it was ended by a signal".to_string(),
+            Some(code) => tr_f!("it ended with {code}", code = code),
+            None => tr!("it was ended by a signal").to_string(),
         }),
         None => {
             #[cfg(windows)]
             let _ = child.kill();
             let _ = child.wait();
-            failed(format!("it did not end in {}", crate::elapsed::span(patience.as_secs().max(1))))
+            failed(tr_f!("it did not end in {}", crate::elapsed::span(patience.as_secs().max(1))))
         }
     }
 }
@@ -1446,8 +1449,8 @@ fn fill_submodules(new: &Path, stop: &Stop) -> Option<String> {
     args.extend(["submodule", "update", "--init", "--recursive"]);
     match run(new, &args, SUBMODULE_PATIENCE) {
         Ok(said) if said.ok => None,
-        Ok(said) => Some(format!("the submodules are left empty: {}", fatal_of(&said))),
-        Err(error) => Some(format!("the submodules are left empty: {error}")),
+        Ok(said) => Some(tr_f!("the submodules are left empty: {}", fatal_of(&said))),
+        Err(error) => Some(tr_f!("the submodules are left empty: {error}", error = error)),
     }
 }
 
@@ -1470,7 +1473,7 @@ pub fn make_files_unless(plan: &Plan, stop: &Stop) -> Result<Made, String> {
     // A folder that somebody asked for is not copied byte by byte where it cannot be cloned: that is said, and not left to be found out.
     for name in &plan.project.include_folders {
         if !carried.cloned.contains(name) {
-            carried.skipped.push((format!("{name}/"), "a folder is cloned with Copy-on-Write, which is off or cannot be done here".to_string()));
+            carried.skipped.push((format!("{name}/"), tr!("a folder is cloned with Copy-on-Write, which is off or cannot be done here").to_string()));
         }
     }
     if let Some(admin) = git_dir_of(&created.path)
@@ -1490,7 +1493,7 @@ pub fn make_files_unless(plan: &Plan, stop: &Stop) -> Result<Made, String> {
             .filter_map(|name| Some((name.clone(), digest_of(&created.path.join(safe_relative(name)?))?)))
             .collect();
         if let Err(error) = write_marker(&admin, &marker) {
-            notes.push(format!("the files that were copied are not marked: {error}"));
+            notes.push(tr_f!("the files that were copied are not marked: {error}", error = error));
         }
     }
     Ok(Made { path: created.path, branch: created.branch, carried, setup: Setup::Nothing, own: Setup::Nothing, notes })
@@ -1723,21 +1726,20 @@ impl State {
     /// What it is, in words. A status that was not read is told where the files with changes would be.
     pub fn words(&self) -> String {
         let mut parts: Vec<String> = Vec::new();
-        let many = |count: usize, one: &str, more: &str| format!("{count} {}", if count == 1 { one } else { more });
         if self.unread {
             parts.push(tr!(UNREAD).to_string());
         } else if self.changed > 0 {
-            parts.push(many(self.changed, "file with changes", "files with changes"));
+            parts.push(tr_n!(self.changed, "{n} file with changes", "{n} files with changes"));
         }
         if self.alone > 0 {
-            parts.push(format!("{} that no other branch has", many(self.alone, "commit", "commits")));
+            parts.push(tr_n!(self.alone, "{n} commit that no other branch has", "{n} commits that no other branch has"));
         } else if self.ahead > 0 {
-            parts.push(format!("{} not in {}, but pushed", many(self.ahead, "commit", "commits"), self.base));
+            parts.push(tr_n!(self.ahead, "{n} commit not in {base}, but pushed", "{n} commits not in {base}, but pushed", base = self.base));
         }
         if parts.is_empty() {
-            parts.push("nothing to lose".to_string());
+            parts.push(tr!("nothing to lose").to_string());
         }
-        parts.push(if self.merged { format!("merged into {}", self.base) } else { format!("not merged into {}", self.base) });
+        parts.push(if self.merged { tr_f!("merged into {base}", base = self.base) } else { tr_f!("not merged into {base}", base = self.base) });
         parts.join("; ")
     }
 }
@@ -1994,15 +1996,15 @@ pub fn archive_with(from: &Path, path: &Path, mode: Mode, before: Option<&str>) 
     let wanted = whole(path);
     let entries = list(from)?;
     let (main, entry) = (
-        entries.first().ok_or("the project has no worktree")?,
+        entries.first().ok_or(tr!("the project has no worktree"))?,
         entries
             .iter()
             .find(|entry| whole(&entry.path) == wanted)
-            .ok_or_else(|| format!("{} is not a worktree of this project", path.display()))?,
+            .ok_or_else(|| tr_f!("{} is not a worktree of this project", path.display()))?,
     );
     match entry.origin {
-        Origin::Main => return Err("that is the project itself, and not a task".to_string()),
-        Origin::Other => return Err("it was not made by Cursio, so Cursio does not take it away".to_string()),
+        Origin::Main => return Err(tr!("that is the project itself, and not a task").to_string()),
+        Origin::Other => return Err(tr!("it was not made by Cursio, so Cursio does not take it away").to_string()),
         Origin::Task => {}
     }
     let state = state_of(entry, main);
@@ -2011,11 +2013,11 @@ pub fn archive_with(from: &Path, path: &Path, mode: Mode, before: Option<&str>) 
         return Ok(Archived { state, removed: false, branch_deleted: false, kept: None, before: Setup::Nothing });
     }
     if entry.locked {
-        return kept(state, "it is locked: unlock it with git first".to_string(), Setup::Nothing);
+        return kept(state, tr!("it is locked: unlock it with git first").to_string(), Setup::Nothing);
     }
     if state.at_risk() && mode != Mode::Force {
         // "it has 3 files with changes" is a sentence; a status that was not read has no "it has": its words are a clause of their own.
-        let why = if state.unread { state.words() } else { format!("it has {}", state.words()) };
+        let why = if state.unread { state.words() } else { tr_f!("it has {}", state.words()) };
         return kept(state, why, Setup::Nothing);
     }
     // The task goes, as far as anything above can tell: what the person gave to run before that is run now, in the folder while it is there (a folder that is
@@ -2152,7 +2154,7 @@ pub const USAGE: &str = "\
 
 /// What the command line says when the project has a setup that it did not run.
 fn setup_not_run_words() -> &'static str {
-    "setup not run: .cursio/worktree.toml has a setup command; pass --setup to run it"
+    tr!("setup not run: .cursio/worktree.toml has a setup command; pass --setup to run it")
 }
 
 /// What programs among the known agents' are installed on this computer.
@@ -2243,7 +2245,7 @@ fn find_agent_in(
         }
     }
     let names: Vec<String> = all.iter().take(8).map(|agent| agent.name.to_lowercase()).collect();
-    Err(format!("no agent is called {lower} ({}, ...)", names.join(", ")))
+    Err(tr_f!("no agent is called {lower} ({}, ...)", names.join(", "), lower = lower))
 }
 
 /// What `cursio worktree` is run with, as the command line says it.
@@ -2284,10 +2286,10 @@ fn code_of_error(message: &str) -> i32 {
 
 fn repo_of(args: &crate::control::Args) -> Result<PathBuf, String> {
     match (args.option(&["--repo"]), args.option(&["--pane"])) {
-        (Some(_), Some(_)) => Err("say the project with --repo or with --pane, not both".to_string()),
+        (Some(_), Some(_)) => Err(tr!("say the project with --repo or with --pane, not both").to_string()),
         (Some(dir), None) => Ok(PathBuf::from(expand(dir, crate::procinfo::home().as_deref()))),
         (None, Some(pane)) => crate::project::root_for(Some(pane)),
-        (None, None) => std::env::current_dir().map_err(|error| format!("where is this? ({})", crate::io_words::why(&error))),
+        (None, None) => std::env::current_dir().map_err(|error| tr_f!("where is this? ({})", crate::io_words::why(&error))),
     }
 }
 
@@ -2367,54 +2369,54 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
     if let Some(command) = project.setup.as_deref().filter(|_| run_setup) {
         // A person sees it before the setup runs, which can take long; a program that asked for --json gets it among the notes.
         if json {
-            said.push(format!("setup   running: {command}"));
+            said.push(tr_f!("setup   running: {command}", command = command));
         } else {
-            println!("setup   running: {command}");
+            println!("{}", tr_f!("setup   running: {command}", command = command));
             let _ = std::io::Write::flush(&mut std::io::stdout());
         }
     }
     // The person's own command for a new Worktree runs where the project's setup does: after it, and only where the setup is asked for.
     let made = make_files(&plan)?;
     let made = if run_setup { make_setup_with(&plan, made, config.worktree_made_command.as_deref(), &Stop::default()) } else { made };
-    said.push(format!("task    {}", plan.name));
-    said.push(format!("folder  {}", made.path.display()));
+    said.push(tr_f!("task    {}", plan.name));
+    said.push(tr_f!("folder  {}", made.path.display()));
     said.push(match plan.start {
-        Start::New => format!("branch  {} (from {} at {})", made.branch, plan.base, &plan.base_commit[..plan.base_commit.len().min(9)]),
+        Start::New => tr_f!("branch  {} (from {} at {})", made.branch, plan.base, &plan.base_commit[..plan.base_commit.len().min(9)]),
         Start::Existing => tr_f!("branch  {branch} (the branch that was there, as it is; archiving keeps it)", branch = made.branch),
         Start::Remote => tr_f!("branch  {branch} (made here where origin/{branch} is, and following it)", branch = made.branch),
     });
     if !made.carried.copied.is_empty() {
-        said.push(format!("copied  {}", made.carried.copied.join(", ")));
+        said.push(tr_f!("copied  {}", made.carried.copied.join(", ")));
     }
     if !made.carried.cloned.is_empty() {
-        said.push(format!("cloned  {}", made.carried.cloned.join(", ")));
+        said.push(tr_f!("cloned  {}", made.carried.cloned.join(", ")));
     }
     for (name, why) in &made.carried.skipped {
-        said.push(format!("not copied  {name}: {why}"));
+        said.push(tr_f!("not copied  {name}: {why}", name = name, why = why));
     }
     for note in &made.notes {
-        said.push(format!("note    {note}"));
+        said.push(tr_f!("note    {note}", note = note));
     }
     let mut failed = false;
     match &made.setup {
         Setup::Nothing => {
             if let Some(command) = project.setup.as_deref().filter(|_| !run_setup) {
                 if args.flag(&["--no-setup"]) {
-                    said.push(format!("setup   not run ({command})"));
+                    said.push(tr_f!("setup   not run ({command})", command = command));
                 } else {
                     said.push(setup_not_run_words().to_string());
                 }
             }
         }
-        Setup::Done { command, log } => said.push(format!("setup   {command}: done (what it said: {})", log.display())),
+        Setup::Done { command, log } => said.push(tr_f!("setup   {command}: done (what it said: {})", log.display(), command = command)),
         Setup::Failed { command, why, log } => {
             failed = true;
-            said.push(format!("setup   {command}: {why} (what it said: {})", log.display()));
+            said.push(tr_f!("setup   {command}: {why} (what it said: {})", log.display(), command = command, why = why));
         }
         // Nothing asks the command line to stop: it is only here so that the match is whole.
         Setup::Stopped { command, log } => {
             failed = true;
-            said.push(format!("setup   {command}: stopped (what it said: {})", log.display()));
+            said.push(tr_f!("setup   {command}: stopped (what it said: {})", log.display(), command = command));
         }
     }
     if let Some((line, bad)) = own_command_line(&made.own) {
@@ -2434,7 +2436,7 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
                 idem: None,
             },
         )?;
-        said.push(format!("agent   {} in pane {pane}", agent.name));
+        said.push(tr_f!("agent   {} in pane {pane}", agent.name, pane = pane));
         started = Some((agent.name, pane, line));
     }
     if json {
@@ -2479,9 +2481,9 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
 fn own_command_line(own: &Setup) -> Option<(String, bool)> {
     match own {
         Setup::Nothing => None,
-        Setup::Done { command, log } => Some((format!("command {command}: done (what it said: {})", log.display()), false)),
-        Setup::Failed { command, why, log } => Some((format!("command {command}: {why} (what it said: {})", log.display()), true)),
-        Setup::Stopped { command, log } => Some((format!("command {command}: stopped (what it said: {})", log.display()), true)),
+        Setup::Done { command, log } => Some((tr_f!("command {command}: done (what it said: {})", log.display(), command = command), false)),
+        Setup::Failed { command, why, log } => Some((tr_f!("command {command}: {why} (what it said: {})", log.display(), command = command, why = why), true)),
+        Setup::Stopped { command, log } => Some((tr_f!("command {command}: stopped (what it said: {})", log.display(), command = command), true)),
     }
 }
 
@@ -2536,7 +2538,7 @@ fn list_tasks(rest: &[String]) -> Result<i32, String> {
         let line = format!(
             "{kind:<8}{:<20} {:<28} {}  {how}",
             entry.name,
-            entry.branch.as_deref().unwrap_or("(detached)"),
+            entry.branch.as_deref().unwrap_or(tr!("(detached)")),
             shown(&entry.path, home.as_deref()),
         );
         println!("{}", line.trim_end());
@@ -2619,11 +2621,11 @@ fn find_made<'a>(entries: &'a [Entry], name: &str) -> Result<&'a Entry, String> 
         [one] => Ok(*one),
         [] => {
             let names: Vec<&str> = made.iter().map(|entry| entry.name.as_str()).collect();
-            Err(format!("no task is called {name} ({})", if names.is_empty() { "there are none".to_string() } else { names.join(", ") }))
+            Err(tr_f!("no task is called {name} ({})", if names.is_empty() { "there are none".to_string() } else { names.join(", ") }, name = name))
         }
         several => {
             let folders: Vec<String> = several.iter().map(|entry| entry.path.display().to_string()).collect();
-            Err(format!("{} tasks are called {name}: say which one by its folder ({})", several.len(), folders.join(", ")))
+            Err(tr_f!("{} tasks are called {name}: say which one by its folder ({})", several.len(), folders.join(", "), name = name))
         }
     }
 }
@@ -2637,7 +2639,7 @@ fn agent_at_work_in(root: &Path, panes: &[crate::wire::PaneInfo]) -> Option<Stri
         let status = pane.status.as_ref()?;
         let inside = pane.cwd.as_deref().is_some_and(|cwd| crate::os_fs::is_within(Path::new(cwd), root));
         let works = pane.exited.is_none() && inside && matches!(status.state, Working | Waiting);
-        works.then(|| format!("{} (pane {})", status.agent.as_deref().unwrap_or(&pane.process), pane.id))
+        works.then(|| tr_f!("{} (pane {})", status.agent.as_deref().unwrap_or(&pane.process), pane.id))
     })
 }
 
