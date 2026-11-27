@@ -43,7 +43,7 @@ fn commands_of(text: &str, at: usize) -> String {
 #[gpui_kit::test]
 fn the_page_is_in_the_list_of_a_windows_pc_right_after_the_computers_and_a_mac_has_no_row_for_it(cx: &mut TestAppContext) {
     let (_guard, _handle, _view) = settings_window(cx, Page::General, &Config::default());
-    assert_eq!(Page::PcSetup.listed(), cfg!(windows), "a Mac does not list it: the page is about the PC that a Mac reaches");
+    assert!(!Page::PcSetup.listed(), "a window test draws the pages as a Mac does, whatever system it runs on, and a Mac does not list it: the page is about the PC that a Mac reaches");
     let _windows = PretendWindows::on();
     assert!(Page::PcSetup.listed());
     let listed = Page::listed_pages();
