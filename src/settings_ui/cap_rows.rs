@@ -63,8 +63,8 @@ impl SettingsView {
         let (count, gb) = (self.config.worktree_max_count, self.config.worktree_max_gb);
         let (count_down, count_up) = neighbours(&COUNT_STEPS, count);
         let (gb_down, gb_up) = neighbours(&GB_STEPS, gb);
-        let by_count = self.stepper("worktree-max-count", number_said(count), Some(Pick::WorktreeMaxCount(count)), count_down.map(Pick::WorktreeMaxCount), count_up.map(Pick::WorktreeMaxCount), cx);
-        let by_room = self.stepper("worktree-max-gb", number_said(gb), Some(Pick::WorktreeMaxGb(gb)), gb_down.map(Pick::WorktreeMaxGb), gb_up.map(Pick::WorktreeMaxGb), cx);
+        let by_count = self.stepper_walk("worktree-max-count", number_said(count), Some(Pick::WorktreeMaxCount(count)), count_down.map(Pick::WorktreeMaxCount), count_up.map(Pick::WorktreeMaxCount), number_drag::Walk::along(COUNT_STEPS.iter().map(|count| f64::from(*count)).collect(), f64::from(count), |count| Pick::WorktreeMaxCount(count as u32)), cx);
+        let by_room = self.stepper_walk("worktree-max-gb", number_said(gb), Some(Pick::WorktreeMaxGb(gb)), gb_down.map(Pick::WorktreeMaxGb), gb_up.map(Pick::WorktreeMaxGb), number_drag::Walk::along(GB_STEPS.iter().map(|gb| f64::from(*gb)).collect(), f64::from(gb), |gb| Pick::WorktreeMaxGb(gb as u32)), cx);
         let told = |text: String| Some((SharedString::from(text), self.theme.text_dim));
         vec![
             self.row_told(count_title(), told(count_about(count)), COUNT_WORDS, by_count),

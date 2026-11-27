@@ -187,12 +187,13 @@ impl SettingsView {
         items.push(self.row(tr!(IN_LIST), tr!(IN_LIST_ABOUT), IN_LIST_WORDS, in_list));
         // The third row of the card: what a Task may cost before its agent is stopped (`task_budget.rs`). Off until a person sets a number; the stepper goes through `task_budget::STEPS`.
         let budget = self.config.task_budget();
-        let budget_stepper = self.stepper(
+        let budget_stepper = self.stepper_walk(
             "task-budget",
             budget.map_or_else(|| tr!("Off").to_string(), crate::task_budget::dollars_said),
             Some(Pick::TaskBudget(budget)),
             budget.map(|_| Pick::TaskBudget(crate::task_budget::lower(budget))),
             Some(Pick::TaskBudget(crate::task_budget::higher(budget))).filter(|up| *up != Pick::TaskBudget(budget)),
+            number_drag::Walk::along([0].into_iter().chain(crate::task_budget::STEPS).map(f64::from).collect(), budget.map_or(0.0, f64::from), |dollars| Pick::TaskBudget((dollars > 0.0).then(|| dollars as u32))),
             cx,
         );
         items.push(self.row(tr!(TASK_BUDGET), tr!(TASK_BUDGET_ABOUT), TASK_BUDGET_WORDS, budget_stepper));

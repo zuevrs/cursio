@@ -181,6 +181,8 @@ mod permissions_capture;
 // What the scenes of a plugin add to the row `Empty Thread background`, a preview before each name, and the row of the steps under it (b2700).
 mod scene_rows;
 mod row_reset;
+// A number that is pressed and pulled sideways: one step for each 6 points, Shift ten of them, Option a tenth of one (b4157).
+mod number_drag;
 // A link to one setting, and the offer of it in the menu of a found row (b3477).
 mod row_link;
 // The sample under the cursor rows of the Terminal page: a cursor on a few commands that plays the look chosen for its trail (`cursor_trail_style`, b3458).
@@ -1187,6 +1189,8 @@ pub struct SettingsView {
     results_shown: Vec<(Page, &'static str, Option<&'static str>)>,
     /// The offer of the link of a found row (`row_link.rs`): which row, by its place in `results_shown`, and where the right button was pressed. One at most.
     result_menu: Option<(usize, gpui_kit::Point<gpui_kit::Pixels>)>,
+    /// The number that is pulled sideways now, if one is (`number_drag.rs`).
+    pulled: Option<number_drag::Pulled>,
     cursor: usize,
     /// How many rows each page has of what is searched for, as the list of pages tells it.
     counts: [usize; Page::ALL.len()],
@@ -1423,6 +1427,7 @@ impl SettingsView {
             command_line: Default::default(),
             results_shown: Vec::new(),
             result_menu: None,
+            pulled: None,
             cursor: 0,
             counts: [0; Page::ALL.len()],
             subs: Default::default(),
@@ -2766,6 +2771,10 @@ impl SettingsView {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.key == "escape" && self.cancel_number_pull(window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         if let Some(which) = self.recording {
             self.record_key(which, event, cx);
             cx.stop_propagation();
@@ -3254,6 +3263,21 @@ impl SettingsView {
         up: Option<Pick>,
         cx: &mut Context<Self>,
     ) -> Div {
+        self.stepper_walk(id, shown, now, down, up, None, cx)
+    }
+
+    /// `stepper`, and its number can be pressed and pulled sideways when the row says how it walks (`number_drag.rs`): it needs `now`, which Escape puts back.
+    #[allow(clippy::too_many_arguments)]
+    fn stepper_walk(
+        &self,
+        id: &'static str,
+        shown: String,
+        now: Option<Pick>,
+        down: Option<Pick>,
+        up: Option<Pick>,
+        walk: Option<number_drag::Walk>,
+        cx: &mut Context<Self>,
+    ) -> Div {
         #[cfg(all(test, feature = "offscreen"))]
         down.iter().chain(up.iter()).for_each(|pick| built(pick.clone()));
         let reset = now.as_ref().and_then(row_reset::of_number);
@@ -3268,6 +3292,18 @@ impl SettingsView {
                 move || format!("{id}-{}", if which == 0 { "down" } else { "up" }),
             )
         };
+        let number = div()
+            .w(px(54.0))
+            .flex()
+            .justify_center()
+            .text_size(px(13.0))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(theme.text)
+            .child(SharedString::from(shown));
+        let number = match walk.zip(now.clone()) {
+            Some((walk, before)) => self.pullable(id, number, walk, before, cx).into_any_element(),
+            None => number.into_any_element(),
+        };
         // One stop of the Tab key for the whole stepper: the arrows go up and down inside it.
         let (down_key, up_key) = (down.clone(), up.clone());
         let inner = div()
@@ -3276,16 +3312,7 @@ impl SettingsView {
             .items_center()
             .gap(px(controls::XS))
             .child(button(0, assets::MINUS, down, cx))
-            .child(
-                div()
-                    .w(px(54.0))
-                    .flex()
-                    .justify_center()
-                    .text_size(px(13.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(theme.text)
-                    .child(SharedString::from(shown)),
-            )
+            .child(number)
             .child(button(1, assets::PLUS, up, cx));
         let stepper = div().flex_none().child(self.stop_of(
             id,
@@ -4518,20 +4545,22 @@ impl SettingsView {
         if told.enabled {
             let told_bell = self.switch("told-bell", told.bell, Pick::NotifyBell, cx);
             let told_programs = self.switch("told-programs", told.programs, Pick::NotifyPrograms, cx);
-            let told_finished = self.stepper(
+            let told_finished = self.stepper_walk(
                 "told-finished",
                 seconds_shown(told.finished_after),
                 Some(Pick::NotifyFinished(told.finished_after)),
                 shorter(told.finished_after).map(Pick::NotifyFinished),
                 longer(told.finished_after).map(Pick::NotifyFinished),
+                Some(number_drag::Walk::new(told.finished_after as f64, number_drag::Step::whole(QUIET_STEP as f64), (QUIET_SECONDS.0 as f64, QUIET_SECONDS.1 as f64), |seconds| Pick::NotifyFinished(seconds as u64))),
                 cx,
             );
-            let told_quiet = self.stepper(
+            let told_quiet = self.stepper_walk(
                 "told-quiet",
                 seconds_shown(told.agent_idle),
                 Some(Pick::NotifyQuiet(told.agent_idle)),
                 shorter(told.agent_idle).map(Pick::NotifyQuiet),
                 longer(told.agent_idle).map(Pick::NotifyQuiet),
+                Some(number_drag::Walk::new(told.agent_idle as f64, number_drag::Step::whole(QUIET_STEP as f64), (QUIET_SECONDS.0 as f64, QUIET_SECONDS.1 as f64), |seconds| Pick::NotifyQuiet(seconds as u64))),
                 cx,
             );
             // How a command that ends is told is this page's: the time it has to run (above) and what the banner adds (here). The Terminal
