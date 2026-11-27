@@ -26,6 +26,8 @@ leave key rail_everywhere
 leave key rail.key
 leave key notifications.focus_mute
 leave key display_p3
+# `fence_agents` (b1702): only a Mac fences the three agents, in its own Seatbelt profile (`fence.rs`), and its comment in the template says "on a Mac" in two lines.
+leave key fence_agents
 leave table menubar
 leave table region
 leave table capture
