@@ -2468,6 +2468,7 @@ impl Workspace {
         let pane = &self.panes[&id];
         let shows_chat = pane.shows_chat();
         let layer = self.switch_layer(id, cx);
+        let stands_back = self.replay_stands_back(id, cx);
         let banner = self.link_banner(id, cx);
         let dead = {
             let terminal = pane.terminal.read(cx);
@@ -2489,7 +2490,11 @@ impl Workspace {
             .when(lifted < 1.0, |this| this.opacity(lifted))
             // The last picture of the Thread that was left, under the screen that is coming and the card (`switch_picture`).
             .children(layer.under)
-            .when(!shows_chat, |this| this.child(layer.live.wrap(id, pane.view.clone())))
+            .when(!shows_chat, |this| {
+                let live = layer.live.wrap(id, pane.view.clone());
+                // A pane that stands back keeps its live screen laid out and answering to keys, and does not draw it: the picture of the earlier time has only the pane's own colour under it (`replay_layer`).
+                this.child(if stands_back { div().size_full().opacity(0.0).child(live).into_any_element() } else { live })
+            })
             // The document of a program that speaks the Tern Surface Protocol, over its screen while it has one open.
             .when(!shows_chat && pane.tsp.read(cx).shows(cx), |this| this.child(pane.tsp.clone()))
             .when_some(pane.chat.clone().filter(|_| shows_chat), |this, chat| this.child(layer.live.wrap(id, chat)))

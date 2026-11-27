@@ -214,3 +214,16 @@ fn an_answer_for_a_pane_that_has_no_bar_is_dropped(cx: &mut TestAppContext) {
     assert!(!has_bar(cx, &workspace, 1));
     assert_eq!(layer_len(cx, &workspace, 1), 0);
 }
+
+#[gpui_kit::test]
+fn a_pane_that_stands_back_is_the_one_whose_live_screen_is_not_drawn(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, &[&[1, 2]]);
+    give_the_keyboard(cx, handle, &workspace, 1);
+    let hidden = |cx: &mut TestAppContext, id: PaneId| cx.update(|cx| workspace.read(cx).replay_stands_back(id, cx));
+    assert!(!hidden(cx, 1), "at Now the live screen is the one that is drawn");
+    stand_back(cx, handle, &workspace, 1);
+    assert!(hidden(cx, 1), "a pane that stands back does not draw it, so that the picture lies on the pane's own colour");
+    assert!(!hidden(cx, 2), "and the pane beside it draws its own");
+    run(cx, handle, &workspace, |ws, _, cx| ws.replay_now(1, cx));
+    assert!(!hidden(cx, 1), "Now draws it again");
+}

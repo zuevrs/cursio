@@ -137,12 +137,17 @@ impl Workspace {
         self.panes.get(&id)?.view.read(cx).replay.as_ref()?.head_words()
     }
 
+    /// Whether the pane stands back from live: its bar is open and the handle is away from Now. The live screen below is then laid out and answers to keys but is not drawn.
+    pub(super) fn replay_stands_back(&self, id: PaneId, cx: &App) -> bool {
+        self.panes.get(&id).is_some_and(|pane| pane.view.read(cx).replay.as_ref().is_some_and(|replay| replay.back()))
+    }
+
     /// What lies over the screen of a pane that stands back: the picture of that time (or the word that nothing was kept for it) and a hair of veil, so that it is never taken for live.
     pub(super) fn replay_layer(&self, id: PaneId, cx: &App) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
         let Some(pane) = self.panes.get(&id) else { return Vec::new() };
         let Some(replay) = pane.view.read(cx).replay.as_ref().filter(|replay| replay.back()) else { return Vec::new() };
-        // The veil and the plate cover the room round the screen as well (`pane_body` gives the screen's view the room as padding), so that no edge of another grey is left where the screen stops.
+        // The veil covers the room round the screen as well (`pane_body` gives the screen's view the room as padding), so that no edge of another grey is left where the screen stops.
         let (side, foot) = (self.config.terminal.room_x(), self.config.terminal.room_y());
         let whole = move || div().absolute().top_0().left(px(-side)).right(px(-side)).bottom(px(-foot));
         let mut layer = Vec::new();
@@ -153,7 +158,6 @@ impl Workspace {
             Some(Past::Nothing) => layer.push(
                 whole()
                     .occlude()
-                    .bg(theme.card)
                     .flex()
                     .items_center()
                     .justify_center()
@@ -266,6 +270,7 @@ impl Workspace {
             let primary = design::primary(&theme);
             let live = div()
                 .id(("pane-replay-live", id))
+                .flex_none()
                 .h(px(24.0))
                 .flex()
                 .items_center()
@@ -286,7 +291,13 @@ impl Workspace {
                     .child(glyph(assets::PLAY, 12.0, primary.ink))
                     .child(tr!("Live"))
             } else {
-                live.px(px(6.0)).gap(px(6.0)).text_color(theme.text_dim).child(crate::widgets::dot(theme.done, 6.0)).child(tr!("Live"))
+                // The dot stands in the room that the play sign has when the pane is back, and the padding and the gap are the same, so the button is as wide in both and the track
+                // keeps its length (and a handle its place under the pointer) when the pane goes back or comes to Now.
+                live.px(px(10.0))
+                    .gap(px(5.0))
+                    .text_color(theme.text_dim)
+                    .child(div().w(px(12.0)).flex().items_center().justify_center().child(crate::widgets::dot(theme.done, 6.0)))
+                    .child(tr!("Live"))
             };
             row.child(track).child(how_far).child(probe::named(live, move || format!("pane-replay-live-{id}")))
         };
