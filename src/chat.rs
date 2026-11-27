@@ -1036,6 +1036,11 @@ impl Goal {
         self.status.eq_ignore_ascii_case("paused")
     }
 
+    /// Whether omp stopped it because the budget it was given is spent (`budget-limited`): it waits for the person, as a paused one does, and is not at work until it is resumed.
+    pub fn is_budget_limited(&self) -> bool {
+        self.status.eq_ignore_ascii_case("budget-limited")
+    }
+
     pub fn is_done(&self) -> bool {
         matches!(self.status.to_ascii_lowercase().as_str(), "completed" | "complete" | "done" | "aborted" | "failed" | "stopped")
     }
@@ -1055,7 +1060,7 @@ impl Goal {
     /// state of the session is not work of that kind: the agent runs its turns as turns, and the Thread says Working for those (AIR: goal activity and prompt
     /// activity are independent).
     pub fn goes_on(&self) -> bool {
-        !self.is_session_state() && !self.is_done() && !self.is_paused()
+        !self.is_session_state() && !self.is_done() && !self.is_paused() && !self.is_budget_limited()
     }
 
     /// Formats spent tokens, token budget, and elapsed time into one quiet summary (`12.4k / 50k · 1m 20s`).

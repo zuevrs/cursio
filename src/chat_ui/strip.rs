@@ -270,12 +270,12 @@ impl GoalWay {
 }
 
 impl GoalWords {
-    /// A goal that is at work can be paused, one that is paused resumed, and any can be cleared. A goal that an agent keeps as the state of its session (AIR) has a button
+    /// A goal that is at work can be paused, one that is paused resumed, and any can be cleared; one that omp stopped because its budget is spent waits as a paused one does. A goal that an agent keeps as the state of its session (AIR) has a button
     /// only for an action that the agent listed: Claude Code lists `set` and `clear` and so has the one, `Clear`, and Codex lists all four. One that is blocked or has hit
     /// its limit is not at work and is not to be paused: it waits, in the colour of what waits, with the way to take it away.
     pub(super) fn of(goal: &Goal) -> GoalWords {
         let stuck = goal.is_session_state() && matches!(goal.status.trim().to_ascii_lowercase().as_str(), "blocked" | "limited");
-        let (tone, mut ways) = if goal.is_paused() {
+        let (tone, mut ways) = if goal.is_paused() || goal.is_budget_limited() {
             (GoalTone::Paused, vec![GoalWay::Resume])
         } else if goal.is_done() {
             (GoalTone::Done, Vec::new())
@@ -681,6 +681,14 @@ mod tests {
         // What was spent is the agent's own sum, in the words of the rail.
         let spent = Goal { tokens_used: Some(12_400), token_budget: Some(50_000), time_used_seconds: Some(80), ..goal("active") };
         assert_eq!(GoalWords::of(&spent).budget.as_deref(), Some("12.4k / 50k \u{b7} 1m 20s"));
+    }
+
+    #[test]
+    fn a_goal_that_omp_stopped_for_what_it_spent_is_drawn_as_waiting_with_resume_and_clear() {
+        let stopped = Goal { objective: "Make the build green".into(), status: "budget-limited".into(), ..Goal::default() };
+        let words = GoalWords::of(&stopped);
+        assert_eq!(words.head, "Goal \u{b7} budget-limited");
+        assert_eq!((words.tone, words.ways.clone()), (GoalTone::Paused, vec![GoalWay::Resume, GoalWay::Clear]), "it waits for the person, as a paused goal does, and is not offered a Pause");
     }
 
     #[test]

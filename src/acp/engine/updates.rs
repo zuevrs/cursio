@@ -549,7 +549,7 @@ impl Engine {
                 self.window(out, chat::Event::Goal { goal: goal.clone() });
                 if self.phase == Phase::Idle {
                     let state = match &goal {
-                        Some(g) if g.is_paused() => Some(AgentState::Waiting),
+                        Some(g) if g.is_paused() || g.is_budget_limited() => Some(AgentState::Waiting),
                         Some(g) if !g.is_done() => Some(AgentState::Working),
                         _ => Some(AgentState::Done),
                     };
