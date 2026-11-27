@@ -1576,6 +1576,11 @@ mod switch_lookup_slow_tests;
 #[path = "switch_lookup_table_tests.rs"]
 mod switch_lookup_table_tests;
 
+// The same lookup case by case for each of them: named at once, none, silent, a rival, no list at all (his A1137e, «я хочу по всем агентам рабочее»).
+#[cfg(all(test, feature = "offscreen", unix))]
+#[path = "switch_every_card_tests.rs"]
+mod switch_every_card_tests;
+
 // A Thread that went on with another agent and was not spoken to since keeps its rows over a trip to the agent's own screen and back.
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_trip_rows_tests.rs"]
