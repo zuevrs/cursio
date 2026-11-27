@@ -3533,7 +3533,6 @@ Finding the earlier messages…	Ищем прежние сообщения…
 {who} did not say in time which earlier messages this screen had, so this Thread starts a new one.	{who} не успел сказать, какие сообщения были на этом экране, поэтому этот Тред начинает новый.
 # The words of the page `Set up this PC` that a Windows PC shows (src/settings_ui/pc_setup_page.rs, page_leads.rs): the four steps, what each finds, and the commands' captions (b2449)
 Your Mac reaches this PC over ssh, so four things have to be right here, and each is checked while this page is open. What is missing comes as commands to copy into a PowerShell that you open yourself with Run as administrator. Cursio changes nothing on this PC.	Ваш Mac подключается к этому ПК по ssh, поэтому здесь должны быть в порядке четыре вещи, и каждая проверяется, пока открыта эта страница. Чего не хватает, приходит командами: скопируйте их в PowerShell, который вы сами открыли через «Запуск от имени администратора». Cursio ничего не меняет на этом ПК.
-This PC	Этот ПК
 Looking at this PC…	Смотрим на этот ПК…
 All four steps are ready: add this PC on the Mac with the two things of step 4.	Все четыре шага готовы: добавьте этот ПК на Mac с помощью двух вещей из шага 4.
 Some of this PC could not be checked.	Не всё на этом ПК удалось проверить.
