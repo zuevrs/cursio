@@ -72,7 +72,7 @@ You get to answer an agent without going to its tab, or even to the window.
 
 When the window is behind another app or hidden, Cursio speaks up through the system, and the number on the Dock icon is how many agents ask for you.
 
-A right-click on the Cursio icon in the Dock (on Windows, on its button in the taskbar) lists New Thread and New Terminal, the agents that wait for you and your recent projects. A press on an agent that waits opens its Thread.
+A right-click on the Cursio icon in the Dock (on Windows, on its button in the taskbar) lists New Thread and New Terminal, the agents that wait for you and your recent projects. A press on an agent that waits opens its Thread. On a Mac, Spotlight finds your Threads by their name and project, and Enter opens the Thread.
 
 For Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, Droid, Antigravity, pi, OpenCode, dsh and Devin, `cursio hooks install` puts a few lines in the agent's own settings, keeping what was there. The setup screen does it for you. An agent that is a Thread says exactly how it stands, and omp says it by itself. For any other program Cursio goes by its screen falling quiet.
 
