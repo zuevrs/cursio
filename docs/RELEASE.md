@@ -29,7 +29,7 @@ Open a pull request that changes a file under `release/`. The workflow then runs
 Read the summary page of the run:
 
 - how many minutes the build took (a cold macOS build is long; the second one, with the cache, is shorter);
-- the line `minos ..., sdk ...` (the system the program is built for);
+- the line `minos ..., sdk ...` (`minos` is the oldest macOS the program runs on; `sdk` is the SDK the program says it was linked with: `bundle.sh` sets it to 26.2 after the link, `CURSIO_LINK_SDK`, so that macOS 26 draws the window's three buttons at their full size, and it is not the SDK of the machine that built it);
 - whether the programs for Linux computers, the program for Windows computers (when one was given) and the new icon are inside;
 - any warning, for example `bundle.sh built the program again`.
 
