@@ -15,6 +15,23 @@ pub(in crate::workspace) const RAMP: f32 = 18.0;
 pub(in crate::workspace) const RAMP_SHARE: f32 = 0.45;
 /// How far from its end a list may be and still be at it: a fraction of a point of scroll is no row past the edge.
 const AT_EDGE: f32 = 1.0;
+/// How much further in than the ramp a row that the list turns to is put, in design points: a little air, so that the row stands in the clear and not on the line where the fade ends.
+const REVEAL_AIR: f32 = 4.0;
+
+/// How far in from an edge of a window `view` tall a row `height` tall is put when the list is turned to it: the ramp that window fades over and `REVEAL_AIR` more, so that the row a key, a
+/// click or a door brought into view is whole and clear, and not under the fade that the rows at that edge are already in. Never so far that the row does not fit between the two edges. At the
+/// very top and the very end of the list nothing fades, and the list cannot be turned past them: the first and the last row stand where they always stood.
+pub(in crate::workspace) fn reveal_margin(view: f32, height: f32) -> f32 {
+    let ramp = RAMP.min(RAMP_SHARE * view);
+    (ramp + REVEAL_AIR).min(((view - height) / 2.0).max(0.0))
+}
+
+/// `tabs::scroll_to_show` for the list of tabs, whose window fades at its edges: the offset to give the list so that the row `row_top` (from the top of the window, as the list stands now, which
+/// is `current` from its start) and `row_height` is in the window clear of the ramp, by the least move, or `None` when it is there already. `view` is how tall the window is.
+pub(in crate::workspace) fn scroll_to_show(row_top: f32, row_height: f32, view: f32, current: f32) -> Option<f32> {
+    let margin = reveal_margin(view, row_height);
+    tabs::scroll_to_show(row_top, row_height, margin, view - 2.0 * margin, current)
+}
 
 /// Which edges of the list's window fade in a frame, and where the window stands along the list.
 #[derive(Clone, Copy, Debug, PartialEq)]

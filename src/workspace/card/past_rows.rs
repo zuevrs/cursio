@@ -17,7 +17,7 @@
 //! panel's.
 
 use super::session_note_rows::{run_height, visible_run};
-use super::session_rows::{Sight, SessionsCache, folds_back, next_batch, scroll_to_show, seen_of_section};
+use super::session_rows::{Sight, SessionsCache, folds_back, next_batch, scroll_to_show_clear, seen_of_section};
 use super::*;
 use crate::workspace::sessions_door::Door;
 use crate::workspace::sidebar::SIDE;
@@ -235,11 +235,11 @@ impl Workspace {
         let focus = self.card_stop_handle("sessions-list", cx);
         let ringed = focus.is_focused(window) && window.last_input_was_keyboard();
         let mut scroll_top = crate::scale::design((-f32::from(self.sidebar.scroll.offset().y)).max(0.0));
-        // A key walked to a row or to the line at the foot (`walked_to`): the list is turned by the least that shows it whole. The place of the row is worked out from the heights laid out
-        // above, because only this frame knows where it is.
+        // A key walked to a row or to the line at the foot (`walked_to`): the list is turned by the least that shows it whole and clear of the fade at the list's edge (`scroll_to_show_clear`). The
+        // place of the row is worked out from the heights laid out above, because only this frame knows where it is.
         if let Some(pick) = card.bring_pick.take()
             && let Some((from, high)) = past.stop_place(pick)
-            && let Some(to) = scroll_to_show(scroll_top, view, top + from, high)
+            && let Some(to) = scroll_to_show_clear(scroll_top, view, top + from, high)
         {
             self.sidebar.scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-to * crate::scale::factor())));
             scroll_top = to;

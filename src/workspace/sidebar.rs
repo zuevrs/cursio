@@ -2065,7 +2065,7 @@ impl Workspace {
         }
     }
 
-    /// Scrolls the list so that the row of the tab in front is whole in it, once for each time another tab comes to the front (a
+    /// Scrolls the list so that the row of the tab in front is whole in it and clear of the fade at the edge it came in at (`fade::scroll_to_show`), once for each time another tab comes to the front (a
     /// click, a number, the palette, a tab opened or brought back): the places that change the tab in front are many, and the list
     /// is where all of them are seen. A list that a person scrolled away from the open row stays as it was left until the open tab
     /// changes. `front_at` is where its row stands from the top of the list and how high it is, `view` how high the window of the
@@ -2079,12 +2079,12 @@ impl Workspace {
         }
         let offset = self.sidebar.scroll.offset();
         let current = crate::scale::design(f32::from(offset.y));
-        if let Some(to) = tabs::scroll_to_show(top + current, height, 0.0, view, current) {
+        if let Some(to) = fade::scroll_to_show(top + current, height, view, current) {
             self.sidebar.scroll.set_offset(point(offset.x, crate::scale::px(to)));
         }
     }
 
-    /// Scrolls the list to the row that an arrow key picked, once for each pick (a person who scrolled the list keeps it where it was left):
+    /// Scrolls the list to the row that an arrow key picked, clear of the fade at the edge it came in at, once for each pick (a person who scrolled the list keeps it where it was left):
     /// `at` is where the row stands from the top of the list and how tall it is, `view` is how tall the list is.
     fn reveal_pick_row(&self, at: Option<(f32, f32)>, view: f32) {
         let pick = self.areas.picked_key();
@@ -2094,7 +2094,7 @@ impl Workspace {
         let Some((top, height)) = at else { return };
         let offset = self.sidebar.scroll.offset();
         let current = crate::scale::design(f32::from(offset.y));
-        if let Some(to) = tabs::scroll_to_show(top + current, height, 0.0, view, current) {
+        if let Some(to) = fade::scroll_to_show(top + current, height, view, current) {
             self.sidebar.scroll.set_offset(point(offset.x, crate::scale::px(to)));
         }
     }
@@ -2109,7 +2109,7 @@ impl Workspace {
         let Some((top, height)) = at else { return };
         let offset = self.sidebar.scroll.offset();
         let current = crate::scale::design(f32::from(offset.y));
-        if let Some(to) = tabs::scroll_to_show(top + current, height, 0.0, view, current) {
+        if let Some(to) = fade::scroll_to_show(top + current, height, view, current) {
             self.sidebar.scroll.set_offset(point(offset.x, crate::scale::px(to)));
         }
     }
