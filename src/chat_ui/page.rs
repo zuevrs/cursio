@@ -886,7 +886,9 @@ impl ChatView {
         last_drawn(&self.slots).and_then(|last| self.spans.borrow().end_of(last))
     }
 
-    /// Whether the way back to the latest is offered: what `Page::pill` says of the numbers of the list as they stand. Asking it changes nothing.
+    /// Whether the way back to the latest is offered: what `Page::pill` says of the numbers of the list as they stand. Asking it changes nothing. Only the window tests ask it: the frame
+    /// asks `pill_in_this_frame`, so the build that is not a test has no use for it (clippy's dead code).
+    #[cfg(test)]
     pub(super) fn pill_allowed(&self, cx: &App) -> bool {
         self.rest.page.pill(Self::look_at_list(self.list.read(cx)))
     }
