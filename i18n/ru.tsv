@@ -555,8 +555,8 @@ Buttons	Кнопки
 Which buttons the top bar and a pane’s head show	Какие кнопки показывают верхняя панель и заголовок панели
 Top bar…	Верхняя панель…
 Pane head…	Заголовок панели…
-Empty Thread background	Фон пустого Треда
-What stands behind an empty Thread before its first message	Что стоит за пустым Тредом до первого сообщения
+Thread background	Фон Треда
+The scene behind the conversation; letters are for an empty Thread only	Сцена за разговором; буквы только для пустого Треда
 Pane glass	Стекло панелей
 Each pane stands on a layer of glass of its own, in the Glass look	В оформлении Glass каждая панель стоит на собственном слое стекла
 Needs macOS 26: this computer has no liquid glass	Нужна macOS 26: на этом компьютере нет жидкого стекла

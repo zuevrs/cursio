@@ -1,6 +1,6 @@
 //! Settings, Appearance: what the scenes of a plugin add to the page (b2700, A1145).
 //!
-//! The row `Empty Thread background` is the picture of the background that stands, its name and `Choose...` (`scene_chooser`). The list that used to open under a chip, with a small preview before each name, is the
+//! The row `Thread background` is the picture of the background that stands, its name and `Choose...` (`scene_chooser`). The list that used to open under a chip, with a small preview before each name, is the
 //! card that `Choose...` asks the window for (`SettingsEvent::ChooseScene`, `chat_ui::scene_card`): every background as a live thumbnail, tried behind the card; the Settings step aside while it is open, so that a
 //! person sees which is which on the Thread and not through a sheet. The same control is the row `Scene` of a plugin's card (`plugins_page`). The picture is drawn by the card's own function (`scene_card::thumbnail`),
 //! and for a scene it is the layers themselves, read through the bounded cache of pictures (`picture_cache`): no program of the plugin is asked for it.
@@ -47,7 +47,7 @@ pub(super) fn gives_scenes(list: &[Backdrop], plugin: &str) -> bool {
 }
 
 impl SettingsView {
-    /// The control of the row `Empty Thread background` and of the row `Scene` of a plugin's card: the picture of the one that stands (`backdrops::shown`: a scene whose plugin is off is not in the list,
+    /// The control of the row `Thread background` and of the row `Scene` of a plugin's card: the picture of the one that stands (`backdrops::shown`: a scene whose plugin is off is not in the list,
     /// and the row shows what the Thread draws instead), its name and `Choose...`. Its parts are known to scripts as `NAME-thumb`, `NAME-WORD` (the name of the background, made as the chips make their
     /// slugs) and `NAME-choose`, where `NAME` is `thread-background` for the page's row and `plugin-scene-ID` for a plugin's.
     pub(super) fn thread_background_control(&self, name: String, cx: &mut Context<Self>) -> Div {

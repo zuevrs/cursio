@@ -4757,7 +4757,7 @@ impl SettingsView {
                 // After `Buttons`, which opens its lists over the window the same way, and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Scheme editor"), scheme_editor_row::ABOUT.to_string(), scheme_editor_row::WORDS, None),
                 // After the scheme editor and before the import (the page's order, `terminal_page.rs`).
-                (tr!("Empty Thread background"), tr!(terminal_page::THREAD_BACKGROUND_ABOUT).to_string(), terminal_page::THREAD_BACKGROUND_WORDS, None),
+                (tr!("Thread background"), tr!(terminal_page::THREAD_BACKGROUND_ABOUT).to_string(), terminal_page::THREAD_BACKGROUND_WORDS, None),
                 // After the background of an empty Thread and before `Text contrast` (the page's order, `terminal_page.rs`).
                 (tr!("Pane glass"), terminal_page::pane_glass_about().to_string(), terminal_page::PANE_GLASS_WORDS, None),
                 // After `Thread background` and before the import (the page's order, `terminal_page.rs`).
@@ -4797,7 +4797,7 @@ impl SettingsView {
                     rows.insert(at, (tr!("Text smoothing"), tr!(terminal_page::TEXT_SMOOTHING_ABOUT).to_string(), terminal_page::TEXT_SMOOTHING_WORDS, None));
                 }
                 // The row `Scene parallax` stands right under `Empty Thread background` while the background is the scene of a plugin that offers steps (`scene_rows.rs`).
-                let at = rows.iter().position(|(title, ..)| *title == tr!("Empty Thread background")).map_or(rows.len(), |row| row + 1);
+                let at = rows.iter().position(|(title, ..)| *title == tr!("Thread background")).map_or(rows.len(), |row| row + 1);
                 rows.splice(at..at, self.scene_follow_searchable());
                 rows
             }

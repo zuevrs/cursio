@@ -2510,13 +2510,14 @@ impl TabIconCount {
     }
 }
 
-/// What stands behind the room of an empty Thread, before its first message (`thread_background`): `glyphs` is a field of letters and digits in the
+/// What stands behind the Threads (`thread_background`): `glyphs` is a field of letters and digits in the
 /// quietest ink, re-rolled over time, in which soft patches light and travel while the person is at the window (`chat_ui::glyph_field`), `off` is
 /// the plain ground, and `aurora` (slow soft colour), `dots` (a grid of dots that come up near the pointer) and `dusk` (a violet top down to a warm foot)
 /// are the three that `chat_ui::backdrops` draws (b2636, a list of entries each with its key, its name and its way of being drawn). A file that says
-/// nothing gets `glyphs`; a word that is none of them is a fault of the file and the key falls back to `glyphs` (`Config::load`). A Thread with
-/// messages in it never has any of them, and a run that does not move (reduced motion) draws the field of letters not at all and each of the three
-/// as the one still picture. New words go at the END, so that no number of a variant moves.
+/// nothing gets `glyphs`; a word that is none of them is a fault of the file and the key falls back to `glyphs` (`Config::load`). The three and a plugin's scene stay behind a
+/// conversation, under a stronger veil (A1145); the field of letters is the empty Thread's alone and the first message takes it away. A run that does not move (reduced motion) draws the
+/// field of letters not at all and each of the three as the one still picture. A project may say its own (`[projects."/folder"]`, `config::project::Key::ThreadBackground`).
+/// New words go at the END, so that no number of a variant moves.
 ///
 /// A plugin may give scenes too (b2695, data only, `[[backgrounds]]` of its `plugin.toml`): the file then says the scene's key, `plugin-id/scene-id`, which the strict reader takes as
 /// it stands whether or not that plugin is there, so that turning a plugin off does not lose the person's choice. It is looked for only when the Thread is drawn
@@ -5473,7 +5474,7 @@ pub struct Config {
     /// How a pane with no agent in it is drawn on its tab and at the head of the pane (`build117`, t5; `mark::head_tile`): `drawn` unless the file
     /// says `plain`, which is one quiet prompt for every pane that has no agent.
     pub shell_icons: ShellIcons,
-    /// What stands behind the room of an empty Thread (`chat_ui::glyph_field`, `chat_ui::backdrops`): `glyphs` unless the file says `off` (the plain ground), `aurora`, `dots` or
+    /// What stands behind the Threads (`chat_ui::glyph_field`, `chat_ui::backdrops`): `glyphs` unless the file says `off` (the plain ground), `aurora`, `dots` or
     /// `dusk`, or the key of a scene that a plugin gives (`plugin-id/scene-id`).
     pub thread_background: ThreadBackground,
     /// How the icon of a file is drawn in the Files tree and in the Changes list (`build148`; `file_icon_colour.rs`): `calm` unless the file says
@@ -6745,14 +6746,15 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # and a picture or a colour that was chosen for a pane, are left as they are.
 # shell_icons = "drawn"
 
-# What stands behind the room of an empty Thread, before its first message: "glyphs" (a field of letters and digits in the
+# What stands behind the Threads: "glyphs" (a field of letters and digits in the
 # quietest ink, re-rolled over time, in which soft patches light and travel while you are at the window; they take the
 # agent's own colour when agent_icons is "colour" and a brighter grey when it is "plain"), "off" (the plain ground), "aurora"
 # (three soft colours that drift very slowly), "dots" (a grid of small dots that come up near the pointer) or "dusk" (a violet
 # top that goes down to a warm foot), or the key of a scene that a plugin gives ("plugin-id/scene-id"; the key stays as it is
-# written while that plugin is off, and the Thread has the field of letters for as long). It rests after twenty seconds without
-# a key, the pointer or a scroll, and a window asked for less motion draws the letters not at all and each of the others as a
-# still picture.
+# written while that plugin is off, and the Thread has the field of letters for as long). All but the letters stay behind a
+# conversation, under a stronger veil; the letters are for an empty Thread only. A project may have its own (see below). It
+# rests after twenty seconds without a key, the pointer or a scroll, and a window asked for less motion draws the letters not
+# at all and each of the others as a still picture.
 # thread_background = "glyphs"
 
 # How the icon of a file is drawn in the Files tree and in the Changes list: "calm" (the quiet grey of the row, as it always
@@ -8142,7 +8144,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # A few settings can differ for one project (Settings, "This project", writes them here). The
 # folder is the project's, from the root or from ~. Only these settings may differ: default_chat_agent,
 # the level of the tools of a Thread (chat_tools), the keeping of files at each turn (checkpoints),
-# the notifications' enabled, bell, programs, finished_after and agent_idle, and the days after which
+# the notifications' enabled, bell, programs, finished_after and agent_idle, what stands behind its Threads
+# (thread_background; the card of Scene... in the palette writes it), and the days after which
 # a Task's Worktree is cleaned away (worktree_clean_days after a merge, worktree_idle_days unused; 0 is
 # off, and says so for this project when the general setting is on). What a table
 # leaves out is the general setting. A project may turn the tools of its Threads down, never

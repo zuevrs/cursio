@@ -513,7 +513,7 @@ pub enum Pick {
     PaneHead(config::PaneHeadShows),
     /// Whether the buttons of a pane's head stay in sight, faint, while the pointer is elsewhere (`pane_buttons_at_rest`).
     PaneButtonsAtRest(bool),
-    /// What stands behind the room of an empty Thread (`thread_background`): one of the five (the field of glyphs, the plain ground, Aurora, the dot grid, Dusk) or the key of a plugin's scene.
+    /// What stands behind the Threads (`thread_background`): one of the five (the field of glyphs, the plain ground, Aurora, the dot grid, Dusk) or the key of a plugin's scene.
     ThreadBackground(config::ThreadBackground),
     /// Which buttons of the bar over the panes are hidden (`bar_buttons_hidden`): the ids as `chrome_buttons::Hidden::written` says them; `None`
     /// takes the key out, so that the calm set answers again.
