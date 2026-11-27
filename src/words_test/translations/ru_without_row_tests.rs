@@ -24,7 +24,10 @@ const RU_WITHOUT_ROW: [(&str, usize); 7] = [
     // Lowered where batch 95 (the keys, the Services, the Diagnostics cards and the screen reader's names) met the three: Settings 723 to 719 and Thread 1075 to 1073 (the scanner of this file said so on the sum).
     // Lowered where the batches 89, 90 and 92 of 2026-11-27 met in one landing: 867 to 861, 729 to 723, 1086 to 1075, 329 to 328, 568 to 564 and 205 to 204 (the scanner of this file said so on the sum;
     // each batch alone was scanned on its own base).
-    ("Workspace", 861),
+    // Raised to 1242 where the fourth slice of the Workspace files was put behind the language layer (`i18n_workspace_d`, his A1033): 386 more texts of the area are asked for through `tr!`, `tr_f!`, `tr_n!` and
+    // `tr_const!` that were bare, and the slice writes only the five rows that its own tests read, so 381 more texts have no row yet (861 were found on main, 1242 are found now: the scanner of this file said so).
+    // The rows of the area are still to come, as those of the third slice are; the pack that writes them lowers this row to what is left.
+    ("Workspace", 1242),
     // 0: every text that the Settings window and its pages ask for has its Russian row (the count was 729 where the third slice of the Settings files asked for 303 more texts before their rows were written). A text of these files that is
     // asked for from now on brings its row with it, and the test holds the area here.
     ("Settings", 0),
