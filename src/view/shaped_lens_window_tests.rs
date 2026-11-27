@@ -99,7 +99,7 @@ impl Scene {
         self.started as i64
     }
 
-    /// A press on the line of the block's menu that has this lens, and the frame after it.
+    /// The lens asked for on the block, as the palette's command asks for it, and the frame after it.
     fn ask(&self, cx: &mut TestAppContext, lens: OutputLens) {
         let tick = self.block(cx);
         cx.update(|cx| self.view.update(cx, |view, cx| view.toggle_block_lens(TerminalView::block_key(&tick), tick.line, lens, cx)));

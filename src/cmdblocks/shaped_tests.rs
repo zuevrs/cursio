@@ -200,22 +200,6 @@ fn the_palette_takes_the_block_under_the_pointer_when_it_has_the_lens_and_else_t
 }
 
 #[test]
-fn the_lines_of_the_two_lenses_are_in_the_menu_of_their_blocks_and_say_what_they_do() {
-    assert_eq!(OutputLens::Tree.label(false), "Show as Tree");
-    assert_eq!(OutputLens::Tree.label(true), "Show as Text");
-    assert_eq!(OutputLens::Listing.label(false), "Show as Table");
-    assert_eq!(OutputLens::Listing.label(true), "Show as Text");
-    let all = [OutputLens::Json, OutputLens::Stacktrace, OutputLens::Long, OutputLens::Tree, OutputLens::Listing];
-    let names: std::collections::HashSet<&str> = all.iter().map(|lens| lens.probe_prefix()).collect();
-    assert_eq!(names.len(), all.len(), "a script finds each by a name of its own");
-    assert_eq!(OutputLens::Tree.probe_prefix(), "block-lens-tree-");
-    assert_eq!(OutputLens::Listing.probe_prefix(), "block-lens-table-");
-    // A block that has a lens has its line in the More list, as the others do.
-    let facts = Facts { status: Status::Done, has_command: true, has_output: true, lens: Some(OutputLens::Tree) };
-    assert!(controls_for(facts, true, false).more.contains(&Action::Lens));
-}
-
-#[test]
 fn asked_for_as_text_the_lenses_say_what_the_window_draws_and_say_so_when_there_is_nothing_to_draw() {
     let tree = apply_lens(TREE, OutputLens::Tree);
     assert_eq!(
