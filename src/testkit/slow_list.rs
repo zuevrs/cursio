@@ -37,12 +37,21 @@ fn listed_sessions(listed: &[(&str, u64)], root: &Path) -> String {
     serde_json::json!({"jsonrpc": "2.0", "id": 2, "result": {"sessions": rows}}).to_string()
 }
 
-/// The text of a stand-in that answers `initialize` as soon as it is asked and runs `on_list` when it is asked for the sessions.
+/// The text of a stand-in that answers `initialize` as soon as it is asked and runs `on_list` when it is asked for the sessions, after it has left the mark that says that it
+/// was asked (`was_asked`).
 fn script(on_list: &str) -> String {
     let init = initialized();
     format!(
-        "#!/bin/sh\nwhile IFS= read -r line; do\n  case \"$line\" in\n    *'\"method\":\"initialize\"'*) printf '%s\\n' '{init}' ;;\n    *'\"method\":\"session/list\"'*) {on_list} ;;\n  esac\ndone\n"
+        "#!/bin/sh\nwhile IFS= read -r line; do\n  case \"$line\" in\n    *'\"method\":\"initialize\"'*) printf '%s\\n' '{init}' ;;\n    *'\"method\":\"session/list\"'*) : > \"$0.asked\"; {on_list} ;;\n  esac\ndone\n"
     )
+}
+
+/// Whether the stand-in `program` (`answers_late`, `never_answers`) was asked which sessions it has: it leaves a mark beside itself when it is, so that a test can say that
+/// NOBODY was asked, which a screen that has a rival is meant not to ask.
+pub fn was_asked(program: &Path) -> bool {
+    let mut mark = program.as_os_str().to_owned();
+    mark.push(".asked");
+    PathBuf::from(mark).exists()
 }
 
 /// An agent that says which sessions it has in `root` (`listed`, each `(id, seconds ago it was written)`) `late` after it is asked, staged as `slow-list.sh`
