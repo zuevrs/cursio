@@ -45,6 +45,9 @@ fn claude(screen: &str, columns: usize) -> Option<String> {
 /// the box shows its placeholder, the hint row.
 const MODEL_ROW: &str = "  GPT-6.1-Sol ultra \u{b7} /work/app";
 const HINT_ROW: &str = "  \u{2190} for agents \u{b7} ? for shortcuts";
+/// The row that Codex 0.172.0 draws under the others, at the right of a screen 110 columns wide, while it has a warning to show (met by `draft_check.py codex`
+/// on 2026-11-27, which is not in the table of real screens).
+const NOTICE_ROW: &str = "                                                                                                          \u{26a0} 1 warning \u{b7} f2 to view";
 
 /// A screen of Codex as it draws it now: what is above, the rows of the box, ONE blank row, and the foot.
 fn codex_screen(above: &str, box_rows: &[&str], foot: &[&str]) -> String {
@@ -171,13 +174,29 @@ fn a_model_row_that_has_no_dot_between_its_parts_is_not_a_foot() {
 }
 
 #[test]
-fn nothing_but_the_foot_stands_under_the_box_and_it_is_at_most_two_rows() {
+fn nothing_but_the_foot_stands_under_the_box_and_it_is_at_most_three_rows() {
     // A third row under the foot, which is no hint.
     assert_eq!(codex(&codex_screen("", &["\u{bb} some words"], &[MODEL_ROW, HINT_ROW, "  a row of a program"])), None);
-    // Three rows that all look like a foot are more than the agent draws.
-    assert_eq!(codex(&codex_screen("", &["\u{bb} some words"], &[MODEL_ROW, MODEL_ROW, HINT_ROW])), None);
+    // Four rows that all look like a foot are more than the agent draws. (Mended 2026-11-27 to the new fact: it was three, before Codex 0.172.0 drew its
+    // notice row under the others.)
+    assert_eq!(codex(&codex_screen("", &["\u{bb} some words"], &[MODEL_ROW, MODEL_ROW, HINT_ROW, NOTICE_ROW])), None);
     // A row of a program under a foot that is whole.
     assert_eq!(codex(&codex_screen("", &["\u{bb} some words"], &[MODEL_ROW, "$ ls"])), None);
+}
+
+#[test]
+fn the_notice_row_that_codex_draws_while_it_has_a_warning_is_a_foot_row_too() {
+    // The screen of 2026-11-27 (Codex 0.172.0): the box, one blank row, the model row and, at the right, the notice row. The words were once not read at all
+    // here, because the last row was no foot row and the box was then not found.
+    assert_eq!(codex(&codex_screen("", &["\u{bb} draft check 4821"], &[MODEL_ROW, NOTICE_ROW])).as_deref(), Some("draft check 4821"));
+    // The same with two warnings, and with the notice row alone.
+    let two = NOTICE_ROW.replace("1 warning", "2 warnings");
+    assert_eq!(codex(&codex_screen("", &["\u{bb} some words"], &[MODEL_ROW, &two])).as_deref(), Some("some words"));
+    assert_eq!(codex(&codex_screen("", &["\u{bb} some words"], &[NOTICE_ROW])).as_deref(), Some("some words"));
+    // An empty box with its hint row and the notice row is three rows, which Codex draws, and the placeholder is still never words.
+    assert_eq!(codex(&codex_screen("", &["\u{bb} Ask Codex to do anything"], &[MODEL_ROW, HINT_ROW, NOTICE_ROW])), None);
+    // A row of a program that speaks of a warning is no notice row: only Codex's own words, `f2 to view`, make it one.
+    assert_eq!(codex(&codex_screen("", &["\u{bb} some words"], &[MODEL_ROW, "  \u{26a0} 1 warning \u{b7} in the build"])), None);
 }
 
 #[test]

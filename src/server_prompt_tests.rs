@@ -141,3 +141,17 @@ fn a_choice_comes_before_the_rest_and_a_stop_comes_last() {
     // A screen with a spinner and a prompt row is at the spinner.
     assert_eq!(said("\u{280b} Working\nuser@host:~$\n", 80, AT_REST).as_deref(), Some("spinner"));
 }
+
+#[test]
+fn the_box_of_codex_is_a_prompt_with_the_notice_row_under_it_that_codex_0_172_draws_for_a_warning() {
+    // The screen that `draft_check.py codex` read on 2026-11-27 (Codex 0.172.0, 110 columns, the words `draft check 4821` typed and not sent): the model row
+    // under the box and, at the right of the next row, `(a warning sign) 1 warning · f2 to view`. `explain` said there was no prompt, for the last row was no foot row.
+    let notice = format!("{:>109}", "\u{26a0} 1 warning \u{b7} f2 to view");
+    let screen = format!(
+        "\n  >_ OpenAI Codex (v0.172.0)\n     /work/app\n\n  To get started, describe a task or try one of these commands:\n\n  /init - create a file of rules for \
+         Codex\n  /review - review any changes and find issues\n\n\n\u{bb} draft check 4821\n\n  GPT-6.1-Sol ultra \u{b7} /work/app\n{notice}\n"
+    );
+    assert_eq!(said(&screen, 110, AT_REST).as_deref(), Some("prompt: \u{bb} draft check 4821"));
+    // A pane that still prints is not at its prompt, with the notice row or without it.
+    assert_eq!(said(&screen, 110, BUSY), None);
+}
