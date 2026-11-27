@@ -1,0 +1,39 @@
+(version 1)
+;; The profile that `sandbox-exec` applies to the start of an agent that has no fence of its own (OpenCode, omp, Pi): `src/fence.rs` says when and
+;; with which values. Everything is allowed, then WRITES are taken away, then given back for a short list of places. Later rules win, and the fence
+;; is inherited by everything that the program starts, however it starts it. A program is only ever refused a write, or the reading of four folders that
+;; hold keys: a tool that needs something else is not stopped by a name that this list forgot to mention.
+;;
+;; Parameters (-D NAME=VALUE; real paths, because the system compares those and /tmp is /private/tmp):
+;;   WORKTREE  the project: the folder the agent was started in, or the git project that holds it
+;;   GITDIR    the git folder that a commit in a linked Worktree writes (the clone's own), or /dev/null where there is none
+;;   HOME      the person's home folder, for the folders of keys below
+;;   OWN0..5   the agent's own folders (its sign-in, its sessions, its caches); /dev/null where a place is not used
+(allow default)
+
+;; 1. WRITES: nothing, except the project, the git folder, the agent's own folders, the temporary folders and the terminal.
+(deny file-write*)
+(allow file-write*
+  (subpath (param "WORKTREE"))
+  (subpath (param "GITDIR"))
+  (subpath (param "OWN0")) (subpath (param "OWN1")) (subpath (param "OWN2"))
+  (subpath (param "OWN3")) (subpath (param "OWN4")) (subpath (param "OWN5"))
+  (subpath "/private/tmp") (subpath "/private/var/tmp") (subpath "/private/var/folders")
+  (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper") (literal "/dev/ptmx")
+  (regex #"^/dev/ttys[0-9]+$"))
+
+;; What would hand the agent more than the fence gives stays read-only INSIDE a place it may write: a hook or a setting of the repository runs in the
+;; person's own next `git` command, outside the fence. The clone's own .git is inside the project (WORKTREE) and the Worktree's is the clone's (GITDIR): both
+;; are named, and the one that is not there (a .git that is a file, or /dev/null) denies nothing.
+(deny file-write* (subpath (string-append (param "GITDIR") "/hooks")))
+(deny file-write* (literal (string-append (param "GITDIR") "/config")))
+(deny file-write* (subpath (string-append (param "WORKTREE") "/.git/hooks")))
+(deny file-write* (literal (string-append (param "WORKTREE") "/.git/config")))
+
+;; 2. KEYS: unreadable. A fence that only stops writes lets an agent read ~/.ssh and send it out, because the network is open.
+(deny file-read* (subpath (string-append (param "HOME") "/.ssh")))
+(deny file-read* (subpath (string-append (param "HOME") "/.aws")))
+(deny file-read* (subpath (string-append (param "HOME") "/.gnupg")))
+(deny file-read* (subpath (string-append (param "HOME") "/Library/Keychains")))
+
+;; 3. The network is not touched.

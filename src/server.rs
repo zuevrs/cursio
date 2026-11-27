@@ -3188,6 +3188,9 @@ impl Server {
                     // Every start of Claude Code in a terminal ends here, whoever built its line: it is given the person's own mode, so that its
                     // one-time question about auto mode is not answered by the prompt that is typed next.
                     let text = crate::vendors::auto_nudge::guarded(text, folder.as_deref());
+                    // The same for OpenCode, omp and Pi, which have no fence of their own: with the setting on, on a Mac, the program starts inside one (`fence`). What the line asks for is
+                    // not changed (the cap on a helper's power read it as it was given, before this), only where the program may write.
+                    let text = crate::fence::guarded(text, folder.as_deref());
                     // The code writes Cursio's own program as a POSIX shell reads it (`"$CURSIO_BIN" acp ...`), which a Windows shell does not: it is spelt for the shell of the
                     // pane here, after the lines were told apart by that form, and a Thread that was typed as it was written never started.
                     #[cfg(windows)]

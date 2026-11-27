@@ -747,6 +747,8 @@ pub enum Pick {
     LimitsInList(bool),
     /// Whether a Thread that has been quiet for a while offers to compact its context (`offer_compact`, b2837): written both ways, as the other switches are.
     OfferCompact(bool),
+    /// Whether OpenCode, omp and Pi are started inside a fence on a Mac (`fence_agents`, b1702): written both ways, as the other switches are.
+    FenceAgents(bool),
     /// Whether the key takes a picture of the window in front (`[capture] enabled`, b2604): off until a person switches it on, and it writes that and nothing else, so
     /// that the key a person chose stays theirs.
     CaptureWindow(bool),
@@ -1369,6 +1371,7 @@ impl Pick {
             Pick::RenameMachine { from, to } => vec![Change::RenameMachine { from: from.clone(), to: to.clone() }],
             Pick::LimitsInList(on) => one("", "limits_in_list", Setting::Bool(*on)),
             Pick::OfferCompact(on) => one("", "offer_compact", Setting::Bool(*on)),
+            Pick::FenceAgents(on) => one("", "fence_agents", Setting::Bool(*on)),
             Pick::MostWorking(Some(most)) => one("", "max_working_threads", Setting::Int(i64::from(*most))),
             Pick::MostWorking(None) => vec![Change::Unset { table: "", key: "max_working_threads" }],
             Pick::TaskBudget(Some(dollars)) => one("", "task_budget", Setting::Int(i64::from(*dollars))),

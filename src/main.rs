@@ -59,6 +59,7 @@ mod fold;
 mod font_cells;
 mod font_face;
 mod resize_look;
+mod fence;
 mod forward;
 mod gitops;
 mod graphemes;

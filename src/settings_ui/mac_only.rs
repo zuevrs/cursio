@@ -100,7 +100,7 @@ impl MacOnly {
 /// to a person who looks for it; these are hidden, so that what a person looks for on Windows (`menu bar click`, `secure input`) is not found in a row that is not
 /// there. Each is `(the page, the title of the row)`, the title as the page says it. (The icon itself and the login item were here until
 /// `build300_win_long_tail_window_place`: Windows has both now, `tray.rs` and `login_item/run.rs`.)
-const ABSENT: [(Page, &str); 10] = [
+const ABSENT: [(Page, &str); 11] = [
     (Page::Terminal, tr_const!("Secure Keyboard Entry")),
     (Page::Terminal, tr_const!("Protect password prompts")),
     // The colour space of a window's layer is the Mac's own (`macos::set_display_p3`); a Windows window has no such choice to make (b3498).
@@ -118,6 +118,8 @@ const ABSENT: [(Page, &str); 10] = [
     (Page::Appearance, tr_const!("Pane glass")),
     // The Dock is the Mac's: the artwork of the icon that stands in it (`dock_icon.rs`) has nothing to set on Windows, whose icon is the one of the program.
     (Page::General, tr_const!("App icon artwork")),
+    // The fence is the Mac's own profile of `sandbox-exec` (`fence.rs`); a Windows computer starts every agent as it always did, so a switch there would change nothing.
+    (Page::Agents, tr_const!("Fence OpenCode, omp and Pi")),
 ];
 
 /// Whether the row titled `title` on `page` is one that a window of Windows (`windows`) has not, and so does not draw or look through. A title that the page asks for through `tr!` is
@@ -251,6 +253,8 @@ mod tests {
                 ("Appearance", "Pane glass"),
                 // Mended to the NEW fact: the artwork of the icon in the Dock is the Mac's alone, so its row on the General page is hidden on Windows too.
                 ("General", "App icon artwork"),
+                // Mended to the new fact (b1702): the fence is the Mac's own profile of `sandbox-exec`, and a PC starts every agent as it always did, so its row on the Agents page is hidden on Windows.
+                ("Agents", "Fence OpenCode, omp and Pi"),
             ]
         );
         assert_eq!(ABSENT[0].1, MacOnly::SecureKeyboardEntry.title(), "Secure Keyboard Entry is one of the six too, and is named as they are");

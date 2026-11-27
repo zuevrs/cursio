@@ -133,6 +133,13 @@ pub(in crate::settings_ui) const OFFER_COMPACT: &str = tr_const!("Offer to compa
 pub(in crate::settings_ui) const OFFER_COMPACT_ABOUT: &str = tr_const!("A Thread that has been quiet for a while and holds a lot offers to compact; nothing is sent until you press Compact");
 pub(in crate::settings_ui) const OFFER_COMPACT_WORDS: &str =
     "offer compact compaction summarize summary shrink context window full large long idle quiet thread conversation tokens cost cache expired command ask card";
+/// The row that starts OpenCode, omp and Pi inside a fence on a Mac (`fence_agents`, b1702): its title, the line under it and the words that find it. The title names the three agents,
+/// because they are the ones that have no fence of their own; the line says what is let through and that the network is not touched, which is what a person has to know before turning it on.
+pub(in crate::settings_ui) const FENCE_AGENTS: &str = tr_const!("Fence OpenCode, omp and Pi");
+pub(in crate::settings_ui) const FENCE_AGENTS_ABOUT: &str =
+    tr_const!("On a Mac they start where they can write only in the project, their own folders and temporary ones; the network stays open and a push over ssh may fail");
+pub(in crate::settings_ui) const FENCE_AGENTS_WORDS: &str =
+    "fence sandbox seatbelt sandbox-exec opencode omp pi oh-my-pi write files folder limit contain protect full safe permission start mac ssh network";
 /// Whether a reply draws the visuals that an agent wrote (`draw_visuals`): the row says what it is and that what it draws has no network.
 pub(in crate::settings_ui) const DRAW_VISUALS: &str = tr_const!("Draw visuals in replies");
 pub(in crate::settings_ui) const DRAW_VISUALS_ABOUT: &str = tr_const!("A chart, mockup or demo that an agent draws in a reply is shown in place, in a view with no network.");
@@ -198,6 +205,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.thread_sleep() != start.thread_sleep()
         || config.resume_agents() != start.resume_agents()
         || config.offer_compact != start.offer_compact
+        || config.fence_agents != start.fence_agents
         || config.draw_visuals != start.draw_visuals
         || config.show_tips != start.show_tips
         || config.scratch_threads() != start.scratch_threads()
@@ -357,6 +365,9 @@ impl SettingsView {
         // A Thread that has been quiet and holds a lot offers to compact (b2837).
         let offer_compact = self.switch("settings-offer-compact", config.offer_compact, Pick::OfferCompact, cx);
         inside.push(self.row(tr!(OFFER_COMPACT), tr!(OFFER_COMPACT_ABOUT), OFFER_COMPACT_WORDS, offer_compact));
+        // What the three agents that have no fence of their own may write once they run: off, they start as they always did (a Mac's own profile, `fence.rs`).
+        let fence_agents = self.switch("settings-fence-agents", config.fence_agents, Pick::FenceAgents, cx);
+        inside.push(self.row(tr!(FENCE_AGENTS), tr!(FENCE_AGENTS_ABOUT), FENCE_AGENTS_WORDS, fence_agents));
         // What a reply draws of what an agent wrote as a visual: off, the block stays code.
         let draw_visuals = self.switch("settings-draw-visuals", config.draw_visuals, Pick::DrawVisuals, cx);
         inside.push(self.row(tr!(DRAW_VISUALS), tr!(DRAW_VISUALS_ABOUT), DRAW_VISUALS_WORDS, draw_visuals));
