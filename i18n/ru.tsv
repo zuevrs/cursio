@@ -3392,6 +3392,10 @@ the window showed no text	в окне не было текста
 # src/vendors/dsh.rs
 # src/win_exit_words.rs
 # src/window_capture.rs
+# The words of a plugin that comes with the app: the capsule on its card (src/settings_ui/plugins_page.rs), and what the editor of the file says when `plugins` is not what it should be (src/config_edit.rs)
+Included	Встроенный
+`plugins` is not a table, so `{list}` cannot be set in it	`plugins` — не таблица, поэтому в ней нельзя задать `{list}`
+`plugins.{list}` is not a list, so a plugin cannot be added to it	`plugins.{list}` — не список, поэтому в него нельзя добавить плагин
 # The rows that the tests of the second group of the Settings files read (`page_words`, `find`, `agent_sheet`, `config_edit`).
 This project: {shown}{ellipsis}	Этот проект: {shown}{ellipsis}
 Sends them at once	Отправляет сразу

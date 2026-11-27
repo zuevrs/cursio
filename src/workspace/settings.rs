@@ -379,7 +379,7 @@ impl Workspace {
             // The marks are drawn again, as the shell has set (it does so before it tells the windows).
             cx.notify();
         }
-        if new.plugins.enabled != old.plugins.enabled {
+        if new.plugins.enabled != old.plugins.enabled || new.plugins.disabled != old.plugins.disabled {
             // The plugins that are code run in this window: what this computer turned on is started, and what it turned off is stopped (b2711).
             self.luau_follow();
         }

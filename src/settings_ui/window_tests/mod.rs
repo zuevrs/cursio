@@ -348,6 +348,8 @@ mod plugin_declares;
 // The line of the Turn on card that says the places a plugin may fill (b2702).
 mod plugin_places_card;
 mod plugin_engines;
+// A plugin that comes with Cursio: its card says so, has no Remove and asks nothing when it is turned on.
+mod plugin_included;
 mod project_fold;
 mod project_tools_card;
 mod row_in_sight;

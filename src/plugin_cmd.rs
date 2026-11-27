@@ -172,7 +172,7 @@ pub fn local_summaries() -> Vec<PluginSummary> {
     let plugins_dir = config::plugins_dir();
     let data_dir = config::data_dir();
     let (cfg, _) = Config::load();
-    let discovered = plugin_host::discover_plugins(&plugins_dir);
+    let discovered = crate::plugin_included::Roots::of(&plugins_dir).discover();
     let approvals = ApprovalStore::load(&data_dir);
     let enabled = cfg.enabled_plugins_set();
     let user_configs = cfg.plugin_user_configs();
@@ -282,7 +282,7 @@ fn list(rest: &[String]) -> Result<i32, String> {
             } else {
                 p.version.clone()
             },
-            status_words(p),
+            if p.included { format!("{} (included)", status_words(p)) } else { status_words(p) },
             if p.description.is_empty() {
                 "-".to_string()
             } else {
@@ -378,6 +378,9 @@ fn enable(rest: &[String]) -> Result<i32, String> {
     let [id] = args.words.as_slice() else {
         return Err("which plugin? `cursio plugin enable ID`".to_string());
     };
+    if crate::plugin_included::Roots::here().is_included(id) {
+        return enable_included(id);
+    }
     let dir = config::plugins_dir().join(id);
     if !dir.is_dir() {
         return Err(format!("no plugin is called `{id}`"));
@@ -478,6 +481,32 @@ fn enable(rest: &[String]) -> Result<i32, String> {
     }
 }
 
+/// Turns on a plugin that comes with Cursio, as its card on the page does: it is the app's own Luau code, so there is nothing to read first and nothing to type.
+fn enable_included(id: &str) -> Result<i32, String> {
+    match Line::open(true) {
+        Ok(mut line) => match line
+            .call(&Request::PluginSetEnabled {
+                id: id.to_string(),
+                enabled: true,
+                from_pane: false,
+            })
+            .map_err(|e| control::server_words(&e))?
+        {
+            Reply::Plugins { .. } => {
+                println!("{id}: enabled");
+                Ok(0)
+            }
+            Reply::Error { message, .. } => Err(message),
+            _ => Err("the session server answered something else".to_string()),
+        },
+        Err(_) => {
+            config_edit::set_plugin_enabled(id, true)?;
+            println!("{id}: enabled");
+            Ok(0)
+        }
+    }
+}
+
 fn disable(rest: &[String]) -> Result<i32, String> {
     let args = Args::read(rest, &[], &[])?;
     let [id] = args.words.as_slice() else {
@@ -571,6 +600,9 @@ fn remove_plugin_cmd(rest: &[String]) -> Result<i32, String> {
     };
     if !plugin_host::is_valid_plugin_id(id) {
         return Err(format!("`{id}` is not a valid plugin id"));
+    }
+    if let Some(refusal) = crate::plugin_included::Roots::here().removal_refusal(id) {
+        return Err(refusal);
     }
     let (plugins_dir, data_dir) = (config::plugins_dir(), config::data_dir());
     let (cfg, _) = Config::load();

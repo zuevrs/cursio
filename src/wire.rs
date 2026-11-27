@@ -2663,6 +2663,7 @@ mod tests {
             cannot_turn_on: Some("needs a newer Cursio".into()),
             checks_turns: true,
             kind: crate::plugin_proto::PluginKind::Luau,
+            included: true,
         };
         let replies = [
             Reply::Plugins {

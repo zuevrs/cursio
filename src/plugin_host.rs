@@ -1097,6 +1097,9 @@ pub struct ApprovalRecord {
 pub struct ApprovalStore {
     #[serde(default)]
     pub plugins: BTreeMap<String, ApprovalRecord>,
+    /// What the app vouches for: a record for each plugin of Luau code that comes with it (`plugin_included`), made from the folder when the table is read and never written to the file.
+    #[serde(skip)]
+    pub included: BTreeMap<String, ApprovalRecord>,
 }
 
 impl ApprovalStore {
@@ -1107,9 +1110,14 @@ impl ApprovalStore {
     pub fn load(data_dir: &Path) -> Self {
         let path = Self::path(data_dir);
         let Ok(bytes) = std::fs::read(&path) else {
-            return ApprovalStore::default();
+            return ApprovalStore::default().with_included(crate::plugin_included::dir().as_deref());
         };
-        serde_json::from_slice(&bytes).unwrap_or_default()
+        serde_json::from_slice::<ApprovalStore>(&bytes).unwrap_or_default().with_included(crate::plugin_included::dir().as_deref())
+    }
+
+    /// The table with the app's records made from `root`, the folder of the plugins that come with it (none where there is none).
+    pub fn with_included(self, root: Option<&Path>) -> Self {
+        ApprovalStore { included: root.map(crate::plugin_included::records).unwrap_or_default(), ..self }
     }
 
     pub fn save(&self, data_dir: &Path) -> std::io::Result<()> {
@@ -1120,12 +1128,14 @@ impl ApprovalStore {
     }
 
     /// Whether the person approved this plugin as it stands: the hash of `plugin.toml` is the one on record and, once the record has a
-    /// digest of the files too, so is theirs (a program that was written again, or taken away, is a change as an edited manifest is).
+    /// digest of the files too, so is theirs (a program that was written again, or taken away, is a change as an edited manifest is). A plugin
+    /// that comes with the app is as approved as the app's own record of it says (`included`), which is the same test of the same two hashes.
     pub fn is_approved(&self, id: &str, sha256: Option<&str>, run_sha256: Option<&str>) -> bool {
         let Some(sha) = sha256 else {
             return false;
         };
-        self.plugins.get(id).is_some_and(|rec| rec.sha256 == sha && rec.run_sha256.as_deref().is_none_or(|kept| Some(kept) == run_sha256))
+        let pins = |rec: &ApprovalRecord| rec.sha256 == sha && rec.run_sha256.as_deref().is_none_or(|kept| Some(kept) == run_sha256);
+        self.plugins.get(id).is_some_and(pins) || self.included.get(id).is_some_and(pins)
     }
 
     /// Records an approval of the manifest whose hash is `sha256`. The files that it names to run are not on it yet: `look_at_files` puts
@@ -1819,6 +1829,7 @@ impl PluginSlot {
                     cannot_turn_on: if self.enabled { None } else { needs::turn_on_refusal(m, &self.dir, needs::RUNNING) },
                     checks_turns: m.checks_turns,
                     kind: m.kind,
+                    included: crate::plugin_included::holds(&self.dir),
                 }
             }
             Err(reason) => PluginSummary {
@@ -1852,6 +1863,7 @@ impl PluginSlot {
                 cannot_turn_on: None,
                 checks_turns: false,
                 kind: PluginKind::Process,
+                included: crate::plugin_included::holds(&self.dir),
             },
         }
     }
@@ -4141,7 +4153,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                       setup: &Setup,
                       now: Instant|
      -> Vec<EngineEffect> {
-        let discovered = discover_plugins(&setup.plugins_dir);
+        let discovered = crate::plugin_included::Roots::of(&setup.plugins_dir).discover();
         let (enabled, user_configs) = setup.backend.load_config();
         first_look(engine, approvals, &discovered, &enabled, &setup.data_dir);
         let lib = crate::library::Library::at(setup.data_dir.join("library"))
@@ -4211,7 +4223,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                     ));
                     continue;
                 }
-                let discovered = discover_plugins(&setup.plugins_dir);
+                let discovered = crate::plugin_included::Roots::of(&setup.plugins_dir).discover();
                 let Some(disc) = discovered.iter().find(|d| d.id == id) else {
                     let _ = reply.send(Err(format!("no plugin is called `{id}`")));
                     continue;
@@ -4223,12 +4235,13 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                     }
                     // A plugin that needs a newer Cursio, or whose SDK stamp is bad, is refused before anything is written: no approval, no config.
                     if let Ok(manifest) = &disc.manifest
-                        && let Some(refusal) = needs::turn_on_refusal(manifest, &setup.plugins_dir.join(&id), needs::RUNNING)
+                        && let Some(refusal) = needs::turn_on_refusal(manifest, &disc.dir, needs::RUNNING)
                     {
                         let _ = reply.send(Err(refusal));
                         continue;
                     }
-                    if let Some(sha) = &disc.manifest_sha256 {
+                    // A plugin that comes with the app has the app's own record of it, so nothing is written for the person's turning it on.
+                    if let Some(sha) = disc.manifest_sha256.as_ref().filter(|_| !crate::plugin_included::holds(&disc.dir)) {
                         let now_secs = now_ms() / 1000;
                         approvals.approve(&id, sha, &via, now_secs);
                         // The person turns on the program that is there now: its files are pinned with the manifest, at once.
@@ -4289,6 +4302,10 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                     let _ = reply.send(Err(format!("`{id}` is not a valid plugin id")));
                     continue;
                 }
+                if let Some(refusal) = crate::plugin_included::Roots::of(&setup.plugins_dir).removal_refusal(&id) {
+                    let _ = reply.send(Err(refusal));
+                    continue;
+                }
                 let (enabled, settings) = setup.backend.load_config();
                 let held = remove::Kept {
                     settings: enabled.contains(&id) || settings.contains_key(&id),
@@ -4347,7 +4364,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                     &self_tx,
                     now,
                 );
-                let disc = discover_one(&id, &setup.plugins_dir.join(&id));
+                let disc = discover_one(&id, &crate::plugin_included::Roots::of(&setup.plugins_dir).folder(&id));
                 match engine.reload(&id, disc, &approvals, now) {
                     Ok(effects) => {
                         apply_effects(
@@ -4371,7 +4388,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                 target_rev,
                 reply,
             }) => {
-                let disc = discover_one(&id, &setup.plugins_dir.join(&id));
+                let disc = discover_one(&id, &crate::plugin_included::Roots::of(&setup.plugins_dir).folder(&id));
                 let effects = engine.reload_after_update(&id, disc, &approvals, &target_rev, now);
                 apply_effects(
                     effects,

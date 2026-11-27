@@ -21,6 +21,8 @@ mod rename_tests;
 mod restore_newer_tests;
 #[cfg(test)]
 mod language_tests;
+#[cfg(test)]
+mod included_tests;
 
 /// What a key is set to.
 #[derive(Clone, Debug, PartialEq)]
@@ -1780,9 +1782,28 @@ fn set_plugin_enabled_in_doc(doc: &mut DocumentMut, id: &str, enabled: bool) -> 
     if !crate::plugin_host::is_valid_plugin_id(id) {
         return Err(tr_f!("`{id}` is not a valid plugin id", id = id));
     }
+    set_plugin_list_in_doc(doc, "enabled", id, enabled)
+}
+
+/// A plugin that comes with the app is on unless `[plugins] disabled` names it: turning it off writes its id there (and takes it out of `enabled`, where a person may have put it), and turning it on
+/// takes the id out of `disabled` and writes nothing else, because a file that says nothing of the plugin is how it is on.
+fn set_included_plugin_in_doc(doc: &mut DocumentMut, id: &str, on: bool) -> Result<(), String> {
+    if !crate::plugin_host::is_valid_plugin_id(id) {
+        return Err(tr_f!("`{id}` is not a valid plugin id", id = id));
+    }
+    if on {
+        return set_plugin_list_in_doc(doc, "disabled", id, false);
+    }
+    set_plugin_list_in_doc(doc, "enabled", id, false)?;
+    set_plugin_list_in_doc(doc, "disabled", id, true)
+}
+
+/// Puts `id` in the list `[plugins] <list>` (`present`) or takes it out, preserving comments and order. The table and the list are made where an id is put in and they are not there; nothing is
+/// made to take one out.
+fn set_plugin_list_in_doc(doc: &mut DocumentMut, list: &str, id: &str, present: bool) -> Result<(), String> {
     let had_content = doc.iter().next().is_some();
     let root = doc.as_table_mut();
-    if !enabled && root.get("plugins").is_none() {
+    if !present && root.get("plugins").is_none() {
         return Ok(());
     }
     let plugins_item = root.entry("plugins").or_insert_with(|| {
@@ -1792,28 +1813,28 @@ fn set_plugin_enabled_in_doc(doc: &mut DocumentMut, id: &str, enabled: bool) -> 
     });
     let plugins_table = plugins_item
         .as_table_like_mut()
-        .ok_or_else(|| tr!("`plugins` is not a table, so `enabled` cannot be set in it").to_string())?;
-    if plugins_table.get("enabled").is_none() {
-        if !enabled {
+        .ok_or_else(|| tr_f!("`plugins` is not a table, so `{list}` cannot be set in it", list = list))?;
+    if plugins_table.get(list).is_none() {
+        if !present {
             return Ok(());
         }
         let mut arr = Value::Array(Array::new());
         arr.decor_mut().set_prefix(" ");
-        plugins_table.insert("enabled", Item::Value(arr));
+        plugins_table.insert(list, Item::Value(arr));
     }
-    let list = plugins_table
-        .get_mut("enabled")
+    let ids = plugins_table
+        .get_mut(list)
         .and_then(Item::as_array_mut)
-        .ok_or_else(|| tr!("`plugins.enabled` is not a list, so a plugin cannot be added to it").to_string())?;
-    if enabled {
-        if !list.iter().any(|one| one.as_str() == Some(id)) {
-            list.push(id);
+        .ok_or_else(|| tr_f!("`plugins.{list}` is not a list, so a plugin cannot be added to it", list = list))?;
+    if present {
+        if !ids.iter().any(|one| one.as_str() == Some(id)) {
+            ids.push(id);
         }
     } else {
-        let first = list.iter().next().and_then(|one| one.as_str()).map(str::to_string);
-        list.retain(|one| one.as_str() != Some(id));
-        if list.iter().next().and_then(|one| one.as_str()) != first.as_deref()
-            && let Some(now) = list.iter_mut().next()
+        let first = ids.iter().next().and_then(|one| one.as_str()).map(str::to_string);
+        ids.retain(|one| one.as_str() != Some(id));
+        if ids.iter().next().and_then(|one| one.as_str()) != first.as_deref()
+            && let Some(now) = ids.iter_mut().next()
             && !now
                 .decor()
                 .prefix()
@@ -1869,9 +1890,10 @@ fn set_plugin_setting_in_doc(doc: &mut DocumentMut, id: &str, key: &str, value: 
     Ok(())
 }
 
-/// Takes the id out of `[plugins] enabled` and the table `[plugin.<id>]` out; `[plugin]` goes with its last table.
+/// Takes the id out of `[plugins] enabled` and `[plugins] disabled` and the table `[plugin.<id>]` out; `[plugin]` goes with its last table.
 fn forget_plugin_in_doc(doc: &mut DocumentMut, id: &str) -> Result<(), String> {
     set_plugin_enabled_in_doc(doc, id, false)?;
+    set_plugin_list_in_doc(doc, "disabled", id, false)?;
     let root = doc.as_table_mut();
     let emptied = match root.get_mut("plugin").and_then(Item::as_table_like_mut) {
         Some(parent) => {
@@ -2237,6 +2259,8 @@ fn apply_lf(text: &str, changes: &[Change]) -> Result<String, String> {
                 written.push(config::rig_word(&fields.name));
             }
             Change::RemoveSchedule(name) => remove_schedule(&mut doc, name)?,
+            // A plugin that comes with the app is turned off by naming it, not on by naming it: the file says nothing of one that is on.
+            Change::SetPluginEnabled { id, enabled } if crate::plugin_included::Roots::here().is_included(id) => set_included_plugin_in_doc(&mut doc, id, *enabled)?,
             Change::SetPluginEnabled { id, enabled } => set_plugin_enabled_in_doc(&mut doc, id, *enabled)?,
             Change::SetPluginSetting { id, key, value } => set_plugin_setting_in_doc(&mut doc, id, key, value.value())?,
             Change::ForgetPlugin(id) => forget_plugin_in_doc(&mut doc, id)?,

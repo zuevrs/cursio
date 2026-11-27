@@ -1641,6 +1641,10 @@ pub struct PluginSummary {
     /// server that does not say.
     #[serde(default, skip_serializing_if = "PluginKind::is_process")]
     pub kind: PluginKind,
+    /// The plugin comes with the app (its folder is the app's own, `plugin_included`): the card says so, asks nothing when it is turned on, and has no Remove. False for a plugin in
+    /// the person's own folder, and for a server that does not say.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub included: bool,
 }
 
 /// Provenance written to `<data_dir>/plugins/<id>/source.json` by `install`, `update`, and `rollback`.

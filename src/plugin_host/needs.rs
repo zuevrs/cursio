@@ -173,10 +173,12 @@ pub const RUNNING: &str = env!("CARGO_PKG_VERSION");
 
 /// Why `running` Cursio will not turn the plugin in `dir` on, in words that say which Cursio it needs; nothing when nothing stands in the way:
 /// the lowest Cursio that its manifest names is newer than this one, the SDK that it was made with is newer than this Cursio's, or the stamp of
-/// its SDK is not a number that can be read. A manifest with no `engines` and a plugin with no stamp are not refused for either.
+/// its SDK is not a number that can be read. A manifest with no `engines` and a plugin with no stamp are not refused for either. A plugin that comes with the app is made with this very
+/// Cursio, so it is never too new for it (a build that has not been given its release number yet is the one that would say so).
 pub fn turn_on_refusal(manifest: &PluginManifest, dir: &Path, running: &str) -> Option<String> {
     let id = &manifest.id;
     if let Some(needs) = manifest.engines.cursio.as_deref()
+        && !crate::plugin_included::holds(dir)
         && crate::update_version::is_newer(running, needs)
     {
         return Some(format!("plugin `{id}` needs Cursio {} or newer, and this is Cursio {running}: update Cursio, then turn it on", shown(needs, 40)));
