@@ -504,6 +504,7 @@ impl Shell {
         // The scenes that THIS computer's plugins give the ground behind an empty Thread are read before the setting, so that the key of one finds its entry (b2698).
         crate::chat_ui::backdrops::set_scenes(crate::plugin_scenes::here(&config));
         crate::chat_ui::set_thread_background(&config.thread_background);
+        crate::chat_ui::set_thread_projects(&config);
         crate::scale::set(config.ui_scale, config.density);
         crate::code_look::set(config.font.code_size);
         crate::design::set_pane_style(config.pane_style);
@@ -2018,6 +2019,7 @@ impl Shell {
             crate::chat_ui::backdrops::set_scenes(crate::plugin_scenes::here(&new));
         }
         crate::chat_ui::set_thread_background(&new.thread_background);
+        crate::chat_ui::set_thread_projects(&new);
         self.sync_scene_card(cx);
         notify::marks::set(&new);
         // So does every bar of a plan's limits: it says what is used or what is left from the next frame (`limits::showing_left`).

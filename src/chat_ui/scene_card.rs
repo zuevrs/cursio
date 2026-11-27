@@ -129,9 +129,54 @@ pub fn walk(lines: &[Line], at: usize, key: Go) -> usize {
     }
 }
 
-/// What a choice of `setting` writes: the general setting `thread_background`.
-pub fn changes(setting: ThreadBackground) -> Vec<Change> {
-    Pick::ThreadBackground(setting).changes()
+/// Whom a choice is for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Scope {
+    /// Every project: the general setting `thread_background`.
+    #[default]
+    All,
+    /// The front project: its own table (`config::project::Key::ThreadBackground`).
+    This,
+}
+
+/// The project of the front tab, as the window gives it when it opens the card (the same project that Settings puts its choice of `This project` on).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Front {
+    /// Its folder's name, for the choice `This project: NAME`.
+    pub name: String,
+    /// The folder its table is written under: the table that speaks for it already, as the file spells that, else its root.
+    pub folder: String,
+    /// The background its table says, where it says one.
+    pub own: Option<ThreadBackground>,
+}
+
+/// What takes the project's own background out of its table, so that it follows the general one again (`Reset to general`).
+pub fn forget(front: &Front) -> Vec<Change> {
+    let row = crate::config::project::Key::ThreadBackground.row();
+    vec![Change::ResetForProject { folder: front.folder.clone(), table: row.table, key: row.name }]
+}
+
+/// What a choice of `setting` for `scope` comes to in the file. For the project it is the project's own key. For every project it is the general key and, where the front project has a key of its own,
+/// that key taken out: the Threads of the project in front would otherwise go on wearing it, and a choice that shows nothing is no choice. The other projects that have their own keep it: each was chosen
+/// on purpose.
+pub fn changes(setting: ThreadBackground, scope: Scope, front: Option<&Front>) -> Vec<Change> {
+    let pick = Pick::ThreadBackground(setting);
+    match front {
+        Some(front) if scope == Scope::This => pick.changes_for(&front.folder),
+        Some(front) if front.own.is_some() => {
+            let mut changes = pick.changes();
+            changes.extend(forget(front));
+            changes
+        }
+        _ => pick.changes(),
+    }
+}
+
+/// The words of the choice `This project: NAME`: the name is cut at 22 letters (to the last whole one) with an ellipsis, as the choice on the pages of Settings cuts it.
+fn this_label(name: &str) -> String {
+    let shown = crate::graphemes::head(name, 22);
+    let ellipsis = if shown.len() < name.len() { "\u{2026}" } else { "" };
+    tr_f!("This project: {shown}{ellipsis}", shown = shown, ellipsis = ellipsis)
 }
 
 // ---- the card --------------------------------------------------------------------------------------------------
@@ -157,6 +202,8 @@ const THUMB_HEIGHT: f32 = 62.0;
 const GAP: f32 = 8.0;
 /// What the card holds besides its list, in points: the head, the line under it and the room round them.
 const CHROME: f32 = 112.0;
+/// What the row of the two choices adds where a project is there: the track and the gap above it.
+const SCOPE_ROW: f32 = 38.0;
 
 pub struct SceneCard {
     focus: FocusHandle,
@@ -169,17 +216,22 @@ pub struct SceneCard {
     made: Vec<Option<Made>>,
     /// What the Threads wear: the setting, as the window holds it.
     general: ThreadBackground,
+    /// The project of the front tab, where it is in a project folder of this Mac: the card then has two choices at its head, and `scope` says which one is on.
+    front: Option<Front>,
+    scope: Scope,
     /// The entry the pointer or a key is on.
     at: usize,
 }
 
 impl SceneCard {
-    /// The card over the backgrounds there are now. `general` is the setting; the card opens on the background that stands.
-    pub fn new(theme: Theme, general: ThreadBackground, cx: &mut Context<Self>) -> Self {
+    /// The card over the backgrounds there are now. `general` is the setting and `front` the project of the front tab, if it is in one. The card opens on the choice that is the project's where its table
+    /// says a background already and on `All projects` where it does not, and on the background that stands for it.
+    pub fn new(theme: Theme, general: ThreadBackground, front: Option<Front>, cx: &mut Context<Self>) -> Self {
         let list = backdrops::all();
         let names = backdrops::labels(&list);
         let made = list.iter().map(|entry| if matches!(entry.draw, Draw::Scene(_)) { None } else { Some(Made::Anywhere) }).collect();
-        let mut card = SceneCard { focus: cx.focus_handle(), scroll: ScrollHandle::new(), theme, list, names, made, general, at: 0 };
+        let scope = if front.as_ref().is_some_and(|front| front.own.is_some()) { Scope::This } else { Scope::All };
+        let mut card = SceneCard { focus: cx.focus_handle(), scroll: ScrollHandle::new(), theme, list, names, made, general, front, scope, at: 0 };
         card.at = card.worn_at().unwrap_or(0);
         card
     }
@@ -205,9 +257,47 @@ impl SceneCard {
         }
     }
 
+    /// The project's table changed under the card, or the front tab is in another project: the choices at the head and the one that stands are of the project now.
+    pub fn set_front(&mut self, front: Option<Front>, cx: &mut Context<Self>) {
+        if self.front != front {
+            if front.is_none() {
+                self.scope = Scope::All;
+            }
+            self.front = front;
+            cx.notify();
+        }
+    }
+
+    /// The choice at the head: all projects or this one. The one that stands is the other's then, so the tick and the pointer move to it and nothing that was tried stays worn (the Threads wear what
+    /// they have in the file); nothing is written.
+    pub fn choose_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
+        if self.front.is_none() || self.scope == scope {
+            return;
+        }
+        self.scope = scope;
+        self.at = self.worn_at().unwrap_or(0);
+        cx.emit(SceneCardEvent::Try(None));
+        cx.notify();
+    }
+
+    /// The project goes back to the general background: its own key is taken out of its table.
+    pub fn reset(&mut self, cx: &mut Context<Self>) {
+        if let Some(front) = self.front.as_ref().filter(|front| front.own.is_some()) {
+            cx.emit(SceneCardEvent::Save(forget(front)));
+        }
+    }
+
+    /// The setting that stands for whom the card chooses for: the project's own where it is the project and its table says one, else the general setting.
+    fn standing(&self) -> ThreadBackground {
+        match (&self.front, self.scope) {
+            (Some(Front { own: Some(own), .. }), Scope::This) => own.clone(),
+            _ => self.general.clone(),
+        }
+    }
+
     /// The place in the list of the background that stands: the drawn one (`backdrops::shown`), which is the first where a scene's plugin is off.
     fn worn_at(&self) -> Option<usize> {
-        let shown = backdrops::shown(&self.general);
+        let shown = backdrops::shown(self.standing());
         self.list.iter().position(|entry| entry.setting() == shown)
     }
 
@@ -227,7 +317,7 @@ impl SceneCard {
         if self.worn_at() == Some(at) {
             cx.emit(SceneCardEvent::Close);
         } else {
-            cx.emit(SceneCardEvent::Save(changes(entry.setting())));
+            cx.emit(SceneCardEvent::Save(changes(entry.setting(), self.scope, self.front.as_ref())));
         }
     }
 
@@ -260,8 +350,14 @@ impl SceneCard {
             })
             .collect();
         let names: Vec<&str> = self.names.iter().map(SharedString::as_ref).collect();
+        // Where the front tab is in a project: which choice is on, whose name it is, and what the project's table says (`nothing` where it says no background).
+        let scope = self.front.as_ref().map_or_else(String::new, |front| {
+            let on = if self.scope == Scope::This { "this" } else { "all" };
+            let says = front.own.as_ref().map_or("nothing", ThreadBackground::word);
+            format!("  scene card scope: {on} project {}, the project says {says}\n", front.name)
+        });
         format!(
-            "  scene card: stands {}, pointed {}, tiles {}\n  scene card names: {}\n",
+            "  scene card: stands {}, pointed {}, tiles {}\n  scene card names: {}\n{scope}",
             self.worn_at().map_or_else(String::new, key),
             key(self.at),
             rows.join(" | "),
@@ -332,6 +428,42 @@ impl SceneCard {
             .child(div().w_full().truncate().text_center().text_size(px(11.5)).text_color(if pointed { theme.text } else { theme.text_dim }).child(self.names[at].clone()));
         named(tile, move || name).into_any_element()
     }
+
+    /// The two choices at the head, where a project is there: `All projects` and `This project: NAME`, one track, as the pages of Settings have them.
+    fn scope_track(&self, front: &Front, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let on = self.scope;
+        let choice = |slug: &'static str, label: String, scope: Scope, cx: &mut Context<Self>| {
+            let name = format!("scene-card-scope-{slug}");
+            named(
+                controls::segment(SharedString::from(name.clone()), SharedString::from(label), on == scope, theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose_scope(scope, cx))),
+                move || name,
+            )
+        };
+        let all = choice("all", tr!("All projects").to_string(), Scope::All, cx);
+        let this = choice("this", this_label(&front.name), Scope::This, cx);
+        controls::segmented(theme).child(all).child(this).into_any_element()
+    }
+
+    /// The way back for a project that has a background of its own: `Reset to general`, a quiet link beside the choices.
+    fn reset_link(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let ink = theme.text;
+        named(
+            div()
+                .id("scene-card-reset")
+                .flex_none()
+                .cursor_pointer()
+                .text_size(px(11.5))
+                .text_color(theme.text_dim)
+                .hover(move |style| style.text_color(ink))
+                .child(SharedString::from(tr!("Reset to general")))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.reset(cx))),
+            || "scene-card-reset".to_string(),
+        )
+        .into_any_element()
+    }
 }
 
 /// The kind of look a scene is made for, from its first picture, which is the back of it: none while the picture is being read, and the dark side where it cannot be read or has no colour to tell.
@@ -398,7 +530,8 @@ impl Render for SceneCard {
         let worn = self.worn_at();
         let viewport = window.viewport_size();
         let top = BAR_HEIGHT + MARGIN;
-        let list_most = (f32::from(viewport.height) - top - MARGIN - CHROME).max(120.0);
+        let chrome = CHROME + if self.front.is_some() { SCOPE_ROW } else { 0.0 };
+        let list_most = (f32::from(viewport.height) - top - MARGIN - chrome).max(120.0);
         let body: Vec<AnyElement> = lines
             .iter()
             .map(|line| match line {
@@ -424,6 +557,10 @@ impl Render for SceneCard {
             widgets::round_button("scene-card-x", assets::CLOSE, theme, 28.0).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SceneCardEvent::Close))),
             || "scene-card-x".to_string(),
         ));
+        let scope_row = self.front.clone().map(|front| {
+            let reset = (self.scope == Scope::This && front.own.is_some()).then(|| self.reset_link(cx));
+            div().flex().items_center().justify_between().gap(px(10.0)).child(self.scope_track(&front, cx)).children(reset)
+        });
         let hint = div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(tr!("Point at one to see it behind the Thread. Return chooses it, Escape puts the old one back")));
         let list = div().id("scene-card-list").flex().flex_col().gap(px(GAP)).max_h(gpui_kit::px(list_most)).overflow_y_scroll().track_scroll(&self.scroll).children(body);
         let card = widgets::card_of(theme, design::CARD)
@@ -436,6 +573,7 @@ impl Render for SceneCard {
                 cx.stop_propagation();
             }))
             .child(head)
+            .children(scope_row)
             .child(hint)
             .child(list);
         // Over the window with NO scrim and at the right, as the editor of a colour scheme stands: the Thread behind is what the card is for, so it is seen whole beside the card, and a press

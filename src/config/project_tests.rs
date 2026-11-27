@@ -283,8 +283,9 @@ fn the_list_of_what_a_project_may_say_is_pinned_with_a_reason_for_each() {
             "notifications.agent_idle",
             "worktree_clean_days",
             "worktree_idle_days",
+            "thread_background",
         ],
-        "a key that is added here needs its reason, its read in the window's places and this line changed on purpose"
+        "a key that is added here needs its reason, its read in the window's places and this line changed on purpose (thread_background, A1145: the scene behind a project's Threads, chosen in the card of scenes)"
     );
     assert!(ALLOWED.len() <= MOST_ROWS, "{} rows", ALLOWED.len());
     for (ix, row) in ALLOWED.iter().enumerate() {

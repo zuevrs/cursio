@@ -243,6 +243,8 @@ pub use glyph_field::set_background as set_thread_background;
 // The other backgrounds of an empty Thread (Plain, Aurora, Dot grid, Dusk) and the list that holds them all with the field of glyphs: the row `Empty Thread background` of
 // Settings is made from it (b2636). They are drawn by code only and live by the field's clock.
 pub(crate) mod backdrops;
+// What the file says of the projects' own scenes, told to the Threads with the setting (A1145).
+pub use backdrops::set_projects as set_thread_projects;
 // The painter of a scene that a plugin gives, one for every scene: its layers with their depth, the spring that the pointer pulls them on, and the veil that keeps the words of the room legible (b2699).
 mod scene_paint;
 // The card that chooses what stands behind the Threads (`Scene...` of the palette and the row `Thread background` of Settings): every background as a live thumbnail, tried behind the card (A1145).
