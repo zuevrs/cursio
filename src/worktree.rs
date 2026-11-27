@@ -1328,8 +1328,8 @@ fn run_setup(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str, c
 }
 
 /// `command` as the shell of a setup reads it. A line of one program that npm made a shim of (`npm install`: a `.cmd` with a `.ps1` beside it, which PowerShell takes first and a
-/// computer that has not allowed scripts, as Windows has it by default, refuses) goes through `cmd /c`, found where an agent is (`os_shell::through_cmd_for`); a line that begins in
-/// quotes is a string to PowerShell and no command (`"C:\Program Files\x.exe" --a`), and the call operator makes it the one it was written as (`limits::spelt_for`).
+/// computer that has not allowed scripts, as Windows has it by default, refuses) goes through `cmd /c`, found where an agent is; a line that begins in quotes is a string to PowerShell
+/// and no command (`"C:\Program Files\x.exe" --a`), and the call operator makes it the one it was written as (`os_shell::start_line_for`, the spelling of a line that starts an agent).
 #[cfg(windows)]
 fn setup_line(shell: &Path, command: &str) -> String {
     setup_line_with(shell, command, |name| crate::agents::find(name, &crate::agents::search_dirs()))
@@ -1344,7 +1344,7 @@ fn setup_line(shell: &Path, command: &str) -> String {
 /// `setup_line` where `found` says where a bare name is.
 #[cfg(any(windows, test))]
 fn setup_line_with(shell: &Path, command: &str, found: impl Fn(&str) -> Option<PathBuf>) -> String {
-    crate::limits::spelt_for(shell, &crate::os_shell::through_cmd_for(shell, command, found))
+    crate::os_shell::start_line_for(shell, command, found)
 }
 
 /// `run_setup` with the log that its words go to given.

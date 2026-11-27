@@ -3208,9 +3208,10 @@ impl Server {
                     #[cfg(windows)]
                     let text = crate::os_shell::with_bin_for(std::path::Path::new(&pty::user_shell()), &text);
                     // What npm made of an agent is a `.cmd` shim with a `.ps1` beside it, and PowerShell takes the `.ps1`, which a computer that has not allowed scripts refuses to run:
-                    // a line of one agent whose file is such a shim goes through `cmd /c` there, which runs the shim (`os_shell::through_cmd_for`).
+                    // a line of one agent whose file is such a shim goes through `cmd /c` there, which runs the shim, and a line that begins in quotes (a program named by a path with a space
+                    // in it) has the call operator put before it, which PowerShell needs to read it as a command and no string (`os_shell::start_line_for`).
                     #[cfg(windows)]
-                    let text = crate::os_shell::through_cmd_for(std::path::Path::new(&pty::user_shell()), &text, |name| {
+                    let text = crate::os_shell::start_line_for(std::path::Path::new(&pty::user_shell()), &text, |name| {
                         crate::agents::find(name, &crate::agents::search_dirs())
                     });
                     let shell = pty::wait_for_prompt(&target.master, Duration::from_millis(2500));

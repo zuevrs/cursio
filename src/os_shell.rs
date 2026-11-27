@@ -521,6 +521,15 @@ pub fn through_cmd_for(shell: &Path, line: &str, found: impl Fn(&str) -> Option<
     format!("{}{program}.{kind}{}", &body[..at], &line[at + program.len()..])
 }
 
+/// The line that starts a program in a pane, as the shell of the pane needs it said: `through_cmd_for` where the program is a shim of npm, and the call operator in front of a line that
+/// begins in quotes. PowerShell reads such a line as a string and then words that are no command (`"C:\Program Files\x\agent.exe" --acp`: `Unexpected token '--acp'`), and a program that
+/// is named by a path with a space in it is typed so (`catalogue::shell_word_on`, or the person's own line); `&` makes it the command it was written as (`limits::spelt_for`). Every other
+/// line, and every other shell, is read as it is.
+#[cfg(any(windows, test))]
+pub fn start_line_for(shell: &Path, line: &str, found: impl Fn(&str) -> Option<PathBuf>) -> String {
+    crate::limits::spelt_for(shell, &through_cmd_for(shell, line, found))
+}
+
 /// The program of a plain command and the file that its bare name stands for, when that is a `.cmd` or a `.bat` (`found` says where a bare name is). None for
 /// a command that is more than one, or names a way, or is a quote or a variable, and for a program that is not found or is an `.exe`.
 #[cfg(any(windows, test))]
@@ -778,6 +787,9 @@ mod joiner_tests;
 /// The line of a schedule, which ends its pane with its program: a shim of npm is read before the exit.
 #[cfg(test)]
 mod exit_shim_tests;
+/// The line that starts a program in a pane, where it begins in quotes: PowerShell reads it as a string unless the call operator is put before it.
+#[cfg(test)]
+mod start_line_tests;
 #[cfg(test)]
 mod outside_tests;
 /// The places that `cursio doctor` says the hooks are silent for: the ones that the line outside a pane is not written with (b2461).
