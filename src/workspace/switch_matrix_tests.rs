@@ -11,6 +11,10 @@
 //! table of the two verdicts is printed (`cargo test ... switch_matrix -- --nocapture`): `ok` was right before and is right, `fixed` was wrong before and
 //! is right, `as designed` is a way that stays on purpose and is said in its case, and a case that is wrong now fails the test. The agents are
 //! stand-ins: what each writes is written by the test as that agent writes it, into homes made for the test and never the homes of the person who runs it.
+//!
+//! Every card there is has its walk (`WALKED`, thirteen agents, and `the_matrix_walks_every_card_there_is` fails for a card that has none): the four that keep a file for each session
+//! and the nine that are asked what they have. A case that names where a file is filed, or what shape its header has, does not apply to an agent that keeps no file: the table has its row
+//! all the same, with the one line that says why (`applies`). What the screen of an asked agent does when it knows no session is the lookup, walked for every card in `switch_every_card_tests`.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::window;
@@ -123,8 +127,33 @@ const SCREEN_CASES: [Setup; 9] = [
     },
 ];
 
-/// The agents of the table: the four that keep a file for each session, and the two that are asked what they have.
-const AGENTS: [Product; 6] = [Product::Claude, Product::Codex, Product::Omp, Product::Pi, Product::Cursor, Product::OpenCode];
+/// The agents that have a walk of the table below (`the_matrix_of_switches_for_...`): every card there is, the four that keep a file for each session and the nine that are asked what they
+/// have. A card that is added is in no table until it is named here, and `the_matrix_walks_every_card_there_is` says so.
+const WALKED: [Product; 13] = [
+    Product::Claude,
+    Product::Codex,
+    Product::Omp,
+    Product::Pi,
+    Product::Cursor,
+    Product::OpenCode,
+    Product::Gemini,
+    Product::Dsh,
+    Product::Droid,
+    Product::Devin,
+    Product::Grok,
+    Product::Antigravity,
+    Product::Hermes,
+];
+
+/// dsh has a screen only where the person made the profile `tui` (`vendors::dsh::has_screen`): the home that has it, for as long as the case runs, and never the home of the person who
+/// runs the test. Another agent needs none.
+fn dsh_screen(product: Product) -> Option<crate::vendors::dsh::TestHome> {
+    (product == Product::Dsh).then(|| {
+        let home = crate::vendors::dsh::TestHome::new("matrix");
+        home.make_the_screen();
+        home
+    })
+}
 
 /// Where the folders of a run are: the folder of the Thread, which is a link when the case says so, and the real folder.
 fn places(dir: &Path, linked: bool) -> (PathBuf, PathBuf) {
@@ -241,6 +270,7 @@ fn want(ok: bool, what: impl FnOnce() -> String) -> Result<(), String> {
 
 /// A Thread of `product`, as `setup` says, switched to the agent's own screen: what is typed, and what the pane says of how it began.
 fn thread_to_screen(cx: &mut TestAppContext, product: Product, setup: &Setup, pane: PaneId) -> Result<(), String> {
+    let _dsh = dsh_screen(product);
     let dir = folder(&format!("matrix-{}-{}", product.key(), setup.name));
     let (thread, real) = places(&dir, setup.filed == Filed::RealPath);
     let session = session_of(product);
@@ -286,6 +316,7 @@ fn thread_to_screen(cx: &mut TestAppContext, product: Product, setup: &Setup, pa
 
 /// The screen of `product`, as `setup` says, switched to a Thread: what is typed, and whether the Thread says that it began anew.
 fn screen_to_thread(cx: &mut TestAppContext, product: Product, setup: &Setup, pane: PaneId) -> Result<(), String> {
+    let _dsh = dsh_screen(product);
     let dir = folder(&format!("matrix-screen-{}-{}", product.key(), setup.name));
     let (thread, real) = places(&dir, false);
     let session = session_of(product);
@@ -321,18 +352,27 @@ fn verdict(product: Product, setup: &Setup, before: &Result<(), String>, now: &R
     (format!("| {:<8} | {:<62} | {word} |", product.key(), setup.name), now.is_ok())
 }
 
-/// The cases that make sense for `product`: an agent that is asked what it has is not looked for in files, so a case about where a file is stands in
-/// for none of them.
-fn applies(product: Product, setup: &Setup) -> bool {
+/// Whether the case makes sense for `product`, and where it does not, the one line that says why (the table prints it in the place of a verdict): an agent that is asked what it has is not looked
+/// for in files, so a case about where a file is filed or what shape its header has stands in for none of them.
+fn applies(product: Product, setup: &Setup) -> Result<(), &'static str> {
     // A link to a folder needs Developer Mode or an administrator on Windows, so the Thread that names its folder through a link is not made there.
     if cfg!(windows) && setup.filed == Filed::RealPath {
-        return false;
+        return Err("a link to a folder needs Developer Mode or an administrator on Windows");
     }
     if product.keeps_files() {
-        return true;
+        return Ok(());
     }
-    // What these two say is the id that the pane has, written or not: the cases that differ only by where a file is stand in for none of them.
-    matches!(setup.name.split('_').next(), Some("a" | "d" | "d2" | "g" | "i" | "i5" | "k"))
+    // What these say is the id that the pane has, written or not: the cases that differ only by where a file is stand in for none of them.
+    if matches!(setup.name.split('_').next(), Some("a" | "d" | "d2" | "g" | "i" | "i5" | "k")) {
+        return Ok(());
+    }
+    Err(if setup.shape == Shape::OfTheOther {
+        "an agent that is asked keeps no file, so the shape of a header says nothing"
+    } else if setup.said || setup.card || setup.hooks {
+        "an agent that is asked keeps no file, so where one is filed says nothing: the id that the pane has is what it goes back to"
+    } else {
+        "the pane knows no session and an agent that is asked has no file to look in: what the agent says it has is read instead (switch_every_card_tests walks that from the screen)"
+    })
 }
 
 /// The whole table for one agent.
@@ -341,7 +381,8 @@ fn walk(cx: &mut TestAppContext, product: Product, base: PaneId) {
     let mut red = Vec::new();
     let mut pane = base;
     let mut each = |cx: &mut TestAppContext, setup: &Setup, screen: bool, rows: &mut Vec<String>, red: &mut Vec<String>| {
-        if !applies(product, setup) {
+        if let Err(why) = applies(product, setup) {
+            rows.push(format!("| {:<8} | {:<62} | does not apply: {why} |", product.key(), setup.name));
             return;
         }
         let run = |cx: &mut TestAppContext, pane: PaneId| {
@@ -401,9 +442,55 @@ fn the_matrix_of_switches_for_opencode(cx: &mut TestAppContext) {
     walk(cx, Product::OpenCode, 1500);
 }
 
+// The seven that the table did not walk (his A1137e, «я хочу по всем агентам рабочее»): each is asked what it has, so it keeps no file and the cases of where a file is filed say why they do not apply.
+#[gpui_kit::test]
+fn the_matrix_of_switches_for_gemini_cli(cx: &mut TestAppContext) {
+    walk(cx, Product::Gemini, 1700);
+}
+
+#[gpui_kit::test]
+fn the_matrix_of_switches_for_dsh(cx: &mut TestAppContext) {
+    walk(cx, Product::Dsh, 1800);
+}
+
+#[gpui_kit::test]
+fn the_matrix_of_switches_for_droid(cx: &mut TestAppContext) {
+    walk(cx, Product::Droid, 1900);
+}
+
+#[gpui_kit::test]
+fn the_matrix_of_switches_for_devin(cx: &mut TestAppContext) {
+    walk(cx, Product::Devin, 2000);
+}
+
+#[gpui_kit::test]
+fn the_matrix_of_switches_for_grok(cx: &mut TestAppContext) {
+    walk(cx, Product::Grok, 2100);
+}
+
+#[gpui_kit::test]
+fn the_matrix_of_switches_for_antigravity(cx: &mut TestAppContext) {
+    walk(cx, Product::Antigravity, 2200);
+}
+
+#[gpui_kit::test]
+fn the_matrix_of_switches_for_hermes_agent(cx: &mut TestAppContext) {
+    walk(cx, Product::Hermes, 2300);
+}
+
+#[test]
+fn the_matrix_walks_every_card_there_is() {
+    let missing: Vec<&str> = Product::all().iter().filter(|product| !WALKED.contains(product)).map(|product| product.name()).collect();
+    assert!(missing.is_empty(), "these agents have a card and no walk of the table of switches: {missing:?}");
+    let gone: Vec<&str> = WALKED.iter().filter(|product| !Product::all().contains(product)).map(|product| product.name()).collect();
+    assert!(gone.is_empty(), "these agents have a walk and no card any more: {gone:?}");
+    assert_eq!(WALKED.len(), 13, "thirteen agents have a card");
+}
+
 /// A Thread, its screen, the Thread again and the screen again (h): each press goes back to the session that was there, none begins another, and
 /// nothing is said of a beginning that was none. The Thread that comes up is told its session as the agent tells it, by the id it was asked for.
 fn there_and_back(cx: &mut TestAppContext, product: Product, setup: &Setup, pane: PaneId) -> Result<(), String> {
+    let _dsh = dsh_screen(product);
     let dir = folder(&format!("matrix-round-{}-{}", product.key(), setup.name));
     let (thread, real) = places(&dir, setup.filed == Filed::RealPath);
     let session = session_of(product);
@@ -467,7 +554,7 @@ fn there_and_back(cx: &mut TestAppContext, product: Product, setup: &Setup, pane
 fn a_thread_its_screen_and_the_thread_again_go_back_to_the_session_each_time_for_every_agent(cx: &mut TestAppContext) {
     let mut pane: PaneId = 1600;
     let mut red = Vec::new();
-    for product in AGENTS {
+    for &product in Product::all() {
         for setup in [&THREAD_CASES[0], &THREAD_CASES[1], &THREAD_CASES[2]] {
             // The Thread that names its folder through a link is not made on Windows (see `applies`).
             if cfg!(windows) && setup.filed == Filed::RealPath {
