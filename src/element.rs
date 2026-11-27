@@ -1448,7 +1448,7 @@ impl Element for TerminalElement {
         let old = if resize.rewrap != ResizeRewrap::Off {
             let picture = Rc::new(Picture::of(
                 bounds.origin,
-                Cells { ground: to_hsla(palette.bg), lists: &lists, cell_h: px(cell_h), text_dx, strokes: &strokes },
+                Cells { lists: &lists, cell_h: px(cell_h), text_dx, strokes: &strokes },
             ));
             self.view.update(cx, |view, _| {
                 let old = view.glide.dissolving(now);

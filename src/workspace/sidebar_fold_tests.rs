@@ -436,3 +436,98 @@ fn the_edge_drawer_glides_on_the_lists_curve_and_the_panes_stay(cx: &mut TestApp
     }
     assert!(found.is_empty(), "{} faults:\n{}", found.len(), found.join("\n"));
 }
+
+/// A place in the first pane's card where nothing is written and nothing but the card is drawn: well to the right of the pane's left edge (the edge that the fold moves) and part way down it.
+fn card_place(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (f32, f32) {
+    cx.update(|cx| {
+        let (_, rect) = workspace.read(cx).layout.panes.iter().find(|(id, _)| *id == FIRST).expect("the first pane is laid out");
+        (rect.x + rect.w - 120.0, rect.y + rect.h * 0.6)
+    })
+}
+
+/// What a person's screen shows at `place` in the frame that was last drawn: the test platform draws no picture, so it is read from the solid quads that the window painted there, laid one over
+/// another in the order they were painted, as `caption::ground_tests` reads the corner of a window. Red, green and blue each times the alpha, and the alpha; a place that nothing was painted on is clear.
+fn fill_at(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) -> [f32; 4] {
+    cx.update_window(handle, |_, window, _| {
+        let scale = window.scale_factor();
+        let mut quads = window.painted_quads();
+        quads.sort_by_key(|quad| quad.order);
+        let holds = |bounds: gpui_kit::Bounds<gpui_kit::ScaledPixels>| {
+            let points = |pixels: gpui_kit::ScaledPixels| f64::from(pixels) as f32 / scale;
+            let (left, top) = (points(bounds.origin.x), points(bounds.origin.y));
+            x >= left && x < left + points(bounds.size.width) && y >= top && y < top + points(bounds.size.height)
+        };
+        let mut under = [0.0f32; 4];
+        for quad in quads.iter().filter(|quad| holds(quad.content_mask.bounds) && holds(quad.bounds)) {
+            if let Some(fill) = quad.background.as_solid() {
+                let gpui_kit::Rgba { r, g, b, a } = fill.to_rgb();
+                for (below, now) in under.iter_mut().zip([r * a, g * a, b * a, a]) {
+                    *below = now + *below * (1.0 - a);
+                }
+            }
+        }
+        under
+    })
+    .expect("the window is open")
+}
+
+/// What one frame of a move drew of the first pane's card at a place, and whether the old lines were being laid over the new in it (how much of them was left, 1 at the start of the dissolve).
+struct Card {
+    ms: i64,
+    fill: [f32; 4],
+    old_lines_left: Option<f32>,
+}
+
+fn card(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, place: (f32, f32), ms: i64) -> Card {
+    spots(cx, handle, "");
+    let fill = fill_at(cx, handle, place);
+    let old_lines_left = cx.update(|cx| {
+        let view = workspace.read(cx).panes.get(&FIRST).expect("the first pane").view.clone();
+        view.update(cx, |view, _| view.glide.dissolving(crate::widgets::now()).map(|(_, left)| left))
+    });
+    Card { ms, fill, old_lines_left }
+}
+
+/// While the list goes and comes back the pane's copy of the screen takes a new width a few times (`resize_glide`) and each time the old lines are laid over the new ones and fade (`dissolve`).
+/// The old lines are glyphs and cell fills and no ground of their own: a pane's card is the card's translucent fill, and a solid ground laid over it in the pane's own colour (a dark look's is
+/// three steps lighter than the card) made the pane flash for as long as each dissolve lasted, a few times in the 300 ms of the move and once more after it. In every frame of both moves the
+/// card at a place with no text is what it is at rest.
+#[gpui_kit::test]
+fn the_pane_card_is_what_it_is_at_rest_in_every_frame_while_the_old_lines_dissolve_in_a_fold(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = scene(cx, TabsHide::Never, ChromeWhenListAway::Always);
+    let place = card_place(cx, &workspace);
+    // The same quads lie in the same order when nothing more is painted at the place, so the numbers come out the very same; the margin forgives rounding and nothing a person could see.
+    let same = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.0005);
+    let mut found = Vec::new();
+    for move_ in ["goes", "comes back"] {
+        spots(cx, handle, "");
+        let rest = fill_at(cx, handle, place);
+        key(cx, handle);
+        let mut run = vec![card(cx, handle, &workspace, place, 0)];
+        for k in 1..=FRAMES {
+            pass(cx, handle, FRAME);
+            run.push(card(cx, handle, &workspace, place, (k * FRAME) as i64));
+        }
+        settle(cx);
+        draw(cx, handle);
+        run.push(card(cx, handle, &workspace, place, 9999));
+        let off: Vec<&Card> = run.iter().filter(|frame| !same(frame.fill, rest)).collect();
+        if let Some(first) = off.first() {
+            let series: Vec<String> = off.iter().map(|frame| format!("{} ms red {:.4} left {:.2?}", frame.ms, frame.fill[0], frame.old_lines_left)).collect();
+            found.push(format!(
+                "the list {move_}: the pane's card is not what it is at rest in {} of {} frames, first at {} ms where it reads {:.4?} and rests at {rest:.4?} (the old lines have {:?} of them left there): {}",
+                off.len(),
+                run.len(),
+                first.ms,
+                first.fill,
+                first.old_lines_left,
+                series.join("; ")
+            ));
+        }
+        let dissolving = run.iter().filter(|frame| frame.old_lines_left.is_some()).count();
+        if dissolving < 3 {
+            found.push(format!("the list {move_}: the old lines are laid over the new in {dissolving} frames only, so the walk reads nothing of a dissolve: {:?}", run.iter().map(|frame| frame.old_lines_left).collect::<Vec<_>>()));
+        }
+    }
+    assert!(found.is_empty(), "{} faults:\n{}", found.len(), found.join("\n"));
+}

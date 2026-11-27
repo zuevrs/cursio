@@ -9,7 +9,7 @@ use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
-use gpui_kit::{hsla, point, px};
+use gpui_kit::{point, px};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -272,8 +272,7 @@ fn faded() -> Glide {
 }
 
 fn picture() -> Rc<Picture> {
-    let ground = hsla(0.0, 0.0, 0.0, 1.0);
-    Rc::new(Picture::of(point(px(10.0), px(10.0)), Cells { ground, lists: &Rc::new(Lists::default()), cell_h: px(20.0), text_dx: px(0.0), strokes: &[] }))
+    Rc::new(Picture::of(point(px(10.0), px(10.0)), Cells { lists: &Rc::new(Lists::default()), cell_h: px(20.0), text_dx: px(0.0), strokes: &[] }))
 }
 
 /// A drag of the width by a column a frame, from `from` columns to `to` and on to the end, with the frame's time; the columns the grid had at each.

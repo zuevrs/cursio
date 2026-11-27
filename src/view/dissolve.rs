@@ -3,9 +3,11 @@
 //! Each frame the element keeps what it drew of the cells: the fills behind them, the shaped lines, the underlines and the glyphs that are held
 //! to their cells, in window points as the frame painted them, and the corner of the pane they were drawn from, so that a pane that moved while it was dragged still shows them where its text was.
 //! The lists are shared with the frame that painted them (`Lists` behind an `Rc`), so keeping them for the next frame copies nothing.
-//! When the grid takes a new width, the frame before it is what the new one is laid over: the old picture is painted again, opaque at first
+//! When the grid takes a new width, the frame before it is what the new one is laid over: the old picture is painted again, as strong at first
 //! and fainter by the frame, in an element of its own that GPUI gives the opacity to (the window's own layer opacity is not offered to
-//! a view), so that the text of the new lines shows through as the old goes.
+//! a view), so that the old lines go as the new ones stay. It is the fills behind the cells and the glyphs, as the grid paints them, and no
+//! ground of its own: the pane's card is under the old lines and the new, and a solid ground in the pane's colour laid over a translucent card
+//! lit the whole pane, for as long as each dissolve lasted, by the step between the two.
 //!
 //! The cursor, the selection and what the person points at are no part of it: they are drawn over the dissolve, in their new places.
 
@@ -31,8 +33,6 @@ pub struct Lists {
 pub struct Picture {
     /// Where the pane's corner was in the window when the lists were drawn.
     corner: Point<Pixels>,
-    /// The colour of the pane's ground, which the dissolve has to cover what is under it with.
-    ground: Hsla,
     lists: Rc<Lists>,
     cell_h: Pixels,
     text_dx: Pixels,
@@ -41,7 +41,6 @@ pub struct Picture {
 
 /// What the element has of a frame's cells to keep.
 pub struct Cells<'a> {
-    pub ground: Hsla,
     pub lists: &'a Rc<Lists>,
     pub cell_h: Pixels,
     pub text_dx: Pixels,
@@ -56,26 +55,25 @@ fn moved(at: Point<Pixels>, corner: Point<Pixels>, origin: Point<Pixels>) -> Poi
 impl Picture {
     /// The picture of a frame whose pane has its corner at `corner`.
     pub fn of(corner: Point<Pixels>, cells: Cells<'_>) -> Picture {
-        Picture { corner, ground: cells.ground, lists: Rc::clone(cells.lists), cell_h: cells.cell_h, text_dx: cells.text_dx, strokes: cells.strokes.to_vec() }
+        Picture { corner, lists: Rc::clone(cells.lists), cell_h: cells.cell_h, text_dx: cells.text_dx, strokes: cells.strokes.to_vec() }
     }
 
     /// The picture as an element of `size` that is `opacity` opaque: laid out at the pane's corner by the caller (`prepaint_as_root`) and painted
-    /// in the pane's mask.
+    /// in the pane's mask. Where the lists hold nothing it paints nothing, so what lies under it shows as it is.
     pub fn layer(self: &Rc<Self>, size: Size<Pixels>, opacity: f32) -> AnyElement {
         let picture = Rc::clone(self);
         div()
             .w(size.width)
             .h(size.height)
             .opacity(opacity.clamp(0.0, 1.0))
-            .child(canvas(|_, _, _| (), move |bounds, (), window, cx| picture.paint(bounds.origin, bounds, window, cx)).w(size.width).h(size.height))
+            .child(canvas(|_, _, _| (), move |bounds, (), window, cx| picture.paint(bounds.origin, window, cx)).w(size.width).h(size.height))
             .into_any_element()
     }
 
-    fn paint(&self, origin: Point<Pixels>, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    fn paint(&self, origin: Point<Pixels>, window: &mut Window, cx: &mut App) {
         let at = |drawn: &Point<Pixels>| moved(*drawn, self.corner, origin);
         let area = |drawn: &Bounds<Pixels>| Bounds::new(at(&drawn.origin), drawn.size);
         let lists = &*self.lists;
-        window.paint_quad(fill(bounds, self.ground));
         for (rect, colour) in &lists.rects {
             window.paint_quad(fill(area(rect), *colour));
         }
@@ -110,7 +108,7 @@ mod tests {
     use gpui_kit::{hsla, px, size};
 
     fn cells(lists: &Rc<Lists>) -> Cells<'_> {
-        Cells { ground: hsla(0.0, 0.0, 0.0, 1.0), lists, cell_h: px(20.0), text_dx: px(0.0), strokes: &[] }
+        Cells { lists, cell_h: px(20.0), text_dx: px(0.0), strokes: &[] }
     }
 
     #[test]
