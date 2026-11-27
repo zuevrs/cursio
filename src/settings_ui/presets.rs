@@ -166,11 +166,18 @@ impl SettingsView {
         picture: Div,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        self.preset_stop(id, group, at, chosen, true, picture, cx)
+        // A card of the theme shows its look on the window while the pointer is on it.
+        let try_as = match &group[at].1 {
+            Pick::Theme(choice) => Some(*choice),
+            _ => None,
+        };
+        self.preset_stop(id, group, at, chosen, true, try_as, None, picture, cx)
     }
 
-    /// `preset`, and whether the card is a stop of the Tab key. A row of a few cards makes each a stop; a strip of a few dozen (the carousel of looks, b3478) makes only one a
-    /// stop, as a row of segments does, and the arrows go from that one to the others, which a press or an arrow key still reaches.
+    /// `preset`, and whether the card is a stop of the Tab key, and which look the window is asked to wear while the pointer is on the card (`try_as`: a card of the theme says its own
+    /// choice, a card of a strip of looks says the look it shows, whatever it writes when it is pressed; none for a card that is no look). A row of a few cards makes each a stop; a
+    /// strip of a few dozen (the strips of looks, b3478) makes only one a stop, as a row of segments does, and the arrows go from that one to the others, which a press or an arrow key still reaches.
+    /// `max_w` is the most the card may be wide: a card in a strip of looks is never wider than its place in the strip, so a name of wide letters is cut by the card and not grown over its neighbours.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn preset_stop(
         &self,
@@ -179,6 +186,8 @@ impl SettingsView {
         at: usize,
         chosen: bool,
         tab_stop: bool,
+        try_as: Option<ThemeChoice>,
+        max_w: Option<f32>,
         picture: Div,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -190,17 +199,12 @@ impl SettingsView {
         let ring = self.ringed(&stop);
         let (theme, keyed) = (self.theme, pick.clone());
         let row: Vec<(String, Pick)> = group.iter().map(|(label, pick)| (name_of(label), pick.clone())).collect();
-        // A card of the theme shows its look on the window while the pointer is on it: the look is only tried, and the click keeps it.
-        let hover = match &pick {
-            Pick::Theme(choice) => {
-                let choice = *choice;
-                Some(cx.listener(move |this, on: &bool, _, cx| if *on { this.try_look(Some(choice), cx) } else { this.leave_look(choice, cx) }))
-            }
-            _ => None,
-        };
+        // A card of a look shows it on the window while the pointer is on it: the look is only tried, and the click keeps it.
+        let hover = try_as.map(|choice| cx.listener(move |this, on: &bool, _, cx| if *on { this.try_look(Some(choice), cx) } else { this.leave_look(choice, cx) }));
         named(
             controls::picture_choice(SharedString::from(name.clone()), label, chosen, picture, &self.theme)
                 .relative()
+                .when_some(max_w, |card, width| card.max_w(px(width)))
                 .track_focus(&stop.tab_stop(tab_stop))
                 .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                     let key = event.keystroke.key.as_str();
@@ -248,35 +252,6 @@ impl SettingsView {
             this.preset("tabs-layout", &group, at, chosen == layout, mock(&window(layout), &this.theme), cx)
         };
         controls::picture_track(&self.theme).children([card(self, 0, config::TabsLayout::Horizontal, cx), card(self, 1, config::TabsLayout::Vertical, cx)])
-    }
-
-    /// The colours of the scheme that is in use, as a row of dots in a well: the pane's, its text, the accent, and three of the
-    /// colours a program draws in. The well is what shows a dot that is the colour of the page. They sit beside the button that
-    /// opens the list of schemes.
-    pub(super) fn scheme_swatches(&self) -> Div {
-        let theme = self.theme;
-        let colours = [
-            to_hsla(theme.term.bg),
-            to_hsla(theme.term.fg),
-            // accent: own-colour — the accent bar in the picture of a preset
-            theme.accent,
-            to_hsla(theme.term.ansi[1]),
-            to_hsla(theme.term.ansi[2]),
-            to_hsla(theme.term.ansi[4]),
-        ];
-        named(
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(controls::XS))
-                .px(px(controls::SM))
-                .h(px(controls::CONTROL))
-                .rounded(px(crate::controls::RADIUS_CARD))
-                .tone(&theme, Tone::Sunken)
-                .children(colours.map(|colour| div().size(px(controls::ICON)).flex_none().rounded_full().bg(colour))),
-            || "settings-scheme".to_string(),
-        )
     }
 }
 

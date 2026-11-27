@@ -113,21 +113,6 @@ pub(super) fn auto_follows_as(windows: bool) -> &'static str {
     if windows { tr!("Auto follows Windows") } else { tr!("Auto follows your Mac") }
 }
 
-/// What each of the two rows under Auto says under its title: when its look is worn, `light` for the one worn while the system is light, the other for dark.
-pub(super) fn worn_while(light: bool) -> &'static str {
-    worn_while_as(super::mac_only::windows_here(), light)
-}
-
-/// `worn_while` for a system that is Windows (`windows`) or is not.
-pub(super) fn worn_while_as(windows: bool, light: bool) -> &'static str {
-    match (windows, light) {
-        (false, true) => tr!("Worn while your Mac is light"),
-        (false, false) => tr!("Worn while your Mac is dark"),
-        (true, true) => tr!("Worn while Windows is light"),
-        (true, false) => tr!("Worn while Windows is dark"),
-    }
-}
-
 #[cfg(test)]
 mod language_tests;
 #[cfg(test)]
@@ -139,9 +124,5 @@ mod tests {
         // Before this, the rows said `your Mac` on Windows, where the window follows Windows' light or dark.
         assert_eq!(auto_follows_as(false), "Auto follows your Mac");
         assert_eq!(auto_follows_as(true), "Auto follows Windows");
-        assert_eq!(worn_while_as(false, true), "Worn while your Mac is light");
-        assert_eq!(worn_while_as(false, false), "Worn while your Mac is dark");
-        assert_eq!(worn_while_as(true, true), "Worn while Windows is light");
-        assert_eq!(worn_while_as(true, false), "Worn while Windows is dark");
     }
 }

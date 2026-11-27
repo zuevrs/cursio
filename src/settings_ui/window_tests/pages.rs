@@ -68,16 +68,6 @@ fn every_group_of_rows_is_a_card_in_the_margin_of_the_page_and_a_section_has_its
 }
 
 #[gpui_kit::test]
-fn the_dots_of_the_colour_scheme_are_on_the_line_of_the_button_that_opens_the_list(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
-    let boxes = drawn(cx, handle);
-    let (dots, button) = (boxes.at("settings-scheme"), boxes.at("theme-picker"));
-    assert!(dots.right() <= button.x, "{dots:?} is not left of {button:?}");
-    assert!(same(dots.middle(), button.middle()), "{dots:?} and {button:?} are not on one line");
-    assert!(dots.w > 0.0 && dots.h > 0.0);
-}
-
-#[gpui_kit::test]
 fn a_click_on_a_picture_is_the_choice_it_shows(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let picked = Rc::new(RefCell::new(Vec::<Pick>::new()));
@@ -120,7 +110,7 @@ fn what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it(cx: &
     const PAGE_AT_700: f32 = 520.0;
     // `glass` (the switch of the translucent window) was a control of the first screen. Since build119 it is the two cards `style-card-glass` and
     // `style-card-classic`, which stand at the END of the page (`Window style`): a tall row above `ui-scale-up` pushed it to 624 down a page of 543.
-    for name in ["theme-light", "theme-picker", "ui-scale-up", "density-compact", "density-comfortable"] {
+    for name in ["theme-light", "ui-scale-up", "density-compact", "density-comfortable"] {
         let seen = boxes.at(name).bottom() - body.y;
         assert!(seen <= PAGE_AT_700, "{name} ends {seen} down the page; a page of 520 shows no more");
     }

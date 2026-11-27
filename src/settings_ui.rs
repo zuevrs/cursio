@@ -224,8 +224,6 @@ pub enum SettingsEvent {
     /// would, and the settings put away to let it be drawn on the window.
     PointAtScreen,
     Close,
-    /// The picker of the looks of the window is asked for, and the settings put away to let it be seen.
-    PickTheme,
     /// The computer of this name, which is open, is let go of and taken up again, to use the Cursio that was just put on it.
     ReconnectMachine(String),
     /// A tab is to be opened that runs this line (the chat with an agent, or its sign-in), and the settings put away.
@@ -284,6 +282,9 @@ pub enum SettingsEvent {
     /// The Play button beside the sound of a state on the Notifications page was pressed (b3507): the window plays that sound once, at the volume it has, whatever the switches of
     /// the grid say. Nothing is written; a word taken from the list of the row is a `Pick`.
     PlayTone(crate::config::SoundTone),
+    /// The `+ New` at the head of a mode's strip of looks was pressed: the sheet that edits a colour scheme is asked for, starting a copy of Cursio's own look of that mode (not of the
+    /// look in use, which may be of the other mode), and the settings are put away to let the window be seen, for the window is the preview.
+    NewLook(crate::theme::Appearance),
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).
@@ -1131,8 +1132,9 @@ pub struct SettingsView {
     /// Where the body is scrolled to: what is asked of a computer is at its
     /// end, and is shown there.
     scroll: ScrollHandle,
-    /// The strip of looks on the Appearance page: its scroll, its glide and the look it was last taken to (`theme_carousel.rs`).
-    carousel: theme_carousel::Carousel,
+    /// The strip of Light looks and the strip of Dark looks on the Appearance page: each has its scroll, its glide and the look it was last taken to (`theme_carousel.rs`).
+    carousel_light: theme_carousel::Carousel,
+    carousel_dark: theme_carousel::Carousel,
     /// What the list of pages (at the left, in a window that is wide enough for it) is scrolled by: it scrolls when the window is too
     /// low for all of it, and is taken to the page that is open (P3-17 of the third audit).
     pages_scroll: ScrollHandle,
@@ -1386,7 +1388,8 @@ impl SettingsView {
             own_filter,
             _own_filter_changes: own_filter_changes,
             scroll: ScrollHandle::new(),
-            carousel: theme_carousel::Carousel::new(),
+            carousel_light: theme_carousel::Carousel::new(),
+            carousel_dark: theme_carousel::Carousel::new(),
             pages_scroll: ScrollHandle::new(),
             pages_follow: std::cell::Cell::new(true),
             recording: None,
@@ -2143,8 +2146,8 @@ impl SettingsView {
         out.push_str(&format!("  app icon: {}\n", self.config.menubar.app_icon().word()));
         out.push_str(&format!("  app icon art: {}\n", self.config.app_icon_art.word()));
         out.push_str(&format!("  theme pair: light {}, dark {}\n", self.config.theme_light.word(), self.config.theme_dark.word()));
-        // Where the strip of looks stands on the Appearance page (b3478): the page in view, how many there are, and the look in use.
-        out.push_str(&self.carousel_line());
+        // Where each strip of looks stands on the Appearance page (b3478): the page in view, how many there are, and the look in use.
+        out.push_str(&self.carousel_lines(cx));
         out.push_str(&self.visits.told());
         out.push_str(&format!("  terminal command: {:?}\n", self.config.terminal_command));
         out.push_str(&format!("  this mac name: {:?} (shown as {})\n", self.config.this_mac_name, self.this_mac_shown()));
@@ -4613,12 +4616,6 @@ impl SettingsView {
             Page::Appearance => {
                 let mut rows = vec![
                 (tr!("Theme"), page_words::auto_follows().to_string(), "dark light colours appearance auto system mode follows when Cursio opens", None),
-                (
-                    tr!("Color scheme"),
-                    tr!(terminal_page::COLOR_SCHEME_ABOUT).to_string(),
-                    "theme colour color scheme palette solarized gruvbox nord dracula tokyo catppuccin one dark rose pine everforest kanagawa ayu monokai github slate dawn day lotus swatches enter keeps it previews each as you move",
-                    None,
-                ),
                 (tr!("Tabs"), tr!(terminal_page::TABS_ABOUT).to_string(), "vertical horizontal sidebar side top strip list agents layout where every tab says how its agent is", None),
                 (
                     tr!("Interface size"),
@@ -4693,9 +4690,7 @@ impl SettingsView {
                 // Right under `Interface style` (the page's order, `terminal_page.rs`).
                 (tr!("Glass amount"), terminal_page::glass_amount_about().to_string(), terminal_page::GLASS_AMOUNT_WORDS, None),
                 (tr!("Buttons"), tr!(terminal_page::BUTTONS_ABOUT).to_string(), terminal_page::BUTTONS_WORDS, None),
-                // After `Buttons` and before the editor of the scheme (the page's order, `terminal_page.rs`).
-                (tr!("Color schemes"), tr!(theme_carousel::ABOUT).to_string(), theme_carousel::WORDS, None),
-                // After the strip of looks, which opens its lists the same way, and before the import (the page's order, `terminal_page.rs`).
+                // After `Buttons`, which opens its lists over the window the same way, and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Scheme editor"), scheme_editor_row::ABOUT.to_string(), scheme_editor_row::WORDS, None),
                 // After the scheme editor and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Empty Thread background"), tr!(terminal_page::THREAD_BACKGROUND_ABOUT).to_string(), terminal_page::THREAD_BACKGROUND_WORDS, None),
@@ -4712,6 +4707,8 @@ impl SettingsView {
                 (tr!("Diff colours"), terminal_page::diff_colours_about().to_string(), terminal_page::DIFF_COLOURS_WORDS, None),
                 // After `Text contrast` and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Pane head"), tr!(terminal_page::PANE_HEAD_ABOUT).to_string(), terminal_page::PANE_HEAD_WORDS, None),
+                // The block of the looks, one strip for each mode (`theme_pair.rs`): after the last row of the look's own and before the list of the person's own looks (the page's order, `terminal_page.rs`).
+                (tr!("Color schemes"), String::new(), theme_carousel::WORDS, None),
                 // The list of the looks a person made or brought: after the rows of the window's look and before the import (the page's order, `terminal_page.rs`). It is a block of the page, which
                 // keeps its sentence inside the block and gives the search no line of its own, as the import below does not.
                 (tr!("Your schemes"), String::new(), own_themes::WORDS, None),
@@ -4729,9 +4726,6 @@ impl SettingsView {
                     let at = rows.iter().position(|(title, ..)| *title == tr!("Text contrast")).map_or(rows.len(), |row| row + 1);
                     rows.insert(at, (tr!("Text smoothing"), tr!(terminal_page::TEXT_SMOOTHING_ABOUT).to_string(), terminal_page::TEXT_SMOOTHING_WORDS, None));
                 }
-                // The rows `Light` and `Dark` stand after the last row of the group (`Interface font`, after Pane style) while Auto is chosen (`theme_pair.rs`).
-                let at = rows.iter().position(|(title, ..)| *title == tr!("Interface font")).map_or(rows.len(), |last| last + 1);
-                rows.splice(at..at, self.theme_pair_searchable());
                 // The row `Scene parallax` stands right under `Empty Thread background` while the background is the scene of a plugin that offers steps (`scene_rows.rs`).
                 let at = rows.iter().position(|(title, ..)| *title == tr!("Empty Thread background")).map_or(rows.len(), |row| row + 1);
                 rows.splice(at..at, self.scene_follow_searchable());

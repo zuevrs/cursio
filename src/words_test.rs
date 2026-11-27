@@ -1560,7 +1560,7 @@ mod translations {
         // the catalogue, the library, the notifications, the panes, the plugins and the rail, and the About page) was put behind the language layer: 657 texts were listed, 592 are asked for
         // through `tr!`, `tr_f!`, `tr_n!` and `tr_const!` now, and 65 stay bare on purpose (the names of environment variables, a key of a file or of the registry, the words of a dump that
         // a script reads, and the pieces of a line that such a dump is made of): 1184 to 592 (the scanner of this file said so).
-        ("Settings", 592),
+        ("Settings", 588),
         // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287; by 1 more where the cards met the batches: 1280; and by 3 more with the tip of the send button (b2783): 1277.
         // Lowered by 44 where the body of the sheet of an agent's settings (`chat_ui/agent_sheet.rs`, which drew it in a window over the Thread) left (`agent_page_retire`): what it said in bare
         // English is gone, and what the page of an agent says in its place is asked for through `tr!`; the row is 1277 to 1233 (the scanner of this file said so).

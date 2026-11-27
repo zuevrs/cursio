@@ -145,6 +145,22 @@ fn settings_ask_for_the_sheet_and_are_put_away_for_it(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_new_look_asked_from_the_strip_of_a_mode_starts_a_copy_of_cursios_own_look_of_that_mode_whatever_the_window_wears(cx: &mut TestAppContext) {
+    // The window wears a dark look, and `+ New` of the Light strip is pressed: the copy is the light one, not a copy of what is worn.
+    let o = opened(cx, nord());
+    for mode in [crate::theme::Appearance::Light, crate::theme::Appearance::Dark] {
+        ask(cx, &o, |shell, window, cx| shell.open_settings(window, cx));
+        let settings = o.shell.read_with(cx, |shell, _| shell.settings_view()).expect("the settings are open");
+        cx.update(|cx| settings.update(cx, |_, cx| cx.emit(SettingsEvent::NewLook(mode))));
+        assert!(o.shell.read_with(cx, |shell, _| shell.settings_view().is_none()), "the settings are put away to let the window be seen");
+        let said_new = said(cx, &o);
+        let own = schemes::default_for(mode);
+        assert!(said_new.contains("mode: new") && said_new.contains(&format!("name: My {}", own.name)), "{said_new}");
+        ask(cx, &o, |shell, window, cx| shell.close_theme_editor(window, cx));
+    }
+}
+
+#[gpui_kit::test]
 fn a_look_of_the_persons_own_is_changed_where_it_stands(cx: &mut TestAppContext) {
     let dir = std::env::temp_dir().join(format!("cursio-theme-editor-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a folder");

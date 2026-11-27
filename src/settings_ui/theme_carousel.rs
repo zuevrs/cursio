@@ -1,6 +1,7 @@
-//! The carousel of the looks on the Appearance page (b3478: Rex Beta's `ThemeCarouselSection`, a strip of cards over `SettingsCarousel`, with a row of `SettingsCarouselPocket` under it).
-//! One card for each look of the catalogue, in the order of the picker, each a miniature of the window in the colours of that look with its name under it: the pointer on a card shows the
-//! look on the window, and a press picks it (the same card, the same hover and the same keys as the cards of the theme above, `presets::preset`). The strip is a scroll of its own
+//! The strips of the looks on the Appearance page (b3478: Rex Beta's `ThemeCarouselSection`, a strip of cards over `SettingsCarousel`, with a row of `SettingsCarouselPocket` under it), one for each
+//! mode, under `Light Mode` and `Dark Mode` (`theme_pair.rs` draws the block and says what each card writes). A strip has the looks of ITS mode only, in groups: the person's own (`Custom`), then
+//! Cursio's own look of the mode (`Default`) and then the others that Cursio brings (`Built-in`). Each is a miniature of the window in the colours of that look with its name under it: the pointer on
+//! a card shows the look on the window, and a press picks it (the same card, the same hover and the same keys as the cards of the theme above, `presets::preset`). A strip is a scroll of its own
 //! (a wheel or a trackpad moves it as it moves any strip), and under it is a row of pockets, one for each page of it: a slot 24 points wide that holds a dot of 12, lit for the page
 //! that is in view with a glow of 5.5 points, which fades in and out in 0.1 s; a press on a pocket takes the strip to that page in 0.2 s, ease in and out. A look that is picked
 //! from anywhere (a card, the list of looks, a key) is brought into view, once, by the same glide.
@@ -8,10 +9,11 @@
 //! What a card is and where a page begins are plain numbers (`cards`, `Pager`, `Glide`), so that a test can read them; the divs and the frames that drive the glide are drawn from those.
 //! Where motion is not wanted (`widgets::moves()`: reduced motion, a scripted run) the strip is where it goes at once.
 
-use super::presets::{mock, window};
+use super::presets::{PICTURE, mock, window};
+use super::theme_pair::{MODES, Wears, lit_in, looks, mode_word, pick_for, word_of, worn_in};
 use super::*;
 use crate::design::motion::{self, Curve, Move};
-use crate::theme::{Scheme, Theme, mix};
+use crate::theme::{Appearance, Scheme, Theme, mix};
 use std::cell::Cell;
 use std::time::Instant;
 
@@ -36,17 +38,41 @@ pub(super) const VIEW: f32 = PER_PAGE as f32 * CARD + (PER_PAGE - 1) as f32 * GA
 /// The most letters of a look's name that its card carries: what a card has room for under its picture. A longer name ends in an ellipsis, cut whole at a letter (`graphemes::head`).
 const NAME_MOST: usize = 16;
 
-/// What the row says under its title, and what the search finds it by besides the title.
-pub(super) const ABOUT: &str = tr_const!("Every color scheme at a glance: point at one to try it");
-pub(super) const WORDS: &str = "color colour colors colours scheme schemes theme themes look looks carousel cards gallery browse all every preview try swatch strip pages dots";
+/// The words that find the block besides its title: the words of the three places that said the same choice before (the row `Color scheme` with its dots and its popup, the strip, and the
+/// popups `Light` and `Dark` that stood under Auto) and the words of the two modes.
+pub(super) const WORDS: &str = "color colour colors colours scheme schemes theme themes look looks carousel cards gallery browse all every preview try swatch swatches strip pages dots palette \
+    light mode dark mode active default built-in custom new light dark while the system is light dark day night auto follows mac windows your worn appearance pair \
+    solarized gruvbox nord dracula tokyo catppuccin latte mocha one rose pine everforest kanagawa ayu monokai github slate dawn lotus";
 
-/// One card of the strip: the words under it, what picking it says, the look it shows, and whether it is the look in use.
+/// Where a card stands in its strip: the person's own looks first, then Cursio's own look of the mode, then the others that Cursio brings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Group {
+    Custom,
+    Default,
+    BuiltIn,
+}
+
+impl Group {
+    /// The small name over the first card of a group.
+    pub(super) fn words(self) -> &'static str {
+        match self {
+            Group::Custom => tr!("Custom"),
+            Group::Default => tr!("Default"),
+            Group::BuiltIn => tr!("Built-in"),
+        }
+    }
+}
+
+/// One card of the strip: the words under it, what pressing it writes, the look that the window is asked to wear while it is pointed at, the look it shows, whether it is the look
+/// that its mode wears, and the group it belongs to.
 #[derive(Clone)]
 pub(super) struct Card {
     pub label: &'static str,
-    pub pick: ThemeChoice,
+    pub pick: Pick,
+    pub try_as: ThemeChoice,
     pub scheme: &'static Scheme,
     pub chosen: bool,
+    pub group: Group,
 }
 
 /// The words under a card: the look's name, cut where it is long and kept for good, so that a cut name is made once and not at every frame (the same name of the same look is the same text). A
@@ -68,20 +94,24 @@ pub(super) fn label(look: &'static Scheme) -> &'static str {
     cut
 }
 
-/// The cards, one for each look of the catalogue in the order of the picker (`theme_pair::looks`); the one that is the theme in use is chosen. While Auto is the theme no card is: the window
-/// follows the Mac, and the look of each of its two sides is a row of its own (`theme_pair.rs`).
-pub(super) fn cards(chosen: ThemeChoice) -> Vec<Card> {
-    super::theme_pair::looks()
-        .iter()
-        .map(|scheme| {
-            // The word of a look is how the file says it; a look that the word list does not know (a test's own) is said by its id.
-            let pick = match ThemeChoice::from_word(scheme.id) {
-                ThemeChoice::Auto => ThemeChoice::Scheme(scheme.id),
-                word => word,
-            };
-            Card { label: label(scheme), pick, scheme, chosen: pick == chosen }
-        })
-        .collect()
+/// The cards of the strip of `mode`: the looks of that kind only, the person's own first (`Custom`), Cursio's own look of the mode (`Default`, always there, whatever the catalogue
+/// holds) and the rest of the catalogue in the order of the picker (`Built-in`). The one that the mode wears is chosen (`lit_in`); a press writes what `pick_for` says.
+pub(super) fn cards(mode: Appearance, wears: Wears) -> Vec<Card> {
+    let own = schemes::default_for(mode);
+    let lit = lit_in(mode, wears);
+    let card = |scheme: &'static Scheme, group: Group| Card {
+        label: label(scheme),
+        pick: pick_for(mode, scheme, wears),
+        try_as: word_of(scheme),
+        scheme,
+        chosen: lit == Some(scheme.id),
+        group,
+    };
+    let of_mode = |scheme: &&'static Scheme| scheme.family == mode && scheme.id != own.id;
+    let mut cards: Vec<Card> = looks().iter().filter(of_mode).filter(|scheme| schemes::is_custom(scheme.id)).map(|scheme| card(scheme, Group::Custom)).collect();
+    cards.push(card(own, Group::Default));
+    cards.extend(looks().iter().filter(of_mode).filter(|scheme| !schemes::is_custom(scheme.id)).map(|scheme| card(scheme, Group::BuiltIn)));
+    cards
 }
 
 /// How the cards are cut into pages: a page is as many whole cards as the strip's window holds, the last page is held to the end of the strip so that its window is full, and a page
@@ -158,7 +188,7 @@ pub(super) struct Carousel {
     pub(super) scroll: ScrollHandle,
     view: Rc<Cell<f32>>,
     glide: Rc<Cell<Option<Glide>>>,
-    shown: Cell<Option<ThemeChoice>>,
+    shown: Cell<Option<Option<&'static str>>>,
 }
 
 impl Carousel {
@@ -198,8 +228,8 @@ impl Carousel {
     }
 
     /// Brings the look that is in use into view, once: a look that is picked while the page is open (by a glide), or the one the page opens with (at once, as a page that is opened is
-    /// already where it goes). Every frame after it leaves the strip to the hand.
-    fn follow(&self, chosen: ThemeChoice, cards: &[Card], pager: Pager) {
+    /// already where it goes). Every frame after it leaves the strip to the hand. `chosen` is the id of the look that the strip's mode wears, if a card of the strip is it.
+    fn follow(&self, chosen: Option<&'static str>, cards: &[Card], pager: Pager) {
         if self.shown.get() == Some(chosen) {
             return;
         }
@@ -240,35 +270,62 @@ impl Carousel {
 }
 
 impl SettingsView {
-    /// The row: the strip of cards and the pockets under it. It stands in the card `Window style` beside the scheme editor, after every row that a script clicks without scrolling.
-    pub(super) fn theme_carousel_item(&self, cx: &mut Context<Self>) -> Item {
-        self.row_tall(tr!("Color schemes"), tr!(ABOUT), WORDS, self.theme_carousel(cx))
+    /// The state of the strip of `mode`: each has its own scroll, glide and look it was last taken to.
+    pub(super) fn carousel_of(&self, mode: Appearance) -> &Carousel {
+        if mode == Appearance::Light { &self.carousel_light } else { &self.carousel_dark }
     }
 
-    /// The strip and its pockets.
-    fn theme_carousel(&self, cx: &mut Context<Self>) -> Div {
-        let shown = cards(self.chosen);
-        let pager = self.carousel.pager(shown.len());
-        self.carousel.follow(self.chosen, &shown, pager);
+    /// The strip of `mode` and its pockets: the `shown` cards in a scroll, each group with its small name over its first card and a thin line before it, and under them a pocket for each
+    /// page. The names and the lines take no room of their own, so that a page is still a whole number of cards (`Pager`).
+    pub(super) fn theme_strip(&self, mode: Appearance, shown: &[Card], cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let carousel = self.carousel_of(mode);
+        let side = mode_word(mode);
+        let pager = carousel.pager(shown.len());
+        carousel.follow(shown.iter().find(|card| card.chosen).map(|card| card.scheme.id), shown, pager);
         let blocks = window(config::TabsLayout::Horizontal);
-        let group: Vec<(&'static str, Pick)> = shown.iter().map(|card| (card.label, Pick::Theme(card.pick))).collect();
-        let stop = self.carousel.stop_card(&shown, pager);
+        let group: Vec<(&'static str, Pick)> = shown.iter().map(|card| (card.label, card.pick.clone())).collect();
+        let stop = carousel.stop_card(shown, pager);
+        let begins = |at: usize| at == 0 || shown[at - 1].group != shown[at].group;
+        // A card stands in a place `CARD` wide with its picture and its room in the middle of it; the name of a group stands where the card begins.
+        let inset = ((CARD - (PICTURE.0 + 2.0 * controls::SM)) / 2.0).max(0.0);
+        let names = div().flex().flex_none().gap(px(GAP)).children(shown.iter().enumerate().map(|(at, card)| {
+            div()
+                .w(px(CARD))
+                .flex_none()
+                .pl(px(inset))
+                .overflow_hidden()
+                .text_size(px(rhythm::LABEL_SIZE))
+                .line_height(px(rhythm::LABEL_LINE))
+                .text_color(theme.text_dim)
+                .when(begins(at), |slot| slot.child(card.group.words()))
+        }));
+        let lines = (1..shown.len()).filter(|at| begins(*at)).map(|at| {
+            div().absolute().top_0().h_full().w(px(1.0)).left(px(at as f32 * Pager::PITCH - GAP / 2.0 - 0.5)).bg(theme.card_border)
+        });
+        let cards_row = div().relative().flex().flex_none().items_start().gap(px(GAP)).children(shown.iter().enumerate().map(|(at, card)| {
+            let picture = mock(&blocks, &Theme::from_scheme(card.scheme));
+            div()
+                .w(px(CARD))
+                .flex_none()
+                .flex()
+                .justify_center()
+                .overflow_hidden()
+                .child(self.preset_stop("look", &group, at, card.chosen, at == stop, Some(card.try_as), Some(CARD), picture, cx))
+        }));
         // The strip is a row of its own, and the cards are one child of it that does not shrink to it: a scroll is as long as its children are, so a child as wide as the strip would leave nothing to scroll.
         let strip = div()
-            .id("theme-carousel")
+            .id(if mode == Appearance::Light { "theme-carousel-light" } else { "theme-carousel-dark" })
             .relative()
             .w_full()
             .flex()
             .overflow_x_scroll()
-            .track_scroll(&self.carousel.scroll)
-            .child(div().flex().flex_none().items_start().gap(px(GAP)).children(shown.iter().enumerate().map(|(at, card)| {
-                let picture = mock(&blocks, &Theme::from_scheme(card.scheme));
-                div().w(px(CARD)).flex_none().flex().justify_center().overflow_hidden().child(self.preset_stop("look", &group, at, card.chosen, at == stop, picture, cx))
-            })))
-            .child(self.carousel.driver());
-        let at = pager.page_at(self.carousel.offset());
+            .track_scroll(&carousel.scroll)
+            .child(div().flex().flex_col().flex_none().gap(px(controls::XS)).child(names).child(cards_row.children(lines)))
+            .child(carousel.driver());
+        let at = pager.page_at(carousel.offset());
         // The pockets wrap where there are more of them than the strip is wide (a narrow row with many looks), and the whole is never wider than three cards or than the line it is on.
-        let pockets = div().flex().flex_wrap().items_center().justify_center().max_w_full().children((0..pager.pages()).map(|page| self.pocket(page, page == at, cx)));
+        let pockets = div().flex().flex_wrap().items_center().justify_center().max_w_full().children((0..pager.pages()).map(|page| self.pocket(mode, page, page == at, cx)));
         div()
             .flex()
             .flex_col()
@@ -278,22 +335,30 @@ impl SettingsView {
             .max_w_full()
             .min_w_0()
             // The name stands on a box around the strip and not in it: a mark that is a child of a scroll moves with what is scrolled, and what a script asks for is the window of the strip.
-            .child(named(div().relative().w_full().child(strip), || "theme-carousel".to_string()))
+            .child(named(div().relative().w_full().child(strip), move || format!("theme-carousel-{side}")))
             .child(pockets)
     }
 
     /// One pocket: a slot that is a press away from its page, and in it a dot that is lit for the page in view, with a glow, and fades in or out as the page changes.
-    fn pocket(&self, page: usize, lit: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn pocket(&self, mode: Appearance, page: usize, lit: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
+        let side = mode_word(mode);
+        let light = mode == Appearance::Light;
         let (on, off) = (theme.text, design::fade(theme.text_faint, 0.8));
         let (from, to) = if lit { (off, on) } else { (on, off) };
         let dot = widgets::dot(to, DOT).when(lit, |dot| {
             dot.shadow(vec![gpui_kit::BoxShadow { color: Hsla { a: 0.5, ..on }, offset: point(px(0.0), px(0.0)), blur_radius: px(GLOW), spread_radius: px(0.0), inset: false }])
         });
-        let dot = widgets::eased(widgets::moves(), dot, ("theme-pocket-dot", page * 2 + usize::from(lit)), LIGHT.time, move |dot: Div, done| dot.bg(mix(from, to, LIGHT.curve.at(done))));
+        let dot = widgets::eased(
+            widgets::moves(),
+            dot,
+            (if light { "theme-pocket-dot-light" } else { "theme-pocket-dot-dark" }, page * 2 + usize::from(lit)),
+            LIGHT.time,
+            move |dot: Div, done| dot.bg(mix(from, to, LIGHT.curve.at(done))),
+        );
         named(
             div()
-                .id(("theme-pocket", page))
+                .id((if light { "theme-pocket-light" } else { "theme-pocket-dark" }, page))
                 .w(px(POCKET))
                 .h(px(POCKET))
                 .flex_none()
@@ -302,27 +367,55 @@ impl SettingsView {
                 .justify_center()
                 .cursor_pointer()
                 .child(dot)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.carousel_page(page, cx))),
-            move || format!("theme-pocket-{page}"),
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.carousel_page(mode, page, cx))),
+            move || format!("theme-pocket-{side}-{page}"),
         )
         .into_any_element()
     }
 
-    /// The line of the dump that tells a script where the strip stands: the page in view and how many there are, how many looks, and the one in use. Empty where the page is not open.
-    pub(super) fn carousel_line(&self) -> String {
+    /// The lines of the dump that tell a script where each strip stands: the page in view and how many there are, how many looks and how they are grouped, the look in use, and
+    /// `active` for the mode that the window is in; and the words of each heading. Empty where the page is not open.
+    pub(super) fn carousel_lines(&self, cx: &gpui_kit::App) -> String {
         if self.page != Page::Appearance {
             return String::new();
         }
-        let shown = cards(self.chosen);
-        let pager = self.carousel.pager(shown.len());
-        let lit = shown.iter().find(|card| card.chosen).map_or("none", |card| card.scheme.id);
-        format!("  theme carousel: page {} of {}, {} looks, in use {lit}\n", pager.page_at(self.carousel.offset()) + 1, pager.pages(), shown.len())
+        let (active, wears) = (self.active_mode(cx), self.wears_now());
+        let mut out = String::new();
+        for mode in MODES {
+            let shown = cards(mode, wears);
+            let pager = self.carousel_of(mode).pager(shown.len());
+            let lit = shown.iter().find(|card| card.chosen).map_or("none", |card| card.scheme.id);
+            let groups: Vec<String> = [Group::Custom, Group::Default, Group::BuiltIn]
+                .iter()
+                .map(|group| format!("{group:?} {}", shown.iter().filter(|card| card.group == *group).count()).to_lowercase())
+                .collect();
+            out.push_str(&format!(
+                "  theme carousel {}: page {} of {}, {} looks ({}), in use {lit}{}\n",
+                mode_word(mode),
+                pager.page_at(self.carousel_of(mode).offset()) + 1,
+                pager.pages(),
+                shown.len(),
+                groups.join(", "),
+                if mode == active { ", active" } else { "" },
+            ));
+            out.push_str(&format!("  theme heading {}: {}\n", mode_word(mode), mode_words(mode, mode == active, wears)));
+        }
+        out
     }
 
-    /// A press on a pocket: the strip goes to that page.
-    pub(super) fn carousel_page(&mut self, page: usize, cx: &mut Context<Self>) {
-        let pager = self.carousel.pager(cards(self.chosen).len());
-        self.carousel.go_to(page, pager, true);
+    /// A press on a pocket: the strip of that mode goes to that page.
+    pub(super) fn carousel_page(&mut self, mode: Appearance, page: usize, cx: &mut Context<Self>) {
+        let pager = self.carousel_of(mode).pager(cards(mode, self.wears_now()).len());
+        self.carousel_of(mode).go_to(page, pager, true);
         cx.notify();
     }
+}
+
+/// The words of a mode's heading: `Light Mode`, or `Dark Mode — Active` and, for the mode the window is in, the name of the look that it wears after a dot.
+pub(super) fn mode_words(mode: Appearance, active: bool, wears: Wears) -> String {
+    let mut words = if mode == Appearance::Light { tr!("Light Mode") } else { tr!("Dark Mode") }.to_string();
+    if active {
+        words = format!("{words} \u{2014} {} \u{b7} {}", tr!("Active"), label(worn_in(mode, wears)));
+    }
+    words
 }

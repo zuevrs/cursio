@@ -14,13 +14,10 @@ general	-	Ask before closing a running terminal
 general	-	Ask before unpinning a tab
 general	-	Hide emails and custom model names
 appearance	-	Theme
-appearance	-	Color scheme
 appearance	-	Tabs
 appearance	-	Interface size
 appearance	-	Density
 appearance	-	Pane style
-appearance	-	Light
-appearance	-	Dark
 appearance	-	Agent icons
 appearance	-	Tab icon colour
 appearance	-	Shell icons

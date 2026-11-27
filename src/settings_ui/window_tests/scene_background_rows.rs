@@ -84,7 +84,7 @@ fn each_scene_of_a_plugin_has_a_preview_before_its_name_and_the_list_without_sce
     into_view(cx, handle, &view, "select-thread-background");
     click(cx, handle, "select-thread-background");
     let boxes = drawn(cx, handle);
-    // The page has other lists with a swatch before each look (`select-scheme-dark-lead`), so it is the names of this one that are looked at.
+    // The page may have other lists with a swatch before each look, so it is the names of this one that are looked at.
     let ours = |name: &String| name.contains("thread-background") && name.ends_with("-lead");
     assert!(!boxes.0.keys().any(ours), "no box before a name where there is nothing to show: {:?}", boxes.0.keys().filter(|name| ours(name)).collect::<Vec<_>>());
     assert!(boxes.has(&row_of("Glyphs")) && boxes.has(&row_of("Dusk")), "the five words of the window are in the list as they were");

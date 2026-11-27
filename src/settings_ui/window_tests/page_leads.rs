@@ -85,13 +85,12 @@ fn the_first_card_of_three_pages_has_its_label_over_it_with_the_card_close_under
     }
 }
 
-/// The three rows of Appearance that had no line under their title say what they are for, and the search reads the same words.
+/// The two rows of Appearance that had no line under their title say what they are for, and the search reads the same words.
 #[gpui_kit::test]
-fn the_three_rows_of_appearance_that_had_no_line_say_what_they_are_for_and_the_search_reads_it(cx: &mut TestAppContext) {
+fn the_two_rows_of_appearance_that_had_no_line_say_what_they_are_for_and_the_search_reads_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     drawn(cx, handle);
     for (title, said) in [
-        ("Color scheme", terminal_page::COLOR_SCHEME_ABOUT),
         ("Tabs", terminal_page::TABS_ABOUT),
         ("Interface size", terminal_page::INTERFACE_SIZE_ABOUT),
     ] {
