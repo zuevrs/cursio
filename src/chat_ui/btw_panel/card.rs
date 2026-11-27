@@ -237,7 +237,12 @@ impl BtwCard {
             return false;
         }
         self.ui.start_over();
-        let sent = self.go(text, None, cx);
+        let sent = self.go(text.clone(), None, cx);
+        if !sent {
+            // It did not go (the link is down, or a sign-in goes on) and the card says so under its list: the words are the person's, and they stay in the field of the card, where Return
+            // asks them again, as the words of a `/btw` stay in the field of the card of a fork (`SideCard::ask_with`). The caller has let go of them in the Thread's own field.
+            self.field.update(cx, |field, cx| field.set_value(text, window, cx));
+        }
         window.focus(&self.field_focus, cx);
         sent
     }
@@ -649,6 +654,16 @@ impl BtwCard {
     /// The topics before the one that is shown, as the list has them: the question each began with and how it ended.
     pub(in crate::chat_ui) fn earlier_shown(&self, cx: &App) -> Vec<(String, &'static str)> {
         self.body(cx).earlier.into_iter().map(|row| (row.question, row.state.word())).collect()
+    }
+
+    /// What the field of the card holds.
+    pub(in crate::chat_ui) fn field_words(&self, cx: &App) -> String {
+        self.field.read(cx).value().to_string()
+    }
+
+    /// What the card says under its list of what was typed and did not go.
+    pub(in crate::chat_ui) fn said_under(&self) -> Option<String> {
+        self.said.as_ref().map(ToString::to_string)
     }
 }
 
