@@ -646,8 +646,9 @@ impl ChatView {
             .with_log_room(room)
             .with_kind(move |row, cx| kinds.read_with(cx, |this, cx| this.row_kind(row, cx)).unwrap_or("other"))
             .with_jump_button_label(tr!("Back to the latest"))
-            // The pill comes up and goes down over `Tempo::LEAVE`; where motion is not wanted it is there or not.
-            .with_jump_button_transition(if widgets::moves() { widgets::Tempo::LEAVE.time } else { Duration::ZERO })
+            // The pill comes up and goes down over `Tempo::ARRIVE` (the table's `normal`, the one fade that the button of Cursor's Thread has both ways); where motion is not
+            // wanted it is there or not.
+            .with_jump_button_transition(if widgets::moves() { widgets::Tempo::ARRIVE.time } else { Duration::ZERO })
             .with_jump_button_renderer(move |button| {
                 let anchor = widgets::Anchor::default();
                 let mut button = button

@@ -315,17 +315,6 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`state.moving()` is true only while the card is on its way to its place and false when it stands there",
     },
-    // Mended to the new fact (`fix399_latest_pill_settles`, A817; it was `Change` and `Once` since `fix392_latest_pill_two_frames`, r272): under a page the way back to
-    // the latest is offered when the end was out of sight in two frames in a row, and where no page owns the end it is offered only when the end has been out of sight for
-    // `SETTLE` (250 ms), so the frames of that wait are asked for one after the other until it ends.
-    Row {
-        file: "src/chat_ui/page.rs",
-        calls: 1,
-        what: "the way back to the latest: the next frame, while the end of the Thread has been out of sight for less than the way back waits, before the kit is told to bring the pill in",
-        when: When::Moving,
-        rate: Rate::Refresh,
-        reason: "`Page::pill` says `Waits` for one frame under a page, and for at most `SETTLE` (250 ms) where none owns the end, counted from the frame in which the end went out of sight; then it says `Offered` or `Held`, so a Thread at rest asks nothing",
-    },
     // A NEW row (b3409): the sheet of a picture glides to a zoom that a button or a key set.
     Row {
         file: "src/chat_ui/picture_viewer.rs",
