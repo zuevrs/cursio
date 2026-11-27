@@ -100,8 +100,9 @@ pub static ENTRIES: &[Entry] = &[
     keys("thread-page-down", &[at(CHAT, &["pagedown"])]),
     keys("thread-start", &[at(CHAT, &["home"])]),
     keys("thread-end", &[at(CHAT, &["end"])]),
-    // Alt-Shift-Tab is the switcher that Windows keeps for itself (`SYSTEM` in `windows_tests`) and Control-Shift-Tab is the list of the least recent agents (rule 5), so a PC has no free chord for it here.
-    no_key("chat-field-back", #[cfg(test)] "alt-shift-tab is the switcher that windows keeps for itself and control-shift-tab is the list of the least recent agents so a person gives it a key on the keyboard page"),
+    // The Mac's Option-Shift-Tab has no Command in it, so rule 6 would keep it, but Alt-Shift-Tab is the switcher that Windows keeps for itself (`SYSTEM` in `windows_tests`) and Control-Shift-Tab is the list of the least
+    // recent agents (rule 5). So a PC takes Alt-Shift-K, one of the three letters that are still free (I, K and Y): the field is under the chips and the strip of messages, and K is `up` in the editors that move by letters.
+    keys("chat-field-back", &[at(CHAT, &["alt-shift-k"])]),
     keys("select-last-output", &[at(TERMINAL, &["ctrl-alt-up"])]),
     keys("copy-last-output", &[at(TERMINAL, &["ctrl-shift-u"])]),
     keys("select-block-output", &[at(TERMINAL, &["ctrl-alt-down"])]),

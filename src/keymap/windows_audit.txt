@@ -15,7 +15,7 @@ thread-page-up | Chat: pageup | Chat: pageup
 thread-page-down | Chat: pagedown | Chat: pagedown
 thread-start | Chat: home cmd-shift-up | Chat: home
 thread-end | Chat: end cmd-shift-down | Chat: end
-chat-field-back | Chat: alt-shift-tab | no key: alt-shift-tab is the switcher that windows keeps for itself and control-shift-tab is the list of the least recent agents so a person gives it a key on the keyboard page
+chat-field-back | Chat: alt-shift-tab | Chat: alt-shift-k
 select-last-output | Terminal: cmd-shift-up | Terminal: ctrl-alt-up
 copy-last-output | Terminal: cmd-shift-c | Terminal: ctrl-shift-u
 select-block-output | Terminal: cmd-shift-down | Terminal: ctrl-alt-down
