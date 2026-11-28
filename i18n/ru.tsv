@@ -1343,6 +1343,7 @@ Last used	Использованный последним
 # Settings: Usage and limits, Accounts, About, Diagnostics, macOS permissions, the SSH agent and the schemes of your own (src/settings_ui/accounts_page.rs, subscriptions_page.rs, about_*.rs, diagnostics_page.rs, permissions_*.rs, ssh_agent_block.rs, own_themes.rs, theme_*.rs)
 Reading the accounts.	Читаем аккаунты.
 No accounts yet. Add one under an agent on the Agents page, and it stands here with how much of its limits it has used.	Аккаунтов пока нет. Добавьте аккаунт у агента на странице «Агенты», и он появится здесь вместе с тем, какая часть его лимитов использована.
+Accounts are for switching between logins of one agent; the limits of the agent you are signed in to are on the Usage and limits page.	Аккаунты нужны, чтобы переключаться между входами одного агента; лимиты агента, в которого вы вошли, смотрите на странице «Использование и лимиты».
 In use	Используется
 Next in line	Следующий по очереди
 Sign in again	Войти снова
