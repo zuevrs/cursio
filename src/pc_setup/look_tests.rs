@@ -208,7 +208,7 @@ mod program {
 
     /// Runs `sh -c script`, again where the system could not start it a moment ago (a test run with many others at once can be refused a new process now and then).
     fn ran(script: &str, envs: &[(&str, String)], limit: Duration) -> Option<String> {
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let deadline = Instant::now() + crate::testkit::slack_for(Duration::from_secs(20));
         loop {
             if let Some(said) = probe::run(Path::new("/bin/sh"), &["-c", script], envs, limit) {
                 return Some(said);
@@ -230,7 +230,7 @@ mod program {
     fn a_program_that_does_not_end_in_time_is_stopped_and_gives_nothing() {
         // A try that is refused a process at once says nothing either, so only a try that took its whole time is the one that shows it.
         let mut waited = Duration::ZERO;
-        for _ in 0..40 {
+        for _ in 0..40 * crate::testkit::slack() as usize {
             let started = Instant::now();
             assert_eq!(probe::run(Path::new("/bin/sh"), &["-c", "exec sleep 30"], &[], Duration::from_millis(300)), None);
             waited = started.elapsed();
@@ -240,7 +240,8 @@ mod program {
             std::thread::sleep(Duration::from_millis(50));
         }
         assert!(waited >= Duration::from_millis(300), "the program was started");
-        assert!(waited < Duration::from_secs(15), "and stopped, not waited for");
+        // Under the thirty seconds that the program itself sleeps, however slow the machine: a call that waited them out is what this tells from one that was stopped.
+        assert!(waited < crate::testkit::slack_below(Duration::from_secs(15), Duration::from_secs(30)), "and stopped, not waited for");
     }
 
     #[test]
