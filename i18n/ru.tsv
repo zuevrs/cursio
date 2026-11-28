@@ -4009,6 +4009,7 @@ Account {profile} is made and not switched to. {}	Аккаунт {profile} со�
 A name, like work	Имя, например work
 The account was not made: {why}	Аккаунт не создан: {why}
 Move to the next account at a limit	Переходить на следующий аккаунт при достижении лимита
+A vendor may read logins that take turns at a limit as misuse. Turn this on only if the terms of the vendor allow it.	Поставщик может счесть злоупотреблением, когда входы сменяют друг друга при лимите. Включайте это, только если условия поставщика это позволяют.
 
 # Settings: src/settings_ui/catalogue_page/find.rs
 Find an agent	Найти агента
