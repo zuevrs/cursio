@@ -442,7 +442,6 @@ mod foot_band;
 mod foot_one_place;
 mod files_strip_docked;
 mod files_chip_ink;
-mod foot_chip_fade;
 mod needs_the_person;
 mod pointer_again;
 mod live_line_stop;

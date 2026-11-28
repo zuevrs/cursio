@@ -173,8 +173,9 @@ pub(super) const LABEL: f32 = super::ROW;
 pub(super) const SIDE: f32 = 10.0;
 const LETTER: f32 = 0.6 * LABEL;
 pub(super) const LEAD: f32 = 15.0;
-/// What is between two chips.
-pub(super) const GAP: f32 = 8.0;
+/// What is between two chips: 4, as in Cursor's row of pills over its follow-up field (`ScrollingPillRow`, `row: gap: var(--cursor-spacing-1)`, ui_kit/m03933, the row of the follow-up header,
+/// commands_keys/m08831). It was 8, which read as a row of separate buttons and not as one row of pills.
+pub(super) const GAP: f32 = 4.0;
 /// What the working line keeps of the row when it stands in it: it shrinks to this and no further before a chip is folded.
 pub(super) const PILL_LEAST: f32 = 116.0;
 

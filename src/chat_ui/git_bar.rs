@@ -184,7 +184,8 @@ impl ChatView {
         let theme = self.theme;
         let view = cx.entity().downgrade();
         let step = bar.step;
-        let words = div().flex_none().whitespace_nowrap().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(bar.words.clone()));
+        // The words are set in the size of the words of the other pills of the row (`foot_row::LABEL`), as the button after them is.
+        let words = div().flex_none().whitespace_nowrap().text_size(px(super::foot_row::LABEL)).text_color(dim(theme)).child(SharedString::from(bar.words.clone()));
         if bar.busy {
             return named(div().flex_none().h(px(PILL)).flex().items_center().px(px(S2)).child(words), || "chat-git-bar".to_string()).into_any_element();
         }

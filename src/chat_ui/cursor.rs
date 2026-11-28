@@ -1716,22 +1716,34 @@ impl ChatView {
         let ground = field_ground(theme);
         let view = cx.entity().downgrade();
         if let Some(bar) = git.bar.as_ref() {
-            // The words of the line and its one button, in the box of a pill of the row over the card (`foot_chips`): an outline pill of the height of the others, on the field's own ground.
-            let line = div().flex_none().h(px(super::foot_chips::POD)).flex().items_center().pl(px(S3)).rounded(px(design::R_CONTROL)).border_1().border_color(theme.outline_of(ground)).child(self.git_line(bar, cx));
+            // The words of the line and its one button, in the frame of a pill of the row over the card (`foot_chips::pill_frame`): the height, the corner and the rim of the others, and the room before
+            // the words that they have; the button at the end brings the room that it has, so the frame holds no padding at that end.
+            let line = div()
+                .flex_none()
+                .h(px(super::foot_chips::POD))
+                .flex()
+                .items_center()
+                .pl(px(super::foot_row::SIDE))
+                .rounded(px(design::R_CONTROL))
+                .edged(super::foot_chips::pill_rim(theme))
+                .child(self.git_line(bar, cx));
             acts.changes = Some((format!("{} {}", bar.words, bar.step.label()), line.into_any_element()));
         }
         if wants.commit {
-            let look = ButtonCustomVariant::new(cx).color(ground).foreground(theme.text).hover(theme.pill_hover).active(crate::design::press(&theme));
+            // An outline pill as the others of the row (`foot_chips`): no fill at rest, the one wash of a lit pill under the pointer and while it is pressed, the rim of the row, and the room of the
+            // row's frame less the point that its border takes.
+            let wash = super::foot_chips::chip_wash(&theme);
+            let look = ButtonCustomVariant::new(cx).color(gpui_kit::Hsla { a: 0.0, ..ground }).foreground(theme.text).hover(wash).active(wash);
             let pill = Button::new("chat-above-commit-pill")
                 .custom(look)
                 .compact()
                 .with_size(Size::XSmall)
                 .h(px(super::foot_chips::POD))
-                .px(px(S3))
+                .px(px(super::foot_row::SIDE - 1.0))
                 .rounded(px(design::R_CONTROL))
-                .text_size(px(META))
+                .text_size(px(super::foot_row::LABEL))
                 .border_1()
-                .border_color(theme.outline_of(ground))
+                .border_color(super::foot_chips::pill_rim(theme))
                 .dropdown_caret(true);
             let halfway = self.halfway_now(cx);
             if halfway.is_none() {
@@ -1770,24 +1782,12 @@ impl ChatView {
         }
         if let Some((url, host_port)) = localhost {
             let open_browser = view.clone();
+            // The pill of the row (`foot_chips`): its frame, no fill at rest, the one wash and the full ink of the words under the pointer, as the count chips have them.
             let preview = named(
-                div()
-                    .id("chat-above-localhost-pill")
-                    .flex_none()
-                    .h(px(super::foot_chips::POD))
-                    .px(px(S3))
-                    .flex()
-                    .items_center()
-                    .gap(px(S2))
-                    .rounded(px(design::R_CONTROL))
-                    .bg(ground)
-                    .border_1()
-                    // accent: press — the edge round the browser line's chip
-                    .border_color(theme.accent.opacity(0.38))
-                    .text_size(px(META))
-                    .text_color(theme.text)
+                super::foot_chips::lit_chip(super::foot_chips::pill_frame(theme).id("chat-above-localhost-pill"), theme, false)
+                    .text_size(px(super::foot_row::LABEL))
+                    .text_color(super::foot_chips::chip_ink(theme, false))
                     .cursor_pointer()
-                    .hover(|style| style.bg(theme.pill_hover))
                     .tooltip(widgets::tip_with(tr!("Open in built-in Browser").to_string(), url.clone(), theme))
                     .on_click(move |_: &ClickEvent, _, cx| {
                         let url = url.clone();

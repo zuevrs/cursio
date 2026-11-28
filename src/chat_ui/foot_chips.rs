@@ -83,35 +83,54 @@ pub(super) fn clear_over(line: Option<gpui_kit::Bounds<gpui_kit::Pixels>>, row: 
     if line.origin.y < edge && line.bottom() > edge { f32::from(edge - line.origin.y) + POD_AIR } else { 0.0 }
 }
 
-/// What a count chip is filled with where it stands, at rest or open. At rest nothing: it is an outline pill on the ground of the Thread; the fill of a picked choice while its tray is open (`foot_toggle`).
+// ---- the pill of the row: Cursor's outline `Pill`, as numbers -------------------------------------------------------------------------------------------------------------------------------
+//
+// A pill over the field is the `Pill` of Cursor's ui_kit in its outline variant (ui_kit/m03061_Pill.tsx.js), in the box that its follow-up header gives it (`pillRoot` of
+// composer/m09032_subagent-tray.surfaces.react.js.js): the count chips here, the `+N` chip and the pills of the folder (`cursor.rs`: the line of git, the commit pill, the server's) take their
+// frame, rim, inks and fill from this block and have none of their own (his A1159b: the chips were not Cursor's). What is not read in Cursor's code is marked `?` in the doc of its number.
+
+/// How much of the text's ink a lit pill is filled with: Cursor's `--cursor-bg-tertiary`, 8 per cent of its base ink (tokens.tsv:251). It is the fill of an outline pill under the pointer
+/// (stylex/m01999_non-filled-button `outline`: `background: transparent`, hover `--cursor-bg-tertiary`), while the pill is the open one (`hbe.engaged`, stylex/m01991: the very fill of the hover) and
+/// while it is pressed (`:active` takes `--ui-button-bg-active`, which falls back to the hover's, stylex/m01991 `appearance`). The chips had three: a hover of 38 of 255, the picked step of 47 while open and
+/// a press of 58, on the dark pane. The Light value of Cursor's base ink is `?` (the extraction holds the dark root), so the same share of ours is taken.
+pub(super) const PILL_WASH: f32 = 0.08;
+
+/// The one fill of a lit pill (`PILL_WASH`): the text's ink at that share of an alpha, laid over whatever the pill stands on, as Cursor's is.
+pub(super) fn chip_wash(theme: &Theme) -> gpui_kit::Hsla {
+    crate::theme::wash_of(theme.text, PILL_WASH)
+}
+
+/// What a pill is filled with where it stands: nothing at rest, since it is an outline pill on the ground of the Thread, and the one fill while its tray is open (`foot_toggle`).
 pub(super) fn chip_fill(theme: &Theme, open: bool) -> Option<gpui_kit::Hsla> {
-    open.then(|| design::selected(theme, Tone::Raised))
+    open.then(|| chip_wash(theme))
 }
 
-/// What the box of a count chip is filled with while the pointer is on it: the wash of a hover, which is the box that a press takes, and the picked step where the chip is
-/// open (a pointer on it does not take that away).
-pub(super) fn chip_wash(theme: &Theme, open: bool) -> gpui_kit::Hsla {
-    if open { design::selected(theme, Tone::Raised) } else { design::hover(theme, Tone::Raised) }
+/// The rim of a pill: one point in Cursor's `--cursor-stroke-secondary` (`border: 1px solid`, stylex/m01999 `outline`), which on its glass is white at 16 per cent, 58 of 255 on its dark pane. In this window it is the
+/// line that the field has at rest (`composer_border_colors`), 58 as well, so that the row and the field stand as one family; the pills take it from here and not from the field, because Cursor's field has
+/// a softer line of its own at rest (`--cursor-stroke-tertiary`, 42) which this window does not take (the field's edge is the design's one, `Theme::outline_of`).
+pub(super) fn pill_rim(theme: Theme) -> gpui_kit::Hsla {
+    theme.outline_of(field_ground(theme))
 }
 
-/// The ink of the words of a count chip: the quiet ink of the Thread (`dim`, the one that the working line beside it is set in; Cursor's `--cursor-icon-secondary`) at rest, and
-/// the text's own while the pointer is on it or its tray is open (Cursor: the label's opacity goes from .8 to 1).
+/// The ink of the words of a pill: the quiet ink of the Thread (`dim`, the one that the working line beside it is set in; Cursor's `KTi.secondary`, `--cursor-text-secondary`, stylex/m01990) at rest, and the
+/// text's own while the pointer is on it or its tray is open (`--cursor-text-primary` on hover and when engaged; Cursor eases it over 100 ms, `transition-property: color`, ui_kit/m03061 base).
 pub(super) fn chip_ink(theme: Theme, lit: bool) -> gpui_kit::Hsla {
     if lit { theme.text } else { dim(theme) }
 }
 
-/// What lights a chip, as the rows that are pointed at in the rest of the window are lit: the fill of a picked choice while its tray is open (`chip_fill`); the wash of a hover, which comes up over
-/// the pointer's arrival and goes down over its leaving where the chip is not open and motion is wanted (`controls::fade_hover`, ending on `chip_wash`, the recipe's own colour), and which is laid
-/// at once where the chip is open (it is the picked step under the pointer) or motion is not wanted; and the words in the full ink under the pointer. The chip is given its corners first and its
-/// children after: the wash is laid by a first child that lies under them.
-fn lit_chip(chip: gpui_kit::Stateful<Div>, theme: Theme, open: bool) -> gpui_kit::Stateful<Div> {
-    let pointed = chip_ink(theme, true);
-    let chip = chip.when_some(chip_fill(&theme, open), |chip, fill| chip.bg(fill));
-    if open || !widgets::moves() {
-        chip.hover(move |style| style.bg(chip_wash(&theme, open)).text_color(pointed)).pressed_tone(&theme, Tone::Raised)
-    } else {
-        chip.eased_hover_press_tone(&theme, Tone::Raised).hover(move |style| style.text_color(pointed))
-    }
+/// What lights a pill: the one fill under the pointer, laid at once (Cursor changes the background of a pill without a transition: its `transition-property` is `color` alone, ui_kit/m03061 base rows
+/// 7238-7240), the same fill where its tray is open, and the same again while the button is down (a press adds no step of its own, and no scale of .98 as Cursor's has, `stylex/m01998_press`: GPUI has no
+/// way to give a box one); and the words in the full ink under the pointer.
+pub(super) fn lit_chip(chip: gpui_kit::Stateful<Div>, theme: Theme, open: bool) -> gpui_kit::Stateful<Div> {
+    let (wash, pointed) = (chip_wash(&theme), chip_ink(theme, true));
+    chip.when_some(chip_fill(&theme, open), |chip, fill| chip.bg(fill)).hover(move |style| style.bg(wash).text_color(pointed))
+}
+
+/// The frame of a pill of the row, whatever it holds: `POD` high, `foot_row::SIDE` of room at each side of what it holds, the corner of a control (`design::R_CONTROL`, 10: what his picture of Cursor's pill measures,
+/// a rim-centre radius of 19 pixels at two to the point; the code of 3.31.11 says a capsule or 8, `rounded` of m03061:149 and m01992, and his picture is followed), the rim (`pill_rim`) and no fill. What is in it is
+/// one row, a leading dot first and the words after it a `S2` away (Cursor's 4 of `pillRoot` and 4 of `pillLeading`, m09032, together 8).
+pub(super) fn pill_frame(theme: Theme) -> Div {
+    div().flex_none().h(px(POD)).px(px(foot_row::SIDE)).flex().items_center().gap(px(S2)).rounded(px(design::R_CONTROL)).edged(pill_rim(theme))
 }
 
 /// What the chips were told to wear in the frames drawn since `forget_chips`, by their names: the ink of the words at rest, the ink under the pointer and the fill at rest. The test
@@ -162,15 +181,29 @@ fn pill_slot(pill: AnyElement) -> Div {
     div().flex().min_w_0().child(pill)
 }
 
-/// The colour of a dot on a chip: the tokens for dots.
+/// The hues of a status dot on a pill, as Cursor's `Badge` has them in its dark look: the warning where a helper asks the person (`--cursor-bg-warning-primary`, F69F16: tokens.tsv:253), the error where one
+/// failed (`--cursor-bg-danger-primary`, FF6161: :144) and the success where one is done (`--cursor-added`, 41CB7E: :111; his picture of Cursor's `Agents 1` has the dot at 65,210,126). Their Light values are `?`
+/// (the extraction holds the dark root): on a light pane each is taken toward the text until it reads `DOT_LEAST`, keeping its hue as far as that allows. The theme's own `waiting`, `danger` and `done` are
+/// the tones that WORDS and the marks of other places are made from, and the Glass makes the word of a failure the palest pink (255,208,205), which as a dot on the pane read as a white one.
+const HUE_WAITING: u32 = 0xF69F16;
+const HUE_DANGER: u32 = 0xFF6161;
+const HUE_DONE: u32 = 0x41CB7E;
+
+/// The least that a dot, which is a sign and no word, reads on the pane: 3 : 1, the floor of a part of a control (`field::working::SIGN_FLOOR`).
+const DOT_LEAST: f32 = 3.0;
+
+/// The colour of a dot on a pill: the hue of its state (`HUE_WAITING`, `HUE_DANGER`, `HUE_DONE`), and for work the colour that tells work everywhere (`Theme::working`).
 pub(super) fn dot_ink(dot: Dot, theme: Theme) -> gpui_kit::Hsla {
-    match dot {
-        Dot::Waiting => theme.waiting,
-        Dot::Danger => theme.danger,
-        // How work is told everywhere (`Theme::working`), and what a helper that is over is (`mark::Status::Unseen`'s dot).
-        Dot::Working => theme.working(),
-        Dot::Done => theme.done,
-    }
+    let hue = match dot {
+        Dot::Waiting => HUE_WAITING,
+        Dot::Danger => HUE_DANGER,
+        Dot::Done => HUE_DONE,
+        // How work is told everywhere (`Theme::working`): a helper that works has no live line of its own to move, and the dot stands still (his A829: one thing moves for the Thread in front).
+        Dot::Working => return theme.working(),
+    };
+    let hue = gpui_kit::Hsla::from(gpui_kit::rgb(hue));
+    let ground = pane(theme);
+    (0..=10).map(|step| mix(hue, theme.text, step as f32 / 10.0)).find(|tried| crate::theme::contrast(*tried, ground) >= DOT_LEAST).unwrap_or(theme.text)
 }
 
 impl ChatView {
@@ -315,8 +348,6 @@ impl ChatView {
         // A hidden box is measured all the same, so the probe is told that it is drawn at nothing: that is how a test and a script see that it is not
         // there to be pressed.
         let opacity = if held_back { 0.0 } else { 1.0 };
-        // The outline of a pill is the edge that the field has at rest, so that the two are one family.
-        let edge = composer_border_colors(self.active_mode_tone(cx), self.theme).0;
         // The way out of a turn that failed stands over the field of itself, as the tray of a chip does, in the place that a tray has. It gives way to what the person asks
         // for: the tray that a chip opens, the Thread's own question and the list of names; it is there again when they are gone (`error_card`).
         let error_card = if asking || held_back { None } else { self.error_card(cx) };
@@ -335,8 +366,8 @@ impl ChatView {
             });
             return Foot { line, card };
         }
-        let chips: Vec<AnyElement> = row.chips.iter().map(|chip| self.chip_element(chip, open == Some(Slot::Chip(chip.kind)), edge, &mut acts, cx)).collect();
-        let more = row.more.map(|more| self.more_chip(more, open == Some(Slot::More), edge, cx));
+        let chips: Vec<AnyElement> = row.chips.iter().map(|chip| self.chip_element(chip, open == Some(Slot::Chip(chip.kind)), &mut acts, cx)).collect();
+        let more = row.more.map(|more| self.more_chip(more, open == Some(Slot::More), cx));
         let body: Option<Vec<AnyElement>> = match open {
             Some(Slot::Chip(Kind::Plan)) => plan.card.map(|card| vec![card]),
             // The helpers of the agents: the roster of the subagents and the panes the Thread started, in the ground of a tray (`chrome`; the rows have no frame of their own, `family_bar`).
@@ -346,7 +377,7 @@ impl ChatView {
             }
             Some(Slot::Chip(Kind::Queue)) => self.queued_strip(cx).map(|strip| vec![strip]),
             Some(Slot::Chip(Kind::Files)) => self.suggestions_card(files, error, cx).map(|card| vec![card]),
-            Some(Slot::More) => Some(vec![self.more_card(&row, edge, &mut acts, cx)]),
+            Some(Slot::More) => Some(vec![self.more_card(&row, &mut acts, cx)]),
             // What the agent left running lists its programs, each with its Stop (`running_card.rs`).
             Some(Slot::Chip(Kind::Running)) => Some(vec![self.running_card(cx)]),
             // The three that say how the folder stands have no card of their own: their press is what their pill did.
@@ -377,21 +408,21 @@ impl ChatView {
     }
 
     /// One chip of the row: a count that opens its tray (`Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`), or the pill that says how the folder stands, which
-    /// keeps its own press and its own names inside a box that is the chip's name. `edge` is the outline of a count chip.
-    fn chip_element(&self, chip: &Chip, open: bool, edge: gpui_kit::Hsla, acts: &mut Acts, cx: &mut Context<Self>) -> AnyElement {
+    /// keeps its own press and its own names inside a box that is the chip's name.
+    fn chip_element(&self, chip: &Chip, open: bool, acts: &mut Acts, cx: &mut Context<Self>) -> AnyElement {
         let piece = |taken: Option<AnyElement>| div().flex_none().children(taken);
         let kind = chip.kind;
         match kind {
-            Kind::Plan | Kind::Agents | Kind::Side | Kind::Queue | Kind::Files | Kind::Running => self.count_chip(chip, open, edge, cx),
+            Kind::Plan | Kind::Agents | Kind::Side | Kind::Queue | Kind::Files | Kind::Running => self.count_chip(chip, open, cx),
             Kind::Changes => named(piece(acts.changes.take().map(|(_, element)| element)), move || kind.probe().to_string()).into_any_element(),
             Kind::Ports => named(piece(acts.ports.take().map(|(_, element)| element)), move || kind.probe().to_string()).into_any_element(),
         }
     }
 
-    /// A chip that opens a tray: an outline pill `POD` high (Cursor's, a line of one point in the edge of the field and no fill at rest) with its words at `LABEL` in the quiet ink and `SIDE` at each
-    /// side, a dot before them only where the thing needs the person, the wash of a hover under the pointer, and the fill of a picked choice while its tray is open (`chip_fill`, `chip_wash`,
-    /// `chip_ink`). It is no stop of the Tab key: Tab belongs to the field and the terminal. The chip of a side opens no tray of the row: its press brings the side's own card back, where it was (b2677).
-    fn count_chip(&self, chip: &Chip, open: bool, edge: gpui_kit::Hsla, cx: &mut Context<Self>) -> AnyElement {
+    /// A chip that opens a tray: Cursor's outline pill (`pill_frame`, with no fill at rest) holding, in the order of Cursor's `Agents` pill, a dot where the thing needs the person or has a state to tell
+    /// (`dot_ink`) and then its words as ONE text, `label count`, at `LABEL` in the quiet ink; lit as `lit_chip` says. It is no stop of the Tab key: Tab belongs to the field and the terminal. The chip of a
+    /// side opens no tray of the row: its press brings the side's own card back, where it was (b2677).
+    fn count_chip(&self, chip: &Chip, open: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let kind = chip.kind;
         let dot = chip.dot.map(|dot| div().flex_none().child(widgets::dot(dot_ink(dot, theme), foot_row::DOT)));
@@ -400,17 +431,7 @@ impl ChatView {
         #[cfg(test)]
         CHIPS.with(|chips| chips.borrow_mut().insert(kind.probe().to_string(), (rest_ink, chip_ink(theme, true), chip_fill(&theme, open))));
         let at = self.pills.foot.files_at.clone();
-        let chip = div()
-            .id(("chat-foot-chip", kind as usize))
-            .relative()
-            .flex_none()
-            .h(px(POD))
-            .px(px(foot_row::SIDE))
-            .flex()
-            .items_center()
-            .gap(px(S2))
-            .rounded(px(design::R_CONTROL))
-            .edged(edge);
+        let chip = pill_frame(theme).id(("chat-foot-chip", kind as usize)).relative();
         let chip = lit_chip(chip, theme, open)
             .cursor_pointer()
             .text_size(px(foot_row::LABEL))
@@ -430,20 +451,10 @@ impl ChatView {
     }
 
     /// The chip that holds what did not fit (`+2`): it opens the tray that lists it.
-    fn more_chip(&self, more: foot_row::More, open: bool, edge: gpui_kit::Hsla, cx: &mut Context<Self>) -> AnyElement {
+    fn more_chip(&self, more: foot_row::More, open: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let dot = more.dot.map(|dot| div().flex_none().child(widgets::dot(dot_ink(dot, theme), 7.0)));
-        let chip = div()
-            .id("chat-foot-chip-more")
-            .relative()
-            .flex_none()
-            .h(px(POD))
-            .px(px(foot_row::SIDE))
-            .flex()
-            .items_center()
-            .gap(px(S2))
-            .rounded(px(design::R_CONTROL))
-            .edged(edge);
+        let dot = more.dot.map(|dot| div().flex_none().child(widgets::dot(dot_ink(dot, theme), foot_row::DOT)));
+        let chip = pill_frame(theme).id("chat-foot-chip-more").relative();
         let chip = lit_chip(chip, theme, open)
             .cursor_pointer()
             .text_size(px(foot_row::LABEL))
@@ -455,8 +466,8 @@ impl ChatView {
     }
 
     /// The tray of `+N`: one row for each chip that was folded, which is that chip as it would have stood in the row (a press on it does what it does there).
-    fn more_card(&self, row: &Row, edge: gpui_kit::Hsla, acts: &mut Acts, cx: &mut Context<Self>) -> AnyElement {
-        let rows: Vec<AnyElement> = row.folded.iter().map(|chip| self.chip_element(chip, false, edge, acts, cx)).collect();
+    fn more_card(&self, row: &Row, acts: &mut Acts, cx: &mut Context<Self>) -> AnyElement {
+        let rows: Vec<AnyElement> = row.folded.iter().map(|chip| self.chip_element(chip, false, acts, cx)).collect();
         self.chrome(div().w_full().min_w_0().p(px(S2)).flex().flex_col().items_start().gap(px(S1)).children(rows).into_any_element())
     }
 
