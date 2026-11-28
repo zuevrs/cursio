@@ -77,13 +77,15 @@ mod tests {
     #[test]
     fn a_banner_is_headed_with_the_name_of_the_window() {
         assert_eq!(DISPLAY_NAME, "Cursio");
-        // The title is asked for through `tr!` since the language layer reached `app.rs`; the table has no other word for the name (`i18n/ru.tsv` has no row for it),
-        // so in every language it is the name that a banner is headed with.
+        // The title is asked for through `tr!` since the language layer reached `app.rs`; the table has no other word for the name, so in every language it is the name
+        // that a banner is headed with. Mended to the new fact: the table has a row for the name now (the count of the Russian table owes one for every text that the code
+        // asks for), and the row says the name itself.
         assert!(
             include_str!("app.rs").contains(&format!("title: Some(tr!(\"{DISPLAY_NAME}\").into())")),
             "the window's title (`app.rs`) is not the name that a banner is headed with"
         );
-        assert!(!include_str!("../i18n/ru.tsv").lines().any(|line| line.starts_with(&format!("{DISPLAY_NAME}\t"))), "the table gives the name of the window another word");
+        let row = include_str!("../i18n/ru.tsv").lines().find(|line| line.starts_with(&format!("{DISPLAY_NAME}\t")));
+        assert_eq!(row, Some(format!("{DISPLAY_NAME}\t{DISPLAY_NAME}").as_str()), "the table gives the name of the window another word");
     }
 
     #[test]
