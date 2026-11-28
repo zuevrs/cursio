@@ -32,7 +32,7 @@ fn a_manager_with_helpers_is_one_nest_that_counts_them_and_those_that_ask() {
     let found = nests(&None, &tabs, 1, said);
     assert_eq!(
         found,
-        vec![Nest { head: 1, kids: vec![2, 3], away: vec![3], asking: 1, folded: true, key: (None, 10) }],
+        vec![Nest { head: 1, kids: vec![2, 3], away: vec![3], asking: 1, working: 1, folded: true, key: (None, 10) }],
         "one nest, two helpers, one of them asking: the one that asks stays a tab, the one that only works is behind the chip"
     );
 }
@@ -46,6 +46,7 @@ fn one_helper_that_asks_does_not_bring_the_other_four_out_of_the_chip() {
     assert_eq!(found[0].away, vec![2, 3, 5, 6], "the four that do not ask are behind the chip");
     assert_eq!(found[0].kids.len(), 5, "and the chip still counts all five");
     assert_eq!(found[0].asking, 1);
+    assert_eq!(found[0].working, 1, "and the chip knows that one of the helpers is at work, for the loader it shows when none asks");
     assert!(!crate::family::folded(&[Look::Idle, Look::Idle, Look::Waiting, Look::Working, Look::Idle], None), "the list's own rule is the other one and is not touched");
 }
 

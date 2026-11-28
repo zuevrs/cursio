@@ -1,7 +1,8 @@
 //! The helpers of a Manager in the horizontal strip (`design38_helpers_fold`, plan T3, b1693). A strip is a row of chips and cannot nest, as the vertical list does (`nest_rows.rs`), so a
-//! Manager whose helpers have tabs of their own has ONE chip after its tab: it says how many helpers there are and how many of them ask, and it opens a list of them. The tabs of the
-//! helpers that are quiet leave the strip and the ones that need a look stay in it, as a tab of their own (`strip_nest.rs` tells which, by the list's own rule); a helper that is in front
-//! is never put away. The fold is the list's and the Sessions panel's own memory (`family_open`): a press on the line of the list that folds or opens is seen in all three places.
+//! Manager whose helpers have tabs of their own has ONE chip after its tab: it says how many helpers there are and how many of them ask (or that they work), and it opens a list of them. The
+//! tabs of the helpers leave the strip and the ones that need a look stay in it, as a tab of their own, right after the chip, so that the Manager, its chip and those tabs are one run of
+//! chips with one hairline round them (`strip_nest.rs` tells which stay; `tabs::family_runs`, `strip_moves.rs`); a helper that is in front is never put away. The fold is the list's and the
+//! Sessions panel's own memory (`family_open`): a press on the line of the list that folds or opens is seen in all three places.
 //!
 //! The window works out the nests once for a frame (`refresh_strip_nests`, before the strip is asked what it shows) and keeps them by the number of the tab, so that what the keys and the
 //! notices ask (`tab_folded`) and what the strip draws (`strip_items`) are told by one answer without a window to ask.
@@ -9,16 +10,16 @@
 use super::nest_rows::helpers_words;
 use super::tab_words::state_word;
 use super::*;
-use crate::design::{self, Tone};
+use crate::design::Tone;
 use crate::strip_nest::{self, Nest};
 use std::cell::Cell;
 use std::rc::Rc;
 
 /// The layer the list of helpers is drawn in, which is also its probe name (the one place that keeps a menu of the bar: `show_tab_menu`).
 pub(super) const LAYER: &str = "strip-helpers-menu";
-/// What the chip is besides its words: the room round them, the gap and the chevron (`controls::chip`).
-const CHIP_BESIDES: f32 = 2.0 * controls::SM + controls::XS + controls::ICON_SMALL;
-/// What the dot and the number of the helpers that ask add to the chip.
+/// What the chip is besides its words: the room round them (`MD` at each end, as a tab's words have), the gap and the chevron (`controls::chip`).
+const CHIP_BESIDES: f32 = 2.0 * controls::MD + controls::XS + controls::ICON_SMALL;
+/// What the dot and the number of the helpers that ask add to the chip, or the loader of helpers at work.
 const CHIP_ASKING: f32 = 2.0 * controls::XS + 7.0 + 8.0;
 /// The list is at least this wide, and never taller than this: more helpers than fit scroll.
 const MENU_LEAST: f32 = 264.0;
@@ -39,7 +40,7 @@ pub(super) enum HelpersDo {
 /// scope chip's is: the tabs share what is left, and the strip is laid out by the room it really has.
 fn chip_room(nest: &Nest) -> f32 {
     let words = unicode_width::UnicodeWidthStr::width(helpers_words(nest.kids.len()).as_str()) as f32;
-    words * 6.8 + CHIP_BESIDES + if nest.asking > 0 { CHIP_ASKING } else { 0.0 } + tabs::GAP
+    words * 6.8 + CHIP_BESIDES + if nest.asking > 0 || nest.working > 0 { CHIP_ASKING } else { 0.0 } + tabs::GAP
 }
 
 /// One line of the list of helpers: whose tab it is, how it stands and the mark for that.
@@ -126,9 +127,18 @@ impl Workspace {
             .sum()
     }
 
-    /// The chip after the tab of a Manager: how many helpers it has, and a dot and the number of those that ask, in the words of a state that needs a person. A press opens the list of
-    /// them under the chip; a right press is the Manager's tab's own menu.
-    pub(super) fn helpers_chip(&self, head: usize, chip_h: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// Whether the list of the helpers of the Manager whose tab is `head` is open: its chip is filled while it is.
+    pub(super) fn helpers_open(&self, head: usize) -> bool {
+        let Some(id) = self.tabs.get(head).map(|tab| tab.id) else {
+            return false;
+        };
+        self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == LAYER && menu.tab == Some(id))
+    }
+
+    /// The chip after the tab of a Manager: how many helpers it has, and a dot and the number of those that ask, in the words of a state that needs a person, or the loader while they work and
+    /// none asks. It is a capsule at the height of the tabs it stands among and has no tooltip: the words on it are all there is to say (his A1146c: a tip that says the chip again is a thing
+    /// drawn twice). A press opens the list of them under the chip; a right press is the Manager's tab's own menu. `run` is the family it stands in and `divider` the line in the gap before it.
+    pub(super) fn helpers_chip(&self, head: usize, chip_h: f32, run: Option<usize>, divider: Option<gpui_kit::Div>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(id) = self.tabs.get(head).map(|tab| tab.id) else {
             return div().into_any_element();
@@ -136,7 +146,7 @@ impl Workspace {
         let Some(nest) = self.strip_nest_of(id) else {
             return div().into_any_element();
         };
-        let open = self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == LAYER && menu.tab == Some(id));
+        let open = self.helpers_open(head);
         // Where the chip stands when it is drawn, so that the list hangs under its left edge and not where the press happened to land on it.
         let seen: Rc<Cell<Option<(f32, f32)>>> = Rc::new(Cell::new(None));
         let place = seen.clone();
@@ -152,14 +162,18 @@ impl Workspace {
                 move || format!("strip-helpers-asking-{head}"),
             )
         });
+        let at_work = (nest.asking == 0 && nest.working > 0).then(|| probe::named(div().flex_none().child(mark::alone(mark::Status::Working, theme, ("strip-helpers-busy", id))), move || format!("strip-helpers-busy-{head}")));
         probe::named(
             controls::chip(("strip-helpers", id), helpers_words(nest.kids.len()), theme)
-                .boxed(chip_h.min(design::rhythm::CONTROL))
+                .capsule(chip_h)
+                .px(px(controls::MD))
                 .on(Tone::Ground)
                 .children(asking)
+                .children(at_work)
                 .chevron()
                 .selected(open)
-                .tooltip(widgets::tip(tr!("Helpers"), Some(tr!("Show the helpers of this Manager")), None, theme))
+                .children(divider)
+                .when_some(run, |chip, run| chip.child(self.measure_member(run)))
                 .child(
                     gpui_kit::canvas(
                         move |bounds, _, _| place.set(Some((f32::from(bounds.origin.x), f32::from(bounds.origin.y + bounds.size.height)))),
@@ -226,6 +240,8 @@ impl Workspace {
                 let (tab, at, line_this) = (line.tab, line.ix, this.clone());
                 let (name, word, status) = (line.name.clone(), line.status.map(state_word), line.status);
                 let in_front = front == Some(tab);
+                // A helper that is done or at rest goes dim, as it does in the list and in the card of the eye (`nest_rows::helper_ink`), so that the ones that work and ask are read first.
+                let quiet = !in_front && matches!(line.look, rail::Look::Done | rail::Look::Idle);
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
                         let mark = match status {
@@ -246,7 +262,7 @@ impl Workspace {
                                 .text_size(px(12.5))
                                 .text_color(theme.text)
                                 .child(div().flex_none().w(px(MARK_ROOM)).flex().justify_center().child(mark))
-                                .child(div().flex_1().min_w_0().truncate().when(in_front, |name| name.font_weight(gpui_kit::FontWeight::MEDIUM)).child(SharedString::from(name.clone())))
+                                .child(div().flex_1().min_w_0().truncate().when(in_front, |name| name.font_weight(gpui_kit::FontWeight::MEDIUM)).when(quiet, |name| name.text_color(theme.text_faint)).child(SharedString::from(name.clone())))
                                 .children(note),
                             move || format!("strip-helpers-row-{at}"),
                         )

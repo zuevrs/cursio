@@ -41,6 +41,9 @@ pub struct Nest {
     pub away: Vec<u64>,
     /// How many helpers ask the person something.
     pub asking: usize,
+    /// How many helpers are at work: the chip says it with the loader when none asks, so that a folded line is not a line that tells nothing about them. (A helper that failed or ended
+    /// while the person was away stays in the strip as a tab and says it there.)
+    pub working: usize,
     /// The line of helpers is folded.
     pub folded: bool,
     /// What the fold is remembered by (the same key as the vertical list's, `sidebar_nest::Key`).
@@ -84,8 +87,8 @@ pub fn nests(machine: &Option<String>, tabs: &[Tab], front: u64, opened: impl Fn
             let folded = strip_folds(opened(&key));
             let kids: Vec<u64> = group.kids.iter().map(|kid| tabs[kid.at].id).collect();
             let away = if folded { group.kids.iter().filter(|kid| !waits(&tabs[kid.at], front)).map(|kid| tabs[kid.at].id).collect() } else { Vec::new() };
-            let asking = looks.iter().filter(|look| **look == Look::Waiting).count();
-            Some(Nest { head: tabs[group.head].id, kids, away, asking, folded, key })
+            let count = |wanted: Look| looks.iter().filter(|look| **look == wanted).count();
+            Some(Nest { head: tabs[group.head].id, kids, away, asking: count(Look::Waiting), working: count(Look::Working), folded, key })
         })
         .collect()
 }

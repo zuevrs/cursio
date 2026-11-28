@@ -6,7 +6,8 @@ use super::*;
 use crate::design;
 use crate::sidebar::plate::Spot;
 use crate::tabs::band::Reach;
-use gpui_kit::{Bounds, ContentMask, Corners, Pixels, fill, linear_color_stop, linear_gradient, size};
+use gpui_kit::{BorderStyle, Bounds, ContentMask, Corners, Pixels, fill, linear_color_stop, linear_gradient, outline, size};
+use std::cell::RefCell;
 
 #[derive(Default)]
 pub(super) struct StripMoves {
@@ -18,6 +19,9 @@ pub(super) struct StripMoves {
     /// The tab whose chip wears the plate in this frame, if one does: told by the chips as they are made. A pinned chip and a chip that was chosen with others keep a
     /// pill of their own, and so does the chip of a tab that is carried out of the row.
     front: Cell<Option<u64>>,
+    /// Where each family of chips stands in this frame (`tabs::family_runs`, by the run's number): the box that holds the chips that said they are in it, found while the frame is laid out and
+    /// forgotten with the plate's last chip.
+    runs: RefCell<Vec<Option<Bounds<Pixels>>>>,
     /// The plate as the frames before left it.
     plate: super::sidebar::PlateMemory,
 }
@@ -41,6 +45,15 @@ impl StripMoves {
     /// No tab is pinned in this frame: there is no row of pinned chips to be held with.
     pub(super) fn no_pins(&self) {
         self.pins.set(None);
+    }
+
+    /// A chip of the family run `run` says where it stands: the run's box grows to hold it.
+    fn member(&self, run: usize, bounds: Bounds<Pixels>) {
+        let mut runs = self.runs.borrow_mut();
+        if runs.len() <= run {
+            runs.resize(run + 1, None);
+        }
+        runs[run] = Some(runs[run].map_or(bounds, |held| held.union(&bounds)));
     }
 
     /// Whether the plate is still on its way to the chip that it will wear.
@@ -84,6 +97,13 @@ impl Workspace {
         measuring(move |bounds| moves.picked.set(Some(bounds)))
     }
 
+    /// A chip that stands in a family of chips (`tabs::family_runs`: a Manager's tab, its chip of helpers and the helpers that stay in the strip) says where it stands, for the hairline that is
+    /// drawn round the run (`StripMoves::paint_families`).
+    pub(super) fn measure_member(&self, run: usize) -> gpui_kit::AnyElement {
+        let moves = self.strip_moves.clone();
+        measuring(move |bounds| moves.member(run, bounds))
+    }
+
     /// The plate under the chips (b3313): the pill of the picked tab is ONE piece, painted under the chips as the list's plate is, which glides to the chip of the tab
     /// picked (`model::plate`) and not a pill that each chip draws, which jumped from chip to chip. It is the first child of the strip's box, so every chip is drawn over it,
     /// and it takes no press. It is painted, not laid out: where a chip stands is only known once the chips are placed, and a plate that was put where the frame before
@@ -95,8 +115,14 @@ impl Workspace {
         let (front, theme, scroll) = (moves.front.get(), self.theme, self.tab_scroll.clone());
         let (forget, draw) = (moves.clone(), moves.clone());
         canvas(
-            move |_, _, _| forget.picked.set(None),
-            move |_, (), window, _| draw.paint_plate(front, &scroll, &theme, flat, window),
+            move |_, _, _| {
+                forget.picked.set(None);
+                forget.runs.borrow_mut().clear();
+            },
+            move |_, (), window, _| {
+                draw.paint_families(&scroll, &theme, window);
+                draw.paint_plate(front, &scroll, &theme, flat, window);
+            },
         )
         .absolute()
         .size_full()
@@ -105,6 +131,25 @@ impl Workspace {
 }
 
 impl StripMoves {
+    /// The hairline round each family of chips: a capsule as tall as the capsule of a row (`strip_capsules::height`, the chips with the room of a plate on each side) in the one rim of what floats
+    /// (`design::edge`), and no fill, no shadow and no second line. A Manager's tab, its chip and the helpers that stay with them are inside it as one thing; where the strip floats in a capsule
+    /// of its own the run's top and bottom lie on that capsule's rim and only its two ends are seen. It is painted under the chips and the plate, from where this frame put the chips.
+    fn paint_families(&self, scroll: &ScrollHandle, theme: &Theme, window: &mut Window) {
+        let runs = self.runs.borrow();
+        if runs.iter().all(Option::is_none) {
+            return;
+        }
+        let room = gpui_kit::px(crate::scale::lens(design::rhythm::PLATE_ROOM));
+        let ink = design::edge(theme, design::Tone::Floating);
+        window.with_content_mask(Some(ContentMask { bounds: scroll.bounds() }), |window| {
+            for run in runs.iter().flatten() {
+                let bounds = Bounds::new(point(run.origin.x - room, run.origin.y - room), size(run.size.width + room * 2.0, run.size.height + room * 2.0));
+                let corner = gpui_kit::px(crate::scale::lens(design::capsule_corner(crate::scale::design(f32::from(bounds.size.height)))));
+                window.paint_quad(outline(bounds, ink, BorderStyle::default()).corner_radii(Corners::all(corner)));
+            }
+        });
+    }
+
     /// The plate of this frame: told where the chip in front stands, it follows (`Plate::follow`), and is painted as the pill of a picked chip is (`design::picked_look`).
     fn paint_plate(&self, front: Option<u64>, scroll: &ScrollHandle, theme: &Theme, flat: bool, window: &mut Window) {
         let (view, slid) = (scroll.bounds(), scroll.offset().x);

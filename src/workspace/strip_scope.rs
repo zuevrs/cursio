@@ -31,8 +31,9 @@ const COMPACT_UNDER: f32 = 576.0;
 /// How wide that chip is: the picture, the dot that an out-of-sight tab may add, and the room round them.
 const CHIP_LEAST: f32 = 56.0;
 /// What the chip is besides its words: the room round them, the picture, the chevron and the gaps between (`controls::chip`), and the mark or the dot that a project or an
-/// out-of-sight tab may add. An estimate, for the buttons at the right to give way before the strip does; the strip itself is laid out by the room it really has.
-const CHIP_BESIDES: f32 = 48.0 + 11.0;
+/// out-of-sight tab may add (the bar's chip has `MD` at each end, as a tab's words have, where the list's has `SM`). An estimate, for the buttons at the right to give way before the strip does; the
+/// strip itself is laid out by the room it really has.
+const CHIP_BESIDES: f32 = 48.0 + 11.0 + 2.0 * (controls::MD - controls::SM);
 /// How tall the well of the filter is, as the well of the model menu's search is.
 const FIELD: f32 = 28.0;
 /// The menu is at least this wide, and never taller than this: more projects than fit scroll.
@@ -494,9 +495,12 @@ impl Workspace {
         let colour = if compact { None } else { self.project_mark(scope.as_deref(), "strip-scope-colour".to_string()) };
         let status = self.out_of_sight_status(agents, cx);
         let about = scope.clone().or_else(|| self.tab_root_at(self.active));
+        // In the bar the chip is a capsule at the height of the tabs it stands before, with the room before its words that a tab's have; the list's head keeps the corner of a control.
+        let shaped = |chip: controls::Chip| {
+            if hangs.is_some() { chip.boxed(design::rhythm::CONTROL) } else { chip.capsule(self.chip_height()).px(px(controls::MD)) }
+        };
         probe::named(
-            controls::chip("strip-scope-chip", if compact { String::new() } else { self.scope_label() }, theme)
-                .boxed(design::rhythm::CONTROL)
+            shaped(controls::chip("strip-scope-chip", if compact { String::new() } else { self.scope_label() }, theme))
                 .on(Tone::Ground)
                 .icon(assets::FOLDER)
                 .when(!compact, |chip| chip.chevron())

@@ -346,7 +346,7 @@ impl Workspace {
 
     /// One chip for the tabs of a project that is folded: its name, how many tabs it stands for, and the one mark of how they
     /// stand (what asks of the user, what failed, what is at work). A click puts the tabs back.
-    fn folded_chip(&self, root: &Path, members: &[usize], cell: Option<f32>, cx: &Context<Self>) -> gpui_kit::AnyElement {
+    fn folded_chip(&self, root: &Path, members: &[usize], cell: Option<f32>, divider: Option<gpui_kit::Div>, cx: &Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let named = self.config.project_label(root);
         let (label, _) = tabs::label_of(&named);
@@ -420,7 +420,8 @@ impl Workspace {
                     .child(SharedString::from(label)),
             )
             .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(members.len().to_string())))
-            .children(status.map(|status| mark::alone(status, theme, ("tab-folded-busy", id))));
+            .children(status.map(|status| mark::alone(status, theme, ("tab-folded-busy", id))))
+            .children(divider);
         probe::named(chip, move || format!("tab-folded-{first}")).into_any_element()
     }
 
@@ -433,6 +434,7 @@ impl Workspace {
         let open = self.sessions_card_open();
         probe::named(
             controls::bar_button("sessions", assets::HISTORY, self.theme)
+                .disc(design::rhythm::CONTROL)
                 .selected(open)
                 // Its card opens under it, so its tip keeps out of the card's way (`IconButton::opens_list`).
                 .opens_list(open)
@@ -457,6 +459,7 @@ impl Workspace {
         let theme = self.theme;
         probe::named(
             controls::bar_button("new-tab", assets::PLUS, theme)
+                .disc(design::rhythm::CONTROL)
                 .in_plate(in_plate)
                 .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |button| {
                     button.tooltip(widgets::tip(tr!("New tab"), Some(tr!("Right click: closed tabs")), tip_keys("new-tab", "\u{2318}T"), theme))
@@ -483,6 +486,7 @@ impl Workspace {
         let stood = self.strip_hold.plus.clone();
         probe::named(
             controls::bar_button("new-tab", assets::PLUS, theme)
+                .disc(design::rhythm::CONTROL)
                 .in_plate(in_plate)
                 .when_some(fade, |button, out| button.relative().top(px(-design::STRIP_SLIDE * (1.0 - out))).opacity(out))
                 .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
@@ -613,6 +617,10 @@ impl Workspace {
             let room = self.strip_room();
             // What the strip has: the tabs, a chip for each project whose tabs are folded, and a chip after the tab of each Manager whose helpers have tabs.
             let items = self.strip_items();
+            // A Manager, its chip and the helpers that stand with them are ONE run of chips (`tabs::family_runs`): a hairline capsule is drawn round it (`strip_moves.rs`), and no line stands between
+            // the run and the chips beside it.
+            let runs = tabs::family_runs(&items);
+            let run_of = |at: usize| runs.iter().position(|(first, last)| (*first..=*last).contains(&at));
             // The chips of a Manager's helpers are small and take room of their own and no cell of a tab: the tabs share what is left.
             let helper_chips = items.iter().filter(|item| matches!(item, tabs::Item::Helpers { .. })).count();
             let room = (room - self.helper_chips_room(&items)).max(0.0);
@@ -661,16 +669,29 @@ impl Workspace {
             // A pane that is carried over the strip would have a tab of its own: the line of its place stands in the gap before the chip that says it, or after the last (`pane_place.rs`).
             self.forget_pane_place();
             let place_line = self.pane_place.strip_line();
+            // A chip is at rest unless it is the tab in front, a tab that was chosen with others, or a chip whose list is open: those are filled, and a line beside a fill is a second edge to it.
+            let at_rest = |at: usize| match &items[at] {
+                tabs::Item::Tab(ix) => *ix != self.active && !self.is_chosen(self.tabs[*ix].id),
+                tabs::Item::Folded { .. } => true,
+                tabs::Item::Helpers { head, .. } => !self.helpers_open(*head),
+            };
+            // The line in the gap before the chip at `at` (`tab_divider`): between two chips at rest of one row (the pinned tabs and the others are two rows) and inside one run of a family, never beside a
+            // fill or at the edge of a run, where the run's own hairline is the line, and none while a tab is carried (the gap it opens says where it goes).
+            let divider_at = |at: usize| -> Option<gpui_kit::Div> {
+                let prior = at.checked_sub(1)?;
+                let pinned = |item: &tabs::Item| matches!(item, tabs::Item::Tab(ix) if self.tabs[*ix].pinned);
+                (!carrying && at_rest(prior) && at_rest(at) && pinned(&items[prior]) == pinned(&items[at]) && run_of(prior) == run_of(at)).then(|| tab_divider(&theme, chip_h))
+            };
             let built: Vec<gpui_kit::AnyElement> = items.iter().enumerate().map(|(at, item)| {
                 #[cfg(test)]
                 STRIP_CHIPS_BUILT.with(|count| count.set(count.get() + 1));
                 let ix = match item {
                     tabs::Item::Tab(ix) => *ix,
                     tabs::Item::Folded { root, tabs: members } => {
-                        return self.folded_chip(root, members, cell, cx);
+                        return self.folded_chip(root, members, cell, divider_at(at), cx);
                     }
                     tabs::Item::Helpers { head, .. } => {
-                        return self.helpers_chip(*head, chip_h, cx);
+                        return self.helpers_chip(*head, chip_h, run_of(at), divider_at(at), cx);
                     }
                 };
                 let tab = &self.tabs[ix];
@@ -748,17 +769,8 @@ impl Workspace {
                 if plated {
                     self.strip_moves.wear(tab.id);
                 }
-                // The line in the gap before the chip (`tab_divider`): none before the first chip of a row (the pinned tabs and the others are two rows), and a little firmer where the chip
-                // before it or this one is picked. A chip of folded tabs is never picked.
-                let divider = at
-                    .checked_sub(1)
-                    .filter(|_| !carrying)
-                    .and_then(|prior| match &items[prior] {
-                        tabs::Item::Tab(before) if self.tabs[*before].pinned == tab.pinned => Some(*before == self.active || self.is_chosen(self.tabs[*before].id)),
-                        tabs::Item::Folded { .. } | tabs::Item::Helpers { .. } if !tab.pinned => Some(false),
-                        _ => None,
-                    })
-                    .map(|before_picked| tab_divider(&theme, chip_h, before_picked || active || selected));
+                // The line in the gap before the chip, where `divider_at` says there is one.
+                let divider = divider_at(at);
                 // The line of the place stands where the divider would, and takes its place.
                 let place = place_line.filter(|(item, _)| *item == at).map(|(_, after)| after);
                 let divider = divider.filter(|_| place != Some(false));
@@ -769,7 +781,7 @@ impl Workspace {
                     // The picked pill is lit one step above the pane's and the one under the pointer is lit already: the close's own
                     // states are a step further than either.
                     let on = if active || selected { Tone::Floating } else { Tone::Ground };
-                    let close = controls::small_button(("tab-close", tab.id), assets::CLOSE, theme).on(on).lifted();
+                    let close = controls::small_button(("tab-close", tab.id), assets::CLOSE, theme).disc_face().on(on).lifted();
                     // The tab in front has its close drawn at rest (`close_at_rest`); the others have it when the pointer is on them.
                     let close = if close_at_rest(active) { close } else { close.shown_with(group.clone()) };
                     probe::named(
@@ -830,8 +842,10 @@ impl Workspace {
                     window,
                     cx,
                 );
-                // It says where it stands while the frame is laid out, for the plate to lie there.
-                let chip = chip.when(plated, |this| this.child(self.measure_picked()));
+                // It says where it stands while the frame is laid out, for the plate to lie there, and for the hairline round the family that it stands in.
+                let chip = chip
+                    .when(plated, |this| this.child(self.measure_picked()))
+                    .when_some(run_of(at), |this, run| this.child(self.measure_member(run)));
                 // What the tab says of itself is on a card that comes when the chip is rested on, and stays for a link to be clicked (never
                 // while a menu of the tabs is open: the menu and the card are never up together).
                 // The first real title of a tab comes in clear of nothing (`title_hold.rs`): where motion is wanted, and only once.
@@ -917,7 +931,7 @@ impl Workspace {
                     .when(compact, |this| {
                         let id = tab.id;
                         let on = if active || selected { Tone::Floating } else { Tone::Ground };
-                        let pin = controls::small_button(("tab-unpin", tab.id), assets::PIN, theme).on(on).lifted();
+                        let pin = controls::small_button(("tab-unpin", tab.id), assets::PIN, theme).disc_face().on(on).lifted();
                         let pin = if pin_at_rest() { pin } else { pin.shown_with(group.clone()) };
                         this.child(probe::named(
                             pin.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -1412,7 +1426,7 @@ impl Workspace {
                     let chip_width = self.chip_width.clone();
                     this.child(probe::named(
                         controls::chip("tabs-all", count.to_string(), theme)
-                            .boxed(design::rhythm::CONTROL)
+                            .capsule(self.chip_height())
                             .on(Tone::Ground)
                             .chevron()
                             .tooltip(widgets::tip("All tabs", None, None, theme))
@@ -2098,14 +2112,14 @@ fn strip_ground(theme: &Theme, header: Hsla) -> Hsla {
 
 /// The line that stands in the gap before a chip of the strip (`design::tab_divider`): `design::TAB_DIVIDER` high and one point wide, in the middle of the chip's height and of the gap. It is a
 /// child of the chip that stands outside its left edge and takes no room, so the gap between two chips stays what `tabs::GAP` makes it.
-fn tab_divider(theme: &Theme, chip: f32, beside_picked: bool) -> gpui_kit::Div {
+fn tab_divider(theme: &Theme, chip: f32) -> gpui_kit::Div {
     div()
         .absolute()
         .left(px(-(tabs::GAP + 1.0) / 2.0))
         .top(px((chip - design::TAB_DIVIDER) / 2.0))
         .w(px(1.0))
         .h(px(design::TAB_DIVIDER))
-        .bg(design::tab_divider(theme, beside_picked))
+        .bg(design::tab_divider(theme))
 }
 
 /// How wide the fade is where the strip of tabs goes on past its edge.
