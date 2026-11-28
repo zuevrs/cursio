@@ -5,7 +5,8 @@
 //! in Resources by `bundle.sh`. Outside a bundle (`cargo run`) there is no such file and the Dock keeps what it has; and when the
 //! bundle names an icon of the new form (`CFBundleIconName`, from Icon Composer) macOS 26 and later follow the look by
 //! themselves, so this does nothing there; older systems do not read that form and still get the file for their look from here.
-//! The row `App icon artwork` (`app_icon_art`) puts one of the two files over the look: `choose` sets the light or the dark artwork whatever the Mac is, and Automatic is all of the above.
+//! The row `App icon artwork` (`app_icon_art`) puts one of the two files over the look: `choose` sets the light or the dark artwork whatever the Mac is, and Automatic is all of the above. The tiles of that
+//! row in Settings show the pictures of the artworks themselves (`tile_pictures`), so a person sees the shape that the Dock gets.
 //! The three colourways (Ember, Moss, Slate) are pictures that the program carries, not files of the bundle: each is written once into the program's own folder, where the system reads it from,
 //! and is the same on a light Mac and on a dark one. The Dock keeps such an icon only while the app runs: a tile that is pinned to the Dock shows the bundle's own icon again once the app is closed.
 //! A scripted run never gets here (`Shell::set_up_summoning` returns first).
@@ -42,6 +43,29 @@ pub fn carried(art: AppIconArt) -> Option<&'static [u8]> {
         AppIconArt::Ember => Some(include_bytes!("../assets/app-icons/ember.png")),
         AppIconArt::Moss => Some(include_bytes!("../assets/app-icons/moss.png")),
         AppIconArt::Slate => Some(include_bytes!("../assets/app-icons/slate.png")),
+    }
+}
+
+/// The pictures of the tiles of the row `App icon artwork` in Settings: each artwork itself, 176 pixels square (four to the point of a tile of 44), cut down with `sips -Z 176` from the 1024-pixel originals of the
+/// icon (`icon/AppIcon-1024.png`, `icon/AppIconDark-1024.png`) and from the 512-pixel pictures of the colourways (`carried`). They are small on purpose: the window samples a picture once for each pixel that it
+/// draws, so one that is many times larger than its place comes out rough at its edges, and a tile is a small place. The Dock does not read these: it gets the two artworks of the bundle from their `.icns` files and
+/// the colourways from the large pictures.
+const LIGHT_TILE: &[u8] = include_bytes!("../assets/app-icons/tiles/light.png");
+const DARK_TILE: &[u8] = include_bytes!("../assets/app-icons/tiles/dark.png");
+const EMBER_TILE: &[u8] = include_bytes!("../assets/app-icons/tiles/ember.png");
+const MOSS_TILE: &[u8] = include_bytes!("../assets/app-icons/tiles/moss.png");
+const SLATE_TILE: &[u8] = include_bytes!("../assets/app-icons/tiles/slate.png");
+
+/// The pictures that the tile of `art` shows in the row `App icon artwork` of Settings: the artwork as the Dock gets it, so that a person who picks an icon sees the shape that comes to the Dock. One picture
+/// for each artwork, and for Automatic, which follows the Mac between the two, the light one and the dark one in that order.
+pub fn tile_pictures(art: AppIconArt) -> Vec<&'static [u8]> {
+    match art {
+        AppIconArt::Auto => vec![LIGHT_TILE, DARK_TILE],
+        AppIconArt::Light => vec![LIGHT_TILE],
+        AppIconArt::Dark => vec![DARK_TILE],
+        AppIconArt::Ember => vec![EMBER_TILE],
+        AppIconArt::Moss => vec![MOSS_TILE],
+        AppIconArt::Slate => vec![SLATE_TILE],
     }
 }
 
@@ -262,6 +286,27 @@ mod tests {
             assert!(seen.insert(bytes), "{art:?}: its picture is its own");
         }
         assert_eq!(seen.len(), 3);
+    }
+
+    /// The tile of every artwork in the row `App icon artwork` is a picture of that artwork and never a drawing of it by blocks (the row once drew a ball with two eyes for all six): each has a picture, each
+    /// picture is a PNG that decodes and is at least 88 pixels (a tile of 44 points on a screen of two pixels to the point), Automatic has the two that it follows, and no two tiles show the same picture.
+    #[test]
+    fn every_artwork_has_a_picture_for_its_tile_that_decodes() {
+        let mut alone = std::collections::BTreeSet::new();
+        for art in AppIconArt::ALL {
+            let pictures = tile_pictures(art);
+            assert_eq!(pictures.len(), if art == AppIconArt::Auto { 2 } else { 1 }, "{art:?}: one picture for a tile, and the light one and the dark one for Automatic");
+            for bytes in &pictures {
+                let decoded = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).unwrap_or_else(|why| panic!("{art:?}: its picture does not decode as a PNG: {why}"));
+                assert!(decoded.width() >= 88 && decoded.height() >= 88, "{art:?}: its picture is {} by {} pixels, under 88", decoded.width(), decoded.height());
+            }
+            if art != AppIconArt::Auto {
+                assert!(alone.insert(pictures[0]), "{art:?}: its tile shows the picture of another artwork");
+            }
+        }
+        assert_eq!(alone.len(), 5);
+        // A comparison and not `assert_eq!`: a failure of that would print both pictures as numbers.
+        assert!(tile_pictures(AppIconArt::Auto) == [tile_pictures(AppIconArt::Light)[0], tile_pictures(AppIconArt::Dark)[0]], "Automatic is the light tile and the dark tile");
     }
 
     /// The number that an artwork is kept by is read back as the same artwork, and one that is no artwork's is Automatic.
