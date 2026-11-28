@@ -26,7 +26,7 @@ fn how_many_times_a_command_was_run_in_the_folder_takes_the_form_its_number_asks
     ] {
         assert_eq!(from_folder(times), said);
     }
-    // A text that has no row is said as the code wrote it.
-    assert_eq!(from_folder(1), "From this folder, once");
-    assert_eq!(origin(&Why::History), "From your history");
+    // Mended to the new fact: `once` and the history have their rows now, written with the colon of the counted ones.
+    assert_eq!(from_folder(1), "Из этой папки: один раз");
+    assert_eq!(origin(&Why::History), "Из вашей истории");
 }

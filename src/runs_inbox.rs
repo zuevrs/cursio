@@ -108,9 +108,11 @@ pub fn summary(rows: &[Row]) -> String {
     for look in [Look::Waiting, Look::Error, Look::Done] {
         match count(look) {
             0 => {}
+            // The Manager's count and the Automations' line ask these two as counted nouns, and the table keeps a text as a plain
+            // one or as a counted one, never both: so they are counted here too, with the same English in both forms.
             n => parts.push(match look {
-                Look::Waiting => tr_f!("{n} needs you", n = n),
-                Look::Error => tr_f!("{n} failed", n = n),
+                Look::Waiting => tr_n!(n, "{n} needs you", "{n} needs you"),
+                Look::Error => tr_n!(n, "{n} failed", "{n} failed"),
                 _ => tr_f!("{n} done", n = n),
             }),
         }

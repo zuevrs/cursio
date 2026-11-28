@@ -11,11 +11,8 @@ use super::*;
 /// The texts that the code asks for and the table of Russian has no row for, in the areas of `BARE_ENGLISH` and in its order: a text with a word in it (`has_words`; a text that is
 /// only holes and signs is no text that a language says), counted once, in the area of the file where it stands first.
 ///
-/// The numbers are those of the tree where the meter landed (2026-11-26) plus what was in the lane in the same hours, scanned on the sum of both, so that no order of landing turns a
-/// tail red: the work that had asked for texts before the meter existed brings 2 more of Thread and 99 more of Other window files (a pack that wrapped bare English in `tr!` and
-/// wrote no row yet), and the areas that fell since the meter was written (Workspace, Palette, Rail) are set to what they are now. The pack that lands last lowers a row to what is left.
-/// The Russian stack of the window (2026-11-26) takes the rows of the other areas down and leaves Other window files at 330: the 99 texts of the last slice of that area were asked for through `tr!`
-/// before their rows were written, and the rows of that area are still to come.
+/// Every area is at 0: each text that the code asks for has its row, and the test holds them there. A text asked for from now on brings its row with it, and a count that rises
+/// above its number fails; a number of this table is never raised to let a text pass without its row.
 const RU_WITHOUT_ROW: [(&str, usize); 7] = [
     // 0: every text that the Workspace files ask for has its Russian row. A text of these files that is asked for from now on brings its row with it, and the test holds the area here.
     ("Workspace", 0),
@@ -24,8 +21,11 @@ const RU_WITHOUT_ROW: [(&str, usize); 7] = [
     ("Settings", 0),
     // 0: every text of the Thread (its rows, cards, strips and sheets) has its Russian row, and the test holds the area here.
     ("Thread", 0),
-    ("Other window files", 328),
-    ("Palette", 564),
+    // 0: every text of the window's other files (the ones that no other area owns) has its Russian row, and the test holds the area here.
+    ("Other window files", 0),
+    // 0: every text of the palette and of the one search (a command, a setup row, a counted result) has its Russian row, and the test holds the area here.
+    ("Palette", 0),
+    // 0: every text of the rail, the Manager and the Board has its Russian row, and the test holds the area here.
     ("Rail, Manager, Board", 0),
     // 0: what a Thread says while it loads, works, waits, fails or is empty, the first-run screens, the controls, the notices, the update words and the words of a failed file or program have their rows.
     ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 0),

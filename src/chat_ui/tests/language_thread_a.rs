@@ -11,6 +11,8 @@ fn a_counted_noun_of_the_thread_has_the_three_forms_of_russian_and_the_two_that_
     for (count, words) in [(0, "0 calls"), (1, "1 call"), (2, "2 calls"), (14, "14 calls"), (21, "21 calls")] {
         assert_eq!(crate::chat_tools::calls_words(count), words);
     }
+    assert_eq!(crate::chat_tools::running_words(1).as_deref(), Some("1 subagent running"));
+    assert_eq!(crate::chat_tools::running_words(3).as_deref(), Some("3 subagents running"));
 
     let _speaking = i18n::forced::speak(Lang::Ru);
     for (count, words) in [
@@ -28,9 +30,10 @@ fn a_counted_noun_of_the_thread_has_the_three_forms_of_russian_and_the_two_that_
     ] {
         assert_eq!(crate::chat_tools::calls_words(count), words);
     }
-    // A counted noun that the table has no row for is English still, in its two forms.
-    assert_eq!(crate::chat_tools::running_words(1).as_deref(), Some("1 subagent running"));
-    assert_eq!(crate::chat_tools::running_words(3).as_deref(), Some("3 subagents running"));
+    // Mended to the new fact: `{n} subagent running` has its counted row now, with the three forms of Russian.
+    for (count, said) in [(1, "Работает 1 субагент"), (3, "Работают 3 субагента"), (5, "Работают 5 субагентов"), (21, "Работает 21 субагент")] {
+        assert_eq!(crate::chat_tools::running_words(count).as_deref(), Some(said));
+    }
 }
 
 #[test]
@@ -42,8 +45,8 @@ fn a_sentence_of_the_thread_with_a_hole_is_put_together_by_the_sentence_of_the_t
     let _speaking = i18n::forced::speak(Lang::Ru);
     // Mended to the new fact: the glossary of the Russian window says Тред for Thread, here in its prepositional case.
     assert_eq!(away_words("", "compact", false), "Команда /compact недоступна в Треде.", "the hole is the name of the command, as the command line knows it");
-    // A sentence that the table has no words for is the English one with its holes filled, as it always was.
-    assert_eq!(away_words("omp", "compact", false), "/compact is not available in a Thread with omp.");
+    // Mended to the new fact: the sentence that names the agent has its row too, and the name of the agent is put in as it is.
+    assert_eq!(away_words("omp", "compact", false), "Команда /compact недоступна в Треде с omp.");
 }
 
 #[test]
@@ -55,8 +58,9 @@ fn the_text_of_a_const_is_asked_for_where_it_is_shown_and_stays_the_english_key_
     let _speaking = i18n::forced::speak(Lang::Ru);
     assert_eq!(agent_list::NONE_HERE, ENGLISH, "the const is the key itself: what compares or looks up by it does not move with the language");
     assert_eq!(tr!(agent_list::NONE_HERE), "Ни один агент ещё не установлен.");
-    // A const that the table has no row for is shown as it is.
-    assert_eq!(tr!(agent_list::TERMINAL_NOTE), "a plain shell, no agent");
+    // Mended to the new fact: this const has its row now, and stays the English key itself.
+    assert_eq!(agent_list::TERMINAL_NOTE, "a plain shell, no agent");
+    assert_eq!(tr!(agent_list::TERMINAL_NOTE), "обычная оболочка, без агента");
 }
 
 /// The files of the Thread that were put behind the language by this slice.

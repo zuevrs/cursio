@@ -1083,13 +1083,13 @@ Advanced	Дополнительно
 {other} uses that already	Это уже использует {other}
 A name, and what starts it: both are needed	Нужны и название, и то, что его запускает
 Cursio there did not say how the agents are	Cursio на том компьютере не сообщил, как дела у агентов
-Cursio there is older and cannot say what is set up: bring it up to date with Update there	Cursio на том компьютере старее и не может сказать, что настроено: обновите его кнопкой «Обновить» там
+Cursio there is older and cannot say what is set up: bring it up to date with Update there	Cursio на том компьютере устарел и не может сказать, что настроено: обновите его кнопкой «Обновить» там
 Taken away	Убрано
 Given: it takes them up the next time it starts	Выдано: он подхватит их при следующем запуске
 Programs that are agents	Программы, которые являются агентами
 Programs Cursio follows as agents, besides those it knows	Программы, за которыми Cursio следит как за агентами, помимо тех, что он знает
 Add	Добавить
-That is not the name of a program: letters, digits and - _ . + only.	Это не название программы: только буквы, цифры и - _ . +
+That is not the name of a program: letters, digits and - _ . + only.	Это не название программы: допустимы только буквы, цифры и знаки «-», «_», «.», «+».
 Programs for the palette	Программы для палитры
 Started from the palette in a new tab	Запускаются из палитры в новой вкладке
 Agents may start agents	Агенты могут запускать агентов
@@ -1923,7 +1923,7 @@ That session could not be read	Не удалось прочитать эту с�
 Nothing was said in that session	В этой сессии ничего не говорилось
 Session copied as markdown	Сессия скопирована как markdown
 # src/workspace/card/session_presence.rs
-{n} other window attached	{n} другое окно подключено	{n} других окна подключено	{n} других окон подключено
+{n} other window attached	{n} другое окно подключено	{n} других окна подключены	{n} других окон подключены
 away for {length}	неактивно уже {length}
 {away} away for {length}	неактивно: {away}, уже {length}
 away	неактивно
@@ -4810,7 +4810,7 @@ to finish	завершить
 The browser is in the other Browser pane	Браузер находится в другой панели браузера
 Press here to bring it to this one	Нажмите, чтобы перенести его сюда
 # src/workspace/card.rs
-Cursio on {host} is older than this one: update it there (Settings, Computers) to see the sessions of its other agents.	Cursio на {host} старее этой: обновите его там (Настройки, «Компьютеры»), чтобы увидеть сессии его других агентов.
+Cursio on {host} is older than this one: update it there (Settings, Computers) to see the sessions of its other agents.	Cursio на {host} старее этого: обновите его там (Настройки, «Компьютеры»), чтобы увидеть сессии его других агентов.
 Add it again to read its sessions	Добавьте его снова, чтобы прочитать его сессии
 Add it again to read its files	Добавьте его снова, чтобы прочитать его файлы
 Add it again to read its {what}	Добавьте его снова, чтобы прочитать: {what}
@@ -4944,11 +4944,11 @@ A picture · {size}	Картинка · {size}
 Showing the first {lines} line. The rest is not shown here.	Показана первая {lines} строка. Остальное здесь не показано.	Показаны первые {lines} строки. Остальное здесь не показано.	Показаны первые {lines} строк. Остальное здесь не показано.
 Add line {line}	Добавить строку {line}
 Add line {line} to the prompt	Добавить строку {line} в промпт
-Puts {name} with line {line} on the prompt of the agent in front. Nothing is sent: add your question, then send it	Кладёт {name} со строкой {line} в промпт переднего агента. Ничего не отправляется: допишите вопрос и отправьте.
+Puts {name} with line {line} on the prompt of the agent in front. Nothing is sent: add your question, then send it	Кладёт {name} со строкой {line} в промпт переднего агента. Ничего не отправляется: допишите вопрос и отправьте
 # src/workspace/card/preview.rs
 Add lines {first}–{last}	Добавить строки {first}–{last}
 Add lines {first}–{last} to the prompt	Добавить строки {first}–{last} в промпт
-Puts {name} with lines {first}–{last} on the prompt of the agent in front. Nothing is sent: add your question, then send it	Кладёт {name} со строками {first}–{last} в промпт переднего агента. Ничего не отправляется: допишите вопрос и отправьте.
+Puts {name} with lines {first}–{last} on the prompt of the agent in front. Nothing is sent: add your question, then send it	Кладёт {name} со строками {first}–{last} в промпт переднего агента. Ничего не отправляется: допишите вопрос и отправьте
 Add to the prompt	Добавить в промпт
 Puts {name} on the prompt of the agent in front. Nothing is sent. Click a line number to add lines, Shift for a run	Кладёт {name} в промпт переднего агента. Ничего не отправляется. Нажмите на номер строки, чтобы добавить строки, с Shift — целый диапазон
 # src/workspace/card/preview/at_line.rs
@@ -5242,8 +5242,8 @@ No room for the files in a window this narrow: make it wider	В таком уз�
 This computer is not in the config any more.	Этого компьютера больше нет в конфигурации.
 # src/workspace/files_view.rs
 No sessions in this folder	В этой папке нет сессий
-The Cursio on {machine} is older than this one	Cursio на {machine} старее этой
-The Cursio on that computer is older than this one	Cursio на том компьютере старее этой
+The Cursio on {machine} is older than this one	Cursio на {machine} старее этого
+The Cursio on that computer is older than this one	Cursio на том компьютере старее этого
 The files on {machine} did not load	Файлы на {machine} не загрузились
 The files did not load	Файлы не загрузились
 Reading {machine}…	Читаем {machine}…
@@ -6491,10 +6491,10 @@ Add to your message	Добавить к сообщению
 {command} exited with {code}	Команда {command} завершилась с кодом {code}
 {command} failed	Команда {command} не удалась
 {ended} · not sent until you press Send	{ended} · не отправлено, пока вы не нажмёте «Отправить»
-Ask anything	Спросите что угодно
-Ask anything, @ for files	Спросите что угодно, @ — файлы
-Ask anything, / for commands	Спросите что угодно, / — команды
-Ask anything, @ for files, / for commands	Спросите что угодно, @ — файлы, / — команды
+Ask anything	Спросите
+Ask anything, @ for files	Спросите, @ — файлы
+Ask anything, / for commands	Спросите, / — команды
+Ask anything, @ for files, / for commands	Спросите, @ — файлы, / — команды
 Steer without interrupting	Направить, не прерывая
 Follow up	Уточнение
 Send follow-up	Отправить уточнение
@@ -7415,7 +7415,8 @@ Continue in a copy	Продолжить в копии
 Continue from a summary	Продолжить по сводке
 Resuming reads the whole session again	Возобновление заново читает всю сессию
 {} ended the turn without saying anything.	{} завершил ход, ничего не сказав.
-Failed once	Не удалось один раз	Не удалось несколько раз	Не удалось несколько раз
+Failed once	Не удалось один раз
+Failed {n} time	Не удалось {n} раз	Не удалось {n} раза	Не удалось {n} раз
 {who} does not show the earlier messages, but it remembers them	{who} не показывает прежние сообщения, но помнит их
 Going back to this Thread	Возвращаемся к этому Треду
 Starting a new Thread	Начинаем новый Тред
@@ -7609,3 +7610,924 @@ Asked to stop	Просьба остановиться отправлена
 Still running	Всё ещё работает
 Stop anyway	Всё равно остановить
 Unnamed process	Процесс без имени
+# src/chat/thread_file.rs
+it has more than {most} entries	в нём больше записей, чем допустимо ({most})
+# src/keymap/edit.rs
+Prefix {}	Префикс {}
+Hold {ctrl} or {alt} with the key: a plain key goes to the program in the pane	Удерживайте {ctrl} или {alt} вместе с клавишей: простая клавиша уходит программе в панели
+Hold {cmd}, {ctrl} or {alt} with the key: a plain key goes to the program in the pane	Удерживайте {cmd}, {ctrl} или {alt} вместе с клавишей: простая клавиша уходит программе в панели
+{} starts a sequence, so a shell or an editor in a pane gets it after a short wait, or when the next key is none of the sequence's	{} начинает последовательность, поэтому оболочка или редактор в панели получат эту клавишу после короткого ожидания или когда следующая клавиша не входит в последовательность
+{} is a key that a shell or an editor in a pane uses too. The window takes it, so the program does not get it	{} — клавиша, которая нужна и оболочке, и редактору в панели. Окно забирает её себе, поэтому программа её не получит
+{} is also the start of {} ({}): Cursio waits a moment for the next key, and this runs when none comes	{} — ещё и начало {} ({}): Cursio немного ждёт следующую клавишу, и эта команда сработает, если её не будет
+{} starts like the key of {}, which now waits a moment for another key before it runs	{} начинается так же, как клавиша команды «{}», которая теперь немного ждёт ещё одну клавишу, прежде чем сработать
+{first}. {n} more like it	{first}. Ещё таких: {n}	{first}. Ещё таких: {n}	{first}. Ещё таких: {n}
+{}: press the keys one after another, with no more than a second and a half between them	{}: нажимайте клавиши одну за другой, с паузой не больше полутора секунд
+keys.{id}: "{key}" is not a key to type (they are written like ctrl-u, alt-b or f5): it is left out	keys.{id}: «{key}» — не клавиша для набора (клавиши пишут так: ctrl-u, alt-b или f5); запись пропущена
+keys.{id}: "{word}" is more than one chord: an entry that types a key takes single chords, like {}: it is left out	keys.{id}: «{word}» — больше одного сочетания: запись, которая набирает клавишу, принимает одно сочетание, например {}; запись пропущена
+keys.{id}: "{word}" is not a key (they are written like {}): it is left out	keys.{id}: «{word}» — не клавиша (клавиши пишут так: {}); запись пропущена
+keys.{id} is not a command (did you mean {near}?)	keys.{id} — не команда (возможно, вы имели в виду {near}?)
+keys.{id} is the system's own and keeps its key	keys.{id} принадлежит системе и сохраняет свою клавишу
+keys.{id}: "{word}" is {n} chord one after another and a sequence has at most {most}: it is left out	keys.{id}: «{word}» — {n} сочетание подряд, а в последовательности их не больше {most}; запись пропущена	keys.{id}: «{word}» — {n} сочетания подряд, а в последовательности их не больше {most}; запись пропущена	keys.{id}: «{word}» — {n} сочетаний подряд, а в последовательности их не больше {most}; запись пропущена
+keymap_prefix: "{prefix}" is not a key (it is written like ctrl-b): chains are off	keymap_prefix: «{prefix}» — не клавиша (её пишут так: ctrl-b); цепочки отключены
+{} and {} both have {}: only one of them runs	У команд «{}» и «{}» одно сочетание {}: сработает только одна из них
+keys.{id} and {} both have {}: in a terminal pane the entry is heard first	У keys.{id} и команды «{}» одно сочетание {}: в панели терминала сначала срабатывает запись
+keys.{}: a key after the prefix, and keymap_prefix is not set: it does nothing	keys.{}: клавиша после префикса, а keymap_prefix не задан: она ничего не делает
+{} and {} both have {} after the prefix: only one of them runs	У команд «{}» и «{}» одна клавиша {} после префикса: сработает только одна из них
+{} and {} both have a double tap of {}: only one of them runs	У команд «{}» и «{}» одно двойное нажатие {}: сработает только одна из них
+{} is the prefix and also a key of {}: in a terminal pane the prefix is heard first	{} — префикс и одновременно клавиша команды «{}»: в панели терминала сначала срабатывает префикс
+# src/keymap/modes.rs
+Esc leaves it	Esc выходит из режима
+Its own leave key ends it	Режим завершает его собственная клавиша выхода
+It ends after {}	Завершается после: {}
+Key mode: {name}	Режим клавиш: {name}
+Leave key mode	Выйти из режима клавиш
+key_mode "{name}": {} is not a single chord: a key of a mode is one chord, like {}: it is left out	key_mode «{name}»: {} — не одно сочетание: клавиша режима — это одно сочетание, например {}; запись пропущена
+key_mode "{name}": {} is not a key (they are written like h or {}): it is left out	key_mode «{name}»: {} — не клавиша (клавиши пишут так: h или {}); запись пропущена
+key_mode "{name}": {} runs {}, which is not a command (did you mean {near}?): it is left out	key_mode «{name}»: {} запускает {}, но это не команда (возможно, вы имели в виду {near}?); запись пропущена
+key_mode "{name}": {} runs {}, which is not a command: it is left out	key_mode «{name}»: {} запускает {}, но это не команда; запись пропущена
+key_mode "{name}": {first} and {} are the same key: the first is kept	key_mode «{name}»: {first} и {} — одна и та же клавиша; остаётся первая
+key_mode "{name}": until is {id}, which is not a command: Escape ends it	key_mode «{name}»: until указывает на {id}, но это не команда; режим завершает Escape
+key_mode "{name}": until is {id} and no key of the mode does that: Escape ends it	key_mode «{name}»: until указывает на {id}, а ни одна клавиша режима этого не делает; режим завершает Escape
+keys.{id}: there is no key mode called {name}: it is left out	keys.{id}: нет режима клавиш с именем {name}; запись пропущена
+keys.{id} is not a command: a key mode's entry is key-mode:NAME, or key-mode-leave: it is left out	keys.{id} — не команда: запись режима клавиш имеет вид key-mode:NAME или key-mode-leave; запись пропущена
+keys.{id}: "{word}" is not a single chord: an entry for a key mode takes one chord at a time, like ctrl-g: it is left out	keys.{id}: «{word}» — не одно сочетание: запись режима клавиш принимает по одному сочетанию, например ctrl-g; запись пропущена
+keys.{id}: "{word}" is not a key (they are written like ctrl-g): it is left out	keys.{id}: «{word}» — не клавиша (клавиши пишут так: ctrl-g); запись пропущена
+keys.{id} and {} both have {}: only one of them runs	У keys.{id} и команды «{}» одно сочетание {}: сработает только одна из них
+# src/keymap/presets.rs
+the keys Cursio gives	клавиши, которые даёт Cursio
+Ghostty's documented default keys (ghostty.org/docs/config/keybind)	документированные клавиши Ghostty по умолчанию (ghostty.org/docs/config/keybind)
+kitty's documented default shortcuts (sw.kovidgoyal.net/kitty/conf)	документированные сочетания kitty по умолчанию (sw.kovidgoyal.net/kitty/conf)
+tmux's own keys after its prefix (tmux list-keys -T prefix, tmux 3.6a)	собственные клавиши tmux после его префикса (tmux list-keys -T prefix, tmux 3.6a)
+{n} command goes back to the keys Cursio gives	{n} команда возвращается к клавишам Cursio	{n} команды возвращаются к клавишам Cursio	{n} команд возвращаются к клавишам Cursio
+{first}; the prefix is taken away	{first}; префикс убирается
+The prefix becomes {}	Префикс становится {}
+No command changes	Ни одна команда не меняется
+{n} command changes	{n} команда меняется	{n} команды меняются	{n} команд меняются
+{n} command already has these keys	{n} команда уже имеет эти клавиши	{n} команды уже имеют эти клавиши	{n} команд уже имеют эти клавиши
+{n} key is not added because another command has it	{n} клавиша не добавлена, потому что она есть у другой команды	{n} клавиши не добавлены, потому что они есть у других команд	{n} клавиш не добавлено, потому что они есть у других команд
+{n} command keeps theirs because {name} has none for it	{n} команда сохраняет свои клавиши, потому что у {name} для неё нет клавиш	{n} команды сохраняют свои клавиши, потому что у {name} для них нет клавиш	{n} команд сохраняют свои клавиши, потому что у {name} для них нет клавиш
+The prefix becomes {}: a terminal pane no longer gets that key unless it is pressed twice	Префикс становится {}: панель терминала больше не получает эту клавишу, пока её не нажать дважды
+The prefix is taken away: a terminal pane gets its key again	Префикс убирается: панель терминала снова получает свою клавишу
+{} gets {}	Команда «{}» получает {}
+{} loses {}	Команда «{}» теряет {}
+{} gets {} and loses {}	Команда «{}» получает {} и теряет {}
+{} does not get {}: {} has it	Команда «{}» не получает {}: это сочетание уже у команды «{}»
+Cursio has this key for it already	Эта клавиша для неё в Cursio уже есть
+You chose keys for this command, and they stay	Вы выбрали клавиши для этой команды, и они остаются
+Not added: Cursio does not let this command's keys be changed	Не добавлено: Cursio не позволяет менять клавиши этой команды
+Not added: there is no prefix for it to follow	Не добавлено: нет префикса, за которым она следует
+Not added: it follows the prefix of another terminal than the one chosen	Не добавлено: она идёт за префиксом другого терминала, а не выбранного
+# src/keymap/reserved.rs
+Spotlight	Spotlight
+the file search window	окна поиска файлов
+switching between apps	переключения между приложениями
+locking the screen	блокировки экрана
+Force Quit	принудительного завершения программ
+logging out	завершения сеанса
+logging out at once	немедленного завершения сеанса
+a screenshot of the screen	снимка экрана
+a screenshot of an area	снимка области экрана
+the screenshot and recording tools	инструментов снимков и записи экрана
+Mission Control	Mission Control
+showing the windows of an app	показа окон приложения
+moving to the Space on the left	перехода на рабочий стол слева
+moving to the Space on the right	перехода на рабочий стол справа
+switching the keyboard language	переключения языка клавиатуры
+showing and hiding the Dock	показа и скрытия Dock
+{keys} is a key that macOS keeps for {owner}, so the window may never be given it	{keys} — сочетание, которое macOS оставляет для {owner}: окно никогда его не получит
+# src/keymap/run_commands.rs
+, then 	, затем 
+Runs {}	Выполняет: {}
+key_commands "{name}"	key_commands «{name}»
+{who}: {word} is not a command (did you mean {near}?): it is left out	{who}: {word} — не команда (возможно, вы имели в виду {near}?); запись пропущена
+{who}: {word} is not a command: it is left out	{who}: {word} — не команда; запись пропущена
+{who} has no command that works: it is left out	{who}: нет ни одной работающей команды; запись пропущена
+{who}: {word} is a key that is typed with: a key that runs commands holds {}, or is a function key: it is left out	{who}: {word} — клавиша, которую набирают в тексте: клавиша, запускающая команды, удерживает {} или является функциональной; запись пропущена
+{who}: {word} is there twice: once is enough	{who}: {word} указана дважды: достаточно одного раза
+{who}: {word} is not one key: a key that runs commands is one chord, like {}, not a sequence, a key after the prefix or a double tap: it is left out	{who}: {word} — не одна клавиша: клавиша, запускающая команды, — это одно сочетание, например {}, а не последовательность, не клавиша после префикса и не двойное нажатие; запись пропущена
+{who}: {word} is not a key (they are written like {}): it is left out	{who}: {word} — не клавиша (клавиши пишут так: {}); запись пропущена
+{who} has no key that works: it is left out	{who}: нет ни одной работающей клавиши; запись пропущена
+key_commands "{}" and {} both have {}: only one of them runs	У key_commands «{}» и команды «{}» одно сочетание {}: сработает только одна из них
+key_commands "{}" and "{}" both have {}: only one of them runs	У key_commands «{}» и «{}» одно сочетание {}: сработает только одна из них
+key_commands "{}" and key_run "{}" both have {}: only one of them runs	У key_commands «{}» и key_run «{}» одно сочетание {}: сработает только одна из них
+key_commands "{}" and keys.{id} both have {}: only one of them runs	У key_commands «{}» и keys.{id} одно сочетание {}: сработает только одна из них
+# src/keymap/scripts.rs
+Runs {} in the background	Запускает {} в фоне
+Runs {} in a new pane beside this one	Запускает {} в новой панели рядом с этой
+Runs {} in a new Terminal tab	Запускает {} в новой вкладке терминала
+in a new pane beside this one	в новой панели рядом с этой
+in a new Terminal tab	в новой вкладке терминала
+a ' is never closed	кавычка ' нигде не закрыта
+a " is never closed	кавычка " нигде не закрыта
+the line has no program in it	в строке нет программы
+{who}: {why}: it is left out	{who}: {why}; запись пропущена
+{who}: {word} is a key that is typed with: a key that runs a program holds {}, or is a function key: it is left out	{who}: {word} — клавиша, которую набирают в тексте: клавиша, запускающая программу, удерживает {} или является функциональной; запись пропущена
+{who}: {word} is not one key: a key that runs a program is one chord, like {}, not a sequence, a key after the prefix or a double tap: it is left out	{who}: {word} — не одна клавиша: клавиша, запускающая программу, — это одно сочетание, например {}, а не последовательность, не клавиша после префикса и не двойное нажатие; запись пропущена
+key_run "{}" and {} both have {}: only one of them runs	У key_run «{}» и команды «{}» одно сочетание {}: сработает только одна из них
+key_run "{}" and "{}" both have {}: only one of them runs	У key_run «{}» и «{}» одно сочетание {}: сработает только одна из них
+key_run "{}" and keys.{id} both have {}: only one of them runs	У key_run «{}» и keys.{id} одно сочетание {}: сработает только одна из них
+# src/keymap/scripts_run.rs
+{name} did not start: {why}	Не удалось запустить {name}: {why}
+{name} ended with status {code}	{name}: завершено со статусом {code}
+{name} was stopped before it ended	{name}: остановлено до завершения
+its folder {} is not there	папки {} не существует
+{program} is not there	программа {program} не найдена
+# src/keymap/table.rs
+Go to	Перейти
+Look	Оформление
+Quit and end all panes	Завершить, остановив все панели
+Hide other apps	Скрыть остальные приложения
+Select all	Выделить всё
+Clear screen	Очистить экран
+Go to the previous prompt	Перейти к предыдущему приглашению
+Go to the next prompt	Перейти к следующему приглашению
+Go to your previous message	Перейти к вашему предыдущему сообщению
+Go to your next message	Перейти к вашему следующему сообщению
+Scroll the Thread up a page	Прокрутить Тред на страницу вверх
+Scroll the Thread down a page	Прокрутить Тред на страницу вниз
+Go to the start of the Thread	Перейти к началу Треда
+Select the output of the last command	Выделить вывод последней команды
+Copy the output of the last command	Скопировать вывод последней команды
+Select the output of the command under the pointer	Выделить вывод команды под указателем
+Emoji and symbols	Эмодзи и символы
+New Thread on computer	Новый Тред на компьютере
+Pin tab	Закрепить вкладку
+Split pane best fit	Разделить панель по длинной стороне
+Split pane left	Разделить панель влево
+Split pane up	Разделить панель вверх
+Next agent	Следующий агент
+Previous agent	Предыдущий агент
+Next tab	Следующая вкладка
+Previous tab	Предыдущая вкладка
+Recent agents	Недавние агенты
+Recent agents, from the one used longest ago	Недавние агенты, начиная с давно использованного
+Recently used tabs, newest first	Недавно использованные вкладки, сначала новые
+Recently used tabs, oldest first	Недавно использованные вкладки, сначала старые
+Show the board	Показать доску
+Next pane	Следующая панель
+Previous pane	Предыдущая панель
+Focus the pane on the left	Фокус на панель слева
+Focus the pane on the right	Фокус на панель справа
+Focus the pane above	Фокус на панель сверху
+# src/keymap/table.rs
+Focus the pane below	Фокус на панель снизу
+Equalize panes	Выровнять панели
+Rename tab	Переименовать вкладку
+Hard reload	Полная перезагрузка
+Park pane	Отложить панель
+Parked panes	Отложенные панели
+Move tab left	Переместить вкладку влево
+Move tab right	Переместить вкладку вправо
+Move tab up	Переместить вкладку вверх
+Move tab down	Переместить вкладку вниз
+Resize the pane to the left	Изменить размер панели влево
+Resize the pane to the right	Изменить размер панели вправо
+Resize the pane upward	Изменить размер панели вверх
+Resize the pane downward	Изменить размер панели вниз
+Move the pane to the left	Переместить панель влево
+Move the pane to the right	Переместить панель вправо
+Move the pane up	Переместить панель вверх
+Move the pane down	Переместить панель вниз
+Show the pane heads for a few seconds	Показать заголовки панелей на несколько секунд
+Next pane that needs you	Следующая панель, которая ждёт вас
+Next computer	Следующий компьютер
+Previous computer	Предыдущий компьютер
+Smaller text	Уменьшить текст
+Actual text size	Обычный размер текста
+Zoom in the interface	Увеличить масштаб интерфейса
+Zoom out the interface	Уменьшить масштаб интерфейса
+Reset the interface zoom	Сбросить масштаб интерфейса
+Switch light or dark	Переключить светлый или тёмный режим
+Enter Zen mode	Перейти в режим Zen
+Enter full screen	Перейти в полноэкранный режим
+Close window	Закрыть окно
+Show the bar for a few seconds	Показать верхнюю панель на несколько секунд
+Command palette	Палитра команд
+Quote the selection	Процитировать выделенное
+Copy link to this Thread	Скопировать ссылку на этот Тред
+Open settings	Открыть настройки
+Open diagnostics	Открыть диагностику
+Find next	Найти далее
+Find previous	Найти ранее
+Command history	История команд
+Insert recent path	Вставить недавний путь
+Go to recent folder	Перейти в недавнюю папку
+Show or hide files	Показать или скрыть файлы
+Fill the window with the files panel	Развернуть панель файлов на всё окно
+Search in files	Искать в файлах
+Next search result	Следующий результат поиска
+Previous search result	Предыдущий результат поиска
+Go to a project	Перейти к проекту
+Go to a tab	Перейти к вкладке
+Go to a session	Перейти к сессии
+Show the sessions of the project	Показать сессии проекта
+Go to the files	Перейти к файлам
+Show what changed	Показать изменения
+Open the branch picker	Открыть выбор ветки
+Go to line	Перейти к строке
+Open the context menu	Открыть контекстное меню
+Show the pictures of this Thread	Показать картинки этого Треда
+Pop out pane	Вынести панель в окно
+Next unviewed file	Следующий непросмотренный файл
+Go to tab 1	Перейти к вкладке 1
+Go to tab 2	Перейти к вкладке 2
+Go to tab 3	Перейти к вкладке 3
+Go to tab 4	Перейти к вкладке 4
+Go to tab 5	Перейти к вкладке 5
+Go to tab 6	Перейти к вкладке 6
+Go to tab 7	Перейти к вкладке 7
+Go to tab 8	Перейти к вкладке 8
+Go to tab 9	Перейти к вкладке 9
+Move focus to the next area	Перевести фокус на следующую область
+Move focus to the previous area	Перевести фокус на предыдущую область
+Undo the last archive	Отменить последнюю архивацию
+Redo the last archive	Повторить последнюю архивацию
+Quick Look the links on the screen	Посмотреть ссылки на экране в Quick Look
+Open a link on the screen	Открыть ссылку на экране
+Archive session	Архивировать сессию
+Install update when idle	Установить обновление, когда Cursio простаивает
+Go to recent pane	Перейти к недавней панели
+Go to recent pane in tab	Перейти к недавней панели во вкладке
+Focus back in window	Вернуть фокус в окне
+Focus back in tab	Вернуть фокус во вкладке
+# src/keymap/taps.rs
+Double {key}	Двойное нажатие {key}
+# src/macos.rs
+Available when Cursio is in Applications	Доступно, когда Cursio лежит в папке «Программы»
+Move Cursio to Applications to open it at login	Переместите Cursio в папку «Программы», чтобы открывать его при входе в систему
+# src/pricing.rs
+under $0.01	меньше $0.01
+about {amount}	около {amount}
+at least {amount}	не меньше {amount}
+What these tokens would cost at the vendors' public API prices. A plan can cost you less. This is not your bill.	Столько стоили бы эти токены по публичным ценам API поставщиков. Тариф может обойтись вам дешевле. Это не ваш счёт.
+The prices were read on {read_on}, more than {days} days ago, and may have changed.	Цены считаны {read_on}, это было давно (больше {days} дн. назад), и они могли измениться.
+Not in the amount, for it has no price: {models}.	Не учтено в сумме, потому что у них нет цены: {models}.
+# src/region.rs
+Cursio cannot see the screen yet	Cursio пока не видит экран
+To take a picture of the part you frame, macOS has to let Cursio record the screen. Press Open Settings and switch Cursio on under Privacy & Security › Screen & System Audio Recording (Screen Recording before macOS 15), then press the key again: macOS may ask to reopen Cursio. It records nothing until you point at something, and only what is inside the frame.	Чтобы сделать снимок выбранной области, macOS должна разрешить Cursio запись экрана. Нажмите «Открыть настройки» и включите Cursio в разделе «Конфиденциальность и безопасность» › «Запись экрана и системного звука» (до macOS 15 — «Запись экрана»), затем нажмите клавишу ещё раз: macOS может предложить перезапустить Cursio. Пока вы ни на что не указали, ничего не записывается, а потом записывается только то, что внутри рамки.
+macOS has not let Cursio record the screen. Switch Cursio on under Privacy & Security › Screen & System Audio Recording, then point again ({why})	Система не разрешила Cursio записывать экран. Включите Cursio в разделе «Конфиденциальность и безопасность» › «Запись экрана и системного звука», затем выделите область снова ({why})
+the screen can only be pictured on a Mac	снимок экрана можно сделать только на Mac
+screencapture could not be run: {why}	не удалось запустить screencapture: {why}
+screencapture made no picture	программа screencapture не сделала снимок
+# src/runs_inbox.rs
+It finished	Завершено
+It did not finish	Не завершено
+It was still going at its time limit	Ещё шло, когда вышло время
+It waits for your answer	Ждёт вашего ответа
+{ago}, took {took}	{ago}, заняло {took}
+asked {ago}	вопрос задан {ago}
+Timed out	Время вышло
+The panes of {title} are gone	Панелей {title} больше нет
+# src/selection_look.rs
+The pane's text reads {read} to 1 on it; needs {least}. The look's own fill is used	Контраст текста панели на нём {read} к 1, нужно {least}. Используется заливка самой темы
+Reads {read} to 1 on the fill; needs {least}. The look's own text colour is used	Читается как {read} к 1 на этой заливке; нужно {least}. Используется собственный цвет текста оформления
+# src/session.rs
+a picture was not shown: {words}	картинка не показана: {words}
+the session server hung up before it said welcome	сервер сессий разорвал связь, не прислав приветствие
+the session server did not say welcome within {time}	сервер сессий не прислал приветствие за {time}
+the session server said something that is not a welcome: {why}	сервер сессий прислал не приветствие: {why}
+the session server said something that is not a welcome	сервер сессий прислал не приветствие
+the server that holds your panes did not end in time	сервер, который держит ваши панели, не завершился вовремя
+This Thread is not heard: the session server here is from an older Cursio and gives Threads no key. End it with `cursio --kill-server` (the programs it runs end with it), and start the Thread again.	Этот Тред не прослушивается: сервер сессий здесь от более старой версии Cursio и не выдаёт Тредам ключ. Завершите его командой `cursio --kill-server` (запущенные им программы завершатся вместе с ним) и запустите Тред заново.
+This Thread is not heard: the session server on {host} is from an older Cursio and gives Threads no key. Update Cursio on {host} (Settings, Computers, Update there), and end the old server with `ssh {host} cursio --kill-server`: the programs it runs end with it.	Этот Тред не прослушивается: сервер сессий на {host} от более старой версии Cursio и не выдаёт Тредам ключ. Обновите Cursio на {host} (Настройки, Компьютеры, «Обновить там») и завершите старый сервер командой `ssh {host} cursio --kill-server`: запущенные им программы завершатся вместе с ним.
+# src/size_note.rs
+Another window resized this pane to {columns} × {rows}. Use this window's size	Другое окно изменило размер этой панели до {columns} × {rows}. Использовать размер этого окна
+Another window set {columns} × {rows}. Use mine	Другое окно задало {columns} × {rows}. Взять мой размер
+# src/small_jobs.rs
+{name} does not list {set} now, so the model it starts with writes them.	В списке {name} сейчас нет {set}, поэтому эти тексты пишет модель, с которой агент запускается.
+# src/speech.rs
+There is no microphone in a test window	В тестовом окне нет микрофона
+Dictation works on macOS only	Диктовка работает только в macOS
+Dictation needs Cursio.app: macOS lets only an app with a bundle use the microphone	Для диктовки нужен Cursio.app: macOS разрешает использовать микрофон только приложению с бандлом
+Speech Recognition is off for Cursio: turn it on in System Settings, Privacy & Security	Для Cursio выключено распознавание речи: включите его в Системных настройках, Конфиденциальность и безопасность
+The microphone is off for Cursio: turn it on in System Settings, Privacy & Security	Для Cursio выключен микрофон: включите его в Системных настройках, Конфиденциальность и безопасность
+Dictation is off: turn it on in System Settings, Keyboard	Диктовка выключена: включите её в Системных настройках, Клавиатура
+Speech recognition does not know `{language}` (`cursio --voice` lists the languages it does)	Распознавание речи не знает язык `{language}` (`cursio --voice` перечисляет те, что знает)
+Speech recognition is not available just now	Распознавание речи сейчас недоступно
+There is no microphone to listen to	Нет микрофона, который можно слушать
+The microphone would not open: {why}	Микрофон не открылся: {why}
+# src/terminal.rs
+open Sessions in the search ({keys}) or in the Sessions panel	откройте Сессии в поиске ({keys}) или в панели Сессий
+open Sessions in the search or in the Sessions panel	откройте Сессии в поиске или в панели Сессий
+Resuming	Возобновление
+{agent_label} could not resume session {session} (the session is gone) — {hint} to pick another session.	Не удалось возобновить сессию {session} в {agent_label} (сессии больше нет): {hint}, чтобы выбрать другую.
+Command finished: exit {code}	Команда завершилась: код {code}
+Command finished	Команда завершилась
+# src/theme/schemes.rs
+Cursio Dark	Cursio Dark
+Cursio Light	Cursio Light
+Solarized Dark	Solarized Dark
+Solarized Light	Solarized Light
+Gruvbox Dark	Gruvbox Dark
+Gruvbox Light	Gruvbox Light
+Nord	Nord
+Dracula	Dracula
+Tokyo Night	Tokyo Night
+Catppuccin Mocha	Catppuccin Mocha
+Catppuccin Latte	Catppuccin Latte
+One Dark	One Dark
+Rose Pine	Rose Pine
+Everforest Dark	Everforest Dark
+Kanagawa	Kanagawa
+Ayu Mirage	Ayu Mirage
+One Light	One Light
+Rose Pine Dawn	Rose Pine Dawn
+Tokyo Night Day	Tokyo Night Day
+Everforest Light	Everforest Light
+Kanagawa Lotus	Kanagawa Lotus
+Ayu Light	Ayu Light
+Monokai	Monokai
+GitHub Dark	GitHub Dark
+Slate	Slate
+Ember	Ember
+Moss	Moss
+Graphite	Graphite
+Amethyst	Amethyst
+Rosewood	Rosewood
+Lagoon	Lagoon
+Wisteria	Wisteria
+Pebble	Pebble
+# src/tsp_view.rs
+{count} more bytes	ещё байт: {count}
+{count} more above	ещё выше: {count}
+{count} more below	ещё ниже: {count}
+{count} more lines	ещё строк: {count}
+# src/typeahead/words.rs
+Accept a word	Принять слово
+Accept all	Принять всё
+{all} takes it, {word} one word	{all} принимает всё, {word} — одно слово
+From this folder, once	Из этой папки: один раз
+From your history	Из вашей истории
+# src/voice.rs
+Allow the microphone and speech recognition when macOS asks	Разрешите микрофон и распознавание речи, когда macOS спросит
+Allowed. Press the key again, and talk	Разрешено. Нажмите клавишу ещё раз и говорите
+# src/palette.rs
+Group tabs by project	Сгруппировать вкладки по проектам
+Fold this project's tabs into one	Свернуть вкладки этого проекта в одну
+Unfold the projects' tabs	Развернуть вкладки проектов
+Unpin tab	Открепить вкладку
+Keep tab with project	Оставить вкладку с проектом
+Let tab go of project	Отпустить вкладку от проекта
+Close other tabs	Закрыть остальные вкладки
+Close tabs to the right	Закрыть вкладки справа
+Reopen closed tab...	Открыть закрытую вкладку снова...
+Close all tabs of this project	Закрыть все вкладки этого проекта
+Mark this agent	Отметить этого агента
+Change theme...	Сменить тему...
+Import theme file...	Импортировать файл темы...
+Change light theme...	Сменить светлую тему...
+Change dark theme...	Сменить тёмную тему...
+Enable translucent window	Включить полупрозрачное окно
+Archived sessions	Архивные сессии
+Tools for agents	Инструменты для агентов
+Switch to vertical tabs	Перейти на вертикальные вкладки
+Switch to horizontal tabs	Перейти на горизонтальные вкладки
+Archive task	Архивировать задачу
+Commit...	Сделать коммит...
+Create pull request...	Создать пулл-реквест...
+Stage all	Добавить всё в индекс
+Go to the next agent that waits for you	Перейти к следующему агенту, который ждёт вас
+Show the rail over full-screen apps	Показывать боковую полосу поверх полноэкранных приложений
+Use compact rows	Использовать компактные строки
+Fold or unfold long output	Свернуть или развернуть длинный вывод
+Show output as tree	Показать вывод в виде дерева
+Show output as table	Показать вывод в виде таблицы
+Report a problem...	Сообщить о проблеме...
+Forward a port...	Пробросить порт...
+Update Cursio there	Обновить Cursio там
+Send a file there...	Отправить туда файл...
+Fetch a file from there...	Получить оттуда файл...
+Insert prompt...	Вставить промпт...
+Insert recent path...	Вставить недавний путь...
+Go to recent folder...	Перейти в недавнюю папку...
+Save selection as prompt...	Сохранить выделенное как промпт...
+Run an automation...	Запустить автоматизацию...
+Show automation runs	Показать запуски автоматизаций
+Unzoom pane	Вернуть размер панели
+Undo the last turn	Отменить последний ход
+Hand off this session...	Передать эту сессию...
+New Thread with...	Новый Тред с...
+New Thread on computer...	Новый Тред на компьютере...
+New Manager	Новый Менеджер
+Continue all stopped Threads	Продолжить все остановленные Треды
+Continue all Threads that a restart cut	Продолжить все Треды, прерванные перезапуском
+Add a Thread agent...	Добавить агента для Тредов...
+Teach my agents about Cursio	Рассказать моим агентам о Cursio
+Enable prompt bar	Включить строку промпта
+Design gallery	Галерея дизайна
+Quick entry	Быстрый ввод
+Make this agent a manager	Сделать этого агента менеджером
+Unmark this manager	Снять отметку с этого менеджера
+Brief this manager	Проинструктировать этого менеджера
+Settings: open plugins page	Настройки: открыть страницу плагинов
+Customize agents...	Настроить агентов...
+Customize: skills	Настройка: навыки
+Customize: MCP	Настройка: MCP
+Customize: rules	Настройка: правила
+Customize: hooks	Настройка: хуки
+Resume agents of the last session	Возобновить агентов последней сессии
+Open in Cursor	Открыть в Cursor
+Open in Zed	Открыть в Zed
+Open in VS Code	Открыть в VS Code
+Open in editor	Открыть в редакторе
+Ask the agent to commit	Попросить агента сделать коммит
+Ask the agent to commit and push	Попросить агента сделать коммит и отправить
+Ask the agent to open the pull request	Попросить агента открыть пулл-реквест
+Ask the agent to review	Попросить агента сделать ревью
+Ask the agent to fix the comments	Попросить агента исправить замечания
+Ask the agent to resolve conflicts	Попросить агента разрешить конфликты
+Hand an issue or pull request to an agent...	Передать Issue или пулл-реквест агенту...
+Hand an issue or pull request to the agent in this pane...	Передать Issue или пулл-реквест агенту в этой панели...
+Open folder...	Открыть папку...
+Open repository...	Открыть репозиторий...
+Open scrollback in editor	Открыть историю прокрутки в редакторе
+Open the guide	Открыть руководство
+Enable secure keyboard entry	Включить защищённый ввод с клавиатуры
+Release notes	Примечания к выпуску
+Lock project tabs	Заблокировать вкладки проекта
+Unlock project tabs	Разблокировать вкладки проекта
+New Browser tab	Новая вкладка браузера
+Return pane to split	Вернуть панель в разделение
+Restart shell	Перезапустить оболочку
+Install the cursio command	Установить команду cursio
+Previous file	Предыдущий файл
+Mark all viewed	Отметить все просмотренными
+Clear viewed	Сбросить отметки просмотра
+Clean up branches	Очистить ветки
+Session note	Заметка к сессии
+Show more lines	Показать больше строк
+Fold all projects	Свернуть все проекты
+Copy pane number	Скопировать номер панели
+Open file at revision...	Открыть файл на ревизии...
+Clear build output of this Worktree	Очистить результаты сборки в этом Рабочем дереве
+Change keybinding...	Изменить сочетание клавиш...
+Copy version info	Скопировать сведения о версии
+Use compact pane heads	Использовать компактные заголовки панелей
+Change option key behavior	Изменить поведение клавиши Option
+Change cursor blink interval	Изменить интервал мигания курсора
+Enable extended palette	Включить расширенную палитру
+Enable idle processes in activity	Включить показ простаивающих процессов в активности
+Enable each process in tabs	Включить показ каждого процесса во вкладках
+Change interface style...	Изменить стиль интерфейса...
+Hide the tab list until it is needed	Скрывать список вкладок, пока он не нужен
+Always show the tab list	Всегда показывать список вкладок
+Customize view	Настроить вид
+Open the board	Открыть доску
+Hide the tab list	Скрыть список вкладок
+Show the tab list	Показать список вкладок
+Open a link on the screen...	Открыть ссылку на экране...
+Open SSH config file	Открыть файл конфигурации SSH
+Unarchive session	Вернуть сессию из архива
+Copy settings path	Скопировать путь к настройкам
+Show model under Threads	Показывать модель под Тредами
+Use colour file icons	Использовать цветные значки файлов
+Minimize floating pane	Свернуть плавающую панель
+Minimize all floating panes	Свернуть все плавающие панели
+Put the tab list on the right	Поместить список вкладок справа
+Zoom window	Развернуть окно
+Open config file	Открыть файл конфигурации
+Show the top buttons only on hover while the tab list is away	Показывать верхние кнопки только при наведении, пока список вкладок скрыт
+Join a session...	Присоединиться к сессии...
+Change cursor style	Изменить вид курсора
+Import Thread...	Импортировать Тред...
+Export Thread...	Экспортировать Тред...
+Reveal pane head	Показать заголовок панели
+Export Thread as markdown...	Экспортировать Тред как markdown...
+Go to folder...	Перейти в папку...
+Show git blame	Показать git blame
+Change notification position...	Изменить расположение уведомлений...
+Change Terminal font style...	Изменить начертание шрифта терминала...
+Disable translucent window	Выключить полупрозрачное окно
+Use comfortable rows	Использовать просторные строки
+Use comfortable pane heads	Использовать просторные заголовки панелей
+Disable extended palette	Выключить расширенную палитру
+Disable idle processes in activity	Выключить показ простаивающих процессов в активности
+Disable each process in tabs	Выключить показ каждого процесса во вкладках
+Hide model under Threads	Скрыть модель под Тредами
+Use calm file icons	Использовать спокойные значки файлов
+Hide activity in tabs	Скрыть активность во вкладках
+Put the tab list on the left	Поместить список вкладок слева
+Always show the top buttons while the tab list is away	Всегда показывать верхние кнопки, пока список вкладок скрыт
+Disable prompt bar	Выключить строку промпта
+Disable secure keyboard entry	Выключить защищённый ввод с клавиатуры
+Exit full screen	Выйти из полноэкранного режима
+Put the files panel back beside the panes	Вернуть панель файлов рядом с панелями
+Show all floating panes	Показать все плавающие панели
+Hide git blame	Скрыть git blame
+Takes away Cursio's Dock icon at once: it lives in the menu bar. Again to bring it back	Сразу убирает значок Cursio из Dock: приложение живёт в строке меню. Повторите, чтобы вернуть
+Removes the task's Worktree	Удаляет Рабочее дерево задачи
+Takes target and .next out of the task's Worktree	Убирает target и .next из Рабочего дерева задачи
+Lists merged branches and those whose upstream is gone, to delete the ticked ones	Показывает слитые ветки и те, у которых исчез upstream, чтобы удалить отмеченные
+Select Notification Position...	Выберите расположение уведомлений...
+Select Terminal Font Style...	Выберите начертание шрифта терминала...
+Style	Начертание
+# src/palette.rs
+open thread terminal shell window agent	открыть тред терминал оболочка окно агент вкладка новая
+pane vertical divide side	панель вертикально разделить сторона справа
+pane horizontal divide below	панель горизонтально разделить ниже снизу
+kill remove end	закрыть убить удалить завершить
+name title label call tab	имя название подпись назвать вкладка переименовать
+tabs projects together order sort arrange organise organize colour color workspace group side by side	вкладки проекты вместе порядок сортировать упорядочить организовать цвет группа рядом группировать
+collapse hide tabs project group one chip fold shrink fewer less clutter many	свернуть скрыть вкладки проект группа одна чип уменьшить меньше беспорядок много
+expand show tabs project group fold collapse open all back	развернуть показать вкладки проект группа раскрыть открыть все обратно
+pin tab start first left small compact favourite favorite browser stick keep fixed	закрепить вкладку начало первая слева маленькая компактная избранное браузер оставить зафиксировать
+unpin tab release unstick start first left small compact browser	открепить вкладку отпустить освободить начало первая слева маленькая компактная браузер
+pin keep stay tab project group fixed lock anchor attach sticky cd away drift moves	закрепить держать оставить вкладка проект группа зафиксировать якорь прикрепить липкая уходить перемещается
+unpin release unlock detach free tab project group let go loose	открепить освободить разблокировать отсоединить свободная вкладка проект группа отпустить
+close tabs others rest all but except kill remove end	закрыть вкладки остальные кроме всех удалить убить завершить
+close tabs after right below following kill remove end	закрыть вкладки после справа ниже следующие убить удалить завершить
+undo closed tab restore bring back last recent resume session accident	отменить закрытие вкладка восстановить вернуть последняя недавняя возобновить сессия случайно
+undo closed tabs list restore bring back recent history resume session	отмена закрытых вкладок список восстановить вернуть недавние история возобновить сессия
+close tabs project group all kill remove end folder fold done finish	закрыть вкладки проект группа все убить удалить завершить папка свернуть готово закончить
+colour color icon picture look tag label mark tell apart identity avatar emoji	цвет значок картинка вид метка отличить личность аватар эмодзи подпись пометка
+switch forward	переключить вперёд
+switch back	переключить назад
+list tabs switch find open jump inbox needs you asks waiting projects quickly	список вкладок переключить найти открыть перейти входящие ждёт вас спрашивает ожидание проекты быстро
+last previous toggle alternate swap	последняя предыдущая переключить чередовать поменять
+selected selection text paste send explain error output question ask agent claude codex line prompt highlight	выделенное выделение текст вставить отправить объяснить ошибка вывод вопрос спросить агент строка промпт
+focus switch forward	фокус переключить вперёд
+focus switch back	фокус переключить назад
+jump agent waiting asking done failed attention inbox needs	перейти агент ожидание спрашивает готово сбой внимание входящие ждёт
+forward switch walk next session thread chat	вперёд переключить обойти следующая сессия тред чат
+back switch walk before session thread chat	назад переключить обойти предыдущая сессия тред чат
+inbox rail card agents permission question reply waiting needs answer keys	входящие боковая полоса карточка агенты разрешение вопрос ответ ожидание ждёт клавиши
+screenshot picture image region frame area show agent look this capture select draw point	снимок экрана картинка изображение область рамка показать агенту посмотреть захват выделить нарисовать указать
+balance resize same size layout	выровнять размер одинаковый раскладка
+lightordark switch theme dark mode light mode appearance	светлая или тёмная переключить тема тёмный режим светлый режим внешний вид
+theme colour color scheme dark light palette solarized gruvbox nord dracula tokyo catppuccin one rose pine everforest kanagawa ayu monokai github slate dawn day lotus	тема цвет цветовая схема тёмная светлая палитра оформление
+import theme file colours colors palette settings ghostty iterm iterm2 wezterm alacritty terminal windows bring another terminal	импорт тема файл цвета палитра настройки терминал принести другой
+theme colour color scheme light day pair side system appearance automatic follow	тема цвет цветовая схема светлая день пара система внешний вид автоматически следовать
+theme colour color scheme dark night pair side system appearance automatic follow	тема цвет цветовая схема тёмная ночь пара система внешний вид автоматически следовать
+toggle enable disable turn on off translucent transparent glass blur frosted see through desktop vibrancy window background	переключить включить выключить полупрозрачное прозрачное стекло размытие матовое сквозь рабочий стол окно фон
+zoom out font decrease	уменьшить шрифт масштаб меньше
+zoom reset font default	сбросить масштаб шрифт по умолчанию
+clean reset history	очистить сбросить история
+search text in this pane scrollback history look for	поиск текст в этой панели история прокрутки искать
+search older match	поиск прежнее совпадение
+search newer match	поиск новое совпадение
+commands ran before earlier past recent shell zsh bash fish again repeat last terminal line warp	команды выполнялись раньше прошлые недавние оболочка снова повторить последняя терминал строка
+tree folder folders project explorer panel right browse directory navigator mention file agent git	дерево папка папки проект проводник панель справа обзор каталог навигатор упомянуть файл агент
+agents running earlier past previous resume continue go back session history project panel left	агенты запущенные раньше прошлые предыдущие возобновить продолжить вернуться сессия история проект панель слева
+archive archived sessions put away hidden old earlier past restore unarchive bring back closed tabs list panel left	архив архивные сессии убрать скрытые старые прошлые восстановить вернуть из архива закрытые вкладки список панель слева
+changes changed diff git modified files review since commit patch lines hunk send agent panel right	изменения изменено изменённые файлы ревью с коммита патч строки фрагмент отправить агенту панель справа
+search open quick go to file name mention at agent prompt path fuzzy project	поиск открыть быстро перейти файл имя упомянуть агент промпт путь нечёткий проект
+project folder repo repository git switch change recent open workspace directory go to branch	проект папка репозиторий переключить сменить недавние открыть каталог перейти ветка
+config preferences configuration toml agents font	конфигурация настройки параметры агенты шрифт
+set up agents welcome first run setup hooks install sign in login onboarding intro	настроить агентов приветствие первый запуск установка хуки установить вход знакомство
+computer machine remote ssh server host connect mac mini linux another other new	компьютер машина удалённый сервер хост подключить другой новый
+mcp give agents use panes browser screen computer use mouse keyboard screenshot picture look read only install claude codex cursor omp pi opencode	дать агентам использовать панели браузер экран компьютер мышь клавиатура снимок картинка смотреть только чтение установить
+exit close window detach keep running	выход закрыть окно отсоединить оставить работать
+exit kill sessions panes stop everything shutdown quitandendallsessions	выход завершить сессии панели остановить всё выключение
+overview board lanes cards all tabs see every agent screens needs you working review done find	обзор доска колонки карточки все вкладки каждый агент экраны ждёт вас работает ревью готово найти
+sidebar side list left column tabs layout agents status vertical rex	боковая панель список слева столбец вкладки раскладка агенты статус вертикальные
+strip top bar row tabs layout horizontal sidebar back default	полоса верхняя панель строка вкладки раскладка горизонтальные вернуть по умолчанию
+chat thread conversation earlier past previous yesterday resume continue go back agent claude codex find open jump history search	чат тред разговор диалог раньше прошлые вчера возобновить продолжить вернуться агент найти открыть перейти история поиск
+worktree copy task branch archive remove delete finish done clean up close git merged folder end	рабочее дерево копия задача ветка архив удалить завершить готово убрать закрыть слитая папка
+git commit message amend staged changes save checkpoint write ship	коммит сообщение исправить индекс изменения сохранить контрольная точка написать отправить
+git push publish upload remote origin branch upstream ship send	отправить опубликовать загрузить удалённый репозиторий ветка отправка
+git pr pull request github gh review merge draft open ship publish	пулл-реквест пр ревью слияние черновик открыть опубликовать
+git stage add all files changes index next commit everything	индекс добавить все файлы изменения следующий коммит всё
+jump next agent waiting waits asking asks question permission finished done failed error longest oldest first inbox cycle needs you every computer	перейти следующий агент ожидание ждёт спрашивает вопрос разрешение завершён готово сбой ошибка дольше всего сначала старые входящие по кругу ждёт вас каждый компьютер
+rail agents pill over full screen fullscreen apps spaces every space desktop dock icon menu bar only accessory show float above	боковая полоса агенты таблетка поверх полный экран приложения рабочие столы каждый стол значок dock строка меню только показывать плавать над
+ui scale size bigger larger magnify increase interface chrome zoom bars rows not the text of the panes	масштаб интерфейса размер больше крупнее увеличить интерфейс панели строки не текст панелей
+ui scale size smaller shrink decrease interface chrome zoom bars rows not the text of the panes	масштаб интерфейса размер меньше мельче уменьшить интерфейс строки не текст панелей
+ui scale size default hundred percent actual interface chrome zoom reset	масштаб интерфейса размер по умолчанию сто процентов обычный сбросить
+toggle togglecompact density compact comfortable tight rows spacing lists dense roomy lower smaller	переключить плотность компактные просторные тесные строки интервал списки плотно ниже меньше
+jump scroll back command block shell mark earlier above up iterm	перейти прокрутить назад команда блок метка оболочки раньше выше вверх
+jump scroll forward command block shell mark later below down iterm	перейти прокрутить вперёд команда блок метка оболочки позже ниже вниз
+thread chat message question prompt earlier above up back scroll jump walk previous yours your own sent	тред чат сообщение вопрос промпт раньше выше вверх назад прокрутить перейти предыдущее ваше своё отправленное
+thread chat message question prompt later below down forward end latest scroll jump walk next yours your own sent	тред чат сообщение вопрос промпт позже ниже вниз вперёд конец последнее прокрутить перейти следующее ваше своё отправленное
+command block result printed text shell mark highlight iterm	команда блок результат вывод текст метка оболочки выделить
+command block result printed text shell mark clipboard iterm	команда блок результат вывод текст метка оболочки буфер обмена копировать
+command block result printed text shell mark highlight mouse hover click	команда блок результат вывод текст метка оболочки выделить мышь наведение щелчок
+collapse expand hide show fold unfold long output command block result printed lines flood scroll screens more shell mark	свернуть развернуть скрыть показать длинный вывод команда блок результат строки поток прокрутка экраны больше метка оболочки
+tree lens branch open close collapse expand dependency dependencies cargo npm pnpm bun why command block result printed shell mark	дерево линза ветка открыть закрыть свернуть развернуть зависимость зависимости почему команда блок результат вывод метка оболочки
+table lens listing files name size date git status ls eza lsd long command block result printed shell mark	таблица линза список файлы имя размер дата статус длинный команда блок результат вывод метка оболочки
+report problem bug issue feedback support help diagnostics doctor logs zip file send broken crash	сообщить проблема ошибка баг отзыв поддержка помощь диагностика логи архив файл отправить сломалось сбой
+port forward tunnel ssh localhost dev server web remote computer machine open browser preview	порт проброс туннель локальный сервер разработки веб удалённый компьютер машина открыть браузер предпросмотр
+update upgrade install put copy cursio remote computer machine build version different roll back	обновить обновление установить поставить копия удалённый компьютер машина сборка версия другая откатить
+upload send copy transfer file remote computer machine scp drop put push	загрузить отправить копировать передать файл удалённый компьютер машина положить
+download fetch get copy transfer file remote computer machine scp pull	скачать получить забрать копировать передать файл удалённый компьютер машина
+library prompt snippet template saved text paste type composer thread chat terminal variable fill reuse	библиотека промпт сниппет шаблон сохранённый текст вставить набрать поле ввода тред чат терминал переменная заполнить повторно использовать
+recent path folder directory lately quote	недавний путь папка каталог недавно процитировать
+recent folder directory cd change go lately jump switch	недавняя папка каталог перейти сменить недавно переключить
+library prompt snippet template save keep selected selection copy remember name store reuse	библиотека промпт сниппет шаблон сохранить выделенное копировать запомнить имя хранить повторно использовать
+automation automations schedule schedules scheduled runaschedule job timer cron every daily now start trigger run by hand	автоматизация автоматизации расписание по расписанию задание таймер каждый ежедневно сейчас запустить вручную
+automation automations schedule schedules scheduled showscheduleruns runs inbox history done failed needs you rail card unread results	автоматизация автоматизации запуски входящие история готово сбой ждёт вас боковая полоса карточка непрочитанные результаты
+zoom maximize maximise enlarge fullscreen full screen focus pane fill tab expand	развернуть увеличить во весь экран полный экран фокус панель заполнить вкладка
+unzoom restore minimize minimise shrink back pane split layout zoomed	вернуть размер восстановить свернуть уменьшить обратно панель разделение раскладка развёрнутая
+break move pane out tab own separate detach new tab split off	вынести переместить панель в отдельную вкладку своя отдельная отсоединить новая вкладка отделить
+undo turn checkpoint back restore revert rollback agent thread chat files changes last put	отменить ход контрольная точка назад восстановить откатить агент тред чат файлы изменения последний вернуть
+hand off handoff fork continue carry on another agent switch transfer move session thread chat conversation brief claude codex omp pi cursor opencode	передать ответвить продолжить другой агент переключить перенести сессия тред чат разговор краткое описание
+thread chat newchat newchatwith new agent conversation acp choose pick start talk catalogue ready	тред чат новый агент разговор выбрать начать каталог готов
+thread chat new agent start computer machine remote ssh server host elsewhere another choose pick	тред чат новый агент начать компьютер машина удалённый сервер хост другой выбрать
+thread chat addachatagent agent acp add own custom catalogue program command register new	тред чат агент добавить свой собственный каталог программа команда зарегистрировать новый
+teach skill skills cursio library install agents start subagents orchestration depth levels children limit cap family spawn how to	научить навык навыки библиотека установить агенты запуск подагенты оркестрация глубина уровни дочерние лимит семейство как
+toggle enable disable turn on off prompt bar input editor bottom shell agent mode mention file history warp	переключить включить выключить строка промпта ввод редактор внизу оболочка агент режим упомянуть файл история
+design gallery calm tones sheet parts states look	галерея дизайна спокойные тона лист части состояния вид
+copy session id identifier clipboard resume thread chat conversation	скопировать идентификатор сессии буфер обмена возобновить тред чат разговор
+quick entry bar ask agent reply answer send message new thread chat floating over every window spotlight field type	быстрый ввод строка спросить агента ответ отправить сообщение новый тред чат плавающий поверх каждого окна поле набрать
+manager lead orchestrator boss mark agent family children panes started feed team coordinate badge	менеджер руководитель оркестратор начальник отметить агент семейство дочерние панели запущенные команда координировать значок
+manager lead unmark remove ordinary agent family children panes started feed badge	менеджер руководитель снять отметку убрать обычный агент семейство дочерние панели запущенные значок
+manager lead brief tell teach skill presets team teams how to start agents family type words	менеджер руководитель проинструктировать рассказать научить навык пресеты команда как запускать агентов семейство тип слова
+new manager lead leader orchestrator orchestrate orchestration team teams helpers agents start thread brief family coordinate	новый менеджер руководитель лидер оркестратор оркестрировать команда помощники агенты запустить тред поручение семейство координировать
+continue all stopped threads thread limit limits reset rate usage quota resume go on again every each agents banner waiting	продолжить все остановленные треды тред лимит лимиты сброс квота использование возобновить снова каждый агенты баннер ожидание
+continue all threads thread restart restarted update updated cut stopped resume go on again every each agents strip waiting	продолжить все треды тред перезапуск перезапущен обновление прерваны остановлены возобновить снова каждый агенты полоса ожидание
+plugins plugin extensions add-ons commands chips tabs turn on off enable disable reload logs write one settings page	плагины плагин расширения дополнения команды чипы вкладки включить выключить перезагрузить логи написать страница настроек
+diagnostics diagnose doctor health status check logs agents versions hooks session server plugins settings page	диагностика проверка состояние здоровье статус логи агенты версии хуки сервер сессий плагины страница настроек
+customize agents skills mcp servers rules commands hooks subagents plugins one place configure setup sheet claude codex cursor omp opencode	настроить агентов навыки серверы правила команды хуки подагенты плагины одно место конфигурация лист
+customize skills skill agents teach folder library give take claude codex cursor omp opencode	настроить навыки навык агенты научить папка библиотека дать взять
+customize mcp servers server tools agents model context protocol library give take	настроить mcp серверы сервер инструменты агенты модель контекст протокол библиотека дать взять
+customize rules rule agents claude.md agents.md instructions memory cursor rules folder	настроить правила правило агенты инструкции память папка правил
+customize hooks hook agents events status lifecycle pretooluse notify setup	настроить хуки хук агенты события статус жизненный цикл уведомить установка
+resume restore restart session agents carry on continue last reboot crash	возобновить восстановить перезапустить сессия агенты продолжить последняя перезагрузка сбой
+editor ide project folder file code edit cursor	редактор ide проект папка файл код править
+editor ide project folder file code edit zed	редактор ide проект папка файл код править
+editor ide project folder file code edit vscode visual studio	редактор ide проект папка файл код править visual studio
+editor ide project folder file code edit chosen open in my	редактор ide проект папка файл код править выбранный открыть в моём
+git changes agent line words write message save staged commit quick ask	изменения агент строка слова написать сообщение сохранить индекс коммит быстро спросить
+git changes agent line words write message upload staged commit push remote quick ask	изменения агент строка слова написать сообщение отправить индекс коммит удалённый быстро спросить
+git agent line words pr github open create make update branch title description quick ask	агент строка слова пулл-реквест открыть создать сделать обновить ветка заголовок описание быстро спросить
+git changes agent line words branch base diff read look over check quick ask	изменения агент строка слова ветка база diff прочитать просмотреть проверить быстро спросить
+git agent line words github pr review reviewer comments address answer quick ask	агент строка слова пулл-реквест ревью ревьюер комментарии замечания ответить быстро спросить
+git agent line words merge rebase conflict conflicts behind base up to date quick ask	агент строка слова слияние rebase конфликт конфликты отстаёт база актуально быстро спросить
+github issue pr pull request number url link give send agent task new work on gh ticket	issue пулл-реквест номер ссылка дать отправить агенту задача новая работа тикет
+github issue pr pull request number url link give send agent line pane here gh ticket words	issue пулл-реквест номер ссылка дать отправить агенту строка панель здесь тикет слова
+folder directory project add choose browse pick dialog finder new tab plain notes dir	папка каталог проект добавить выбрать обзор диалог новая вкладка простая заметки
+repository repo clone git github gitlab url address link download fetch get checkout open new project owner	репозиторий клонировать адрес ссылка скачать получить открыть новый проект владелец
+scrollback history output log terminal pane screen text file read search editor save export open	история прокрутки вывод журнал терминал панель экран текст файл читать поиск редактор сохранить экспорт открыть
+guide help docs documentation manual readme how to learn tutorial open	руководство справка документация инструкция как научиться учебник открыть
+put away hide stash shelve pile card keep running background tuck minimise minimize	отложить убрать скрыть стопка карточка оставить работать фон свернуть
+parked pile cards hand fan deal back bring unpark restore stash shelf	отложенные стопка карточки веер вернуть достать восстановить полка
+move tab left earlier before reorder shift order strip	переместить вкладку влево раньше перед переставить сдвинуть порядок полоса
+move tab right later after reorder shift order strip	переместить вкладку вправо позже после переставить сдвинуть порядок полоса
+toggle enable disable turn on off secure keyboard entry input event tap password privacy keylogger protect typing keys lock	переключить включить выключить защищённый ввод с клавиатуры пароль приватность кейлоггер защитить набор клавиши блокировка
+release notes what is new whats new changelog changes version updated github page tag	примечания к выпуску что нового список изменений версия обновлено страница тег
+lock project tabs protect keep safe close ask confirm pin fixed anchor padlock	заблокировать вкладки проекта защитить сохранить закрыть спросить подтвердить закрепить зафиксировать замок
+unlock project tabs unprotect release free close padlock	разблокировать вкладки проекта снять защиту освободить закрыть замок
+terminal shell window plain zsh bash fish prompt command line no agent	терминал оболочка окно простой приглашение командная строка без агента
+new browser tab web page website url address chrome chromium globe open site internet agent drives driving click type see like terminal	новая вкладка браузера веб страница сайт адрес глобус открыть интернет агент управляет щёлкнуть набрать видеть как терминал
+pop out float floating picture in picture pip corner window over detach undock hover small	вынести плавающая картинка в картинке угол окно поверх отсоединить маленькая
+return pane split dock back float floating picture in picture pip corner put back close up	вернуть панель разделение закрепить обратно плавающая картинка в картинке угол положить обратно
+restart shell reset reload fresh new login zsh bash fish stuck frozen hung kill environment env terminal	перезапустить оболочку сбросить перезагрузить заново новая вход завис застряла окружение терминал
+command line cli cursio command path link symlink shell terminal install uninstall repair usr local bin homebrew type	командная строка команда путь ссылка оболочка терминал установить удалить починить
+side question aside btw beside thread fork read only context quick ask without adding another	побочный вопрос между прочим тред ответвление только чтение контекст быстро спросить без добавления другой
+review viewed next unread unseen file changes walk go open diff read	ревью просмотрено следующий непрочитанный файл изменения обойти перейти открыть diff читать
+review previous before back last file changes walk go open diff read	ревью предыдущий назад последний файл изменения обойти перейти открыть diff читать
+review viewed mark all read seen tick done changes files diff	ревью просмотрено отметить все прочитано увидено галочка готово изменения файлы diff
+review viewed clear reset unmark unread untick forget changes files diff	ревью просмотрено сбросить снять отметку непрочитано забыть изменения файлы diff
+carry on new session start over again fresh summary earlier thread agent go on resume restart context	продолжить новая сессия начать заново свежая сводка раньше тред агент возобновить перезапуск контекст
+git branch branches delete remove prune tidy merged gone upstream stale old local worktree remote deleted pull request squash	ветка ветки удалить убрать очистить слитые исчез upstream устаревшие старые локальные рабочее дерево удалённая пулл-реквест squash
+session note comment remark label annotate memo describe thread sessions panel write add edit	заметка сессия комментарий пометка подпись аннотация описать тред панель сессий написать добавить править
+show more lines context around diff change hunk piece unfold expand open surrounding unchanged peek z	показать больше строк контекст вокруг diff изменение фрагмент развернуть открыть неизменённые заглянуть
+collapse hide every all tabs projects group chip fold shrink fewer less clutter many other rest	свернуть скрыть каждый все вкладки проекты группа чип уменьшить меньше беспорядок много остальные
+move tab up higher earlier above reorder shift order list sidebar vertical	переместить вкладку вверх выше раньше над переставить сдвинуть порядок список боковая панель вертикальные
+move tab down lower later below reorder shift order list sidebar vertical	переместить вкладку вниз ниже позже под переставить сдвинуть порядок список боковая панель вертикальные
+copy pane number id which cursio ps whoami read send keys target address agent helper clipboard identifier	скопировать номер панели идентификатор какая отправить клавиши адрес агент помощник буфер обмена
+file revision commit version history git show view older previous earlier head base branch read only preview as it was at	файл ревизия коммит версия история показать посмотреть старше предыдущая ранее ветка база только чтение предпросмотр как было
+back previous place history return undo navigate tab file earlier last visited came from browser arrow	назад предыдущее место история вернуться отменить перейти вкладка файл раньше последнее посещённое браузер стрелка
+forward next place history redo navigate tab file later again after went back browser arrow	вперёд следующее место история повторить перейти вкладка файл позже снова после возврата браузер стрелка
+next area focus move keyboard region panel rail tabs list sessions panes files changes f6 cycle jump switch	следующая область фокус переместить клавиатура регион панель боковая полоса вкладки список сессии панели файлы изменения по кругу перейти переключить
+previous area focus move keyboard region panel rail tabs list sessions panes files changes f6 shift cycle jump back	предыдущая область фокус переместить клавиатура регион панель боковая полоса вкладки список сессии панели файлы изменения по кругу перейти назад переключить
+clear build output worktree task target next cache clean free space disk size delete remove artifacts cargo	очистить сборку результаты рабочее дерево задача кэш освободить место диск размер удалить артефакты
+keybinding keybindings shortcut shortcuts keys key record rebind remap change set bind chord command keyboard	сочетание клавиш горячие клавиши записать переназначить изменить задать привязать команда клавиатура
+copy version info build about which commit macos system arm64 chip issue bug report paste clipboard cursio	скопировать сведения о версии сборка о программе какой коммит система чип проблема баг отчёт вставить буфер обмена
+toggle pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller	переключить стиль панелей компактные просторные заголовок тесно интервал плотно отступ ниже меньше
+option key alt meta escape special characters accents left right side auto layout keyboard dead keys sends types terminal	клавиша option alt meta escape специальные символы акценты левая правая сторона авто раскладка клавиатура мёртвые клавиши отправляет набирает терминал
+cursor blink interval speed milliseconds ms slow fast custom rate delay time between blinks caret terminal	курсор мигание интервал скорость миллисекунды медленно быстро свой частота задержка время между миганиями каретка терминал
+toggle extended palette 256 colours colors cube greys grays ansi xterm generate palette-generate terminal look theme	переключить расширенная палитра 256 цветов куб серые ansi сгенерировать терминал вид тема
+toggle idle processes activity eye only what the agents do vertical tabs list program running ended finished quiet seen shell switch	переключить простаивающие процессы активность глаз только что делают агенты вертикальные вкладки список программа работает закончилась тихо оболочка
+toggle each process tabs activity eye vertical list panes busy line under the name agent program running one row for each pane switch	переключить каждый процесс вкладки активность глаз вертикальный список панели занято строка под именем агент программа работает одна строка для каждой панели
+interface style look glass classic translucent transparent solid frosted blur see through desktop vibrancy window panels sidebar controls appearance	стиль интерфейса вид стекло классический полупрозрачный прозрачный сплошной матовый размытие рабочий стол окно панели боковая панель элементы управления внешний вид
+hide show tab tabs list sidebar side column vertical auto autohide auto-hide edge drawer hover reveal slide away space room panes wide left pointer mouse until needed	скрыть показать вкладки список боковая панель столбец вертикальный авто автоскрытие край выдвижная наведение показать уйти место панели широкие слева указатель мышь пока не нужно
+always show hide tab tabs list sidebar side column vertical auto edge drawer pin pinned keep open stay visible permanent left never	всегда показывать скрыть вкладки список боковая панель столбец вертикальный авто край выдвижная закрепить открытой видимой постоянно слева никогда
+customize customise view buttons bar head pane tab hide show toolbar icons clutter calm quiet colour color scheme interface style tab style pane style reset rex	настроить вид кнопки панель заголовок вкладка скрыть показать значки беспорядок спокойно тихо цвет схема стиль интерфейса стиль вкладок стиль панелей сбросить
+open board kanban overview managers helpers tasks waiting cards columns who needs me hidden button bar	открыть доску канбан обзор менеджеры помощники задачи ожидание карточки колонки кто ждёт меня скрытая кнопка панель
+notices notifications messages log history told said mcp servers did not start update finished command problems what happened missed bell	уведомления сообщения журнал история сказано серверы не запустились обновление завершено команда проблемы что случилось пропущено звонок
+hide tab tabs list sidebar side column vertical away put away close collapse button panel left space room panes wide whole	скрыть вкладки список боковая панель столбец вертикальный убрать закрыть свернуть кнопка панель слева место панели широкие целиком
+show tab tabs list sidebar side column vertical away bring back open expand reveal button panel left whole	показать вкладки список боковая панель столбец вертикальный вернуть открыть развернуть кнопка панель слева целиком
+reveal tabs tab list strip sidebar side column vertical horizontal hidden hide bring back show drawer edge toolbar bar open	показать вкладки список полоса боковая панель столбец вертикальный горизонтальный скрытый скрыть вернуть выдвижная край панель инструментов открыть
+show only online computers computer machines machine hosts host ssh connected connection offline reachable list tabs hide leave out every all	показывать только доступные компьютеры машины хосты подключён соединение офлайн достижимые список вкладки скрыть пропустить каждый все
+show hide activity in tabs tab status dots dot marks mark loader spinner working turning agent state asks failed finished strip list sidebar appearance settings	показать скрыть активность во вкладках статус точки метки индикатор загрузки работает вращается состояние агента спрашивает сбой завершено полоса список боковая панель внешний вид настройки
+quick look preview peek file files image picture pdf link links path paths screen output finder space	быстрый просмотр предпросмотр файл файлы изображение картинка pdf ссылка ссылки путь пути экран вывод finder пробел
+open detected link links url urls address web browse click path file screen output terminal visit follow	открыть найденную ссылку ссылки адрес веб браузер щёлкнуть путь файл экран вывод терминал перейти
+archive session thread agent chat put away hide fold tidy done finished close finish clear list sessions panel current open pane	архивировать сессию тред агент чат убрать скрыть свернуть прибрать готово завершено закрыть очистить список панель сессий текущая открытая панель
+unarchive session thread agent chat bring back restore show fold undo archived archive list sessions panel current open pane	вернуть из архива сессию тред агент чат вернуть восстановить показать развернуть отменить архив список панель сессий текущая открытая панель
+install update when idle updates newer new version download restart relaunch upgrade later quiet agents working stop finished wait waiting accept cursio	установить обновление в простое обновления новая версия скачать перезапуск позже тихо агенты работают остановить завершено ждать принять
+split pane divide shape wide tall fit best auto automatic right down	разделить панель форма широкая высокая подходящий лучший авто автоматически вправо вниз
+copy settings path config file toml where is the config folder location clipboard paste edit open find cursio	скопировать путь к настройкам конфигурация файл где папка конфигурации расположение буфер обмена вставить править открыть найти
+check for updates update updates newer new version look now latest release github download available upgrade cursio	проверить обновления обновление новая версия посмотреть сейчас последний выпуск скачать доступно
+toggle show hide model under threads thread rows list rows vertical tabs list sessions panel second line agent name claude codex sonnet opus switch	переключить показать скрыть модель под тредами строки тредов список вертикальные вкладки панель сессий вторая строка имя агента
+toggle use colour color calm file icons files tree changes list tint type language extension glyph quiet grey gray settings appearance	переключить цветные спокойные значки файлов дерево список изменений оттенок тип язык расширение глиф тихо серый настройки внешний вид
+toggle activity eye only what the agents do every tab all tabs vertical tabs list filter agents working busy running show hide sidebar side	переключить активность глаз только что делают агенты каждая вкладка все вкладки вертикальные вкладки список фильтр агенты работают заняты показать скрыть боковая панель
+minimize floating pane float picture in picture pip put away hide shrink chip strip dock taskbar tuck out of the way small	свернуть плавающую панель картинка в картинке убрать скрыть уменьшить чип полоса док панель задач с глаз долой маленькая
+minimize all floating panes floats picture in picture pip put away hide every chips strip dock taskbar tuck out of the way clear the screen show all bring back restore	свернуть все плавающие панели картинка в картинке убрать скрыть каждую чипы полоса док панель задач с глаз долой очистить экран показать все вернуть восстановить
+new floating pane float popup scratchpad shell terminal picture in picture pip corner over small window quick	новая плавающая панель всплывающее блокнот оболочка терминал картинка в картинке угол поверх маленькое окно быстро
+put move tab tabs list sidebar side column vertical right left other side of the window mirror flip swap switch edge position place where	поместить переместить вкладки список боковая панель столбец вертикальный справа слева другая сторона окна зеркально поменять переключить край положение место где
+put move tab tabs strip bar row horizontal top bottom foot below under along window edge other position place where	поместить переместить вкладки полоса панель строка горизонтальный сверху снизу под вдоль края окна другое положение место где
+about cursio version build licence license credits info which version what version app	о программе версия сборка лицензия авторы информация какая версия приложение
+minimize minimise window taskbar away shrink	свернуть окно панель задач убрать уменьшить
+zoom window maximize maximise restore fullscreen full screen bigger size	развернуть окно увеличить восстановить полный экран больше размер
+next computer machine remote switch other host ssh	следующий компьютер машина удалённый переключить другой хост
+previous computer machine remote switch other host ssh back	предыдущий компьютер машина удалённый переключить другой хост назад
+open config file settings toml edit text editor configuration	открыть файл конфигурации настройки править текстовый редактор конфигурация
+open ssh config configuration file hosts host computers computer remote edit text editor identity agent keys	открыть конфигурацию ssh файл хосты хост компьютеры удалённый править текстовый редактор идентификация агент ключи
+full screen fullscreen toggle enter exit leave whole screen borderless immersive presentation	полный экран полноэкранный переключить войти выйти весь экран без рамки погружение презентация
+top bar buttons chrome window lights traffic hover pointer mouse over hide show away put away list tab tabs sidebar vertical one row pill corner reveal appear always quiet	верхняя панель кнопки окно светофор наведение указатель мышь скрыть показать убрать список вкладки боковая панель вертикальный одна строка таблетка угол появляться всегда тихо
+join attach second screen another terminal running session sessions shared server tmux persistent remote watch follow take over into open same	присоединиться подключиться второй экран другой терминал запущенная сессия сессии общий сервер постоянный удалённый смотреть следить перехватить открыть та же
+usage and limits subscriptions subscription plan plans limits limit usage used spend spent cost tokens quota claude codex five hour week month reset resets left remaining refresh agents account billing settings page	использование и лимиты подписки подписка тариф лимит использовано потрачено стоимость токены квота пять часов неделя месяц сброс осталось обновить агенты аккаунт оплата страница настроек
+cursor style shape block bar underline beam line box rounded auto program caret terminal	вид курсора форма блок полоса подчёркивание линия рамка скруглённый авто программа каретка терминал
+import open load restore bring in file json saved chat conversation session thread from disk	импорт открыть загрузить восстановить файл json сохранённый чат разговор сессия тред с диска
+export save keep write download backup transcript file json chat conversation session thread to disk share send	экспорт сохранить записать скачать резервная копия стенограмма файл json чат разговор сессия тред на диск поделиться отправить
+search text in files find grep ripgrep project contents words lines code string look through every file across	поиск текст в файлах найти проект содержимое слова строки код строка просмотреть каждый файл
+next search result hit match line found go to following forward after f4 files text	следующий результат поиска совпадение строка найдено перейти вперёд после файлы текст
+previous search result hit match line found go back before earlier backward shift f4 files text	предыдущий результат поиска совпадение строка найдено перейти назад до раньше файлы текст
+pictures gallery images image photos screenshots screenshot thumbnails grid sheet show this thread all the pictures	картинки галерея изображения изображение фото снимки экрана миниатюры сетка лист показать этот тред все картинки
+pane vertical divide side before beside west	панель вертикально разделить сторона слева запад
+pane horizontal divide above top north over	панель горизонтально разделить выше сверху север над
+pane head header title bar strip tile name buttons show hide hidden hover always bring back reveal draw	заголовок панели шапка полоса плитка имя кнопки показать скрыть скрытый наведение всегда вернуть нарисовать
+zen mode focus distraction free hide chrome sidebar list panels bar one view only pane whole window calm quiet clean minimal exit leave	режим zen фокус без отвлекающих скрыть боковая панель список панели одна только панель всё окно спокойно тихо чисто минимально выйти
+copy mode vim vi keyboard select selection visual yank mark cursor search find scrollback history tmux wezterm	режим копирования vim клавиатура выделить выделение визуальный копировать метка курсор поиск найти история прокрутки
+export save keep write download markdown md document transcript file chat conversation session thread to disk share send	экспорт сохранить записать скачать markdown документ стенограмма файл чат разговор сессия тред на диск поделиться отправить
+close window quit exit shut all tabs whole app red button	закрыть окно выйти завершить все вкладки всё приложение красная кнопка
+go to folder directory cd change dir chdir shell recent project path navigate	перейти в папку каталог сменить оболочка недавние проект путь
+fill window whole screen expand maximize maximise full width wide panel files tree diff review zoom right enter exit leave restore	заполнить окно весь экран развернуть на всю ширину широкая панель файлы дерево diff ревью масштаб справа войти выйти восстановить
+copy link thread deeplink deep url address share agent session clipboard cursio open conversation chat	скопировать ссылку тред глубокая ссылка адрес поделиться агент сессия буфер обмена открыть разговор чат
+bar top buttons tabs tab list strip toolbar chrome peek glance show reveal hidden away hide moment few seconds	панель верхняя кнопки вкладки список полоса панель инструментов заглянуть показать скрытая убрать на мгновение несколько секунд
+pane heads header headers title bar buttons peek glance show reveal hidden away hide moment few seconds	заголовки панелей шапки кнопки заглянуть показать скрытые убрать на мгновение несколько секунд
+close panes others rest all but except kill remove end keep only this one pane split tab	закрыть панели остальные кроме всех убить удалить завершить оставить только эту одну панель разделение вкладка
+branch branches picker selector switch checkout change git list changes panel worktree	ветка ветки выбор переключить сменить список изменения панель рабочее дерево
+line number jump goto go to row file text scroll find position	номер строки перейти строка файл текст прокрутить найти позиция
+toggle blame annotate who wrote author gutter column line commit show hide	переключить blame аннотация кто написал автор поле столбец строка коммит показать скрыть
+remote url link permalink share web page github gitlab bitbucket file line copy address	удалённый url ссылка постоянная ссылка поделиться веб страница файл строка копировать адрес
+focus recent previous last toggle alternate swap switch back return pane any tab window	фокус недавняя предыдущая последняя переключить чередовать поменять вернуться панель любая вкладка окно
+focus recent previous last toggle alternate swap switch back return pane this tab	фокус недавняя предыдущая последняя переключить чередовать поменять вернуться панель эта вкладка
+focus back history walk step undo previous earlier older pane any tab window session	фокус назад история обход шаг отменить предыдущая раньше старше панель любая вкладка окно сессия
+focus back history walk step undo previous earlier older pane this tab	фокус назад история обход шаг отменить предыдущая раньше старше панель эта вкладка
+rename pane name title label call head tab window	переименовать панель имя название подпись назвать заголовок вкладка окно
+reset terminal reinitialize garbled broken stuck mouse mode escape screen state scrollback clean new	сбросить терминал переинициализировать искажён сломан завис режим мыши escape экран состояние история прокрутки очистить новый
+notification notifications notice position place where corner top bottom left right center middle banner line message toast panes edge	уведомление уведомления положение место где угол сверху снизу слева справа по центру середина баннер строка сообщение панели край
+font style bold italic faces face oblique slanted slant heavy emphasis regular plain both neither text terminal typography	начертание шрифта жирный курсив гарнитуры наклонный наклон плотный выделение обычный простой оба ни один текст терминал типографика
+recent recently used tabs switch switcher mru newest latest last previous walk cycle jump ctrl tab hold	недавние недавно использованные вкладки переключить переключатель новые последние предыдущие обойти по кругу перейти удерживать
+recent recently used tabs switch switcher mru oldest least earliest first back walk cycle jump ctrl shift tab hold	недавние недавно использованные вкладки переключить переключатель старые давние первые назад обойти по кругу перейти удерживать
+move window agent thread session separate own another second new detach pop out open screen monitor display	переместить окно агент тред сессия отдельное своё другое второе новое отсоединить вынести открыть экран монитор дисплей
+hard reload refresh page browser cache bypass again server fresh shift	полная перезагрузка обновить страница браузер кэш обойти снова сервер заново
+redo again repeat undo undone archive archived put away session sessions list fold back last	повторить снова отменить отменённое архив архивные убрать сессия сессии список свернуть назад последняя
+# src/palette.rs
+Set up agent status	Настроить статус агентов
+Remove agent status	Убрать статус агентов
+Check setup	Проверить настройку
+so the rail knows what Claude Code and Codex are doing	чтобы боковая полоса знала, что делают Claude Code и Codex
+takes Cursio's lines out of their settings again	снова убирает строки Cursio из их настроек
+what is set up for Cursio, and what is not	что настроено для Cursio, а что нет
+setup hooks claude codex status rail install enable onboarding	настройка хуки статус боковая полоса установить включить знакомство
+setup hooks claude codex status rail uninstall disable remove	настройка хуки статус боковая полоса удалить выключить убрать
+setup doctor check onboarding help what is missing status machines	настройка проверка знакомство помощь чего не хватает статус машины
+in your ssh config	в вашей конфигурации ssh
+{detail}, in your ssh config	{detail}, в вашей конфигурации ssh
+ssh has been there	вы подключались туда по ssh
+agent ai coding	агент ии программирование кодинг
+New Tab: {name}	Новая вкладка: {name}
+shell terminal console prompt	оболочка терминал консоль приглашение
+machine computer remote ssh server host	машина компьютер удалённый сервер хост
+Connect to {shown}	Подключиться к {shown}
+Switch to {shown}	Переключиться на {shown}
+thread chat new agent start machine computer remote ssh server host	тред чат новый агент начать машина компьютер удалённый сервер хост
+New Thread on {shown}	Новый Тред на {shown}
+Switch {agent} to Terminal	Переключить {agent} на терминал
+Switch {agent} to Thread	Переключить {agent} на Тред
+a Thread that Cursio draws; it goes on from the session	Тред, который рисует Cursio; он продолжается с этой сессии
+as in any terminal; it goes on from the session	как в любом терминале; он продолжается с этой сессии
+switch view thread chat terminal tui screen conversation form agent resume	переключить вид тред чат терминал экран разговор форма агент возобновить
+Track {program} as an agent	Отслеживать {program} как агента
+show it in the rail, and tell you when it waits for you	показывать его в боковой полосе и сообщать, когда он ждёт вас
+agent track follow teach add rail unknown program treat	агент отслеживать следить научить добавить боковая полоса неизвестная программа считать
+Go to parent agent	Перейти к родительскому агенту
+go to parent agent started by began family branch up	перейти к родительскому агенту запущен начал семейство ветка вверх
+Go to agents it started	Перейти к запущенным им агентам
+go to agents started children child subagents family branch down	перейти к агентам запущенные дочерние подагенты семейство ветка вниз
+plugin	плагин
+Open {} panel	Открыть панель {}
+panel tab open show	панель вкладка открыть показать
+{who}'s settings, in this Thread	настройки {who} в этом Треде
+Thread settings	Настройки Треда
+omp's settings, in this Thread	настройки omp в этом Треде
+thread settings omp config preferences options configure /settings	настройки треда omp конфигурация параметры опции настроить /settings
+{why}, so a press changes nothing	{why}, поэтому нажатие ничего не меняет
+{page} settings	Настройки: {page}
+theme colour color scheme	тема цвет цветовая схема
+The desktop shows faintly through the window	Рабочий стол слабо просвечивает сквозь окно
+Solid panels and controls, as Cursio always looked	Сплошные панели и элементы управления, как было в Cursio всегда
+interface style look translucent transparent solid frosted blur	стиль интерфейса вид полупрозрачный прозрачный сплошной матовый размытие
+library prompt snippet template	библиотека промпт сниппет шаблон
+open in a tab	открыть во вкладке
+project folder repo repository git switch go to open recent	проект папка репозиторий переключить перейти открыть недавние
+project folder switch go to open recent directory plain	проект папка переключить перейти открыть недавние каталог простая
+session resume thread chat conversation	сессия возобновить тред чат разговор
+{n} file so far, and there may be more	пока {n} файл, и могут быть ещё	пока {n} файла, и могут быть ещё	пока {n} файлов, и могут быть ещё
+{prefix} for {} only	{prefix}: только {}
+reopen closed tab restore undo	открыть закрытую вкладку снова восстановить отменить
+key mode keys vim tmux overlay temporary turn on	режим клавиш клавиши vim tmux наложение временный включить
+join attach second screen running session	присоединиться подключиться второй экран запущенная сессия
+{when} (off)	{when} (выключено)
+run automation schedule now start job	запустить автоматизацию расписание сейчас начать задание
+recent path folder directory file lately	недавний путь папка каталог файл недавно
+recent folder directory cd change go lately	недавняя папка каталог сменить перейти недавно
+link links address url web path file screen	ссылка ссылки адрес url веб путь файл экран
+revision commit version history older previous earlier view file show git	ревизия коммит версия история старше предыдущая ранее посмотреть файл показать
+go to switch tab	перейти переключить вкладка
+Go to a tab, session, file or command	Перейти к вкладке, сессии, файлу или команде
+Insert a prompt	Вставить промпт
+Change the key of...	Изменить клавишу команды...
+Type it, then Enter	Введите и нажмите Enter
+Reopen a closed tab	Открыть закрытую вкладку снова
+Run an automation	Запустить автоматизацию
+Join a session that runs	Присоединиться к работающей сессии
+Show the file at	Показать файл на ревизии
+Start a Thread on	Начать Тред на компьютере
+Insert a recent path	Вставить недавний путь
+Go to a folder	Перейти в папку
+Go to a recent folder	Перейти в недавнюю папку
+Select Theme...	Выберите тему...
+Select Light Theme...	Выберите светлую тему...
+Select Dark Theme...	Выберите тёмную тему...
+Select Interface Style...	Выберите стиль интерфейса...
+Search the commands you ran	Поиск по выполненным командам
+Thread & Terminal	Тред и терминал
+Thread only	Только Тред
+Terminal only	Только терминал
+new Thread	новый Тред
+new tab	новая вкладка
+split	разделить
+as Thread	как Тред
+in terminal	в терминале
+Yours	Ваша
+Delete this look	Удалить это оформление
+Nothing matches	Ничего не найдено
+run	выполнить
+go to	перейти
+reopen	открыть снова
+show the file	показать файл
+resume	возобновить
+open the Thread	открыть Тред
+mention	упомянуть
+open the file	открыть файл
+on the line	на строку
+go there	перейти туда
+insert	вставить
+go	перейти
+copy	копировать
+{n} Threads are looked through	Просматривается Тредов: {n}	Просматривается Тредов: {n}	Просматривается Тредов: {n}
+Type words that you or an agent said in one	Введите слова, которые вы или агент сказали в одном из них
+Words of three letters or more are looked for	Ищутся слова из трёх букв и больше
+No Thread says these words	Ни один Тред не содержит этих слов
+{n} files in this project	Файлов в этом проекте: {n}	Файлов в этом проекте: {n}	Файлов в этом проекте: {n}
+Type part of a name or of its folder	Введите часть имени или его папки
+Nothing in {} matches	В разделе «{}» ничего не найдено
+Light theme	Светлая тема
+Dark theme	Тёмная тема
+keep	оставить
+delete	удалить
+put it back	вернуть
+What the prefixes are	Что такое префиксы
+# src/palette/goto.rs
+Setup	Настройка
+In Threads	В Тредах
+{n} more agent	ещё {n} агент	ещё {n} агента	ещё {n} агентов
+{n} more command	ещё {n} команда	ещё {n} команды	ещё {n} команд
+{n} more computer	ещё {n} компьютер	ещё {n} компьютера	ещё {n} компьютеров
+{n} more setup item	ещё {n} пункт настройки	ещё {n} пункта настройки	ещё {n} пунктов настройки
+{n} more tab	ещё {n} вкладка	ещё {n} вкладки	ещё {n} вкладок
+{n} more project	ещё {n} проект	ещё {n} проекта	ещё {n} проектов
+{n} more session	ещё {n} сессия	ещё {n} сессии	ещё {n} сессий
+{n} more history line	ещё {n} строка истории	ещё {n} строки истории	ещё {n} строк истории
+{n} more Thread	ещё {n} Тред	ещё {n} Треда	ещё {n} Тредов
+Agents and sessions	Агенты и сессии
+Words in Threads	Слова в Тредах
+Text in files	Текст в файлах
+Prefixes	Префиксы
+everything that can be done: commands, setup, other computers	всё, что можно сделать: команды, настройка, другие компьютеры
+agents to start, and sessions to go back to	агенты для запуска и сессии, к которым можно вернуться
+the tabs, and the projects they are in	вкладки и проекты, в которых они находятся
+the files of the project of this pane	файлы проекта этой панели
+the commands you ran in the shell	команды, которые вы выполняли в оболочке
+the words that you and your agents said in Threads	слова, которые вы и ваши агенты говорили в Тредах
+the lines of the files that say the words, in this project	строки файлов этого проекта, в которых есть эти слова
+the switches of the settings, to turn on or off	переключатели настроек: включить или выключить
+# src/palette/plugin_pick.rs
+Use “{text}”	Использовать «{text}»
+with {n} picked	с выбранными: {n}	с выбранными: {n}	с выбранными: {n}
+{n} picked	выбрано: {n}	выбрано: {n}	выбрано: {n}
+Choose one	Выберите один
+tick	отметить
+pick	выбрать
+use it	использовать
+# src/palette/text_look.rs
+Looking through the files…	Просматриваем файлы…
+The files could not be looked through: {why}	Не удалось просмотреть файлы: {why}
+The look took too long, and no file said these words yet	Поиск занял слишком много времени, и пока ни один файл не содержит этих слов
+Type more of the words to narrow it	Введите больше слов, чтобы сузить поиск
+No file says these words	Ни один файл не содержит этих слов
+Type words to look for in the files of this project	Введите слова для поиска в файлах этого проекта
+Two letters or more, found as they are written in a line	Две буквы и больше, ищутся так, как написаны в строке
+Words of two letters or more are looked for in the files	В файлах ищутся слова из двух букв и больше

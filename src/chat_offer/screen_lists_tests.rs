@@ -383,16 +383,16 @@ fn a_name_that_pi_advertises_stays_its_own_though_its_screen_has_it_as_well() {
 }
 
 /// The heads of the parts of the `/` menu and the note of a row whose agent has no screen to go to are written through `tr!` (b2593): they were bare English, and a window in Russian drew them
-/// beside its Russian words. `Agent`, `In terminal`, `Commits`, `Branches` and the note have a row of the table, and `Thread` has its row since the glossary was approved; `Threads` has none yet.
+/// beside its Russian words. `Agent`, `In terminal`, `Commits`, `Branches` and the note have a row of the table, and `Thread` and `Threads` have theirs since the glossary was approved.
 #[test]
 fn the_heads_of_the_menu_and_the_note_of_a_screen_row_are_asked_for_through_the_language_of_the_window() {
     let _russian = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
     for (section, english) in [(Section::Agent, "Agent"), (Section::Terminal, "In terminal"), (Section::Commits, "Commits"), (Section::Branches, "Branches")] {
         assert_ne!(section.words(), english, "the head `{english}` of the menu is said in English in a Russian window");
     }
-    // Mended to the new fact: the glossary is approved and `Thread` has its row (`Тред`); `Threads` has none yet and is English still.
+    // Mended to the new fact: the glossary is approved and `Thread` and `Threads` have their rows (`Тред`, `Треды`).
     assert_eq!(Section::Thread.words(), "Тред");
-    assert_eq!(Section::Threads.words(), "Threads", "`Threads` has no row yet");
+    assert_eq!(Section::Threads.words(), "Треды");
     let shut = Offer::TerminalOnly(Away { name: "review", terminal: false, door: "Open in Terminal" });
     assert_ne!(shut.note(), "Not available in a Thread", "the note of a row with no screen to go to is said in English in a Russian window");
     let open = Offer::TerminalOnly(Away { name: "review", terminal: true, door: "Open in Terminal" });

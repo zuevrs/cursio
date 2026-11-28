@@ -150,7 +150,12 @@ pub(crate) mod words {
     /// The one line that stands for the tries that failed before the one that goes on under it (see `chat::Fold`): the newest error is
     /// not in it, it has its own line below.
     pub fn failed_times(times: usize) -> String {
-        tr_n!(times, "Failed once", "Failed {n} times")
+        // Once has its own words; the rest is a counted noun with `{n}` in both forms, because a form that lacks the hole cannot
+        // carry the number, and the one-form of a language like Russian is also 21 and 101.
+        if times == 1 {
+            return tr!("Failed once").to_string();
+        }
+        tr_n!(times, "Failed {n} time", "Failed {n} times")
     }
 }
 
