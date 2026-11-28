@@ -32,6 +32,12 @@ const FAILURE_STAYS: Duration = Duration::from_secs(30);
 /// How much later than five hours or a week a reset may be and still be of that window: the CLI counts to the minute, and a quota that was just renewed says a little more than the span.
 const SLACK: i64 = 600;
 const DAY: i64 = 86_400;
+/// How much of what the CLI said the card tells: one quiet line of the head.
+const SAID_SHOWN: usize = 40;
+/// How much of a line of the answer is looked at for it: a little more than the card tells, so that a word that the cut falls in is judged by more than its first letters, and a line of a megabyte costs what a short one does.
+const SAID_READ: usize = 200;
+/// The longest run of letters and digits that is told as a word: what is longer is a key, an id or a path, which says nothing to a person and may be a secret.
+const LONGEST_WORD: usize = 20;
 
 /// Why the answer did not come, in the words the card says in the place of its age.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,9 +48,10 @@ pub(crate) enum Failure {
     SignIn,
     /// It did not answer in time, or ended without a word.
     Silent,
-    /// It answered, and no line of the answer says how much of a quota is used and when it resets.
-    NoQuotas,
-    /// It ended with an error, in these words (its own, cut).
+    /// It answered, and no line of the answer says how much of a quota is used and when it resets. What it said first is kept as the card may tell it (`said_of`: masked, one line), so that the
+    /// head shows what could not be read and not only that something could not; empty where there is nothing to show.
+    NoQuotas(String),
+    /// It ended with an error, in these words (its own, masked, cut).
     Refused(String),
 }
 
@@ -55,9 +62,10 @@ impl Failure {
             Failure::NotInstalled => tr!("Antigravity is not installed").to_string(),
             Failure::SignIn => tr!("Sign in to Antigravity to refresh").to_string(),
             Failure::Silent => tr!("Antigravity did not answer").to_string(),
-            Failure::NoQuotas => tr!("Antigravity told no quotas").to_string(),
+            Failure::NoQuotas(said) if said.trim().is_empty() => tr!("Antigravity told no quotas").to_string(),
+            Failure::NoQuotas(said) => tr_f!("Unreadable answer: {said}", said = crate::graphemes::head(said.trim(), SAID_SHOWN)),
             Failure::Refused(said) if said.trim().is_empty() => tr!("Antigravity would not say").to_string(),
-            Failure::Refused(said) => tr_f!("Antigravity said: {said}", said = crate::graphemes::head(said.trim(), 40)),
+            Failure::Refused(said) => tr_f!("Antigravity said: {said}", said = crate::graphemes::head(said.trim(), SAID_SHOWN)),
         }
     }
 }
@@ -365,11 +373,30 @@ pub(crate) fn answer_of(text: &str, success: Option<bool>, now: i64) -> Result<L
     if wants_signing_in {
         return Err(Failure::SignIn);
     }
-    let first = text.lines().map(str::trim).find(|line| !line.is_empty());
-    match (first, success) {
+    match (said_of(text), success) {
         (None, _) => Err(Failure::Silent),
-        (Some(line), Some(false)) => Err(Failure::Refused(line.to_string())),
-        (Some(_), _) => Err(Failure::NoQuotas),
+        (Some(said), Some(false)) => Err(Failure::Refused(said)),
+        (Some(said), _) => Err(Failure::NoQuotas(said)),
+    }
+}
+
+/// The first line of what the CLI printed that says anything, as the card may tell it: no colour codes, a run of blanks (a tab too) is one space, and a word that is an address of mail is `<email>` and
+/// one that is too long to be a word (a key, an id, a path) is `<token>`, so that no account and no secret is put on a card or kept in a failure. None where nothing is there to say.
+fn said_of(text: &str) -> Option<String> {
+    text.lines().find_map(|line| {
+        let words: Vec<String> = without_codes(crate::graphemes::head(line, SAID_READ)).split_whitespace().map(masked).collect();
+        (!words.is_empty()).then(|| words.join(" "))
+    })
+}
+
+/// A word as the card may tell it: an address of mail and a run too long to be a word are masked.
+fn masked(word: &str) -> String {
+    if word.contains('@') {
+        "<email>".to_string()
+    } else if word.chars().count() > LONGEST_WORD {
+        "<token>".to_string()
+    } else {
+        word.to_string()
     }
 }
 
@@ -424,31 +451,49 @@ fn plain(line: &str) -> String {
     let mut chars = line.chars().peekable();
     while let Some(ch) = chars.next() {
         match ch {
-            // A colour or cursor code: `ESC [` up to its final byte, and `ESC ]` up to a bell or `ESC \`.
-            '\u{1b}' => match chars.peek() {
-                Some('[') => {
-                    chars.next();
-                    for next in chars.by_ref() {
-                        if ('\u{40}'..='\u{7e}').contains(&next) {
-                            break;
-                        }
-                    }
-                }
-                Some(']') => {
-                    chars.next();
-                    while let Some(next) = chars.next() {
-                        if next == '\u{7}' || (next == '\u{1b}' && chars.next_if_eq(&'\\').is_some()) {
-                            break;
-                        }
-                    }
-                }
-                _ => {}
-            },
+            '\u{1b}' => skip_code(&mut chars),
             '\u{2500}'..='\u{259f}' | '\u{25cf}' | '\u{25cb}' | '\u{2022}' | '\u{b7}' => out.push(' '),
             _ => out.extend(ch.to_lowercase()),
         }
     }
     out
+}
+
+/// The line as it was written, less its colour and cursor codes.
+fn without_codes(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\u{1b}' {
+            skip_code(&mut chars);
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+/// What follows an escape sign, up to the end of its code: `[` up to its final byte, and `]` up to a bell or `ESC \`. An escape sign with neither after it is a code of no length.
+fn skip_code(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    match chars.peek() {
+        Some('[') => {
+            chars.next();
+            for next in chars.by_ref() {
+                if ('\u{40}'..='\u{7e}').contains(&next) {
+                    break;
+                }
+            }
+        }
+        Some(']') => {
+            chars.next();
+            while let Some(next) = chars.next() {
+                if next == '\u{7}' || (next == '\u{1b}' && chars.next_if_eq(&'\\').is_some()) {
+                    break;
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 /// The first percentage of a line: its value and where it stands (the bytes from the first digit to the sign).
@@ -644,8 +689,37 @@ mod tests {
         assert_eq!(answer_of("  \n\n", None, NOW), Err(Failure::Silent));
         // Words that hold no quota: an error that the program ended with is said in its words, and a program that ended well says that it told none.
         assert_eq!(answer_of("error: could not reach the service\nmore\n", Some(false), NOW), Err(Failure::Refused("error: could not reach the service".to_string())));
-        assert_eq!(answer_of("Quota is unlimited for this plan\n", Some(true), NOW), Err(Failure::NoQuotas));
-        assert_eq!(answer_of("Quota is unlimited for this plan\n", None, NOW), Err(Failure::NoQuotas), "an exit that is not known is not an error");
+        let unlimited = Failure::NoQuotas("Quota is unlimited for this plan".to_string());
+        assert_eq!(answer_of("Quota is unlimited for this plan\n", Some(true), NOW), Err(unlimited.clone()));
+        assert_eq!(answer_of("Quota is unlimited for this plan\n", None, NOW), Err(unlimited), "an exit that is not known is not an error");
+    }
+
+    /// What the owner met: Antigravity answered, the report could not be read, and the card said it told no quotas, which showed what the CLI had said as little as possible. The first line it said is
+    /// the evidence, and it is kept as one line with nothing of an account or a secret in it.
+    #[test]
+    fn when_no_quota_can_be_read_the_first_line_it_said_is_kept_as_one_masked_line() {
+        // Nothing said, or nothing that shows (blanks, tabs and a code that stands alone): no evidence, and the answer is silence.
+        assert_eq!(answer_of("", Some(true), NOW), Err(Failure::Silent));
+        assert_eq!(answer_of("\u{1b}[2K\n \t \n", Some(true), NOW), Err(Failure::Silent));
+        // A line of words of signing in is the sign-in being missing, wherever it stands, and is not shown as a line that could not be read.
+        assert_eq!(answer_of("Please sign in to Antigravity first\n", Some(true), NOW), Err(Failure::SignIn));
+        // A record that has no figure and no time is what the card shows, its tabs as blanks, and the lines after it are not.
+        let record = "Gemini Models\tWeekly Limit Remaining\tn/a\tsoon\nClaude and GPT models\tFive Hour Limit Remaining\tn/a\tsoon\n";
+        assert_eq!(answer_of(record, Some(true), NOW), Err(Failure::NoQuotas("Gemini Models Weekly Limit Remaining n/a soon".to_string())));
+        // The first line that holds something: past a blank one, a code that stands alone and the codes in the line itself.
+        assert_eq!(
+            answer_of("\n\u{1b}[2K\n  \u{1b}[1mNotice:\u{1b}[0m  nothing to show \n", Some(true), NOW),
+            Err(Failure::NoQuotas("Notice: nothing to show".to_string()))
+        );
+        // An address of mail and a run too long to be a word are masked, in what a program that ended with an error said as in the rest, and the words around them are kept.
+        let account = "Account jane.doe@example.com has no quota data, id 0123456789abcdef0123456789abcdef\n";
+        assert_eq!(answer_of(account, Some(true), NOW), Err(Failure::NoQuotas("Account <email> has no quota data, id <token>".to_string())));
+        assert_eq!(answer_of("error: no access for jane.doe@example.com\n", Some(false), NOW), Err(Failure::Refused("error: no access for <email>".to_string())));
+        // A word of the length of a long ordinary one is a word.
+        let word = "x".repeat(LONGEST_WORD);
+        assert_eq!(answer_of(&format!("{word} {}\n", "x".repeat(LONGEST_WORD + 1)), Some(true), NOW), Err(Failure::NoQuotas(format!("{word} <token>"))));
+        // A line of a megabyte with no end is read as far as the card could tell of it, and costs what a short one does.
+        assert_eq!(answer_of(&"y".repeat(1 << 20), Some(true), NOW), Err(Failure::NoQuotas("<token>".to_string())));
     }
 
     #[test]
@@ -654,13 +728,18 @@ mod tests {
             (Failure::NotInstalled, "Antigravity is not installed"),
             (Failure::SignIn, "Sign in to Antigravity to refresh"),
             (Failure::Silent, "Antigravity did not answer"),
-            (Failure::NoQuotas, "Antigravity told no quotas"),
+            (Failure::NoQuotas(String::new()), "Antigravity told no quotas"),
             (Failure::Refused(String::new()), "Antigravity would not say"),
         ] {
             assert_eq!(failure.words(), words);
         }
         let long = Failure::Refused("x".repeat(200)).words();
         assert!(long.chars().count() <= "Antigravity said: ".len() + 40, "what it said is cut: {long}");
+        // What could not be read is said with the line that could not, and that line is cut as a refusal's is.
+        let unread = Failure::NoQuotas("Weekly: n/a".to_string()).words();
+        assert!(unread.contains("Weekly: n/a") && unread != Failure::NoQuotas(String::new()).words(), "the head shows what was said: {unread}");
+        let long = Failure::NoQuotas("word ".repeat(100)).words();
+        assert!(long.chars().count() <= SAID_SHOWN + 20, "what it said is cut, and its lead-in is a few words: {long}");
     }
 
     #[test]
@@ -734,7 +813,7 @@ mod tests {
         let failing = stand_in_for(dir.create(), "echo 'error: the service is down' >&2\nexit 1", ">&2 echo error: the service is down\nexit /b 1");
         assert_eq!(run(&failing, within, NOW), Err(Failure::Refused("error: the service is down".to_string())));
         let none = stand_in_for(dir.create(), "echo 'Quota is unlimited'\nexit 0", "echo Quota is unlimited\nexit /b 0");
-        assert_eq!(run(&none, within, NOW), Err(Failure::NoQuotas));
+        assert_eq!(run(&none, within, NOW), Err(Failure::NoQuotas("Quota is unlimited".to_string())));
         let quiet = stand_in_for(dir.create(), "exit 0", "exit /b 0");
         assert_eq!(run(&quiet, within, NOW), Err(Failure::Silent));
     }
@@ -781,7 +860,7 @@ mod tests {
         let failing = stand_in_on_windows(dir.create(), "echo error: the service is down 1>&2\r\nexit /b 1");
         assert_eq!(run(&failing, within, NOW), Err(Failure::Refused("error: the service is down".to_string())));
         let none = stand_in_on_windows(dir.create(), "echo Quota is unlimited");
-        assert_eq!(run(&none, within, NOW), Err(Failure::NoQuotas));
+        assert_eq!(run(&none, within, NOW), Err(Failure::NoQuotas("Quota is unlimited".to_string())));
         let quiet = stand_in_on_windows(dir.create(), "rem it says nothing");
         assert_eq!(run(&quiet, within, NOW), Err(Failure::Silent));
     }
