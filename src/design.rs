@@ -116,15 +116,14 @@ pub fn capsule_corner(height: f32) -> f32 {
 /// The height of the line that stands in the gap between two tabs of the strip: 18 points, 1 wide (the reference window's is the same, on its chip of 34).
 pub const TAB_DIVIDER: f32 = 18.0;
 
-/// How much of the text's colour that line is: 13.5 per cent, and 18 where it stands beside the tab in front or a chosen one (the reference window's alphas).
+/// How much of the text's colour that line is: 13.5 per cent (the reference window's alpha between two tabs at rest). The reference window also draws a firmer line (18) beside the tab in front;
+/// the bar does not: a line beside the pill of the front tab or the rim of a group is a second edge to the same thing, and only two chips at rest have one between them.
 const TAB_DIVIDER_STEP: f32 = 0.135;
-const TAB_DIVIDER_STEP_BESIDE_PICKED: f32 = 0.18;
 
-/// The colour of the line between two tabs: the text's colour at that share, laid on what the strip lies on. The bar paints no ground of its own (`strip_ground`), and on the Glass what the
+/// The colour of the line between two tabs at rest: the text's colour at that share, laid on what the strip lies on. The bar paints no ground of its own (`strip_ground`), and on the Glass what the
 /// line lies on is the desktop's, which no solid mix of a tone could be told from; where the system asks for Increase contrast it is no fainter than a firm divider (`line_step`).
-pub fn tab_divider(theme: &Theme, beside_picked: bool) -> Hsla {
-    let step = if beside_picked { TAB_DIVIDER_STEP_BESIDE_PICKED } else { TAB_DIVIDER_STEP };
-    theme.text.opacity(step.max(line_step(crate::access::increase_contrast())))
+pub fn tab_divider(theme: &Theme) -> Hsla {
+    theme.text.opacity(TAB_DIVIDER_STEP.max(line_step(crate::access::increase_contrast())))
 }
 
 /// How wide the line is that says where a pane that is carried would put its tab, in the strip (in the gap between two tabs, or at an end of the row) and in the list (in the gap that

@@ -30,6 +30,9 @@ impl Workspace {
         if !capsule {
             return Some(group.into_any_element());
         }
-        Some(probe::named(group.px(px(design::rhythm::PLATE_ROOM)).mx(px(-OUTSET)).plate(&self.theme), move || name.to_string()).into_any_element())
+        // As tall as the capsule of a row and the hairline round a family (`strip_capsules::height`, the row's chips with the room of a plate each side), so that every capsule of the bar is one height.
+        let height = super::strip_capsules::height(self.chip_height());
+        let plate = group.px(px(design::rhythm::PLATE_ROOM)).mx(px(-OUTSET)).plate(&self.theme).h(px(height)).rounded(px(design::capsule_corner(height)));
+        Some(probe::named(plate, move || name.to_string()).into_any_element())
     }
 }
