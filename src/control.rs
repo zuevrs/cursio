@@ -4159,7 +4159,7 @@ pub(crate) fn prompt_agent_once_up(
 
 /// What is typed when an agent in a Cursio pane sends a prompt (`agent prompt`, `agent start --prompt` and `worktree new --prompt` all go
 /// through `prompt_agent_with`; b181, the owner's yes to `orch_sender`): the text with a mark in front, `[cursio: from pane N (NAME)] `,
-/// so that the agent that gets it, which the shared hint tells what the mark means (`hint::SENDER_LINE`), knows that this is another
+/// so that the agent that gets it, which the briefing tells what the mark means (the fact `Fact::Who` of `briefing`), knows that this is another
 /// agent's word and not the user's, and no permission of the user's. The name is there only when the pane has one, on one line and cut
 /// at a whole character (`graphemes::head`). A person is not marked (`caller` None: a command run by hand outside a pane, or on another
 /// computer, whose pane numbers are not ours), and nor is an empty text, for a mark alone would be a prompt of its own.

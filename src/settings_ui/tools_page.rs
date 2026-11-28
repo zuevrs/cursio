@@ -410,7 +410,7 @@ impl SettingsView {
         // The last row of `More`: it is a seldom wanted switch, and a row here leaves the page at rest, and the numbers of its cards, as they were.
         items.push(self.row_told(
             tr!(CLIENT_PROMPT),
-            Some((SharedString::from(tr!(CLIENT_PROMPT_ABOUT)), theme.text_dim)),
+            Some((SharedString::from(client_prompt_about()), theme.text_dim)),
             CLIENT_PROMPT_WORDS,
             self.switch("client-prompt", self.config.client_prompt.is_on(), Pick::ClientPrompt, cx),
         ));
@@ -455,7 +455,7 @@ impl SettingsView {
         ));
         rows.push((tr!("Try it now"), String::new(), TRY_WORDS, inside));
         rows.push((tr!("Show Claude Code's limits"), limits_detail, LIMITS_WORDS, inside));
-        rows.push((tr!(CLIENT_PROMPT), tr!(CLIENT_PROMPT_ABOUT).to_string(), CLIENT_PROMPT_WORDS, inside));
+        rows.push((tr!(CLIENT_PROMPT), client_prompt_about(), CLIENT_PROMPT_WORDS, inside));
         rows
     }
 
@@ -991,8 +991,27 @@ impl SettingsView {
 const LIMITS_ABOUT: &str = tr_const!("Shows the 5-hour and weekly limits. Off puts your own status line back");
 const LIMITS_WORDS: &str = "claude code limits usage 5 hour weekly week status line statusline show";
 
-/// The switch of `client_prompt` (b1544): its title, what is under the title, and the words that find it. It says plainly what is sent: the agent is told
-/// where it runs, and which of Cursio's tools it has, in the words that Claude Code and Codex are given when a Thread begins.
+/// The switch of `client_prompt` (b1544): its title, what is under the title, and the words that find it. It says plainly what is sent: each agent is told where
+/// it runs, and which of Cursio's tools it has, when a Thread begins (`client_prompt_about`).
 const CLIENT_PROMPT: &str = tr_const!("Tell the agent where it runs");
-const CLIENT_PROMPT_ABOUT: &str = tr_const!("Claude Code and Codex are told, when a Thread begins, that they are in Cursio and which of its tools they have");
 const CLIENT_PROMPT_WORDS: &str = "tell agent where runs system prompt paragraph client prompt";
+
+/// What is under the switch of `client_prompt`: which agents are told how, on the surface that the switch keeps, which is the Thread. It is read from the table of how
+/// each agent is reached there (`vendors::delivery`, `ThreadWay`), so that a card which takes the briefing as its system prompt, or stops taking it, changes the line and
+/// no name is typed here. The agents of a Thread that are not told in the system prompt are told in a note with their first message.
+pub(super) fn client_prompt_about() -> String {
+    let carriers: Vec<&str> = VendorId::ALL.into_iter().map(VendorId::spec).filter(|card| card.delivery.takes_the_field()).map(|card| card.display_name).collect();
+    client_prompt_about_of(&carriers)
+}
+
+/// The line for the agents that the table names (`carriers`, by their names) as the ones whose Thread takes the briefing in its system prompt; with none, every agent is
+/// told in the note.
+pub(super) fn client_prompt_about_of(carriers: &[&str]) -> String {
+    if carriers.is_empty() {
+        return tr!("When a Thread begins, each agent is told that it is in Cursio and which of its tools it has, in a note with its first message").to_string();
+    }
+    tr_f!(
+        "When a Thread begins, each agent is told that it is in Cursio and which of its tools it has: in its system prompt for {names}, in a note with its first message for every other agent",
+        names = crate::firstrun::and_list(carriers)
+    )
+}
