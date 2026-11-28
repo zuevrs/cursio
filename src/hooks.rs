@@ -1229,8 +1229,8 @@ pub(crate) fn is_session_start_for_hint(agent: &str, report: &Value) -> bool {
 }
 
 /// What `cursio hook <agent>` prints on `SessionStart` when running inside a Cursio pane (`in_pane`) and
-/// `tell_agents` is on; `None` when the usual `reply_of` applies instead. The note is the five lines of `hint::TEXT`: this is what the pins
-/// of them ask for, and the command says `session_start_note_reply`, which is given the note that the config makes.
+/// `tell_agents` is on; `None` when the usual `reply_of` applies instead. The note is the briefing for a Terminal with the lines that are kept by default (`hint::note(false)`): this is
+/// what the pins of it ask for, and the command says `session_start_note_reply`, which is given the note that the config makes.
 #[cfg(test)]
 pub fn session_start_reply(
     agent: &str,
@@ -1238,7 +1238,7 @@ pub fn session_start_reply(
     in_pane: bool,
     tell_agents: impl FnOnce() -> bool,
 ) -> Option<String> {
-    session_start_note_reply(agent, report, in_pane, || tell_agents().then(|| crate::hint::TEXT.to_string()))
+    session_start_note_reply(agent, report, in_pane, || tell_agents().then(|| crate::hint::note(false)))
 }
 
 /// The same with the note that is to be said (`Config::session_note`, asked only for a start of a session in a pane); `None` from `note`
@@ -2362,17 +2362,17 @@ mod tests {
                 let out = session_start_reply(agent, Some(&report), true, || true).expect("reply");
                 let parsed: Value = serde_json::from_str(&out).expect("valid json");
                 assert_eq!(parsed["hookSpecificOutput"]["hookEventName"], "SessionStart");
-                assert_eq!(parsed["hookSpecificOutput"]["additionalContext"], crate::hint::TEXT);
+                assert_eq!(parsed["hookSpecificOutput"]["additionalContext"], crate::hint::note(false));
             }
             // Codex and dsh print the plain lines.
             let codex_out = session_start_reply("codex", Some(&report), true, || true).expect("codex reply");
-            assert_eq!(codex_out, crate::hint::TEXT);
+            assert_eq!(codex_out, crate::hint::note(false));
             let dsh_report = match source {
                 Some(s) => json!({"event": "session-start", "source": s}),
                 None => json!({"event": "session-start"}),
             };
             let dsh_out = session_start_reply("dsh", Some(&dsh_report), true, || true).expect("dsh reply");
-            assert_eq!(dsh_out, crate::hint::TEXT);
+            assert_eq!(dsh_out, crate::hint::note(false));
             assert_eq!(session_start_reply("dsh", Some(&dsh_report), false, || true), None);
             assert_eq!(session_start_reply("dsh", Some(&dsh_report), true, || false), None);
 
@@ -2383,7 +2383,7 @@ mod tests {
             };
             let cursor_out = session_start_reply("cursor", Some(&cursor_report), true, || true).expect("cursor reply");
             let cursor_json: Value = serde_json::from_str(&cursor_out).expect("valid json");
-            assert_eq!(cursor_json["additional_context"], crate::hint::TEXT);
+            assert_eq!(cursor_json["additional_context"], crate::hint::note(false));
 
             // Grok (and pi/opencode/omp) prints nothing extra.
             for other in ["grok", "pi", "opencode", "omp"] {
@@ -2410,16 +2410,18 @@ mod tests {
     fn the_start_of_a_session_hears_the_line_that_asks_for_a_name_only_when_the_note_has_it() {
         let report = json!({"hook_event_name": "SessionStart", "source": "startup"});
         let said = |note: Option<String>, agent: &str, in_pane: bool| session_start_note_reply(agent, Some(&report), in_pane, || note);
-        // Off is what it always was: the five lines, in the way of each agent.
-        assert_eq!(said(Some(crate::hint::note(false)), "codex", true).as_deref(), Some(crate::hint::TEXT));
-        // On: the five and the sixth.
-        let six = said(Some(crate::hint::note(true)), "codex", true).expect("codex reply");
-        assert_eq!(six.lines().count(), 6, "{six}");
-        assert!(six.ends_with(crate::hint::NAME_LINE), "{six}");
+        // Off is what it always was: the lines that are kept by default, in the way of each agent. `pack_agents_one_briefing_1128` mended the counts to the NEW fact: the note is six lines
+        // (the commands that Cursio has are their own line now) and the one that asks for a name is the seventh.
+        assert_eq!(said(Some(crate::hint::note(false)), "codex", true), Some(crate::hint::note(false)));
+        // On: the six and the seventh.
+        let name = crate::briefing::fact_words(crate::briefing::Fact::Name, crate::briefing::Surface::Terminal);
+        let seven = said(Some(crate::hint::note(true)), "codex", true).expect("codex reply");
+        assert_eq!(seven.lines().count(), 7, "{seven}");
+        assert!(seven.ends_with(&name), "{seven}");
         let claude: Value = serde_json::from_str(&said(Some(crate::hint::note(true)), "claude", true).expect("claude reply")).expect("valid json");
         assert_eq!(claude["hookSpecificOutput"]["additionalContext"], crate::hint::note(true));
         // With the note itself off, the person who asked for names hears that one line.
-        assert_eq!(said(Some(crate::hint::NAME_LINE.to_string()), "codex", true).as_deref(), Some(crate::hint::NAME_LINE));
+        assert_eq!(said(Some(name.clone()), "codex", true), Some(name));
         // Nothing to say, not in a pane, or not the start of a session: nothing, and the note is not even asked for.
         assert_eq!(said(None, "codex", true), None);
         assert_eq!(said(Some(crate::hint::note(true)), "codex", false), None);

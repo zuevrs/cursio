@@ -1,79 +1,39 @@
-//! What a Thread tells its agent about where it runs (b1544): a short paragraph, given to the agent as the system prompt of the session.
+//! What a Thread tells its agent about Cursio (b1544): the briefing of `briefing` for a Thread, and the way it reaches the agent.
 //!
-//! The protocol lets a client add words to what an agent says of itself: `systemPrompt` in the requests that begin a session or go back to one
-//! (`session/new`, `session/fork`, `session/load`, `session/resume`). An agent that did not say in `initialize` that it takes the field cannot
-//! apply it, and answers the request with an error instead of making the session, so the field goes only where it was advertised (`advertised`).
-//! The mode is always `append`: the other, `override`, would replace the agent's own prompt, and Cursio never asks for that.
+//! The words are not written here. They are the briefing's, built once for every surface, so that an agent knows where it is and how Cursio works the same way in a Thread and on its own screen. What
+//! a Thread adds are the facts that only it knows: the tools the agent was given (told in the words of the Tools page, `mcp::Options::can`), whether Cursio's own question tool is among them, and
+//! whether the person turned the visuals on. `briefing::thread_inputs` puts those inputs together; this file is the Thread's side of the channel.
 //!
-//! The words are pure: the same agent and the same tools give the same bytes every time, with no number, path, clock or random in them, because
-//! Codex refuses a changed text for a thread that is at work and Claude Code keeps the first one it was given. Which agents have words is decided
-//! here (`paragraph`): Claude Code and Codex, and no other.
+//! The channel is data in the agent's card (`vendors::delivery`, `ThreadWay`). The protocol lets a client add words to what an agent says of itself: `systemPrompt` in the requests that begin a session
+//! or go back to one (`session/new`, `session/fork`, `session/load`, `session/resume`). An agent whose card says `SystemPrompt` takes the briefing there, when it also said in `initialize` that it takes the
+//! field (`advertised`); a request that carries the field to an agent that cannot apply it fails the session. Every other agent, and those where they did not advertise it, is told the same words as a note
+//! at its first turn (`first_turn_note_with`), once. The mode is always `append`: the other, `override`, would replace the agent's own prompt, and Cursio never asks for that.
 //!
-//! The same field carries the person's own instructions (`custom_instructions`, b2751) for those two agents, after the paragraph and in the same block: one text
-//! that is read once by an engine, so that it is as pure as the words are. Every other agent, and those two where they did not advertise the field, is told the text
-//! as a note at the first turn instead (`first_turn_note`), once.
+//! The words are pure: the same agent and the same tools give the same bytes every time, with no number, path, clock or random in them, because Codex refuses a changed text for a thread that is at
+//! work and Claude Code keeps the first one it was given.
+//!
+//! The same field carries the person's own instructions (`custom_instructions`, b2751) for the agents that take it, after the briefing and in the same block: one text that is read once by an engine, so
+//! that it is as pure as the words are. The note carries them too, after the briefing, for the agents that are told by the note.
 
 use serde_json::{Value, json};
 
+use crate::briefing::thread_briefing;
 use crate::config::ChatTools;
 use crate::vendors::VendorId;
 
-/// Where the agent is. It is the sentence of the hint that the hooks and the tool server give (`hint::WHERE_LINE`), with the pane said as what it is
-/// here, a Thread, and with no number of a pane in it: a test holds the two together, and the text must be the same for every Thread.
-const WHERE: &str = "You are running inside Cursio, in a Thread: a pane of a tab with other panes; other agents may run in them.";
-
-/// What an agent may do with the other agents, as the hint says it (`hint::ACT_LINE` opens with the same rule). It is true with no tools too: an agent
-/// that has a shell has the `cursio` command in it.
-const ACT: &str = "Start or message other agents only when the user asks.";
-
-/// How Codex puts a question to the user. Codex has a question tool of its own in its Plan mode only, and none in the others, so Cursio gives it one
-/// (`ask_user_question`, `VendorSpec::lacks_question_tool`): said only where the tool is in the request. Claude Code asks in every mode with its own.
-const ASK: &str = "Outside Plan mode, ask the user with Cursio's ask_user_question tool, not in your reply.";
-
-/// What a reply may draw when the person has turned the visuals on (`draw_visuals`): one page of HTML in a block whose language is `visual`, which the Thread shows in place in a view with no network. It is
-/// said only while the switch is on and only inside the paragraph, so a Thread that does not draw them never mentions the block. Like the rest of the paragraph it has no number, path or sign in it.
-const VISUALS: &str = "To draw a chart, mockup or demo in your reply, write one small page of HTML in a fenced block whose language is visual: it is shown in place with no network, so it must hold everything it needs.";
-
-/// What the agent has of Cursio's tools, at the level that the request carries: none, the tools for looking only, the panes, the browser and the
-/// project, or those and the screen with commits and pushes (the words of `ChatTools`).
-fn tools_words(tools: ChatTools) -> &'static str {
-    match tools {
-        ChatTools::None => "You have none of Cursio's tools in this Thread.",
-        ChatTools::Read => "You have Cursio's tools for panes, browser and project, for looking only.",
-        ChatTools::Panes => "You have Cursio's tools for panes, browser and project.",
-        ChatTools::All => "You have Cursio's tools for panes, browser, project, screen, commits and pushes.",
-    }
-}
-
-/// The paragraph for `agent`, whose Thread has Cursio's tools at the level `tools`; none for an agent that has no words here. `question_tool` is whether
-/// Cursio's own tool that asks the user is among the tools the agent is given: Codex is told to use it where it is, and not told of a tool it was not given.
-///
-/// Claude Code gets the paragraph of where it is and of what it has. Codex gets the same, and where it has Cursio's tools also how to put a
-/// question to the user. Every other agent gets none: it did not advertise the field when this was written, or its Thread is not worded for yet.
+/// The briefing for `agent`, whose Thread has Cursio's tools at the level `tools`: the words of the agent whose card says that its Thread takes them as the system prompt (`takes_field`), none for every other
+/// agent, which is told the same words in a note at its first turn. `question_tool` is whether Cursio's own tool that asks the user is among the tools the agent is given.
 #[cfg(test)]
 pub(super) fn paragraph(agent: VendorId, tools: ChatTools, question_tool: bool) -> Option<String> {
     paragraph_with(agent, tools, question_tool, false)
 }
 
-/// `paragraph` for a Thread whose person has turned the visuals on (`visuals`): the same words, and after them the sentence that says what a reply may draw. Only the two agents that have a paragraph
-/// have it, and the visuals bring none to an agent that has not.
+/// `paragraph` for a Thread whose person has turned the visuals on (`visuals`): the same words, and after them the sentence that says what a reply may draw. Only an agent that takes the field has it here.
 pub(super) fn paragraph_with(agent: VendorId, tools: ChatTools, question_tool: bool, visuals: bool) -> Option<String> {
-    let asks_with_ours = match agent {
-        VendorId::Claude => false,
-        VendorId::Codex => question_tool && tools != ChatTools::None,
-        _ => return None,
-    };
-    let mut words = vec![WHERE, tools_words(tools), ACT];
-    if asks_with_ours {
-        words.push(ASK);
-    }
-    if visuals {
-        words.push(VISUALS);
-    }
-    Some(words.join(" "))
+    takes_field(agent).then(|| thread_briefing(Some(agent.spec()), tools, question_tool, visuals, crate::briefing::kept_now()).text())
 }
 
-/// The field of the request: the paragraph as the system prompt, added to what the agent says of itself (`append`), in one block of text. The mode is
+/// The field of the request: the briefing as the system prompt, added to what the agent says of itself (`append`), in one block of text. The mode is
 /// never `override`, and never anything else, whatever the agent said it takes.
 pub(super) fn system_prompt(text: &str) -> Value {
     json!({"mode": "append", "content": [{"type": "text", "text": text}]})
@@ -117,23 +77,42 @@ pub(super) fn custom_text_by_config() -> String {
     config.custom_instructions_text()
 }
 
-/// Whether the person's instructions go in the system prompt of this agent: the two agents that `paragraph` has words for, and no other. A field that goes to an
-/// agent that was not tried with it is a session that fails, so the others, whatever they advertise, are told in a note (`first_turn_note`).
+/// Whether the briefing and the person's instructions go in the system prompt of this agent: the agents whose card says so (`ThreadWay::SystemPrompt`), and no other. A field that goes to an
+/// agent that was not tried with it is a session that fails, so the others, whatever they advertise, are told in a note (`first_turn_note_with`).
 pub(super) fn takes_field(agent: VendorId) -> bool {
-    matches!(agent, VendorId::Claude | VendorId::Codex)
+    agent.spec().delivery.takes_the_field()
 }
 
-/// What an agent that is not told the person's instructions in its system prompt is told with its first message: the text, with one line that says whose it is
-/// and where it was set, in a block of its own before the person's words.
+/// The line that says whose the briefing in the note is. The note is no message of the person, so it says so.
+const BRIEFING_HEAD: &str = "Cursio, the app this Thread runs in, tells you the following before the user's first message. It is not a message from the user:";
+
+/// The line that says whose the person's instructions in the note are and where they were set.
+const CUSTOM_HEAD: &str = "Standing instructions from the user, set in Cursio's Settings for every agent:";
+
+/// What an agent that is not told in its system prompt is told with its first message: the briefing of its Thread, when the Thread tells (`client_prompt`), and the person's instructions, when there
+/// are any, each under a line that says whose it is and in a block of its own before the person's words. Nothing when there is neither.
+pub(super) fn first_turn_note_with(briefing: Option<&str>, custom: &str) -> String {
+    let mut parts = Vec::new();
+    if let Some(text) = briefing.filter(|text| !text.is_empty()) {
+        parts.push(format!("{BRIEFING_HEAD}\n{text}"));
+    }
+    if !custom.is_empty() {
+        parts.push(format!("{CUSTOM_HEAD}\n\n{custom}"));
+    }
+    parts.join("\n\n")
+}
+
+/// The note of the person's instructions alone, as it was before the briefing came with it.
+#[cfg(test)]
 pub(super) fn first_turn_note(text: &str) -> String {
-    format!("Standing instructions from the user, set in Cursio's Settings for every agent:\n\n{text}")
+    first_turn_note_with(None, text)
 }
 
-/// Whether `text` begins with the first line of the note (`first_turn_note`). The standing instructions are no message of the person, so the replay of a session leaves out the block that
-/// begins with that line (`transcript::Transcript::user_chunk`) and no session is titled by it (`sessions::title_of`). The line is read from the note itself and is typed nowhere else,
-/// so that a change of its words changes what is left out with it. Only a text that BEGINS with the line is the note: one that mentions standing instructions, or quotes the line later, is a message.
+/// Whether `text` begins with the first line of the note (`first_turn_note_with`), either of the two. The briefing and the standing instructions are no message of the person, so the replay of a session
+/// leaves out the block that begins with that line (`transcript::Transcript::user_chunk`) and no session is titled by it (`sessions::title_of`). The lines are the ones that the note is made of and are
+/// typed nowhere else, so that a change of their words changes what is left out with them. Only a text that BEGINS with a line is the note: one that mentions standing instructions, or quotes the line later,
+/// is a message.
 pub(crate) fn begins_with_the_note(text: &str) -> bool {
-    let note = first_turn_note("");
-    let head = note.lines().next().unwrap_or_default();
-    !head.is_empty() && text.trim_start().starts_with(head)
+    let text = text.trim_start();
+    [BRIEFING_HEAD, CUSTOM_HEAD].iter().any(|head| text.starts_with(head))
 }

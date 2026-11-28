@@ -715,4 +715,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // one of them waits.
     sign_in_route: super::SignInRoute::AtTerminal(&["oauth-personal"]),
     initialize_within_secs: None,
+    delivery: super::delivery::Delivery::first_turn_and_nothing(
+        "no start event of its hooks has been seen to take a note, and its skills are not in a folder under its own that Cursio may link into",
+    ),
 };

@@ -62,9 +62,14 @@ fn the_tools_say_that_an_agent_answers_a_helpers_questions_and_that_what_it_asks
         assert!(about.contains("the user's to allow"), "{name}: {about}");
     }
     assert!(!about("pane_keys").contains("To answer a menu (down, enter)"), "pane_keys no longer sends an agent to press keys at a menu");
-    // The server tells it once more, in what it says to every agent that has the pane tools, and the hint it begins with says it too.
+    // The server tells it once more, in the briefing that its instructions begin with, which is the one for the surface that cannot tell which it is on (`pack_agents_one_briefing_1128`).
+    // Mended to the new fact: the sentence that the paragraph under the briefing said in other words is gone, so the fact (`Who`) is counted once, and the tools (`agent_answer`,
+    // `pane_send`, `pane_keys`, `agent_prompt`: above) say it where an agent reaches for them.
     let said = server(&Options::parse(&words(&["--panes"])).unwrap(), &Fake::saying("")).instructions();
-    assert!(said.contains("answer a helper's questions with agent_answer"), "{said}");
-    assert!(said.contains("is the user's to allow: tell the user"), "{said}");
-    assert!(said.starts_with(crate::hint::TEXT), "{said}");
+    let who = crate::briefing::fact_words(crate::briefing::Fact::Who, crate::briefing::Surface::Either);
+    assert_eq!(said.matches(&who).count(), 1, "{said}");
+    assert!(!said.contains("to allow: tell the user"), "the paragraph says it a second time: {said}");
+    let briefing = crate::briefing::briefing(crate::briefing::Surface::Either, &crate::briefing::Inputs::of_lines(crate::hint::Kept::TODAY)).text();
+    assert!(said.starts_with(&briefing), "{said}");
+    assert!(briefing.contains("the user's permission"), "the briefing says whose permission asks are: {briefing}");
 }

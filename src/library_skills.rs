@@ -826,7 +826,10 @@ mod tests {
         let (home, folders, library) = fixture("builtin-cursio");
         let scanned = scan(&library);
         let cursio = scanned.iter().find(|s| s.name == "cursio").expect("built-in cursio skill in scan");
-        assert!(cursio.description.contains("Use only when the user asks you to start, hand work to, or review with another agent."));
+        // Mended to the new fact (`pack_agents_one_briefing_1128`, rule 8): the description is the briefing's routing text (what an agent that has no start note reads from its start on), which
+        // sends it to the manual for anything about Cursio itself and not only for handing work to another agent; the test holds that it is that text and that it fits what the agents that cap it allow.
+        assert_eq!(cursio.description, crate::briefing::SKILL_DESCRIPTION);
+        assert!(cursio.description.chars().count() <= 1024, "{}", cursio.description.chars().count());
 
         let md = crate::library::builtin_cursio_skill_md();
         let line_count = md.lines().count();

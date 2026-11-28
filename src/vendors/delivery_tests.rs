@@ -1,0 +1,96 @@
+//! The slice `delivery` of the cards (`vendors::delivery`) against what the code does: a card that says its agent is told by a start hook must have the hook that carries words, a card that
+//! says the skill must have the folder the skill is linked into, a card that says nothing must have neither, and a card that names the system prompt of a Thread must be one of the two
+//! whose adapter was tried with the field. The slice is the one place that says how each agent is reached, so a card that gains a way and forgets the slice fails here, and a slice that
+//! promises a way the card does not have fails here too.
+
+use super::delivery::{ScreenWay, ThreadWay};
+use super::{VendorId, VendorSpec};
+use serde_json::{Value, json};
+
+/// A report of the start of a session as the agent's own hook sends it, made from the words of the card (`hook_words`): the card names the event that begins a session. A card that names none
+/// (an agent with no hook of ours) is given the common one, which no hook of it answers.
+fn start_report(card: &VendorSpec) -> Value {
+    let words = card.hook_words;
+    match (words.session_start_event, words.session_start.first()) {
+        (Some(start), _) => json!({"event": start}),
+        (None, Some(name)) => json!({"hook_event_name": name}),
+        (None, None) => json!({"hook_event_name": "SessionStart"}),
+    }
+}
+
+/// What the hook prints for `card` at the start of a session in a pane when the note to say is `note`; `None` where the agent's own way takes nothing.
+fn reply_of(card: &VendorSpec, note: &str) -> Option<String> {
+    crate::hooks::session_start_note_reply(card.key, Some(&start_report(card)), true, || Some(note.to_string()))
+}
+
+#[test]
+fn a_card_that_says_start_hook_has_a_hook_that_carries_the_note_to_its_model_and_no_other_card_has() {
+    // A note with a character that JSON escapes, so that "carries" is looked at in the form the hook writes it.
+    let note = "line one \"quoted\"\nline two";
+    let escaped = serde_json::to_string(note).unwrap();
+    let escaped = &escaped[1..escaped.len() - 1];
+    let mut hooked = 0;
+    for agent in VendorId::ALL {
+        let card = agent.spec();
+        let reply = if card.can_take_session_start_hint { reply_of(card, note) } else { None };
+        match card.delivery.screen {
+            ScreenWay::StartHook => {
+                hooked += 1;
+                assert!(card.can_take_session_start_hint && card.hooks.is_some(), "{}: the slice says a start hook, the card has no way to carry the note", card.key);
+                assert!(card.hook_words.session_start_event.is_some() || !card.hook_words.session_start.is_empty(), "{}: the card names the event that begins a session", card.key);
+                let reply = reply.unwrap_or_else(|| panic!("{}: its hook prints nothing at the start of a session", card.key));
+                assert!(reply.contains(escaped) || reply.contains(note), "{}: the reply does not carry the note: {reply}", card.key);
+            }
+            ScreenWay::Skill | ScreenWay::Nothing(_) => {
+                assert!(!card.can_take_session_start_hint, "{}: the card takes a start note but its slice does not say StartHook", card.key);
+                assert!(reply_of(card, note).is_none(), "{}: a hook that prints a note for an agent whose slice does not say StartHook", card.key);
+            }
+        }
+    }
+    assert_eq!(hooked, 5, "five agents take the note from their start hook: a sixth has to say so in its card, and this test says where");
+}
+
+#[test]
+fn a_card_that_says_skill_has_the_folder_the_skill_is_linked_into_and_one_that_says_nothing_has_none() {
+    let (mut skills, mut nothing) = (0, 0);
+    for agent in VendorId::ALL {
+        let card = agent.spec();
+        match card.delivery.screen {
+            ScreenWay::Skill => {
+                skills += 1;
+                assert!(card.skills_subdir.is_some(), "{}: the slice says the skill, the card has no skills folder to link it into", card.key);
+            }
+            ScreenWay::Nothing(reason) => {
+                nothing += 1;
+                assert!(card.skills_subdir.is_none(), "{}: the card has a skills folder, so its slice must say the skill and not nothing", card.key);
+                assert!(reason.split_whitespace().count() >= 8 && reason.ends_with(|last: char| last.is_alphanumeric() || last == ')'), "{}: the reason says what was seen: {reason}", card.key);
+                assert!(!reason.contains('\n') && reason.len() < 400, "{}: one short line: {reason}", card.key);
+            }
+            ScreenWay::StartHook => {
+                // An agent with a start hook may have a skills folder too (Claude Code has); the hook is the way of its start, and the skill is the manual it can read.
+            }
+        }
+    }
+    assert_eq!((skills, nothing), (3, 5), "three agents are reached by the skill and five by nothing of their own: a change has to be a decision, and this test says where");
+}
+
+#[test]
+fn a_card_names_the_system_prompt_of_a_thread_only_for_the_two_adapters_that_were_tried_with_it() {
+    let carriers: Vec<&str> = VendorId::ALL.into_iter().map(VendorId::spec).filter(|card| card.delivery.thread == ThreadWay::SystemPrompt).map(|card| card.key).collect();
+    assert_eq!(carriers, ["claude", "codex"], "a third agent has to be tried with the field first (`acp::system_paragraph`), and this test says where");
+    for agent in VendorId::ALL {
+        let card = agent.spec();
+        assert_eq!(card.delivery.takes_the_field(), card.delivery.thread == ThreadWay::SystemPrompt, "{}", card.key);
+        // Every agent is told in a Thread one way or the other: there is no cell with nothing in it on that surface.
+        assert!(matches!(card.delivery.thread, ThreadWay::SystemPrompt | ThreadWay::FirstTurn), "{}", card.key);
+    }
+}
+
+#[test]
+fn the_slice_is_the_last_field_of_the_card_and_every_card_has_it() {
+    // The cards are written as `pub const SPEC` literals, so a card with no `delivery:` does not compile; what this holds is that `by_key` and `by_binary` find the card with its slice.
+    for agent in VendorId::ALL {
+        let card = agent.spec();
+        assert_eq!(crate::vendors::by_key(card.key).map(|found| found.spec().delivery), Some(card.delivery), "{}", card.key);
+    }
+}

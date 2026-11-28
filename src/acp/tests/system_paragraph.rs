@@ -5,8 +5,10 @@
 //! 2.6.0 says `{}`. A stand-in says them in `initialize`; no test here starts a real agent.
 
 use super::*;
-use crate::acp::system_paragraph::{advertised, paragraph, system_prompt};
+use crate::acp::system_paragraph::{advertised, paragraph, paragraph_with, system_prompt};
+use crate::briefing::{Fact, Surface, fact_words, thread_briefing};
 use crate::config::ChatTools;
+use crate::hint::Kept;
 use crate::vendors::VendorId;
 
 const LEVELS: [ChatTools; 4] = [ChatTools::None, ChatTools::Read, ChatTools::Panes, ChatTools::All];
@@ -85,106 +87,116 @@ fn an_agent_advertises_a_system_prompt_with_an_object_and_with_nothing_else() {
     }
 }
 
+/// The facts that the briefing of a Thread carries for `card`, whose Thread has the tools at `tools` and may have Cursio's question tool, with the lines the person keeps by default.
+fn thread_facts(card: &'static crate::vendors::VendorSpec, tools: ChatTools, question_tool: bool) -> Vec<Fact> {
+    thread_briefing(Some(card), tools, question_tool, false, Kept::TODAY).facts()
+}
+
+// Mended to the new fact (`pack_agents_one_briefing_1128`, rule 8: a pin of logic): the Thread tells what every surface tells (where it is, the manual, when to act, the plugins, the pictures,
+// who is who) and, besides, what only a Thread knows (its tools, and how to ask where Cursio's question tool is among them). It was three hand-written sentences for two agents and a
+// whole text pinned for two cells of the table; now the pin counts FACTS, so a sentence that is reworded does not move it and a fact that is lost or added does.
 #[test]
-fn the_words_for_claude_code_and_codex_are_these_at_each_level_and_no_other_agent_has_any() {
-    const WHERE: &str = "You are running inside Cursio, in a Thread: a pane of a tab with other panes; other agents may run in them.";
-    const ACT: &str = "Start or message other agents only when the user asks.";
-    const ASK: &str = "Outside Plan mode, ask the user with Cursio's ask_user_question tool, not in your reply.";
-    let tools_words = |tools: ChatTools| match tools {
-        ChatTools::None => "You have none of Cursio's tools in this Thread.",
-        ChatTools::Read => "You have Cursio's tools for panes, browser and project, for looking only.",
-        ChatTools::Panes => "You have Cursio's tools for panes, browser and project.",
-        ChatTools::All => "You have Cursio's tools for panes, browser, project, screen, commits and pushes.",
-    };
-    // Two of the eight are written out whole: the bytes are what a model is given, and a change of one word shows here.
-    assert_eq!(
-        paragraph(VendorId::Claude, ChatTools::Panes, false).as_deref(),
-        Some("You are running inside Cursio, in a Thread: a pane of a tab with other panes; other agents may run in them. You have Cursio's tools for panes, browser and project. Start or message other agents only when the user asks.")
-    );
-    assert_eq!(
-        paragraph(VendorId::Codex, ChatTools::All, true).as_deref(),
-        Some("You are running inside Cursio, in a Thread: a pane of a tab with other panes; other agents may run in them. You have Cursio's tools for panes, browser, project, screen, commits and pushes. Start or message other agents only when the user asks. Outside Plan mode, ask the user with Cursio's ask_user_question tool, not in your reply.")
-    );
+fn the_briefing_of_a_thread_has_the_facts_of_every_surface_and_those_of_the_tools_it_has() {
+    let core = [Fact::Where, Fact::Manual, Fact::Act, Fact::Plugins, Fact::Pictures, Fact::Who];
     for tools in LEVELS {
         // Claude Code asks in every mode with a tool of its own, so it is told nothing of Cursio's, whether or not the Thread has one.
         for question_tool in [false, true] {
-            assert_eq!(paragraph(VendorId::Claude, tools, question_tool), Some(format!("{WHERE} {} {ACT}", tools_words(tools))), "Claude Code, {tools:?}");
+            let facts = thread_facts(VendorId::Claude.spec(), tools, question_tool);
+            assert_eq!(facts, [Fact::Where, Fact::Manual, Fact::Tools, Fact::Act, Fact::Plugins, Fact::Pictures, Fact::Who], "Claude Code, {tools:?}, question tool {question_tool}");
+            assert!(core.iter().all(|fact| facts.contains(fact)));
         }
         // Codex is told how to ask where it has the tool that does, and at no level of tools where it has none.
         let asks = tools != ChatTools::None;
-        assert_eq!(
-            paragraph(VendorId::Codex, tools, true),
-            Some(if asks { format!("{WHERE} {} {ACT} {ASK}", tools_words(tools)) } else { format!("{WHERE} {} {ACT}", tools_words(tools)) }),
-            "Codex, {tools:?}"
-        );
-        assert_eq!(paragraph(VendorId::Codex, tools, false), Some(format!("{WHERE} {} {ACT}", tools_words(tools))), "Codex with no question tool, {tools:?}");
+        let with = thread_facts(VendorId::Codex.spec(), tools, true);
+        assert_eq!(with.contains(&Fact::Ask), asks, "Codex, {tools:?}");
+        assert_eq!(thread_facts(VendorId::Codex.spec(), tools, false).contains(&Fact::Ask), false, "Codex with no question tool, {tools:?}");
     }
-    // The others have none, whatever they say in `initialize`. Mended to the new fact: Antigravity was decided to have none, because
-    // nothing of what it says in `initialize` asks for words and none has been tried on it.
-    for agent in VendorId::ALL.into_iter().filter(|agent| !matches!(agent, VendorId::Claude | VendorId::Codex)) {
-        for tools in LEVELS {
-            assert_eq!(paragraph(agent, tools, true), None, "{agent:?}, {tools:?}");
+    // Where the agent has tools the Thread says what they let it do, in the words of the Tools page for the tool server of that level, and where it has none it says that.
+    for tools in LEVELS {
+        let said = thread_briefing(Some(VendorId::Claude.spec()), tools, false, false, Kept::TODAY);
+        let words = said.words_of(Fact::Tools).expect("a Thread always says what tools it has");
+        match tools.serve() {
+            None => assert!(words.contains("none of Cursio's tools"), "{words}"),
+            Some(flags) => {
+                let flags: Vec<String> = flags.iter().map(|flag| flag.to_string()).collect();
+                let can = crate::mcp::Options::parse(&flags).unwrap().can();
+                assert!(words.contains(&can), "{tools:?}: {words}");
+            }
         }
     }
-    // Mended to the new fact (the cards of Droid, Hermes Agent and Antigravity): twelve cards, and none of the three has words (the loop above reads each card with the rest and finds none: Droid's has none, Hermes Agent's handshake says nothing of a system paragraph, and Antigravity was decided to have none).
-    // Mended to the new fact (the card of Devin CLI): thirteen cards, and Devin's has no words either (the loop above reads it with the rest and finds none).
-    assert_eq!(VendorId::ALL.len(), 13, "a fourteenth agent has to decide whether it has words, and this test says where");
+    // Only the agents whose card says that their Thread takes the system prompt have a paragraph here; every other agent is told the same words in a note at its first turn.
+    for agent in VendorId::ALL {
+        for tools in LEVELS {
+            assert_eq!(paragraph(agent, tools, true).is_some(), agent.spec().delivery.takes_the_field(), "{agent:?}, {tools:?}");
+        }
+    }
+    assert_eq!(VendorId::ALL.iter().filter(|agent| agent.spec().delivery.takes_the_field()).count(), 2, "Claude Code and Codex: a third agent has to be tried with the field first");
+    assert_eq!(VendorId::ALL.len(), 13, "a fourteenth agent has to decide how it is told, and this test says where");
 }
 
+/// The most words that any variant of the paragraph may have: the longest, Codex with every tool, its question tool and the visuals on, measured at 2026-11-28 (the briefing's six facts and the
+/// most a Thread can add to them), and a few words above.
+const MOST_WORDS: usize = 320;
+
+// Mended to the new fact: the bound was 60 words for a paragraph of three sentences; the briefing says its facts and the most a Thread can add to them (its tools, how to ask the user, the
+// visuals), so it is `MOST_WORDS`, and what was true of the paragraph and is still true is kept: nothing in it is of this one Thread (no digit, no folder of a machine, no time, no id, no
+// variable of the shell outside the words that name the pane's variable on a screen), and the same agent and level give the same bytes however often they are asked (Codex refuses a changed
+// text for a thread at work).
 #[test]
-fn no_variant_is_longer_than_sixty_words_or_has_a_number_a_path_or_a_line_in_it_and_each_is_the_same_every_time() {
+fn no_variant_is_longer_than_the_most_words_or_has_a_number_or_a_folder_in_it_and_each_is_the_same_every_time() {
     for agent in [VendorId::Claude, VendorId::Codex] {
         for tools in LEVELS {
             for question_tool in [false, true] {
-                let text = paragraph(agent, tools, question_tool).expect("words");
+                let text = paragraph_with(agent, tools, question_tool, true).expect("words");
                 let words = text.split_whitespace().count();
-                assert!(words <= 60, "{agent:?}, {tools:?}: {words} words: {text}");
-                // Nothing that is of this one Thread: no pane's number, no folder, no time, no id, no variable of the shell.
-                assert!(!text.chars().any(|letter| letter.is_ascii_digit() || matches!(letter, '/' | '\\' | '$' | '~' | '\n' | '\r' | '\t')), "{agent:?}, {tools:?}: {text}");
+                assert!(words <= MOST_WORDS, "{agent:?}, {tools:?}: {words} words, past the {MOST_WORDS}: {text}");
+                assert!(!text.chars().any(|letter| letter.is_ascii_digit() || matches!(letter, '\\' | '~' | '\r' | '\t')), "{agent:?}, {tools:?}: {text}");
+                assert!(!text.contains("/Users") && !text.contains("$CURSIO_PANE"), "a Thread has no pane variable of its own to name: {text}");
                 assert_eq!(text, text.trim(), "no space at either end");
-                assert!(text.ends_with('.'), "a paragraph of sentences: {text}");
-                // The same bytes for the same agent and level, as many times as it is asked (Codex refuses a changed text for a thread at work).
+                assert!(text.lines().all(|line| !line.trim().is_empty() && line.trim().ends_with(['.', ':', '`', ')'])), "a line for each fact: {text}");
+                // The same bytes for the same agent and level, as many times as it is asked.
                 for _ in 0..3 {
-                    assert_eq!(paragraph(agent, tools, question_tool).as_deref(), Some(text.as_str()));
+                    assert_eq!(paragraph_with(agent, tools, question_tool, true).as_deref(), Some(text.as_str()));
                 }
             }
         }
     }
 }
 
+// Mended to the new fact: the Thread's words were written beside the hint's and one sentence of the two was held together; now both are the briefing's, so what is held is that the place is
+// said in the surface's own terms and that everything else is the same words on every surface.
 #[test]
-fn it_says_where_the_hint_says_it_and_names_the_tool_that_asks_by_its_name() {
-    // `hint::WHERE_LINE` is what the hooks and the tool server tell an agent: "... in pane $CURSIO_PANE of a tab with other panes; other agents may run in them."
-    // The paragraph says the same of the place, with the pane as a Thread and no number: its first words and its last are the line's.
-    let (head, tail) = crate::hint::WHERE_LINE.split_once("pane $CURSIO_PANE ").expect("the line names the pane by its variable");
-    for agent in [VendorId::Claude, VendorId::Codex] {
-        for tools in LEVELS {
-            let text = paragraph(agent, tools, true).expect("words");
-            assert!(text.starts_with(head), "{agent:?}, {tools:?}: the first words are the hint's: {text}");
-            assert!(text.contains(&format!("a Thread: a pane {tail}")), "{agent:?}, {tools:?}: the rest of the place is the hint's: {text}");
-        }
+fn a_thread_says_where_it_is_in_its_own_terms_and_every_other_fact_in_the_words_of_every_surface() {
+    let terminal = fact_words(Fact::Where, Surface::Terminal);
+    let thread = fact_words(Fact::Where, Surface::Thread);
+    let (head, tail) = terminal.split_once("pane $CURSIO_PANE ").expect("a screen names the pane by its variable");
+    assert!(thread.starts_with(head), "the first words are the screen's: {thread}");
+    assert!(thread.contains(&format!("a Thread: a pane {tail}")), "the rest of the place is the screen's: {thread}");
+    for fact in [Fact::Manual, Fact::Act, Fact::Plugins, Fact::Pictures, Fact::Who, Fact::Name] {
+        assert_eq!(fact_words(fact, Surface::Thread), fact_words(fact, Surface::Terminal), "{fact:?}");
+        assert_eq!(fact_words(fact, Surface::Thread), fact_words(fact, Surface::Either), "{fact:?}");
     }
-    // The rule about other agents is the hint's too: the one that `ACT_LINE` opens with.
-    assert!(crate::hint::ACT_LINE.starts_with("Only start or message other agents when the user asks you to"));
-    assert!(paragraph(VendorId::Claude, ChatTools::None, false).unwrap().contains("Start or message other agents only when the user asks."));
+    // The rule about other agents is the one that the Manager's brief puts under its words.
+    assert!(paragraph(VendorId::Claude, ChatTools::None, false).unwrap().contains(crate::hint::ACT_LINE));
     // The tool that asks is named as the tool server names it, and Codex is told where its own is: in the Plan mode only.
     let ask = paragraph(VendorId::Codex, ChatTools::Panes, true).unwrap();
     assert!(ask.contains(crate::mcp::ask::NAME), "{ask}");
     let own = VendorId::Codex.spec().acp_quirks.question_tool_in_one_mode().expect("Codex has a question tool in one mode");
     assert!(ask.contains(&format!("Outside {} mode", own.mode)), "Codex's own tool is the one of the mode {}: {ask}", own.mode);
     assert!(VendorId::Codex.spec().lacks_question_tool && !VendorId::Claude.spec().lacks_question_tool, "the card says which of the two is given a question tool");
-    // Mended to the new fact (2026-11-19): Cursor Agent is a third card that is given the question tool, and the only one whose model has no question
-    // tool of its own in ANY mode (its real turns found `AskQuestion` unavailable in its default mode and in `plan`). So its card names no tool of one
-    // mode, and no paragraph says "Outside ... mode" for it: it has no paragraph at all (it does not advertise the field), and the words that tell it of
-    // the tool are the tool's own at the door, the same in every mode (`acp::tests::doors` pins them).
+    // Mended to the new fact (2026-11-19, and again here): Cursor Agent is a third card that is given the question tool, and the only one whose model has no question tool of its own in ANY mode.
+    // Its card names no tool of one mode, so its Thread says to ask with ours in every mode and says "Outside ... mode" of nothing. It is told in the note of its first turn (it does not advertise the
+    // field), and the words that tell it of the tool at the door are the tool's own, the same in every mode (`acp::tests::doors` pins them).
     let cursor = VendorId::Cursor.spec();
     assert!(cursor.lacks_question_tool, "the card says that Cursor Agent is given a question tool");
     assert!(cursor.acp_quirks.question_tool_in_one_mode().is_none(), "no mode of Cursor Agent has a question tool of its own");
-    for tools in LEVELS {
-        for question_tool in [false, true] {
-            assert_eq!(paragraph(VendorId::Cursor, tools, question_tool), None, "{tools:?}, question tool {question_tool}: nothing that could name a mode");
-        }
+    for tools in [ChatTools::Read, ChatTools::Panes, ChatTools::All] {
+        let said = thread_briefing(Some(cursor), tools, true, false, Kept::TODAY);
+        let words = said.words_of(Fact::Ask).expect("Cursor Agent is told how to ask where it has the tool");
+        assert!(words.contains(crate::mcp::ask::NAME) && !words.contains("Outside"), "{tools:?}: {words}");
+        assert_eq!(paragraph(VendorId::Cursor, tools, true), None, "{tools:?}: it takes no system prompt, so it has no paragraph");
     }
+    assert!(thread_briefing(Some(cursor), ChatTools::None, true, false, Kept::TODAY).words_of(Fact::Ask).is_none(), "no tools, no question tool to tell of");
 }
 
 #[test]

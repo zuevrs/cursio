@@ -14,15 +14,22 @@ fn written(library: &Library) -> String {
     std::fs::read_to_string(library.skill_dir(BUILTIN_CURSIO_SKILL_NAME).join("SKILL.md")).unwrap()
 }
 
+// Mended to the new fact (`pack_agents_one_briefing_1128`, rule 8): the skill's heading and the five lines under it were `BUILTIN_CURSIO_SKILL_BODY` and the hint's constants; they are the briefing for the
+// surface that cannot tell which it is on (`Surface::Either`) now, built when the skill is made, so the test asks the briefing for the words it holds the skill to.
 #[test]
 fn the_skill_with_the_naming_line_is_the_skill_and_one_line_more_and_still_short() {
-    assert_eq!(builtin_cursio_skill_body(false), BUILTIN_CURSIO_SKILL_BODY, "off, the body is the one that was");
+    use crate::briefing::{Fact, Surface, briefing, fact_words};
+    use crate::hint::{Kept, Line};
+    let said = |name_tabs: bool| briefing(Surface::Either, &crate::briefing::Inputs::of_lines(Kept::TODAY.with(Line::Name, name_tabs)));
+    assert_eq!(builtin_cursio_skill_body(false), format!("# Cursio\n{}\n{BUILTIN_CURSIO_SKILL_COMMANDS}", said(false).text()), "off, the body is the heading, the briefing and the commands");
     assert_eq!(builtin_cursio_skill_md_with(false), builtin_cursio_skill_md());
     let on = builtin_cursio_skill_md_with(true);
     let off = builtin_cursio_skill_md();
-    assert_eq!(on.replace(&format!("\n{}", crate::hint::NAME_LINE), ""), off, "the only difference is the one line under the note");
-    assert!(on.contains(&format!("{}\n{}\n", crate::hint::WHERE_LINE, crate::hint::ACT_LINE)));
-    assert!(on.contains(&format!("{}\n{}\n", crate::hint::SENDER_LINE, crate::hint::NAME_LINE)), "it stands under the note's five lines");
+    let name = fact_words(Fact::Name, Surface::Either);
+    assert_eq!(on.replace(&format!("\n{name}"), ""), off, "the only difference is the one line under the note");
+    assert!(on.contains(&format!("{}\n", said(false).text())), "the skill holds the whole briefing, one line for each fact");
+    assert!(on.contains(&format!("{}\n{name}\n", fact_words(Fact::Who, Surface::Either))), "it stands under the note's last line");
+    assert_eq!(said(true).facts().len(), said(false).facts().len() + 1);
     assert_eq!(on.lines().count(), off.lines().count() + 1);
     assert!(on.lines().count() <= 25, "SKILL.md stays within 25 lines with its front-matter: {}", on.lines().count());
     assert!(!off.contains("cursio name"), "off, the skill does not ask for names");

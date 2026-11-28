@@ -334,6 +334,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // or the config file) and has no page, so it stays with the agent.
     sign_in_route: super::SignInRoute::AtTerminal(&["grok.com"]),
     initialize_within_secs: None,
+    delivery: super::delivery::Delivery::first_turn_and_nothing(
+        "its SessionStart is a passive event and nothing shows that a reply reaches its model; Cursio has not seen it follow a link into a skills folder and does not install its tools",
+    ),
 };
 
 impl VendorHooks for GrokHooks {

@@ -6,6 +6,7 @@ pub mod antigravity;
 pub mod claude;
 pub mod codex;
 pub mod cursor;
+pub mod delivery;
 pub mod droid;
 pub mod dsh;
 pub mod effort_look;
@@ -39,6 +40,8 @@ pub mod terminal_picks;
 pub mod forced_effort;
 pub mod auto_nudge;
 pub mod windows;
+#[cfg(test)]
+mod delivery_tests;
 #[cfg(test)]
 mod auto_nudge_tests;
 #[cfg(test)]
@@ -729,6 +732,10 @@ pub struct VendorSpec {
     /// root before it answers, 20 to 26 s on a quiet Mac and 59 to 82 s at a load of 20). A number below 30 changes nothing, and a program that a package runner starts keeps the longer wait that it has. It
     /// is a bound that the card chose with room and not a time that was measured, and it only lengthens a wait. The engine names no agent: this is how the card says it.
     pub initialize_within_secs: Option<u64>,
+    /// How the briefing (`briefing`: where the agent is and how Cursio works) reaches this agent on each surface, or that it cannot (`delivery`, a slice at the END of the list):
+    /// in a Thread, the system prompt or the first message; on its own screen, a start hook, the skill, or nothing, with the reason. The words are the same for every agent; this
+    /// is the one place that says how each is reached.
+    pub delivery: delivery::Delivery,
 }
 
 /// Where a Thread sends `Sign in` for an agent (`VendorSpec::sign_in_route`).
