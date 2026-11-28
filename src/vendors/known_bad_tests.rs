@@ -11,12 +11,14 @@ const PI_WORDS: &str = "This pi may be too old to start. Replace it: npm uninsta
 const PI_FIX: &str = "npm uninstall -g @mariozechner/pi-coding-agent && npm install -g @earendil-works/pi-coding-agent";
 
 #[test]
-fn pi_has_the_row_that_its_quirk_was_and_only_gemini_has_another() {
+fn pi_has_the_row_that_its_quirk_was_and_only_gemini_and_antigravity_have_another() {
     // Mended to the new fact (fix292): the row also has the line that mends it, which the card's Update types; its words are as they were.
     assert_eq!(VendorId::Pi.spec().known_bad, &[KnownBad { from: "0.0.0", before: "1.0.0", words: PI_WORDS, fix_line: PI_FIX }]);
     for vendor in VendorId::ALL {
         // Mended to a deliberate change (2026-11-19): Gemini CLI has the one row of the version in which its hooks were seen not to run over ACP (`gemini_tune_tests`); no other card has one.
-        if !matches!(vendor, VendorId::Pi | VendorId::Gemini) {
+        // Mended again to a deliberate change (2026-11-28): Antigravity has the one row of the versions before 1.5.1, which offer Claude and GPT models only to editors that Google has allowed
+        // (`antigravity_first_hour_tests`); no other card has one.
+        if !matches!(vendor, VendorId::Pi | VendorId::Gemini | VendorId::Antigravity) {
             assert!(vendor.spec().known_bad.is_empty(), "{}: it is not known that a version of it does not work", vendor.spec().display_name);
         }
     }

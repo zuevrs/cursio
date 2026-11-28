@@ -38,6 +38,10 @@ use crate::wire::AgentState;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
+/// What the page of Antigravity says of the account, as one quiet line of the frame `Cursio in Antigravity`: how Cursio reaches the program, and that it reads no sign-in of the person's. It is kept true by
+/// `outbound_tests::vendor_accounts` (the name `cursio`, no call of Google's own service, no keyring, no sign-in file opened).
+pub const ACCOUNT_WORDS: &str = tr_const!("Cursio talks to Antigravity only through its own program, agy, over ACP and as itself. It never reads your sign-in.");
+
 pub struct AntigravityHooks;
 pub static HOOKS: AntigravityHooks = AntigravityHooks;
 
@@ -630,7 +634,15 @@ pub const SPEC: VendorSpec = VendorSpec {
     install: &[super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://antigravity.google/cli/install.sh | bash" }],
     // Its first screen asks for the account when nobody is signed in ("Authenticate once with an interactive `agy` session first").
     sign_in: "agy",
-    known_bad: &[],
+    // Before 1.5.1: 1.5.0 offers Claude and GPT models only to editors that Google has allowed, and Cursio, which says `cursio` and is on no such list, is not served them. READ, not run: the words of another
+    // app's change (T3 Code, pull request 43087, merged 2026-11-26); no source names a version before 1.5.0, so the words say "may" of those. The Update of the page types this card's own line (`agy update`)
+    // for the person to press Return on. The version is the one that `--version` says (`version_args`), asked as the update check already asks it and kept for the file it was (`catalogue::known_bad_with`).
+    known_bad: &[super::first_hour::KnownBad {
+        from: "0.0.0",
+        before: "1.5.1",
+        words: tr_const!("Antigravity before 1.5.1 may offer Claude and GPT models only to editors that Google has allowed (1.5.0 does), and Cursio is not one. Update to 1.5.1 or newer."),
+        fix_line: "agy update",
+    }],
     // Its hooks tell Cursio when it works, when it is done and when a turn failed, and none of the six events SEEN says that it asks for a permission (the first ask of the run came from an
     // `execute` tool over ACP, as a request of the protocol): so in a pane Cursio reads a question off its screen, as it does for Cursor Agent, and in a Thread it asks exactly. Setting
     // it up is putting the hook in, which is a button and a pill (`first_screen.gives`). Its first screens, SEEN on 1.5.11: a theme choice, a Terms toggle (left off) and a question whether
