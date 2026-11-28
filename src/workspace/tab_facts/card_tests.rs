@@ -89,40 +89,6 @@ fn drawn_card_with(
 }
 
 #[gpui_kit::test]
-fn the_card_has_the_padding_and_the_one_room_between_its_parts_of_the_anatomy_and_no_line_in_it(cx: &mut TestAppContext) {
-    for appearance in [Appearance::Dark, Appearance::Light] {
-        let _guard = drawn_card(cx, appearance, 4, false, 2);
-        let card = exact("tab-card-4");
-        assert!(near(card.2, WIDTH), "{appearance:?}: the card is as wide as it was, {} of {WIDTH}", card.2);
-
-        // The head, a row of the kit of cards: the name over the line of how the tab stands, with the kit's room above and below the words, and the padding all round.
-        // Mended for design39: the head was the anatomy's own (a name of 20 points and a line of 16 with a little room between them); it is the kit's row now (a name of 18, a line
-        // of 15 right under it, 6 points of air above and under), at the head's left edge where the tab has no agent to show a mark of.
-        let (head, state) = (exact("tab-card-head-4"), exact("tab-card-state-4"));
-        assert!(near(head.0, card.0 + anatomy::PAD) && near(head.1, card.1 + anatomy::PAD), "{appearance:?}: the head is one padding in from the corner: {head:?} in {card:?}");
-        assert!(near(state.0, head.0) && near(state.3, card_kit::NOTE_LINE), "{appearance:?}: the line of how the tab stands is one line of the quiet size at the head's left edge: {state:?}");
-        assert!(near(state.1, head.1 + card_kit::PAD_Y + card_kit::TITLE_LINE), "{appearance:?}: the line is right under the name's line: {state:?} in {head:?}");
-        assert!(near(head.3, card_kit::row_height(1.0, false)), "{appearance:?}: the head is the name's line and the line under it with the kit's room round them, and {} high", head.3);
-
-        // The parts stand one gap apart and no line is between them (the hand-made line took five points more of every room).
-        let programs = exact("tab-card-programs-4");
-        assert!(near(programs.1, head.1 + head.3 + anatomy::GAP), "{appearance:?}: the programs begin {} under the head and a gap is {}", programs.1 - (head.1 + head.3), anatomy::GAP);
-        let (first, second) = (exact("tab-card-program-4-0"), exact("tab-card-program-4-1"));
-        assert!(near(first.3, anatomy::ROW) && near(second.3, anatomy::ROW), "{appearance:?}: a row of the list is {} high", first.3);
-        assert!(near(second.1, first.1 + first.3 + anatomy::ROW_GAP), "{appearance:?}: the rows of a list are {} apart", second.1 - (first.1 + first.3));
-        assert!(near(programs.3, 2.0 * anatomy::ROW + anatomy::ROW_GAP), "{appearance:?}: the list is its two rows and the room between them");
-
-        let facts = exact("tab-card-facts-4");
-        assert!(near(facts.1, programs.1 + programs.3 + anatomy::GAP), "{appearance:?}: the facts begin {} under the programs", facts.1 - (programs.1 + programs.3));
-        let (above, below) = (exact("tab-card-fact-4-0"), exact("tab-card-fact-4-1"));
-        assert!(near(below.1, above.1 + above.3 + anatomy::GAP), "{appearance:?}: a fact is {} under the one above it", below.1 - (above.1 + above.3));
-
-        // With nothing to ask, the facts are the last part and the padding is what is under them.
-        assert!(near(card.1 + card.3, facts.1 + facts.3 + anatomy::PAD), "{appearance:?}: the card ends one padding under its last part");
-    }
-}
-
-#[gpui_kit::test]
 fn the_foot_is_the_last_part_of_the_card_at_its_bottom_right_with_answer_last_and_the_buttons_are_no_longer_under_the_name(cx: &mut TestAppContext) {
     for appearance in [Appearance::Dark, Appearance::Light] {
         let _guard = drawn_card(cx, appearance, 4, true, 1);

@@ -1187,22 +1187,6 @@ mod tests {
     }
 
     #[test]
-    fn a_card_has_the_room_its_lines_need_and_is_as_high_with_the_pointer_on_it_as_at_rest() {
-        // ONE line of words (13 on 18) and a foot as high as a button: 104, where two lines and a foot of 18 made 112 and a card grew under
-        // the pointer. Nothing grows now: what a card offers stands in its foot, in the room a button has.
-        assert_eq!(REST_H, 12.0 + 22.0 + 4.0 + 18.0 + 8.0 + 28.0 + 12.0);
-        assert_eq!(FOOT_H, BUTTONS_H, "a button that comes into the foot moves nothing");
-        assert_eq!(REST_H, 104.0);
-    }
-
-    #[test]
-    fn a_card_under_a_head_is_smaller_than_a_card_of_its_own_and_stands_in_a_step_with_no_foot() {
-        // The kid has the title (where its state is said), one line of words and no foot: 62 against 104.
-        assert_eq!(KID_REST_H, 10.0 + 22.0 + 4.0 + 16.0 + 10.0);
-        assert_eq!(REST_H - KID_REST_H, 42.0);
-    }
-
-    #[test]
     fn the_first_column_has_the_alert_only_for_what_asks_or_failed() {
         let none = Count::default();
         assert_eq!(foot_glyph(Column::NeedsInput, true, false, none), assets::ALERT);

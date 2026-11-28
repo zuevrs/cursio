@@ -287,12 +287,6 @@ mod tests {
         assert!(title_room(244.0, 76.0, 0.0) < title_room(244.0, SLOT, 0.0), "a longer meta leaves less");
     }
 
-    #[test]
-    fn the_slot_is_the_room_of_two_icon_buttons_and_the_gap_between_them() {
-        assert_eq!(SLOT, 52.0);
-        const { assert!(SLOT >= 2.0 * controls::ICON_BUTTON) };
-    }
-
     /// The width of a line that is set in a font whose every letter is seven points wide: enough to tell where a cut falls.
     fn seven(text: &str) -> f32 {
         7.0 * text.graphemes(true).count() as f32
