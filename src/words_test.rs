@@ -2322,6 +2322,8 @@ mod tests { fn t() { let _ = "A text in a test."; } }
     mod ru_without_row_tests;
     // The script of the Russian column: no word of a row has Cyrillic letters and the look-alike of another script together (a Latin C in the middle of a Russian word).
     mod ru_script_tests;
+    // The last mark of a row: a Russian row ends with the mark that its English text ends with.
+    mod ru_row_end_tests;
 }
 
 // The rule that an `io::Error` is not put bare into a line, and the scanner that holds it.

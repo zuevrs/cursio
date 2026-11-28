@@ -45,8 +45,19 @@ fn a_counted_noun_of_the_states_has_the_three_forms_of_russian_and_the_two_that_
     ] {
         assert_eq!(PROCESSES.count(count), words);
     }
-    // A noun that the table has no row for is English still, in its two forms.
-    assert_eq!((words::failed_times(1), words::failed_times(4)), ("Failed once".to_string(), "Failed 4 times".to_string()));
+    // Mended to the new fact: `Failed once` and the counted `Failed {n} time` have their rows now. Once has its own words, and the number stays in
+    // the rest, in the form that it asks for (a count of 21 is the form of 1).
+    for (times, said) in [
+        (1, "Не удалось один раз"),
+        (2, "Не удалось 2 раза"),
+        (4, "Не удалось 4 раза"),
+        (5, "Не удалось 5 раз"),
+        (11, "Не удалось 11 раз"),
+        (21, "Не удалось 21 раз"),
+        (22, "Не удалось 22 раза"),
+    ] {
+        assert_eq!(words::failed_times(times), said);
+    }
 }
 
 #[test]

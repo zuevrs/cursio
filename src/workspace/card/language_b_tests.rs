@@ -131,8 +131,8 @@ fn a_counted_noun_of_the_changes_line_is_what_the_code_wrote_in_english_and_take
     for (shown, words) in [(1, "1 файл"), (2, "2 файла"), (4, "4 файла"), (5, "5 файлов"), (11, "11 файлов"), (21, "21 файл"), (22, "22 файла"), (112, "112 файлов"), (1432, "1,432 файла")] {
         assert_eq!(said(shown, 0), words, "{shown} files");
     }
-    // `{shown} of {all} files` has no row yet, so it is the English of the code with its holes filled.
-    assert_eq!(said(200, 1232), "200 of 1,432 files");
+    // Mended to the new fact: `{shown} of {all} files` has its row now, and the thousands are told apart in the number that goes in.
+    assert_eq!(said(200, 1232), "200 из 1,432 файлов");
 }
 
 #[test]
@@ -145,8 +145,8 @@ fn a_sentence_of_the_join_words_with_a_hole_is_made_from_its_row_and_the_name_in
     assert_eq!(said("my-agent", "it has no screen of its own"), "У my-agent нет второго экрана: it has no screen of its own");
     // What was typed goes in as it was typed: a `{why}` or a brace in it is not a hole of the row.
     assert_eq!(said("{why}", "{agent}"), "У {why} нет второго экрана: {agent}");
-    // A sentence that has no row yet is the English of the code with its holes filled.
-    assert_eq!(join_words::far("work"), "This window is on work: the sessions that run there are joined from the Cursio on it");
+    // Mended to the new fact: the sentence has its row now, and the name of the computer is put in as it was typed.
+    assert_eq!(join_words::far("work"), "Это окно открыто на компьютере work: сессии, которые идут там, подключаются из Cursio на нём");
 }
 
 #[test]

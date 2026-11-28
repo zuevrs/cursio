@@ -1,7 +1,7 @@
 //! The palette and the one search in the language of the window (`build302`): a row is shown in the words of the window and keeps the English
 //! text of its code as its key, a person who types English words finds a row that a Russian window shows in Russian, and what scripts, the
 //! config, the recents and the shell know a row by does not follow the language. With Russian forced the tests read the real `i18n/ru.tsv`,
-//! so the rows they name are the ones that are in it (`Bigger text`, its list of words, `Connect to {name}` and two counted nouns).
+//! so the rows they name are the ones that are in it (`Bigger text` and `Smaller text` with their lists of words, `Connect to {name}`, `Switch to {name}` and counted nouns).
 
 use super::*;
 use crate::i18n::{self, Lang};
@@ -10,8 +10,8 @@ use crate::words_test::{Literal, is_test_file, literals, root, without_test_item
 const BIGGER: &str = "cmd:Bigger text";
 const SMALLER: &str = "cmd:Smaller text";
 
-/// The rows the ranker is given: two commands that the table has words for or that share a list of words with one that has, and one that it
-/// has no words for.
+/// The rows the ranker is given: three commands that the table has words for, the first two with a word in common in their English lists (`zoom`)
+/// and in their Russian ones.
 fn rows() -> Vec<Entry> {
     [Command::Bigger, Command::Smaller, Command::NewTab].into_iter().map(Entry::command).collect()
 }
@@ -55,9 +55,11 @@ fn with_russian_a_row_shows_the_words_of_its_row_and_keeps_its_english_title_as_
         "the words of the table, and the English list after them where the two differ"
     );
 
-    // A command that the table has no words for is shown as it is, and its list is not said twice.
+    // Mended to the new fact: `Smaller text` and its list of words have their rows now, so the rule that a list the table has no words for is shown as it is,
+    // and not said twice, is asked of a made-up list.
     let smaller = Entry::command(Command::Smaller);
-    assert_eq!((smaller.title.as_str(), smaller.keywords.as_str()), ("Smaller text", "zoom out font decrease"));
+    assert_eq!((smaller.title.as_str(), smaller.keywords.as_str()), ("Уменьшить текст", "уменьшить шрифт масштаб меньше zoom out font decrease"));
+    assert_eq!(found_by("flurb blat"), "flurb blat");
 }
 
 #[test]
@@ -71,9 +73,9 @@ fn with_russian_english_words_find_the_row_by_its_english_title_and_its_english_
     // The words of the English list, which stay in the row's words beside the Russian ones.
     assert_eq!(found(&rows, "larger"), [BIGGER]);
     assert_eq!(sorted(found(&rows, "zoom")), [BIGGER, SMALLER]);
-    // The title as it is shown, and a Russian word of the list.
+    // The title as it is shown, and a Russian word of the list. Mended to the new fact: the list of `Smaller text` has its Russian words now, and `масштаб` is one of them.
     assert_eq!(found(&rows, "увеличить")[0], BIGGER);
-    assert_eq!(found(&rows, "масштаб"), [BIGGER]);
+    assert_eq!(sorted(found(&rows, "масштаб")), [BIGGER, SMALLER]);
     // A row that the table has nothing for is found as it always was.
     assert_eq!(found(&rows, "new tab")[0], "cmd:New tab");
 
@@ -136,7 +138,7 @@ fn the_ranker_holds_the_second_title_up_to_the_query_as_it_holds_the_shown_one()
 
 #[test]
 fn a_counted_noun_of_the_palette_has_the_three_forms_of_russian_and_the_two_that_english_always_had() {
-    for (kind, count, words) in [(Kind::File, 1, "1 more file"), (Kind::File, 5, "5 more files"), (Kind::Tab, 1, "1 more tab"), (Kind::Words, 2, "2 more Threads")] {
+    for (kind, count, words) in [(Kind::File, 1, "1 more file"), (Kind::File, 5, "5 more files"), (Kind::Tab, 1, "1 more tab"), (Kind::Tab, 3, "3 more tabs"), (Kind::Words, 2, "2 more Threads")] {
         assert_eq!(goto::more_title(kind, count), words);
     }
     for (count, words) in [(0, "0 results"), (1, "1 result"), (2, "2 results"), (21, "21 results")] {
@@ -159,8 +161,10 @@ fn a_counted_noun_of_the_palette_has_the_three_forms_of_russian_and_the_two_that
     for (count, words) in [(1, "1 результат"), (3, "3 результата"), (8, "8 результатов"), (21, "21 результат")] {
         assert_eq!(result_count(count), words);
     }
-    // A noun that the table has no row for is English still, in its two forms.
-    assert_eq!(goto::more_title(Kind::Tab, 3), "3 more tabs");
+    // Mended to the new fact: `{n} more tab` has its counted row now, and the English is pinned in its two forms above.
+    for (count, words) in [(1, "ещё 1 вкладка"), (3, "ещё 3 вкладки"), (5, "ещё 5 вкладок"), (21, "ещё 21 вкладка")] {
+        assert_eq!(goto::more_title(Kind::Tab, count), words);
+    }
 }
 
 #[test]
@@ -187,9 +191,11 @@ fn a_computer_row_has_its_english_sentence_among_its_words_on_a_russian_window_a
     let known = Entry::ssh_host("mini", "~/.ssh/config");
     assert_eq!(known.title, "Подключиться к mini");
     assert_eq!(known.keywords, format!("{WORDS} Connect to mini"), "the English sentence with the name put in, after the words");
-    // A title that the table has no words for is the English sentence already: it is not said twice.
+    // Mended to the new fact: `Switch to {name}` has its row now, so it is told like the sentence above it: the Russian title, and the English sentence after the words.
     let open = Entry::machine("old", "old", None, true);
-    assert_eq!((open.title.as_str(), open.keywords.as_str()), ("Switch to old", WORDS));
+    assert_eq!((open.title.as_str(), open.keywords.as_str()), ("Переключиться на old", format!("{WORDS} Switch to old").as_str()));
+    // A sentence that the table has no words for is the English one already: it is not said twice.
+    assert_eq!(found_by_title(WORDS.to_string(), "Flurb old", "Flurb {name}", &[("name", &"old" as &dyn std::fmt::Display)]), WORDS);
 
     let rows = [known, open];
     let hits = |query: &str| rank(&rows, query).iter().map(|hit| hit.entry).collect::<Vec<_>>();

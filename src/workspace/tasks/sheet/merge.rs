@@ -82,7 +82,7 @@ fn stay_words(clean_days: u32) -> String {
         0 => tr!("The branch and the worktree stay.").to_string(),
         days => tr_f!(
             "The branch stays. The worktree is cleaned away {} after the merge if nothing in it would be lost.",
-            crate::worktree::clean::days_said(days)
+            crate::worktree::clean::days_set(days)
         ),
     }
 }
@@ -151,7 +151,7 @@ fn stays_after_merge(clean_days: u32) -> String {
         0 => tr!("The branch and the worktree stay until you archive the task.").to_string(),
         days => tr_f!(
             "The branch stays. The worktree stays for {}, or until you archive the task, and is then cleaned away if nothing in it would be lost.",
-            crate::worktree::clean::days_said(days)
+            crate::worktree::clean::days_set(days)
         ),
     }
 }
