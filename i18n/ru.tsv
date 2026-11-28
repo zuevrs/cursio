@@ -605,6 +605,8 @@ Subtle	Слабо
 Deep	Глубоко
 Scene parallax	Параллакс сцены
 How far the layers of the scene follow the pointer	Насколько слои сцены следуют за указателем
+The same choice as Thread background, under Appearance	Тот же выбор, что «Фон Треда» в разделе «Оформление»
+A scene from {plugin}; the plugin's card has this choice too	Сцена из плагина {plugin}; в карточке плагина тот же выбор
 Highlight the pane in front	Выделять панель впереди
 Draws a line round the pane that has the keyboard; off, every pane looks alike	Рисует линию вокруг панели, у которой клавиатура; если выключено, все панели выглядят одинаково
 Line round the pane in front	Линия вокруг панели впереди

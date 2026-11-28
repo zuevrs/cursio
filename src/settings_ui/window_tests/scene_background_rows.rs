@@ -261,3 +261,58 @@ fn the_card_of_a_plugin_that_gives_scenes_has_the_row_scene_above_its_settings_a
     let (row, own) = (boxes.at(&choose), boxes.at(&format!("plugin-setting-{PLUGIN}-wind")));
     assert!(row.y < own.y, "Scene stands above the plugin's own setting: {row:?} {own:?}");
 }
+
+#[gpui_kit::test]
+fn the_card_of_the_plugin_and_the_row_of_appearance_are_one_choice_and_the_row_says_whose_scene_it_holds(cx: &mut TestAppContext) {
+    use crate::plugin_proto::{PluginStatus, PluginSummary};
+    let _given = Given::scenes("scene-one-choice");
+    let (_guard, handle, view) = settings_window(cx, Page::Plugins, &choosing(NIGHT));
+    let plugin = PluginSummary { id: PLUGIN.into(), name: "Fixture Grounds".into(), status: PluginStatus::Running, enabled: true, approved: true, ..Default::default() };
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_plugins(vec![plugin], true, cx))).unwrap();
+    // The scene each place names as the one in use: the card of the plugin by its row Scene, the page by its row Thread background.
+    let on_card = |boxes: &Drawn, scene: &str| boxes.has(&format!("plugin-scene-{PLUGIN}-{}", crate::probe::slug(scene, || scene.to_string())));
+    let on_page = |boxes: &Drawn, scene: &str| boxes.has(&row_of(scene));
+    // The line under the title of the row Thread background, as the page builds it now.
+    let said_under = |cx: &mut TestAppContext| -> String {
+        let mut rows = Vec::new();
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| searchable(&view.items(Page::Appearance, window, cx), None, &mut rows))).expect("the window is open");
+        rows.into_iter().find(|row| row.0 == "Thread background").expect("the page has the row").1
+    };
+    let open = |cx: &mut TestAppContext, page: Page| cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(page, window, cx))).expect("the window is open");
+    // What the shell does once a pick has been written: it hands the window the file as it is.
+    let wrote = |cx: &mut TestAppContext, config: &Config| cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(config, ThemeChoice::Auto, cx))).expect("the window is open");
+    let plain = crate::settings_ui::terminal_page::THREAD_BACKGROUND_ABOUT;
+
+    click(cx, handle, &format!("plugin-card-{PLUGIN}"));
+    let boxes = drawn(cx, handle);
+    assert!(on_card(&boxes, "Night pines") && !on_card(&boxes, "Pale morning"), "the card of the plugin names the scene that is chosen");
+
+    // The page holds that very scene, and the line under its title names the plugin that it is from, by the name its card has.
+    open(cx, Page::Appearance);
+    let boxes = into_view(cx, handle, &view, "thread-background-choose");
+    assert!(on_page(&boxes, "Night pines") && !on_page(&boxes, "Pale morning"), "the row names the scene that the card names");
+    let under = said_under(cx);
+    assert!(under.contains("Fixture Grounds") && under != plain, "the line says whose scene the row holds: {under}");
+
+    // A pick on the card is a line of the file, which is what the page reads: both places move together, to the other scene of the same plugin.
+    wrote(cx, &choosing(PALE));
+    let boxes = into_view(cx, handle, &view, "thread-background-choose");
+    assert!(on_page(&boxes, "Pale morning") && !on_page(&boxes, "Night pines"), "the page follows the pick");
+    assert!(said_under(cx).contains("Fixture Grounds"), "and it is still the plugin's scene");
+    open(cx, Page::Plugins);
+    let boxes = drawn(cx, handle);
+    assert!(on_card(&boxes, "Pale morning") && !on_card(&boxes, "Night pines"), "the card names the scene that the page holds");
+
+    // One of the window's own is no plugin's: the card names it, and the line is the row's own sentence.
+    wrote(cx, &Config::default());
+    let boxes = drawn(cx, handle);
+    assert!(on_card(&boxes, "Glyphs"), "the card names the window's own background");
+    open(cx, Page::Appearance);
+    let boxes = into_view(cx, handle, &view, "thread-background-choose");
+    assert!(on_page(&boxes, "Glyphs") && said_under(cx) == plain, "the page names it and no plugin");
+
+    // A scene whose plugin gives none any more is drawn as the first entry (`backdrops::drawing`), so no plugin is named for it either.
+    backdrops::set_scenes(Vec::new());
+    wrote(cx, &choosing(NIGHT));
+    assert_eq!(said_under(cx), plain, "a scene that nobody gives names no plugin");
+}

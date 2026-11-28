@@ -4757,7 +4757,7 @@ impl SettingsView {
                 // After `Buttons`, which opens its lists over the window the same way, and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Scheme editor"), scheme_editor_row::ABOUT.to_string(), scheme_editor_row::WORDS, None),
                 // After the scheme editor and before the import (the page's order, `terminal_page.rs`).
-                (tr!("Thread background"), tr!(terminal_page::THREAD_BACKGROUND_ABOUT).to_string(), terminal_page::THREAD_BACKGROUND_WORDS, None),
+                (tr!("Thread background"), self.thread_background_about(), terminal_page::THREAD_BACKGROUND_WORDS, None),
                 // After the background of an empty Thread and before `Text contrast` (the page's order, `terminal_page.rs`).
                 (tr!("Pane glass"), terminal_page::pane_glass_about().to_string(), terminal_page::PANE_GLASS_WORDS, None),
                 // After `Thread background` and before the import (the page's order, `terminal_page.rs`).

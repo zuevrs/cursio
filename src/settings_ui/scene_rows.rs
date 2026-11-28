@@ -5,6 +5,9 @@
 //! person sees which is which on the Thread and not through a sheet. The same control is the row `Scene` of a plugin's card (`plugins_page`). The picture is drawn by the card's own function (`scene_card::thumbnail`),
 //! and for a scene it is the layers themselves, read through the bounded cache of pictures (`picture_cache`): no program of the plugin is asked for it.
 //!
+//! The two places read as ONE choice, since a person who found the scenes in one of them asked why there were two blocks of themes: the plugin's row says that it is the choice of `Thread background`, and this page's row
+//! says, while the background is a plugin's scene, whose scene it is and that the plugin's card has the same choice (`thread_background_about`, which the search's table reads too).
+//!
 //! Under the row, while the chosen background is such a scene and its plugin declares `parallax` in its own `[[settings]]`, stands the row `Scene parallax`: the steps that the plugin offers for how far
 //! the layers follow the pointer (`plugin_scenes::FollowSetting`), and what a press picks is written to this computer's own file, `[plugin.ID] parallax` (`Pick::SceneFollow`). The window reads the
 //! manifest and the file itself, so a plugin that is data only has the row too.
@@ -39,6 +42,18 @@ fn step_words(step: Follow) -> &'static str {
 
 /// How big the picture of the background in use is in a row, in points: the room of the Thread in miniature (`backdrops::THUMB_ROOM` is its shape), as tall as a button and a half.
 const THUMB: (f32, f32) = (72.0, 45.0);
+
+/// What the row `Scene` of a plugin's card says under its title: it is the choice of the row `Thread background`, drawn again where the plugin is, and no second choice.
+const CARD_ROW_ABOUT: &str = tr_const!("The same choice as Thread background, under Appearance");
+
+/// The most letters of a plugin's name that the line under `Thread background` says: the line is 72 letters at most (the page's one sentence), and what it says besides the name is 52.
+const NAME_MOST: usize = 20;
+
+/// A plugin's name as the line under `Thread background` says it: whole up to `NAME_MOST` letters, and cut with an ellipsis after one letter fewer where it is longer, so that the line stays one line.
+fn short_name(name: &str) -> String {
+    let name = name.trim();
+    if name.chars().count() <= NAME_MOST { name.to_string() } else { format!("{}\u{2026}", crate::graphemes::head(name, NAME_MOST - 1)) }
+}
 
 /// Whether the plugin `plugin` gives a scene to the list of backgrounds (an entry that is drawn from data and names it): the card of such a plugin on the Plugins page has the row `Scene`, and opens
 /// even where the plugin declares no setting of its own.
@@ -90,12 +105,38 @@ impl SettingsView {
             .flex()
             .flex_col()
             .child(div().text_size(px(13.0)).text_color(theme.text).child(SharedString::from(tr!("Scene"))))
-            .child(div().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(tr!(terminal_page::THREAD_BACKGROUND_ABOUT))));
+            .child(div().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(tr!(CARD_ROW_ABOUT))));
         Some(if stacked {
             div().w_full().flex().flex_col().items_start().gap(px(controls::XS)).child(words.w_full()).child(control).into_any_element()
         } else {
             div().w_full().flex().items_center().gap(px(controls::MD)).child(words.flex_1()).child(control).into_any_element()
         })
+    }
+
+    /// The plugin whose scene stands behind the Threads, by the name its card has on the Plugins page. None while the background is one of the window's own, or a scene whose plugin is off (the Thread draws the
+    /// first entry then, `backdrops::drawing`). Where the plugin is not in the list that the window was last told, its id stands for its name.
+    fn scene_plugin_name(&self) -> Option<String> {
+        let Draw::Scene(scene) = backdrops::drawing(&self.config.thread_background) else { return None };
+        let listed = self.plugins.list.iter().find(|plugin| plugin.id == scene.plugin);
+        Some(listed.map_or_else(|| scene.plugin.clone(), |plugin| crate::workspace::plugins::shown_name(plugin).to_string()))
+    }
+
+    /// What the row `Thread background` says under its title: its one sentence, or, while a plugin's scene is what stands behind the Threads, whose scene it is and that the plugin's card has this choice too, so that
+    /// the two read as one choice drawn in two places. The page's row and the search's table both take it from here.
+    pub(super) fn thread_background_about(&self) -> String {
+        match self.scene_plugin_name() {
+            Some(plugin) => tr_f!("A scene from {plugin}; the plugin's card has this choice too", plugin = short_name(&plugin)),
+            None => tr!(terminal_page::THREAD_BACKGROUND_ABOUT).to_string(),
+        }
+    }
+
+    /// The row `Thread background` of the Appearance page: the control that `thread_background_control` makes, in a row that is as tall as its picture, under the line that `thread_background_about` says.
+    pub(super) fn thread_background_row(&self, control: Div) -> Item {
+        let about = (SharedString::from(self.thread_background_about()), self.theme.text_dim);
+        match self.row_told(tr!("Thread background"), Some(about), terminal_page::THREAD_BACKGROUND_WORDS, control) {
+            Item::Row(row) => Item::Row(Row { fit: RowFit::Tall, ..row }),
+            other => other,
+        }
     }
 
     /// The scene that the Thread draws now, when it is a plugin's and that plugin offers steps in its own `[[settings]]`: the row `Scene parallax` is for it and for no other.
