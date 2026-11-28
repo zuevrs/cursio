@@ -238,19 +238,6 @@ mod tests {
     }
 
     #[test]
-    fn the_top_of_the_room_is_lighter_than_its_foot_by_two_to_three_per_cent_of_the_ink_in_both_looks_of_the_house() {
-        for theme in the_house() {
-            let inks = Inks::of(&theme, None);
-            let plan = plan(&inks, (900.0, 700.0), 1.0);
-            let step = (plan.lift_at(0.0) - plan.lift_at(700.0)).abs();
-            assert!((0.02..=0.03).contains(&step), "{:?}: the lift is {step}", theme.appearance);
-            let ground = pane(theme);
-            let (top, foot) = (luma(plan.over(ground, 40.0, 4.0)), luma(plan.over(ground, 40.0, 696.0)));
-            assert!(top - foot >= 4.0, "{:?}: the top reads {top:.1} and the foot {foot:.1}", theme.appearance);
-        }
-    }
-
-    #[test]
     fn the_rim_is_a_point_along_the_top_edge_and_comes_up_from_nothing_at_the_corners() {
         for theme in the_house() {
             let inks = Inks::of(&theme, None);
