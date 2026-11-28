@@ -36,12 +36,11 @@ fn every_entry_of_the_list_says_where_it_stands() {
 
 #[test]
 fn the_field_of_letters_and_the_plain_ground_are_the_empty_rooms_and_the_first_message_takes_them() {
-    for stands in [Stands::EmptyRoom] {
-        assert_eq!(calm_of(stands, EMPTY), Some(0.0), "the empty room has it, as the picture was fitted");
-        assert_eq!(calm_of(stands, STARTING), Some(0.0), "and so has the start of a Thread whose agent is on its way");
-        assert_eq!(calm_of(stands, TALKING), None, "a Thread with a conversation has none: the first message dissolves it");
-        assert_eq!(calm_of(stands, COVERED), None, "and neither has a Thread that a state covers");
-    }
+    let stands = Stands::EmptyRoom;
+    assert_eq!(calm_of(stands, EMPTY), Some(0.0), "the empty room has it, as the picture was fitted");
+    assert_eq!(calm_of(stands, STARTING), Some(0.0), "and so has the start of a Thread whose agent is on its way");
+    assert_eq!(calm_of(stands, TALKING), None, "a Thread with a conversation has none: the first message dissolves it");
+    assert_eq!(calm_of(stands, COVERED), None, "and neither has a Thread that a state covers");
 }
 
 #[test]
@@ -65,7 +64,7 @@ fn a_sheet_over_the_pane_takes_every_background_away_whatever_the_thread_is() {
 fn a_conversation_leaves_part_of_the_picture_and_never_more_than_the_empty_room_does() {
     assert_eq!(calmed(0.0), 1.0, "the empty room shows the picture as it was fitted");
     assert!((calmed(1.0) - CONVERSATION_SHARE).abs() < 1e-6, "a conversation leaves {CONVERSATION_SHARE} of it");
-    assert!(CONVERSATION_SHARE > 0.0 && CONVERSATION_SHARE < 1.0, "some of it, and less than all");
+    const { assert!(CONVERSATION_SHARE > 0.0 && CONVERSATION_SHARE < 1.0, "some of it, and less than all") };
     let steps: Vec<f32> = (0..=10).map(|step| calmed(step as f32 / 10.0)).collect();
     assert!(steps.windows(2).all(|pair| pair[1] <= pair[0]), "the calmer, the less: {steps:?}");
     assert_eq!((calmed(-1.0), calmed(2.0)), (1.0, CONVERSATION_SHARE), "a calm that is out of its range is held to it");
