@@ -666,6 +666,12 @@ impl Workspace {
         self.focused_pane().is_some_and(|pane| !pane.shows_chat() && pane.view.read(cx).has_lens(lens, cx))
     }
 
+    /// `front_has_lens` for a lens of a text (`Json`, `Stacktrace`), which has a switch: the command is listed while the switch is on, or while the lens is at
+    /// work on the block that the command would take, so that the way back from a lens that is at work does not go with its switch (`TerminalView::offers_lens`).
+    fn front_offers_lens(&self, lens: crate::blocks::OutputLens, cx: &gpui_kit::App) -> bool {
+        self.focused_pane().is_some_and(|pane| !pane.shows_chat() && pane.view.read(cx).offers_lens(lens, cx))
+    }
+
     /// What the palette lists: the agents that can be started, then what the
     /// window can do, then the tabs, to go to one by name.
     pub(super) fn palette_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
@@ -728,6 +734,9 @@ impl Workspace {
                     // The lenses of a program are listed where the pane in front has a block of one: a command line that starts with it.
                     Command::TreeLens => self.front_has_lens(crate::blocks::OutputLens::Tree, cx),
                     Command::ListingLens => self.front_has_lens(crate::blocks::OutputLens::Listing, cx),
+                    // The lenses of a text are listed in the same way, and the switch of each hides its command as it hides the lens (`terminal.lens_json`, `terminal.lens_stacktrace`).
+                    Command::JsonLens => self.front_offers_lens(crate::blocks::OutputLens::Json, cx),
+                    Command::StacktraceLens => self.front_offers_lens(crate::blocks::OutputLens::Stacktrace, cx),
                     Command::NewTask => self.machine.is_none(),
                     // The dialog is this Mac's: a folder of another computer is not one to choose from here.
                     Command::OpenFolder => self.machine.is_none(),

@@ -86,6 +86,10 @@ mod clone_word_tests;
 #[cfg(test)]
 mod keywords_tests;
 
+// The commands that put a lens on a command block's output: where they stand in the list and the words they are found by.
+#[cfg(test)]
+mod lens_commands_tests;
+
 use goto::{Kind, Narrow};
 
 /// Rows shown at once.
@@ -236,6 +240,12 @@ pub enum Command {
     /// The output of `ls -l`, `ls -m`, `eza --git` or `lsd -l`, shown as a table of name, size, date and git status, or as the text it was: of
     /// the command under the pointer, or of the last one that was one of those. Listed only where the pane in front has such a command.
     ListingLens,
+    /// The output of a command that printed JSON, formatted with its indentation, or as the text it was: of the command under the pointer, or of the last
+    /// one that printed JSON. Listed only where the pane in front has such a block, and not while `terminal.lens_json` is off (unless the lens is at work).
+    JsonLens,
+    /// The output of a command that printed a stack trace, with the frames of the runtime and the libraries folded away, or as the text it was: of the
+    /// command under the pointer, or of the last one that printed one. Listed as `JsonLens` is, by `terminal.lens_stacktrace`.
+    StacktraceLens,
     /// A file for the person who looks after Cursio to read, made here and sent nowhere: what runs, with the secrets taken out.
     ReportProblem,
     /// The tab in front kept among the tabs of its project, whatever its shell does.
@@ -908,6 +918,8 @@ impl Command {
         Command::FoldLongOutput,
         Command::TreeLens,
         Command::ListingLens,
+        Command::JsonLens,
+        Command::StacktraceLens,
         Command::ReportProblem,
         Command::ForwardPort,
         Command::UpdateThere,
@@ -1199,6 +1211,8 @@ impl Command {
             Command::FoldLongOutput => tr_const!("Fold or unfold long output"),
             Command::TreeLens => tr_const!("Show output as tree"),
             Command::ListingLens => tr_const!("Show output as table"),
+            Command::JsonLens => tr_const!("Format JSON output"),
+            Command::StacktraceLens => tr_const!("Show stack trace"),
             Command::ReportProblem => tr_const!("Report a problem..."),
             Command::ForwardPort => tr_const!("Forward a port..."),
             Command::UpdateThere => tr_const!("Update Cursio there"),
@@ -1712,6 +1726,8 @@ impl Command {
             | Command::FoldLongOutput
             | Command::TreeLens
             | Command::ListingLens
+            | Command::JsonLens
+            | Command::StacktraceLens
             | Command::PointAtScreen
             | Command::MarkAllViewed
             | Command::PreviousFile
@@ -2011,6 +2027,8 @@ impl Command {
             Command::FoldLongOutput => tr_const!("collapse expand hide show fold unfold long output command block result printed lines flood scroll screens more shell mark"),
             Command::TreeLens => tr_const!("tree lens branch open close collapse expand dependency dependencies cargo npm pnpm bun why command block result printed shell mark"),
             Command::ListingLens => tr_const!("table lens listing files name size date git status ls eza lsd long command block result printed shell mark"),
+            Command::JsonLens => tr_const!("json lens format formatting pretty print indent raw object array api response curl jq command block result printed shell mark"),
+            Command::StacktraceLens => tr_const!("stack trace stacktrace lens frames fold unfold panic exception error backtrace library runtime command block result printed shell mark"),
             Command::ReportProblem => tr_const!("report problem bug issue feedback support help diagnostics doctor logs zip file send broken crash"),
             Command::ForwardPort => tr_const!("port forward tunnel ssh localhost dev server web remote computer machine open browser preview"),
             Command::UpdateThere => tr_const!("update upgrade install put copy cursio remote computer machine build version different roll back"),

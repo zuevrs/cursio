@@ -280,6 +280,8 @@ fn part_of(command: Command) -> Part {
         // Said in the pane's corner when the pane has no block of such a program (the walk has none).
         TreeLens => Part::In(1),
         ListingLens => Part::In(1),
+        JsonLens => Part::In(1),
+        StacktraceLens => Part::In(1),
         GoBack | GoForward | NextArea | PreviousArea => Part::In(1),
         CopySessionId => Part::In(1),
         // Copy link to this Thread (b3588) puts the session's link on the clipboard, as Copy session ID puts its number.

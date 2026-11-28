@@ -1044,8 +1044,7 @@ Output lenses	Линзы вывода
 Format JSON	Форматировать JSON
 Fold stack frames	Сворачивать кадры стека
 Fold long output	Сворачивать длинный вывод
-Its line in a block’s More list; a lens starts only when asked	Его строка в списке «Ещё» блока; линза запускается только по просьбе
-Its More line and palette command; a lens starts only when asked	Его строка «Ещё» и команда палитры; линза запускается только по просьбе
+Its palette command; a lens starts only when asked	Его команда в палитре; линза запускается только по просьбе
 Set on the Notifications page	Задаётся на странице «Уведомления»
 Open Notifications	Открыть уведомления
 Where the shell keeps its history	Где оболочка хранит историю
@@ -1695,6 +1694,8 @@ While the agent uses the computer, a card at the top right of the Thread shows e
 No long output here	Здесь нет длинного вывода
 No tree here	Здесь нет дерева
 No listing here	Здесь нет списка
+No JSON here	Здесь нет JSON
+No stack trace here	Здесь нет трассы стека
 Session ID copied	ID сессии скопирован
 The settings file could not be opened: {}	Не удалось открыть файл настроек: {}
 # src/workspace/agent_switch.rs
@@ -7992,6 +7993,8 @@ Use compact rows	Использовать компактные строки
 Fold or unfold long output	Свернуть или развернуть длинный вывод
 Show output as tree	Показать вывод в виде дерева
 Show output as table	Показать вывод в виде таблицы
+Format JSON output	Форматировать вывод JSON
+Show stack trace	Показать трассу стека
 Report a problem...	Сообщить о проблеме...
 Forward a port...	Пробросить порт...
 Update Cursio there	Обновить Cursio там
@@ -8203,6 +8206,8 @@ command block result printed text shell mark highlight mouse hover click	ком�
 collapse expand hide show fold unfold long output command block result printed lines flood scroll screens more shell mark	свернуть развернуть скрыть показать длинный вывод команда блок результат строки поток прокрутка экраны больше метка оболочки
 tree lens branch open close collapse expand dependency dependencies cargo npm pnpm bun why command block result printed shell mark	дерево линза ветка открыть закрыть свернуть развернуть зависимость зависимости почему команда блок результат вывод метка оболочки
 table lens listing files name size date git status ls eza lsd long command block result printed shell mark	таблица линза список файлы имя размер дата статус длинный команда блок результат вывод метка оболочки
+json lens format formatting pretty print indent raw object array api response curl jq command block result printed shell mark	json линза формат форматирование красиво печать отступ сырой объект массив api ответ curl jq команда блок результат вывод метка оболочки
+stack trace stacktrace lens frames fold unfold panic exception error backtrace library runtime command block result printed shell mark	стек трасса линза кадры свернуть развернуть паника исключение ошибка бэктрейс библиотека рантайм команда блок результат вывод метка оболочки
 report problem bug issue feedback support help diagnostics doctor logs zip file send broken crash	сообщить проблема ошибка баг отзыв поддержка помощь диагностика логи архив файл отправить сломалось сбой
 port forward tunnel ssh localhost dev server web remote computer machine open browser preview	порт проброс туннель локальный сервер разработки веб удалённый компьютер машина открыть браузер предпросмотр
 update upgrade install put copy cursio remote computer machine build version different roll back	обновить обновление установить поставить копия удалённый компьютер машина сборка версия другая откатить

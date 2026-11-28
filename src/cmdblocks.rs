@@ -1265,6 +1265,8 @@ mod listing_lens_tests;
 #[cfg(test)]
 mod shaped_tests;
 #[cfg(test)]
+mod text_lens_tests;
+#[cfg(test)]
 mod tree_lens_tests;
 #[cfg(test)]
 mod tests {
