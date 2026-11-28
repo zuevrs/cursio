@@ -3,7 +3,11 @@
 //! typed and no note, and no session is titled by the note.
 
 use super::*;
-use crate::acp::system_paragraph::{after_the_note, begins_with_the_note, first_turn_note, first_turn_note_with};
+use crate::acp::system_paragraph::{after_the_note, begins_with_the_note, first_turn_note, first_turn_note_with, takes_field};
+use crate::briefing::thread_briefing;
+use crate::config::ChatTools;
+use crate::hint::{Kept, Line};
+use crate::vendors::VendorId;
 
 /// A `user_message_chunk` of `words`, with the id of its message where the agent tells one.
 fn user_chunk_of(words: &str, message: Option<&str>) -> Value {
@@ -60,13 +64,82 @@ fn a_replay_that_joins_the_note_and_the_words_into_one_chunk_shows_the_words_and
         let joined = format!("{note}please write \"{}\" into the readme", "End of Cursio's note.");
         assert_eq!(messages_of_the_person(&drawn(&[user_chunk_of(&joined, None)])), ["please write \"End of Cursio's note.\" into the readme"]);
     }
-    // A note that was sent before it had a last line cannot be cut: it is left out whole, with the words glued to it, as every replay did.
+    // A note that was sent before it had a last line, and whose briefing is none that a Thread was given (this one is a line that no Thread ever had), cannot be cut: it is left out whole, with the words
+    // glued to it, as every replay did. Mended to the new fact: the notes that a Thread was given are cut where their briefing ends (`old_notes_are_cut_where_their_briefing_ends`, below).
     let old = first_turn_note_with(Some("You run in Cursio."), "").rsplit_once("\n\n").map(|(head, _)| head.to_string()).unwrap_or_default();
     assert!(begins_with_the_note(&old) && after_the_note(&old).is_none());
     assert!(messages_of_the_person(&drawn(&[user_chunk_of(&format!("{old}fix the parser"), None), said("done")])).is_empty());
     // A note and nothing after its last line is no message either, and what is no note has nothing to cut.
     assert_eq!(after_the_note(&first_turn_note_with(Some("You run in Cursio."), "")), Some(""));
     assert_eq!(after_the_note("Standing instructions are in Settings"), None);
+}
+
+/// What the note was in the hours when it carried the briefing and had no last line: the first line and the briefing of the Thread, as `first_turn_note_with` puts them, and nothing after.
+fn an_old_note(briefing: &str) -> String {
+    first_turn_note_with(Some(briefing), "").rsplit_once("\n\n").map(|(old, _last_line)| old.to_string()).unwrap_or_default()
+}
+
+/// The first agent that is told the briefing by a note and not in its system prompt.
+fn told_by_a_note() -> VendorId {
+    VendorId::ALL.into_iter().find(|agent| !takes_field(*agent)).expect("an agent that is told by a note")
+}
+
+/// A Thread on omp, pi or OpenCode that was made when the note was the briefing and no more tells its first message again as ONE chunk of the note and the words, with nothing between them (pi's adapter
+/// does, b4360). The note is every briefing that a Thread was given, and it is known whole: the words that follow it are the person's first message, as they were written.
+#[test]
+fn old_notes_are_cut_where_their_briefing_ends_and_what_follows_is_the_first_message() {
+    let mut tried = 0;
+    for agent in VendorId::ALL.into_iter().filter(|agent| !takes_field(*agent)) {
+        for tools in [ChatTools::None, ChatTools::Read, ChatTools::Panes, ChatTools::All] {
+            for (question_tool, visuals) in [(false, false), (true, false), (true, true)] {
+                for kept in [Kept::TODAY, Kept::TODAY.with(Line::Name, true), Kept::NONE] {
+                    let old = an_old_note(&thread_briefing(Some(agent.spec()), tools, question_tool, visuals, kept).text());
+                    for joiner in ["", "\n", " "] {
+                        let joined = format!("{old}{joiner}fix the parser\nand its tests");
+                        assert_eq!(
+                            after_the_note(&joined),
+                            Some("fix the parser\nand its tests"),
+                            "{agent:?}, tools {tools:?}, question tool {question_tool}, visuals {visuals}, {kept:?}, joined by {joiner:?}"
+                        );
+                        tried += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(tried > 200, "the notes of every agent that is told by one were tried: {tried}");
+    // The replay of such a Thread shows the first message and no note, and no session is titled by the note.
+    let old = an_old_note(&thread_briefing(Some(told_by_a_note().spec()), ChatTools::Panes, true, true, Kept::TODAY).text());
+    let joined = format!("{old}fix the parser\nand its tests");
+    let draws = drawn(&[user_chunk_of(&joined, None), said("done"), user_chunk_of("and one more", Some("m2")), said("done")]);
+    assert_eq!(messages_of_the_person(&draws), ["fix the parser\nand its tests", "and one more"], "{draws:?}");
+    assert!(!format!("{draws:?}").contains("Cursio"), "nothing of the note is drawn: {draws:?}");
+    assert_eq!(crate::sessions::title_of(&joined).as_deref(), Some("fix the parser"));
+    // A note with no words after it is no message.
+    assert!(messages_of_the_person(&drawn(&[user_chunk_of(&old, None), said("done")])).is_empty());
+}
+
+/// What only begins like an old note is the person's own text and is not cut on a guess: the first line typed by a person, a note whose briefing no Thread had (a first line that is another), and an old note
+/// that went with the person's instructions after the briefing, where the instructions end is theirs. None is cut, so the replay leaves each out whole as it always did with a note it cannot cut. A note that
+/// has its last line is cut at the line, whatever stands before it: the briefing of an old note is the front of every note that has the line, and is not where those are cut.
+#[test]
+fn what_only_begins_like_an_old_note_is_not_cut_and_a_note_with_its_last_line_is_cut_at_the_line() {
+    let briefing = thread_briefing(Some(told_by_a_note().spec()), ChatTools::Panes, true, false, Kept::TODAY).text();
+    let old = an_old_note(&briefing);
+    let first_line = old.lines().next().expect("the note begins with a line").to_string();
+    let custom_head = first_turn_note("x").lines().next().expect("the note of instructions begins with a line").to_string();
+    let typed = format!("{first_line} and the rest of it I wrote myself");
+    let not_a_briefing = format!("{}fix the parser", an_old_note(&format!("Not the words of any briefing. {briefing}")));
+    let with_instructions = format!("{old}\n\n{custom_head}\n\nAnswer in French.fix the parser");
+    for text in [typed, not_a_briefing, with_instructions] {
+        assert!(begins_with_the_note(&text), "{text:?}");
+        assert_eq!(after_the_note(&text), None, "{text:?}");
+        assert!(messages_of_the_person(&drawn(&[user_chunk_of(&text, None), said("done")])).is_empty(), "{text:?} is left out whole");
+    }
+    for custom in ["", "Answer in French."] {
+        let note = first_turn_note_with(Some(&briefing), custom);
+        assert_eq!(after_the_note(&format!("{note}fix the parser")), Some("fix the parser"), "instructions {custom:?}");
+    }
 }
 
 #[test]
