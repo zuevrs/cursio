@@ -50,8 +50,10 @@ const A_MACS: [&str; 1] = ["appearance\t-\tText smoothing"];
 fn wanted(cx: &mut TestAppContext) -> Vec<String> {
     let commands: BTreeSet<&str> = ROWS.iter().map(|row| row.title()).collect();
     // One window for each way the settings can be; the pages list what they list for those settings.
+    // MENDED to the new fact (his A1144d, rule 8): the window of a test has the tabs along the top, where the page draws no `Bar when the list is away` (it could never act there), so the way with the tabs
+    // in a list at the side is a window of its own: the row, and its door in the table, are listed there.
     let mut listed: Vec<Vec<Planned>> = Vec::new();
-    for config in [Config::default(), everything_on()] {
+    for config in [Config::default(), everything_on(), Config::parse("tabs = \"vertical\"\n").expect("a config with the tabs at the side")] {
         let (_guard, _handle, view) = settings_window(cx, Page::General, &config);
         listed.push(
             PAGES

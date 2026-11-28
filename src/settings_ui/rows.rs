@@ -10,6 +10,7 @@
 //! doors: what they list has its words in the palette, or is no setting. The keys of the commands, which the Keyboard page lists one by one, are reached by the name of each command.
 
 use super::{Page, mac_only, switches};
+use crate::config::Config;
 use std::sync::OnceLock;
 
 /// One row of a page, as the palette goes to it.
@@ -97,3 +98,14 @@ pub(crate) fn listed() -> Vec<&'static Door> {
     let windows = mac_only::hides_rows();
     open.iter().filter(|door| !mac_only::absent_on(windows, door.page, door.title)).collect()
 }
+
+/// The doors of `listed` for a window that has this config: a row that its page leaves out for the tabs the window has has no door either, so that a row typed by its name never takes Settings to a
+/// row that is not there (his A1144d: `Bar when the list is away` is drawn only with the tabs in a list at the side, `terminal_page::chrome_away_applies`; the palette's own line for the same
+/// write, `Command::ChromeOnHover`, is listed only while the tabs are vertical as well).
+pub(crate) fn listed_for(config: &Config) -> Vec<&'static Door> {
+    let no_list_to_be_away = !super::terminal_page::chrome_away_applies(config);
+    listed().into_iter().filter(|door| !(no_list_to_be_away && door.page == Page::Appearance && door.title == LIST_AWAY_ROW)).collect()
+}
+
+/// The title of the one row that its page draws only while the tabs are in a list at the side, in English as the table has it (the page asks for its words through `tr!`).
+const LIST_AWAY_ROW: &str = tr_const!("Bar when the list is away");

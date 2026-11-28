@@ -5,6 +5,7 @@
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::window;
 use super::*;
+use crate::config::TabsLayout;
 use crate::palette::{Choice, Entry};
 use crate::settings_ui::{Page, rows};
 use gpui_kit::test::TestWindowExt as _;
@@ -117,11 +118,31 @@ fn the_palette_lists_a_door_for_each_row_of_the_table_that_has_no_command_once(c
     let o = open(cx);
     let entries = cx.update(|cx| o.view.read(cx).palette_entries(cx));
     let doors: Vec<&Entry> = entries.iter().filter(|entry| matches!(entry.choice, Choice::SettingRow { .. })).collect();
-    assert_eq!(doors.len(), rows::listed().len(), "a line for each row that no switch and no command is the door to");
+    // MENDED to the new fact (his A1144d, rule 8): a window whose tabs are along the top, as the window of a test is, has no door to `Bar when the list is away` (the page draws no such row there), so the
+    // count is of the doors for this window's config (`listed_for`) and not of every door of the table; the test after this one says which door goes, and when it comes back.
+    let for_this_window = cx.update(|cx| rows::listed_for(&o.view.read(cx).config).len());
+    assert_eq!(doors.len(), for_this_window, "a line for each row that no switch and no command is the door to, and that the page draws for this window");
     assert!(doors.len() > 150, "{} doors", doors.len());
     let mut keys: Vec<String> = doors.iter().filter_map(|entry| entry.choice.key()).collect();
     let all = keys.len();
     keys.sort();
     keys.dedup();
     assert_eq!(keys.len(), all, "no two doors are the same row");
+}
+
+/// His A1144d (`pack_top_bar_like_rex_1127`): `Bar when the list is away` is a row only while the tabs are in a list at the side, so a window with the tabs along the top has no door to it (a row typed
+/// by its name must never take Settings to a row that is not there), and the door is there again with the list at the side.
+#[gpui_kit::test]
+fn the_door_to_the_bar_when_the_list_is_away_is_there_only_while_the_tabs_are_in_a_list_at_the_side(cx: &mut TestAppContext) {
+    let o = open(cx);
+    let has_the_door = |cx: &mut TestAppContext, tabs: TabsLayout| {
+        cx.update(|cx| {
+            o.view.update(cx, |ws, _| {
+                ws.config.tabs = tabs;
+                ws.setting_doors().iter().any(|entry| matches!(entry.choice, Choice::SettingRow { page: Page::Appearance, title: "Bar when the list is away", .. }))
+            })
+        })
+    };
+    assert!(!has_the_door(cx, TabsLayout::Horizontal), "no door to a row that the page does not draw with the tabs along the top");
+    assert!(has_the_door(cx, TabsLayout::Vertical), "and its door with the tabs in a list at the side");
 }

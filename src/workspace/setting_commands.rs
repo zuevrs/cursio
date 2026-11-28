@@ -20,9 +20,9 @@ impl Workspace {
     }
 
     /// A line for each row of the settings pages that no switch and no command of its own is the door to (`settings_ui::rows`, b3180): found by the name of the row, never listed at rest, and a pick
-    /// takes Settings to the row. The pages are in the order of the table, which `set ` keeps.
+    /// takes Settings to the row. The pages are in the order of the table, which `set ` keeps. A row that the page leaves out for this window's tabs has no door (`rows::listed_for`).
     pub(super) fn setting_doors(&self) -> Vec<Entry> {
-        rows::listed().into_iter().map(|door| Entry::setting_row(door.page, door.page_title(), door.title, door.group)).collect()
+        rows::listed_for(&self.config).into_iter().map(|door| Entry::setting_row(door.page, door.page_title(), door.title, door.group)).collect()
     }
 
     /// What a door does: Settings open at the page of the row, the row lit, and the group of advanced settings that holds it open (`Shell`, `SettingsView::show_setting_row`).
