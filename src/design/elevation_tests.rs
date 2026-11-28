@@ -25,34 +25,6 @@ fn room(value: f32) -> Option<DefiniteLength> {
     Some(px(value).into())
 }
 
-/// A colour as the study reads a picture (`work/halo.py`, "lum of 255"): 0.2126, 0.7152 and 0.0722 of the three channels as they are written, 0 to 255.
-fn levels(colour: Hsla) -> f32 {
-    let rgb = colour.to_rgb();
-    255.0 * (0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b)
-}
-
-/// The ring is one solid colour, so a box laid over another is never seen through its line.
-fn solid(colour: Hsla) -> Hsla {
-    Hsla { a: 1.0, ..colour }
-}
-
-/// A layer of black that is under this much of an alpha darkens a pane by less than 3 per cent, which is under what the study's `halo.py` counts as a halo (it reads 5 and
-/// 10 per cent). The one layer of the light look that falls below it is Cursor's own far layer of `popupLight`, 2 per cent, which is why the light look's reach is its middle layer's.
-const SEEN: f32 = 0.03;
-
-/// How far from the box the layers are seen: the farthest of each layer's fall plus twice its blur, over the layers that are seen. GPUI's blur is the deviation of the Gaussian
-/// (`gpui-component`'s own shadows and the shader agree), so a layer is down to about 2 per cent of itself at that distance.
-fn reach(layers: &[Layer]) -> f32 {
-    layers.iter().filter(|layer| layer.alpha >= SEEN).map(|layer| layer.down + 2.0 * layer.blur).fold(0.0, f32::max)
-}
-
-/// The most that what a Pop or a Card casts may be seen from its box, in points. Cursor's halo is gone in about 4 and the one of today's `Floating` reaches 33 to 45.
-const REACH: f32 = 12.0;
-
-fn rows(layers: &[Layer]) -> Vec<(f32, f32, f32)> {
-    layers.iter().map(|layer| (layer.down, layer.blur, layer.alpha)).collect()
-}
-
 /// What floats casts the tight shadow of a step since `halo_and_line` (s3); until then it was the sheet's. This pin said "Floating is the sheet's shadow, so that moving the
 /// constants into a table moves no picture", and is mended to the new fact: Floating is `SHADOW_POP`, and the sheet's own shadow is asked for by name (`sheet_tone`).
 #[test]

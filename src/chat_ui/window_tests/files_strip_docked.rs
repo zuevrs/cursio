@@ -53,12 +53,11 @@ fn points(pixels: impl Into<f64>, scale: f32) -> f32 {
     pixels.into() as f32 / scale
 }
 
-/// One quad of the last frame, in points: its box, the radius of its top corners (the larger of the two) and of its bottom ones, and its fill where it is one colour.
+/// One quad of the last frame, in points: its box and the radius of its top corners (the larger of the two) and of its bottom ones.
 struct Painted {
     at: (f32, f32, f32, f32),
     top: f32,
     bottom: f32,
-    fill: Option<gpui_kit::Rgba>,
 }
 
 fn painted(window: &Window) -> Vec<Painted> {
@@ -73,7 +72,6 @@ fn painted(window: &Window) -> Vec<Painted> {
                 at: (points(bounds.origin.x, scale), points(bounds.origin.y, scale), points(bounds.size.width, scale), points(bounds.size.height, scale)),
                 top: radius(radii.top_left).max(radius(radii.top_right)),
                 bottom: radius(radii.bottom_left).max(radius(radii.bottom_right)),
-                fill: quad.background.as_solid().map(|fill| fill.to_rgb()),
             }
         })
         .collect()
