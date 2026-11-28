@@ -9,7 +9,7 @@
 //! A place is two cards: its facts, and its limits (a card is two rows to eight, `CARD_MOST`; a place with more limits than a card holds has several, of about one size). The title of every
 //! row of the facts names its place, because the search goes to a row by its title and lights every row that has it: two places with rows of one title would be told apart by nobody.
 
-use super::diagnostics_page::kept;
+use super::diagnostics_page::{kept, kept_told};
 use super::*;
 use crate::plugin_host::places::{self, Amount, Fill, Limit, Place};
 
@@ -23,21 +23,13 @@ const MANIFEST_FILE: &str = "plugin.toml";
 /// The most rows that a card of a page holds (`settings_kit_rules::CARD_ROWS`: `places_page_tests` keeps the two numbers one).
 const CARD_MOST: usize = 8;
 
-/// The titles that name a place: each is a row of the table with the hole `{place}`, kept in a constant so that the English of it can be filled in by hand (`titled`).
+/// The titles that name a place: each is a row of the table with the hole `{place}`, kept in a constant so that the English of it can be filled in by hand (`kept_told`).
 const HOW_FILLED: &str = tr_const!("How {place} is filled");
 const DATA_OF: &str = tr_const!("Data of {place}");
 const RULE_OF: &str = tr_const!("Rule of {place}");
 const PERMISSION_FOR: &str = tr_const!("Permission for {place}");
 const LIMITS_OF: &str = tr_const!("Limits of {place}");
 const MORE_LIMITS_OF: &str = tr_const!("More limits of {place}");
-
-/// A title that names its place, as the `&'static str` that a row's title is, and with the English that the names of its controls are made of: `i18n::source` cannot find a
-/// sentence with the place's id in it among the words of the table, so the page says it (a Russian window has the names that an English one has).
-fn titled(key: &'static str, place: &str) -> &'static str {
-    let shown = kept(&crate::i18n::told(key, &[], &[("place", &place)]));
-    crate::i18n::spoken_as(shown, kept(&key.replace("{place}", place)));
-    shown
-}
 
 /// A part of the page, in its order.
 enum Part {
@@ -104,11 +96,11 @@ fn plan_of(table: &[Place]) -> Vec<Part> {
         let row = |title: &'static str, detail: Option<String>, value: Option<(String, String)>| Part::Row(Planned { title, detail, words, value });
         plan.push(Part::Heading(place.id));
         plan.push(Part::About(kept(&sentence(tr!(place.what)))));
-        plan.push(row(titled(HOW_FILLED, place.id), None, Some((filled, format!("place-{slug}-fill")))));
-        plan.push(row(titled(DATA_OF, place.id), Some(place.shape.to_string()), None));
-        plan.push(row(titled(RULE_OF, place.id), Some(tr!(place.rule).to_string()), None));
+        plan.push(row(kept_told(HOW_FILLED, "place", place.id), None, Some((filled, format!("place-{slug}-fill")))));
+        plan.push(row(kept_told(DATA_OF, "place", place.id), Some(place.shape.to_string()), None));
+        plan.push(row(kept_told(RULE_OF, "place", place.id), Some(tr!(place.rule).to_string()), None));
         plan.push(row(
-            titled(PERMISSION_FOR, place.id),
+            kept_told(PERMISSION_FOR, "place", place.id),
             Some(tr_f!("Written as capabilities = [\"{word}\"] in plugin.toml.", word = place.permission)),
             Some((place.permission.to_string(), format!("place-{slug}-permission"))),
         ));
@@ -120,7 +112,7 @@ fn plan_of(table: &[Place]) -> Vec<Part> {
         } else {
             let each = limits.len().div_ceil(limits.len().div_ceil(CARD_MOST));
             for (card, some) in limits.chunks(each).enumerate() {
-                plan.push(Part::Heading(titled(if card == 0 { LIMITS_OF } else { MORE_LIMITS_OF }, place.id)));
+                plan.push(Part::Heading(kept_told(if card == 0 { LIMITS_OF } else { MORE_LIMITS_OF }, "place", place.id)));
                 plan.extend(some.iter().enumerate().map(|(at, limit)| limit_row(card * each + at, limit)));
             }
         }
