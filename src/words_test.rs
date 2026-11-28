@@ -2318,7 +2318,7 @@ mod tests { fn t() { let _ = "A text in a test."; } }
         assert_eq!(named_argument(" f(x) = y"), None);
     }
 
-    // How many texts that the code asks for have no row in the table of Russian yet, by area (a file of its own: it only falls).
+    // Every text that the code asks for has a row in the table of Russian, or is listed with its reason as one that stays English (a file of its own: the list only shrinks).
     mod ru_without_row_tests;
     // The script of the Russian column: no word of a row has Cyrillic letters and the look-alike of another script together (a Latin C in the middle of a Russian word).
     mod ru_script_tests;

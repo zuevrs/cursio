@@ -1,35 +1,16 @@
-//! The meter of the Russian table: how many of the texts that the code asks for through `tr!`, `tr_f!`, `tr_n!` and `tr_const!` have no row in `i18n/ru.tsv` yet, by the seven areas of
-//! `BARE_ENGLISH` (the same `row_of`, by the file where a text stands first). `BARE_ENGLISH` counts what the code does not ask for yet; this counts what it asks for and the table does
-//! not say yet, which is what a Russian window still shows in English.
-//!
-//! The test fails when a count RISES: a text asked for through `tr!` from now on brings its row with it, and the failure says the number that the area has now. It does not fail when a
-//! count falls, so that two packs that each add rows never turn one another red. The pack that adds rows of an area lowers the row of `RU_WITHOUT_ROW` to what is left, and the pack
-//! that brings an area to 0 sets its row to 0, which the test then holds there.
+//! The Russian table against the code: every text that the code asks for through `tr!`, `tr_f!`, `tr_n!` and `tr_const!` has a row in `i18n/ru.tsv`, so that a window that speaks Russian shows
+//! no English where the code asked for the language. The test is exact: a text with no row fails it, wherever it stands, and its message gives the places and the count of each of the seven
+//! areas of `BARE_ENGLISH` (by the file where a text stands first). A text that is meant to stay English is in `STAYS_ENGLISH` with its reason, and that list only shrinks.
 
 use super::*;
 
-/// The texts that the code asks for and the table of Russian has no row for, in the areas of `BARE_ENGLISH` and in its order: a text with a word in it (`has_words`; a text that is
-/// only holes and signs is no text that a language says), counted once, in the area of the file where it stands first.
-///
-/// Every area is at 0: each text that the code asks for has its row, and the test holds them there. A text asked for from now on brings its row with it, and a count that rises
-/// above its number fails; a number of this table is never raised to let a text pass without its row.
-const RU_WITHOUT_ROW: [(&str, usize); 7] = [
-    // 0: every text that the Workspace files ask for has its Russian row. A text of these files that is asked for from now on brings its row with it, and the test holds the area here.
-    ("Workspace", 0),
-    // 0: every text that the Settings window and its pages ask for has its Russian row (the count was 729 where the third slice of the Settings files asked for 303 more texts before their rows were written). A text of these files that is
-    // asked for from now on brings its row with it, and the test holds the area here.
-    ("Settings", 0),
-    // 0: every text of the Thread (its rows, cards, strips and sheets) has its Russian row, and the test holds the area here.
-    ("Thread", 0),
-    // 0: every text of the window's other files (the ones that no other area owns) has its Russian row, and the test holds the area here.
-    ("Other window files", 0),
-    // 0: every text of the palette and of the one search (a command, a setup row, a counted result) has its Russian row, and the test holds the area here.
-    ("Palette", 0),
-    // 0: every text of the rail, the Manager and the Board has its Russian row, and the test holds the area here.
-    ("Rail, Manager, Board", 0),
-    // 0: what a Thread says while it loads, works, waits, fails or is empty, the first-run screens, the controls, the notices, the update words and the words of a failed file or program have their rows.
-    ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 0),
-];
+/// The texts that the code asks for and that the Russian window keeps in English on purpose: the text, and why no row says it. A text with no word in it (`has_words`) owes no row and is
+/// not listed. The list only shrinks: a text that gets a row leaves it (`the_texts_that_stay_english_are_asked_for_have_no_row_and_say_why`), and `STAYS_ENGLISH_NOW` goes down with it and
+/// is never raised to let a text pass without its row.
+const STAYS_ENGLISH: &[(&str, &str)] = &[];
+
+/// How many texts `STAYS_ENGLISH` holds. Every text that is asked for has its row, so it holds none; the test fails both ways, as the count of `BARE_ENGLISH` does.
+const STAYS_ENGLISH_NOW: usize = 0;
 
 /// The file of a place that `asked()` gives (`src/palette.rs:120`).
 fn file_of(place: &str) -> &str {
@@ -72,30 +53,45 @@ fn counts(owed: &[(usize, String, String, bool)]) -> [usize; 7] {
     now
 }
 
+/// The texts of `owed` that the list `kept` does not hold.
+fn unlisted<'a>(owed: &'a [(usize, String, String, bool)], kept: &[(&str, &str)]) -> Vec<&'a (usize, String, String, bool)> {
+    owed.iter().filter(|(_, _, text, _)| !kept.iter().any(|(english, _)| english == text)).collect()
+}
+
 #[test]
-fn the_texts_asked_for_that_have_no_russian_row_only_fall() {
-    let now = counts(&without_row(asked(), RU));
-    let mut wrong = Vec::new();
-    for (((area, kept), found), (named, _)) in RU_WITHOUT_ROW.iter().zip(now).zip(BARE_ENGLISH.iter()) {
-        assert_eq!(area, named, "RU_WITHOUT_ROW has the areas of BARE_ENGLISH, in its order");
-        if found > *kept {
-            wrong.push(format!("{area}: {found} texts have no row in i18n/ru.tsv, and the table allows {kept}"));
-        }
-    }
+fn every_text_that_the_code_asks_for_has_a_russian_row_or_stays_english_with_its_reason() {
+    let owed = without_row(asked(), RU);
+    let missing = unlisted(&owed, STAYS_ENGLISH);
+    let names: Vec<String> = BARE_ENGLISH.iter().zip(counts(&owed)).map(|((area, _), count)| format!("{area}: {count}")).collect();
     assert!(
-        wrong.is_empty(),
-        "A text that the code asks for through `tr!`, `tr_f!`, `tr_n!` or `tr_const!` brings its row with it: add it to i18n/ru.tsv (the English text, a tab, the Russian words). \
-         These areas have more texts without a row than their number in RU_WITHOUT_ROW (src/words_test/translations/ru_without_row_tests.rs):\n{}\n(all areas now: {now:?})",
-        wrong.join("\n")
+        missing.is_empty(),
+        "A text that the code asks for through `tr!`, `tr_f!`, `tr_n!` or `tr_const!` brings its row with it: add it to i18n/ru.tsv (the English text, a tab, the Russian words; a counted noun has \
+         three forms after it). A text that is meant to stay English goes into STAYS_ENGLISH (src/words_test/translations/ru_without_row_tests.rs) with its reason. These have no row \
+         ({} in all; by area {names:?}):\n{}",
+        missing.len(),
+        missing.iter().map(|(_, place, text, counted)| format!("{place}: {text:?}{}", if *counted { " (a counted noun)" } else { "" })).collect::<Vec<_>>().join("\n")
     );
 }
 
 #[test]
-fn the_table_of_the_meter_has_the_areas_of_the_plan_in_its_order_and_a_count_is_never_above_the_texts_asked_for() {
-    assert!(RU_WITHOUT_ROW.iter().map(|(area, _)| area).eq(BARE_ENGLISH.iter().map(|(area, _)| area)));
-    let asked = asked();
-    let total: usize = RU_WITHOUT_ROW.iter().map(|(_, kept)| kept).sum();
-    assert!(total <= asked.plain.len() + asked.counted.len(), "{total} texts without a row, and the code asks for {} in all", asked.plain.len() + asked.counted.len());
+fn the_texts_that_stay_english_are_asked_for_have_no_row_and_say_why() {
+    let owed = without_row(asked(), RU);
+    for (text, why) in STAYS_ENGLISH {
+        assert!(!why.trim().is_empty(), "{text:?} stays English and says no reason");
+        assert!(
+            owed.iter().any(|(_, _, owed_text, _)| owed_text == text),
+            "{text:?} is in STAYS_ENGLISH and is no text that the code asks for without a row now (it has a row, or the code does not ask for it): take it out of the list"
+        );
+    }
+}
+
+#[test]
+fn the_list_of_texts_that_stay_english_only_shrinks() {
+    assert_eq!(
+        STAYS_ENGLISH.len(),
+        STAYS_ENGLISH_NOW,
+        "STAYS_ENGLISH holds this many texts and the number beside it says another: a text that gets its Russian row leaves the list and the number goes down; it is never raised to let a text pass without its row"
+    );
 }
 
 #[test]
@@ -126,6 +122,11 @@ fn a_text_has_a_row_when_the_table_has_its_words_and_a_counted_noun_when_the_tab
     );
     assert_eq!(counts(&owed), [2, 1, 0, 1, 1, 0, 0]);
     assert!(owed.iter().filter(|(.., counted)| *counted).all(|(_, _, text, _)| text.starts_with("{n} ")));
+    // A text that is listed with its reason is not asked for a row; one that is not listed still is.
+    let kept = [("Close the folder", "a name that the window shows as it is")];
+    let left = unlisted(&owed, &kept);
+    let still: Vec<&str> = left.iter().map(|(_, _, text, _)| text.as_str()).collect();
+    assert_eq!(still, ["A new file of the vendors", "Back to {name}", "{n} file", "{n} tab"]);
 }
 
 #[test]
