@@ -38,7 +38,7 @@ fn on_windows_a_program_that_says_it_is_not_signed_in_on_its_error_stream_is_a_s
     let within = crate::testkit::slack_for(Duration::from_secs(30));
     assert_eq!(run(&saying(&[], &["error: not signed in"], 1), within, NOW), Err(Failure::SignIn));
     assert_eq!(run(&saying(&[], &["error: the service is down"], 1), within, NOW), Err(Failure::Refused("error: the service is down".to_string())));
-    assert_eq!(run(&saying(&["Quota is unlimited"], &[], 0), within, NOW), Err(Failure::NoQuotas));
+    assert_eq!(run(&saying(&["Quota is unlimited"], &[], 0), within, NOW), Err(Failure::NoQuotas("Quota is unlimited".to_string())));
     assert_eq!(run(&saying(&[], &[], 0), within, NOW), Err(Failure::Silent));
 }
 
@@ -64,6 +64,6 @@ fn on_windows_a_line_that_is_not_text_does_not_hide_the_quota_that_comes_after_i
 fn on_windows_a_program_that_prints_a_megabyte_with_no_line_end_is_answered_in_time_and_read_only_so_far() {
     let began = Instant::now();
     let answer = run(&powershell("$text = 'x' * 1048576; [Console]::Out.Write($text); exit 0"), crate::testkit::slack_for(Duration::from_secs(30)), NOW);
-    assert!(matches!(answer, Err(Failure::NoQuotas | Failure::Refused(_))), "what was printed is no report, and is said so: {:?}", answer.as_ref().err().map(Failure::words));
+    assert!(matches!(answer, Err(Failure::NoQuotas(_) | Failure::Refused(_))), "what was printed is no report, and is said so: {:?}", answer.as_ref().err().map(Failure::words));
     assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(25)), "the program was not waited for to the end of its time");
 }
