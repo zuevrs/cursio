@@ -419,9 +419,14 @@ pub(super) fn tabs_side_words(place: config::TabsPlace) -> &'static str {
 /// What the search is matched against for the row `Bar when the list is away` (`chrome_when_list_away`, design40), beside its title.
 pub(super) const CHROME_AWAY_WORDS: &str =
     "bar when the list is away top buttons chrome window lights traffic hover pointer mouse over hide show always quiet pill corner tab list put away hidden vertical tabs one row reveal appear rex";
-/// What the row says under its title: what the window does with its top buttons while the list is away, and why the choice does nothing where there is no list.
-pub(super) fn chrome_away_words(vertical: bool) -> &'static str {
-    if vertical { tr!("Top buttons stay drawn, or come with the pointer and the list moves down") } else { tr!("Does nothing while Tabs is Horizontal: there is no list") }
+/// What the row says under its title: what the window does with its top buttons while the list is away. It has the one sentence: the row is drawn only where there is a list to put away.
+pub(super) fn chrome_away_words() -> &'static str {
+    tr!("Top buttons stay drawn, or come with the pointer and the list moves down")
+}
+/// Whether the row `Bar when the list is away` is for this window (his A1144d, `pack_top_bar_like_rex_1127`: «настройки я переключал»): only with the tabs in a list at the side. With the tabs along the top there is no
+/// list to put away, a choice on the row could never do anything, and a row that can never act is not drawn and not found by the search. The page and the table of the search ask this one answer.
+pub(super) fn chrome_away_applies(config: &Config) -> bool {
+    config.tabs == config::TabsLayout::Vertical
 }
 /// What the search is matched against for the row `Model under Threads` (`list_rows`, build138 t3), beside its title.
 pub(super) const MODEL_ROWS_WORDS: &str =
@@ -791,14 +796,16 @@ impl SettingsView {
         let window_follows_list = self.switch("window-follows-list", config.window_follows_list, Pick::WindowFollowsList, cx);
         let tabs_wheel = self.switch("tabs-wheel", config.tabs_wheel, Pick::TabsWheel, cx);
         let nav_buttons = self.switch("nav-buttons", config.nav_buttons, Pick::NavButtons, cx);
-        // What the window does with its top buttons while the list is put away (`chrome_when_list_away`, design40): drawn as they were, or only under the pointer.
-        let chrome_away = self.segments(
-            "chrome-when-list-away",
-            &[(tr!("Always"), config::ChromeWhenListAway::Always), (tr!("On hover"), config::ChromeWhenListAway::Hover)],
-            config.chrome_when_list_away(),
-            Pick::ChromeWhenListAway,
-            cx,
-        );
+        // What the window does with its top buttons while the list is put away (`chrome_when_list_away`, design40): drawn as they were, or only under the pointer. Made only where the row is drawn (`chrome_away_applies`).
+        let chrome_away = chrome_away_applies(config).then(|| {
+            self.segments(
+                "chrome-when-list-away",
+                &[(tr!("Always"), config::ChromeWhenListAway::Always), (tr!("On hover"), config::ChromeWhenListAway::Hover)],
+                config.chrome_when_list_away(),
+                Pick::ChromeWhenListAway,
+                cx,
+            )
+        });
         let model_rows = self.switch("model-under-threads", config.list_rows.shows_model(), model_rows_pick, cx);
         // The order of the buttons in the head and in the foot of the list (`list_buttons`): as they have always stood, or turned round.
         let list_buttons = self.segments(
@@ -904,8 +911,6 @@ impl SettingsView {
             self.row(tr!("Switch tabs with the wheel"), tabs_wheel_about(), TABS_WHEEL_WORDS, tabs_wheel),
             // Whether the capsule of Back and Forward is drawn (`nav_buttons`, b4145): right after the wheel's row, for both are about walking from tab to tab. Off unless the person turns it on.
             self.row(tr!("Show back and forward buttons"), tr!(NAV_BUTTONS_ABOUT), NAV_BUTTONS_WORDS, nav_buttons),
-            // What the window's top buttons do while the list is put away: after the rows about the list, as they all are (design40).
-            self.row(tr!("Bar when the list is away"), chrome_away_words(config.tabs == config::TabsLayout::Vertical), CHROME_AWAY_WORDS, chrome_away),
             // The line under a Thread's name, in the tab list and in Sessions: after the rows about the list (`list_rows`).
             self.row(tr!("Model under Threads"), tr!(MODEL_ROWS_ABOUT), MODEL_ROWS_WORDS, model_rows),
             // How the projects stand in that list: right after the row about what its rows say, for both are about the list (`project_order`).
@@ -964,6 +969,11 @@ impl SettingsView {
                 ),
             ),
         ];
+        // What the window's top buttons do while the list is put away: after the rows about the list, as they all are (design40), before `Model under Threads`. With the tabs along the top there is no list to put away and no row.
+        if let Some(chrome_away) = chrome_away {
+            let at = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == tr!("Model under Threads"))).unwrap_or(items.len());
+            items.insert(at, self.row(tr!("Bar when the list is away"), chrome_away_words(), CHROME_AWAY_WORDS, chrome_away));
+        }
         // A Mac's row (`font_smoothing`, b2899), after `Text contrast`, which it is a neighbour of. Another system has no such setting, so it has no row.
         if cfg!(target_os = "macos") {
             let at = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == tr!("Text contrast"))).map_or(items.len(), |row| row + 1);

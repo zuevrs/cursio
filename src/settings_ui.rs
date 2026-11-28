@@ -4740,13 +4740,6 @@ impl SettingsView {
                 (tr!("Switch tabs with the wheel"), terminal_page::tabs_wheel_about().to_string(), terminal_page::TABS_WHEEL_WORDS, None),
                 // The row `Show back and forward buttons` stands right after `Switch tabs with the wheel` (b4145; the page's order, `terminal_page.rs`).
                 (tr!("Show back and forward buttons"), tr!(terminal_page::NAV_BUTTONS_ABOUT).to_string(), terminal_page::NAV_BUTTONS_WORDS, None),
-                // The row `Bar when the list is away` stands right after `Tab list` (design40; the page's order, `terminal_page.rs`).
-                (
-                    tr!("Bar when the list is away"),
-                    terminal_page::chrome_away_words(self.config.tabs == crate::config::TabsLayout::Vertical).to_string(),
-                    terminal_page::CHROME_AWAY_WORDS,
-                    None,
-                ),
                 (tr!("Model under Threads"), tr!(terminal_page::MODEL_ROWS_ABOUT).to_string(), terminal_page::MODEL_ROWS_WORDS, None),
                 // The row `Project order` stands right after `Model under Threads` (the page's order, `terminal_page.rs`).
                 (tr!("Project order"), tr!(terminal_page::PROJECT_ORDER_ABOUT).to_string(), terminal_page::PROJECT_ORDER_WORDS, None),
@@ -4789,6 +4782,12 @@ impl SettingsView {
                     None,
                 ),
                 ];
+                // The row `Bar when the list is away` stands before `Model under Threads` (design40; the page's order, `terminal_page.rs`), and only where the page draws it: with the tabs along the top it could never act
+                // (`chrome_away_applies`, his A1144d), so a search does not find it.
+                if terminal_page::chrome_away_applies(&self.config) {
+                    let at = rows.iter().position(|(title, ..)| *title == tr!("Model under Threads")).unwrap_or(rows.len());
+                    rows.insert(at, (tr!("Bar when the list is away"), terminal_page::chrome_away_words().to_string(), terminal_page::CHROME_AWAY_WORDS, None));
+                }
                 // The row `Text smoothing` is a Mac's, after `Text contrast` (the page's order, `terminal_page.rs`).
                 if cfg!(target_os = "macos") {
                     let at = rows.iter().position(|(title, ..)| *title == tr!("Text contrast")).map_or(rows.len(), |row| row + 1);
