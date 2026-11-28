@@ -364,16 +364,18 @@ impl FootCard {
             // The ways go under the head at the right; the code that had no room in the head's line stands at their left, where the words of the head begin, or in a line of its own where the two
             // do not fit one.
             let line = || div().w_full().min_w_0().pr(px(S1)).flex().items_center().gap(px(thread_card::CLOSE));
+            // The ways of a line of their own wrap where they are wider than the card by themselves (two long words in a pane of 360), so that none is cut at its left.
+            let ways_line = || line().flex_wrap().justify_end();
             let at_words = px(thread_card::SIDE + thread_card::SIGN + thread_card::GAP);
             match code_under {
                 Some(code) if laid.apart => {
                     card = card.parts([line().pl(at_words).child(div().flex_1().min_w_0().child(code))]);
                     if !under_ways.is_empty() {
-                        card = card.parts([line().justify_end().children(under_ways)]);
+                        card = card.parts([ways_line().children(under_ways)]);
                     }
                 }
                 Some(code) => card = card.parts([line().pl(at_words).child(div().flex_1().min_w_0().child(code)).children(under_ways)]),
-                None => card = card.parts([line().justify_end().children(under_ways)]),
+                None => card = card.parts([ways_line().children(under_ways)]),
             }
         }
         let mut card = card.frame().occlude();
