@@ -1,4 +1,5 @@
 use super::*;
+use crate::widgets::TipBeside as _;
 
 /// How many chips the row of suggestions has at the most: three files, or two files and the command that failed (`active_suggestions`).
 const CHIPS_MOST: usize = 3;
@@ -43,19 +44,94 @@ fn thread_tail(earlier: &chat_offer::Earlier, at: usize, theme: Theme) -> [AnyEl
     [named(agent, move || format!("offer-{at}-agent")).into_any_element(), named(ago, move || format!("offer-{at}-ago")).into_any_element()]
 }
 
-/// What the list of offers is made of: a list of step 1 with the corner of a popup (`design::POP.list().popup()`: 4 round the rows, the tight shadow and the one ring),
-/// as wide as the card and `S2` over it and its `lift`, its rows in a column 1 point apart.
+/// How wide the list of offers is: Cursor's slash list is 300 wide (`ComposerSlashMenu`, `contentWidth`) and its mention list 240 to 250 (`.mentions-menu`); one width for both, and
+/// never wider than the card it stands on. It is a small popover at the field and not a panel as wide as the card (his A1146).
+const POPOVER_WIDTH: f32 = 300.0;
+
+/// How tall a head over a part of the list is: its small line and the room above it.
+const HEAD_ROW: f32 = S1 + 1.0 + super::newroom::SMALL_LINE;
+
+/// What the list of offers is made of: a list of step 1 with the corner of a popup (`design::POP.list().popup()`: `R_POPUP`, 16, the rung that his A1065a-b gave to the list of offers over a
+/// Thread's field, where Cursor's typeahead has 12 and the ladder has no rung there), 4 round its rows, the tight shadow and the one ring, `POPOVER_WIDTH` wide at the field's left edge, `S2` over
+/// the card and its `lift`, its rows in a column 1 point apart. It floats: nothing under it moves when it comes or goes.
 pub(super) fn list_frame(theme: &Theme, lift: f32) -> gpui_kit::Div {
     named(div(), || "chat-offers".to_string())
         .absolute()
         .left(px(0.0))
-        .right(px(0.0))
+        .w(px(POPOVER_WIDTH))
+        .max_w_full()
         .bottom(relative(1.0))
         .mb(px(S2 + lift))
         .flex()
         .flex_col()
         .gap(px(1.0))
         .elevated(theme, design::POP.list().popup())
+}
+
+/// How tall the list of offers is, in design points, for the rows it shows, the heads over parts of them and the row of `Manage skills` that the `/` list ends in: the panel's room round
+/// it, a row each and a head each, with one point between all of them. Said from the rows, because the field has to know before the frame is drawn whether the list will reach over the
+/// head of the pane (`newroom::list_height`): a list that is measured is a frame late.
+pub(super) fn popover_height(rows: usize, heads: usize, manage: bool) -> f32 {
+    let parts = rows + heads + usize::from(manage);
+    2.0 * S1 + (rows + usize::from(manage)) as f32 * OFFER_ROW + heads as f32 * HEAD_ROW + parts.saturating_sub(1) as f32
+}
+
+/// A row of the card of the chip `Files`: what is offered, drawn as a row of the `@` list is and not as a file that goes with the message: its picture (`parts` begin with it: a `+`
+/// where an attached file has the glyph of its type), its words, and at its end a cross to turn it away. Two parts side by side and not one in the other, so that a click on the
+/// cross is not also a click on the row: the body takes the suggestion (`id`, which is the id a script clicks; `stop` is its place in the walk of the Tab key, with the grey ring
+/// of the keyboard, and Enter and Space take it as a click does) and the cross turns it away (`dismiss`, known as `{name}-dismiss`). The whole row is known as `name`.
+#[allow(clippy::too_many_arguments)]
+fn suggestion_row(
+    id: impl Into<gpui_kit::ElementId>,
+    name: String,
+    parts: Vec<AnyElement>,
+    title: &str,
+    tip: String,
+    stop: gpui_kit::FocusHandle,
+    accept: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    dismiss: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    theme: Theme,
+) -> AnyElement {
+    let id: gpui_kit::ElementId = id.into();
+    let body = div()
+        .id(id.clone())
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .flex()
+        .items_center()
+        .gap(px(S2))
+        .pl(px(S2))
+        .rounded(px(design::R_SMALL))
+        .cursor_pointer()
+        .tooltip(widgets::tip_with(title.to_string(), tip, theme))
+        .on_click(accept)
+        .children(parts);
+    let body = crate::controls::key_stop(body, &stop, name.clone(), &theme);
+    let cross = named(
+        div()
+            .id((id.clone(), "dismiss"))
+            .flex_none()
+            .size(px(OFFER_ROW))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(design::R_SMALL))
+            .cursor_pointer()
+            .hover_tone(&theme, Tone::Floating)
+            .on_click(dismiss)
+            .tip_beside(widgets::tip(tr!("Dismiss"), None, None, theme))
+            .child(glyph(assets::CLOSE, crate::controls::ICON_SMALL, theme.text_faint)),
+        {
+            let name = name.clone();
+            move || format!("{name}-dismiss")
+        },
+    );
+    named(
+        div().id((id, "row")).min_w_0().h(px(OFFER_ROW)).flex().items_center().rounded(px(design::R_SMALL)).hover_tone(&theme, Tone::Floating).child(body).child(cross),
+        move || name.clone(),
+    )
+    .into_any_element()
 }
 
 /// How long the words of the field must have been left alone before a Backspace on the empty field is a press of its own and not the repeat of the held key that emptied it.
@@ -675,8 +751,9 @@ impl ChatView {
         self.offering.as_ref().map(|offering| (offering.rows.iter().map(Offer::title).collect(), offering.at))
     }
 
-    /// The list of offers, over what stands over the field: as wide as the card, a list of step 1 (10), and 8 points over what is highest
-    /// of what stands on it. `lift` is how high the strip docked on the card's top edge stands over the card (none where there is no strip), which the list clears.
+    /// The list of offers: a small popover at the field's left edge (`list_frame`) and not a panel as wide as the card, its rows the height of Cursor's typeahead, the kind of a row
+    /// told by its picture and the sentence of what it does by the picked row alone (`Offer::note_shown`), no line of keys under them, the first row picked. It floats, 8 points
+    /// over what is highest of what stands on the card; `lift` is how high the strip docked on the card's top edge stands over the card (none where there is no strip), which the list clears.
     pub(super) fn offers_list(&self, lift: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Some(offering) = self.offering.as_ref() else {
             forget_named("chat-offers");
@@ -684,16 +761,23 @@ impl ChatView {
         };
         let theme = self.theme;
         // The `/` menu names what the agent can be told by name; where those skills are seen, and handed from one agent to another, is the
-        // sheet of Customize, a line away at the foot of the menu (`build172`, C6). The Thread's agent narrows it when it is one the card knows.
+        // sheet of Customize, the last row of the menu (`build172`, C6; Cursor's `Add Skills` is its last row too). It is a row for the pointer and not a stop of the arrows.
+        // The Thread's agent narrows it when it is one the card knows.
         let manage = (offering.word.kind == chat_offer::Kind::Command).then(|| {
             named(
                 div()
                     .id("chat-offers-manage")
+                    .h(px(OFFER_ROW))
+                    .px(px(S2))
                     .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .rounded(px(design::R_SMALL))
                     .cursor_pointer()
-                    .px(px(S1))
+                    .text_size(px(ROW))
                     .text_color(dim(theme))
-                    .hover(move |this| this.text_color(theme.text))
+                    .hover_tone(&theme, Tone::Floating)
                     // The field keeps the keyboard, as it does for a row of the list.
                     .on_mouse_down(MouseButton::Left, |_, window, cx| {
                         window.prevent_default();
@@ -701,6 +785,7 @@ impl ChatView {
                     })
                     // The same sheet that `/skills` opens (`open_skills`).
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_skills(cx)))
+                    .child(div().flex_none().child(glyph(assets::PLUS, crate::controls::ICON_SMALL, dim(theme))))
                     .child(tr!("Manage skills\u{2026}")),
                 || "chat-offers-manage".to_string(),
             )
@@ -720,7 +805,8 @@ impl ChatView {
             }
             under = sections[at];
             let chosen = at == offering.at;
-            let (title, note) = (offer.title(), offer.note());
+            // The facts of a row stand on every row; a sentence about what the row does is said by the picked row alone (`Offer::note_shown`).
+            let (title, note) = (offer.title(), offer.note_shown(chosen));
             // An earlier Thread has a name that can be long and a note that is the point of the row (whose it is, and when). The note of every
             // other row gives way to the words before it; that of a Thread is two parts, and the agent's word gives way first, then the name
             // (`thread_tail`), so that the name is as wide as its words up to where the pane is too narrow for them without the word.
@@ -731,7 +817,6 @@ impl ChatView {
                 .when(cut, |this| this.min_w_0().truncate())
                 .when(!cut, |this| this.flex_none())
                 .text_size(px(ROW))
-                .font_weight(FontWeight::SEMIBOLD)
                 .when(
                     matches!(offer, Offer::Command(_) | Offer::Skill(_) | Offer::Symbol(_) | Offer::Settings(_) | Offer::Builtin(_) | Offer::TerminalOnly(_)),
                     |this| this.font_family(self.mono.clone()),
@@ -752,12 +837,12 @@ impl ChatView {
                 div()
                     .id(("offer", at))
                     .h(px(OFFER_ROW))
-                    .px(px(S3))
+                    .px(px(S2))
                     .flex_none()
                     .flex()
                     .items_center()
                     .gap(px(ROW_GAP))
-                    .rounded(px(design::R_CONTROL))
+                    .rounded(px(design::R_SMALL))
                     .cursor_pointer()
                     .when(chosen, |this| this.selected_tone(&theme, Tone::Floating))
                     .hover_tone(&theme, Tone::Floating)
@@ -767,21 +852,11 @@ impl ChatView {
                     })
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.offer_accept(Some(at), window, cx)))
                     .when(tip_hint.is_some(), move |this| this.tooltip(widgets::tip_rows_of(tip_rows, tip_hint, theme)))
-                    // What kind of thing it is, as the pill of a mention shows it.
-                    .child(div().flex_none().child(glyph(offer_icon(offer), crate::controls::ICON, dim(theme))))
+                    // What kind of thing it is, as the pill of a mention shows it: the kind is told by the picture and not by a word.
+                    .child(div().flex_none().child(glyph(offer_icon(offer), crate::controls::ICON_SMALL, dim(theme))))
                     .child(name_box)
-                    // Whose a skill is: Claude, Cursor, Codex, omp or the project's.
-                    .children(offer.badge().map(|badge| {
-                        div()
-                            .flex_none()
-                            .px(px(S1 + 1.0))
-                            .rounded(px(crate::design::R_SMALL))
-                            .bg(theme.pill_active)
-                            .text_size(px(10.0))
-                            .line_height(relative(1.5))
-                            .text_color(dim(theme))
-                            .child(SharedString::from(badge.to_string()))
-                    }))
+                    // Whose a skill is: Claude, Cursor, Codex, omp or the project's: a small word, as the folder of a file is, and no pill of its own.
+                    .children(offer.badge().map(|badge| div().flex_none().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(badge.to_string()))))
                     .children(tail)
                     .when(!thread, |this| {
                         this.child(div().flex_1().min_w_0().truncate().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(note)))
@@ -790,14 +865,11 @@ impl ChatView {
             )
             .into_any_element());
         }
-        let list = list_frame(&theme, lift).children(rows).child(named(
-            crate::design::keys_line::foot(&theme, Tone::Floating, |line| {
-                line.child(div().flex_1().min_w_0().truncate().child(SharedString::from(crate::design::keys_line::words(crate::design::keys_line::OFFERS)))).children(manage)
-            }),
-            || "chat-offers-keys".to_string(),
-        ));
-        // It comes up from a little below, as the card it docks over does (`design::motion::TRAY_IN`): the box stands on its foot, so it is lowered by taking from its margin.
-        Some(super::motion::tray_in(super::motion::tray_moves(), list, "chat-offers-in", move |list, below| list.mb(px(S2 + lift - below))))
+        // No line of keys at the foot: Cursor's list has none, and the keys (the arrows, Return and Tab, Escape) do what they always did.
+        let list = list_frame(&theme, lift).children(rows).children(manage);
+        // It comes up two points from below in 100 ms (`design::motion::POP_IN`), as what pops up beside the thing that asked for it does: the box stands on its foot, so it is
+        // lowered by taking from its margin.
+        Some(super::motion::pop_in(super::motion::tray_moves(), list, "chat-offers-in", move |list, below| list.mb(px(S2 + lift - below))))
     }
 
     /// Asks which files are to go along with the next message.
@@ -1086,9 +1158,9 @@ impl ChatView {
         }
     }
 
-    /// The card of the chip `Files`: what is offered as a ghost chip (`cards::ghost_chip`) for each, one under the other, each putting a card or words in
-    /// the field when it is pressed and saying nothing to the agent, with a cross to turn it away (`chat-suggest-file-{ix}`, `chat-suggest-error`, and
-    /// `-dismiss` for each), and under them `Add all` where more than one file is offered. A file or a command that was turned away stays away for as
+    /// The card of the chip `Files`: what is offered as a row of a list for each, one under the other, in the shape of the `@` list (a popover at the field's left edge, its rows the
+    /// height of the list's), each putting a card or words in the field when it is pressed and saying nothing to the agent, with a cross to turn it away (`chat-suggest-file-{ix}`,
+    /// `chat-suggest-error`, and `-dismiss` for each), and under them `Add all` where more than one file is offered. A file or a command that was turned away stays away for as
     /// long as the Thread lives (`dismissed_suggestions`).
     pub(super) fn suggestions_card(&mut self, files: Vec<String>, error: Option<FailedRun>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (places, count) = (files.len(), files.len() + usize::from(error.is_some()));
@@ -1104,26 +1176,28 @@ impl ChatView {
                 div()
                     .id("chat-suggest-add-all")
                     .flex_none()
-                    .h(px(PILL))
-                    .px(px(S3))
+                    .h(px(OFFER_ROW))
+                    .px(px(S2))
                     .flex()
                     .items_center()
+                    .gap(px(S2))
                     .rounded(px(design::R_SMALL))
-                    .text_size(px(META))
+                    .text_size(px(ROW))
                     .text_color(dim)
                     .cursor_pointer()
-                    .hover_tone(&theme, Tone::Raised)
-                    .pressed_tone(&theme, Tone::Raised)
+                    .hover_tone(&theme, Tone::Floating)
+                    .pressed_tone(&theme, Tone::Floating)
                     .tooltip(widgets::tip_with(tr!("Add all").to_string(), tr!("Add the files to your message \u{b7} not sent until you press Send").to_string(), theme))
                     .on_click(move |_: &ClickEvent, _, cx| {
                         all.update(cx, |this, cx| this.accept_all_suggested(cx)).ok();
                     })
+                    .child(div().flex_none().child(glyph(assets::PLUS, crate::controls::ICON_SMALL, dim)))
                     .child(tr!("Add all")),
                 || "chat-suggest-add-all".to_string(),
             )
         });
         let labels = chip_labels(&files);
-        let file_chips = files.into_iter().zip(labels).enumerate().map(|(ix, (path, label))| {
+        let file_rows = files.into_iter().zip(labels).enumerate().map(|(ix, (path, label))| {
             let (accept_view, dismiss_view) = (view.clone(), view.clone());
             let (tip_path, click_path, key) = (path.clone(), path.clone(), path);
             let name = format!("chat-suggest-file-{ix}");
@@ -1131,11 +1205,11 @@ impl ChatView {
             // element that kept its id would carry the taken chip's tip (one that was waiting to show) over to it.
             let id = SharedString::from(format!("chat-suggest-file:{tip_path}"));
             let parts = vec![
-                glyph(assets::PLUS, 12.0, theme.text_faint).flex_none().into_any_element(),
-                div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(suggestion_name(&label))).into_any_element(),
+                glyph(assets::PLUS, crate::controls::ICON_SMALL, dim).flex_none().into_any_element(),
+                div().min_w_0().truncate().text_size(px(ROW)).text_color(theme.text).child(SharedString::from(suggestion_name(&label))).into_any_element(),
             ];
             let (title, tip) = file_chip_tip(&tip_path);
-            ghost_chip(
+            suggestion_row(
                 id,
                 name,
                 parts,
@@ -1153,20 +1227,20 @@ impl ChatView {
         });
         // A command that failed: what it adds in short words, the command cut to the one line that it begins with (a heredoc is many) in
         // mono, and the exit code as a faint suffix. The command is all of it in the tip and in what a press adds.
-        let error_chip = error.map(|(cmd, code)| {
+        let error_row = error.map(|(cmd, code)| {
             let (accept_view, dismiss_view) = (view.clone(), view.clone());
             let (accept_cmd, key) = (cmd.clone(), error_key(&cmd, code));
             let line = suggestion_command(&cmd);
-            let command = div().min_w_0().truncate().font_family(self.mono.clone()).text_size(px(META)).text_color(dim).child(SharedString::from(line));
+            let command = div().min_w_0().truncate().font_family(self.mono.clone()).text_size(px(ROW)).text_color(theme.text).child(SharedString::from(line));
             let mut parts = vec![
-                glyph(assets::PLUS, 12.0, theme.text_faint).flex_none().into_any_element(),
-                div().flex_none().text_size(px(META)).text_color(dim).child(tr!("Add the error of")).into_any_element(),
+                glyph(assets::PLUS, crate::controls::ICON_SMALL, dim).flex_none().into_any_element(),
+                div().flex_none().text_size(px(ROW)).text_color(dim).child(tr!("Add the error of")).into_any_element(),
                 named(command, || "chat-suggest-error-command".to_string()).into_any_element(),
             ];
             // The code is said where the tool gave one: a code that was made up would be a fact that nobody told.
             parts.extend(code.map(|code| div().flex_none().text_size(px(META)).text_color(theme.text_faint).child(SharedString::from(tr_f!("exit {code}", code = code))).into_any_element()));
             let (title, tip) = error_chip_tip(&cmd, code);
-            ghost_chip(
+            suggestion_row(
                 "chat-suggest-error",
                 "chat-suggest-error".to_string(),
                 parts,
@@ -1182,23 +1256,19 @@ impl ChatView {
                 theme,
             )
         });
-        // A chip is as wide as its words, and no wider than the card that holds it: it gives way (its words are cut with an ellipsis) where the pane is narrow
-        // or the command is long, as it did in the row that it stood in before the card (`ghost_chip`).
-        let bounded = |chip: AnyElement| div().flex().min_w_0().max_w_full().child(chip).into_any_element();
+        // The rows stand in the frame of the `@` list, at the field's left edge and as wide as it: a name that is longer than its room is cut with an ellipsis, and the cross at the
+        // row's end keeps its place.
         Some(
             div()
-                .w_full()
+                .w(px(POPOVER_WIDTH))
+                .max_w_full()
                 .min_w_0()
-                .p(px(S2))
                 .flex()
                 .flex_col()
-                .items_start()
-                .gap(px(S1))
-                .rounded(px(design::R_PANEL))
-                .bg(field_ground(theme))
-                .edged(design::edge_on(&theme, field_ground(theme)))
-                .children(file_chips.map(bounded))
-                .children(error_chip.map(bounded))
+                .gap(px(1.0))
+                .elevated(&theme, design::POP.list().popup())
+                .children(file_rows)
+                .children(error_row)
                 .children(add_all)
                 .into_any_element(),
         )

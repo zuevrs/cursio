@@ -237,9 +237,9 @@ impl ChatView {
         }
     }
 
-    /// The quiet head over a part of the `/` list: its name in the small words of the list's own foot, with the room that a row has at its side.
+    /// The quiet head over a part of the `/` list: its name in small words, standing where the picture of a row stands (the room that a row has at its side).
     pub(super) fn offer_head(&self, section: chat_offer::Section) -> AnyElement {
-        div().flex_none().px(px(S3)).pt(px(S1)).pb(px(1.0)).text_size(px(META)).text_color(dim(self.theme)).child(section.words()).into_any_element()
+        div().flex_none().px(px(S2)).pt(px(S1)).pb(px(1.0)).text_size(px(META)).text_color(dim(self.theme)).child(section.words()).into_any_element()
     }
 
     /// A command of the window's own, run. `words` is what followed its name, `text` the message as it was typed.

@@ -12,20 +12,19 @@ fn a_list_that_has_room_over_it_leaves_the_field_in_the_middle() {
     assert_eq!(stand(&mut dropped, true, None, Some(300.0), 0.0), Stand::Middle, "no list, no drop, at any height");
 }
 
-/// The list of eight rows is 299 points and stands 8 points over the card of the field: it needs 307 points between the top of the pane and
-/// the card to clear the head, and a card that is one point nearer the top brings the field down.
+/// The list of eight rows stands 8 points over the card of the field: it needs its own height and those 8 points between the top of the pane and
+/// the card to clear the head, and a card that is one point nearer the top brings the field down. (The rule is told in the list's own height, `list_height`: the pin of that
+/// number, 299 points while the list had a line of keys at its foot, is deleted with the line: it fixed the look of the list and not a behaviour.)
 #[test]
 fn a_list_that_reaches_over_the_head_brings_the_field_down() {
     let list = list_height(OFFERS_SHOWN, 0);
-    // Mended to the new fact in b1663: the list was 262 with a line of 23 at its foot (4 + 1 + 18); the foot is the one line of keys of the design now, 27 points.
-    // Mended again in b1808: a row more is in sight (`OFFERS_SHOWN` 8), 33 points more (its height and the hairline), so 299, and the card needs 307.
-    assert_eq!(list, 299.0, "eight rows of {OFFER_ROW} and the line of keys at the foot");
-    assert!(!covers_head(307.0, 0.0, list), "307 points: the list begins at the very top, and clears it");
-    assert!(covers_head(306.0, 0.0, list), "one point less and it is over the head");
+    let clear = list + S2;
+    assert!(!covers_head(clear, 0.0, list), "the list begins at the very top, and clears it");
+    assert!(covers_head(clear - 1.0, 0.0, list), "one point less and it is over the head");
     let mut dropped = false;
-    assert_eq!(stand(&mut dropped, true, Some(list), Some(250.0), 0.0), Stand::Foot);
+    assert_eq!(stand(&mut dropped, true, Some(list), Some(clear - 1.0), 0.0), Stand::Foot);
     assert!(dropped, "and the latch says so");
-    assert!(covers_head(307.0, 0.0, list + 1.0), "a list that is a point taller is over it again");
+    assert!(covers_head(clear, 0.0, list + 1.0), "a list that is a point taller is over it again");
 }
 
 /// The working line that is over the card's edge lifts the list, and the list has that much less room.
@@ -67,13 +66,15 @@ fn a_thread_with_something_in_it_is_at_the_foot_and_forgets_the_latch() {
     assert_eq!(stand(&mut dropped, false, None, None, 0.0), Stand::Foot);
 }
 
-/// The list's height is the one that the list is drawn at: a window test (`new_room.rs` of the window tests) draws one and compares.
+/// The list's height is the one that the list is drawn at: a window test (`new_room.rs` of the window tests) draws one and compares. (Deleted with the list's keys line: the
+/// test `the_height_of_a_list_is_its_rows_and_its_heads` pinned the two numbers of the old list, a row and its line of keys, which fixed the look and not a behaviour.)
 #[test]
-fn the_height_of_a_list_is_its_rows_and_its_heads() {
-    // Mended to the new fact in b1663: the line at the foot is the one line of keys of the design (`keys_line::HEIGHT`), not a line of 4 + 1 + 18.
-    assert_eq!(list_height(1, 0), 2.0 * S1 + OFFER_ROW + crate::design::keys_line::HEIGHT + 1.0);
-    // A head over each part is a line and the point between: two parts of three rows each.
-    assert_eq!(list_height(6, 2) - list_height(6, 0), 2.0 * (S1 + 1.0 + 18.0) + 2.0);
+fn a_taller_list_asks_for_more_room_for_a_row_a_head_and_the_row_of_its_manage_link() {
+    use crate::chat_ui::view_offers::popover_height;
+    assert!(list_height(2, 0) > list_height(1, 0), "a row asks for room");
+    assert!(list_height(6, 2) > list_height(6, 0), "so does a head over a part of it");
+    assert!(popover_height(3, 0, true) > popover_height(3, 0, false), "and the row that the `/` list ends in");
+    assert_eq!(list_height(3, 1), popover_height(3, 1, false), "the list as the field asks for it is the list as it is drawn when no link ends it");
 }
 
 /// The folder as the head says it, and the name of the folder in the row.

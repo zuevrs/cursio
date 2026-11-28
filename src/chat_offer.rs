@@ -271,6 +271,30 @@ impl Offer {
         }
     }
 
+    /// Whether what `note` says is a sentence about what the row does (a command, a skill, a way to name something, a screen of the agent's), and not a fact of the row itself
+    /// (the folder of a file, whose Thread it is and when, what a commit is). Cursor's list says its sentence for the picked row and in a tip, never on every row; the facts it keeps.
+    pub fn note_is_sentence(&self) -> bool {
+        matches!(
+            self,
+            Offer::Command(_) | Offer::Skill(_) | Offer::Hint(_) | Offer::Settings(_) | Offer::Builtin(_) | Offer::Window(_) | Offer::TerminalOnly(_) | Offer::Context(_)
+        )
+    }
+
+    /// What the row says after its name: the facts of the row on every row, and the sentence of one that has a sentence (`note_is_sentence`) only where it is `picked`. The word that a
+    /// command waits for (`<number>`) is a fact of its name and stays, so that the sentence is what the pick adds to it.
+    pub fn note_shown(&self, picked: bool) -> String {
+        match self {
+            Offer::Command(command) => match (&command.hint, picked && !command.about.is_empty()) {
+                (Some(hint), true) => format!("<{hint}>  {}", command.about),
+                (Some(hint), false) => format!("<{hint}>"),
+                (None, true) => command.about.clone(),
+                (None, false) => String::new(),
+            },
+            _ if self.note_is_sentence() && !picked => String::new(),
+            _ => self.note(),
+        }
+    }
+
     /// The small tag after the title, for a row that says whose it is, where it stands now or where it goes.
     pub fn badge(&self) -> Option<&str> {
         match self {
@@ -1566,6 +1590,8 @@ mod omp_door_tests;
 mod omp_logout_door_tests;
 #[cfg(test)]
 mod thread_tests;
+#[cfg(test)]
+mod offer_notes_tests;
 #[cfg(test)]
 mod git_mention_tests;
 #[cfg(test)]

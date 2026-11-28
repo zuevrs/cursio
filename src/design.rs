@@ -1093,8 +1093,8 @@ pub mod motion {
         }
     }
 
-    /// What comes up beside the thing that asked for it (step 1 and 2): `MENU_IN`, 100 ms outQuint, two points, as `controls::mount` has it.
-    #[cfg(test)]
+    /// What comes up beside the thing that asked for it (step 1 and 2): `MENU_IN`, 100 ms outQuint, two points, as `controls::mount` has it. The lists that pop up at the
+    /// composer's field (`@`, `/`, what is offered to add) take it: they are Cursor's typeahead, and a tray (`TRAY_IN`) is what docks over the field.
     pub const POP_IN: Arrival = Arrival { motion: MENU_IN, rise: 2.0 };
     /// A card docked above the field (a question, the offers list, the side card): 150 ms outStrong from eight points below, as the approval tray comes (`Move::ARRIVE`).
     pub const TRAY_IN: Arrival = Arrival { motion: Move::ARRIVE, rise: 8.0 };

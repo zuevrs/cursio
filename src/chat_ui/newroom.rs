@@ -53,15 +53,15 @@ pub(super) enum Stand {
 
 /// How tall one line of the small words of the list of offers is (`META`): a line is set at 1.618 of its size and GPUI rounds it to whole
 /// points. A window test holds `list_height` to the list that is drawn.
-const SMALL_LINE: f32 = 18.0;
+pub(super) const SMALL_LINE: f32 = 18.0;
 
 /// How tall the list of offers (`ChatView::offers_list`) is, in design points, for the rows it shows and the heads over parts of them:
-/// the panel's padding round it, a row each, a head each and the one line of keys at the foot, with one point between all of them. Said here, from the
-/// rows, because the field has to know before the frame is drawn whether the list will reach over the head: a list that is measured
-/// is a frame late, and the head would show it covered for that frame.
+/// the panel's padding round it, a row each and a head each, with one point between all of them (`view_offers::popover_height`, which also says the row of `Manage skills`
+/// that the `/` list ends in: `open_list_height` asks for it). Said here, from the rows, because the field has to know before the frame is drawn whether the list will
+/// reach over the head: a list that is measured is a frame late, and the head would show it covered for that frame.
+#[cfg(test)]
 pub(super) fn list_height(rows: usize, heads: usize) -> f32 {
-    let head = S1 + 1.0 + SMALL_LINE;
-    2.0 * S1 + rows as f32 * OFFER_ROW + heads as f32 * head + crate::design::keys_line::HEIGHT + (rows + heads) as f32
+    super::view_offers::popover_height(rows, heads, false)
 }
 
 /// The most that a menu of the footer is tall: the `max_h` that the menus of the model, the mode and the other settings are all given
@@ -580,7 +580,8 @@ impl ChatView {
             }
             under = *section;
         }
-        Some(list_height(offering.rows.len().saturating_sub(top).min(OFFERS_SHOWN), heads))
+        let manage = offering.word.kind == chat_offer::Kind::Command;
+        Some(super::view_offers::popover_height(offering.rows.len().saturating_sub(top).min(OFFERS_SHOWN), heads, manage))
     }
 
     /// Whether the room asks for the field in the middle of the pane in this frame (`chat_states::field_wants_middle`): the empty room that is

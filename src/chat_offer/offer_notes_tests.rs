@@ -1,0 +1,70 @@
+//! What a row of the `@` and `/` lists says after its name (his A1146: the list is a small popover at the field, as Cursor's typeahead is, and not a form of eight sentences): the facts
+//! of a row stand on every row (the folder of a file, whose Thread it is and when, what a commit is, the word that a command waits for), and the sentence that says what a command, a
+//! skill or a way to name something does is said by the picked row alone.
+
+use super::*;
+use crate::chat::Command as AgentCommand;
+use crate::sessions::Product;
+use std::path::PathBuf;
+
+fn command(about: &str, hint: Option<&str>) -> Offer {
+    Offer::Command(AgentCommand { name: "review".to_string(), about: about.to_string(), hint: hint.map(str::to_string) })
+}
+
+fn skill(about: &str) -> Offer {
+    Offer::Skill(Skill { name: "tidy".to_string(), about: about.to_string(), badge: "Claude".to_string(), path: PathBuf::from("/work/tidy/SKILL.md"), foreign: false })
+}
+
+#[test]
+fn the_sentence_of_a_command_a_skill_or_a_way_to_name_something_is_said_by_the_picked_row_alone() {
+    let rows = [
+        command("Review the changes of this branch", None),
+        skill("Put the folder in order"),
+        Offer::Hint(THREAD_HINT),
+        Offer::Context(Context::Diff),
+        Offer::Context(Context::Terminal),
+        Offer::Window(Sheet::Resume),
+    ];
+    for offer in &rows {
+        assert!(offer.note_is_sentence(), "{offer:?} has a sentence for its note");
+        assert_eq!(offer.note_shown(false), "", "{offer:?} is not picked and says nothing after its name");
+        assert_eq!(offer.note_shown(true), offer.note(), "{offer:?} is picked and says what it says");
+        assert!(!offer.note().is_empty(), "{offer:?} has something to say when it is picked");
+    }
+}
+
+#[test]
+fn the_word_that_a_command_waits_for_stays_on_every_row_and_its_sentence_comes_with_the_pick() {
+    let offer = command("Review a pull request", Some("number"));
+    assert_eq!(offer.note_shown(false), "<number>");
+    assert_eq!(offer.note_shown(true), "<number>  Review a pull request");
+    // A command that waits for nothing and has said nothing of itself has nothing to say, picked or not.
+    let bare = command("", None);
+    assert_eq!(bare.note_shown(false), "");
+    assert_eq!(bare.note_shown(true), "");
+    // One that waits for a word and has said nothing of itself has the word alone.
+    assert_eq!(command("", Some("name")).note_shown(true), "<name>");
+}
+
+#[test]
+fn the_facts_of_a_row_are_said_by_every_row() {
+    let thread = Offer::Thread(Earlier { product: Product::Claude, id: "s1".to_string(), name: "Fix the parser".to_string(), ago: "2d ago".to_string(), said_only: false });
+    let git = Offer::Git(GitRef {
+        kind: GitKind::Commit,
+        rev: "0123456789abcdef".to_string(),
+        name: "0123456".to_string(),
+        subject: "Mend the parser".to_string(),
+        about: "Ada \u{b7} 1h ago".to_string(),
+        current: false,
+    });
+    let symbol = Offer::Symbol(Symbol { name: "parse".to_string(), kind: "fn", path: "src/parser.rs".to_string(), line: 12 });
+    let rows = [Offer::File("src/very/long/path/parser.rs".to_string()), Offer::Folder("src/very/long".to_string()), thread, git, symbol, Offer::Url("https://example.com/a".to_string())];
+    for offer in &rows {
+        assert!(!offer.note_is_sentence(), "{offer:?} says a fact of itself");
+        assert_eq!(offer.note_shown(false), offer.note(), "{offer:?} says it unpicked");
+        assert_eq!(offer.note_shown(true), offer.note(), "{offer:?} says the same picked");
+    }
+    // The folder of a file is what tells two files of one name apart: a file in the root has none to tell.
+    assert_eq!(Offer::File("src/very/long/path/parser.rs".to_string()).note_shown(false), "src/very/long/path");
+    assert_eq!(Offer::File("README.md".to_string()).note_shown(false), "");
+}

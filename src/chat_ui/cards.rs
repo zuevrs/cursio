@@ -1,6 +1,5 @@
 use super::narrow::Class;
 use super::*;
-use crate::widgets::TipBeside as _;
 use crate::vendors::own_files::is_agents_own;
 use gpui_kit::RenderOnce;
 
@@ -610,79 +609,6 @@ pub(super) fn error_chip_tip(command: &str, code: Option<i32>) -> (&'static str,
         None => tr_f!("{command} failed", command = command),
     };
     (tr!("Add to your message"), tr_f!("{ended} \u{b7} not sent until you press Send", ended = ended))
-}
-
-/// A suggestion, drawn as what it is: an offer, and not a file that goes with the message. It stands over the field's frame, on a row of its
-/// own, with a dashed outline and no fill, a `+` where an attached file has the glyph of its type (`parts` begin with it) and its words in a
-/// quiet tone, and at its end a cross to turn it away. Two parts side by side and not one in the other, so that a click on the cross is not
-/// also a click on the chip: the body takes the suggestion (`id`, which is the id a script clicks; `stop` is its place in the walk of the Tab
-/// key, with the grey ring of the keyboard, and Enter and Space take it as a click does) and the cross turns it away (`dismiss`, known as
-/// `{name}-dismiss`). The whole chip is known as `name`.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn ghost_chip(
-    id: impl Into<gpui_kit::ElementId>,
-    name: String,
-    parts: Vec<AnyElement>,
-    title: &str,
-    tip: String,
-    stop: gpui_kit::FocusHandle,
-    accept: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    dismiss: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    theme: Theme,
-) -> AnyElement {
-    let id: gpui_kit::ElementId = id.into();
-    let body = div()
-        .id(id.clone())
-        .min_w_0()
-        .h_full()
-        .flex()
-        .items_center()
-        .gap(px(S1))
-        .pl(px(S2))
-        .rounded(px(6.0))
-        .cursor_pointer()
-        .tooltip(widgets::tip_with(title.to_string(), tip, theme))
-        .on_click(accept)
-        .children(parts);
-    let body = crate::controls::key_stop(body, &stop, name.clone(), &theme);
-    let cross = named(
-        div()
-            .id((id.clone(), "dismiss"))
-            .flex_none()
-            .size(px(PILL))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(6.0))
-            .cursor_pointer()
-            .hover_tone(&theme, Tone::Floating)
-            .on_click(dismiss)
-            .tip_beside(widgets::tip(tr!("Dismiss"), None, None, theme))
-            .child(glyph(assets::CLOSE, crate::controls::ICON_SMALL, theme.text_faint)),
-        {
-            let name = name.clone();
-            move || format!("{name}-dismiss")
-        },
-    );
-    // It gives way where the row it stands in is narrower than it is (a narrow pane, a long command): the words in `body` are cut with an
-    // ellipsis, and the `+` and the cross, which do not shrink, keep their room, so that none of the chip leaves the column of the field.
-    // The name is on a box round it that has no outline: a box is named by what is inside its outline, and the chip is the CHIP that
-    // the outline makes it.
-    let chip = div()
-        .id((id, "chip"))
-        .min_w_0()
-        .h(px(CHIP))
-        .flex()
-        .items_center()
-        .rounded(px(6.0))
-        .border_1()
-        .border_dashed()
-        .border_color(theme.card_border)
-        .hover_tone(&theme, Tone::Raised)
-        .pressed_tone(&theme, Tone::Raised)
-        .child(body)
-        .child(cross);
-    named(div().flex().min_w_0().max_w(px(SUGGESTION_MAX)).child(chip), move || name.clone()).into_any_element()
 }
 
 /// The small marker that says of a chip that what it names is on, or that the mode edits without asking: a quiet dot before the words, in

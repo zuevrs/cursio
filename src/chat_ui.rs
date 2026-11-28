@@ -565,10 +565,8 @@ const MENU_ROW_AROUND: f32 = 44.0;
 const MODE_DOT: f32 = crate::controls::card_kit::DOT;
 /// The marker of a chip of an option that is on, or of a mode that edits without asking: the size of the dot of a mode in its menu.
 const CHIP_MARK: f32 = MODE_DOT;
-/// How many characters of the command that failed its suggestion shows (the one line it begins with), and the most that a chip of a
-/// suggestion is wide: a longer one is cut in its words, and the cross at its end is never pushed out.
+/// How many characters of the command that failed its suggestion shows (the one line it begins with): a longer one is cut in its words, and the cross at the row's end is never pushed out.
 const SUGGESTION_COMMAND: usize = 26;
-const SUGGESTION_MAX: f32 = 380.0;
 /// The switch of a row of a menu, as wide and as high as the small switch that Settings draws, and how far its thumb is from its edge.
 const SWITCH_W: f32 = 28.0;
 const SWITCH_H: f32 = 16.0;
@@ -607,8 +605,8 @@ const OFFERS_MOST: usize = 40;
 /// Eight, so that the empty `@` of a folder that has a terminal and earlier Threads shows all of the ways to name something it has (the diff, the branch, the terminal,
 /// the folder, a symbol, a link, the git and the Threads: seven rows left the last of them under the edge, b1808).
 const OFFERS_SHOWN: usize = 8;
-/// How tall a row of the offers is: as tall as every row of a list.
-const OFFER_ROW: f32 = crate::controls::ROW;
+/// How tall a row of the offers is: 24, as a row of Cursor's typeahead (`ComposerSlashMenu`'s `yOl`; its text is 12 and its lines 20 with 2 above and below).
+const OFFER_ROW: f32 = 24.0;
 
 /// What is offered while a message is written: the word that is completed, and what goes in its place.
 struct Offering {

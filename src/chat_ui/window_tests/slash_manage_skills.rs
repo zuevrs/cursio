@@ -42,10 +42,10 @@ fn the_slash_menu_has_manage_skills_at_its_foot_and_it_opens_customize_on_skills
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).unwrap();
     assert!(crate::probe::all().contains("chat-offers:") && crate::probe::all().contains("chat-offers-manage:"), "the foot of the list has the link");
-    // The link is in the list's foot line, on the right, and the keys' hint is still there on the left.
+    // The link is the last row of the list (Cursor's `Add Skills` is its last row too), inside it.
     let (list_x, list_y, list_w, list_h) = boxed(cx, handle, "chat-offers");
-    let (x, y, width, _) = boxed(cx, handle, "chat-offers-manage");
-    assert!(x >= list_x && x + width <= list_x + list_w + 0.5 && y > list_y + list_h * 0.5 && y < list_y + list_h, "{x} {y} {width} in {list_x} {list_y} {list_w} {list_h}");
+    let (x, y, width, height) = boxed(cx, handle, "chat-offers-manage");
+    assert!(x >= list_x && x + width <= list_x + list_w + 0.5 && y > list_y && y + height <= list_y + list_h + 0.5, "{x} {y} {width} in {list_x} {list_y} {list_w} {list_h}");
     click(cx, handle, "chat-offers-manage");
     let who = cx.update(|cx| terminal.read(cx).chat().map(|chat| chat.who.clone()).unwrap_or_default());
     let agent = crate::vendors::by_name(&who);

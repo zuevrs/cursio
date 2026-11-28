@@ -1019,14 +1019,14 @@ pub(super) fn with_the_offers_open(cx: &mut TestAppContext, handle: AnyWindowHan
 }
 
 #[gpui_kit::test]
-fn the_offers_are_as_wide_as_the_card_and_8_points_over_the_working_line_that_is_over_the_plan_and_the_queue(cx: &mut TestAppContext) {
+fn the_offers_stand_8_points_over_the_working_line_that_is_over_the_plan_and_the_queue(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, super::pill_goes::with_the_pill(at_work_with_everything_over_the_card()));
     for appearance in [Appearance::Dark, Appearance::Light] {
         for width in [360.0f32, 520.0, 860.0] {
             let when = format!("at {width}px, {appearance:?}");
             cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_theme(Theme::new(appearance), cx))).unwrap();
             with_the_offers_open(cx, handle, &view, width, |boxes| {
-                as_wide_as_the_card(boxes, "chat-offers", &when);
+                // (The line that said the list is as wide as the card is deleted with the width: the list is a small popover at the field's left edge now, and it fixed the look.)
                 // The highest of what stands on the card is the strip (the working line, the plan and the queue are in it): the list does not run into it. Mended to the newest fact
                 // (build326, his A948e of 2026-11-17): the list ends 8 points over the strip, which stands on the card and is `STRIP` high, and not 8 over the working line that stood half over it.
                 let (list, field) = (boxes["chat-offers"], boxes["chat-field"]);
@@ -1079,7 +1079,6 @@ fn the_offers_stand_8_points_over_the_working_line_that_is_half_over_the_card(cx
             let when = format!("at {width}px, {appearance:?}");
             cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_theme(Theme::new(appearance), cx))).unwrap();
             with_the_offers_open(cx, handle, &view, width, |boxes| {
-                as_wide_as_the_card(boxes, "chat-offers", &when);
                 // The strip stands on the card, so the list stands 8 points over the strip and not over the card: it does not run into it. Mended to the newest fact (build326, his A948e
                 // of 2026-11-17): it was 8 over the line that stood half over the card.
                 let (list, field) = (boxes["chat-offers"], boxes["chat-field"]);
@@ -1107,7 +1106,6 @@ fn the_offers_stand_8_points_over_the_card_when_nothing_is_on_its_edge(cx: &mut 
             cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_theme(Theme::new(appearance), cx))).unwrap();
             with_the_offers_open(cx, handle, &view, width, |boxes| {
                 assert!(!boxes.contains_key("chat-edge"), "nothing is at work {when}");
-                as_wide_as_the_card(boxes, "chat-offers", &when);
                 let (list, card) = (boxes["chat-offers"], boxes["chat-field"]);
                 assert!((gap(list, card) - S2).abs() < 0.5, "the offers end {} over the card and should end {S2} {when}", gap(list, card));
             });

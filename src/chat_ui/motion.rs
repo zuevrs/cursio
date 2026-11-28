@@ -558,6 +558,19 @@ pub(super) fn tray_in<E: Styled + IntoElement + 'static>(on: bool, element: E, i
     widgets::eased(on, element, id, crate::design::motion::TRAY_IN.motion.time, move |element: E, done| tray_step(element, done, &lower))
 }
 
+/// What a list that pops up at the field (the `@` and `/` lists, what is offered to add) is as `done` of its arrival is gone, as `design::motion::POP_IN` says (100 ms outQuint,
+/// two points below its place, clear to whole as it comes): clear by the curve's way, and `lower`ed by what is left of the rise.
+pub(super) fn pop_step<E: Styled>(element: E, done: f32, lower: impl FnOnce(E, f32) -> E) -> E {
+    let (clear, below) = crate::design::motion::POP_IN.at(done);
+    lower(element.opacity(clear), below)
+}
+
+/// A list that pops up at the field as `pop_step` says, once, when it comes (it is the same one for as long as it keeps its `id`); as it is where motion is not wanted
+/// (`on` is false: the callers pass what `tray_moves` says).
+pub(super) fn pop_in<E: Styled + IntoElement + 'static>(on: bool, element: E, id: impl Into<ElementId>, lower: impl Fn(E, f32) -> E + 'static) -> AnyElement {
+    widgets::eased(on, element, id, crate::design::motion::POP_IN.motion.time, move |element: E, done| pop_step(element, done, &lower))
+}
+
 /// Whether the cards docked above the field come up: where motion is wanted (`widgets::moves`), and never in a test. The clock of a test stands still, so a card would stay eight points
 /// low and clear, and a click that a test makes at the box where the card will be would miss it; how it comes is told by the tests of `tray_step`.
 pub(super) fn tray_moves() -> bool {

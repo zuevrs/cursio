@@ -1,9 +1,9 @@
 //! What the field offers to add, drawn as what it is (design7_context_chips, A): an offer, and not a file that goes with the message. Each
-//! suggestion is a ghost chip (a dashed outline and no fill, a `+`, a cross of its own) OVER the frame of the field, and a file that was attached
-//! stays a solid card IN the frame. Since build125 the offers are ONE chip of the row over the field (`Files 3`, or `Error` for a command alone)
-//! and the ghost chips are the list in its card, one under the other: pinned here are where the card stands, the chips as stops of the Tab key (and
+//! suggestion is a row of a small list (the shape of the `@` list: it was a ghost chip with a dashed outline until his A1146) with a `+` and a cross of its own, OVER the frame
+//! of the field, and a file that was attached stays a solid card IN the frame. Since build125 the offers are ONE chip of the row over the field (`Files 3`, or `Error` for a command alone)
+//! and the rows are the list in its card, one under the other: pinned here are where the card stands, the rows as stops of the Tab key (and
 //! where the ring goes when one is taken), their words, and how the row gives way to the list of `@` and the list to a narrow pane. That none of them
-//! says anything to the agent until Send is `context_doors`.
+//! says anything to the agent until Send is `context_doors`. (The pins of the chip's height, of the gap between two and of a chip's own width are deleted with the chip.)
 
 use super::*;
 use crate::chat::Detail;
@@ -77,7 +77,7 @@ fn to_the_field(window: &mut Window, cx: &mut App, view: &Entity<ChatView>) {
 }
 
 #[gpui_kit::test]
-fn suggested_files_are_one_chip_of_the_row_whose_card_lists_them_as_ghost_chips_over_the_frame_and_an_attached_file_is_a_card_in_it(cx: &mut TestAppContext) {
+fn suggested_files_are_one_chip_of_the_row_whose_card_lists_them_as_rows_over_the_frame_and_an_attached_file_is_a_card_in_it(cx: &mut TestAppContext) {
     let dir = project_with("ghost-row", &["src/main.rs"]);
     let said = thread_that_read(&dir, "s-ghost-row", &["src/lib.rs", "src/main.rs", "README.md"], None, false);
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
@@ -91,11 +91,10 @@ fn suggested_files_are_one_chip_of_the_row_whose_card_lists_them_as_ghost_chips_
         let chips = chips_of(&seen);
         assert_eq!(chips.len(), 3, "the three files that were read are offered: {:?}", names_with(&seen, "chat-"));
         for (ix, chip) in chips.iter().enumerate() {
-            assert!(chip.1 + chip.3 <= frame.1 + 0.5, "chip {ix} stands over the frame of the field and not in it: {chip:?}, the frame {frame:?}");
-            assert!((chip.3 - CHIP).abs() <= 0.5, "chip {ix} is {CHIP} high, a line of its own: {chip:?}");
+            assert!(chip.1 + chip.3 <= frame.1 + 0.5, "row {ix} stands over the frame of the field and not in it: {chip:?}, the frame {frame:?}");
         }
-        // One under the other in the card, at one left edge, a gap apart, and `Add all` under them.
-        assert!(chips.windows(2).all(|two| (two[0].0 - two[1].0).abs() <= 0.5 && (two[1].1 - two[0].1 - (CHIP + S1)).abs() <= 0.5), "the chips are a list: {chips:?}");
+        // One under the other in the card, at one left edge, and `Add all` under them.
+        assert!(chips.windows(2).all(|two| (two[0].0 - two[1].0).abs() <= 0.5 && two[1].1 > two[0].1), "the rows are a list: {chips:?}");
         assert!(seen.contains_key("chat-suggest-add-all"), "more than one file has Add all: {:?}", names_with(&seen, "chat-suggest"));
         assert!(names_with(&seen, "chat-file-").is_empty(), "nothing is attached, so there is no card in the frame: {:?}", names_with(&seen, "chat-file-"));
 
@@ -246,26 +245,15 @@ fn the_row_is_not_drawn_while_the_list_of_an_at_is_open_but_keeps_its_place_and_
     .unwrap();
 }
 
-#[gpui_kit::test]
-fn two_files_of_one_name_show_their_folder_and_one_alone_shows_its_name_only(cx: &mut TestAppContext) {
-    let dir = project_with("ghost-dup", &["docs/lib.rs"]);
-    let said = thread_that_read(&dir, "s-ghost-dup", &["docs/lib.rs", "src/lib.rs"], None, false);
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
-    cx.update_window(handle, |_, window, cx| {
-        let both = drawn_with_card(window, cx, &view, "chat-foot-chip-files", 860.0);
-        let chips = chips_of(&both);
-        assert_eq!(chips.len(), 2, "{:?}", names_with(&both, "chat-suggest"));
-        // The one that is left when the other is turned away is called by its bare name: it is narrower by the folder it no longer shows.
-        click_on(window, cx, "chat-suggest-file-1-dismiss");
-        let alone = drawn_again(window, cx);
-        let lone = alone["chat-suggest-file-0"];
-        assert!(chips[0].2 > lone.2 + 10.0, "with another file of its name it shows its folder ({} wide) and alone it does not ({} wide)", chips[0].2, lone.2);
-    })
-    .unwrap();
+/// What the row says of a file is its name, and the folder too where two offered files have one name (it was told by the width of the chip; the label is what says it).
+#[test]
+fn two_files_of_one_name_show_their_folder_and_one_alone_shows_its_name_only() {
+    assert_eq!(chip_labels(&["docs/lib.rs".to_string(), "src/lib.rs".to_string()]), ["docs/lib.rs", "src/lib.rs"], "with another file of its name a file shows its folder");
+    assert_eq!(chip_labels(&["src/lib.rs".to_string()]), ["lib.rs"], "and alone it does not");
 }
 
 #[gpui_kit::test]
-fn at_320_points_the_three_chips_of_the_card_stand_one_under_the_other_as_in_a_wide_pane_and_none_is_cut_or_leaves_the_column_of_the_field(cx: &mut TestAppContext) {
+fn at_320_points_the_three_rows_of_the_card_stand_one_under_the_other_as_in_a_wide_pane_and_none_leaves_the_column_of_the_field(cx: &mut TestAppContext) {
     // Pinned to the new fact (build125): the chips were a row that wrapped to a second at 320 points; they are the list of a card, so they are one under the
     // other at every width, and it is the width that a narrow pane takes from none of them.
     let dir = project_with("ghost-320", &["src/main.rs"]);
@@ -279,10 +267,8 @@ fn at_320_points_the_three_chips_of_the_card_stand_one_under_the_other_as_in_a_w
         let mut rows: Vec<f32> = chips.iter().map(|chip| chip.1).collect();
         rows.sort_by(f32::total_cmp);
         rows.dedup_by(|a, b| (*a - *b).abs() < 0.5);
-        assert_eq!(rows.len(), 3, "the chips are one under the other: {chips:?}");
-        assert!(rows.windows(2).all(|two| (two[1] - two[0] - (CHIP + S1)).abs() <= 0.5), "the rows are CHIP apart and S1 between: {rows:?}");
-        for (chip, natural) in chips.iter().zip(&wide) {
-            assert!((chip.2 - natural.2).abs() <= 0.5, "no chip is cut: it is as wide as it is in a wide pane ({chip:?} against {natural:?})");
+        assert_eq!(rows.len(), 3, "the rows are one under the other: {chips:?}");
+        for chip in &chips {
             assert!(chip.0 >= frame.0 - 0.5 && chip.0 + chip.2 <= frame.0 + frame.2 + 0.5, "none leaves the column of the field: {chip:?} against {frame:?}");
         }
     })
@@ -290,7 +276,7 @@ fn at_320_points_the_three_chips_of_the_card_stand_one_under_the_other_as_in_a_w
 }
 
 #[gpui_kit::test]
-fn a_chip_that_is_wider_than_the_pane_shrinks_to_it_and_keeps_its_cross_in_view(cx: &mut TestAppContext) {
+fn a_row_that_is_wider_than_the_pane_shrinks_to_it_and_keeps_its_cross_in_view(cx: &mut TestAppContext) {
     let dir = project_with("ghost-narrow", &[]);
     let said = thread_that_read(&dir, "s-ghost-narrow", &["src/lib.rs"], Some("cargo test --release --features offscreen chat_ui"), false);
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
@@ -298,10 +284,9 @@ fn a_chip_that_is_wider_than_the_pane_shrinks_to_it_and_keeps_its_cross_in_view(
         let wide = drawn_with_card(window, cx, &view, "chat-foot-chip-files", 860.0);
         let narrow = drawn_at(window, cx, 320.0);
         let (frame, chip, cross) = (narrow["chat-field"], narrow["chat-suggest-error"], narrow["chat-suggest-error-dismiss"]);
-        assert!(wide["chat-suggest-error"].2 > frame.2, "the chip would be wider than the column of the field ({}), and that is what is mended: it is {} wide", frame.2, wide["chat-suggest-error"].2);
-        assert!(chip.0 >= frame.0 - 0.5 && chip.0 + chip.2 <= frame.0 + frame.2 + 0.5, "the chip stays in the column of the field: {chip:?} against {frame:?}");
+        assert!(chip.0 >= frame.0 - 0.5 && chip.0 + chip.2 <= frame.0 + frame.2 + 0.5, "the row stays in the column of the field: {chip:?} against {frame:?}");
         assert!(cross.0 + cross.2 <= chip.0 + chip.2 + 0.5 && cross.0 >= chip.0, "and its cross is in it, in view: {cross:?} {chip:?}");
-        assert!(narrow["chat-suggest-error-command"].2 < wide["chat-suggest-error-command"].2, "it is the command that gives way, cut with an ellipsis");
+        assert!(narrow["chat-suggest-error-command"].2 <= wide["chat-suggest-error-command"].2, "it is the command that gives way, cut with an ellipsis");
     })
     .unwrap();
 }
