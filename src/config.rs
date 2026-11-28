@@ -5257,8 +5257,8 @@ pub struct Config {
     /// Whether the file still has old `[[rig]]` tables that are now ignored.
     #[serde(skip)]
     pub legacy_rig_tables: usize,
-    /// Whether an agent may bring a tab to the front of the window (`cursio tab go`, `cursio tab new --focus`, the tools `tab_go`
-    /// and `tab_open` with `focus`). Off unless the person turns it on: a tab that an agent opens is then behind the one in front,
+    /// Whether an agent may bring a tab to the front of the window (`cursio tab go`, `cursio tab new --focus`, `cursio open --focus`, the tools `tab_go`
+    /// and `tab_open` and `open` with `focus`). Off unless the person turns it on: a tab that an agent opens is then behind the one in front,
     /// and the window says so with a note that has a Go button. A flat key because `agents` is the list `[[agents]]` of the person's
     /// own agents, which a table `[agents]` cannot also be.
     pub agents_may_focus: bool,
