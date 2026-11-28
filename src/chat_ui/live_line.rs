@@ -1116,13 +1116,14 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
 /// alone: that box is as tall as the row only when the glide is over, and while a row comes or grows the row inside it is laid out whole and
 /// drawn at once, below the bottom of the box. A line hung under the BOX stood still while the row's text was drawn over it, about 20 points
 /// for four frames, when a row came (`fix83_live_line_overlap`), and while an answer grew its last words came within 3 points of the line
-/// (`ROOM` at rest) and went back; hung under the row's own bottom the line goes with the row, a whole line, at the same distance all the way.
+/// (`ROOM` at rest) and went back; hung under the row's own bottom the line goes with the row, a whole line, at the same distance all the way. Its paint also tells where the line stands
+/// (`FootHold::line_at`), so that a tray over the pills stands over the line where the two would meet and keeps its own air where they do not (`foot_chips::clear_over`).
 pub(super) fn hang(row: AnyElement, last: bool, shown: Option<&Shown>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let Some(shown) = shown.filter(|_| last) else { return row };
-    div()
+    let at = view.read_with(cx, |this, _| this.pills.foot.line_at.clone()).ok();
+    let line = div()
         .relative()
-        .w_full()
-        .child(row)
-        .child(div().absolute().top(relative(1.0)).left_0().right_0().pt(px(AIR)).child(line_el(shown, theme, view, cx)))
-        .into_any_element()
+        .child(line_el(shown, theme, view, cx))
+        .children(at.map(|at| gpui_kit::canvas(move |bounds, _, _| at.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full()));
+    div().relative().w_full().child(row).child(div().absolute().top(relative(1.0)).left_0().right_0().pt(px(AIR)).child(line)).into_any_element()
 }

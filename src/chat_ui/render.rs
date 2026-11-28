@@ -1096,7 +1096,7 @@ impl ChatView {
         // The working line and the pills of the row are ONE row that stands over the field's top edge, the working line first (`foot_chips`): as wide as the field, its pills
         // `POD_AIR` over the field, with nothing under them and no ground of its own (Cursor's row, not a band docked on the field: his A1146). It is no part of the flow, so nothing
         // moves when a pill comes or goes, and it stands in the same place whatever it holds.
-        let over = self.foot(asking.is_some(), working, band.is_none(), line_up, status, window, cx);
+        let over = self.foot(asking.is_some(), working, band.is_none(), status, window, cx);
         // The bar of the find is made after the foot, where the card of the plan tells the find which of its steps say the words (`Find::plan_lights`): the count that it says is the count of this frame.
         // A Thread that is kept as a picture has no strip of the find that was open (`still`).
         let finding = if self.still { None } else { self.find_bar(cx) };
