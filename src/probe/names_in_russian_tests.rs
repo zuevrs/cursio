@@ -20,9 +20,9 @@ fn a_name_is_made_of_the_english_of_the_words_in_a_window_that_speaks_russian_as
     let in_english: Vec<String> = WORDS.iter().map(|words| name(words)).collect();
     assert_eq!(in_english, ["waiting-for-the-agent", "starting", "not-sent", "reading"], "an English window names a control by its words");
     let _speaking = i18n::forced::speak(Lang::Ru);
-    for (words, expected) in WORDS.iter().zip(&in_english) {
-        let shown = i18n::text(*words);
-        assert_ne!(shown, *words, "{words} has a Russian row: the window draws other letters than the name is made of");
+    for (&words, expected) in WORDS.iter().zip(&in_english) {
+        let shown = i18n::text(words);
+        assert_ne!(shown, words, "{words} has a Russian row: the window draws other letters than the name is made of");
         assert_eq!(&name(shown), expected, "the name of {words} in a Russian window");
     }
 }
