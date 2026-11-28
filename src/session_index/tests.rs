@@ -435,14 +435,14 @@ fn a_thread_that_is_in_the_list_by_its_title_is_found_by_what_else_was_said_in_i
         record("other", 50, &[(Who::Agent, "A cache again.")]),
     ]);
     let titled: Vec<(Product, String)> = ["both", "only", "agent"].iter().map(|id| (Product::Claude, id.to_string())).collect();
-    let found = index.search_beyond(&words("cache"), 8, &titled);
+    let found = index.search_beyond(&words("cache"), 8, &titled, &[]);
     let said: Vec<(&str, Who)> = found.hits.iter().map(|hit| (hit.id.as_str(), hit.who)).collect();
     assert_eq!(said, vec![("both", Who::Agent), ("agent", Who::Agent), ("other", Who::Agent)]);
     assert_eq!(found.more, 0);
     // The message that is lit in the Thread is counted among all that say the words, the first ask too: `both` has it before its answer.
     assert_eq!(found.hits[0].nth, 1);
     // A Thread that only its first ask says is not counted in what is more, and the cut still shows the most there is room for.
-    let cut = index.search_beyond(&words("cache"), 2, &titled);
+    let cut = index.search_beyond(&words("cache"), 2, &titled, &[]);
     assert_eq!((cut.hits.len(), cut.more), (2, 1));
     // With no Thread titled the first ask is a message like the others.
     let all = index.search(&words("cache"), 8);

@@ -216,7 +216,7 @@ fn threads_that_say(query: &str, homes: &Homes, now: SystemTime, at: WordsAt) ->
         // Nothing has changed, or another Cursio is reading just now: the index that was saved is as good as can be had.
         Refreshed::Same | Refreshed::Busy => Arc::new(saved.ok_or(BUSY)?),
     };
-    Ok(index.search_beyond(&words, usize::MAX, &[]).hits)
+    Ok(index.search_beyond(&words, usize::MAX, &[], &[]).hits)
 }
 
 /// Who said the words of a hit, as the output words it.

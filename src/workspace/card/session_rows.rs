@@ -3182,6 +3182,11 @@ mod session_more_tests;
 #[path = "session_keep_tests.rs"]
 mod session_keep_tests;
 
+// A session that a tab carries (the Thread was continued there with another agent) is no earlier one while the tab is open (his A1156c).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_carried_tests.rs"]
+mod session_carried_tests;
+
 // The five switches `Show` of the funnel and the line they put under a row's title (b3720).
 // The `gh` that the window asks is a program that the test makes, as in `session_prs_tests`.
 #[cfg(all(test, feature = "offscreen"))]

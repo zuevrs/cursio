@@ -2038,6 +2038,8 @@ impl Workspace {
     /// the pane was started to go back to: `session_at_work`), and the ones gone back to from here that are in a pane that is still there. Such a
     /// session is the Running list's row and no earlier one, whether or not its file has been written lately: the file of a Thread that has been
     /// quiet for `sessions::LIVE` is no longer going on, and a press on the row of its own session started a second program on it (fix216, A596).
+    /// The sessions that such a pane has the whole talk of, because the Thread was continued there with another agent (`sessions_carried`), are named too: they are the
+    /// same work as the tab's, and a list that offered them would offer one piece of work twice (his A1156c).
     fn sessions_at_work<'a>(&'a self, cx: &'a gpui_kit::App) -> Vec<&'a str> {
         let gone_back = self
             .files
@@ -2047,7 +2049,7 @@ impl Workspace {
             .filter(|(_, pane)| self.panes.get(pane).is_some_and(|pane| pane.terminal.read(cx).exited.is_none()))
             .map(|(id, _)| id.as_str());
         let held = self.panes.values().filter_map(|pane| Self::session_at_work(pane.terminal.read(cx)));
-        gone_back.chain(held).collect()
+        gone_back.chain(held).chain(self.sessions_carried(cx)).collect()
     }
 
     /// What the agents said they had in the project, as the list shows it (see `asked::shown`): none while they have not

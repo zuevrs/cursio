@@ -39,7 +39,7 @@ fn the_search_reads_the_marks_of_the_panel_and_opening_a_session_from_it_takes_i
             ws.goto.set_test_heard(heard_of(&list));
         })
     });
-    let entries = cx.update(|cx| view.read(cx).session_entries());
+    let entries = cx.update(|cx| view.read(cx).session_entries(cx));
     let titles: Vec<&str> = entries.iter().map(|entry| entry.title.as_str()).collect();
     assert_eq!(titles, ["Fix the loader", "Release notes", "Tune the build"], "the name that the panel was given, and the archived session after the others");
     assert!(entries[2].detail.as_deref().is_some_and(|detail| detail.ends_with(goto::ARCHIVED_SAID)), "{:?}", entries[2].detail);

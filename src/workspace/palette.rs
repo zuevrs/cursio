@@ -1021,7 +1021,7 @@ impl Workspace {
                 .filter(|(entry, open)| !(*open && named.contains(&entry.title.to_lowercase())))
                 .map(|(entry, _)| entry),
         );
-        entries.extend(self.session_entries());
+        entries.extend(self.session_entries(cx));
         entries
     }
 

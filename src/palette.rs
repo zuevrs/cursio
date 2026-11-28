@@ -3452,6 +3452,9 @@ pub struct Sources {
     /// What the projects that were given a name or a logo are called where they are drawn, by their folders (`Config::project_label`); a project that was given neither is not here and
     /// is its folder's name (`project_name`).
     pub labels: Arc<Vec<(PathBuf, String)>>,
+    /// The ids of the sessions whose whole talk a tab of the window has, because the Thread was continued there with another agent: what was said in them is not found again as a Thread
+    /// of its own while that tab is open (`Workspace::sessions_carried`).
+    pub carried: Arc<Vec<String>>,
 }
 
 impl Sources {
@@ -4740,7 +4743,7 @@ fn across(entries: &[Entry], one: &One, query: &str) -> Vec<Row> {
 fn words_found(one: &One, query: &str, most: usize, titled: &[(crate::sessions::Product, String)]) -> Option<crate::session_index::Found> {
     let index = one.sources.words.as_ref()?;
     let words = crate::session_index::Words::parse(query)?;
-    let found = index.search_beyond(&words, most, titled);
+    let found = index.search_beyond(&words, most, titled, &one.sources.carried);
     (!found.hits.is_empty()).then_some(found)
 }
 

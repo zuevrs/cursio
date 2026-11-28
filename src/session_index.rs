@@ -577,7 +577,7 @@ impl Index {
     /// The Threads that say the words, when no Thread is in the list by its title (see `search_beyond`).
     #[cfg(test)]
     pub fn search(&self, words: &Words, most: usize) -> Found {
-        self.search_beyond(words, most, &[])
+        self.search_beyond(words, most, &[], &[])
     }
 
     /// The Threads that say the words in one message, best first (a Thread whose message has the words themselves, and not only words
@@ -587,7 +587,10 @@ impl Index {
     /// `titled` are the Threads that the list has already by their titles (the Sessions rows above the hits): such a Thread is found by what
     /// else was said in it, and not by the first thing its person said, which is what its title was made of and which that row says
     /// already. A Thread that only that first ask says is left out of the hits, and is not counted in what is more.
-    pub fn search_beyond(&self, words: &Words, most: usize, titled: &[(Product, String)]) -> Found {
+    ///
+    /// `carried` are the ids of the Threads whose whole talk a tab of the window has, because it was continued there with another agent: they are not hits and not counted, as the
+    /// tab says what they said (`Workspace::sessions_carried`).
+    pub fn search_beyond(&self, words: &Words, most: usize, titled: &[(Product, String)], carried: &[String]) -> Found {
         let mut spans: Vec<Span> = words.words.iter().map(|word| span(&self.vocab, word)).collect();
         if spans.iter().any(|span| span.lo >= span.hi) {
             return Found::default();
@@ -596,6 +599,9 @@ impl Index {
         spans.sort_by_key(|span| span.hi - span.lo);
         let mut found: Vec<(usize, usize, usize)> = Vec::new();
         for (at, record) in self.records.iter().enumerate() {
+            if carried.contains(&record.id) {
+                continue;
+            }
             let base = self.starts[at] as usize;
             let mut best: Option<(usize, usize)> = None;
             let by_title = titled.iter().any(|(product, id)| *product == record.product && *id == record.id);
@@ -1092,3 +1098,5 @@ mod limit_tests;
 mod hostile_fourth_tests;
 #[cfg(test)]
 mod same_session_twice_tests;
+#[cfg(test)]
+mod carried_tests;
