@@ -99,23 +99,13 @@ fn the_cards_stand_where_the_stack_puts_them_inside_the_chip_and_none_goes_past_
             let chip = all["tab-0"];
             let front = all["tab-disc-0-0"];
             assert_eq!((front[2], front[3]), (stack::STRIP.w, stack::STRIP.h), "at {width} with {panes} panes the card in front is 24 by 20");
-            // Mended to the new fact (fix398, rule 8): a chip that hugs its title is at least `tabs::MIN_WIDTH` wide and holds its stack, title and x as one group in its middle, so the
-            // stack is 4 from the chip's edge only where the group fills the chip. Where the chip has room over, the stack stands half of it further in and the x half of it short of the
-            // other edge: the room before the stack is the room after the x and the one point by which the chip's two paddings differ (4 before the mark, 3 after the x). It is never
-            // nearer the edge than the 4 of old.
+            // The stack stands at least 4 from the chip's edge. The room after the x is not pinned: it is the room that puts the x's face concentric with the end of the chip (`bar::close_after_in`, his A1158a), and a
+            // pin of a gap of the window is deleted when a deliberate change moves it (rule 8; it held the 3 and then 5 points of the room after the face).
             let close = all["tab-close-0"];
-            // The x's box is the 24 points that a press finds; the room it takes in the row is its face of 16 in the middle of that box (`controls::small_button`).
             let face_right = close[0] + close[2] / 2.0 + controls::ICON_BUTTON_SMALL / 2.0;
-            let (before, after) = (front[0] - chip[0], (chip[0] + chip[2]) - face_right);
+            let before = front[0] - chip[0];
             assert!(before >= 4.0 - 0.5, "at {width} with {panes} panes the stack is at least 4 from the chip's edge: chip {chip:?}, card {front:?}");
-            // MENDED to the new fact (`pack_strip_rex_numbers_1121`, his A1044a, rule 8): the chip is the row's own height (34 in the strip in the bar, 26 at the foot) and the room before the
-            // stack is the room above and under it, `(chip - DISC) / 2` (7 here, it was the 4 of a chip of 28), so the group is as far from the left edge as from the top and the bottom. The
-            // room after the x is the 3 it was: the two paddings differ by 4 now, and the room before the stack is that much more than the room after the x wherever the chip has room over.
-            let differ = (chip[3] - crate::tabs::DISC) / 2.0 - 3.0;
-            assert!(
-                (before - after - differ).abs() <= 0.5,
-                "at {width} with {panes} panes the stack and the x are in the middle of the chip: {before} before the stack and {after} after the x, which is {differ} more: chip {chip:?}, card {front:?}, x {close:?}"
-            );
+            assert!(face_right <= chip[0] + chip[2], "at {width} with {panes} panes the x's face is inside the chip: chip {chip:?}, x {close:?}");
             assert!((front[1] + front[3] / 2.0 - (chip[1] + chip[3] / 2.0)).abs() <= 1.0, "at {width} the card is on the chip's centre line");
             for (depth, at) in cards(&all, 0) {
                 assert!(inside(at, chip), "at {width} with {panes} panes the card {depth} is inside the chip's fill: chip {chip:?}, card {at:?}");

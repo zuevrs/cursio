@@ -1,13 +1,14 @@
 //! The window's side of the strip of tabs that hides itself (`tabs_hide = "auto"` with `tabs = "horizontal"`, the owner's A1039f: «и даже скрывать их и показывать только при наведении»).
 //! It is the list's drawer (`sidebar_hide.rs`) read for the strip, with the same rule (`crate::sidebar::hide::Drawer`: the same things that hold it and the same things that cover it) and the strip's OWN reach
-//! (`strip_reach`, the numbers of Rex Beta's build 2077): the pointer brings it from anywhere in the row it has (`strip_own_row`, along the whole edge), twelve points past that row (`design::STRIP_MARGIN`) keep it
-//! and bring nothing, and it goes with the very event that takes the pointer beyond the margin: it waits for nothing and no timer runs for it. The rule is written for an edge at the left, so a point is given
-//! to it as a MIRROR shows it: `(how far from the strip's edge, how far along it)`.
+//! (`strip_reach`, the numbers of Rex Beta's build 2077): the pointer brings it from the window's top edge (`strip_bring_depth`), the row it has (`strip_own_row`, along the whole edge) and twelve points past it
+//! (`design::STRIP_MARGIN`) keep it and bring nothing, and it goes with the very event that takes the pointer beyond the margin: it waits for nothing and no timer runs for it. The rule is written for an edge at the
+//! left, so a point is given to it as a MIRROR shows it: `(how far from the strip's edge, how far along it)`.
 //!
 //! With the setting on and the strip along the top, the WHOLE row of the bar goes with it (his A1144d: «не скрывается все как в рексе»; Rex hides its whole toolbar, one group of views): the traffic lights, the
 //! clock of the Sessions, the chip of the project, the name of the tab in front and the buttons are not drawn while the strip is away, and come back as one, in the same row, while the pointer is in the bar's row;
-//! they go when the pointer is past the margin. The place is kept: the panes never move for it (a hide that gave the row back would resize every terminal each time the bar came), and what is left of the row is an
-//! empty band that takes the window by it. A window of Windows keeps the bar and hides the strip only (`bar_row_hides`: its three buttons of the caption stand in that row).
+//! they go when the pointer is past the margin. The row gives its room to the panes while it is away and takes none back when it comes (his A1151a, `fullscreen_host.rs`): the heads of the first cards stand at the
+//! window's top, the bar comes over them, and they take the window by their free part as the heads of a window in one row do (`heads_the_window`). A window of Windows keeps the bar and hides the strip only
+//! (`bar_row_hides`: its three buttons of the caption stand in that row).
 //! With the strip at the foot (`strip_at = "bottom"`, `strip_bottom.rs`) it is not in the layout and comes OVER the panes, the last row of the window, and the bar stays whole. Either one comes and goes as a fade of 120 ms
 //! with a slide of eight points toward its own edge (`Glide`: ease-out coming, ease-in going; it is the glide of the pill, `sidebar/reveal.rs`, and the numbers are the pill's: `design::STRIP_*`), and one that is turned round half way goes on from what was drawn. It comes with the pointer in its row, with the key of
 //! the list's button (the View menu's `Show or Hide Tab List`, which is the key the list's drawer has; F6 walks the areas and brings the list's drawer only) and goes with the pointer leaving, Escape or a press in a pane, never while a menu of a
@@ -33,7 +34,7 @@ pub(super) struct StripView {
     active: bool,
     /// The window fills the screen (`fullscreen_host.rs`).
     fullscreen: bool,
-    /// How much of the window's top the menu bar covers when it comes down over it: what the screen says while the window is in full screen, never read otherwise (`fullscreen_host::menu_bar_over`).
+    /// How much of the window's top the menu bar covers when it comes down over it: what the screen says while the window is in full screen, and nothing in a window (`fullscreen_host::menu_bar_over`).
     menu_bar: f32,
 }
 
@@ -62,15 +63,10 @@ impl StripHiding {
         StripHiding { drawer: Drawer::default(), view: StripView::default(), pressed: false, free: true, was_up: false, fade: None, out: 0.0, timer: None }
     }
 
-    /// Whether the window filled the screen when the last frame began.
-    pub(super) fn fullscreen(&self) -> bool {
-        self.view.fullscreen
-    }
-
-    /// How much of the window's top the menu bar covers when it comes down over it, as the last frame or pointer event found it: the screen's own number in full screen, and the 24 of a screen with
-    /// no notch (`fullscreen_host::MENU_BAR`) for a window that is not, which nothing reads.
+    /// How much of the window's top the menu bar covers when it comes down over it, as the last frame or pointer event found it: the screen's own number in full screen, and nothing for a window that is not (its
+    /// top edge is the bar's own).
     pub(super) fn menu_bar(&self) -> f32 {
-        if self.view.fullscreen { self.view.menu_bar } else { super::fullscreen_host::MENU_BAR }
+        if self.view.fullscreen { self.view.menu_bar } else { 0.0 }
     }
 
     /// Everything the setting being off, or the strip going to the other edge, leaves behind.
@@ -90,7 +86,7 @@ fn view_of(window: &Window) -> StripView {
         height: f32::from(crate::scale::viewport(window).height),
         active: crate::notify::window_active(window),
         fullscreen,
-        menu_bar: if fullscreen { super::fullscreen_host::menu_bar_over(window) } else { super::fullscreen_host::MENU_BAR },
+        menu_bar: if fullscreen { super::fullscreen_host::menu_bar_over(window) } else { 0.0 },
     }
 }
 
@@ -139,15 +135,22 @@ impl Workspace {
             || cx.has_active_drag()
     }
 
-    /// How the pointer reaches the strip, in one place: it brings the strip from anywhere in its own row (as deep as the row), twelve points past the row keep it (`design::STRIP_MARGIN`) and it goes at once,
+    /// How deep from the strip's edge the pointer BRINGS it. A strip that is in the layout or at the foot is brought from anywhere in its own row. The bar that comes over the panes (`bar_is_a_host`) has the
+    /// heads of the first cards in its row now, a close button and a menu among them, so it is brought from the window's top edge down to the gutter above the cards (and from the menu bar's place in full
+    /// screen), where no head and no program is, and what keeps it once it is up is its row and the margin past it (`strip_moment`): the pointer that reaches a head from below does not bring the bar over it.
+    pub(super) fn strip_bring_depth(&self) -> f32 {
+        if self.bar_is_a_host() { super::fullscreen_host::band(self.sidebar.hiding.strip.menu_bar(), design::GLASS_GUTTER) } else { self.strip_own_row() }
+    }
+
+    /// How the pointer reaches the strip, in one place: it brings the strip from the depth `strip_bring_depth` says, twelve points past its row keep it (`design::STRIP_MARGIN`) and it goes at once,
     /// with the move of the pointer that goes beyond: no wait, so no timer. The list's drawer has its own (`Reach::LIST`). With `hidden` the row brings nothing (an edge of no depth, `tabs_hidden.rs`): the pointer
     /// in a strip that a hand or a peek brought is still the rule's to read, for it keeps the strip while it is in its row or within the margin.
     fn strip_reach(&self) -> Reach {
-        let edge = if self.config.tabs_hide == TabsHide::Hidden { 0.0 } else { self.strip_own_row() };
+        let edge = if self.config.tabs_hide == TabsHide::Hidden { 0.0 } else { self.strip_bring_depth() };
         Reach { edge, margin: design::STRIP_MARGIN, leave: Duration::ZERO }
     }
 
-    /// The question of the rule, with what the window knows now. The strip is as high as its own row where it comes (`strip_own_row`), and its edge runs the whole width of the window.
+    /// The question of the rule, with what the window knows now. The strip is as high as its own row where it comes (`strip_own_row`), which is what keeps it, and its edge runs the whole width of the window.
     fn strip_moment(&self, cx: &gpui_kit::App) -> Moment {
         let hiding = &self.sidebar.hiding.strip;
         Moment {
@@ -213,10 +216,10 @@ impl Workspace {
         }
         let place = at.map(|at| self.strip_place(at, view));
         // With `hidden` the row brings nothing (`strip_reach`): the pointer is known to the rule all the same, for a strip that a peek brought is the pointer's once it is in it.
-        // The band that brings the strip is its own row: at the top the bar's, which no pane covers, and at the foot the last row over the panes, where a program that has the mouse (a pane that asked for it) keeps the strip
+        // The band that brings the strip: at the top the gutter above the cards, and at the foot the last row over the panes, where a program that has the mouse (a pane that asked for it) keeps the strip
         // from coming over it.
         let free = match at {
-            Some(at) if self.config.tabs_hide != TabsHide::Hidden && hide::within(place, self.strip_own_row(), 0.0) => !self.program_has_the_mouse(at, cx),
+            Some(at) if self.config.tabs_hide != TabsHide::Hidden && hide::within(place, self.strip_bring_depth(), 0.0) => !self.program_has_the_mouse(at, cx),
             _ => true,
         };
         let hiding = &mut self.sidebar.hiding.strip;

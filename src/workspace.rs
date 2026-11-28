@@ -628,6 +628,7 @@ mod tab_stack;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_stack_tests;
 // What the strip keeps for a carried chip's band and the plate that glides to the picked tab (b3337, b3313).
+mod lone_tab;
 mod strip_moves;
 #[cfg(all(test, feature = "offscreen"))]
 mod idle_tabs_tests;
@@ -1090,10 +1091,16 @@ mod side_card_tests;
 // The list is ONE column (his A858, `research95`): its head holds the search and its foot the one menu while it stands in the layout, and the bar has neither then.
 #[cfg(all(test, feature = "offscreen"))]
 mod chrome_column_tests;
-// The bar of a window in full screen whose tabs hide: not in the layout, over the panes under the menu bar's place (b3304).
+// The bar whose tabs hide: not in the layout while it is away, over the panes when it comes, under the menu bar's place in full screen (b3304, his A1151a).
 mod fullscreen_host;
 #[cfg(all(test, feature = "offscreen"))]
 mod fullscreen_host_tests;
+// What the room that the bar gives does to the panes: where they stand, that the bar moves none, that it takes the press that lands on it, and who takes the window.
+#[cfg(all(test, feature = "offscreen"))]
+mod bar_room_tests;
+// A lone tab is drawn whole or told by the chip of the tabs, and the search and the menu are never cut by the window's edge, at every width.
+#[cfg(all(test, feature = "offscreen"))]
+mod lone_tab_tests;
 // A helper whose Thread is on its way up is told to the roster over its Manager's field as starting, once the start has gone on for two seconds (`starting_helpers`).
 #[cfg(all(test, feature = "offscreen"))]
 mod family_starting_tests;
@@ -3792,6 +3799,8 @@ impl Render for Workspace {
             .children(self.hide_ears(cx))
             // The ear of the strip that hides (`strip_hide.rs`): the pointer at its edge, a press, the pointer leaving; none while the strip does not hide.
             .children(self.strip_ears(cx))
+            // The gutter above the cards, where the bar that hides is not: a place to take the window by.
+            .children(self.host_edge_drag(window))
             // The ear of the pill (`chrome_pill.rs`): the pointer in the strip at the top left corner, a press, the pointer leaving; none unless the buttons are asked to show on hover.
             .children(self.chrome_ears(cx));
         // The window's width follows the list's, when the switch says so (`sidebar_width.rs`).
@@ -3800,9 +3809,10 @@ impl Render for Workspace {
         let mut layer: Vec<gpui_kit::AnyElement> = Vec::new();
         // The strip's own row at the window's foot (`strip_at = "bottom"`): in the layer, under the menus and sheets, while it does not hide; the one that hides comes over the panes below.
         let mut foot: Option<gpui_kit::AnyElement> = None;
-        // The bar of a window in full screen whose tabs hide is not made while it is away, and comes over an opaque backstop (`fullscreen_host.rs`).
-        if !one_row && !over && (!self.bar_is_a_host() || self.strip_shown()) {
-            layer.extend(self.host_backstop());
+        // The bar whose tabs hide is not in the layout and not made while it is away: it comes over the panes, after them, on a scrim of its own (`fullscreen_host.rs`). Every other bar is the row under which
+        // the cards begin, and is laid first.
+        let hosted = !one_row && !over && self.bar_is_a_host();
+        if !one_row && !over && !hosted {
             let rows = self.render_bar(edges, window, cx);
             layer.push(rows.bar);
             foot = rows.foot;
@@ -3835,8 +3845,9 @@ impl Render for Workspace {
         if let Some(rect) = fill {
             layer.extend(self.render_files_fill(rect, window, cx));
         }
-        // The bar's buttons over the heads of the cards: after the cards, which they stand on, and before what floats over the panes.
-        if over {
+        // The bar's buttons over the heads of the cards: after the cards, which they stand on, and before what floats over the panes. The bar that hides comes there too, with its scrim under it.
+        if over || (hosted && self.strip_shown()) {
+            layer.extend(self.host_scrim());
             let rows = self.render_bar(edges, window, cx);
             layer.push(rows.bar);
             foot = rows.foot;
