@@ -79,9 +79,6 @@ pub(super) struct Kept {
     pub moved: Option<Change>,
     /// How many changes there have been.
     pub epoch: usize,
-    /// Whether the field was drawn as one whose agent works (its fill is stepped back then, `field::working`) in the frame before, and how many times that has changed since the field
-    /// was first drawn. Nothing before the first frame: a Thread that is opened while its agent works is not seen to step back.
-    pub fill_turn: Cell<Option<(bool, u32)>>,
     /// The ink of the chevron while the model's chip is made (`None` the rest of the time, so that the chips of the foot line keep the quiet words' ink they have).
     pub caret: Cell<Option<gpui_kit::Hsla>>,
     /// How many rows the field was last told it may grow to (`ChatView::settle_most_rows`): none before the first frame, which is the most that there is (`field::MAX_ROWS`).
@@ -185,39 +182,15 @@ impl ChatView {
         self.row.most_rows.set(Some(most));
     }
 
-    /// Whether the agent works now, as the field draws itself by it: the fill steps back and the signs in it are quieter (`field::working`).
+    /// Whether the agent works now, as the field draws itself by it: the signs in it are quieter (`field::working`). The box is no other than at rest (his A1159b).
     pub(super) fn field_working(&self, cx: &App) -> bool {
         self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some())
     }
 
-    /// The turn of the field's fill: whether it is drawn stepped back and how many times that has changed. A change begins an ease from the fill it had to the one it goes to
-    /// (`draw`); the first frame has none, and its turn is 0.
-    pub(super) fn fill_turn(&self, stepped: bool) -> (bool, u32) {
-        let turn = match self.row.fill_turn.get() {
-            None => (stepped, 0),
-            Some((was, turns)) if was == stepped => (stepped, turns),
-            Some((_, turns)) => (stepped, turns + 1),
-        };
-        self.row.fill_turn.set(Some(turn));
-        turn
-    }
-
-    /// The field as it is drawn: its fill laid under it as a layer of its own, which steps back while the agent works and eases from one fill to the other in the time of the ring
-    /// (`widgets::moves()` false: at once), so that the card, which is a box with the words in it, keeps its own box and is not asked to change a colour that it does not hold.
-    /// It has the card's corners, all four round.
-    pub(super) fn field_filled(&self, field: AnyElement, working: bool) -> AnyElement {
-        let theme = self.theme;
-        let (stepped, turn) = self.fill_turn(working);
-        let (rest, back) = (field_ground(theme), field::working::fill(theme));
-        let plate = div().absolute().top_0().left_0().size_full().rounded(px(design::R_FIELD)).bg(if stepped { back } else { rest });
-        let plate = if turn == 0 {
-            plate.into_any_element()
-        } else {
-            widgets::eased(widgets::moves(), plate, ("chat-field-fill", turn as usize), widgets::Dur::FAST, move |plate, time| {
-                let (from, to) = if stepped { (rest, back) } else { (back, rest) };
-                plate.bg(mix(from, to, widgets::settle(time)))
-            })
-        };
+    /// The field as it is drawn: its fill laid under it as a layer of its own, so that the card, which is a box with the words in it, keeps its own box and is not asked to change a colour that it does not hold.
+    /// The fill is the field's ground in every state (his A1159b: Cursor's box has no working look, and stays as far off the ground as it is at rest). It has the card's corners, all four round.
+    pub(super) fn field_filled(&self, field: AnyElement) -> AnyElement {
+        let plate = div().absolute().top_0().left_0().size_full().rounded(px(design::R_FIELD)).bg(field_ground(self.theme));
         div().w_full().min_w_0().relative().child(plate).child(field).into_any_element()
     }
 

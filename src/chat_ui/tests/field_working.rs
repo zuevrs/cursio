@@ -1,6 +1,7 @@
-//! The writing field while the agent works (his A964e, the board's b2306): Cursor's follow-up input steps back while its agent is at work. Its fill is a little deeper than at rest and the signs
-//! in it are quieter than ours. `field::working` makes those colours from the theme's own tokens as SHARES, so this pins shares and floors and never a hex: each part of the chrome is its share of
-//! the way from the fill to the full ink (lifted to the least that reads where the share would not), the fill is its share of the way back to the pane, and at rest nothing is other than it was.
+//! The writing field while the agent works (his A964e, the board's b2306): the signs in it are quieter than ours at rest. `field::working` makes those colours from the theme's own tokens as
+//! SHARES, so this pins shares and floors and never a hex: each part of the chrome is its share of the way from the field's fill to the full ink (lifted to the least that reads where the share
+//! would not), and at rest nothing is other than it was. The fill of the field no longer steps back with them (his A1159b, 2026-11-28: Cursor's box has no working look), so the pins of the step
+//! and of the ring on the stepped fill are deleted with it.
 //! It also MEASURES our field at rest in every scheme (`cargo test ... our_field_at_rest_is_measured -- --nocapture`): what the tokens give before the step. The words of the EMPTY field are
 //! drawn by the library in its one placeholder ink and are only measured here, not set (`field::working`, head).
 
@@ -29,22 +30,13 @@ const PARTS: [(&str, f32, f32); 5] = [
 fn inks_of(theme: Theme) -> [gpui_kit::Hsla; 5] {
     let (plus, voice) = work::signs(theme, true);
     let chip = work::chip_inks(theme, true);
-    [plus, voice, chip.name, chip.effort, caret_seen(chip.caret, work::fill(theme))]
-}
-
-/// How far `at` is from `from` toward `to`, as a share of the way, read along the three channels at once.
-fn way(from: gpui_kit::Hsla, to: gpui_kit::Hsla, at: gpui_kit::Hsla) -> Option<f32> {
-    let (from, to, at) = (from.to_rgb(), to.to_rgb(), at.to_rgb());
-    let parts = [(at.r - from.r, to.r - from.r), (at.g - from.g, to.g - from.g), (at.b - from.b, to.b - from.b)];
-    let whole: f32 = parts.iter().map(|(_, whole)| whole * whole).sum();
-    (whole > 1e-9).then(|| parts.iter().map(|(part, whole)| part * whole).sum::<f32>() / whole)
+    [plus, voice, chip.name, chip.effort, caret_seen(chip.caret, field_ground(theme))]
 }
 
 #[test]
 fn the_shares_are_cursors_numbers_and_in_cursors_order() {
     assert_eq!([work::PLUS, work::VOICE, work::NAME, work::EFFORT, work::CHEVRON, WORDS], [0.70, 0.74, 0.80, 0.68, 0.61, 0.70], "the `+`, the voice, the name, how much it thinks, the chevron and the words, as read from Cursor");
     const { assert!(work::NAME > work::VOICE && work::VOICE > work::PLUS && work::PLUS > work::EFFORT && work::EFFORT > work::CHEVRON, "the name is the strongest ink of the chip, the chevron the quietest") };
-    assert!((0.1..=0.4).contains(&work::STEP_BACK), "the fill steps back a little, not away: {}", work::STEP_BACK);
 }
 
 #[test]
@@ -52,7 +44,7 @@ fn while_it_works_each_part_is_its_share_of_the_way_from_the_fill_to_the_full_in
     let (mut faults, mut lifted) = (Vec::new(), Vec::new());
     for scheme in schemes::all() {
         let theme = Theme::from_scheme(scheme);
-        let ground = work::fill(theme);
+        let ground = field_ground(theme);
         for ((part, share, floor), ink) in PARTS.into_iter().zip(inks_of(theme)) {
             let got = work::share_of(theme, ground, ink);
             let plain = work::ink(theme, ground, share, 1.0);
@@ -86,48 +78,12 @@ fn while_it_works_each_part_is_its_share_of_the_way_from_the_fill_to_the_full_in
 }
 
 #[test]
-fn the_fill_steps_back_by_its_share_toward_the_pane_and_is_a_tone_of_its_own_in_every_scheme() {
-    for scheme in schemes::all() {
-        let theme = Theme::from_scheme(scheme);
-        let (rest, back, pane) = (field_ground(theme), work::fill(theme), gpui_kit::Hsla { a: 1.0, ..pane(theme) });
-        assert_eq!(back.a, 1.0, "{}: the fill is solid", scheme.name);
-        assert_eq!(work::fill_of(theme, false), rest, "{}: at rest the fill is the field's ground", scheme.name);
-        assert_eq!(work::fill_of(theme, true), back, "{}: while it works it is the stepped one", scheme.name);
-        let Some(share) = way(rest, pane, back) else {
-            println!("{}: the field's ground is the pane's colour, so the step has nowhere to go", scheme.name);
-            continue;
-        };
-        assert!((share - work::STEP_BACK).abs() < 0.01, "{}: the fill went {share} of the way to the pane and not {}", scheme.name, work::STEP_BACK);
-        assert!(back != rest && back != pane, "{}: the fill is a tone of its own, not the field's and not the pane's", scheme.name);
-        assert!(contrast(back, pane) > 1.0, "{}: the field is still told from the pane", scheme.name);
-    }
-}
-
-// Holds the token of the ring that Tab puts round a control (`Theme::focus`) to its 3 : 1 on the stepped fill. The writing field itself does not draw that ring any more (his A1037a,
-// 2026-11-20: its keyboard edge is the outline one step firmer, `design::keyed_edge`, drawn from the field's own ground and not from the stepped one).
-#[test]
-fn the_ring_of_the_keyboard_still_reads_on_the_fill_that_has_stepped_back() {
-    let mut worst = (f32::MAX, "");
-    for scheme in schemes::all() {
-        let theme = Theme::from_scheme(scheme);
-        let (at_rest, at_work) = (contrast(over(theme.focus, field_ground(theme)), field_ground(theme)), contrast(over(theme.focus, work::fill(theme)), work::fill(theme)));
-        println!("{:<22} ring on the field {at_rest:.2} : 1, on the stepped fill {at_work:.2} : 1", scheme.name);
-        if at_work < worst.0 {
-            worst = (at_work, scheme.name);
-        }
-        assert!(at_work >= at_rest - 0.05, "{}: the ring reads {at_rest:.2} : 1 on the field and {at_work:.2} : 1 once the fill has stepped back", scheme.name);
-    }
-    assert!(worst.0 >= 3.0, "the ring reads {:.2} : 1 on the stepped fill of {}", worst.0, worst.1);
-}
-
-#[test]
 fn at_rest_nothing_is_other_than_it_was() {
     for scheme in schemes::all() {
         let theme = Theme::from_scheme(scheme);
         assert_eq!(work::signs(theme, false), (theme.text_dim, theme.text_dim), "{}: the `+` and the voice are in the ink they always had", scheme.name);
         let chip = work::chip_inks(theme, false);
         assert_eq!((chip.name, chip.effort, chip.caret), (theme.text, theme.text_dim, dim(theme)), "{}: the chip has its own three inks", scheme.name);
-        assert_eq!(work::fill_of(theme, false), field_ground(theme), "{}: and the field its own fill", scheme.name);
     }
 }
 
@@ -136,7 +92,7 @@ fn in_both_looks_of_cursio_every_part_is_at_its_exact_share_with_nothing_lifted(
     for appearance in [Appearance::Dark, Appearance::Light] {
         let theme = Theme::from_scheme(schemes::default_for(appearance));
         assert_eq!(theme.appearance, appearance);
-        let ground = work::fill(theme);
+        let ground = field_ground(theme);
         for ((part, share, _), ink) in PARTS.into_iter().zip(inks_of(theme)) {
             let got = work::share_of(theme, ground, ink);
             assert!((got - share).abs() < 0.005, "{appearance:?} {part}: drawn at {got:.3} of the way and not at {share}");
@@ -166,7 +122,7 @@ fn our_field_at_rest_is_measured_in_every_scheme() {
             let shown: Vec<String> = parts.iter().map(|(name, ink)| format!("{name} {:.2} ({:.0})", work::share_of(theme, ground, *ink), light(*ink))).collect();
             println!("{:<30} {:<5} | {} | fill {:.0}", format!("{}{cover}", scheme.name), format!("{:?}", theme.appearance), shown.join("  "), light(ground));
             // The same parts while the agent works: what the tokens give with the shares of `field::working`.
-            let back = work::fill(theme);
+            let back = ground;
             let at_work = |ink: gpui_kit::Hsla| {
                 let rgb = over(ink, back).to_rgb();
                 (rgb.r + rgb.g + rgb.b) / 3.0 * 255.0

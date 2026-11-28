@@ -1178,7 +1178,7 @@ impl ChatView {
             .flex()
             .flex_col()
             .rounded(px(design::R_FIELD))
-            // The fill is not on the card but under it (`field_filled`), where it can step back while the agent works and ease from one fill to the other.
+            // The fill is not on the card but under it (`field_filled`), and is the same while the agent works as at rest (his A1159b: Cursor's box has no working look).
             .when(self.local, |this| {
                 // A file that is dragged over the field lifts its fill by the design's one wash (6 per cent of the text), as the card of a question that takes files does
                 // (`ask_dock`); the edge stays what it is, and nothing moves. It is no outline of the accent's colour any more, and no thicker line.
@@ -1192,7 +1192,7 @@ impl ChatView {
         let field = named(field, || "chat-field".to_string());
         // A change of shape that what is written made (`settle_shape`) is a move of the card's height and not a jump of it by 36 points.
         let field = self.field_glide(field);
-        let field = self.field_filled(field, working);
+        let field = self.field_filled(field);
         // The field is what had the keyboard, and it is not drawn while the band stands in its place: a window with nothing focused hears no
         // Tab (the root hears it from a focus that is inside), so the keyboard goes to the band, and back to the field when it returns.
         let band_focus = self.states.read(cx).band_focus();
