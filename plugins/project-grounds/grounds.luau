@@ -1,9 +1,9 @@
--- Which ground a project gets: a few projects are named by hand, and every other project gets one of the eight scenes of plugin.toml by the letters
+-- Which ground a project gets: a few projects are named by hand, and every other project gets one of the twelve scenes of plugin.toml by the letters
 -- of its folder's name, so that a project keeps its ground from one day to the next and no setting is needed.
 local grounds = {}
 
 -- The id of each scene of plugin.toml, in the order that it lists them.
-grounds.scenes = { "dawn", "dusk", "night", "paper", "fjord", "dunes", "harbor", "forest" }
+grounds.scenes = { "dawn", "dusk", "night", "paper", "fjord", "dunes", "harbor", "forest", "inkwash", "cloudsea", "lanterns", "city" }
 
 -- Projects that have a ground of their own: the name of the folder, and the id of a scene.
 grounds.named = { cursio = "night", docs = "paper" }
