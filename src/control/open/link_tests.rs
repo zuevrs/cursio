@@ -3,6 +3,7 @@
 //! already has, as a tab behind the front one), that the window is given the address whole and as ONE question, what comes back, and what the command takes for a link.
 
 use super::*;
+#[cfg(feature = "gui")]
 use crate::wire::{PaneStatus, pane_info_for_test};
 use std::collections::VecDeque;
 
@@ -170,6 +171,7 @@ fn thread_link_of_the_session() -> String {
     crate::deeplink::thread_link(crate::sessions::Product::Claude.key(), "abc-123").expect("a link of a Thread of an agent that keeps sessions")
 }
 
+#[cfg(feature = "gui")]
 fn a_pane_in_the_session(pane: u32, tab: Option<u32>) -> PaneInfo {
     let status = PaneStatus {
         state: crate::wire::AgentState::Working,
@@ -274,6 +276,7 @@ fn an_agent_goes_back_to_a_thread_the_person_has_as_a_tab_behind_the_front_one_a
     }
 }
 
+#[cfg(feature = "gui")]
 #[test]
 fn the_pane_that_holds_a_session_is_the_one_whose_agent_said_it() {
     let other = PaneInfo { status: None, ..pane_info_for_test(1) };
@@ -281,4 +284,14 @@ fn the_pane_that_holds_a_session_is_the_one_whose_agent_said_it() {
     assert_eq!(pane_that_holds(&panes, "abc-123"), Some((5, Some(2))));
     assert_eq!(pane_that_holds(&panes, "abc-124"), None, "another session is another Thread");
     assert_eq!(pane_that_holds(&[], "abc-123"), None);
+}
+
+// The build that serves the window of another computer has none of its own to read a link, so an agent's link is answered with that and nothing is asked or opened.
+#[cfg(not(feature = "gui"))]
+#[test]
+fn a_build_with_no_window_of_its_own_says_so_for_every_link_that_an_agent_opens() {
+    for focus in [false, true] {
+        let said = agent_link("cursio://thread?agent=claude&session=abc-123", focus).expect_err("no window to read the link");
+        assert!(said.contains("no window of its own") && said.contains("no link was opened"), "{said}");
+    }
 }
