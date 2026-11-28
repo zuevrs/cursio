@@ -2879,19 +2879,8 @@ pub fn parse_goal(val: &Value) -> Option<chat::Goal> {
     })
 }
 
-/// Formats a token count into compact form (`41k`, `9k`, `8.2k`, `200k`, `1M`).
-pub fn compact_tokens(count: u64) -> String {
-    let trimmed = |value: f64, unit: &str| {
-        let text = format!("{value:.1}");
-        format!("{}{unit}", text.trim_end_matches('0').trim_end_matches('.'))
-    };
-    match count {
-        0..=999 => count.to_string(),
-        1000..=99_999 => trimmed(count as f64 / 1000.0, "k"),
-        100_000..=999_499 => format!("{}k", (count + 500) / 1000),
-        _ => trimmed(count as f64 / 1_000_000.0, "M"),
-    }
-}
+/// A count of tokens in few characters (`41k`, `9k`, `8.2k`, `200k`, `1M`): the one `chat::compact` writes.
+pub(crate) use crate::chat::compact as compact_tokens;
 
 /// Pure translator from an `RpcEvent` directly into Cursio's `chat::Event` stream.
 pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event> {

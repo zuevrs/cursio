@@ -21,6 +21,7 @@
 //! comments are not read. The files of the theme and of the design (where the recipe is), the gallery of the design, the other tables
 //! like this one and the tests are not counted: they say what the hover is, not where it is drawn.
 
+use crate::accent_rules::program_lines;
 use std::collections::BTreeMap;
 
 /// (file, the most lines that make a hover colour by hand, the kind and the reason in plain words). Written when the hover became one
@@ -60,20 +61,6 @@ fn counted(path: &str) -> bool {
         || path == "src/dead_rules.rs"
         || path == "src/look_rules.rs"
         || path.contains("test"))
-}
-
-/// The part of a file that is the program: everything before its `mod tests` (the module of unit tests that sits at the foot of most
-/// files; `#[cfg(test)]` on one function higher up does not end the program).
-fn program_lines(text: &str) -> Vec<&str> {
-    let lines: Vec<&str> = text.lines().collect();
-    // A module that is declared in another file (`mod tests;`) has no body here, and ends nothing.
-    let end = lines
-        .iter()
-        .position(|line| line.starts_with("mod tests") && line.contains('{'))
-        .map(|at| if at > 0 && lines[at - 1].starts_with("#[cfg(test)]") { at - 1 } else { at })
-        .or_else(|| lines.windows(2).position(|pair| pair[0].starts_with("#[cfg(test)]") && pair[1].starts_with("mod ") && pair[1].contains('{')))
-        .unwrap_or(lines.len());
-    lines[..end].to_vec()
 }
 
 /// Where `word` is named in `code` as a call or a name of its own: not the tail of a longer name (`transparent_black()` is no `black()`).

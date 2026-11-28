@@ -8,6 +8,7 @@ use crate::assets;
 use crate::import::{self, Found, Imported, Palette, Source};
 use crate::probe::{self, named};
 use crate::theme::Theme;
+use crate::welcome_ui::tail;
 use crate::widgets::{self, Kind};
 use crate::workspace::round_button;
 use gpui_kit::base::FocusTrapElement as _;
@@ -72,14 +73,6 @@ pub struct ImportView {
     scroll: ScrollHandle,
     /// The keys part: what the keys of other terminals come to (`keys_part`).
     keys: keys_part::KeysState,
-}
-
-/// The end of a long path, the part that says where it is.
-fn tail(text: &str, most: usize) -> String {
-    if text.chars().count() <= most {
-        return text.to_string();
-    }
-    format!("\u{2026}{}", crate::graphemes::tail(text, most.saturating_sub(1)))
 }
 
 impl ImportView {

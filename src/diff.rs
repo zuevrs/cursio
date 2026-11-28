@@ -315,7 +315,7 @@ fn sign(side: Side) -> &'static str {
 
 /// The fence of a block of code that nothing in the block can end: three backticks, or one more than the longest run
 /// of them in the block.
-fn fence_for(block: &str) -> String {
+pub(crate) fn fence_for(block: &str) -> String {
     let mut longest = 0;
     let mut run = 0;
     for ch in block.chars() {

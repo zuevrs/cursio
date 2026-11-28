@@ -206,7 +206,7 @@ fn what_may_differ() -> String {
 }
 
 /// How much a level gives: none, what only looks, the panes and the browser, and those and the screen.
-fn rank(level: ChatTools) -> u8 {
+pub(super) fn rank(level: ChatTools) -> u8 {
     match level {
         ChatTools::None => 0,
         ChatTools::Read => 1,

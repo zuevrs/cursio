@@ -13,10 +13,12 @@
 //! none is listed from a file (the ones they say they have come from `session/list`, see `asked`), but each can be told to
 //! go back to one in its own screen (`cursor-agent --resume <id>`, `opencode --session <id>`), as well as as a chat.
 
+use crate::session_index::open_regular;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::collections::HashSet;
+#[cfg(test)]
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -2189,14 +2191,6 @@ pub(crate) fn read_small(path: &Path) -> Option<String> {
     open_regular(path)?.take(64 * 1024).read_to_string(&mut text).ok()?;
     crate::os_fs::drop_text_mark(&mut text);
     Some(text)
-}
-
-/// A file to be read, if it is a regular one. A pipe that is named like a session file is none, and is not waited for: opening
-/// one that nobody writes to blocks for ever, and so would the thread that lists the sessions.
-fn open_regular(path: &Path) -> Option<File> {
-    use crate::os_fs::OpenOptionsExt;
-    let file = std::fs::OpenOptions::new().read(true).custom_flags(crate::os_fs::O_NONBLOCK).open(path).ok()?;
-    file.metadata().ok()?.is_file().then_some(file)
 }
 
 /// A line to tell a session by, out of what the user asked first: its first

@@ -345,7 +345,7 @@ pub fn used_in_dir(dir: &Path, roots: &[PathBuf], disk_ids: &HashSet<(Product, S
         if rec.usage.total() == 0 && rec.usage.cached == 0 && rec.cost_nanos == 0 {
             continue;
         }
-        let Some(matched_root) = roots.iter().find(|root| same_root(root, &rec.cwd)) else {
+        let Some(matched_root) = roots.iter().find(|root| crate::projects::same_folder(root, &rec.cwd)) else {
             continue;
         };
         out.push(Used {
@@ -420,22 +420,12 @@ pub fn sessions_in_dir(dir: &Path, roots: &[PathBuf], now: SystemTime) -> Vec<Re
     let mut seen: HashSet<(Product, String)> = HashSet::new();
     let mut out = Vec::new();
     for rec in records {
-        if !roots.iter().any(|root| same_root(root, &rec.cwd)) || !seen.insert((rec.product, rec.session.clone())) {
+        if !roots.iter().any(|root| crate::projects::same_folder(root, &rec.cwd)) || !seen.insert((rec.product, rec.session.clone())) {
             continue;
         }
         out.push(Recorded { product: rec.product, session: rec.session });
     }
     out
-}
-
-fn same_root(a: &Path, b: &Path) -> bool {
-    if a == b {
-        return true;
-    }
-    match (crate::os_fs::canonical(a), crate::os_fs::canonical(b)) {
-        (Ok(ca), Ok(cb)) => ca == cb,
-        _ => false,
-    }
 }
 
 /// What the Threads that were recorded in `dir` cost in the folder `root` and the folders inside it, in nanodollars, over the days that the file keeps. A record whose folder is spelled another
