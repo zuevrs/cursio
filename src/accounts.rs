@@ -2124,6 +2124,28 @@ mod tests {
     }
 
     #[test]
+    fn a_store_with_no_entry_says_off_for_every_product() {
+        // The rotation moves a person to the next login at a limit, which a vendor may read as misuse of an account: it is on only where the person turned the switch on.
+        let base = temp_dir("rotate-default-off");
+        for product in PRODUCTS {
+            assert!(!auto_rotate_in(&base, product), "{}: no store yet", product_slug(product));
+        }
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(state_file(&base), "{}").unwrap();
+        for product in PRODUCTS {
+            assert!(!auto_rotate_in(&base, product), "{}: a store with nothing in it", product_slug(product));
+        }
+        let now = 1_760_000_000;
+        for product in PRODUCTS {
+            add_in(&base, product, "work", now).unwrap();
+            add_in(&base, product, "personal", now).unwrap();
+        }
+        for product in PRODUCTS {
+            assert!(!auto_rotate_in(&base, product), "{}: two accounts and no press of the switch", product_slug(product));
+        }
+    }
+
+    #[test]
     fn rotate_on_limit_and_auto_rotate_switch_to_next_ready_profile() {
         let base = temp_dir("rotate-on-limit");
         let now = 1_760_000_000;

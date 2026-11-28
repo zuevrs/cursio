@@ -201,7 +201,8 @@ impl SettingsView {
                 Some(Said::Rotation(text)) => Some(line(text.clone(), theme.danger)),
                 _ => None,
             };
-            div().flex().flex_col().gap(px(2.0)).child(div().flex().items_center().gap(px(controls::SM)).child(switched).child(label)).children(failed)
+            let words = named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(tr!(ROTATE_WORDS))), move || format!("agent-account-auto-words-{slug}"));
+            div().flex().flex_col().gap(px(2.0)).child(div().flex().items_center().gap(px(controls::SM)).child(switched).child(label)).child(words).children(failed)
         });
         // The last of the block: what gives a project an account of its own (`account_project.rs`).
         let project = self.project_account_row(product, cx);
@@ -419,6 +420,9 @@ impl SettingsView {
 
 /// The words of the switch.
 pub(in crate::settings_ui) const ROTATE: &str = tr_const!("Move to the next account at a limit");
+/// The sentence under the switch: a company may read logins that take turns at a limit as misuse of an account, so the switch is for a person whose company's terms allow it. The switch is off until it is turned on
+/// (`accounts::auto_rotate_in`).
+const ROTATE_WORDS: &str = tr_const!("A vendor may read logins that take turns at a limit as misuse. Turn this on only if the terms of the vendor allow it.");
 
 /// The words of the line of an account.
 const IN_USE: &str = tr_const!("in use");
