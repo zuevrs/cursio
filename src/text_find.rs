@@ -9,9 +9,11 @@
 //! The look is made on the spot every time: nothing is indexed, and what the files say is never kept (only the list of their names is, for a few seconds, so that the looks
 //! of one phrase do not walk the folders each time: `LISTING_KEPT`), so a line that was saved a second ago is found, and a project
 //! that is not searched costs nothing. What it costs is bounded, and every bound is a number below: the files are the ones `disk::index`
-//! lists (what the ignore files leave out is not read), a file past two megabytes is not read (data, a log, a minified bundle), a file with
-//! a zero byte in its first part is not text, and a look stops when it has enough files or has gone on for a few seconds, and then says it
-//! was cut, so that a person who typed a word that is in every file gets thirty of them at once and not the end of a long walk.
+//! lists (what the ignore files leave out is not read), a file past two megabytes is not read (data, a log, a minified bundle; the bytes of
+//! the file are counted, in UTF-16 too), a file with a zero byte in its first part is not text unless it begins with the byte order mark of
+//! UTF-16 (what Windows PowerShell 5.1 writes with `>`: the file is read as the viewer reads it, `project::utf16_of`), and a look stops when it
+//! has enough files or has gone on for a few seconds, and then says it was cut, so that a person who typed a word that is in every file gets
+//! thirty of them at once and not the end of a long walk.
 //!
 //! Case does not matter. Both sides are held up in the one form (`fold::lower`, his b383) wherever a line has a letter that is not plain
 //! ASCII; a line of plain ASCII is looked through as bytes, which is what makes a project of a hundred megabytes a matter of a fraction of
@@ -272,12 +274,17 @@ fn read(path: &Path) -> Option<Vec<u8>> {
 /// What one file says: how many bytes were read of it, and its lines with the words.
 fn scan_file(root: &Path, name: &str, needle: &Needle) -> (u64, Option<Hits>) {
     let Some(bytes) = read(&root.join(name)) else { return (0, None) };
+    // What was read, the raw bytes: the bound of a file and the budget of a look count those, and not the letters that they make.
     let size = bytes.len() as u64;
-    // A zero byte in the first part is what makes a file not text.
-    if bytes.iter().take(8000).any(|byte| *byte == 0) {
-        return (size, None);
-    }
-    (size, scan(&bytes, needle).map(|(lines, more, more_at)| Hits { path: name.to_string(), lines, more, more_at }))
+    // A file that begins with the byte order mark of UTF-16 is text, whatever zeros it has (Windows PowerShell 5.1 writes one with `>`): it is
+    // searched as the file viewer reads it. With no mark, a zero byte in the first part is what makes a file not text.
+    let decoded = crate::project::utf16_of(&bytes);
+    let text = match &decoded {
+        Some(text) => text.as_bytes(),
+        None if bytes.iter().take(8000).any(|byte| *byte == 0) => return (size, None),
+        None => &bytes[..],
+    };
+    (size, scan(text, needle).map(|(lines, more, more_at)| Hits { path: name.to_string(), lines, more, more_at }))
 }
 
 /// A run of files read by a few workers at once, the answers in the order of the names.
@@ -383,6 +390,10 @@ mod matrix_tests;
 #[cfg(test)]
 #[path = "text_find_hostile_tests.rs"]
 mod hostile_tests;
+
+#[cfg(test)]
+#[path = "text_find_utf16_tests.rs"]
+mod utf16_tests;
 
 #[cfg(all(test, windows))]
 #[path = "text_find_windows_tests.rs"]
