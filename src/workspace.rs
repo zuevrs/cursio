@@ -541,6 +541,9 @@ mod tab_list_nest_tests;
 // A helper has no sign of a git branch in its tab or its row, and its Manager's row says how many helpers it has in words (his A992, H2 way A).
 #[cfg(all(test, feature = "offscreen"))]
 mod helper_signs_tests;
+// A Manager and its helpers are one family wherever they are listed (his A1146e/f): the times end on one edge, the Manager's line names the helper that asks, the connector is the surface's own.
+#[cfg(all(test, feature = "offscreen"))]
+mod family_look_tests;
 // The whole list goes away from a button and comes back from one: the head's hide button, the bar's show button, the palette's two commands, the View
 // menu's line (`build130_tab_list_one_list`, group 6).
 #[cfg(all(test, feature = "offscreen"))]

@@ -501,6 +501,8 @@ Tab details	Подробности вкладок
 Branch	Ветка
 Ports	Порты
 Last message	Последнее сообщение
+Last	Последнее
+about {name}	о {name}
 Tab position	Положение вкладок
 Top	Сверху
 Bottom	Снизу

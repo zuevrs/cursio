@@ -1376,6 +1376,8 @@ impl Workspace {
                         .unwrap_or_else(|| look.word().to_string()),
                     Some(agent) => {
                         let line = agent.say_with(look, agent.message.as_deref(), |view| view.line());
+                        // A Manager that waits for a helper's question names the helper, where the line would hold the helper's note cut in half (`nest_rows::manager_second`).
+                        let line = super::nest_rows::manager_second(line, look, agent.message.as_deref());
                         crate::reason::told_waiting(&model::second_line(look, &line, agent.task.as_deref()), reason, 160)
                     }
                     // A shell has its folder where an agent has its words, unless a program of it waits for a password: that is what it says.
@@ -1503,6 +1505,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        // The surface the row stands on: the ground of the list, or the card that floats over the panes (the eye along the top). The connector and every band of the row are made of it.
+        let surface = if beside { Tone::Ground } else { Tone::Floating };
         let (title_size, line_size) = self.list_text();
         let (id, ix, picked) = (row.tab, row.place, row.front);
         // A helper that stands under its Manager's row (`sidebar_nest`) is 16 points in and has no branch sign: it hangs from its Manager.
@@ -1607,9 +1611,11 @@ impl Workspace {
         let unfurl = if renaming { None } else { self.side_unfurl(row, under_pointer, cx) };
         // The close, built only under the pointer (and never while the name is being typed): the one thing at the right of a row, and its box is the
         // 32 points that the old slot was, so the name gives way by that much while the pointer is on the row.
+        // It stands at the end of the title's line, in a box with no height of its own (the button is centred on the line and never makes it taller), so the second line under it keeps
+        // its right edge, where the time of every row ends, while the pointer is on the row.
         let close = (under_pointer && !renaming).then(|| {
-            div().relative().flex_none().w(px(32.0)).h_full().child(div().absolute().inset_0().flex().items_center().justify_end().child(probe::named(
-                controls::small_button(("side-close", id), assets::CLOSE, theme).on(Tone::Ground).lifted().on_click(cx.listener(
+            div().relative().flex_none().w(px(32.0)).h(px(0.0)).child(div().absolute().inset_0().flex().items_center().justify_end().child(probe::named(
+                controls::small_button(("side-close", id), assets::CLOSE, theme).on(surface).lifted().on_click(cx.listener(
                     move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.close_by_x(ix, window, cx);
@@ -1630,13 +1636,33 @@ impl Workspace {
                 move || format!("side-pr-{ix}"),
             )
         });
+        // A Manager's row ends with how many helpers it has and how many of them ask, and under the pointer the chevron that folds them with the close in the same place (`family_end`).
+        let (family, close) = match nest {
+            crate::sidebar_nest::Nest::Head(family) if !renaming => (Some(self.family_end(row, family, under_pointer, close, cx)), None),
+            _ => (None, close),
+        };
+        // What stands at the end of the title's line (the panes' chevron, the helpers, the close) stands in the line, so the second line under it is as wide as the row is and its
+        // time ends where the time of every row ends, with the pointer on the row or not.
         let words = div()
             .flex_1()
             .min_w_0()
             .flex()
             .flex_col()
             .justify_center()
-            .child(div().flex().items_center().gap(px(controls::XS)).child(div().flex_1().min_w_0().child(title)).children(pin).children(mute).children(more).children(pr))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::XS))
+                    .child(div().flex_1().min_w_0().child(title))
+                    .children(pin)
+                    .children(mute)
+                    .children(more)
+                    .children(pr)
+                    .children(unfurl)
+                    .children(family)
+                    .children(close),
+            )
             .when(state_line, |this| {
                 this.child(probe::named(
                     opening(
@@ -1704,15 +1730,13 @@ impl Workspace {
             .into_any_element(),
             None => mark,
         };
-        // A Manager's row ends with how many helpers it has and how many of them ask, and under the pointer the chevron that folds them.
-        let family = match nest {
-            crate::sidebar_nest::Nest::Head(family) if !renaming => Some(self.family_end(row, family, under_pointer, cx)),
-            _ => None,
-        };
         // The row is as high as the list has made it in this frame, and every row is as high as the form it is in (`parts`); a helper stands `NEST_IN` points in, and the hairline that
         // the helpers of a Manager hang from is drawn in the rows.
         let height = parts.row;
-        let guide = super::nest_rows::guide(nest, height, theme);
+        // A row that is lit has no piece of the connector: the line goes behind the band (`nest_rows`).
+        // The card of the eye keeps its rows `ROW_GAP` apart so that no two bands touch, and the stem runs on over that room (`Lane::apart`).
+        let lane = if beside { super::nest_rows::Lane::list() } else { super::nest_rows::Lane::list().apart(crate::design::card::ROW_GAP) };
+        let guide = super::nest_rows::connector(super::nest_rows::Part::of(nest), lane, surface, picked || selected || under_pointer || look.lit, theme);
         let body = div()
             .id(("side-tab", id))
             .relative()
@@ -1728,16 +1752,16 @@ impl Workspace {
             .cursor_pointer()
             // The rows chosen with the one in front: one flat step of the ground. The row in front has none of its own: its fill is the plate under the rows
             // (`side_plate`), which glides to it when another tab has come to the front.
-            .when(selected && !picked, |this| this.bg(design::selected(&theme, Tone::Ground)));
+            .when(selected && !picked, |this| this.bg(design::selected(&theme, surface)));
         // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame (it comes before the children, which it is under). The row in front is not
         // lit for it, except while the plate is still on its way to it: the pointer that picked the row is on it, and it keeps the look it had until the plate has come.
         let still = selected || (picked && !self.sidebar.plate.flying());
-        let body = controls::lit_on(body, ElementId::from(("side-tab", id)), still, design::R_CONTROL, Tone::Ground, &theme, window, cx);
+        let body = controls::lit_on(body, ElementId::from(("side-tab", id)), still, design::R_CONTROL, surface, &theme, window, cx);
         let body = body
             // The tab that the question of a close is about stands back while the card is up (`close_ask`, b3322).
             .when(self.close_ask_tab() == Some(id), |this| this.opacity(super::close_ask::DIM))
             // The row that a drop would add the tab under is lit, with its crown full.
-            .when(look.lit, |this| this.bg(design::selected(&theme, Tone::Ground)))
+            .when(look.lit, |this| this.bg(design::selected(&theme, surface)))
             .when_some(look.line, |this, after| this.child(Self::hook_line(ix, after, theme)))
             .when(look.crown != tab_hook::Crown::None, |this| this.child(Self::hook_crown(ix, look.crown, theme)))
             .when(!renaming, |this| {
@@ -1803,10 +1827,7 @@ impl Workspace {
             .when_some(card, |this, card| this.hoverable_tooltip(card))
             .children(guide)
             .child(mark)
-            .child(words)
-            .children(family)
-            .children(unfurl)
-            .children(close);
+            .child(words);
         let body = probe::named(body, move || format!("side-tab-{ix}"));
         // The row of the tab in front is the one stop of the Tab key that the list has, and the arrow keys are heard at it (`focus_areas.rs`).
         let body = if picked && !renaming {

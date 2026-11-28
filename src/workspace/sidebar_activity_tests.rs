@@ -3,7 +3,7 @@
 //! The numbers of where it opens, how far a hand must pull and where a pulled card may stand are logic and are checked as such; the windows are GPUI's test platform with stand-in
 //! panes, and ask what was drawn by the names that a script knows (`bar-activity`, `activity-card`, `activity-card-head`, `activity-card-close`, `side-tab-N`).
 
-use super::activity_card::{Held, KEPT_IN, PULL, WIDTH, carried, opens_at, pulled, wide_in};
+use super::activity_card::{Held, KEPT_IN, PULL, WIDTH, carried, left_in, opens_at, pulled, wide_in};
 use super::*;
 use crate::config::TabsLayout;
 use crate::wire::AgentState;
@@ -157,6 +157,20 @@ fn the_card_hangs_from_the_eye_between_the_margins_of_the_window_and_from_a_menu
     assert_eq!(wide_in(narrow), narrow - 2.0 * INSET);
     assert_eq!(opens_at(Some(150.0), narrow, top).0, INSET);
     assert_eq!(wide_in(10_000.0), WIDTH, "never wider than the card is");
+}
+
+#[test]
+fn a_card_of_the_eye_that_was_opened_in_a_wide_window_stays_in_a_window_made_narrower() {
+    let (left, _) = opens_at(Some(900.0), 1100.0, 40.0);
+    // In the window it opened in it is where it opened; in a narrow one it is between the margins, whole (his A1146e/f: the card stayed at its old place, off the window).
+    assert_eq!(left_in(left, false, 1100.0), left);
+    let narrow = 640.0;
+    let drawn = left_in(left, false, narrow);
+    assert!(drawn + wide_in(narrow) <= narrow, "the card ends inside the window: {drawn}");
+    assert!(drawn >= 0.0, "and begins inside it: {drawn}");
+    // One that a hand carried is left where the hand put it, as far as the window still keeps part of it.
+    assert_eq!(left_in(500.0, true, 1100.0), 500.0);
+    assert!(left_in(5000.0, true, narrow) < narrow, "a carried card does not leave the window altogether when it gets narrower");
 }
 
 #[test]

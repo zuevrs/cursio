@@ -69,6 +69,18 @@ pub(super) fn carried(held: Held, pointer: (f32, f32), window: (f32, f32)) -> (f
     (left.clamp(least, most), top.clamp(0.0, (window.1 - KEPT_IN).max(0.0)))
 }
 
+/// Where the left edge of the card is drawn in a window `window` wide: a card keeps the place it opened at, and a window made narrower than that place would leave it off the window, with no
+/// way to see it until the eye closes it. A card of the eye stays between the margins; one that a hand carried keeps `KEPT_IN` of itself in the window, as the hand may leave it.
+pub(super) fn left_in(left: f32, kept: bool, window: f32) -> f32 {
+    let wide = wide_in(window);
+    if kept {
+        let least = KEPT_IN - wide;
+        left.clamp(least, (window - KEPT_IN).max(least))
+    } else {
+        left.min((window - INSET - wide).max(INSET))
+    }
+}
+
 /// Where the card stands and how it came there.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Card {
@@ -250,7 +262,7 @@ impl Workspace {
             return None;
         }
         let theme = self.theme;
-        let (left, top) = card.at;
+        let (left, top) = (left_in(card.at.0, card.kept, size.0), card.at.1);
         let room = (size.1 - top - HEAD_ROOM - INSET).clamp(ROOM_LEAST, ROOM);
 
         // The head: its name, and the way out of a card that is kept. It is what a hand takes the card by.
@@ -284,7 +296,8 @@ impl Workspace {
         let rows = self.sidebar_rows(cx);
         let afters = self.sidebar_afters(&rows);
         let (sections, _) = self.sidebar_sections_with(true, &rows, false, cx);
-        let mut body = div().id("activity-card-body").flex().flex_col().max_h(px(room)).overflow_y_scroll();
+        // The rows keep `ROW_GAP` between them as the rows of every card do, so that the band of the row in front and the band of the row under the pointer never touch.
+        let mut body = div().id("activity-card-body").flex().flex_col().gap(px(crate::design::card::ROW_GAP)).max_h(px(room)).overflow_y_scroll();
         let (mut any, mut heading) = (false, 0);
         for section in &sections {
             for group in &section.groups {
