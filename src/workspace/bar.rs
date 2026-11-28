@@ -1221,6 +1221,9 @@ impl Workspace {
         let carried = doors.more == chrome_buttons::Home::Foot;
         // The right end's two groups stand in a capsule each unless the bar's buttons are over the heads (`bar_capsules.rs`, b3302) or the strip hides, where the buttons are one capsule (b3314).
         let in_capsules = self.right_buttons_in_capsules() && !capsules;
+        // A button that stands in a capsule is lit as a disc that runs round in it (`IconButton::in_plate`), in the capsule of its group and in the one capsule of a strip that hides alike: `in_capsules`
+        // says only whether the groups draw a capsule of their own, so what the buttons are told is this one (his A1151b: in the strip's capsule every one of them was lit as a rounded square).
+        let in_plate = in_capsules || capsules;
         // The clock of the Sessions panel is the strip's button (`build_horizontal_sessions_door`, his A983c): the plan gives it to the bar where the tabs are along the top, first after the
         // traffic lights, unless the person hid it (then it is a line of the one menu, `away` below). A window whose list is away has the plus and the way back in its capsule instead
         // (his A914c), and the list's own group `Earlier` is the door while the list stands in the layout, so the plan gives the bar none there.
@@ -1610,14 +1613,14 @@ impl Workspace {
                         "bar-capsule-actions",
                         in_capsules,
                         [
-                            draws.activity.then(|| self.activity_button(cx).into_any_element()),
-                            draws.palette.then(|| self.search_button_in("palette", in_capsules, cx).into_any_element()),
-                            draws.board.then(|| self.cockpit_strip(alerts, in_capsules, window, cx).into_any_element()),
+                            draws.activity.then(|| self.activity_button(in_plate, cx).into_any_element()),
+                            draws.palette.then(|| self.search_button_in("palette", in_plate, cx).into_any_element()),
+                            draws.board.then(|| self.cockpit_strip(alerts, in_plate, window, cx).into_any_element()),
                             // The strip's plus is the last button of the right group, as in Rex Beta's bar (the eye, the command, the plus), and stays where it is as the tabs come and go (b3931).
                             // It comes and goes with a strip that hides, as the tabs do.
                             (build_strip && new_tab_drawn && !strip_below).then(|| {
                                 let fade = (self.strip_hides() && !whole).then(|| self.strip_out()).filter(|out| *out < 1.0);
-                                self.strip_plus(in_capsules, fade, cx)
+                                self.strip_plus(in_plate, fade, cx)
                             }),
                         ],
                     ))
@@ -1627,8 +1630,8 @@ impl Workspace {
                         "bar-capsule-window",
                         in_capsules,
                         [
-                            draws.files.then(|| self.files_button_in(false, in_capsules, cx).into_any_element()),
-                            (!carried).then(|| self.more_button_in("bar-more", in_capsules, cx).into_any_element()),
+                            draws.files.then(|| self.files_button_in(false, in_plate, cx).into_any_element()),
+                            (!carried).then(|| self.more_button_in("bar-more", in_plate, cx).into_any_element()),
                         ],
                     ));
                 if capsules {

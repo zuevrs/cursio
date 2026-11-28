@@ -124,10 +124,13 @@ impl Workspace {
 
     /// The eye of the tabs along the top, at the left of the search in the bar: a press opens the card of what the agents do under it, or puts it away, and the eye is lit while the card
     /// is up. A right press offers to hide it, as every button of the bar does (`hide_on_right_press`), and a hidden eye is a line of the one menu that opens the card at the right end.
-    pub(in crate::workspace) fn activity_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// `in_plate` is whether it stands in a capsule of the bar's right end (`bar_capsules.rs`, `strip_capsules.rs`): there it is lit as the disc that the buttons beside it are, never as a
+    /// rounded square (his A1151b).
+    pub(in crate::workspace) fn activity_button(&self, in_plate: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (theme, open) = (self.theme, self.activity_card_open());
         probe::named(
             controls::bar_button("bar-activity", assets::EYE, theme)
+                .in_plate(in_plate)
                 .selected(open)
                 // Its card opens under it, so its tip keeps out of the card's way (`IconButton::opens_list`).
                 .opens_list(open)
