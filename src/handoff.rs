@@ -806,6 +806,55 @@ pub fn carried_from(text: &str) -> Option<Carried> {
     }
 }
 
+/// How many lines at the top of a brief are looked at for the line that says the session it came from (`push_head` writes it within the first nine, and an inline brief has the
+/// pointer's own sentences before them).
+const BRIEF_HEAD_LINES: usize = 20;
+/// How many bytes of a brief's file are read to find that line: its head is a few hundred.
+const BRIEF_HEAD_BYTES: u64 = 8 * 1024;
+
+/// The session that a brief says the work came from: the id in its line `- Came from: omp, session 01a2...` (`Brief::push_head`), read from the top of the markdown. None for
+/// a brief that names no session (the agent had not said one) and for a word that cannot be an id (`sessions::valid_session_id`: it is a word of a person's, not of the window).
+pub fn session_of_brief(markdown: &str) -> Option<String> {
+    markdown.lines().take(BRIEF_HEAD_LINES).find_map(|line| {
+        let (_, id) = line.strip_prefix("- Came from: ")?.rsplit_once(", session ")?;
+        let id = id.trim();
+        (crate::sessions::valid_session_id(id) && id.len() <= 200).then(|| id.to_string())
+    })
+}
+
+/// The sessions that the work of a Thread was continued from, read back out of the messages that stand above its own session, for a Thread that was continued before the
+/// window kept them (`chat_kept::Kept::carried`): each pointer among them (`carried_from`) names the brief of its own switch, and the brief's head says the session it came
+/// from. The oldest first, each once. A brief that is in the words of the pointer (an inline one) is read from them; one in a file is read only when the file is in `folder`
+/// (the one the briefs are saved in: the words of a message that look like a pointer send the window to no other file) and only its first bytes; one that is gone, or
+/// says no session, adds nothing.
+pub fn sessions_before<'a>(messages: impl IntoIterator<Item = &'a str>, folder: &Path) -> Vec<String> {
+    use std::io::Read as _;
+    let mut found: Vec<String> = Vec::new();
+    for text in messages {
+        let Some(pointer) = carried_from(text) else { continue };
+        let session = match pointer.file {
+            None => session_of_brief(text),
+            Some(file) => {
+                if file.parent() != Some(folder) {
+                    continue;
+                }
+                let mut head = Vec::new();
+                let read = std::fs::File::open(&file).and_then(|opened| opened.take(BRIEF_HEAD_BYTES).read_to_end(&mut head));
+                if read.is_err() {
+                    continue;
+                }
+                session_of_brief(&String::from_utf8_lossy(&head))
+            }
+        };
+        if let Some(session) = session
+            && !found.contains(&session)
+        {
+            found.push(session);
+        }
+    }
+    found
+}
+
 /// What stands between the pointer to a brief and the person's own words where a switch did not say the pointer at once (`workspace::quiet_switch`,
 /// `fix176_thread_across_agents` t7): the pointer goes as the first part of the person's next message. The line is for the agent, who reads it as
 /// the end of the brief; the window reads it as the place to cut the message in two, the card of the pointer and the person's words (`split_pointer`).
@@ -1922,6 +1971,8 @@ mod cluster_cut_tests;
 
 #[cfg(test)]
 mod carried_tests;
+#[cfg(test)]
+mod brief_session_tests;
 
 #[cfg(test)]
 mod pointer_asks_tests;

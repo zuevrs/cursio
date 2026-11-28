@@ -30,7 +30,7 @@ fn thread_with_a_row_above(cx: &mut TestAppContext, pane: PaneId) -> super::swit
 }
 
 fn rows_above(ws: &Workspace, pane: PaneId, cx: &gpui_kit::App) -> usize {
-    ws.panes[&pane].terminal.read(cx).held_above().map_or(0, |(rows, _)| rows.len())
+    ws.panes[&pane].terminal.read(cx).held_above().map_or(0, |(rows, _, _)| rows.len())
 }
 
 #[gpui_kit::test]

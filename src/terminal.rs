@@ -1007,6 +1007,11 @@ impl Terminal {
             },
         );
         let said_pointer = matches!(&event, chat::Event::User { text, queued: false, .. } if crate::handoff::split_pointer(text).is_some());
+        // The Thread's own first message, for a Thread whose file does not say which sessions it carries (`Across::carried_unknown`).
+        let first_words = match &event {
+            chat::Event::User { text, queued: false, .. } if self.across.carried_unknown => Some(text.clone()),
+            _ => None,
+        };
         // A refusal takes back the quiet line of the change it refused, a cut of the rows takes the lines that stood after the cut, and the settings that the agent says can change the
         // words of the line at the end (`ChatLog::hold_run_note`): the file follows them (`b987`).
         let may_take_notes = matches!(&event, chat::Event::Note { bad: true, .. } | chat::Event::Truncated { .. } | chat::Event::Settings { .. });
@@ -1054,6 +1059,9 @@ impl Terminal {
         }
         if said_pointer {
             self.pointer_said();
+        }
+        if let Some(text) = first_words {
+            self.carried_by_first_message(&text);
         }
         let new_session = changes_identity
             .then(|| self.chat.as_ref().and_then(|chat| chat.session.clone()))

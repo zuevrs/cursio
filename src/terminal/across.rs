@@ -20,8 +20,9 @@ pub(super) enum Title {
     Kept(String),
 }
 
-/// The rows above a Thread's session, each with the agent that said it, and the pointer that waits for the person's first words (`Terminal::held_above`).
-pub type HeldAbove = (Vec<(Item, String)>, Option<String>);
+/// The rows above a Thread's session, each with the agent that said it, the pointer that waits for the person's first words, and the sessions whose talk the rows carry
+/// (`Terminal::held_above`).
+pub type HeldAbove = (Vec<(Item, String)>, Option<String>, Vec<String>);
 
 /// What the window keeps of a Thread that went on with another agent.
 #[derive(Default)]
@@ -29,6 +30,12 @@ pub(super) struct Across {
     /// The rows above the agent's own session, each with the agent that said it (`chat_kept`): what the switch put (`Terminal::chat_put_by`, and the
     /// note of the switch) or what the file of the session gave back. They are put again where the session is told from its beginning.
     pub(super) above: Vec<(Item, String)>,
+    /// The sessions whose whole talk `above` carries, the oldest first: the ones this Thread was continued from (`carries_sessions`, `chat_kept::Kept::carried`). The lists of earlier
+    /// sessions leave them out while the pane is open (`Terminal::carried_sessions`), as the tab has what was said in them, and offer them again when it is closed.
+    carried: Vec<String>,
+    /// The file of the session that `load_above` read has no word of the sessions the Thread carries (a build before this wrote it), and the Thread's own first message has not been
+    /// heard yet: that message is the pointer to the brief of the switch that made the Thread, and the brief says the last session it went on from (`carried_by_first_message`).
+    pub(super) carried_unknown: bool,
     /// The session whose file holds `above` (a file is written once for each session, and again when the title is settled).
     filed: Option<String>,
     /// The session that `load_above` looked for a file of last, so that it is not looked for twice.
@@ -301,16 +308,57 @@ impl Terminal {
     /// The rows above the session and the pointer that waits for the person's first words, for the pane that takes this one's place where the other form begins
     /// anew (`Workspace::switch_form_with`, `Back::New`): no file of the agent holds them and none of the window's is of a session yet, so they go with the pane.
     pub fn held_above(&self) -> Option<HeldAbove> {
-        (!self.across.above.is_empty()).then(|| (self.across.above.clone(), self.across.pointer.clone()))
+        (!self.across.above.is_empty()).then(|| (self.across.above.clone(), self.across.pointer.clone(), self.across.carried.clone()))
     }
 
     /// What `held_above` gave: the Thread (or the screen that goes back to one) has the rows above its session, and they are put where the log is there and empty
     /// (a log that is made later takes them from `make_log`). They are filed with the session when it is told (`file_above`, at the `Hello`).
-    pub fn holds_above(&mut self, (rows, pointer): HeldAbove) {
+    pub fn holds_above(&mut self, (rows, pointer, carried): HeldAbove) {
         self.across.above = rows;
         self.across.pointer = pointer;
+        self.across.carried = carried;
         self.across.switched = true;
         self.put_above_again();
+    }
+
+    /// The sessions whose whole talk the rows above this pane's session carry, the oldest first: the lists of earlier sessions leave them out while the pane is open.
+    pub fn carried_sessions(&self) -> &[String] {
+        &self.across.carried
+    }
+
+    /// The sessions that a pane which takes this one's place goes on from: the ones this pane carried, and the session it is in itself, whose talk the new pane has from now on.
+    pub fn carried_if_replaced(&self) -> Vec<String> {
+        let mut ids = self.across.carried.clone();
+        if let Some(own) = self.session().map(str::trim).filter(|own| !own.is_empty()) {
+            ids.push(own.to_string());
+        }
+        crate::chat_kept::clean_carried(&ids)
+    }
+
+    /// This Thread went on from `sessions` (`Workspace::replace_chat_in_pane`): they are kept with the rows above, so that a window that is opened again, and a pane that this one is
+    /// let go of for, still know that the Thread has their talk. Filed with the session when it is told (`file_above`), or now when it is known.
+    pub fn carries_sessions(&mut self, sessions: Vec<String>) {
+        let sessions = crate::chat_kept::clean_carried(&sessions);
+        if sessions != self.across.carried {
+            self.across.carried = sessions;
+            self.save_above();
+        }
+    }
+
+    /// The Thread's own first message is heard (`Terminal::hears`), for a Thread whose file says nothing of the sessions it carries (`carried_unknown`): that message is the pointer to
+    /// the brief of the switch that made the Thread, and the brief says the session the work came from. The pointers among the rows above name the hops before it; this is the last
+    /// one, which no row above names. It is looked at once, whatever it says: what is said after it is the person's own words.
+    pub(super) fn carried_by_first_message(&mut self, text: &str) {
+        if !std::mem::take(&mut self.across.carried_unknown) {
+            return;
+        }
+        let last = handoff::sessions_before([text], &crate::config::data_dir().join("handoffs"));
+        if last.is_empty() {
+            return;
+        }
+        let mut sessions = self.across.carried.clone();
+        sessions.extend(last);
+        self.carries_sessions(sessions);
     }
 
     /// The log is told from its beginning again (`Event::Reset`): the rows above the session are put in the log that is made new.
@@ -350,7 +398,13 @@ impl Terminal {
             Title::Kept(title) => Some(title.clone()),
             Title::Free => None,
         };
-        let kept = crate::chat_kept::Kept { title, pointer: self.across.pointer.clone(), stale: self.across.stale.clone(), rows: self.across.above.clone() };
+        let kept = crate::chat_kept::Kept {
+            title,
+            pointer: self.across.pointer.clone(),
+            stale: self.across.stale.clone(),
+            rows: self.across.above.clone(),
+            carried: self.across.carried.clone(),
+        };
         if let Err(error) = crate::chat_kept::save(session, &kept) {
             eprintln!("cursio: the rows above a Thread could not be kept: {}", crate::io_words::why(&error));
         }
@@ -377,6 +431,16 @@ impl Terminal {
             }
         }
         self.across.pointer = kept.pointer;
+        // The sessions whose talk the rows carry: what the file says, or, in a file of a build that did not keep them, what the pointers among its rows say (their briefs name the
+        // session each switch came from), so that a Thread that went on before this still hides them from the lists.
+        self.across.carried_unknown = kept.carried.is_empty();
+        self.across.carried = if self.across.carried_unknown {
+            let waiting = self.across.pointer.as_deref().and_then(handoff::pointer_of_prelude);
+            let said = kept.rows.iter().filter_map(|(item, _)| user_text(item)).chain(waiting);
+            crate::chat_kept::clean_carried(&handoff::sessions_before(said, &crate::config::data_dir().join("handoffs")))
+        } else {
+            kept.carried
+        };
         // The name that the window before let go of is let go of by this one too: told again after the rows, it is the session's old name and no rename (`takes_title`).
         self.across.stale = kept.stale;
         // The field of this pane is a new one: it has not been given the words yet (`pointer_for_a_new_field`).
