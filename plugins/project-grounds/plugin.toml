@@ -1,7 +1,7 @@
 id = "project-grounds"
 name = "Project Grounds"
-version = "0.2.0"
-description = "Eight painted grounds for the empty Thread, each in three layers that drift as the pointer moves"
+version = "0.3.0"
+description = "Twelve painted grounds, each in three layers that drift as the pointer moves"
 kind = "luau"
 capabilities = ["places"]
 
@@ -17,7 +17,7 @@ kind = "choice"
 default = "normal"
 choices = ["off", "subtle", "normal", "deep"]
 
-# Each scene is a sky, far ridges and a near edge, from the back to the front. `parallax` is how far a layer of depth 1 would move, in points, with the pointer at the edge of the room,
+# Each scene is a sky, a far layer and a near one, from the back to the front. `parallax` is how far a layer of depth 1 would move, in points, with the pointer at the edge of the room,
 # and each layer moves its `depth` of that: the sky least and the near edge most. A number below zero moves them against the pointer, as the view from a window does.
 
 [[backgrounds]]
@@ -81,11 +81,11 @@ picture = "img/paper-sky.webp"
 depth = 0.2
 
 [[backgrounds.layers]]
-picture = "img/paper-far.png"
+picture = "img/paper-far.webp"
 depth = 0.5
 
 [[backgrounds.layers]]
-picture = "img/paper-near.png"
+picture = "img/paper-near.webp"
 depth = 0.8
 
 [[backgrounds]]
@@ -115,11 +115,11 @@ picture = "img/dunes-sky.webp"
 depth = 0.2
 
 [[backgrounds.layers]]
-picture = "img/dunes-far.png"
+picture = "img/dunes-far.webp"
 depth = 0.5
 
 [[backgrounds.layers]]
-picture = "img/dunes-near.png"
+picture = "img/dunes-near.webp"
 depth = 0.8
 
 [[backgrounds]]
@@ -154,4 +154,72 @@ depth = 0.5
 
 [[backgrounds.layers]]
 picture = "img/forest-near.png"
+depth = 0.8
+
+[[backgrounds]]
+id = "inkwash"
+name = "Ink Wash"
+parallax = { x = -16, y = -8 }
+
+[[backgrounds.layers]]
+picture = "img/inkwash-sky.webp"
+depth = 0.2
+
+[[backgrounds.layers]]
+picture = "img/inkwash-far.webp"
+depth = 0.5
+
+[[backgrounds.layers]]
+picture = "img/inkwash-near.webp"
+depth = 0.8
+
+[[backgrounds]]
+id = "cloudsea"
+name = "Cloud Sea"
+parallax = { x = -24, y = -11 }
+
+[[backgrounds.layers]]
+picture = "img/cloudsea-sky.webp"
+depth = 0.2
+
+[[backgrounds.layers]]
+picture = "img/cloudsea-far.webp"
+depth = 0.5
+
+[[backgrounds.layers]]
+picture = "img/cloudsea-near.webp"
+depth = 0.8
+
+[[backgrounds]]
+id = "lanterns"
+name = "Lanterns"
+parallax = { x = -26, y = -12 }
+
+[[backgrounds.layers]]
+picture = "img/lanterns-sky.webp"
+depth = 0.2
+
+[[backgrounds.layers]]
+picture = "img/lanterns-far.webp"
+depth = 0.5
+
+[[backgrounds.layers]]
+picture = "img/lanterns-near.webp"
+depth = 0.8
+
+[[backgrounds]]
+id = "city"
+name = "City"
+parallax = { x = -22, y = -10 }
+
+[[backgrounds.layers]]
+picture = "img/city-sky.webp"
+depth = 0.2
+
+[[backgrounds.layers]]
+picture = "img/city-far.webp"
+depth = 0.5
+
+[[backgrounds.layers]]
+picture = "img/city-near.webp"
 depth = 0.8

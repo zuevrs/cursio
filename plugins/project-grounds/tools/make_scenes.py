@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""Draws the pictures of the eight scenes of Project Grounds into ../img/.
+"""Draws the pictures of the twelve scenes of Project Grounds into ../img/.
 
 Each scene is three pictures from the back to the front: the sky (opaque: a soft gradient with a sun, a moon or stars, and a little grain), the far ridges (hazy and low in
 contrast, dissolving into the sky at their foot), and a near ridge or foreground shapes whose edge is the one hard line of the scene, so that it reads as depth. The two front
-pictures keep their alpha.
+pictures keep their alpha. The first eight are a sky, a few ridges and a near edge; the four that came after (Ink Wash, Cloud Sea, Lanterns and City) are each composed round the
+reading column of the empty Thread, with the interest at the two sides and at the top and a quiet middle and foot, and none of them copies another's work. Paper and Dunes were drawn
+again with more depth (cut sheets that cast shadows, dunes that have a lit face and a shaded one).
 
-Pillow is all it needs, and nothing is read but this file. Every random choice comes from a generator seeded with the name of the scene and of the picture, so the same call
+Pillow and numpy are all it needs, and nothing is read but this file. Every random choice comes from a generator seeded with the name of the scene and of the picture, so the same call
 draws the same pictures on every run.
 
-    python3 make_scenes.py                  draw all eight into ../img/
+    python3 make_scenes.py                  draw all twelve into ../img/
     python3 make_scenes.py night paper      draw these two
     python3 make_scenes.py --out DIR        draw into another folder
     python3 make_scenes.py --preview        also write NAME-preview.png, the three pictures laid over one another
@@ -20,6 +22,7 @@ import random
 import sys
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 WIDTH, HEIGHT = 1920, 1080
@@ -385,9 +388,23 @@ def layer_of(shapes):
     return layer
 
 
+def lit_slopes(line, reach, strength, side=1.0):
+    """A mask of the light on the slopes of a ridge or a dune that face the light: it is strongest where the edge `line` climbs toward the light (`side` is 1 for light that comes from the left, -1 from the right)
+    and fades `reach` pixels below the edge, so a dune has a bright face and a body, and a ridge has a lit flank, and not only a line along the top."""
+    padded = np.pad(np.array(line, dtype=np.float64), 24, mode="edge")
+    smoothed = np.convolve(padded, np.ones(49) / 49, mode="valid")
+    slope = np.gradient(smoothed) * -side
+    amount = np.clip((slope + 0.02) / 0.16, 0.0, 1.0)
+    amount = np.convolve(np.pad(amount, 40, mode="edge"), np.ones(81) / 81, mode="valid") * strength
+    depth = np.arange(HEIGHT, dtype=np.float64)[:, None] - np.array(line)[None, :]
+    mask = amount[None, :] * np.exp(-np.clip(depth, 0, None) / reach) * (depth >= 0)
+    return Image.fromarray(np.clip(np.rint(mask * 255), 0, 255).astype(np.uint8))
+
+
 def far_layer(rng, sky_stops, ridges):
     """The far layer of a scene from the list of ridges, each a dictionary: where it stands (`base`, `amp`, as shares of the height), how rough (`rough`), its colour (`tint`), how
-    hazy (`haze`), how long it keeps its colour under its edge and how long it takes to dissolve after that (`hold`, `fade`, shares of the height), and perhaps `tilt`, `trees`
+    hazy (`haze`), how long it keeps its colour under its edge and how long it takes to dissolve after that (`hold`, `fade`, shares of the height), and perhaps `tilt`, `lit` (the light on the
+    flank that faces it: `(colour, reach as a share of the height, strength, side)`), `trees`
     (`size` and `spacing` in pixels), `alpha`, `lift` (a share of the height by which the two ends are raised, headlands), and `foot` and `mirror` for a ridge that stands in
     water."""
     shapes = []
@@ -402,14 +419,24 @@ def far_layer(rng, sky_stops, ridges):
         foot = ridge["foot"] * HEIGHT if "foot" in ridge else None
         body, mask = far_ridge(sky_stops, line, trees, hexc(ridge["tint"]), ridge["haze"], ridge.get("hold", 0.05) * HEIGHT, ridge["fade"] * HEIGHT, ridge.get("alpha", 1.0), foot, ridge.get("mirror", 0.0))
         shapes.append((mask, body, None))
+        if "lit" in ridge:
+            colour, reach, strength, side = ridge["lit"]
+            light = ImageChops.multiply(mask, lit_slopes(line, reach * HEIGHT, strength, side))
+            shapes.append((light, rows([(0.0, hexc(colour, room=3) + (255.0,)), (1.0, hexc(colour, room=3) + (255.0,))], alpha=True), None))
     return layer_of(shapes)
+
+
+# The scenes whose far and near pictures are kept as lossless WebP: the same pixels in a file a third to four fifths smaller than a PNG of them. The first eight stay PNG, as they were drawn.
+WEBP_LAYERS = {"paper", "dunes", "inkwash", "cloudsea", "lanterns", "city"}
 
 
 def save(picture, path, sky=False, quality=94, lossless=False):
     """Writes the picture as what it is for: the sky is opaque and goes as a WebP (a dark one lossless, because the blocks of a lossy one show in a gradient that runs over only a few dozen
-    levels), a layer that has an alpha goes as a PNG."""
+    levels), a layer that has an alpha goes as a PNG, or as a lossless WebP where the name of the file says so (`WEBP_LAYERS`)."""
     if sky:
         picture.convert("RGB").save(path, "WEBP", lossless=lossless, quality=100 if lossless else quality, method=6)
+    elif path.suffix == ".webp":
+        picture.save(path, "WEBP", lossless=True, quality=100, method=6)
     else:
         picture.save(path, "PNG", optimize=True)
 
@@ -503,7 +530,30 @@ def dawn():
     return picture, far, near
 
 
+def paper_edge(rng, base, amp, tilt=0.0):
+    """The edge of a sheet of paper that has been torn along a line: a slow ridge, and a rough fine fibre on it that is a few pixels deep."""
+    slow = ridgeline(rng, base, amp, 0.52, tilt)
+    fine = ridgeline(rng, 0.0, 0.0045 * HEIGHT, 0.82)
+    return [y + fine[x] for x, y in enumerate(slow)]
+
+
+def paper_fibres(picture, rng, count):
+    """Short faint hairs, light and dark, over a paper picture (changed in place), such as the fibres of a handmade sheet: they are what makes it paper and not a gradient."""
+    sheet = Image.new("L", (WIDTH * 2, HEIGHT * 2), 128)
+    draw = ImageDraw.Draw(sheet)
+    for _ in range(count):
+        x, y = rng.uniform(0, WIDTH), rng.uniform(0, HEIGHT)
+        angle = rng.uniform(0, math.pi)
+        length = rng.uniform(8, 38)
+        level = rng.choice((116, 120, 124, 133, 137, 141))
+        draw.line([(x * 2, y * 2), ((x + math.cos(angle) * length) * 2, (y + math.sin(angle) * length) * 2)], fill=level, width=2)
+    fibres = sheet.resize((WIDTH, HEIGHT), Image.BOX).convert("RGB")
+    picture.paste(ImageChops.add(picture, fibres, 1.0, -128))
+
+
 def paper():
+    """Layers of cut paper in sage and cream under a pale sun: each ridge a torn sheet with a bright thin edge that casts a soft shadow on the sheet behind it, paper pines
+    along the two ends of the nearest, and a sky that is a sheet with fibres in it."""
     sky = stops_of((0.0, "#f1ece0"), (0.45, "#eee7d6"), (0.62, "#e8dfca"), (0.70, "#ddd3bc"), (1.0, "#d3c9b2"))
     sun = (1200, 330)
     picture = sky_of(
@@ -513,13 +563,35 @@ def paper():
         grain_of=3.4,
         rng=seeded("paper", "sky"),
     )
-    far = far_layer(seeded("paper", "far"), sky, [
-        dict(base=0.600, amp=0.050, rough=0.52, tint="#b9c0b8", haze=0.40, fade=0.20),
-        dict(base=0.660, amp=0.055, rough=0.55, tint="#a2ada3", haze=0.30, fade=0.23),
-        dict(base=0.720, amp=0.050, rough=0.58, tint="#8e9c91", haze=0.22, fade=0.25),
-    ])
-    line = ridgeline(seeded("paper", "near"), 0.835 * HEIGHT, 0.06 * HEIGHT, 0.55, tilt=-0.03 * HEIGHT)
-    near = layer_of([near_ridge(line, (), opaque((0.0, "#7c8c7d"), (0.55, "#6f7f71"), (1.0, "#657565")), rim=hexc("#fbf7ec", room=6), rim_thick=3, rim_share=0.7)])
+    paper_fibres(picture, seeded("paper", "fibres"), 5200)
+    shade = hexc("#5f6e62", room=9)
+
+    def sheet(shapes, line, body, rim, rim_thick, cast):
+        """Lays one sheet on the list: first the shadow it casts on what is behind it, then its body and the bright thin edge."""
+        mask = ground_mask(line)
+        lifted = Image.new("L", mask.size, 0)
+        lifted.paste(mask, (0, -cast))
+        shadow = scaled(ImageChops.subtract(lifted, mask).filter(ImageFilter.GaussianBlur(cast * 0.55)), 0.34)
+        shapes.append((shadow, rows([(0.0, whole(shade) + (255.0,)), (1.0, whole(shade) + (255.0,))], alpha=True), None))
+        shapes.append(near_ridge(line, (), body, rim=hexc("#fffdf6", room=6), rim_thick=rim_thick, rim_share=rim))
+
+    rng = seeded("paper", "far")
+    shapes = []
+    for base, amp, stops in (
+        (0.600, 0.050, ((0.0, "#cfd6cb"), (1.0, "#c3cbc0"))),
+        (0.665, 0.055, ((0.0, "#b9c4b9"), (1.0, "#adb9ae"))),
+        (0.730, 0.050, ((0.0, "#a4b3a6"), (1.0, "#98a89b"))),
+    ):
+        sheet(shapes, paper_edge(rng, base * HEIGHT, amp * HEIGHT), opaque(*stops), 0.8, 2, 7)
+    far = layer_of(shapes)
+    rng = seeded("paper", "near")
+    line = paper_edge(rng, 0.835 * HEIGHT, 0.06 * HEIGHT, tilt=-0.03 * HEIGHT)
+    pines = [polygon for polygon in treeline(line, rng, 120, 80, sink=24) if polygon[0][0] < 0.24 * WIDTH or polygon[0][0] > 0.78 * WIDTH]
+    shapes = []
+    sheet(shapes, line, opaque((0.0, "#7c8c7d"), (0.55, "#6f7f71"), (1.0, "#657565")), 0.9, 3, 10)
+    cut = polygons_mask(pines)
+    shapes.append((cut, rows(opaque((0.0, "#5f7262"), (1.0, "#4f6252"), room=1.7), alpha=True), None))
+    near = layer_of(shapes)
     return picture, far, near
 
 
@@ -558,6 +630,25 @@ def fjord():
     return picture, far, near
 
 
+def slip_line(rng, base, amp, widths, lean=0.72):
+    """The edge of a row of dunes with a long windward slope and a short slip face: each is `widths` wide (the least and the most) and up to `amp` tall, its crest `lean` of the way along it, so that the wind
+    can be seen in the shape, and the crests are a little rounded and a little rough."""
+    line = [float(base)] * WIDTH
+    x = -rng.uniform(0, widths[1])
+    while x < WIDTH:
+        width = rng.uniform(*widths)
+        height = amp * rng.uniform(0.55, 1.0)
+        for at in range(max(0, int(x)), min(WIDTH, int(x + width) + 1)):
+            share = min(1.0, max(0.0, (at - x) / width))
+            rise = (share / lean) ** 1.3 if share < lean else 1 - ((share - lean) / (1 - lean)) ** 0.75
+            line[at] = base - height * rise
+        x += width
+    padded = [line[0]] * 8 + line + [line[-1]] * 8
+    soft = [sum(padded[at:at + 17]) / 17 for at in range(WIDTH)]
+    texture = ridgeline(rng, 0.0, amp * 0.05, 0.5)
+    return [y + texture[at] for at, y in enumerate(soft)]
+
+
 def dunes_lines(rng, mask, base, count, gap, share):
     """Thin lines that follow a dune's edge down its side, as the wind leaves them: `count` copies of the edge, each `gap` pixels (and a little more each time) below the one before."""
     sheet = Image.new("L", (WIDTH * SUPER, HEIGHT * SUPER), 0)
@@ -570,6 +661,8 @@ def dunes_lines(rng, mask, base, count, gap, share):
 
 
 def dunes():
+    """Dunes in the last light: long windward slopes that the sun lights and short slip faces in shade, three hazy rows far off and two near, the crests sharp, under a low sun
+    in a sky from blue to peach."""
     sky = stops_of((0.0, "#3a4a70"), (0.30, "#6b7a9e"), (0.50, "#c9aeaa"), (0.60, "#eccaa0"), (0.665, "#f3d7ad"), (0.74, "#c99a79"), (1.0, "#84595a"))
     sun = (1040, 560)
     picture = sky_of(
@@ -579,22 +672,33 @@ def dunes():
         disks=[(sun, 58, hexc("#fff2d6"))],
         rng=seeded("dunes", "sky"),
     )
-    far = far_layer(seeded("dunes", "far"), sky, [
-        dict(base=0.640, amp=0.030, rough=0.40, tint="#dcab8c", haze=0.58, hold=0.06, fade=0.20),
-        dict(base=0.700, amp=0.040, rough=0.40, tint="#c78f77", haze=0.46, hold=0.07, fade=0.22),
-        dict(base=0.765, amp=0.045, rough=0.40, tint="#ab7160", haze=0.34, hold=0.08, fade=0.24),
-    ])
+    rng = seeded("dunes", "far")
+    glow = lambda colour: rows([(0.0, hexc(colour, room=3) + (255.0,)), (1.0, hexc(colour, room=3) + (255.0,))], alpha=True)
+    shapes = []
+    for base, amp, widths, tint, haze, hold, fade, lit in (
+        (0.655, 0.040, (260, 480), "#dcab8c", 0.60, 0.05, 0.20, ("#fff3e2", 0.040, 0.55)),
+        (0.715, 0.055, (320, 560), "#c78f77", 0.48, 0.06, 0.22, ("#ffeadb", 0.050, 0.65)),
+        (0.785, 0.070, (380, 640), "#ab7160", 0.36, 0.07, 0.24, ("#ffe6d2", 0.060, 0.75)),
+    ):
+        line = slip_line(rng, base * HEIGHT, amp * HEIGHT, widths)
+        body, mask = far_ridge(sky, line, (), hexc(tint), haze, hold * HEIGHT, fade * HEIGHT)
+        shapes.append((mask, body, None))
+        colour, reach, strength = lit
+        shapes.append((ImageChops.multiply(mask, lit_slopes(line, reach * HEIGHT, strength, 1.0)), glow(colour), None))
+    far = layer_of(shapes)
     rng = seeded("dunes", "near")
-    back = dune_line(rng, 0.84 * HEIGHT, 0.05 * HEIGHT, 2)
-    front = dune_line(rng, 0.95 * HEIGHT, 0.03 * HEIGHT, 1.5)
+    back = slip_line(rng, 0.865 * HEIGHT, 0.085 * HEIGHT, (420, 720))
+    front = slip_line(rng, 0.975 * HEIGHT, 0.070 * HEIGHT, (520, 900))
     back_mask, front_mask = ground_mask(back), ground_mask(front)
     shapes = [
-        near_ridge(back, (), opaque((0.0, "#a06a50"), (0.5, "#7c5040"), (1.0, "#5e3f35")), rim=hexc("#f4c08d", room=6), rim_thick=5, rim_share=0.62),
-        near_ridge(front, (), opaque((0.0, "#5c3c2e"), (0.5, "#46302a"), (1.0, "#352420")), rim=hexc("#d89a78", room=6), rim_thick=4, rim_share=0.45),
+        near_ridge(back, (), opaque((0.0, "#a06a50"), (0.5, "#7c5040"), (1.0, "#5e3f35")), rim=hexc("#f8cc9c", room=6), rim_thick=5, rim_share=0.70),
+        (ImageChops.multiply(back_mask, lit_slopes(back, 0.14 * HEIGHT, 0.95, 1.0)), glow("#ffe2c8"), None),
+        near_ridge(front, (), opaque((0.0, "#5c3c2e"), (0.5, "#46302a"), (1.0, "#352420")), rim=hexc("#e6a884", room=6), rim_thick=4, rim_share=0.55),
+        (ImageChops.multiply(front_mask, lit_slopes(front, 0.11 * HEIGHT, 0.90, 1.0)), glow("#ffd6ba"), None),
     ]
     layer = layer_of(shapes)
     wind = Image.new("RGBA", (WIDTH, HEIGHT), whole(hexc("#f0b890")) + (255,))
-    wind.putalpha(dunes_lines(rng, back_mask, back, 9, 17, 0.20))
+    wind.putalpha(dunes_lines(rng, back_mask, back, 6, 15, 0.20))
     layer = Image.alpha_composite(layer, wind)
     return picture, far, layer
 
@@ -644,8 +748,9 @@ def harbor():
         dict(base=0.590, amp=0.022, rough=0.45, tint="#a79fb0", haze=0.55, hold=0.03, fade=0.05, foot=waterline, mirror=0.22, lift=0.05),
         dict(base=0.600, amp=0.020, rough=0.45, tint="#8b869f", haze=0.45, hold=0.03, fade=0.05, foot=waterline + 0.004, mirror=0.26, lift=0.025),
     ])
+    # The hint line of the empty Thread runs along the waterline from the left edge of the reading column, so the boats stand to the right of it, with the sun, and none crosses a word.
     boats = []
-    for x, y, size in ((720, 0.609, 34), (1490, 0.611, 44), (410, 0.617, 60)):
+    for x, y, size in ((940, 0.609, 34), (1330, 0.617, 56), (1640, 0.611, 44)):
         boats += sailboat(x, y * HEIGHT, size)
     boat_body = rows([(0.0, hexc("#6d6a86", room=2.5) + (255.0,)), (1.0, hexc("#6d6a86", room=2.5) + (255.0,))], alpha=True)
     far = Image.alpha_composite(far, layer_of([(scaled(polygons_mask(boats), 0.92), boat_body, None)]))
@@ -677,13 +782,349 @@ def harbor():
     return picture, far, near
 
 
+def pine_branch(rng, start, end, bend, thick, reach):
+    """A mask of a pine branch in ink, from `start` to `end` (points in picture pixels) with its middle pushed `bend` pixels to one side: a stem that tapers from `thick`, short
+    twigs that leave it on both sides and each end in a fan of needles `reach` pixels long. Drawn at three times the size and brought down, so that every needle is smooth."""
+    sheet = Image.new("L", (WIDTH * SUPER, HEIGHT * SUPER), 0)
+    draw = ImageDraw.Draw(sheet)
+    (x0, y0), (x1, y1) = start, end
+    length = math.hypot(x1 - x0, y1 - y0)
+    nx, ny = -(y1 - y0) / length, (x1 - x0) / length
+    middle = ((x0 + x1) / 2 + nx * bend, (y0 + y1) / 2 + ny * bend)
+
+    def at(share):
+        return (
+            (1 - share) ** 2 * x0 + 2 * (1 - share) * share * middle[0] + share ** 2 * x1,
+            (1 - share) ** 2 * y0 + 2 * (1 - share) * share * middle[1] + share ** 2 * y1,
+        )
+
+    def stroke(a, b, width):
+        draw.line([(a[0] * SUPER, a[1] * SUPER), (b[0] * SUPER, b[1] * SUPER)], fill=255, width=max(1, int(round(width * SUPER))))
+
+    def fan(root, heading, size, count):
+        for number in range(count):
+            turn = heading + (number / max(count - 1, 1) - 0.5) * math.radians(rng.uniform(70, 100))
+            long = size * rng.uniform(0.7, 1.15)
+            tip = (root[0] + math.cos(turn) * long, root[1] + math.sin(turn) * long)
+            stroke(root, tip, rng.uniform(0.8, 1.25))
+
+    steps = 60
+    for number in range(steps):
+        stroke(at(number / steps), at((number + 1) / steps), thick * (1 - 0.8 * number / steps))
+    for number in range(1, 22):
+        share = 0.06 + 0.9 * number / 22
+        root = at(share)
+        ahead = at(min(1.0, share + 0.01))
+        along = math.atan2(ahead[1] - root[1], ahead[0] - root[0])
+        for side in (-1, 1):
+            if rng.random() < 0.22:
+                continue
+            heading = along + side * math.radians(rng.uniform(35, 70))
+            run = reach * rng.uniform(0.9, 1.7) * (1.15 - 0.7 * share)
+            tip = (root[0] + math.cos(heading) * run, root[1] + math.sin(heading) * run)
+            stroke(root, tip, max(1.0, thick * 0.32 * (1 - share)))
+            fan(tip, heading, reach, rng.randint(6, 9))
+    fan(at(1.0), math.atan2(y1 - at(0.97)[1], x1 - at(0.97)[0]), reach * 1.1, 11)
+    return sheet.resize((WIDTH, HEIGHT), Image.BOX)
+
+
+def crag(corners, rng, rough, depth=5):
+    """The points of a rock edge through `corners` (points in picture pixels): each side is halved `depth` times and every new middle is pushed off the side by a random amount that
+    is `rough` of the side's length, less at each halving, so that the edge is broken like a cliff and not drawn with a ruler."""
+    points = list(corners)
+    spread = rough
+    for _ in range(depth):
+        more = []
+        for (x0, y0), (x1, y1) in zip(points, points[1:]):
+            length = math.hypot(x1 - x0, y1 - y0)
+            nx, ny = -(y1 - y0) / max(length, 1e-9), (x1 - x0) / max(length, 1e-9)
+            push = rng.uniform(-1, 1) * spread * length
+            more += [(x0, y0), ((x0 + x1) / 2 + nx * push, (y0 + y1) / 2 + ny * push)]
+        points = more + [points[-1]]
+        spread *= 0.62
+    return points
+
+
+def brush_marks(edge, rng, count, reach, share):
+    """A mask of thin curved strokes that follow `edge` (a list of points) a little below it and shorter the lower they are, the marks that a brush leaves on a rock: `count` of them, up to
+    `reach` pixels under the edge, each as strong as up to `share` of white."""
+    sheet = Image.new("L", (WIDTH * SUPER, HEIGHT * SUPER), 0)
+    draw = ImageDraw.Draw(sheet)
+    for _ in range(count):
+        start = rng.randint(0, max(1, len(edge) - 40))
+        run = rng.randint(14, 34)
+        down = rng.uniform(10, reach)
+        points = []
+        for at in range(start, min(len(edge), start + run)):
+            x, y = edge[at]
+            points.append(((x + down * 0.35) * SUPER, (y + down) * SUPER))
+        if len(points) > 3:
+            draw.line(points, fill=int(255 * share * rng.uniform(0.5, 1.0)), width=int(SUPER * rng.uniform(1.0, 2.2)), joint="curve")
+    return sheet.resize((WIDTH, HEIGHT), Image.BOX)
+
+
+def inkwash():
+    """Ink on rice paper: a pale sheet with a small red sun, three ranks of mountains in thinning grey-blue wash that rise at the two sides and leave mist in the middle, and
+    the only dark of the scene in two corners, a pine branch at the top left and a rock of wash and brush marks at the bottom right."""
+    sky = stops_of((0.0, "#f4f0e6"), (0.50, "#f0e8d8"), (0.66, "#ece2cf"), (1.0, "#e6dac4"))
+    sun = (1570, 250)
+    picture = sky_of(
+        sky,
+        lights=[(sun, (300, 260), 190, hexc("#f6d9b4"), 0.50)] + streaks(((520, 250), 640, 18, "#d8d2c4", 0.22), ((1130, 400), 520, 14, "#d8d2c4", 0.18), ((420, 480), 420, 12, "#d8d2c4", 0.16)),
+        disks=[(sun, 36, (205.0, 74.0, 50.0))],
+        grain_of=3.0,
+        rng=seeded("inkwash", "sky"),
+    )
+    far = far_layer(seeded("inkwash", "far"), sky, [
+        dict(base=0.470, amp=0.080, rough=0.66, tint="#a8b3b7", haze=0.50, hold=0.04, fade=0.34, lift=0.20),
+        dict(base=0.560, amp=0.075, rough=0.64, tint="#8999a1", haze=0.38, hold=0.05, fade=0.32, lift=0.17),
+        dict(base=0.660, amp=0.070, rough=0.62, tint="#6b7f88", haze=0.26, hold=0.06, fade=0.30, lift=0.13),
+    ])
+    rng = seeded("inkwash", "near")
+    ink = opaque((0.0, "#2a373d"), (1.0, "#33424a"), room=8)
+    twig = pine_branch(rng, (-60, 70), (560, 235), -70, 7, 34)
+    twig = ImageChops.lighter(twig, pine_branch(rng, (-60, 260), (330, 360), -40, 5, 26))
+    edge = crag([(0.665 * WIDTH, HEIGHT + 30), (0.705 * WIDTH, 0.86 * HEIGHT), (0.775 * WIDTH, 0.745 * HEIGHT), (0.86 * WIDTH, 0.70 * HEIGHT), (WIDTH + 40, 0.60 * HEIGHT)], rng, 0.11)
+    rock = polygons_mask([edge + [(WIDTH + 40, HEIGHT + 30)]])
+    wash = opaque((0.0, "#a9b5b9"), (1.0, "#c9d1d3"))
+    near = layer_of([
+        (twig, rows(ink, alpha=True), None),
+        (rock, rows(wash, alpha=True), (rim_of(rock, 3, soft=0.6), hexc("#2a373d", room=8), 0.85)),
+        (brush_marks(edge, rng, 70, 190, 0.55), rows(ink, alpha=True), None),
+    ])
+    return picture, far, near
+
+
+def fbm(rng, across, octaves=6, gain=0.5, tall=0.5):
+    """Smooth noise, 0 to 1, the size of the picture: `octaves` sheets of random values brought up smoothly, the first with `across` cells from side to side and each next twice as fine and `gain` times as strong.
+    `tall` is how much taller than wide a cell is (under 1: stretched across, as a bank of cloud is)."""
+    total = np.zeros((HEIGHT, WIDTH), dtype=np.float32)
+    weight, norm = 1.0, 0.0
+    for octave in range(octaves):
+        cols = max(2, int(across * 2 ** octave))
+        rows = max(2, int(cols * HEIGHT / WIDTH / tall))
+        grid = np.array([[rng.random() for _ in range(cols + 2)] for _ in range(rows + 2)], dtype=np.float32)
+        total += weight * np.asarray(Image.fromarray(grid).resize((WIDTH, HEIGHT), Image.BICUBIC), dtype=np.float32)
+        norm += weight
+        weight *= gain
+    return np.clip(total / norm, 0.0, 1.0)
+
+
+def soft_cloud(rng, top, band, lit, body, shade, towards, sky_stops=None, haze=0.0, fade=1.6, across=3, thin=0.62, glow=None):
+    """A bank of cloud made of noise: its upper edge follows `top` (a height for every column) broken up by the noise, it is dense `band` pixels under the edge and dissolves below `fade` bands. Where the noise
+    thins toward the light (`towards`, a step in pixels, e.g. up and to the right) it is `lit`, in the middle it is `body`, and the far side and the belly of the bank are `shade`; the sky's colours are
+    mixed in by `haze`, and a `glow` (`(centre, half, colour, share)`) takes the colour toward the warmth of the sun round it."""
+    n = fbm(rng, across)
+    yy = np.arange(HEIGHT, dtype=np.float32)[:, None]
+    v = (yy - np.array(top, dtype=np.float32)[None, :]) / band
+    density = 0.42 * np.clip(v, -0.4, 1.3) + 1.0 * n
+    alpha = np.clip((density - thin) / 0.07, 0.0, 1.0)
+    alpha = alpha * alpha * (3 - 2 * alpha)
+    alpha *= 1 - np.clip((v - 1.0) / (fade - 1.0), 0.0, 1.0)
+    smoothed = np.asarray(Image.fromarray(np.clip(density * 190.0, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(5)), dtype=np.float32) / 190.0
+    step_y, step_x = int(towards[1]), int(towards[0])
+    padded = np.pad(smoothed, ((max(0, -step_y), max(0, step_y)), (max(0, -step_x), max(0, step_x))), mode="edge")
+    top_at, left_at = max(0, step_y), max(0, step_x)
+    ahead = padded[top_at:top_at + HEIGHT, left_at:left_at + WIDTH]
+    lit_by = np.clip(0.55 - 9.0 * (ahead - smoothed), 0.0, 1.0)
+    belly = np.clip((v - 0.35) / 0.9, 0.0, 1.0)
+    level = np.clip(lit_by * 1.15 - 0.45 * belly, 0.0, 1.0)
+    low = np.array(shade, dtype=np.float32)[None, None, :]
+    mid = np.array(body, dtype=np.float32)[None, None, :]
+    high = np.array(lit, dtype=np.float32)[None, None, :]
+    first = np.clip(level * 2, 0.0, 1.0)[:, :, None]
+    second = np.clip(level * 2 - 1, 0.0, 1.0)[:, :, None]
+    colour = low * (1 - first) + mid * first
+    colour = colour * (1 - second) + high * second
+    if sky_stops is not None and haze:
+        wash = np.array([whole(along(sky_stops, y / (HEIGHT - 1))) for y in range(HEIGHT)], dtype=np.float32)[:, None, :]
+        colour = colour * (1 - haze) + wash * haze
+    if glow is not None:
+        (cx, cy), (hx, hy), warm, share = glow
+        xx = np.arange(WIDTH, dtype=np.float32)[None, :]
+        near_sun = share * np.exp(-(((xx - cx) / hx) ** 2 + ((yy - cy) / hy) ** 2))
+        colour = colour * (1 - near_sun[:, :, None]) + np.array(warm, dtype=np.float32)[None, None, :] * near_sun[:, :, None]
+    return Image.fromarray(np.clip(np.rint(np.dstack([colour, alpha * 255.0])), 0, 255).astype(np.uint8))
+
+
+def cloudsea():
+    """A sea of cloud at sunrise seen from above: a sky from blue to peach with the sun low at the right and a far range of peaks, and banks of soft cloud, each nearer one
+    whiter, lowest in the middle where the words are and tall at the two sides."""
+    sky = stops_of((0.0, "#c3d8f6"), (0.38, "#dde3f7"), (0.58, "#f5e4e6"), (0.76, "#fbe0cb"), (1.0, "#fbe8d6"))
+    sun = (1400, 520)
+    picture = sky_of(
+        sky,
+        lights=[(sun, (560, 320), 300, hexc("#ffd2a8"), 0.66), (sun, (170, 130), 110, hexc("#fff0dc", room=3), 0.85)] + streaks(((520, 300), 700, 20, "#ffffff", 0.30), ((1120, 190), 520, 14, "#ffffff", 0.24)),
+        disks=[(sun, 34, hexc("#fffaf1", room=3))],
+        grain_of=2.4,
+        rng=seeded("cloudsea", "sky"),
+    )
+    rng = seeded("cloudsea", "far")
+
+    def levels(base, dip, lift):
+        """A height for each column: `base` of the picture's height, `dip` lower in the middle and `lift` higher at the two ends."""
+        return [HEIGHT * (base + dip * (1 - abs(x / (WIDTH - 1) * 2 - 1) ** 1.6) - lift * abs(x / (WIDTH - 1) * 2 - 1) ** 1.6) for x in range(WIDTH)]
+
+    peaks = ridgeline(rng, 0.50 * HEIGHT, 0.10 * HEIGHT, 0.6)
+    peaks = [y - 0.20 * HEIGHT * smooth((0.36 - x / WIDTH) / 0.36) for x, y in enumerate(peaks)]
+    body, mask = far_ridge(sky, peaks, (), hexc("#9fb0d8"), 0.40, 0.05 * HEIGHT, 0.20 * HEIGHT)
+    far = layer_of([(mask, body, None)])
+    for base, dip, lift, lit, body, shade, haze, across in (
+        (0.60, 0.03, 0.07, "#fff4ea", "#e6e4f4", "#c9cbe8", 0.40, 5),
+        (0.68, 0.03, 0.09, "#fffaf0", "#eeeaf6", "#cfcbe6", 0.25, 6),
+    ):
+        bank = soft_cloud(rng, levels(base, dip, lift), 0.20 * HEIGHT, whole(hexc(lit, room=3)), whole(hexc(body, room=1.5)), whole(hexc(shade, room=2.2)), (10, -10), sky, haze, across=across, glow=(sun, (700, 260), whole(hexc("#ffd9b8", room=1.2)), 0.55))
+        far = Image.alpha_composite(far, bank)
+    rng = seeded("cloudsea", "near")
+    near = soft_cloud(rng, levels(0.80, 0.07, 0.11), 0.22 * HEIGHT, whole(hexc("#fffbf4", room=3)), whole(hexc("#f2eef8", room=1.5)), whole(hexc("#d3cde8", room=2.2)), (12, -12), across=7, thin=0.60, glow=(sun, (800, 300), whole(hexc("#ffd9b8", room=1.2)), 0.45))
+    return picture, far, near
+
+
+def lantern(layer, centre, size, glow, rng, crisp=True):
+    """One sky lantern laid on `layer` (an RGBA picture, changed in place): a soft halo of warm light round it, and, when `crisp`, the paper body, a rounded shape that is deeper orange at the top and bright where
+    the flame is, with a core. `size` is its width in pixels; a lantern that is not `crisp` is out of focus, a soft round of light and no more (the bokeh of a lantern that is near)."""
+    x, y = centre
+    halo = scaled(blob(centre, (size * 1.5, size * 1.7), size * 1.3), glow * (0.0 if size < 8 else 0.42))
+    light = Image.new("RGBA", (WIDTH, HEIGHT), whole(hexc("#ff9a48", room=40)) + (255,))
+    light.putalpha(halo)
+    layer.alpha_composite(light)
+    if not crisp:
+        soft = Image.new("RGBA", (WIDTH, HEIGHT), whole(hexc("#ffb060", room=40)) + (255,))
+        soft.putalpha(scaled(blob(centre, (size * 0.50, size * 0.50), size * 0.30), glow * 0.34))
+        layer.alpha_composite(soft)
+        return
+    half = size / 2
+    body = Image.new("L", (WIDTH * SUPER, HEIGHT * SUPER), 0)
+    draw = ImageDraw.Draw(body)
+    top = (x - half * 0.92, y - size * 0.62, x + half * 0.92, y + size * 0.05)
+    draw.ellipse([value * SUPER for value in top], fill=255)
+    draw.polygon([((x - half * 0.92) * SUPER, (y - size * 0.30) * SUPER), ((x + half * 0.92) * SUPER, (y - size * 0.30) * SUPER), ((x + half * 0.50) * SUPER, (y + size * 0.42) * SUPER), ((x - half * 0.50) * SUPER, (y + size * 0.42) * SUPER)], fill=255)
+    body = body.resize((WIDTH, HEIGHT), Image.BOX)
+    paper = rows([(0.0, whole(hexc("#e8741f", room=30)) + (255,)), (1.0, whole(hexc("#e8741f", room=30)) + (255,))], alpha=True)
+    paper.putalpha(body)
+    layer.alpha_composite(paper)
+    flame = Image.new("RGBA", (WIDTH, HEIGHT), whole(hexc("#ffd37a", room=40)) + (255,))
+    flame.putalpha(ImageChops.multiply(body, blob((x, y + size * 0.22), (size * 0.34, size * 0.40), size * 0.22)))
+    layer.alpha_composite(flame)
+    core = Image.new("RGBA", (WIDTH, HEIGHT), whole(hexc("#fff3c4", room=60)) + (255,))
+    core.putalpha(scaled(blob((x, y + size * 0.26), (size * 0.12, size * 0.14), size * 0.07), 0.95))
+    layer.alpha_composite(core)
+
+
+def lanterns():
+    """A night of sky lanterns let go from the hills: a deep blue sky with a few stars and a warmth at the foot, hazy far hills with tiny lights climbing out of them, and
+    lanterns, sharp or out of focus, rising up the two sides and leaving the middle dark."""
+    sky = stops_of((0.0, "#04061a"), (0.30, "#0a1034"), (0.58, "#1e2a68"), (0.74, "#4a2f5e"), (0.86, "#5a2f3a"), (1.0, "#0a0a18"))
+    picture = sky_of(
+        sky,
+        lights=[((960, 800), (800, 200), 200, hexc("#a8503a"), 0.34), ((300, 760), (420, 200), 180, hexc("#9a4a4a"), 0.22), ((1620, 760), (420, 200), 180, hexc("#9a4a4a"), 0.22)],
+        stars=(300, hexc("#dfe7ff", room=40), 440, [], 0.9),
+        rng=seeded("lanterns", "sky"),
+    )
+    rng = seeded("lanterns", "far")
+    far = far_layer(rng, sky, [
+        dict(base=0.70, amp=0.05, rough=0.58, tint="#2c2a58", haze=0.42, fade=0.24, lift=0.10),
+        dict(base=0.76, amp=0.05, rough=0.58, tint="#1a1a3c", haze=0.30, fade=0.24, lift=0.08),
+    ])
+    for _ in range(90):
+        side = rng.random() < 0.5
+        x = rng.uniform(0.02, 0.34) * WIDTH if side else rng.uniform(0.66, 0.98) * WIDTH
+        y = rng.uniform(0.22, 0.72) * HEIGHT
+        lantern(far, (x, y), rng.uniform(4, 9), rng.uniform(0.25, 0.5), rng, crisp=True)
+    rng = seeded("lanterns", "near")
+    line = ridgeline(rng, 0.90 * HEIGHT, 0.04 * HEIGHT, 0.55, tilt=-0.03 * HEIGHT)
+    near = layer_of([near_ridge(line, (), opaque((0.0, "#070812"), (1.0, "#04050c")), rim=hexc("#c8683a", room=8), rim_thick=3, rim_share=0.5)])
+    for centre, size, glow, crisp in (
+        ((250, 360), 44, 0.55, True), ((470, 210), 34, 0.50, True), ((120, 640), 90, 0.40, False), ((410, 520), 32, 0.45, True), ((330, 80), 70, 0.30, False),
+        ((1610, 300), 46, 0.55, True), ((1440, 120), 32, 0.50, True), ((1790, 560), 84, 0.40, False), ((1500, 470), 30, 0.45, True), ((1700, 150), 60, 0.35, False), ((1330, 330), 26, 0.40, True),
+    ):
+        lantern(near, centre, size, glow, rng, crisp)
+    return picture, far, near
+
+
+def skyline(rng, floor, height_at, widths, windows=None, scale=1.0):
+    """The buildings of a street seen from far off, side by side from the left edge to the right: each `widths` wide (the least and the most), as tall as `height_at` (a function of its middle, 0 to 1 across)
+    says give or take a fifth, some with a step near the top, some with a mast and a red light or a tank, and, when `windows` (`(chance of a lit one, colours)`) is given, rows of windows. Returns the polygons of
+    the bodies, the windows `(x, y, w, h, colour)` and the lights of the masts `(x, y)`; `scale` makes the windows and their spacing smaller for a skyline that is far."""
+    bodies, panes, lamps = [], [], []
+    x = -rng.uniform(0, 40)
+    while x < WIDTH:
+        width = rng.uniform(*widths)
+        tall = height_at((x + width / 2) / WIDTH) * rng.uniform(0.8, 1.2)
+        top = floor - tall
+        bodies.append([(x, floor + 4), (x, top), (x + width, top), (x + width, floor + 4)])
+        if rng.random() < 0.45 and width > 60:
+            inset = width * rng.uniform(0.15, 0.3)
+            rise = rng.uniform(14, 40)
+            bodies.append([(x + inset, top), (x + inset, top - rise), (x + width - inset, top - rise), (x + width - inset, top)])
+            top -= rise
+        if rng.random() < 0.30:
+            mast = x + width * rng.uniform(0.3, 0.7)
+            reach = rng.uniform(40, 110)
+            bodies.append([(mast - 1.2, top), (mast - 0.6, top - reach), (mast + 0.6, top - reach), (mast + 1.2, top)])
+            lamps.append((mast, top - reach))
+        elif rng.random() < 0.25 and width > 50:
+            tank = x + width * rng.uniform(0.25, 0.6)
+            bodies.append([(tank, top), (tank, top - 16), (tank + 18, top - 16), (tank + 18, top)])
+            bodies.append([(tank - 2, top - 16), (tank + 9, top - 28), (tank + 20, top - 16)])
+        if windows and width > 64:
+            chance, colours = windows
+            chance *= rng.uniform(0.4, 1.5)
+            across, down = 15 * scale, 20 * scale
+            for column in range(int((width - 12) // across)):
+                for row in range(int((floor - top - 40) // down)):
+                    if rng.random() < chance:
+                        px = x + 8 + column * across
+                        py = top + 14 + row * down
+                        if py + 10 < HEIGHT * 0.84:
+                            panes.append((px, py, 7 * scale, 10 * scale, rng.choice(colours)))
+        x += width + rng.uniform(0, 6)
+    return bodies, panes, lamps
+
+
+def city():
+    """A city across a river at the blue hour: a sky from night blue to a band of plum and rose at the foot, a far skyline in haze with a few lit windows, and near towers with
+    lit windows and red lights on their masts at the two sides, stepping down to a low dark middle."""
+    sky = stops_of((0.0, "#04061a"), (0.34, "#0a1236"), (0.60, "#1a2c66"), (0.74, "#4a2d68"), (0.86, "#7a3a5c"), (1.0, "#0a0a18"))
+    picture = sky_of(
+        sky,
+        lights=[((960, 880), (900, 160), 160, hexc("#b84a68"), 0.38), ((960, 760), (700, 200), 200, hexc("#5a3a8a"), 0.30)],
+        stars=(160, hexc("#dfe7ff", room=40), 380, [], 0.8),
+        rng=seeded("city", "sky"),
+    )
+    rng = seeded("city", "far")
+    far = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    glints = [whole(hexc("#ffd27a", room=40)), whole(hexc("#ffb55a", room=40)), whole(hexc("#9fd0ff", room=30))]
+    for floor, reach, tint, haze, fade, chance in ((0.78, 0.36, "#3a3466", 0.50, 0.24, 0.05), (0.84, 0.30, "#272450", 0.32, 0.24, 0.07)):
+        bodies, panes, lamps = skyline(rng, floor * HEIGHT, lambda at, reach=reach: HEIGHT * reach * (0.30 + 0.70 * abs(at * 2 - 1) ** 1.1), (40, 100), windows=(chance, glints), scale=0.55)
+        mask = polygons_mask(bodies)
+        body = far_ridge(sky, [HEIGHT * (floor - reach)] * WIDTH, (), hexc(tint), haze, 0.04 * HEIGHT, fade * HEIGHT, 1.0)[0]
+        body.putalpha(ImageChops.multiply(body.getchannel("A"), mask))
+        far = Image.alpha_composite(far, body)
+        draw = ImageDraw.Draw(far)
+        for px, py, w, h, colour in panes:
+            draw.rectangle((px, py, px + w, py + h), fill=colour + (200,))
+        for lx, ly in lamps:
+            draw.ellipse((lx - 1, ly - 1, lx + 1, ly + 1), fill=whole(hexc("#ff3a2a", room=40)) + (255,))
+    rng = seeded("city", "near")
+    bodies, panes, lamps = skyline(rng, 0.97 * HEIGHT, lambda at: HEIGHT * (0.12 + 0.62 * smooth((abs(at * 2 - 1) - 0.42) / 0.58)), (80, 190), windows=(0.20, [whole(hexc("#ffd27a", room=60)), whole(hexc("#ffb55a", room=60)), whole(hexc("#fff0c0", room=60)), whole(hexc("#9fd0ff", room=50))]))
+    mask = polygons_mask(bodies)
+    near = layer_of([(mask, rows(opaque((0.0, "#0a0e1e"), (0.55, "#070a16"), (1.0, "#04060d")), alpha=True), (rim_of(mask, 2, soft=0.5), hexc("#a85a82", room=10), 0.40))])
+    draw = ImageDraw.Draw(near)
+    for px, py, w, h, colour in panes:
+        draw.rectangle((px, py, px + w, py + h), fill=colour + (255,))
+    for lx, ly in lamps:
+        draw.ellipse((lx - 2, ly - 2, lx + 2, ly + 2), fill=whole(hexc("#ff3a2a", room=60)) + (255,))
+    return picture, far, near
+
+
 # What the sky of a scene is saved at (a WebP): the paper has the most grain on the lightest ground, which a lower number turns into patches.
 QUALITY = {"paper": 96}
 
-# The look each scene is drawn for: the four that are dusk or night are for a dark look, and the four that are made of daylight for a light one. In the other look a scene shows quietly.
-LOOK_OF = {"dawn": "light", "dusk": "dark", "night": "dark", "paper": "light", "fjord": "dark", "dunes": "light", "harbor": "light", "forest": "dark"}
+# The look each scene is drawn for: the six that are dusk or night are for a dark look, and the six that are made of daylight for a light one. In the other look a scene shows quietly.
+LOOK_OF = {"dawn": "light", "dusk": "dark", "night": "dark", "paper": "light", "fjord": "dark", "dunes": "light", "harbor": "light", "forest": "dark", "inkwash": "light", "cloudsea": "light", "lanterns": "dark", "city": "dark"}
 
-SCENES = {"dawn": dawn, "dusk": dusk, "night": night, "paper": paper, "fjord": fjord, "dunes": dunes, "forest": forest, "harbor": harbor}
+SCENES = {"dawn": dawn, "dusk": dusk, "night": night, "paper": paper, "fjord": fjord, "dunes": dunes, "forest": forest, "harbor": harbor, "inkwash": inkwash, "cloudsea": cloudsea, "lanterns": lanterns, "city": city}
 
 
 def preview(sky, far, near):
@@ -713,11 +1154,12 @@ def main():
         SATURATE = SATURATE_OF.get(name, SATURATE_ALL)
         sky, far, near = SCENES[name]()
         save(sky, arguments.out / f"{name}-sky.webp", sky=True, quality=QUALITY.get(name, 94), lossless=LOOK == "dark")
-        save(far, arguments.out / f"{name}-far.png")
-        save(near, arguments.out / f"{name}-near.png")
+        kind = "webp" if name in WEBP_LAYERS else "png"
+        save(far, arguments.out / f"{name}-far.{kind}")
+        save(near, arguments.out / f"{name}-near.{kind}")
         if arguments.preview:
             preview(sky, far, near).save(arguments.out / f"{name}-preview.png")
-        sizes = [(arguments.out / f"{name}-{part}.{kind}").stat().st_size for part, kind in (("sky", "webp"), ("far", "png"), ("near", "png"))]
+        sizes = [(arguments.out / f"{name}-{part}.{ext}").stat().st_size for part, ext in (("sky", "webp"), ("far", kind), ("near", kind))]
         print(f"{name}: sky {sizes[0]} far {sizes[1]} near {sizes[2]} bytes")
 
 

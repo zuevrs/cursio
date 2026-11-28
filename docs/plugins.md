@@ -127,9 +127,9 @@ A script that runs past its deadline is stopped at the next call or loop of the 
 
 ## An example to copy
 
-The folder [`plugins/project-grounds`](../plugins/project-grounds/plugin.toml) is a plugin that comes with Cursio. It gives the empty Thread a choice of grounds: eight painted scenes, each in three layers (a sky, far ridges and a near edge) that drift a little against the pointer. The row `Scene parallax`, under the background in Settings, Appearance, says how far (Off, Subtle, Normal or Deep): it is the choice `parallax` in the plugin's own `[[settings]]`, and the step that a person picks is kept in `[plugin.project-grounds]`. It also has a few lines of Luau that choose a ground for a project. A project that is named in `grounds.luau` gets the scene that is written there, and any other gets one by the letters of its folder's name, so a project keeps its ground from one day to the next.
+The folder [`plugins/project-grounds`](../plugins/project-grounds/plugin.toml) is a plugin that comes with Cursio. It gives the empty Thread a choice of grounds: twelve painted scenes, each in three layers (a sky, a far layer and a near one) that drift a little against the pointer. The row `Scene parallax`, under the background in Settings, Appearance, says how far (Off, Subtle, Normal or Deep): it is the choice `parallax` in the plugin's own `[[settings]]`, and the step that a person picks is kept in `[plugin.project-grounds]`. It also has a few lines of Luau that choose a ground for a project. A project that is named in `grounds.luau` gets the scene that is written there, and any other gets one by the letters of its folder's name, so a project keeps its ground from one day to the next.
 
-The files are `plugin.toml` (eight scenes of three layers), [`init.luau`](../plugins/project-grounds/init.luau) (the function `ground_for`) and [`grounds.luau`](../plugins/project-grounds/grounds.luau) (the choice, loaded with `require("grounds")`). The pictures are in `img/`, and `tools/make_scenes.py` draws them again, the same each time (it needs Python with Pillow, and the app does not carry it). Dusk, night, fjord and forest are painted for a dark look, and dawn, paper, dunes and harbor for a light one: the window veils a scene until the words of the Thread read on it, so a picture that is bright in a dark look, or dark in a light one, shows only faintly. Check the plugin, and ask for the ground of a project:
+The files are `plugin.toml` (twelve scenes of three layers), [`init.luau`](../plugins/project-grounds/init.luau) (the function `ground_for`) and [`grounds.luau`](../plugins/project-grounds/grounds.luau) (the choice, loaded with `require("grounds")`). The pictures are in `img/`, and `tools/make_scenes.py` draws them again, the same each time (it needs Python with Pillow and numpy, and the app does not carry it). Dusk, night, fjord, forest, lanterns and city are painted for a dark look, and dawn, paper, dunes, harbor, ink wash and cloud sea for a light one: the window veils a scene until the words of the Thread read on it, so a picture that is bright in a dark look, or dark in a light one, shows only faintly. Check the plugin, and ask for the ground of a project:
 
 ```sh
 cursio plugin check plugins/project-grounds --call ground_for --with '{"name":"api","path":"/work/api"}'
@@ -138,17 +138,21 @@ cursio plugin check plugins/project-grounds --call ground_for --with '{"name":"a
 It prints this. The time and the memory on the `loaded` line, and the weight of each scene's pictures, differ when the pictures are drawn again, and a Cursio older than `0.1.0-alpha.6` adds a line that begins with `note` and says the plugin needs a newer one. The check goes on all the same.
 
 ```text
-Project Grounds 0.2.0 (project-grounds): Luau code, which runs in the window and starts no program
+Project Grounds 0.3.0 (project-grounds): Luau code, which runs in the window and starts no program
   loaded   init.luau, grounds.luau in 1 ms, 703 KiB held
   called   ground_for({"name":"api","path":"/work/api"}) gave {"key":"project-grounds/dusk","scene":"dusk"}
   scene    dawn (Dawn): 3 layers, 159286 bytes
   scene    dusk (Dusk): 3 layers, 768287 bytes
   scene    night (Night): 3 layers, 762716 bytes
-  scene    paper (Paper): 3 layers, 285458 bytes
+  scene    paper (Paper): 3 layers, 299580 bytes
   scene    fjord (Fjord): 3 layers, 861049 bytes
-  scene    dunes (Dunes): 3 layers, 86083 bytes
-  scene    harbor (Harbor): 3 layers, 70061 bytes
+  scene    dunes (Dunes): 3 layers, 125534 bytes
+  scene    harbor (Harbor): 3 layers, 69045 bytes
   scene    forest (Forest): 3 layers, 905125 bytes
+  scene    inkwash (Ink Wash): 3 layers, 236104 bytes
+  scene    cloudsea (Cloud Sea): 3 layers, 487762 bytes
+  scene    lanterns (Lanterns): 3 layers, 824256 bytes
+  scene    city (City): 3 layers, 650628 bytes
 ok
 ```
 

@@ -17,8 +17,9 @@ use crate::testkit::scratch::Scratch;
 /// The programs that the repository keeps beside the plugins of Luau code: none of them comes with the app, because a program is started by a person's say-so and never by the app's.
 const PROGRAMS: [&str; 3] = ["open-prs", "test-watch", "reviewer"];
 
-/// Together, what the pictures of the plugins that come with the app may weigh.
-const PICTURES_TOGETHER: u64 = 6 * 1024 * 1024;
+/// Together, what the pictures of the plugins that come with the app may weigh: ten mebibytes, where it was six, since the app carries twenty-eight scenes now (the twelve painted ones of
+/// project-grounds and the sixteen of open-scenes), which weigh a little under eight.
+const PICTURES_TOGETHER: u64 = 10 * 1024 * 1024;
 
 /// The least a picture of a scene is across and down, so that it covers a pane of an ordinary window without being blown up.
 const AT_LEAST: (u32, u32) = (1600, 900);
@@ -120,7 +121,7 @@ fn every_scene_of_a_plugin_that_comes_with_the_app_has_its_layers_and_each_pictu
 }
 
 #[test]
-fn the_pictures_of_the_plugins_that_come_with_the_app_weigh_less_than_six_mebibytes_together() {
+fn the_pictures_of_the_plugins_that_come_with_the_app_weigh_less_than_ten_mebibytes_together() {
     let mut together = 0;
     for name in shipped() {
         let dir = plugins().join(&name);

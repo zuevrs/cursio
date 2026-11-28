@@ -48,7 +48,7 @@ fn the_example_loads_whole_with_its_scenes_and_draws_no_panel_and_no_chip() {
     for kept in ["dawn", "dusk", "night", "paper"] {
         assert!(scenes.iter().any(|(id, _)| *id == kept), "{kept} is a ground that a project may be given, and stays: {scenes:?}");
     }
-    assert!(scenes.len() >= 8 && scenes.iter().all(|(_, layers)| *layers == 3), "eight scenes or more, each of a sky, far ridges and a near edge: {scenes:?}");
+    assert!(scenes.len() >= 12 && scenes.iter().all(|(_, layers)| *layers == 3), "twelve scenes or more, each of a sky, a far layer and a near one: {scenes:?}");
     assert_eq!(report.files.len(), 2, "the entry and the module that it requires: {:?}", report.files);
     assert!(report.places.is_empty(), "a plugin that is installed for a ground puts no chip on every pane");
     assert!(report.panels.is_empty(), "a plugin that comes with the app is on in every window, and puts no panel in any of them: {:?}", report.panels);
@@ -56,20 +56,25 @@ fn the_example_loads_whole_with_its_scenes_and_draws_no_panel_and_no_chip() {
 
 #[test]
 fn the_example_gives_a_project_the_ground_it_is_named_for_and_otherwise_one_by_its_letters() {
-    // By hand, whatever the case of the folder's name; and by the letters of the name, which are the same on every run.
+    // By hand, whatever the case of the folder's name; and by the letters of the name, which are the same on every run. The letters choose among twelve scenes since the four of Ink Wash, Cloud Sea,
+    // Lanterns and City were added (they were eight), so what `web`, `site`, `app` and `cli` are given changed with them, and four more names stand here so that every scene is reached.
     let expected = [
         ("cursio", "night"),
         ("CURSIO", "night"),
         ("docs", "paper"),
         ("Docs", "paper"),
         ("api", "dusk"),
-        ("web", "paper"),
-        ("site", "night"),
-        ("app", "dawn"),
-        ("cli", "forest"),
+        ("web", "city"),
+        ("site", "harbor"),
+        ("app", "inkwash"),
+        ("cli", "city"),
         ("lib", "fjord"),
         ("infra", "dunes"),
         ("frontend", "harbor"),
+        ("server", "cloudsea"),
+        ("cloud", "forest"),
+        ("ui", "dawn"),
+        ("docs2", "lanterns"),
     ];
     let mut reached = std::collections::BTreeSet::new();
     for (name, scene) in expected {
