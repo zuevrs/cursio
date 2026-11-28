@@ -11,11 +11,12 @@
 //! where the tray of the programs stands, in its place (the tray lists the same programs), and it is gone as soon as nothing is left running, a turn runs or the Thread is over.
 //! A switch that opens a new tab (the alt key) leaves the old Thread alive and is not asked.
 
+use super::foot_card::{FootCard, Sign, Way, DOT};
 use super::running_card::{how_long, now_secs};
+use super::thread_card::{self, Row};
 use super::tray::Tray;
 use super::*;
 use crate::words_running::PROCESSES;
-use gpui_kit::deferred;
 
 /// How many programs the card names; the others are one line, `and 2 more`.
 const MOST: usize = 3;
@@ -23,11 +24,9 @@ const MOST: usize = 3;
 /// How much of a program's folder the line keeps: the end of the path, which is where it is.
 const FOLDER_MOST: usize = 36;
 
-/// How large the dot at the start of the title is: a dot of a state, under eight points.
-const DOT: f32 = 6.0;
-
-/// The card's own width of words before it gives its buttons the second line: under this the title would be cut to nothing.
-const WORDS_LEAST: f32 = 200.0;
+/// How wide the card is, at the least, for the line to keep the folder of a program after its name: in a narrower one the folder would take the room of the name, and what the person has to
+/// know is which programs end.
+const FOLDER_FROM: f32 = 440.0;
 
 /// A switch that waits for the person's word: where it goes and how it was asked, so that it can be asked again as it was.
 pub(super) struct Leaving {
@@ -165,67 +164,35 @@ impl ChatView {
         }
         let now = now_secs();
         let dim_ink = dim(theme);
-        let rows: Vec<AnyElement> = tray
+        let with_folder = self.foot_width() >= FOLDER_FROM;
+        // The tray's rows are the card's: a dot, the program, and at the right where it runs and for how long.
+        let mut rows: Vec<Row> = tray
             .rows
             .iter()
             .zip(&folders)
             .take(MOST)
             .enumerate()
             .map(|(n, (row, folder))| {
-                let label = div().flex_none().max_w(px(260.0)).truncate().font_family(self.mono.clone()).text_color(theme.text).child(SharedString::from(row.label.clone()));
-                let tail = div().flex_1().min_w_0().truncate().text_color(dim_ink).child(SharedString::from(tail_words(folder.as_deref(), row.since, now)));
-                named(div().w_full().min_w_0().pl(px(DOT + S2)).flex().items_center().gap(px(S2)).text_size(px(THREAD_META)).child(label).child(tail), move || format!("chat-leaving-program-{n}"))
-                    .into_any_element()
+                let tail = div().flex_none().max_w(px(280.0)).truncate().text_size(px(thread_card::FIGURE)).text_color(dim_ink).child(SharedString::from(tail_words(folder.as_deref().filter(|_| with_folder), row.since, now)));
+                Row::new(("leaving-program", n)).sign(widgets::dot(theme.text_faint, DOT)).name(row.label.clone()).figures(tail).mark(format!("chat-leaving-program-{n}"))
             })
             .collect();
         let more = unnamed(&tray);
-        let more = (more > 0).then(|| {
-            named(
-                div().w_full().min_w_0().pl(px(DOT + S2)).text_size(px(THREAD_META)).text_color(dim_ink).child(SharedString::from(PROCESSES.and_more(more))),
-                || "chat-leaving-more".to_string(),
-            )
-        });
-        let title = div()
-            .w_full()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(px(S2))
-            .child(widgets::dot(theme.waiting, DOT))
-            .child(named(
-                div().flex_1().min_w_0().text_size(px(THREAD_ROW)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(title_words(&to, &who))),
-                || "chat-leaving-title".to_string(),
-            ));
-        let words = div().flex_1().min_w(px(WORDS_LEAST)).flex().flex_col().gap(px(S1)).child(title).children(rows).children(more);
-        let keep = named(
-            widgets::button("chat-leaving-keep", SharedString::from(keep_words(&who)), widgets::Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keep_this_agent(cx))),
-            || "chat-leaving-keep".to_string(),
-        );
-        let go = named(
-            widgets::button("chat-leaving-switch", SharedString::from(tr!("Switch anyway").to_string()), widgets::Kind::Primary, theme)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.switch_anyway(cx))),
-            || "chat-leaving-switch".to_string(),
-        );
-        let buttons = div().flex_none().flex().items_center().gap(px(S2)).child(keep).child(go);
-        let card = div()
-            .w_full()
-            .min_w_0()
-            .p(px(S3))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(S3))
-            .rounded(px(design::R_PANEL))
-            .bg(field_ground(theme))
-            .edged(design::edge_on(&theme, field_ground(theme)))
-            .child(words)
-            .child(buttons);
-        // The room the tray has beneath it: the card stands where the tray stands, and ends in the same gap over the field. It is what the person has to answer before the
-        // switch goes on, so it is drawn over the card of a failed turn, which floats over the field and takes the presses of what lies under it (`foot_chips::tray_shell`): a
-        // Thread at its limit has that card up, and a press on `Keep` or `Switch anyway` would be a press on it. The card takes the presses of its own part of the window too,
-        // so that what lies under a part of it that holds no control is no way through.
-        let card = named(card, || "chat-leaving".to_string()).occlude();
-        Some(deferred(named(div().w_full().min_w_0().pb(px(S2)).child(card), || "chat-leaving-strip".to_string())).into_any_element())
+        if more > 0 {
+            rows.push(Row::new(("leaving-more", 0)).quiet().name(PROCESSES.and_more(more)).mark("chat-leaving-more"));
+        }
+        // The family's one card (`foot_card.rs`): the switch in the head, the programs under it, and the two ways, the main one last.
+        let card = FootCard::new(theme, "chat-leaving", Sign::Dot, title_words(&to, &who))
+            .rows(rows)
+            .ways([
+                Way::new("chat-leaving-keep", keep_words(&who), cx.listener(|this, _: &ClickEvent, _, cx| this.keep_this_agent(cx))),
+                Way::new("chat-leaving-switch", tr!("Switch anyway"), cx.listener(|this, _: &ClickEvent, _, cx| this.switch_anyway(cx))).main(),
+            ])
+            .width(self.foot_width());
+        // It is what the person has to answer before the switch goes on, so it is drawn over the card of a failed turn, which floats over the field and takes the presses of what lies under it
+        // (`foot_chips::tray_shell`): a Thread at its limit has that card up, and a press on `Keep` or `Switch anyway` would be a press on it. `FootCard` floats and takes the presses of its own
+        // part of the window, so that what lies under a part of it that holds no control is no way through.
+        Some(card.element())
     }
 }
 

@@ -1238,24 +1238,25 @@ impl ChatView {
         // words over the field in the flow: under the field it would move the field up when it comes (`cache_hint_window` holds that it takes no room from the field). It gives way to the offer to
         // compact and to the spent budget, which say the same and more. (The one thing of the sort that is not moved off the field: `zone.md`.)
         let cache = self.cache_strip(asking.is_some(), cx).filter(|_| !matches!(stands, Some((over_order::Over::Compact | over_order::Over::Budget, _)))).map(clear);
-        // What the agent left running, in the open over the field with a Stop each, only while there is one (`tray.rs`, b1422): a hairline and rows with no frame, no fill and no ring. It tells and asks nothing, and
-        // it is the one flat block of the flow that stays where it was (`zone.md`: its move into the tray of a `Running` pill is not done); where a switch of agent asks about the same programs it gives way.
-        let tray = self.tray_strip(asking.is_some() || matches!(stands, Some((over_order::Over::Leaving, _))), lift, cx);
+        // What the agent left running, in the open over the field with a Stop each, only while there is one (`tray.rs`, b1422): a card of the family with its head saying what it is. It tells and asks
+        // nothing; where a switch of agent asks about the same programs it gives way.
+        let tray = self.tray_strip(asking.is_some() || matches!(stands, Some((over_order::Over::Leaving, _))), cx).map(clear);
         let stands = stands.map(|(_, strip)| strip);
         // The banner of a queued message or the goal that the field is changing (`edit_session.rs`): what the person started, nearest the card.
         let changing = self.edit_banner(asking.is_some(), cx).map(clear);
         // The listening strip while dictation is on (`dictation_bar.rs`): the chart of the microphone, the words so far and the buttons that end the talk, over the card.
         let hearing = self.dictation_strip().map(clear);
+        // What stands over the field takes its room from the list over it and none from the field. Where the field stands in the middle of the pane (an empty Thread) there is no list over it
+        // that could give the room, and a card in the flow would move the field by half its height: the cards hang over the field's top edge instead, out of the flow, so that the field
+        // stays where it is whether a card stands or not.
+        let over_the_field: Vec<AnyElement> = asking.map(clear).into_iter().chain(stands).chain(tray).chain(cache).chain(changing).chain(hearing).collect();
+        let (in_flow, hung) = if middle { (Vec::new(), over_the_field) } else { (over_the_field, Vec::new()) };
+        let hung = (!hung.is_empty()).then(|| div().absolute().left(px(0.0)).w_full().bottom(relative(1.0)).flex().flex_col().children(hung).into_any_element());
         let composer = in_column(
             div()
                 .flex()
                 .flex_col()
-                .children(asking.map(clear))
-                .children(stands)
-                .children(tray)
-                .children(cache)
-                .children(changing)
-                .children(hearing)
+                .children(in_flow)
                 // What stands on the card: the strip of the working line and the chips, which hold what the strips held, on its top edge and out of the flow, and the
                 // list of offers, which is as wide as the card and ends 8 points over the top of what is highest over it. The glide of the field
                 // (`newroom::slide`) takes the place of the field from this box. The card that a chip has open is before the field in the tree, so that its stops of
@@ -1269,6 +1270,7 @@ impl ChatView {
                             .flex()
                             .flex_col()
                             .children(offers)
+                            .children(hung)
                             .child(div().w_full().min_w_0().relative().flex().flex_col().children(over.card).child(field).children(over.line))
                             // The foot line's room is held whether anything stands in it or not (`field::FOOT_ROOM`): one line of 20 (`field::FOOT_ROW`) with the chips in the middle of it, and `field::FOOT_GAP`
                             // of room between it and the card's lower edge, which is the margin over its box (the box itself stays the line). Its box ends

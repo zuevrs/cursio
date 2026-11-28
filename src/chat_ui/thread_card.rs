@@ -128,7 +128,7 @@ pub(super) fn folder_cut(folder: &str, most: usize) -> String {
 
 /// The quiet word of a card that does something (`Review`, `Undo all`, `Steer`): no outline, a tone under it while the pointer is on it. The one shape of it,
 /// `undo::quiet`, so that no card has a button of its own; `stop` is the name that the Tab key's stop answers to and a script presses it by.
-pub(super) fn action(id: (&'static str, usize), stop: impl Into<SharedString>, label: &'static str, ink: gpui_kit::Hsla) -> Button {
+pub(super) fn action(id: (&'static str, usize), stop: impl Into<SharedString>, label: impl Into<SharedString>, ink: gpui_kit::Hsla) -> Button {
     super::undo::quiet(id, label, ink).key_context(controls::stop_context(stop))
 }
 
@@ -177,6 +177,7 @@ pub(super) struct Row {
     marks: Vec<String>,
     name_mark: Option<String>,
     under: Option<AnyElement>,
+    whole: Vec<String>,
 }
 
 impl Row {
@@ -200,6 +201,7 @@ impl Row {
             marks: Vec::new(),
             name_mark: None,
             under: None,
+            whole: Vec::new(),
         }
     }
 
@@ -285,6 +287,12 @@ impl Row {
         self
     }
 
+    /// A name that a script knows the whole of the row by, with what opens under it (the words of what a Stop has come to): where nothing opens under the row it is the row's own name.
+    pub(super) fn mark_whole(mut self, name: impl Into<String>) -> Self {
+        self.whole.push(name.into());
+        self
+    }
+
     /// A name that a script knows the place of the row's words by: the box that holds the name (and the folder before it), which begins where the words of the row begin, so that the
     /// words of one row are read against the words of another (the rows of a card keep their words in one column).
     pub(super) fn name_mark(mut self, name: impl Into<String>) -> Self {
@@ -300,7 +308,7 @@ impl Row {
 
     /// The row, drawn on a card of this seat. `grow` makes it take the room that is left in a row of its parent and not the whole width, and never less than `MORE_MIN`.
     pub(super) fn element(self, seat: Seat, theme: Theme, grow: bool) -> AnyElement {
-        let Row { id, sign, folder, name, quiet, wraps, medium, lit, figures, shown, ways, kept_by, press, stop, marks, name_mark, under } = self;
+        let Row { id, sign, folder, name, quiet, wraps, medium, lit, figures, shown, ways, kept_by, press, stop, marks, name_mark, under, whole } = self;
         let wash = design::hover_over(&theme, seat.ground(theme));
         let group: SharedString = format!("{}-{}-row", id.0, id.1).into();
         let ink = if quiet { dim(theme) } else { theme.text };
@@ -371,8 +379,19 @@ impl Row {
             row = named(row, move || mark);
         }
         match under {
-            Some(body) => div().w_full().flex().flex_col().child(row).child(body).into_any_element(),
-            None => row.into_any_element(),
+            Some(body) => {
+                let mut both = div().w_full().flex().flex_col().child(row).child(body);
+                for mark in whole {
+                    both = named(both, move || mark);
+                }
+                both.into_any_element()
+            }
+            None => {
+                for mark in whole {
+                    row = named(row, move || mark);
+                }
+                row.into_any_element()
+            }
         }
     }
 }
@@ -386,6 +405,7 @@ pub(super) struct Head {
     title: SharedString,
     sign: Option<AnyElement>,
     count: Option<AnyElement>,
+    before: Vec<AnyElement>,
     chips: Vec<AnyElement>,
     note: Option<SharedString>,
     actions: Vec<AnyElement>,
@@ -395,7 +415,9 @@ pub(super) struct Head {
     marks: Vec<String>,
     title_marks: Vec<String>,
     lead_marks: Vec<String>,
+    note_marks: Vec<String>,
     title_ink: Option<gpui_kit::Hsla>,
+    wraps: bool,
 }
 
 impl Head {
@@ -406,6 +428,7 @@ impl Head {
             title: title.into(),
             sign: None,
             count: None,
+            before: Vec::new(),
             chips: Vec::new(),
             note: None,
             actions: Vec::new(),
@@ -415,13 +438,22 @@ impl Head {
             marks: Vec::new(),
             title_marks: Vec::new(),
             lead_marks: Vec::new(),
+            note_marks: Vec::new(),
             title_ink: None,
+            wraps: false,
         }
     }
 
     /// The title in this ink and not the quiet one: a head whose title is the sentence that the card is about (what a turn failed with), which is what is read first.
     pub(super) fn title_ink(mut self, ink: gpui_kit::Hsla) -> Self {
         self.title_ink = Some(ink);
+        self
+    }
+
+    /// The title wraps, as many lines as it takes, and the head is as tall as they are: for a sentence that is longer than the line (a card in a narrow Thread), where the title that
+    /// gives way shows only its first line and loses the end of what is said. A head that wraps has no words of its own at its right and no note after the title: they go under it.
+    pub(super) fn wraps(mut self) -> Self {
+        self.wraps = true;
         self
     }
 
@@ -434,6 +466,12 @@ impl Head {
     /// What is counted, beside the title (`figures`).
     pub(super) fn count(mut self, count: impl IntoElement) -> Self {
         self.count = Some(count.into_any_element());
+        self
+    }
+
+    /// Something that stands before the title and keeps its place while the title grows (the chart of the dictation, with the words that come after it).
+    pub(super) fn before(mut self, piece: impl IntoElement) -> Self {
+        self.before.push(piece.into_any_element());
         self
     }
 
@@ -486,16 +524,23 @@ impl Head {
         self
     }
 
+    /// A name for the quiet line after the title.
+    pub(super) fn note_mark(mut self, name: impl Into<String>) -> Self {
+        self.note_marks.push(name.into());
+        self
+    }
+
     fn element(self, seat: Seat, theme: Theme) -> AnyElement {
-        let Head { id, title, sign, count, chips, note, actions, press, tip, stop, marks, title_marks, lead_marks, title_ink } = self;
+        let Head { id, title, sign, count, before, chips, note, actions, press, tip, stop, marks, title_marks, lead_marks, note_marks, title_ink, wraps } = self;
         let wash = design::hover_over(&theme, seat.ground(theme));
         let mut head = div()
             .id(id)
             .w_full()
             .min_w_0()
-            .h(px(ROW))
+            .when(!wraps, |this| this.h(px(ROW)).items_center())
+            // A head that wraps is as tall as its lines, and never less than a row: the room above and under one line is what makes a row of it.
+            .when(wraps, |this| this.min_h(px(ROW)).py(px((ROW - LINE) / 2.0)).items_start())
             .flex()
-            .items_center()
             .gap(px(GAP))
             .pl(px(SIDE))
             .when(actions.is_empty(), |this| this.pr(px(SIDE)))
@@ -517,13 +562,18 @@ impl Head {
         // end of the numbers. With room it is one line in a box of its own size. The box is made by the first of its two children, the title in one line and not drawn: it
         // gives the box its width and height. The second is the title laid over it, as wide as the box, so that it breaks where the box is narrower, and the box cuts off the
         // line that does not fit.
-        let mut title = div()
-            .relative()
-            .min_w_0()
-            .overflow_hidden()
-            .text_color(title_ink.unwrap_or_else(|| dim(theme)))
-            .child(div().whitespace_nowrap().invisible().child(title.clone()))
-            .child(div().absolute().top_0().left_0().w_full().child(title));
+        let title_ink = title_ink.unwrap_or_else(|| dim(theme));
+        let mut title = if wraps {
+            div().flex_1().min_w_0().text_color(title_ink).child(title)
+        } else {
+            div()
+                .relative()
+                .min_w_0()
+                .overflow_hidden()
+                .text_color(title_ink)
+                .child(div().whitespace_nowrap().invisible().child(title.clone()))
+                .child(div().absolute().top_0().left_0().w_full().child(title))
+        };
         for mark in title_marks {
             title = named(title, move || mark);
         }
@@ -533,12 +583,20 @@ impl Head {
             .flex_1()
             .min_w_0()
             .flex()
-            .items_center()
+            .when(!wraps, |this| this.items_center())
+            .when(wraps, |this| this.items_start())
             .gap(px(GAP))
+            .children(before)
             .child(title)
             .children(count.map(|count| div().flex_none().child(count)))
             .children(chips)
-            .children(note.map(|note| div().flex_1().min_w_0().truncate().text_size(px(FIGURE)).text_color(dim(theme)).child(note)));
+            .children(note.map(|note| {
+                let mut note = div().flex_1().min_w_0().truncate().text_size(px(FIGURE)).text_color(dim(theme)).child(note);
+                for mark in note_marks {
+                    note = named(note, move || mark);
+                }
+                note
+            }));
         for mark in lead_marks {
             lead = named(lead, move || mark);
         }

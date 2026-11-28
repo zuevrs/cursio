@@ -19,6 +19,7 @@
 //! (`Terminal::restart_cut`, `CUT_BY_RESTART`). The press says `GO_ON_WORDS` to any agent but omp, whose own words stay (`press_words`), and nothing is ever sent by itself.
 //! What was cut in the middle of a turn of an agent that tells no rows of its session is offered too: the agent remembers it.
 
+use super::foot_card::{FootCard, Sign, Way};
 use super::*;
 use crate::chat::ChatLog;
 use crate::sessions::Product;
@@ -133,32 +134,15 @@ impl ChatView {
             return None;
         }
         let theme = self.theme;
-        let press = named(
-            widgets::button("chat-continue", tr!(CONTINUE), widgets::Kind::Secondary, theme)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.continue_where_it_stopped(cx))),
-            || "chat-continue".to_string(),
-        );
+        let mut ways = vec![Way::new("chat-continue", tr!(CONTINUE), cx.listener(|this, _: &ClickEvent, _, cx| this.continue_where_it_stopped(cx))).main()];
         // Where two or more Threads stand cut by a restart, one press goes on in all of them (b2414): after an update with five Threads at work it was five presses. It is a press,
         // never by itself, and it is not for a Thread whose own program died in its turn: that one is alone in what happened to it.
-        let all = Some(self.cut_together(cx)).filter(|&count| count >= 2 && self.terminal.read(cx).restart_cut).map(|count| {
-            named(
-                widgets::button("chat-continue-all", all_words(count), widgets::Kind::Secondary, theme)
-                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ChatEvent::ContinueAllCut))),
-                || "chat-continue-all".to_string(),
-            )
-        });
-        let strip = div()
-            .w_full()
-            .min_w_0()
-            .pb(px(S2))
-            .flex()
-            .items_center()
-            .justify_center()
-            .gap(px(S3))
-            .child(div().text_size(px(META)).text_color(theme.text_dim).child(strip_words(self.terminal.read(cx).restart_cut)))
-            .child(press)
-            .children(all);
-        Some(named(strip, || "chat-continue-strip".to_string()).into_any_element())
+        if let Some(count) = Some(self.cut_together(cx)).filter(|&count| count >= 2 && self.terminal.read(cx).restart_cut) {
+            ways.push(Way::new("chat-continue-all", all_words(count), cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ChatEvent::ContinueAllCut))));
+        }
+        // The family's one card (`foot_card.rs`): what happened to the turn in the head, the way on at its right.
+        let card = FootCard::new(theme, "chat-continue", Sign::Dot, strip_words(self.terminal.read(cx).restart_cut)).frame_named("chat-continue-card").ways(ways).width(self.foot_width());
+        Some(card.element())
     }
 
     /// `Continue` on the last `Stopped` line (b2045): the same words as the strip's press (`press_words`), told to the agent as the person's own message, which makes the

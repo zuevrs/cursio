@@ -54,7 +54,9 @@ fn the_line_comes_when_the_clock_has_gone_past_the_cache_and_goes_at_the_send_an
     let line = line_in(&found).unwrap_or_else(|| panic!("six minutes on it is gone: {:?}", found.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>()));
     assert!(line.1 + line.3 <= at(&found, "chat-field").1 + 0.5, "over the field, not in it: {line:?} over {:?}", at(&found, "chat-field"));
     assert!(line.2 > 100.0, "and runs along it: {line:?}");
-    assert!(!found.keys().any(|name| name.starts_with("chat-cache-notice-")), "told and never acted on: nothing in it to press");
+    // The card's own parts are `-head`, `-title` and `-strip` (`foot_card.rs`); a way to press would be a name of its own.
+    let parts = ["chat-cache-notice-head", "chat-cache-notice-title", "chat-cache-notice-strip"];
+    assert!(!found.keys().any(|name| name.starts_with("chat-cache-notice-") && !parts.contains(&name.as_str())), "told and never acted on: nothing in it to press");
     // The person writes: what is sent is read again, as the line said, and the line goes with the send and stays away while the agent works.
     tell(cx, handle, &terminal, &view, vec![user("go on"), Event::Started]);
     assert!(line_in(&boxes(cx, handle)).is_none(), "a message was sent: the line goes");

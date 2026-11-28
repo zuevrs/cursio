@@ -90,22 +90,15 @@ fn one_program_is_one_row_over_the_field_with_its_name_its_time_and_a_stop_that_
             for width in [300.0, 420.0, 700.0] {
                 let boxes = drawn_at(window, cx, width);
                 let get = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn at {width}: {:?}", names_with(&boxes, "chat-tray")));
-                let (tray, rule, row, label, time, stop, field) = (get("chat-tray"), get("chat-tray-rule"), get("chat-tray-row-0"), get("chat-tray-label-0"), get("chat-tray-time-0"), get("chat-tray-stop-0"), get("chat-field"));
+                let (tray, row, label, time, stop, field) = (get("chat-tray"), get("chat-tray-row-0"), get("chat-tray-label-0"), get("chat-tray-time-0"), get("chat-tray-stop-0"), get("chat-field"));
                 assert!(tray.1 + tray.3 <= field.1 + 0.5, "at {width}: the tray stands over the field: {tray:?} {field:?}");
                 assert!(tray.0 >= -0.5 && tray.0 + tray.2 <= width + 0.5, "at {width}: inside the pane: {tray:?}");
-                assert!((rule.1 - tray.1).abs() <= 0.5 && (rule.3 - 1.0).abs() <= 0.5 && (rule.2 - tray.2).abs() <= 0.5, "at {width}: a hairline of one point is its top edge, across it: {rule:?} {tray:?}");
-                assert!(row.1 >= rule.1 + rule.3 - 0.5 && inside(row, tray), "at {width}: the row is under the hairline and in the tray: {row:?}");
+                assert!(inside(row, tray), "at {width}: the row is in the tray: {row:?} {tray:?}");
                 assert!(row.3 >= 24.0 - 0.5, "at {width}: a row is as tall as a pill, to be pressed without aim: {row:?}");
                 for (what, part) in [("label", label), ("time", time), ("stop", stop)] {
                     assert!(inside(part, row), "at {width}: the {what} is in its row: {part:?} {row:?}");
                 }
-                assert!(label.0 + label.2 <= time.0 + 0.5 && time.0 + time.2 <= stop.0 + 0.5, "at {width}: the name, then how long, then the Stop, left to right: {label:?} {time:?} {stop:?}");
-                // The named box of a button is its content; the button itself is the wrapper that keeps its room at rest, with the button's own eight points of padding
-                // on both sides of the word, and it ends where the row's padding begins.
-                let ways = get("chat-tray-ways-0");
-                assert!(inside(stop, ways), "at {width}: the word is in its button: {stop:?} {ways:?}");
-                assert!((ways.0 + ways.2 - (row.0 + row.2 - 12.0)).abs() <= 0.5, "at {width}: the Stop's button is at the far right, where the row's padding begins: {ways:?} {row:?}");
-                assert_eq!(names_with(&boxes, "chat-tray-row-").len(), 1, "at {width}: one program, one row");
+                assert!(label.0 + label.2 <= stop.0 + 0.5 && stop.0 + stop.2 <= time.0 + 0.5, "at {width}: the name, then the Stop in the room it keeps, then how long at the end of the row, left to right: {label:?} {stop:?} {time:?}");                assert_eq!(names_with(&boxes, "chat-tray-row-").len(), 1, "at {width}: one program, one row");
                 assert!(!boxes.contains_key("chat-tray-more"), "at {width}: and nothing is left to count");
             }
         })
@@ -351,7 +344,7 @@ fn a_name_of_ten_thousand_letters_and_two_hundred_programs_stay_inside_their_row
                     let (row, label, time, stop) = (boxes[&format!("chat-tray-row-{n}")], boxes[&format!("chat-tray-label-{n}")], boxes[&format!("chat-tray-time-{n}")], boxes[&format!("chat-tray-stop-{n}")]);
                     assert!(inside(row, tray) && inside(label, row) && inside(time, row) && inside(stop, row), "at {width}: row {n} holds its parts: {row:?} {label:?} {time:?} {stop:?}");
                     assert!(label.0 + label.2 <= time.0 + 0.5, "at {width}: a long name is cut and never pushes the time or the Stop out: {label:?} {time:?}");
-                    assert!((row.3 - 24.0).abs() <= 0.5, "at {width}: a name of any length is ONE line: {row:?}");
+                    assert!((row.3 - boxes["chat-tray-row-0"].3).abs() <= 0.5, "at {width}: a name of any length is ONE line, as tall as the first: {row:?}");
                 }
                 assert!(boxes.contains_key("chat-tray-more"), "at {width}: and the 195 others are one line");
             }

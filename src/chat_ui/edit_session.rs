@@ -5,12 +5,8 @@
 //!
 //! The rules (`Session`, `moves_back`) are plain data, tested with no window (`tests/edit_session.rs`); the window's part and the banner are under `impl ChatView`.
 
+use super::foot_card::{FootCard, Sign, Way};
 use super::*;
-
-/// The size of the banner's words (Cursor's 12) and the room round them: 6 above and below, 12 at the sides; its Cancel has 2 and 6. Both corners are 6, the first step of the ladder of
-/// corners (Cursor's Cancel has 4, which the ladder has no step for).
-const BANNER_TEXT: f32 = 12.0;
-const BANNER_CORNER: f32 = 6.0;
 
 /// What the field is changing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -188,37 +184,14 @@ impl ChatView {
         crate::probe::forget_exact("chat-edit-cancel");
         forget_named("chat-edit-says-");
         let session = self.edit_session.as_ref().filter(|_| !asking)?;
-        let theme = self.theme;
-        let cancel = div()
-            .id("chat-edit-cancel")
-            .flex_none()
-            .px(px(6.0))
-            .py(px(2.0))
-            .rounded(px(BANNER_CORNER))
-            .cursor_pointer()
-            .text_color(dim(theme))
-            .hover(|style| style.bg(theme.pill_hover).text_color(theme.text))
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                this.cancel_edit(window, cx);
-            }))
-            .child(tr!("Cancel"));
-        let banner = div()
-            .w_full()
-            .min_w_0()
-            .mb(px(S1))
-            .px(px(12.0))
-            .py(px(6.0))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(S2))
-            .rounded(px(BANNER_CORNER))
-            .bg(field_ground(theme))
-            .text_size(px(BANNER_TEXT))
-            .text_color(theme.text.opacity(0.9))
-            .child(div().flex_1().min_w_0().truncate().child(session.banner()))
-            .child(named(cancel, || "chat-edit-cancel".to_string()));
         let says = crate::probe::slug(session.banner(), || "words".to_string());
-        Some(named(named(banner, || "chat-edit-banner".to_string()), move || format!("chat-edit-says-{says}")).into_any_element())
+        // The family's one card (`foot_card.rs`): what is being edited in its head and the way out at its right.
+        let card = FootCard::new(self.theme, "chat-edit-banner", Sign::Edit, session.banner())
+            .also_named(format!("chat-edit-says-{says}"))
+            .ways([Way::new("chat-edit-cancel", tr!("Cancel"), cx.listener(|this, _: &ClickEvent, window, cx| {
+                this.cancel_edit(window, cx);
+            }))])
+            .width(self.foot_width());
+        Some(card.element())
     }
 }

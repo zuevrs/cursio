@@ -1,8 +1,8 @@
-//! The tray's drawing (`b1422`, way A, built): ONE quiet block above the field, there only while the agent has left something running. A hairline on
-//! top, then a row for each program: a small dot in the ink of `waiting`, its name in the quiet ink of the Thread's tool rows, how long it has been
-//! there at the right, and at the far right a `Stop` that is a word and not a button's fill. At rest the Stop is not drawn (it keeps its room, so
-//! nothing moves when the pointer comes); it shows where the pointer is on the row and where the keyboard is among the row's words. A program
-//! that did not end when it was asked says so under its name and keeps its button in view, because that is the thing to look at then.
+//! The tray's drawing (`b1422`, way A, built; one of the cards of `foot_card.rs` since `pack_thread_foot_states_seen_1128`): ONE card above the field, there only while the agent has
+//! left something running. Its head says what it is (`3 processes`); under it a row for each program in the rows of the Thread's own cards: a small dot in the ink of `waiting`, its name
+//! in the quiet ink, how long it has been there at the right, and at the far right a `Stop` that is a word and not a button's fill. At rest the Stop is not drawn (it keeps its room, so
+//! nothing moves when the pointer comes); it shows where the pointer is on the row and where the keyboard is among the row's words. A program that did not end when it was asked says
+//! so under its name and keeps its button in view, because that is the thing to look at then.
 //!
 //! Under the rows, when the agent has helpers of its own (b2648, his A1009: the runner of its scripts, the servers of its plugins), ONE shut line says
 //! `The agent's own · 3`. It opens to a row for each, a dot, a name and how long, and has no Stop, since none of it is the person's to end. With nothing left
@@ -11,14 +11,13 @@
 //! What a row is and which program a press is for is `tray.rs`; what a Stop has come to is the program's own word (`running_card::stop_words`,
 //! the table of `words_running`), and the press only tells which program (`Input::StopRun`), never a signal.
 
+use super::foot_card::{DOT, FootCard, Sign};
 use super::running_card::{how_long, now_secs, stop_words};
+use super::thread_card::{self, Row as Line};
 use super::tray::{self, Row, Tray};
 use super::undo::quiet;
 use super::*;
 use crate::words_running::PROCESSES;
-
-/// How large the dot at the start of a row is: a dot of a state, under eight points.
-const DOT: f32 = 6.0;
 
 impl ChatView {
     /// The programs that the tray lists now, or none where it may not stand (`tray::may_stand`).
@@ -38,9 +37,9 @@ impl ChatView {
         }
     }
 
-    /// The block over the field, or none where nothing is left running: it has no room then, not even a gap. `asking` is a question of the agent's
-    /// that has the place over the field; `lift` is how far the row of chips rises over the top edge of the field, which the last row clears.
-    pub(super) fn tray_strip(&mut self, asking: bool, lift: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The card over the field, or none where nothing is left running: it has no room then, not even a gap. `asking` is a question of the agent's
+    /// that has the place over the field.
+    pub(super) fn tray_strip(&mut self, asking: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         // What was named in the last frame and is not in this one is not there to be pressed.
         forget_named("chat-tray");
         let tray = if tray::stands() { self.tray_now(asking, cx) } else { Tray::default() };
@@ -54,166 +53,111 @@ impl ChatView {
         if own.is_empty() {
             self.tray_own_open = false;
         }
-        let theme = self.theme;
         let now = now_secs();
-        let rows: Vec<AnyElement> = tray.rows.iter().enumerate().map(|(n, row)| self.tray_row(n, row, now, cx)).collect();
-        let more = (tray.more > 0).then(|| {
-            named(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .min_h(px(PILL))
-                    .pl(px(S3 + DOT + S2))
-                    .flex()
-                    .items_center()
-                    .text_size(px(THREAD_META))
-                    .text_color(dim(theme))
-                    .child(SharedString::from(PROCESSES.and_more(tray.more))),
-                || "chat-tray-more".to_string(),
-            )
-        });
-        let own = (!own.is_empty()).then(|| self.tray_own(&own, now, cx));
-        let block = div()
-            .w_full()
-            .min_w_0()
-            .pb(px(S2 + lift))
-            .flex()
-            .flex_col()
-            .child(named(design::divider(&theme, Tone::Ground), || "chat-tray-rule".to_string()))
-            .children(rows)
-            .children(more)
-            .children(own);
-        Some(named(block, || "chat-tray".to_string()).into_any_element())
+        let mut rows: Vec<Line> = tray.rows.iter().enumerate().map(|(n, row)| self.tray_row(n, row, now, cx)).collect();
+        if tray.more > 0 {
+            rows.push(Line::new(("chat-tray-more", 0)).quiet().name(PROCESSES.and_more(tray.more)).mark("chat-tray-more"));
+        }
+        if !own.is_empty() {
+            rows.extend(self.tray_own(&own, now, cx));
+        }
+        // The family's one card (`foot_card.rs`): what it is in its head and the programs under it.
+        Some(FootCard::new(self.theme, "chat-tray", Sign::Terminal, PROCESSES.count(tray.count())).rows(rows).width(self.foot_width()).element())
     }
 
     /// The agent's own, under what a command left (his A1009, way A): ONE line that says the group and how many are in it, with a chevron that points where the
     /// rows come, and while it is open a row for each helper with how long it has been there. No Stop is drawn for any of them: they are the agent's machinery and
     /// not the person's to end, and one that is ended is started again or breaks the agent.
-    fn tray_own(&self, own: &Tray, now: u64, cx: &mut Context<Self>) -> AnyElement {
+    fn tray_own(&self, own: &Tray, now: u64, cx: &mut Context<Self>) -> Vec<Line> {
         let theme = self.theme;
         let open = self.tray_own_open;
         let stop = self.stop_handle("chat-tray-own-btn-0", cx);
         // The line is as a row of a tool in the Thread is: the whole of it is pressed, by the pointer and by Enter and Space once the keyboard is on it.
-        let line = div()
-            .id(("chat-tray-own-btn", 0usize))
-            .w_full()
-            .min_w_0()
-            .h(px(PILL))
-            .px(px(S2))
-            .flex()
-            .items_center()
-            .rounded(px(design::R_SMALL))
-            .text_size(px(THREAD_META))
-            .text_color(dim(theme))
-            .cursor_pointer()
-            .hover_tone(&theme, Tone::Raised)
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+        let line = Line::new(("chat-tray-own-btn", 0))
+            .sign(rich::chevron(open, None, ("chat-tray-own-chevron", 0), theme))
+            .quiet()
+            .name(tray::own_words(own.count()))
+            .press(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.tray_own_open = !this.tray_own_open;
                 cx.notify();
             }))
-            // The chevron has the room of a row's dot and its gap, so that the words of the line stand where the names of the rows above do.
-            .child(div().flex_none().w(px(DOT + S2)).flex().items_center().child(rich::chevron(open, None, ("chat-tray-own-chevron", 0), theme)))
-            .child(div().flex_1().min_w_0().truncate().child(SharedString::from(tray::own_words(own.count()))));
-        let line = crate::controls::key_stop(line, &stop, "chat-tray-own-btn-0", &theme);
-        let inside: Vec<AnyElement> = if open { own.rows.iter().enumerate().map(|(n, row)| self.tray_own_row(n, row, now)).collect() } else { Vec::new() };
-        let more = (open && own.more > 0).then(|| {
-            named(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .min_h(px(PILL))
-                    .pl(px(S3 + DOT + S2))
-                    .flex()
-                    .items_center()
-                    .text_size(px(THREAD_META))
-                    .text_color(dim(theme))
-                    .child(SharedString::from(PROCESSES.and_more(own.more))),
-                || "chat-tray-own-more".to_string(),
-            )
-        });
-        div()
-            .w_full()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .child(div().w_full().min_w_0().px(px(S3 - S2)).child(named(line, || "chat-tray-own-line".to_string())))
-            .children(inside)
-            .children(more)
-            .into_any_element()
+            .stop(stop, "chat-tray-own-btn-0")
+            .mark("chat-tray-own-line");
+        let mut lines = vec![line];
+        if open {
+            lines.extend(own.rows.iter().enumerate().map(|(n, row)| self.tray_own_row(n, row, now)));
+            if own.more > 0 {
+                lines.push(Line::new(("chat-tray-own-more", 0)).quiet().name(PROCESSES.and_more(own.more)).mark("chat-tray-own-more"));
+            }
+        }
+        lines
     }
 
     /// One of the agent's own: a quiet dot, its name and how long it has been there, as a row above says them and with nothing at its right end.
-    fn tray_own_row(&self, n: usize, row: &Row, now: u64) -> AnyElement {
+    fn tray_own_row(&self, n: usize, row: &Row, now: u64) -> Line {
         let theme = self.theme;
-        let first = div()
-            .w_full()
-            .min_h(px(PILL))
-            .flex()
-            .items_center()
-            .gap(px(S2))
-            .child(widgets::dot(theme.text_faint, DOT))
-            .child(named(div().flex_1().min_w_0().truncate().child(SharedString::from(row.label.clone())), move || format!("chat-tray-own-label-{n}")))
-            .child(named(div().flex_none().child(SharedString::from(how_long(now, row.since))), move || format!("chat-tray-own-time-{n}")));
-        named(
-            div().w_full().min_w_0().px(px(S3)).text_size(px(THREAD_META)).text_color(dim(theme)).child(first),
-            move || format!("chat-tray-own-row-{n}"),
-        )
-        .into_any_element()
+        let time = named(
+            div().flex_none().text_size(px(thread_card::FIGURE)).text_color(dim(theme)).child(SharedString::from(how_long(now, row.since))),
+            move || format!("chat-tray-own-time-{n}"),
+        );
+        Line::new(("chat-tray-own-item", n))
+            .sign(widgets::dot(theme.text_faint, DOT))
+            .quiet()
+            .name(row.label.clone())
+            .name_mark(format!("chat-tray-own-label-{n}"))
+            .figures(time)
+            .mark(format!("chat-tray-own-row-{n}"))
     }
 
     /// One program: its dot, its name, how long it has been there and its Stop; under them what a Stop that was pressed has come to, where one was.
-    fn tray_row(&self, n: usize, row: &Row, now: u64, cx: &mut Context<Self>) -> AnyElement {
+    fn tray_row(&self, n: usize, row: &Row, now: u64, cx: &mut Context<Self>) -> Line {
         let theme = self.theme;
-        let ink = dim(theme);
         let (said, said_ink, button) = stop_words(&row.stop, theme);
         let key = row.key;
-        let group: SharedString = format!("chat-tray-group-{n}").into();
-        let stop = button.map(|(label, button_ink)| {
-            let button = named(
+        let how_long_words = SharedString::from(how_long(now, row.since));
+        // How long stands at the right edge, where the rows of the agent's own end and the ways of the other cards do; the Stop that shows under the pointer stands before it, in the room
+        // it keeps (`pad` is the room a word at the end of a row brings for itself).
+        let time = |pad: f32| {
+            named(
+                div().flex_none().pr(px(pad)).text_size(px(thread_card::FIGURE)).text_color(dim(theme)).child(how_long_words.clone()),
+                move || format!("chat-tray-time-{n}"),
+            )
+        };
+        let mut line = Line::new(("chat-tray-item", n))
+            .sign(widgets::dot(theme.waiting, DOT))
+            .quiet()
+            .name(row.label.clone())
+            .name_mark(format!("chat-tray-label-{n}"))
+            .mark_whole(format!("chat-tray-row-{n}"));
+        line = if let Some((label, button_ink)) = button {
+            let stop = named(
                 quiet(("chat-tray-stop-btn", n), label, button_ink).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.tray_stop(key, window, cx))),
                 move || format!("chat-tray-stop-{n}"),
             )
             .into_any_element();
+            // A program that did not end when it was asked keeps its button in view, at the end of the row after its time; the others show it where the pointer is on the row and where the
+            // keyboard is among its words, before the time, and keep its room at rest.
             if row.shows_its_press() {
-                return button;
+                line.figures(time(0.0)).shown([stop])
+            } else {
+                line.ways([stop], self.group_handle(&format!("chat-tray-ways-{n}"), cx)).shown([time(thread_card::SIDE).into_any_element()])
             }
-            // Shown where the pointer is on the row, and where the keyboard is among its words; it keeps its room at rest.
-            let among = self.group_handle(&format!("chat-tray-ways-{n}"), cx);
-            let ways = div().id(("chat-tray-ways", n)).track_focus(&among).opacity(0.0).group_hover(group.clone(), |style| style.opacity(1.0)).in_focus(|style| style.opacity(1.0)).child(button);
-            named(ways, move || format!("chat-tray-ways-{n}")).into_any_element()
-        });
-        let first = div()
-            .w_full()
-            .min_h(px(PILL))
-            .flex()
-            .items_center()
-            .gap(px(S2))
-            .child(widgets::dot(theme.waiting, DOT))
-            .child(named(div().flex_1().min_w_0().truncate().child(SharedString::from(row.label.clone())), move || format!("chat-tray-label-{n}")))
-            .child(named(div().flex_none().child(SharedString::from(how_long(now, row.since))), move || format!("chat-tray-time-{n}")))
-            .children(stop);
-        let under = said.map(|words| {
-            named(
-                div().w_full().min_w_0().truncate().pl(px(DOT + S2)).pb(px(S1)).text_color(said_ink).child(SharedString::from(words)),
-                move || format!("chat-tray-state-{n}"),
-            )
-        });
-        named(
-            div()
-                .id(("chat-tray-item", n))
-                .group(group)
+        } else {
+            line.figures(time(0.0))
+        };
+        if let Some(words) = said {
+            let body = div()
                 .w_full()
                 .min_w_0()
-                .px(px(S3))
-                .flex()
-                .flex_col()
-                .text_size(px(THREAD_META))
-                .text_color(ink)
-                .child(first)
-                .children(under),
-            move || format!("chat-tray-row-{n}"),
-        )
-        .into_any_element()
+                .truncate()
+                .pl(px(thread_card::SIDE + thread_card::SIGN + thread_card::GAP))
+                .pb(px(S1))
+                .text_size(px(thread_card::FIGURE))
+                .text_color(said_ink)
+                .child(SharedString::from(words));
+            line = line.under(named(body, move || format!("chat-tray-state-{n}")));
+        }
+        line
     }
 
     /// A press on the Stop of a row: the program is told which one, and decides what it means (`running::Watch::stop`). The row is looked for in the
