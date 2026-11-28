@@ -409,7 +409,9 @@ const ROWS_STACK_BELOW: f32 = 640.0;
 /// Under this height of the window, a strip of pages is two lines and not three or four: the pages are one row that scrolls and
 /// the way to the file is beside the search, so that the page keeps most of the height (the smallest window is 560 x 360).
 const COMPACT: f32 = 500.0;
-/// How high that strip is: the search row, the row of pages, and the room round and between them.
+/// How high that strip is: the search row, the row of pages, and the room round and between them (the strip takes what its rows need; the test of the smallest window counts the page's room
+/// from this).
+#[cfg(test)]
 const COMPACT_STRIP: f32 = 76.0;
 
 /// How the card sits in a window of this size, in points.
@@ -2024,7 +2026,8 @@ impl SettingsView {
         self.take_keyboard(window, cx);
     }
 
-    /// Whether this view is the sheet of Customize and not the settings.
+    /// Whether this view is the sheet of Customize and not the settings, for the tests (the shell knows its sheet by the field that holds it, `Shell::customize`).
+    #[cfg(test)]
     pub fn is_sheet(&self) -> bool {
         self.sheet
     }
