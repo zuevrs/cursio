@@ -749,7 +749,7 @@ mod tests {
         assert_eq!(told.five_hour, Some(Window { used: 1.0, resets_at: at("2026-11-28T00:49:10Z") }));
         assert_eq!(told.week, Some(Window { used: 1.0, resets_at: at("2026-12-03T21:40:54Z") }));
         assert_eq!(told.month, None);
-        assert_eq!((told.seen_at, told.plan), (now, None), "it is told when it was asked, and Antigravity says no plan");
+        assert_eq!((told.seen_at, told.plan.as_deref()), (now, None), "it is told when it was asked, and Antigravity says no plan");
         assert_eq!(answer_of(RECORDS, Some(true), now), Ok(told.clone()), "and that is what the card is given");
         // A notice before the records and a line among them that is no record change nothing.
         let noisy = format!("Checking your quota...\n{RECORDS}Context window: 12% used\n");
