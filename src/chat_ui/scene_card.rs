@@ -427,7 +427,12 @@ impl SceneCard {
             .rounded(px(controls::RADIUS))
             .when(pointed, |frame| frame.shadow(controls::focus_ring(&theme)))
             .child(thumbnail(entry, &theme))
-            .when(worn == Some(at), |frame| frame.child(div().absolute().top(px(5.0)).right(px(5.0)).child(widgets::dot(theme.accent, 8.0))));
+            .when(worn == Some(at), |frame| {
+                // The one that stands: a dot in the text's ink on a round of the ground, which reads over any picture (the accent is for what can be pressed: `accent_rules`).
+                frame.child(
+                    div().absolute().top(px(5.0)).right(px(5.0)).size(px(14.0)).rounded_full().bg(backdrops::ground(&theme)).flex().items_center().justify_center().child(widgets::dot(theme.text, 8.0)),
+                )
+            });
         let tile = div()
             .id(SharedString::from(name.clone()))
             .flex_1()
