@@ -589,6 +589,9 @@ fn read_goto_sessions(
 /// two that match as well it is the one in the list that is first (the ranking keeps the order of those that tie).
 ///
 /// `label` says what the project of a session is called where it is drawn (`Config::project_label`).
+///
+/// The window asks `session_entries_without`, which also leaves out the sessions that a tab carries; the tests that have no tab ask this one.
+#[cfg(test)]
 pub(super) fn session_entries_of(heard: &[Heard], given: impl Fn(&sessions::Past) -> Given, label: impl Fn(&Path) -> String, now: SystemTime) -> Vec<Entry> {
     session_entries_without(heard, &[], given, label, now)
 }
