@@ -193,7 +193,7 @@ pub fn clear() {
 }
 
 /// The subscription that counts the keys; kept for as long as the app runs.
-struct Counting(#[allow(dead_code)] Subscription);
+struct Counting { _subscription: Subscription }
 
 impl Global for Counting {}
 
@@ -203,7 +203,7 @@ pub fn install(cx: &mut App) {
         return;
     }
     let counting = cx.intercept_keystrokes(|_, _, _| key_reached());
-    cx.set_global(Counting(counting));
+    cx.set_global(Counting { _subscription: counting });
 }
 
 /// What the window knows of itself when the text is asked for.

@@ -564,11 +564,11 @@ fn tsp_cards_corpus() -> Vec<Vec<u8>> {
 
 #[test]
 fn the_cards_of_osc_7770_are_given_what_a_program_might_emit() {
-    use crate::tsp_cards::{CardStore, MAX_SESSION_NODES, parse_osc};
+    use crate::tsp_cards::{MAX_SESSION_NODES, Session, parse_osc};
 
     mutate::run("tsp_cards", &tsp_cards_corpus(), INPUTS, 0x7770, |input| {
         let text = String::from_utf8_lossy(input);
-        let mut store = CardStore::new();
+        let mut store = Session::default();
         for line in text.split('\n') {
             if let Some(ev) = parse_osc(line) {
                 store.apply_at(ev, 0);
@@ -586,7 +586,7 @@ fn the_cards_of_osc_7770_are_given_what_a_program_might_emit() {
 
 #[test]
 fn tsp_cards_and_apc_cursio_survive_utf8_cuts_deep_json_and_megabyte_lines() {
-    use crate::tsp_cards::{CardStore, MAX_SESSION_NODES, parse_osc};
+    use crate::tsp_cards::{MAX_SESSION_NODES, Session, parse_osc};
 
     let sample = "7770;{\"type\":\"tool_start\",\"id\":\"t-🔥\",\"name\":\"rg 🎉\",\"parent_id\":\"sub-1\",\"output\":\"line 1\\nline 2 🚀\"}";
     for cut in 0..=sample.len() {
@@ -603,10 +603,10 @@ fn tsp_cards_and_apc_cursio_survive_utf8_cuts_deep_json_and_megabyte_lines() {
     within("1 MB OSC 7770 line", 1, || assert!(parse_osc(&one_mb).is_none()));
 
     // Subtask tool_count saturation at usize::MAX and node flood cap at MAX_SESSION_NODES.
-    let mut store = CardStore::new();
+    let mut store = Session::default();
     let max_sub = format!("7770;{{\"type\":\"subtask_start\",\"id\":\"smax\",\"agent\":\"a\",\"title\":\"t\",\"tools\":{}}}", usize::MAX);
-    store.apply(parse_osc(&max_sub).unwrap());
-    store.apply(parse_osc(r#"7770;{"type":"tool_start","id":"child","name":"sh","parent_id":"smax"}"#).unwrap());
+    store.apply_at(parse_osc(&max_sub).unwrap(), 0);
+    store.apply_at(parse_osc(r#"7770;{"type":"tool_start","id":"child","name":"sh","parent_id":"smax"}"#).unwrap(), 0);
     for i in 0..(MAX_SESSION_NODES + 100) {
         let ev = parse_osc(&format!(r#"7770;{{"type":"compact","id":"c-{i}","summary":"s"}}"#)).unwrap();
         store.apply_at(ev, i as i32);

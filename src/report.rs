@@ -1339,8 +1339,8 @@ cursor_style = \"block\"
         let mut images = crate::term_images::ImageStore::new();
         let _ = images.handle_kitty(b"a=T,f=24,s=1,v=1,i=1;/wAA", 0, 0, 0);
 
-        let mut cards = crate::tsp_cards::Session::new();
-        cards.apply(crate::tsp_cards::parse_osc(r#"7770;{"type":"subtask_start","id":"s1","agent":"explorer","title":"check budget"}"#).unwrap());
+        let mut cards = crate::tsp_cards::Session::default();
+        cards.apply_at(crate::tsp_cards::parse_osc(r#"7770;{"type":"subtask_start","id":"s1","agent":"explorer","title":"check budget"}"#).unwrap(), 0);
 
         let mut omp = crate::acp::omp_rpc::OmpRpcBridge::new();
         let _ = omp.from_engine(r#"{"jsonrpc":"2.0","id":1,"method":"session/new","params":{}}"#);
