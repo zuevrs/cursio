@@ -3194,6 +3194,9 @@ impl Server {
                     // (Before the wait: finding out may take a moment, which the
                     // shell uses to start.)
                     let text = typed_to_start(text);
+                    // The briefing, for the agents whose card says that the start line takes it as a file on a flag (`delivery.flag`), while the person lets agents be told. It comes before the
+                    // fence, which reads the program word and goes in front of it.
+                    let text = crate::vendors::briefing_flag::guarded(text);
                     // Every start of Claude Code in a terminal ends here, whoever built its line: it is given the person's own mode, so that its
                     // one-time question about auto mode is not answered by the prompt that is typed next.
                     let text = crate::vendors::auto_nudge::guarded(text, folder.as_deref());

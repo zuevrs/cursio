@@ -212,7 +212,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its way to sign in is a terminal way of its own (`opencode auth login`), which a Thread already runs at the pane's terminal: nothing here changes.
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,
-    delivery: super::delivery::Delivery::FIRST_TURN_AND_SKILL,
+    delivery: super::delivery::Delivery::FIRST_TURN_AND_SKILL.flag_unknown(
+        "its saved help page lists no flag that adds words to its system prompt (`--agent` picks a persona and `--prompt` is the first message), and its `instructions` are a key of the person's own config, which Cursio never edits",
+    ),
 };
 
 /// What kind each of OpenCode's agents is when it is shown as a mode (`mode_look`): `plan` has the edit tools off and plans; `build` is its own agent, which no frame says
