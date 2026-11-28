@@ -78,6 +78,9 @@ pub const ICON_LARGE: f32 = 20.0;
 /// The small one, for a button that sits inside something else (the close of a tab, the clear of a field); its picture is `ICON_SMALL`.
 pub const ICON_BUTTON_SMALL: f32 = 16.0;
 pub const ICON_SMALL: f32 = 12.0;
+/// The room before and after the words of a chip that is a capsule (`Chip::capsule`): the curve of its end is 17 points on a row of 34 and the words clear it from here, between a button's `SM` and a tab's
+/// `MD`. The pill of the project and the chip of helpers stand among tabs that need `tabs::CROWDED_WIDTH` each, and a chip with `MD` took 8 points more than the chip it replaced from a strip that was full.
+pub const CAPSULE_ROOM: f32 = SM + XS / 2.0;
 
 /// The stop square, in this ink: a filled square of 10 points. ONE shape stops anything, wherever it is: the Send button that becomes
 /// Stop, the Stop of a reply on the rail, the mark of a tool that was stopped and the line of a turn that was. It is the
@@ -969,8 +972,8 @@ impl Chip {
     }
 
     /// It is `height` points tall and a capsule (`design::capsule_corner`), the shape of the tabs that it stands among in the strip: half its height at each end where `boxed` has the corner of a
-    /// control. The corner is named here and not handed in, so that the lint of the corners reads it. The room before the words is the caller's (`px`): a chip with a word on it keeps `MD`
-    /// from the end, as a tab's words are, so that the curve does not cut a letter.
+    /// control. The corner is named here and not handed in, so that the lint of the corners reads it. The room before the words is the caller's (`px`): a chip with a word on it keeps `CAPSULE_ROOM`
+    /// from the end, so that the curve does not cut a letter.
     pub fn capsule(mut self, height: f32) -> Self {
         let radius = design::capsule_corner(height);
         self.el = self.el.h(px(height)).rounded(px(radius));

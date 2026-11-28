@@ -17,8 +17,8 @@ use std::rc::Rc;
 
 /// The layer the list of helpers is drawn in, which is also its probe name (the one place that keeps a menu of the bar: `show_tab_menu`).
 pub(super) const LAYER: &str = "strip-helpers-menu";
-/// What the chip is besides its words: the room round them (`MD` at each end, as a tab's words have), the gap and the chevron (`controls::chip`).
-const CHIP_BESIDES: f32 = 2.0 * controls::MD + controls::XS + controls::ICON_SMALL;
+/// What the chip is besides its words: the room round them (`CAPSULE_ROOM` at each end), the gap and the chevron (`controls::chip`).
+const CHIP_BESIDES: f32 = 2.0 * controls::CAPSULE_ROOM + controls::XS + controls::ICON_SMALL;
 /// What the dot and the number of the helpers that ask add to the chip, or the loader of helpers at work.
 const CHIP_ASKING: f32 = 2.0 * controls::XS + 7.0 + 8.0;
 /// The list is at least this wide, and never taller than this: more helpers than fit scroll.
@@ -36,11 +36,17 @@ pub(super) enum HelpersDo {
     Fold,
 }
 
-/// How much of the strip's room the chip of `nest` takes with the gap after it: its words as wide as they are, and the dot and the number where some helper asks. An estimate, as the
-/// scope chip's is: the tabs share what is left, and the strip is laid out by the room it really has.
+/// What the chip of `nest` says, as one key: its words, how many helpers ask and how many work. A chip that was drawn with this key has the width it was measured at (`StripMoves::chip_drawn`).
+fn chip_key(nest: &Nest) -> String {
+    format!("{}|{}|{}", helpers_words(nest.kids.len()), nest.asking, nest.working)
+}
+
+/// How much of the strip's room the chip of `nest` takes with the gap after it: its words as wide as they are, and the dot and the number where some helper asks. A guess, for the first frame
+/// and the one after the words change (a chip that was drawn is told by its width, `Workspace::helper_chips_room`): it is a point or two over the width of English words and under that of
+/// longer ones, and the tabs share what is left, with the strip laid out by the room it really has.
 fn chip_room(nest: &Nest) -> f32 {
     let words = unicode_width::UnicodeWidthStr::width(helpers_words(nest.kids.len()).as_str()) as f32;
-    words * 6.8 + CHIP_BESIDES + if nest.asking > 0 || nest.working > 0 { CHIP_ASKING } else { 0.0 } + tabs::GAP
+    words * 6.2 + CHIP_BESIDES + if nest.asking > 0 || nest.working > 0 { CHIP_ASKING } else { 0.0 } + tabs::GAP
 }
 
 /// One line of the list of helpers: whose tab it is, how it stands and the mark for that.
@@ -115,7 +121,8 @@ impl Workspace {
         ix != self.active && self.tabs.get(ix).is_some_and(|tab| !tab.pinned && self.strip_nests.iter().any(|nest| nest.away.contains(&tab.id)))
     }
 
-    /// How much of the strip's room the chips among `items` take, with the gap after each.
+    /// How much of the strip's room the chips among `items` take, with the gap after each: the width a chip came out when it was last drawn with the words it has now, in design points,
+    /// and the guess of `chip_room` for one that was not.
     pub(super) fn helper_chips_room(&self, items: &[tabs::Item]) -> f32 {
         items
             .iter()
@@ -123,7 +130,7 @@ impl Workspace {
                 tabs::Item::Helpers { head, .. } => self.tabs.get(*head).and_then(|tab| self.strip_nest_of(tab.id)),
                 _ => None,
             })
-            .map(chip_room)
+            .map(|nest| self.strip_moves.chip_width(nest.head, &chip_key(nest)).map_or_else(|| chip_room(nest), |real| crate::scale::design(real) + tabs::GAP))
             .sum()
     }
 
@@ -137,9 +144,11 @@ impl Workspace {
 
     /// The chip after the tab of a Manager: how many helpers it has, and a dot and the number of those that ask, in the words of a state that needs a person, or the loader while they work and
     /// none asks. It is a capsule at the height of the tabs it stands among and has no tooltip: the words on it are all there is to say (his A1146c: a tip that says the chip again is a thing
-    /// drawn twice). A press opens the list of them under the chip; a right press is the Manager's tab's own menu. `run` is the family it stands in and `divider` the line in the gap before it.
-    pub(super) fn helpers_chip(&self, head: usize, chip_h: f32, run: Option<usize>, divider: Option<gpui_kit::Div>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// drawn twice). A press opens the list of them under the chip; a right press is the Manager's tab's own menu. `run` is the family it stands in, `divider` the line in the gap before it and
+    /// `off` whether it stands off the chip before it and the one after it by the room that the hairline of the family takes (`bar.rs`, `stand_off`).
+    pub(super) fn helpers_chip(&self, head: usize, chip_h: f32, run: Option<usize>, divider: Option<gpui_kit::Div>, off: (bool, bool), cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        let room = px(crate::design::rhythm::PLATE_ROOM);
         let Some(id) = self.tabs.get(head).map(|tab| tab.id) else {
             return div().into_any_element();
         };
@@ -150,6 +159,8 @@ impl Workspace {
         // Where the chip stands when it is drawn, so that the list hangs under its left edge and not where the press happened to land on it.
         let seen: Rc<Cell<Option<(f32, f32)>>> = Rc::new(Cell::new(None));
         let place = seen.clone();
+        // How wide it comes out is kept for the strip's room (`helper_chips_room`).
+        let (moves, key) = (self.strip_moves.clone(), chip_key(nest));
         let asking = (nest.asking > 0).then(|| {
             probe::named(
                 div()
@@ -166,17 +177,22 @@ impl Workspace {
         probe::named(
             controls::chip(("strip-helpers", id), helpers_words(nest.kids.len()), theme)
                 .capsule(chip_h)
-                .px(px(controls::MD))
+                .px(px(controls::CAPSULE_ROOM))
                 .on(Tone::Ground)
                 .children(asking)
                 .children(at_work)
                 .chevron()
                 .selected(open)
                 .children(divider)
+                .when(off.0, |chip| chip.ml(room))
+                .when(off.1, |chip| chip.mr(room))
                 .when_some(run, |chip, run| chip.child(self.measure_member(run)))
                 .child(
                     gpui_kit::canvas(
-                        move |bounds, _, _| place.set(Some((f32::from(bounds.origin.x), f32::from(bounds.origin.y + bounds.size.height)))),
+                        move |bounds, _, _| {
+                            place.set(Some((f32::from(bounds.origin.x), f32::from(bounds.origin.y + bounds.size.height))));
+                            moves.chip_drawn(id, &key, f32::from(bounds.size.width));
+                        },
                         |_, _, _, _| {},
                     )
                     .absolute()
