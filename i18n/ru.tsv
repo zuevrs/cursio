@@ -3228,6 +3228,7 @@ Antigravity told no quotas	Antigravity не назвал квоты
 Antigravity would not say	Antigravity не стал говорить
 Antigravity said: {said}	Antigravity сообщил: {said}
 Unreadable answer: {said}	Нечитаемый ответ: {said}
+No quota used yet in Antigravity	В Antigravity квоты ещё не расходовались
 # src/macos.rs
 the Trash is not used in a test	Корзина в тесте не используется
 its name is not text	его имя не текст
