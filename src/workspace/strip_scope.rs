@@ -496,8 +496,10 @@ impl Workspace {
         let status = self.out_of_sight_status(agents, cx);
         let about = scope.clone().or_else(|| self.tab_root_at(self.active));
         // In the bar the chip is a capsule at the height of the tabs it stands before, with the room before its words that a capsule's have (`CAPSULE_ROOM`); the list's head keeps the corner of a control.
+        // A strip that hides has the chip in a capsule of its own, which it fills to the rim: it is the whole of the capsule, and lights as it (`strip_capsules::whole_chip`).
+        let height = if self.strip_in_capsules() { strip_capsules::whole_chip(self.chip_height()) } else { self.chip_height() };
         let shaped = |chip: controls::Chip| {
-            if hangs.is_some() { chip.boxed(design::rhythm::CONTROL) } else { chip.capsule(self.chip_height()).px(px(controls::CAPSULE_ROOM)) }
+            if hangs.is_some() { chip.boxed(design::rhythm::CONTROL) } else { chip.capsule(height).px(px(controls::CAPSULE_ROOM)) }
         };
         probe::named(
             shaped(controls::chip("strip-scope-chip", if compact { String::new() } else { self.scope_label() }, theme))

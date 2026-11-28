@@ -426,9 +426,10 @@ fn the_whole_row_comes_and_goes_as_one_move_of_120_ms_the_window_buttons_clear_a
 }
 
 #[gpui_kit::test]
-fn the_band_of_the_strip_along_the_top_is_as_deep_as_its_row_in_each_look_and_the_foot_brings_nothing(cx: &mut TestAppContext) {
-    // MENDED (this was `the_top_edge_is_six_points...`, a table of the list's six points read for the strip, `EDGE`): the band is the strip's own row, 46 points in the comfortable look and 40 in the compact one, and
-    // the twelve points past it keep a strip that is up and bring none.
+fn the_strip_along_the_top_is_brought_from_the_gutter_above_the_cards_and_kept_by_its_row_and_the_margin_in_each_look_and_the_foot_brings_nothing(cx: &mut TestAppContext) {
+    // MENDED to the new fact (his A1151a, rule 8; this was `the_band_of_the_strip_along_the_top_is_as_deep_as_its_row...`, which had the row bring the bar from every point of it): the bar comes over the heads of the
+    // first cards now, which stand in the row it has, so the pointer brings it from the gutter above them (`strip_bring_depth`) and not from anywhere in the row, where a close button and a menu of a head are. What
+    // keeps a bar that is up is as it was: its own row (46 points in the comfortable look, 40 in the compact one) and the twelve past it.
     let _restore = Restore;
     for style in [PaneStyle::Comfortable, PaneStyle::Compact] {
         crate::design::set_pane_style(style);
@@ -436,15 +437,14 @@ fn the_band_of_the_strip_along_the_top_is_as_deep_as_its_row_in_each_look_and_th
         let row = strip_row();
         assert_eq!(row, if style == PaneStyle::Compact { 40.0 } else { 46.0 }, "the strip's row in the {style:?} look");
         for (x, y, comes) in [
-            (ALONG, 5.9, true),
-            (ALONG, 6.0, true),
+            (ALONG, GUTTER - 0.1, true),
             (ALONG, 0.0, true),
             (0.0, 2.0, true),
             (999.0, 2.0, true),
-            (ALONG, IN_THE_BAR, true),
-            (ALONG, row - 0.1, true),
+            (ALONG, GUTTER, false),
+            (ALONG, IN_THE_BAR, false),
+            (ALONG, row - 0.1, false),
             (ALONG, row, false),
-            (ALONG, row + 6.0, false),
             (ALONG, row + crate::design::STRIP_MARGIN, false),
             (ALONG, WINDOW_HEIGHT - 2.0, false),
             (2.0, OVER_THE_PANES, false),
@@ -453,7 +453,15 @@ fn the_band_of_the_strip_along_the_top_is_as_deep_as_its_row_in_each_look_and_th
             pass(cx, handle, 500);
             assert!(!up(cx, &workspace), "the strip is down before ({x}, {y})");
             point_at(cx, handle, x, y);
-            assert_eq!(up(cx, &workspace), comes, "{style:?}: the pointer at ({x}, {y}), the band being {row} deep");
+            assert_eq!(up(cx, &workspace), comes, "{style:?}: the pointer at ({x}, {y}), the gutter that brings it being {GUTTER} deep");
+        }
+        for (y, keeps) in [(IN_THE_BAR, true), (row - 0.1, true), (row, true), (row + crate::design::STRIP_MARGIN - 0.1, true), (row + crate::design::STRIP_MARGIN, false)] {
+            point_at(cx, handle, ALONG, OVER_THE_PANES);
+            pass(cx, handle, 500);
+            point_at(cx, handle, ALONG, AT_THE_TOP);
+            assert!(up(cx, &workspace), "the gutter brought it");
+            point_at(cx, handle, ALONG, y);
+            assert_eq!(up(cx, &workspace), keeps, "{style:?}: a strip that is up and the pointer gone down to {y}: its row is {row} deep and the margin past it twelve");
         }
     }
 }

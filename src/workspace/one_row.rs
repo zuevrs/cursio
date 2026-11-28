@@ -326,10 +326,12 @@ impl Workspace {
         if hover { chrome_pill::head_padding(self.chrome_shape().right, scale, own, margin, edge) } else { corner_padding(fullscreen, scale, own, margin, edge) }
     }
 
-    /// Whether the head of this pane stands in the top row of a window in one row, or in the bar's row (`head_row.rs`), where its free part takes the window by.
+    /// Whether the head of this pane stands in the top row of a window in one row, or in the bar's row (`head_row.rs`), or at the top of a window whose bar is not there to take it by (`fullscreen_host.rs`: the
+    /// bar that hides gives its room to the cards), where its free part takes the window by.
     pub(super) fn heads_the_window(&self, id: PaneId) -> bool {
         self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.top.contains(&id))
             || self.sidebar.one_row.head_row.borrow().as_ref().is_some_and(|row| row.top.iter().any(|(pane, _)| *pane == id))
+            || (self.bar_is_a_host() && self.layout.panes.iter().any(|(pane, rect)| *pane == id && rect.y <= design::GLASS_GUTTER + 0.5))
     }
 
     /// What the corner takes from the room of the head that wears it (`corner_room`), in this frame: nothing for a head that wears none.

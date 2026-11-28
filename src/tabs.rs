@@ -157,12 +157,25 @@ pub const DISC: f32 = 20.0;
 pub const ALL_TABS_ROOM: f32 = 48.0;
 
 /// Whether the strip is wide enough for a tab to be drawn: one that keeps about nine letters of its name (`CROWDED_WIDTH`, the least
-/// a tab has when they are crowded, so that the strip has ONE least for a tab). Under it a tab is a pill that says `Clau...` beside
+/// a tab has when they are crowded, so that the strip has ONE least for a tab; a lone tab asks for more, `lone_least`, and that is `least`). Under it a tab is a pill that says `Clau...` beside
 /// its tile (at 92, which is what 520 points gave a lone tab), or a piece of one cut off at the strip's edge in a seam of tone, with
 /// nothing in it to read or to hit. So the strip then draws no tab, and the list of all tabs (`1 v`, `3 v`) is the way to them. A
 /// room that is not known yet (nothing is laid out before the first frame) is not too small.
-pub fn strip_fits_a_tab(room: f32) -> bool {
-    room <= 0.0 || room >= CROWDED_WIDTH
+pub fn strip_fits_a_tab(room: f32, least: f32) -> bool {
+    room <= 0.0 || room >= least
+}
+
+/// The width that the chip of a LONE tab needs to read its name whole, in design points: what the chip is made of besides its name (`chrome`: the room before its tile, the stack of cards, the
+/// gap after it, the x and the room after the x) and the name, which is the tab's own words or, if those are longer, the longest name that an agent has by default (`longest`). The name of a
+/// session that the agent gave is the person's, and the fade cuts it as it cuts every name; the name of the agent is ours to keep whole: at 520 points the buttons at the right of `Claude Code`
+/// left it 69 points and the chip said `Claude Cod` (b4345).
+pub fn lone_need(chrome: f32, title: f32, longest: f32) -> f32 {
+    (chrome + title.min(longest)).ceil()
+}
+
+/// What a lone tab asks of the strip before it is drawn at all: what its chip needs (`lone_need`), and never less than the least of a tab in a crowd (`CROWDED_WIDTH`).
+pub fn lone_least(chrome: f32, title: f32, longest: f32) -> f32 {
+    lone_need(chrome, title, longest).max(CROWDED_WIDTH)
 }
 
 /// Whether the strip is folded to no width in this frame, judged from the room the last frame measured for it (the strip and the free
@@ -178,12 +191,14 @@ pub fn strip_fits_a_tab(room: f32) -> bool {
 /// `gap` and `chip` are in the window's own points like `measured`, and at an interface scale that is not 100 per cent they are not
 /// `controls::SM` and `ALL_TABS_ROOM`, which are design points (b382: at 140 per cent the gap is 11 and not 8, so a strip that took 8 back
 /// stood and folded on every other frame for ever, in a band of 3 points; a chip that is 55 and not 48 wide, with ten tabs, does the same).
-pub fn strip_is_folded(was_folded: bool, lone: bool, measured: f32, factor: f32, gap: f32, chip: f32) -> bool {
+///
+/// `least` is what a tab asks of the strip: `CROWDED_WIDTH`, or `lone_least` for a lone tab.
+pub fn strip_is_folded(least: f32, was_folded: bool, lone: bool, measured: f32, factor: f32, gap: f32, chip: f32) -> bool {
     if !was_folded {
-        return !strip_fits_a_tab(measured / factor);
+        return !strip_fits_a_tab(measured / factor, least);
     }
     let standing = measured - gap + if lone { chip } else { 0.0 };
-    standing / factor < CROWDED_WIDTH
+    standing / factor < least
 }
 
 /// How wide each tab is when there are more of them than the row shows, so
@@ -1278,22 +1293,22 @@ mod tests {
     /// of tone. A strip that has not the room for one whole tab shows none (the list of all tabs is the way to them).
     #[test]
     fn a_strip_with_no_room_for_one_whole_tab_shows_no_piece_of_one() {
-        assert!(!strip_fits_a_tab(12.0), "the strip of 560 points with a plugin chip");
-        assert!(!strip_fits_a_tab(MIN_WIDTH - 1.0));
-        assert!(900.0 > MIN_WIDTH && strip_fits_a_tab(900.0));
+        assert!(!strip_fits_a_tab(12.0, CROWDED_WIDTH), "the strip of 560 points with a plugin chip");
+        assert!(!strip_fits_a_tab(MIN_WIDTH - 1.0, CROWDED_WIDTH));
+        assert!(900.0 > MIN_WIDTH && strip_fits_a_tab(900.0, CROWDED_WIDTH));
         // Before the first frame nothing is laid out: that is not a strip that is too small.
-        assert!(strip_fits_a_tab(0.0));
+        assert!(strip_fits_a_tab(0.0, CROWDED_WIDTH));
     }
 
     /// The numbers, written out: a lone tab in the bar of 520 points has 92 points (`Clau...` was drawn in them), and the owner asked for
     /// `1 v` there; the tab is drawn from 120, which keeps about nine letters of its name, and the real least window (560 points) has 132.
     #[test]
     fn a_tab_is_drawn_from_120_points_and_not_below() {
-        assert!(!strip_fits_a_tab(92.0), "the strip of 520 points: a cut pill");
-        assert!(!strip_fits_a_tab(94.0));
-        assert!(!strip_fits_a_tab(119.0));
-        assert!(strip_fits_a_tab(120.0));
-        assert!(strip_fits_a_tab(132.0), "the strip of the least window, 560 points");
+        assert!(!strip_fits_a_tab(92.0, CROWDED_WIDTH), "the strip of 520 points: a cut pill");
+        assert!(!strip_fits_a_tab(94.0, CROWDED_WIDTH));
+        assert!(!strip_fits_a_tab(119.0, CROWDED_WIDTH));
+        assert!(strip_fits_a_tab(120.0, CROWDED_WIDTH));
+        assert!(strip_fits_a_tab(132.0, CROWDED_WIDTH), "the strip of the least window, 560 points");
         // The strip has one least for a tab: the crowded strip's.
         assert_eq!(CROWDED_WIDTH, 120.0);
         // The chip that says the tabs instead is 40 and its gap 8: given back, a lone tab returns at the width it went at.
@@ -1301,13 +1316,36 @@ mod tests {
         // The chip takes 48 of the free space and the folded strip gives 8 back: 40 less is what a folded lone tab measures.
         let chip = ALL_TABS_ROOM - crate::controls::SM;
         let (gap, room) = (crate::controls::SM, ALL_TABS_ROOM);
-        assert!(strip_is_folded(true, true, 119.0 - chip, 1.0, gap, room), "79 measured with the chip drawn is 119 without it");
-        assert!(!strip_is_folded(true, true, 120.0 - chip, 1.0, gap, room), "80 measured with the chip drawn is 120 without it");
-        assert!(strip_is_folded(true, false, 119.0 + gap, 1.0, gap, room) && !strip_is_folded(true, false, 120.0 + gap, 1.0, gap, room));
+        assert!(strip_is_folded(CROWDED_WIDTH, true, true, 119.0 - chip, 1.0, gap, room), "79 measured with the chip drawn is 119 without it");
+        assert!(!strip_is_folded(CROWDED_WIDTH, true, true, 120.0 - chip, 1.0, gap, room), "80 measured with the chip drawn is 120 without it");
+        assert!(strip_is_folded(CROWDED_WIDTH, true, false, 119.0 + gap, 1.0, gap, room) && !strip_is_folded(CROWDED_WIDTH, true, false, 120.0 + gap, 1.0, gap, room));
         // A strip that stands is judged by its room as it is, and a room that is not known yet (nothing laid out) is not too small.
-        assert!(strip_is_folded(false, false, 119.0, 1.0, gap, room) && !strip_is_folded(false, false, 120.0, 1.0, gap, room) && !strip_is_folded(false, false, 0.0, 1.0, gap, room));
+        assert!(strip_is_folded(CROWDED_WIDTH, false, false, 119.0, 1.0, gap, room) && !strip_is_folded(CROWDED_WIDTH, false, false, 120.0, 1.0, gap, room) && !strip_is_folded(CROWDED_WIDTH, false, false, 0.0, 1.0, gap, room));
         // A folded strip that measured nothing has no room: it stays folded.
-        assert!(strip_is_folded(true, false, 0.0, 1.0, gap, room) && strip_is_folded(true, true, 0.0, 1.0, gap, room));
+        assert!(strip_is_folded(CROWDED_WIDTH, true, false, 0.0, 1.0, gap, room) && strip_is_folded(CROWDED_WIDTH, true, true, 0.0, 1.0, gap, room));
+    }
+
+    #[test]
+    fn a_lone_tab_asks_for_its_name_whole_but_never_for_more_than_the_longest_name_an_agent_has() {
+        // What a chip is made of besides its name, and the longest name an agent has by default, in design points (the numbers are the
+        // test's own: the rule is how the least moves with them).
+        let (chrome, longest) = (96.0, 90.0);
+        assert_eq!(lone_least(chrome, 12.0, longest), CROWDED_WIDTH, "a short name asks no more than a tab in a crowd");
+        assert_eq!(lone_need(chrome, 12.0, longest), chrome + 12.0, "and its chip needs no more than its own parts and the name: the chip of a short name is not made wider than it was");
+        let mut before = 0.0;
+        for title in 0..=200 {
+            let least = lone_least(chrome, title as f32, longest);
+            assert!(least >= before && least >= CROWDED_WIDTH, "the least never shrinks as the name grows: {before} then {least} at {title}");
+            if (title as f32) <= longest {
+                assert!(least >= chrome + title as f32, "the name of {title} points does not fit in {least}");
+            }
+            before = least;
+        }
+        assert_eq!(lone_least(chrome, 400.0, longest), lone_least(chrome, longest, longest), "a name longer than the longest default one is cut by the fade, not given room");
+        // At 520 points the bar gave a lone `Claude Code` 69 points of title and drew 128 for the tab: with the agent's name asked whole
+        // the strip does not stand there, and says the tabs by the chip.
+        assert!(!strip_fits_a_tab(128.0, lone_least(chrome, 78.0, 78.0)));
+        assert!(strip_fits_a_tab(chrome + 78.0, lone_least(chrome, 78.0, 78.0)));
     }
 
     /// What the bar measures in the next frame for a strip that would have `standing` points of room if it stood: the strip and the
@@ -1332,14 +1370,14 @@ mod tests {
         for percent in (crate::config::UiScale::LEAST..=crate::config::UiScale::MOST).step_by(crate::config::UiScale::STEP as usize) {
             let factor = percent as f32 / 100.0;
             let (gap, chip) = real_gap_and_chip(percent);
-            for lone in [false, true] {
+            for (lone, least) in [(false, CROWDED_WIDTH), (true, CROWDED_WIDTH), (true, 168.0), (true, 240.0)] {
                 for start in [false, true] {
                     for step in -80..=700 {
                         let standing = step as f32 / 2.0 * factor;
                         let mut folded = start;
                         let mut seen = Vec::new();
                         for _ in 0..8 {
-                            folded = strip_is_folded(folded, lone, measured_after(standing, folded, lone, gap, chip), factor, gap, chip);
+                            folded = strip_is_folded(least, folded, lone, measured_after(standing, folded, lone, gap, chip), factor, gap, chip);
                             seen.push(folded);
                         }
                         assert!(
@@ -1349,7 +1387,7 @@ mod tests {
                         // Where there is room to measure, what it settles on is the rule: a tab from 120 points, and the pill and the
                         // chip each at the width where the other went.
                         if standing > 0.0 {
-                            assert_eq!(seen[7], standing / factor < CROWDED_WIDTH, "room {standing} at {percent}% (lone {lone}, start {start}): {seen:?}");
+                            assert_eq!(seen[7], standing / factor < least, "room {standing} at {percent}% (lone {lone}, least {least}, start {start}): {seen:?}");
                         }
                     }
                 }
@@ -1369,7 +1407,7 @@ mod tests {
             let mut folded = false;
             let mut seen = Vec::new();
             for _ in 0..8 {
-                folded = strip_is_folded(folded, false, measured_after(standing, folded, false, gap, chip), 1.4, crate::controls::SM, ALL_TABS_ROOM);
+                folded = strip_is_folded(CROWDED_WIDTH, folded, false, measured_after(standing, folded, false, gap, chip), 1.4, crate::controls::SM, ALL_TABS_ROOM);
                 seen.push(folded);
             }
             if seen[2..].iter().any(|state| *state != seen[2]) {

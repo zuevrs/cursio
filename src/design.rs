@@ -450,11 +450,11 @@ pub trait Surface: Styled + Sized {
         self.bg(linear_gradient(180.0, linear_color_stop(look.top, 0.0), linear_color_stop(look.bottom, 1.0))).shadow(vec![look.shadow])
     }
 
-    /// A pill that stands IN a plate (the open tab in the capsule of the tabs): `picked_pill` without the shadow that lifts it off the bar. The capsule round it has its rim already, and a pill that casts
-    /// its own shadow inside it puts a dark line beside the rim: two outlines where a box stands in a box (his A1144f). What tells it from the capsule is its fill, lit from above.
+    /// A pill that stands IN a plate (the open tab in the capsule of the tabs): the fill of `picked_look` at its middle, ONE flat colour, and nothing else. The capsule round it has its rim already; a pill
+    /// that casts a shadow inside it puts a dark line beside the rim, and one that is lit from above has a bright edge of its own that reads as a second ring: two outlines where a box stands in a box
+    /// (his A1144f and A1151b). What tells it from the capsule is its fill.
     fn picked_pill_in_plate(self, theme: &Theme) -> Self {
-        let look = picked_look(theme);
-        self.bg(linear_gradient(180.0, linear_color_stop(look.top, 0.0), linear_color_stop(look.bottom, 1.0)))
+        self.bg(picked_fill(theme, true))
     }
 
     /// A PLATE: the frame that holds a group of round things (the window's three buttons, two icon buttons, a strip of marks). It is a capsule `rhythm::PLATE` tall on the fill of
@@ -897,13 +897,39 @@ pub fn picked_look(theme: &Theme) -> PickedLook {
             PickedLook { top: theme.text.opacity(foot + 0.06), bottom: theme.text.opacity(foot), shadow: cast(2.0, 7.0, 0.30) }
         }
         (false, true) => PickedLook { top: paper.opacity(0.80), bottom: paper.opacity(0.55), shadow: cast(2.0, 7.0, 0.18) },
-        (false, false) => {
-            let ground = fill(theme, Tone::Ground);
-            let step = (1..=40).map(|n| n as f32 / 100.0).find(|step| contrast(lit(theme, Tone::Ground, *step), ground) >= OPEN_TAB_LEAST);
-            let step = step.unwrap_or(0.40);
-            PickedLook { top: lit(theme, Tone::Ground, step), bottom: lit(theme, Tone::Ground, step + 0.03), shadow: cast(2.0, 7.0, 0.12) }
-        }
+        (false, false) => picked_look_on_paper(theme),
     }
+}
+
+/// The pill of the picked tab on a light look whose bar is solid: the ground taken towards the text until it is `OPEN_TAB_LEAST` from the ground.
+fn picked_look_on_paper(theme: &Theme) -> PickedLook {
+    let ground = fill(theme, Tone::Ground);
+    let ground_whole = Hsla { a: 1.0, ..ground };
+    let step = (1..=40).map(|n| n as f32 / 100.0).find(|step| contrast(lit(theme, Tone::Ground, *step), ground_whole) >= OPEN_TAB_LEAST);
+    let step = step.unwrap_or(0.40);
+    PickedLook { top: lit(theme, Tone::Ground, step), bottom: lit(theme, Tone::Ground, step + 0.03), shadow: cast(2.0, 7.0, 0.12) }
+}
+
+/// How much further from what holds it the plate of the open tab is than the wash of a tab that is only pointed at, in contrast: a step that the eye finds at a glance (S15 of the audit of 2026-10-18: the
+/// tab under the pointer must never be the stronger of the two, and a plate one hair over the pointer's is not a clear step).
+pub const OPEN_OVER_HOVER: f32 = 0.10;
+
+/// The fill of a pill that stands in a plate, or of the plate that glides under the tabs: one colour, no light from above in it (`Surface::picked_pill_in_plate`). The plate in a capsule (`in_capsule`: solid on
+/// every look, the Glass too) and, on a dark look, the plate on the bar itself are the text's colour washed over what holds them by the LEAST step at which the open tab is `OPEN_OVER_HOVER` stronger, in contrast
+/// with it, than the wash of a tab that is only pointed at (and on a light look at least `OPEN_TAB_LEAST`): one rule on every look, so that the plate is never the heavy grey that the middle of `picked_look`
+/// stood (four points of luminance over the ground where the reference window's chip stands a third of one, his A1158a) and never so near the pointer's wash that the two cannot be told apart. A light look's plate
+/// on the bar itself is the middle of `picked_look`, which keeps that contrast by its own construction.
+pub fn picked_fill(theme: &Theme, in_capsule: bool) -> Hsla {
+    let light = theme.appearance == Appearance::Light;
+    if light && !in_capsule {
+        let look = picked_look(theme);
+        return Hsla { a: (look.top.a + look.bottom.a) / 2.0, ..look.bottom };
+    }
+    let tone = if in_capsule { Tone::Floating } else { Tone::Ground };
+    let holder = Hsla { a: 1.0, ..fill(theme, tone) };
+    let least = (contrast(hover(theme, tone), holder) + OPEN_OVER_HOVER).max(if light { OPEN_TAB_LEAST } else { 1.0 });
+    let step = (1..=40).map(|n| n as f32 / 100.0).find(|step| contrast(lit(theme, tone, *step), holder) >= least);
+    wash_of(theme.text, step.unwrap_or(0.40))
 }
 
 // ---- the place that takes what is carried ------------------------------------------------------------------------------
@@ -1170,7 +1196,7 @@ mod tests {
     const ADJACENT: f32 = 1.03;
     const WELL: f32 = 1.05;
     /// How much further from the bar the open tab is than the hovered one, in contrast: a step that the eye finds at a glance.
-    const CLEAR_STEP: f32 = 0.10;
+    const CLEAR_STEP: f32 = OPEN_OVER_HOVER;
 
     #[test]
     fn the_scales_are_what_the_design_says() {
@@ -1621,6 +1647,29 @@ mod tests {
             misses.is_empty(),
             "the open tab must be {CLEAR_STEP} above the hovered one in contrast with the bar (and {OPEN_TAB_LEAST} on a light scheme):\n{misses}"
         );
+    }
+
+    /// The plate that lies under the open tab where the tabs stand in a capsule (`picked_fill`) keeps what S15 asked of the pill: against what holds it, a clear step stronger than the wash of a tab that is only
+    /// pointed at, and on a light scheme at least `OPEN_TAB_LEAST`. The plate that glides on the bar itself (`picked_fill(.., false)`) keeps it on a dark scheme; a light one's is the middle of `picked_look`.
+    #[test]
+    fn the_plate_of_the_open_tab_is_a_clear_step_stronger_than_the_pointers_wash_on_every_scheme() {
+        let mut misses = String::new();
+        for scheme in schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            let light = theme.appearance == Appearance::Light;
+            for (in_capsule, tone) in [(true, Tone::Floating), (false, Tone::Ground)] {
+                if light && !in_capsule {
+                    continue;
+                }
+                let holder = Hsla { a: 1.0, ..fill(&theme, tone) };
+                let open = contrast(over(picked_fill(&theme, in_capsule), holder), holder);
+                let pointed = contrast(hover(&theme, tone), holder);
+                if open < pointed + CLEAR_STEP - 0.001 || (light && open < OPEN_TAB_LEAST - 0.001) {
+                    misses.push_str(&format!("{:<18} in a capsule {in_capsule:<5} open {open:.3}  pointed at {pointed:.3}\n", scheme.name));
+                }
+            }
+        }
+        assert!(misses.is_empty(), "the plate of the open tab must be {CLEAR_STEP} above the pointer's wash in contrast with what holds it (and {OPEN_TAB_LEAST} on a light scheme):\n{misses}");
     }
 }
 

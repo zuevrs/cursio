@@ -375,7 +375,10 @@ fn the_buttons_of_the_bar_never_overlap_at_any_width(cx: &mut TestAppContext) {
             let there: Vec<(&str, [f32; 4])> = NAMES.iter().filter_map(|name| boxes.get(*name).map(|at| (*name, *at))).collect();
             let has = |name: &str| there.iter().any(|(there, _)| *there == name);
             assert!(has("palette") && has("bar-more"), "{set} at {width}: the search and the one menu are never taken away: {there:?}");
-            assert_eq!(has("bar-board"), set == "nothing hidden" && width >= 412.0, "{set} at {width}: {there:?}");
+            // MENDED to the new fact (b4345, his A1151: a lone tab keeps the room its name asks of the strip, `tabs::CROWDED_WIDTH` at the least, and not the chip's `ALL_TABS_ROOM`, so the buttons give way
+            // before the name is cut): the board's button needs what the tab asks over that chip more than it did, 484 and not 412.
+            let board_from = 412.0 + crate::tabs::CROWDED_WIDTH - crate::tabs::ALL_TABS_ROOM;
+            assert_eq!(has("bar-board"), set == "nothing hidden" && width >= board_from, "{set} at {width}: {there:?}");
             assert!(!boxes.contains_key("bar-new-task") && !boxes.contains_key("tabs-layout"), "{set} at {width}: a new task and the layout button are no buttons of the bar: {:?}", boxes.keys().collect::<Vec<_>>());
             for (n, (name, at)) in there.iter().enumerate() {
                 assert!(at[0] >= -0.5 && at[0] + at[2] <= width + 0.5, "{set} at {width}: {name} {at:?} is outside the window");
