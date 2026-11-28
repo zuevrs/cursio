@@ -109,7 +109,7 @@ fn the_briefing_of_a_thread_has_the_facts_of_every_surface_and_those_of_the_tool
         let asks = tools != ChatTools::None;
         let with = thread_facts(VendorId::Codex.spec(), tools, true);
         assert_eq!(with.contains(&Fact::Ask), asks, "Codex, {tools:?}");
-        assert_eq!(thread_facts(VendorId::Codex.spec(), tools, false).contains(&Fact::Ask), false, "Codex with no question tool, {tools:?}");
+        assert!(!thread_facts(VendorId::Codex.spec(), tools, false).contains(&Fact::Ask), "Codex with no question tool, {tools:?}");
     }
     // Where the agent has tools the Thread says what they let it do, in the words of the Tools page for the tool server of that level, and where it has none it says that.
     for tools in LEVELS {
