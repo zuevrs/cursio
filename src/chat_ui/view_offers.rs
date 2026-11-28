@@ -46,7 +46,7 @@ fn thread_tail(earlier: &chat_offer::Earlier, at: usize, theme: Theme) -> [AnyEl
 
 /// How wide the list of offers is: Cursor's slash list is 300 wide (`ComposerSlashMenu`, `contentWidth`) and its mention list 240 to 250 (`.mentions-menu`); one width for both, and
 /// never wider than the card it stands on. It is a small popover at the field and not a panel as wide as the card (his A1146).
-const POPOVER_WIDTH: f32 = 300.0;
+pub(super) const POPOVER_WIDTH: f32 = 300.0;
 
 /// How tall a head over a part of the list is: its small line and the room above it.
 const HEAD_ROW: f32 = S1 + 1.0 + super::newroom::SMALL_LINE;
@@ -811,11 +811,11 @@ impl ChatView {
             // other row gives way to the words before it; that of a Thread is two parts, and the agent's word gives way first, then the name
             // (`thread_tail`), so that the name is as wide as its words up to where the pane is too narrow for them without the word.
             let thread = matches!(offer, Offer::Thread(_));
-            // What a commit said can be as long as a Thread's name: it gives way to the width of the pane, and the note after it gives way first.
-            let cut = thread || matches!(offer, Offer::Git(_));
+            // A name is as long as a person made it (a file, a commit, a Thread): in the small popover it gives way to the row's width, cut at its end, and the note after it gets only what is
+            // left (`flex_1` on a basis of nothing), so a long name is never pushed out of the frame.
             let name_box = div()
-                .when(cut, |this| this.min_w_0().truncate())
-                .when(!cut, |this| this.flex_none())
+                .min_w_0()
+                .truncate()
                 .text_size(px(ROW))
                 .when(
                     matches!(offer, Offer::Command(_) | Offer::Skill(_) | Offer::Symbol(_) | Offer::Settings(_) | Offer::Builtin(_) | Offer::TerminalOnly(_)),

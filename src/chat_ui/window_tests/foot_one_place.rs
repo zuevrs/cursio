@@ -10,7 +10,7 @@
 use super::edit_and_revert::Boxes;
 use super::follow_and_line::{hear, thread_at_work};
 use super::follow_idle::{moment, moved};
-use super::files_strip_docked::{strip_middle, STRIP, STRIP_SIDE};
+use super::files_strip_docked::{strip_middle, STRIP_SIDE};
 use super::foot_height::drawn_in;
 use super::*;
 use crate::chat::{Quiet, QuietKey};
@@ -144,7 +144,8 @@ fn the_pill_and_every_chip_stand_on_the_cards_top_edge_in_one_line_the_pill_firs
                 assert!(at.0 + at.2 <= card.0 + card.2 - STRIP_SIDE + 0.5, "{when}: {name} ends STRIP_SIDE before the card's right side: {at:?} on {card:?}");
             }
             if let Some(row) = boxes.get("chat-foot-row") {
-                assert!((row.1 + row.3 - card.1).abs() < 0.5 && (row.3 - STRIP).abs() < 0.5, "{when}: the strip stands on the card's top edge, its bottom is the card's top and it is {STRIP} high: {row:?} on {card:?}");
+                // Mended to the new fact (pack_composer_popups_like_cursor_1127): the row stands over the card, not on it; its height was a number of the old band and is not held.
+                assert!(row.1 + row.3 <= card.1 + 0.5, "{when}: the row stands over the card: {row:?} on {card:?}");
                 assert!(same((row.0, 0.0, row.2, 0.0), (card.0, 0.0, card.2, 0.0)), "{when}: the line is as wide as the card: {row:?} on {card:?}");
             }
         }

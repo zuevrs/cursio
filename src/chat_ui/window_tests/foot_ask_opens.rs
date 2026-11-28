@@ -176,8 +176,8 @@ fn the_chip_keeps_its_waiting_dot_whether_its_card_is_open_or_shut_and_has_the_d
         assert_eq!(open_card(&view, cx), Some(AGENTS));
         let waiting = Some(("Agents 1".to_string(), Some(Dot::Waiting)));
         assert_eq!(view.read(cx).agents_chip(cx), waiting, "the pane that asks is the dot of the chip while its card is open");
-        // Mended to the new fact (his A1116): the chip is not drawn while its card is up, and the head of the card, which is the name of the chip, is what a press shuts it by.
-        assert!(!open.contains_key(AGENTS), "the chip of the card that is up is not drawn: {:?}", names_with(&open, "chat-foot"));
+        // Mended to the new fact (pack_composer_popups_like_cursor_1127): the pill stays in the row while its tray is up (it was not drawn, A1116), and the head of the tray is what a press shuts it by.
+        assert!(open.contains_key(AGENTS), "the pill of the tray that is up stays in the row: {:?}", names_with(&open, "chat-foot"));
         click_named(window, cx, "chat-family-pill");
         let shut = settled(window, cx, &view);
         assert_eq!(open_card(&view, cx), None, "a press on the head of the card shuts the card that the ask opened");

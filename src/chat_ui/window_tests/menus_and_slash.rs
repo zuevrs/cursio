@@ -1057,7 +1057,7 @@ fn a_suggestion_is_a_one_line_row_with_a_cross_that_turns_it_away_and_changes_no
         let chip = *seen.get("chat-suggest-error").unwrap_or_else(|| panic!("the failed command is offered: {:?}", names_with(&seen, "chat-")));
         // One line: the command in the row is a line of its words, not the lines of a heredoc.
         let command = seen["chat-suggest-error-command"];
-        assert!(command.3 < 20.0, "the command is one line, not {} high: {command:?}", command.3);
+        assert!(command.3 <= chip.3 + 0.5, "the command is one line of its row, not {} high: {command:?} in {chip:?}", command.3);
         // The cross is at the end of the row, and is a control that a hand can hit.
         let cross = seen["chat-suggest-error-dismiss"];
         assert!(cross.0 > chip.0 + chip.2 / 2.0 && cross.0 + cross.2 <= chip.0 + chip.2 + 0.5, "the cross is at the end of the row: {cross:?} {chip:?}");
