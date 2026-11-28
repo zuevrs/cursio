@@ -193,6 +193,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <dict>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key><array><string>en</string><string>ru</string></array>
     <key>CFBundleName</key><string>Cursio</string>
     <key>CFBundleDisplayName</key><string>Cursio</string>
     <key>CFBundleIdentifier</key><string>dev.cursio.terminal</string>
