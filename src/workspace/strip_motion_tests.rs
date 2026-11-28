@@ -6,7 +6,7 @@
 use super::popover_kit::spots;
 use super::sidebar_hide_tests::{draw, leave, motion, pass, point_at, press_at, read, type_key};
 use super::strip_bottom_tests::{WINDOW_HEIGHT, frames, panes_span, spot, strip_scene};
-use super::strip_hide::Fade;
+use crate::sidebar::reveal::Glide;
 use super::*;
 use crate::config::{StripAt, TabsHide, TabsLayout};
 use crate::design::motion::{self as tempo, Curve};
@@ -191,14 +191,14 @@ fn where_motion_is_not_wanted_the_strip_is_there_at_once_and_gone_at_once(cx: &m
 fn a_fade_is_on_the_ease_out_coming_in_and_the_ease_in_going_out_and_is_whole_at_120_ms() {
     let start = Instant::now();
     let after = |ms: u64| start + Duration::from_millis(ms);
-    let coming = Fade { from: 0.0, to: 1.0, since: start };
+    let coming = Glide::new(0.0, 1.0, start);
     for ms in [0, 1, 15, 30, 60, 90, 119] {
         let wanted = Curve::EASE_OUT.at(ms as f32 / 120.0);
         assert!((coming.at(after(ms)) - wanted).abs() < NEAR, "coming in, {ms} ms: {} and not {wanted}", coming.at(after(ms)));
     }
     assert_eq!((coming.at(after(120)), coming.at(after(900))), (1.0, 1.0), "it comes to rest in its place to the last bit");
     assert!(!coming.over(after(119)) && coming.over(after(120)), "its time is 120 ms");
-    let going = Fade { from: 1.0, to: 0.0, since: start };
+    let going = Glide::new(1.0, 0.0, start);
     for ms in [0, 1, 15, 30, 60, 90, 119] {
         let wanted = 1.0 - Curve::EASE_IN.at(ms as f32 / 120.0);
         assert!((going.at(after(ms)) - wanted).abs() < NEAR, "going out, {ms} ms: {} and not {wanted}", going.at(after(ms)));
@@ -207,7 +207,7 @@ fn a_fade_is_on_the_ease_out_coming_in_and_the_ease_in_going_out_and_is_whole_at
     assert!(going.at(after(60)) > 0.5, "the ease-in lingers before it goes: more than half is there at half the time");
     assert!(coming.at(after(60)) > 0.5, "and the ease-out is quick at first");
     // A fade that begins from what was drawn begins there and takes its whole time to reach the end.
-    let turned = Fade { from: 0.4, to: 0.0, since: start };
+    let turned = Glide::new(0.4, 0.0, start);
     assert_eq!(turned.at(start), 0.4);
     assert_eq!(turned.at(after(120)), 0.0);
     assert!(turned.at(after(60)) < 0.4 && turned.at(after(60)) > 0.0);

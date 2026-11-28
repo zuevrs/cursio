@@ -21,8 +21,9 @@ pub const COME: Move = motion::CHROME_IN;
 /// How the pill goes: 120 ms, an ease-in (`motion::CHROME_OUT`).
 pub const GO: Move = motion::CHROME_OUT;
 
-/// How far toward the window's top edge the pill stands when it is away, in design points: it comes down this far as it fades in and goes up this far as it fades out.
-pub const SLIDE: f32 = 8.0;
+/// How far toward the window's top edge the pill stands when it is away, in design points: it comes down this far as it fades in and goes up this far as it fades out. It is the number of the bar's own row
+/// that hides with its strip (`design::STRIP_SLIDE`), named once: the pill and that row are ONE rule at the top of the window (his A1144d), and `reveal_tests.rs` pins that they share their numbers.
+pub const SLIDE: f32 = crate::design::STRIP_SLIDE;
 
 /// How far up from its place the pill stands when it is `reveal` of the way in (0 away, 1 all in), as a distance to add to its top: `SLIDE` points up at 0 and none at 1, on the same
 /// curve as its fade, so that the two are one move.
@@ -38,8 +39,8 @@ pub fn lift(reveal: f32) -> f32 {
 pub const ZONE_WIDTH: f32 = 160.0;
 
 /// What the band keeps beyond the pill, in design points: below the band, where it keeps a pill that is up and brings none (a pointer that slips out of the band does not lose the pill), and
-/// at the side of a corner pill's band.
-pub const ZONE_MARGIN: f32 = 12.0;
+/// at the side of a corner pill's band. It is the margin of the strip and of the bar's row that hides with it (`design::STRIP_MARGIN`), named once.
+pub const ZONE_MARGIN: f32 = crate::design::STRIP_MARGIN;
 
 /// The narrowest window that hides its buttons, in design points (`workspace::chrome_pill`): a narrower one keeps them drawn, as it keeps its list away only under 480.
 pub const NARROW: f32 = 700.0;

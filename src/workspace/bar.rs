@@ -540,6 +540,12 @@ impl Workspace {
     pub(super) fn render_bar(&self, edges: crate::sidebar::Edges, window: &mut Window, cx: &mut Context<Self>) -> super::strip_bottom::BarRows {
         #[cfg(test)]
         STRIP_CHIPS_BUILT.with(|count| count.set(0));
+        // The row that goes with the strip (`strip_hide.rs`, `bar_row_hides`) is not made at all while it is away: no chip, no button, no name of the tab in front. What is left of its place is a band that takes the
+        // window by it, as the free parts of the row did, and takes no other press.
+        if self.bar_row_hides() && !self.strip_shown() {
+            let band = crate::caption::drags_the_window(div().absolute().top_0().left_0().right_0().h(px(self.bar_height())));
+            return super::strip_bottom::BarRows { bar: band.into_any_element(), foot: None };
+        }
         let theme = self.theme;
         let left = edges.left;
         // Whether a list is on the screen beside the bar, at either edge.
@@ -1310,10 +1316,14 @@ impl Workspace {
         // room at their right end (the gutter that the card leaves, its line, its padding), so that the last of them stands where the last button of a head would (`head_row.rs`).
         let over = self.bar_over_the_heads();
         let seen = self.surface.get();
-        // In full screen a bar whose tabs hide is the host (`fullscreen_host.rs`): its row stands under the menu bar's place and it comes and goes as one.
+        // A bar whose tabs hide along the top comes and goes as ONE row (`bar_row_hides`, his A1144d): the lights, the clock, the chip of the project, the tabs and the buttons fade together and slide `STRIP_SLIDE` points toward
+        // the window's top edge for what is missing. In full screen it is the host (`fullscreen_host.rs`) and its row stands under the menu bar's place; in a window it stands where it always stood.
         let hosted = self.bar_is_a_host();
+        let whole = self.bar_row_hides();
         let (row_top, row_height, row_right, pad_right) = if over {
             (seen.panes.y + super::one_row::PANE_EDGE, design::pane_head().height, edges.right + seen.margins.right, design::pane_head().right + super::one_row::PANE_EDGE + caption)
+        } else if whole && !hosted {
+            (crate::sidebar::reveal::lift(self.strip_out()), bar_height, edges.right, INSET + caption)
         } else {
             (self.host_lowered(), bar_height, edges.right, INSET + caption)
         };
@@ -1485,7 +1495,7 @@ impl Workspace {
             .left(px(left + if over { seen.margins.left } else { 0.0 }))
             .right(px(row_right))
             .h(px(row_height))
-            .when(hosted, |this| this.opacity(self.strip_out()))
+            .when(whole && self.strip_out() < 1.0, |this| this.opacity(self.strip_out()))
             .pl(px(pad_left))
             .pr(px(pad_right))
             .flex()
@@ -1525,12 +1535,13 @@ impl Workspace {
                     foot_pieces = Some(strip_parts(div(), true, cx));
                     this
                 } else if self.strip_hides() {
-                    // A strip that hides comes and goes as a fade (`strip_hide.rs`): its pieces stand in one box that takes the room they took in the row, with the row's gap, and the box carries the fade and the slide
-                    // of `STRIP_SLIDE` points down from the window's top edge for what is missing. At rest (out is 1) the box adds nothing.
+                    // A strip that hides comes and goes as a fade (`strip_hide.rs`): its pieces stand in one box that takes the room they took in the row, with the row's gap. Where the whole row goes with it (`whole`)
+                    // the row carries the fade and the slide and the box adds nothing; else (a window of Windows) the box carries the fade and the slide of `STRIP_SLIDE` points down from the window's top edge for
+                    // what is missing. At rest (out is 1) the box adds nothing.
                     let out = self.strip_out();
                     this.child(
                         strip_parts(div().flex_1().min_w_0().h_full().flex().items_center().gap(px(design::rhythm::BETWEEN_THINGS)), false, cx)
-                            .when(out < 1.0 && !hosted, |held| held.relative().top(px(-design::STRIP_SLIDE * (1.0 - out))).opacity(out)),
+                            .when(out < 1.0 && !whole, |held| held.relative().top(px(-design::STRIP_SLIDE * (1.0 - out))).opacity(out)),
                     )
                 } else {
                     strip_parts(this, false, cx)
@@ -1576,7 +1587,7 @@ impl Workspace {
                             // The strip's plus is the last button of the right group, as in Rex Beta's bar (the eye, the command, the plus), and stays where it is as the tabs come and go (b3931).
                             // It comes and goes with a strip that hides, as the tabs do.
                             (build_strip && new_tab_drawn && !strip_below).then(|| {
-                                let fade = (self.strip_hides() && !hosted).then(|| self.strip_out()).filter(|out| *out < 1.0);
+                                let fade = (self.strip_hides() && !whole).then(|| self.strip_out()).filter(|out| *out < 1.0);
                                 self.strip_plus(in_capsules, fade, cx)
                             }),
                         ],

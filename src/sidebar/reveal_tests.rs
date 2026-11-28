@@ -48,6 +48,19 @@ fn the_numbers_are_those_of_rexs_own_top_buttons_and_are_named_in_the_designs_ta
     assert_eq!(NARROW, 700.0);
 }
 
+/// His A1144d (`pack_top_bar_like_rex_1127`): the whole row of the bar that hides with its strip (`workspace/strip_hide.rs`) and the pill are ONE rule at the top of the window, so what they share is written once. The time,
+/// the slide and the margin of the strip are the very items that the pill reads (a change of one moves both), and the strip's glide is this file's `Glide`: the same curves, the same start from what was drawn.
+#[test]
+fn the_pill_and_the_row_that_hides_with_the_strip_share_their_numbers_and_their_glide() {
+    use crate::design::{self, motion};
+    assert_eq!((COME.time, GO.time), (motion::STRIP, motion::STRIP), "one time for all that hides at the top");
+    assert_eq!((SLIDE, ZONE_MARGIN), (design::STRIP_SLIDE, design::STRIP_MARGIN), "one slide and one margin");
+    let start = Instant::now();
+    let turned = Glide::new(0.4, 0.0, start);
+    assert_eq!(turned.at(start), 0.4, "a glide that was turned round begins from what was drawn");
+    assert_eq!(turned.at(start + motion::STRIP), 0.0, "and ends in the time of the strip");
+}
+
 #[test]
 fn the_pointer_in_the_band_brings_the_pill_and_a_pointer_elsewhere_does_not() {
     let mut pill = Pill::default();

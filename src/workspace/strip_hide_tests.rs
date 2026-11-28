@@ -5,7 +5,7 @@
 //! `strip_bottom_tests.rs`, the band and the motion are `strip_motion_tests.rs`; the time in these tests is the test's (`sidebar_hide_tests::pass`), never the wall's.
 
 use super::popover_kit::spots;
-use super::sidebar_hide_tests::{self as list, GUTTER, draw, edit, leave, offered, pass, point_at, press_at, read, run, settle, type_key};
+use super::sidebar_hide_tests::{self as list, GUTTER, draw, edit, leave, motion, offered, pass, point_at, press_at, read, run, settle, type_key};
 use super::strip_bottom_tests::{WINDOW_HEIGHT, all_boxes, frames, inside, panes_span, set_place, spot, strip_scene};
 use super::*;
 use crate::config::{PaneStyle, StripAt, TabsHide, TabsLayout};
@@ -38,6 +38,11 @@ fn up(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
     read(cx, workspace, |ws| ws.strip_is_up())
 }
 
+/// How clear the window's own three buttons were last asked to be: 0 while the row they stand in is away.
+fn lights(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> f32 {
+    read(cx, workspace, |ws| ws.sidebar.chrome.lights())
+}
+
 fn cause(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<Cause> {
     read(cx, workspace, |ws| ws.sidebar.hiding.strip.drawer.cause())
 }
@@ -47,6 +52,9 @@ const PIECES: [&str; 6] = ["tab-strip", "tab-0", "tab-1", "tab-2", "new-tab", "s
 
 /// What the bar keeps whatever the strip does: the project, the search and the menu.
 const OF_THE_BAR: [&str; 3] = ["strip-scope-chip", "palette", "bar-more"];
+
+/// What stands in the bar's row along the top while the strip is up and goes with it: the clock of the Sessions, the project's chip, the search and the menu.
+const WHOLE_ROW: [&str; 4] = ["sessions", "strip-scope-chip", "palette", "bar-more"];
 
 fn say(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> String {
     cx.update(|cx| workspace.read(cx).describe_sidebar(cx))
@@ -258,18 +266,17 @@ fn a_rename_in_the_strip_holds_it_until_the_name_is_done(cx: &mut TestAppContext
 
 // The glide of 200 ms that stood here (`widgets::MOTION`, the whole row, `bar_row()` of travel) is the fade of 120 ms with a slide of eight points now: its pins are in `strip_motion_tests.rs`, mended to the new numbers.
 
+// MENDED to the new fact (his A1144d: «не скрывается все как в рексе»): this was `a_strip_that_hides_along_the_top_is_the_bars_row_without_it_and_comes_back_in_that_row_with_the_pointer_at_the_top_edge`, and it
+// pinned the bar keeping the project's chip, the search, the menu and the name of the tab in front while the strip was away. Rex hides the whole toolbar row as one, so the whole row of the bar goes with the strip
+// along the top and comes as one; the strip at the foot is not part of this row and keeps the bar as it was (the test above it).
 #[gpui_kit::test]
-fn a_strip_that_hides_along_the_top_is_the_bars_row_without_it_and_comes_back_in_that_row_with_the_pointer_at_the_top_edge(cx: &mut TestAppContext) {
+fn a_strip_that_hides_along_the_top_takes_the_whole_row_of_the_bar_with_it_and_the_pointer_at_the_top_edge_brings_the_whole_row_back(cx: &mut TestAppContext) {
     let (_held, handle, workspace) = strip_scene(cx, 1000.0, 3, TabsLayout::Horizontal, StripAt::Top, TabsHide::Auto);
     let seen = all_boxes(cx, handle);
-    for gone in PIECES.iter().chain(["strip-foot"].iter()) {
-        assert!(!seen.contains_key(*gone), "{gone} is not drawn while the strip is hidden: {:?}", list::names(&seen));
+    for gone in PIECES.iter().chain(WHOLE_ROW.iter()).chain(["strip-foot", "tabs-all", "side-front-name-0"].iter()) {
+        assert!(!seen.contains_key(*gone), "{gone} is not drawn while the row is away: {:?}", list::names(&seen));
     }
-    // The bar's row here is the strip's own (`strip_row()`, 46 in the comfortable look): it is the same row with the strip hidden, so that the panes do not move for it.
-    for name in OF_THE_BAR.iter().chain(["tabs-all", "side-front-name-0"].iter()) {
-        let at = *seen.get(*name).unwrap_or_else(|| panic!("{name} is in the bar; what is: {:?}", list::names(&seen)));
-        assert!(at[1] + at[3] <= strip_row() + 0.6, "{name} {at:?} is in the bar's row");
-    }
+    assert_eq!(lights(cx, &workspace), 0.0, "the window's own buttons stand in the row and go with it");
     assert_eq!(say(cx, &workspace), "strip: at the top, hides: strip down\n");
     let before = panes_span(cx, &workspace);
     point_at(cx, handle, ALONG, AT_THE_TOP);
@@ -278,14 +285,12 @@ fn a_strip_that_hides_along_the_top_is_the_bars_row_without_it_and_comes_back_in
     frames(cx, handle);
     let seen = all_boxes(cx, handle);
     assert!(!seen.contains_key("strip-foot"), "the strip along the top has no row at the foot");
-    for name in PIECES {
-        let at = *seen.get(name).unwrap_or_else(|| panic!("{name} is back in the bar's row; what is: {:?}", list::names(&seen)));
+    for name in PIECES.iter().chain(WHOLE_ROW.iter()) {
+        let at = *seen.get(*name).unwrap_or_else(|| panic!("{name} is back in the bar's row; what is: {:?}", list::names(&seen)));
         assert!(at[1] + at[3] <= strip_row() + 0.6, "{name} {at:?} is in the bar's row");
     }
-    for name in OF_THE_BAR {
-        assert!(seen.contains_key(name), "{name} stays: the bar keeps what is its own while the strip is back");
-    }
     assert!(!seen.contains_key("side-front-name-0"), "the strip is where the front tab's name was: {:?}", list::names(&seen));
+    assert_eq!(lights(cx, &workspace), 1.0, "the window's own buttons come with the row");
     assert_eq!(panes_span(cx, &workspace), before, "the panes did not move for it");
     assert_eq!(say(cx, &workspace), "strip: at the top, hides: strip up (pointer)\n");
     // In the bar's row the pointer keeps it, and over the panes it is gone with the move (MENDED: it was gone 450 ms after).
@@ -295,8 +300,129 @@ fn a_strip_that_hides_along_the_top_is_the_bars_row_without_it_and_comes_back_in
     point_at(cx, handle, ALONG, OVER_THE_PANES);
     assert!(!up(cx, &workspace), "gone with the move that took the pointer over the panes");
     frames(cx, handle);
-    assert!(spots(cx, handle, "tab-strip").is_empty(), "and the bar names the tab in front again");
-    assert!(spots(cx, handle, "side-front-name-0").contains_key("side-front-name-0"));
+    let seen = all_boxes(cx, handle);
+    for gone in PIECES.iter().chain(WHOLE_ROW.iter()).chain(["tabs-all", "side-front-name-0"].iter()) {
+        assert!(!seen.contains_key(*gone), "{gone} is gone with the row: {:?}", list::names(&seen));
+    }
+    assert_eq!(lights(cx, &workspace), 0.0, "and so are the window's own buttons");
+    assert_eq!(panes_span(cx, &workspace), before, "the panes are where they were, whether the row is there or not");
+}
+
+#[gpui_kit::test]
+fn a_menu_of_the_bar_a_rename_and_a_card_of_the_sessions_hold_the_whole_row_and_it_goes_with_the_first_frame_after(cx: &mut TestAppContext) {
+    let (_held, handle, workspace) = strip_scene(cx, 1000.0, 3, TabsLayout::Horizontal, StripAt::Top, TabsHide::Auto);
+    // The one menu of the bar (`...`): it hangs from a button that is not the strip's, and while it is open the row it hangs from stays, the pointer being down in the menu.
+    point_at(cx, handle, ALONG, AT_THE_TOP);
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| ws.open_more_menu(list::here(900.0, IN_THE_BAR), window, cx));
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    assert!(read(cx, &workspace, |ws| ws.sidebar.menu.is_some()), "the menu of the bar is open");
+    point_at(cx, handle, ALONG, OVER_THE_PANES);
+    pass(cx, handle, 1500);
+    assert!(up(cx, &workspace), "the menu holds the row, the pointer being away");
+    let seen = all_boxes(cx, handle);
+    for name in WHOLE_ROW {
+        assert!(seen.contains_key(name), "{name} stays while the menu hangs from the row: {:?}", list::names(&seen));
+    }
+    assert_eq!(lights(cx, &workspace), 1.0, "and so do the window's own buttons");
+    type_key(cx, handle, "escape");
+    assert!(read(cx, &workspace, |ws| ws.sidebar.menu.is_none()), "Escape closed the menu");
+    assert!(!up(cx, &workspace), "the menu was all that held it: the row goes with the first frame after, no time begins");
+    frames(cx, handle);
+    assert!(!all_boxes(cx, handle).contains_key("palette"), "and nothing of the row is drawn");
+    // A rename in a tab of the strip holds the whole row as it holds the strip.
+    point_at(cx, handle, ALONG, AT_THE_TOP);
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.start_rename(1, window, cx))).expect("the window is open");
+    frames(cx, handle);
+    assert!(read(cx, &workspace, |ws| ws.renaming.is_some()), "a name is being typed");
+    point_at(cx, handle, ALONG, OVER_THE_PANES);
+    pass(cx, handle, 1500);
+    assert!(up(cx, &workspace) && all_boxes(cx, handle).contains_key("palette"), "a rename holds the whole row, the pointer being away");
+    type_key(cx, handle, "escape");
+    assert!(read(cx, &workspace, |ws| ws.renaming.is_none()), "Escape ends the rename");
+    assert!(!up(cx, &workspace), "the rename was all that held it: the row goes with the first frame after it");
+    // The card of the Sessions hangs from the clock, which is a button of the row: it holds the row while it is up.
+    point_at(cx, handle, ALONG, AT_THE_TOP);
+    cx.update_window(handle, |_, _, cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.ask_for_the_sessions();
+            cx.notify();
+        })
+    })
+    .expect("the window is open");
+    frames(cx, handle);
+    assert!(read(cx, &workspace, |ws| ws.sessions_card_open()), "the card of the Sessions is up");
+    point_at(cx, handle, ALONG, OVER_THE_PANES);
+    pass(cx, handle, 1500);
+    assert!(up(cx, &workspace), "the card hangs from the clock of the row and holds it");
+}
+
+#[gpui_kit::test]
+fn hidden_hides_the_whole_row_until_the_key_of_the_list_and_the_pointer_at_the_top_edge_brings_nothing(cx: &mut TestAppContext) {
+    let (_held, handle, workspace) = strip_scene(cx, 1000.0, 3, TabsLayout::Horizontal, StripAt::Top, TabsHide::Hidden);
+    let seen = all_boxes(cx, handle);
+    for gone in PIECES.iter().chain(WHOLE_ROW.iter()) {
+        assert!(!seen.contains_key(*gone), "{gone} is not drawn while the row is hidden: {:?}", list::names(&seen));
+    }
+    assert_eq!(lights(cx, &workspace), 0.0, "the window's own buttons are away with it");
+    point_at(cx, handle, ALONG, AT_THE_TOP);
+    pass(cx, handle, 500);
+    assert!(!up(cx, &workspace), "with hidden the pointer at the edge brings nothing");
+    assert!(!all_boxes(cx, handle).contains_key("palette"));
+    let item = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, window, cx| {
+            let focus = workspace.read(cx).panes[&100].view.read(cx).focus.clone();
+            window.focus(&focus, cx);
+            window.dispatch_action(Box::new(ToggleTabList), cx);
+        })
+        .expect("the window is open");
+        settle(cx);
+        draw(cx, handle);
+    };
+    item(cx);
+    assert!(up(cx, &workspace), "the key of the list's button brings it");
+    assert_eq!(cause(cx, &workspace), Some(Cause::Hand), "a hand asked");
+    frames(cx, handle);
+    let seen = all_boxes(cx, handle);
+    for name in PIECES.iter().chain(WHOLE_ROW.iter()) {
+        assert!(seen.contains_key(*name), "{name} is there when the key brought the row: {:?}", list::names(&seen));
+    }
+    assert_eq!(lights(cx, &workspace), 1.0);
+    point_at(cx, handle, ALONG, OVER_THE_PANES);
+    pass(cx, handle, 2000);
+    assert!(up(cx, &workspace), "a row that a hand asked for does not go with the pointer");
+    item(cx);
+    assert!(!up(cx, &workspace), "the same key puts it away");
+    frames(cx, handle);
+    assert!(!all_boxes(cx, handle).contains_key("palette") && lights(cx, &workspace) == 0.0);
+}
+
+#[gpui_kit::test]
+fn the_whole_row_comes_and_goes_as_one_move_of_120_ms_the_window_buttons_clear_as_the_row_is_and_the_row_standing_eight_points_high_for_what_is_missing(cx: &mut TestAppContext) {
+    let (_held, handle, workspace) = strip_scene(cx, 1000.0, 3, TabsLayout::Horizontal, StripAt::Top, TabsHide::Auto);
+    assert!(motion(cx, true), "motion is wanted in this test");
+    draw(cx, handle);
+    let before = panes_span(cx, &workspace);
+    point_at(cx, handle, ALONG, AT_THE_TOP);
+    pass(cx, handle, 120);
+    assert_eq!(read(cx, &workspace, |ws| ws.strip_out()), 1.0, "whole at the end of its 120 ms");
+    let rest = spot(cx, handle, "palette")[1];
+    // Out again with the key: half way out the row is where the ease-in puts it, the window's own buttons are as clear as the row, and the row stands the rest of the eight points high.
+    type_key(cx, handle, "escape");
+    pass(cx, handle, 60);
+    let half = read(cx, &workspace, |ws| ws.strip_out());
+    assert!(half > 0.5 && half < 1.0, "the ease-in lingers: more than half of the row is still there at half the time: {half}");
+    assert!((lights(cx, &workspace) - half).abs() < 1e-3, "the window's own buttons are as clear as the row is: {} of {half}", lights(cx, &workspace));
+    let y = spot(cx, handle, "palette")[1];
+    let missing = crate::design::STRIP_SLIDE * (1.0 - half);
+    assert!((y - (rest - missing)).abs() <= 0.6, "{missing} of the eight points still to slide up: the search is at {y}, at rest {rest}");
+    assert_eq!(panes_span(cx, &workspace), before, "the panes do not move while the row goes");
+    pass(cx, handle, 60);
+    assert!(!all_boxes(cx, handle).contains_key("palette"), "gone at the end of its 120 ms");
+    assert_eq!(lights(cx, &workspace), 0.0);
+    assert!(motion(cx, false));
 }
 
 #[gpui_kit::test]
