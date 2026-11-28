@@ -20,7 +20,7 @@ pub(super) fn line(shown: &Shown, theme: Theme) -> AnyElement {
         SharedString::from(words.verb.clone()).into_any_element()
     };
     // What the line says is in the name of a second probe, so that a script reads the words from the boxes (`chat-side-live-says-thinking`).
-    let says = crate::graphemes::head(&crate::probe::slug(&format!("{} {}", words.verb, words.rest), || "words".to_string()), 64).to_string();
+    let says = crate::graphemes::head(&crate::probe::slug(&format!("{} {}", crate::i18n::source(&words.verb), words.rest), || "words".to_string()), 64).to_string();
     let verb = named(named(div().flex_none().child(verb), || "chat-side-live-verb".to_string()), move || format!("chat-side-live-says-{says}"));
     let quiet = |text: String| div().min_w_0().truncate().child(SharedString::from(format!("\u{b7} {text}")));
     let inner = div()

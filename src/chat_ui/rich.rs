@@ -1767,7 +1767,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
         }
     }
     // Named by the words that it says, so that a script reads the row (`controls` lists the names).
-    let said_name = crate::probe::slug(&format!("{} {}", words.verb, words.object), || ix.to_string());
+    let said_name = crate::probe::slug(&format!("{} {}", crate::i18n::source(&words.verb), words.object), || ix.to_string());
     let object = named(
         div()
             .min_w_0()

@@ -301,6 +301,7 @@ mod family_offers;
 mod letter_on_words;
 mod live_line;
 mod first_words_window;
+mod russian_names;
 mod field_words_window;
 mod field_corner_window;
 mod circle_places;

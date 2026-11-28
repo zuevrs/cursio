@@ -359,7 +359,16 @@ pub fn note(_: &str, _: gpui_kit::Bounds<gpui_kit::Pixels>) {}
 
 /// What a label is called in a name: its letters and digits, or this
 /// instead when it has none (a language written in its own letters).
+/// A window that speaks another language names a control by the English of its words (`i18n::source`), so that it has one name in every language
+/// and the script that presses it does not depend on the language; a text that has no English (a file's name, a person's own words) is made a name
+/// as it stands.
 pub fn slug(label: &str, instead: impl FnOnce() -> String) -> String {
+    letters_of(crate::i18n::source(label), instead)
+}
+
+/// The letters and digits of a text as a name, whatever language the window speaks: the table that `i18n::source` reads the English of a text from is made
+/// of these names, and asking `source` for them from there would ask it about itself.
+pub fn letters_of(label: &str, instead: impl FnOnce() -> String) -> String {
     let slug: String = label
         .chars()
         .map(|ch| if ch.is_ascii_alphanumeric() { ch.to_ascii_lowercase() } else { '-' })
@@ -722,3 +731,6 @@ mod flag_rules;
 
 #[cfg(test)]
 mod motion_lock_order_tests;
+
+#[cfg(test)]
+mod names_in_russian_tests;
