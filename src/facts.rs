@@ -463,6 +463,9 @@ pub struct Row {
     pub tone: Tone,
     /// The ports of the ports' row, each a link; empty for the others.
     pub links: Vec<u16>,
+    /// Whose words a row that quotes someone is, and when they were said (`Last`): the card sets them on the label's line (`Last · reviewer · 2m ago`), where a clamp of the words
+    /// cannot take them away, and a script reads them after the words as it always did (`plain`). Empty for every other row.
+    pub by: Vec<String>,
 }
 
 /// The label of the row that says how many files changed: its value (`3 files changed`) says what it is, so the card draws it with no label over it.
@@ -478,10 +481,32 @@ impl Row {
     pub fn says_itself(&self) -> bool {
         self.label == CHANGES
     }
+
+    /// The row as one string, the way a script reads it: the words, and after them in brackets whose they are and when they were said (`"Updated the docs" (claude, 1m ago)`).
+    pub fn plain(&self) -> String {
+        if self.by.is_empty() { self.value.clone() } else { format!("{} ({})", self.value, self.by.join(", ")) }
+    }
+
+    /// The label as the card sets it, in the words of the window: `Last`, and after it whose words they are, about whom when they are about a helper, and when they were said, in the one line.
+    pub fn label_line(&self) -> String {
+        let label = label_words(self.label);
+        if self.by.is_empty() { label.to_string() } else { format!("{label} \u{b7} {}", self.by.join(" \u{b7} ")) }
+    }
+}
+
+/// The words of the window for the labels of the card (the rows keep the English label, which the card and the scripts tell them by).
+fn label_words(label: &'static str) -> &'static str {
+    match label {
+        "Last" => tr!("Last"),
+        "Branch" => tr!("Branch"),
+        "Ports" => tr!("Ports"),
+        "Pull request" => tr!("Pull request"),
+        other => other,
+    }
 }
 
 fn row(label: &'static str, value: impl Into<String>, tone: Tone) -> Row {
-    Row { label, value: value.into(), tone, links: Vec::new() }
+    Row { label, value: value.into(), tone, links: Vec::new(), by: Vec::new() }
 }
 
 /// The card: what the tab does or waits for, then the last thing its agent said, whole and with who said it and when, and then a
@@ -490,21 +515,42 @@ fn row(label: &'static str, value: impl Into<String>, tone: Tone) -> Row {
 /// only when there are some. The last sentence is not a row when the state has said it already (an agent that works says what it does
 /// and that is also its last word), and a state in a colour of its own (a question to answer, a failure) is the one coloured line:
 /// the changes are said calmly beside it, as the sidebar does for the dot of a branch. What a later fact adds goes at the end.
+#[cfg(test)]
 pub fn card(facts: &Facts, now: u64) -> Vec<Row> {
+    card_with(facts, now, &[])
+}
+
+/// `card` for a tab that has helpers (`family` are their names): a last word that is a note about one of them (`reviewer needs you: Run the tests?`) is told as that helper's, with
+/// its name where whose it is stands, and is left out when the line of how the tab stands says what the helper said (the head says it once, his A1146e/f).
+pub fn card_with(facts: &Facts, now: u64, family: &[&str]) -> Vec<Row> {
     let mut rows = Vec::new();
     let accent = facts.state.as_ref().is_some_and(|(_, tone)| *tone != Tone::Calm);
     let said_above = |text: &str| facts.state.as_ref().is_some_and(|(words, _)| !text.is_empty() && words.contains(text));
     if let Some((words, tone)) = &facts.state {
         rows.push(row(STATE, words.clone(), *tone));
     }
-    if let Some(last) = facts.last.as_ref().filter(|last| !said_above(&last.text)) {
-        let who = match (last.who.as_str(), last.at) {
-            ("", None) => String::new(),
-            ("", Some(at)) => format!(" ({})", crate::elapsed::ago(now.saturating_sub(at))),
-            (who, None) => format!(" ({who})"),
-            (who, Some(at)) => format!(" ({who}, {})", crate::elapsed::ago(now.saturating_sub(at))),
+    if let Some(last) = facts.last.as_ref() {
+        // A note about a helper is the helper's: its name stands where whose the words are stands, and what it said is the quotation. A note with no words of its own (a helper
+        // that only stopped) is its row's word in the list of helpers, and not a row here.
+        let note = helper_note(&last.text, family);
+        let (text, who) = match &note {
+            Some(note) => (note.said, note.who),
+            None => (last.text.as_str(), last.who.as_str()),
         };
-        rows.push(row("Last", format!("\"{}\"{who}", last.text), Tone::Calm));
+        if !text.is_empty() && !said_above(text) {
+            let mut said = row("Last", format!("\"{text}\""), Tone::Calm);
+            // Words of the Manager that name one of its helpers are about that helper (`omp` said of `Antigravity` that it waits for input): the label's line says it, after who said it.
+            let about = if note.is_none() { about_helper(text, who, family) } else { None };
+            said.by = [
+                Some(who.to_string()).filter(|who| !who.is_empty()),
+                about.map(|name| tr_f!("about {name}", name = name)),
+                last.at.map(|at| crate::elapsed::ago(now.saturating_sub(at))),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            rows.push(said);
+        }
     }
     if let Some(branch) = &facts.branch {
         if branch.detached || !branch.is_default {
@@ -700,11 +746,112 @@ pub fn pane_rows_at<M: Clone>(lines: &[PaneLine<M>], own: &[u32], home: Option<&
     lines.iter().map(|line| row_of(line, !own.contains(&line.pane), home)).collect()
 }
 
-/// What a pane is called in the list: the name it was given, else the agent that runs in it, else the program in front.
+/// What a pane is called in the list: the name it was given, else the agent that runs in it, else the program in front, and a `Terminal` when none of them says what it is.
 pub fn called<M>(line: &PaneLine<M>) -> &str {
-    let named = |name: &str| !name.trim().is_empty();
+    let named = |name: &str| !name.trim().is_empty() && !is_version(name);
     let agent = line.agent.as_ref().map(|agent| agent.name.as_str());
-    [line.called.as_deref(), agent, line.program.as_deref()].into_iter().flatten().find(|name| named(name)).map_or("Terminal", str::trim)
+    [line.called.as_deref(), agent, line.program.as_deref()].into_iter().flatten().find(|name| named(name)).map_or(tr!("Terminal"), str::trim)
+}
+
+/// Whether a name is only a version (`19.0.0`, `v2.1.19`): the name of a binary that is kept in a folder of its version, which says nothing of what the program is. A pane that
+/// runs one is a terminal with a program in it (his picture 5 of A1146e had a row called `19.0.0`), and its row says that.
+pub fn is_version(name: &str) -> bool {
+    let name = name.trim();
+    let digits = name.strip_prefix(['v', 'V']).unwrap_or(name);
+    digits.contains('.') && !digits.ends_with('.') && digits.starts_with(|c: char| c.is_ascii_digit()) && digits.chars().all(|c| c.is_ascii_digit() || c == '.')
+}
+
+/// What a Manager's last word says when it is a note about one of its helpers: whose it is (the helper's name) and what was said, which is nothing for a helper that only stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HelperNote<'a> {
+    pub who: &'a str,
+    pub said: &'a str,
+}
+
+/// The note that the Manager's Thread keeps of a helper (`manager::wake_note`: `reviewer needs you: Run the tests?`, `builder is done: “Wrote the schema”`, `fixer failed: exit 1`),
+/// and the line that a pane's status carries for a helper's question (`Subagent pane 5 (reviewer): Run the tests?`), as the helper's: none for any other sentence. A name in
+/// the note is one of `family` (the helpers the card lists), a whole word, so that `reviewers need you` and `reviewer asked about the needs you have` are nobody's.
+pub fn helper_note<'a>(text: &'a str, family: &[&'a str]) -> Option<HelperNote<'a>> {
+    let text = text.trim();
+    // `Subagent pane 1048577 (reviewer): Run the tests?`: the name is in brackets after the number.
+    if let Some(rest) = text.strip_prefix("Subagent pane ") {
+        let (number, rest) = rest.split_once(' ')?;
+        let (name, said) = rest.strip_prefix('(')?.split_once(')')?;
+        if number.chars().all(|c| c.is_ascii_digit()) && !number.is_empty() && !name.trim().is_empty() {
+            let said = said.strip_prefix(':').unwrap_or(said).trim();
+            return Some(HelperNote { who: name.trim(), said });
+        }
+        return None;
+    }
+    let mut names: Vec<&str> = family.iter().copied().filter(|name| !name.trim().is_empty()).collect();
+    // The longest first: `reviewer-2` is not `reviewer`.
+    names.sort_by_key(|name| std::cmp::Reverse(name.len()));
+    for name in names {
+        let Some(rest) = text.strip_prefix(name) else { continue };
+        for (verb, quoted) in [(" needs you", false), (" is done", true), (" failed", false)] {
+            let Some(after) = rest.strip_prefix(verb) else { continue };
+            let said = match after.strip_prefix(':') {
+                Some(said) => said.trim(),
+                // Nothing may follow the verb but the end of the note: a word is not a note.
+                None if after.trim().is_empty() => "",
+                None => continue,
+            };
+            let said = if quoted { said.trim_matches(|c| c == '\u{201c}' || c == '\u{201d}') } else { said };
+            return Some(HelperNote { who: name, said });
+        }
+    }
+    None
+}
+
+/// The helper that some words are about: the first of `family` (the helpers the card lists) that the words name as a whole word, in any case (`Antigravity (agy, pane 1048577) waits for
+/// input`), unless it is the one who said them (`said_by`): a helper's own words are about itself. None when no helper is named.
+pub fn about_helper<'a>(text: &str, said_by: &str, family: &[&'a str]) -> Option<&'a str> {
+    let word = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+    let same = |a: char, b: char| a == b || a.to_lowercase().eq(b.to_lowercase());
+    // Where the name stands in the words as a whole word, in any case: the byte it begins at.
+    let find = |name: &str| {
+        let name: Vec<char> = name.chars().collect();
+        text.char_indices().find_map(|(at, _)| {
+            let mut have = text[at..].chars();
+            let mut len = 0;
+            for &want in &name {
+                let c = have.next().filter(|&c| same(c, want))?;
+                len += c.len_utf8();
+            }
+            let before = text[..at].chars().next_back().is_some_and(word);
+            let after = text[at + len..].chars().next().is_some_and(word);
+            (!name.is_empty() && !before && !after).then_some(at)
+        })
+    };
+    family
+        .iter()
+        .copied()
+        .filter(|name| !name.trim().is_empty() && !name.eq_ignore_ascii_case(said_by.trim()))
+        .filter_map(|name| find(name).map(|at| (at, std::cmp::Reverse(name.len()), name)))
+        .min()
+        .map(|(_, _, name)| name)
+}
+
+/// What `helper_note` finds for the line that a Manager's row says (`reviewer needs you: Run the tests?`) when the helpers are not known: the name is what stands before ` needs you: `,
+/// at most 40 characters and with no colon in it. None for a sentence that is not a note about a helper.
+pub fn helper_ask(text: &str) -> Option<HelperNote<'_>> {
+    if let Some(note) = helper_note(text, &[]) {
+        return Some(note);
+    }
+    let (who, said) = text.trim().split_once(" needs you: ")?;
+    let (who, said) = (who.trim(), said.trim());
+    (!who.is_empty() && !said.is_empty() && !who.contains(':') && who.chars().count() <= 40).then_some(HelperNote { who, said })
+}
+
+/// The rows of a card whose head is the pane that speaks for the tab (`lead`): that pane's row is the head over again and is left out, the panes it began come first, right under the
+/// head that they hang from (each keeps its `kid`), and the tab's other panes follow them. A head that none of the rows is leaves them as they stand. `row` says which `ProgramRow`
+/// an item is, so that the rows of the list of programs and the entries of the card of panes are both put in order here.
+pub fn under_head<T, M>(items: Vec<T>, row: impl Fn(&T) -> &ProgramRow<M>, lead: u32) -> Vec<T> {
+    if !items.iter().any(|item| row(item).pane == lead) {
+        return items;
+    }
+    let (kids, own): (Vec<T>, Vec<T>) = items.into_iter().filter(|item| row(item).pane != lead).partition(|item| row(item).kid);
+    kids.into_iter().chain(own).collect()
 }
 
 /// The first pane of the list that is not the tab's own (`own`) and waits for the person: a pane that one of the tab's began, whose
@@ -725,6 +872,8 @@ fn row_of<M: Clone>(line: &PaneLine<M>, kid: bool, home: Option<&Path>) -> Progr
             };
             (Some(crate::activity::state_word(Some(state)).to_string()), tone)
         }
+        // An agent that has said nothing is at rest, in the list's word for it (`Idle`); a program that is no agent has none: nobody has told what it is at.
+        (None, None) if line.agent.is_some() => (Some(crate::activity::state_word(None).to_string()), Tone::Calm),
         (None, None) => (None, Tone::Calm),
     };
     let folder = line.folder.as_deref().map(str::trim).filter(|folder| !folder.is_empty());
@@ -1435,6 +1584,8 @@ mod status_tests;
 #[cfg(test)]
 mod home_tests;
 #[cfg(test)]
+mod family_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1577,7 +1728,8 @@ mod tests {
             state: None,
         };
         let rows = card(&all, 1_000 + 190);
-        let said: Vec<(&str, &str)> = rows.iter().map(|row| (row.label, row.value.as_str())).collect();
+        let plain: Vec<String> = rows.iter().map(Row::plain).collect();
+        let said: Vec<(&str, &str)> = rows.iter().zip(&plain).map(|(row, plain)| (row.label, plain.as_str())).collect();
         assert_eq!(
             said,
             vec![
@@ -1598,7 +1750,7 @@ mod tests {
         assert_eq!((rows[0].value.as_str(), rows[1].value.as_str(), rows.len()), ("detached at a1b2c3d", "1 file changed", 2));
         assert!(card(&Facts::default(), 0).is_empty());
         // Who said it, and when, only as far as it is known.
-        let said = |who: &str, at| card(&Facts { last: Some(Last { text: "ok".into(), who: who.into(), at }), ..Facts::default() }, 7_300)[0].value.clone();
+        let said = |who: &str, at| card(&Facts { last: Some(Last { text: "ok".into(), who: who.into(), at }), ..Facts::default() }, 7_300)[0].plain();
         assert_eq!(said("", None), "\"ok\"");
         assert_eq!(said("codex", None), "\"ok\" (codex)");
         assert_eq!(said("", Some(100)), "\"ok\" (2h ago)");
@@ -2064,10 +2216,11 @@ mod tests {
             agent(5, "opencode", None),
         ]);
         let words: Vec<_> = found.iter().map(|row| (row.word.as_deref(), row.tone)).collect();
-        // What asks is `Needs you`, as every place says it; one that has said nothing has no word, as a program that runs has none.
+        // What asks is `Needs you`, as every place says it; one that has said nothing is `Idle`, as the list of the tabs says it (his A1146e/f: the card of a Manager showed `builder` with no
+        // word where its row said `Idle`; mended to the new fact, a program that runs still has no word, above).
         assert_eq!(
             words,
-            [(Some("Working"), Tone::Calm), (Some("Needs you"), Tone::Waiting), (Some("Done"), Tone::Calm), (Some("Failed"), Tone::Failing), (None, Tone::Calm)]
+            [(Some("Working"), Tone::Calm), (Some("Needs you"), Tone::Waiting), (Some("Done"), Tone::Calm), (Some("Failed"), Tone::Failing), (Some("Idle"), Tone::Calm)]
         );
         // An agent whose program ended is told by how the program ended.
         let ended = PaneLine { exited: Some(2), ..agent(6, "Claude Code", Some(AgentState::Working)) };

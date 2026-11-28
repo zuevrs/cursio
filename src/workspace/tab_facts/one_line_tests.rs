@@ -41,7 +41,7 @@ fn entry(pane: u32, name: &str, word: Option<&str>, said: Option<&str>) -> PaneE
 }
 
 fn fact(label: &'static str, value: &str, tone: facts::Tone) -> facts::Row {
-    facts::Row { label, value: value.to_string(), tone, links: Vec::new() }
+    facts::Row { label, value: value.to_string(), tone, links: Vec::new(), by: Vec::new() }
 }
 
 /// The card of the tab `tab` with these facts and rows of panes, drawn twice in a window of the test platform.

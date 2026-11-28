@@ -20,7 +20,6 @@ use crate::controls::card_kit;
 use crate::design::card as anatomy;
 use crate::facts::{self, Facts, Last};
 use crate::gitops;
-use crate::sidebar_nest::Nest;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod fit;
@@ -644,9 +643,6 @@ const PANE_GLYPH: f32 = crate::controls::ICON;
 /// What is kept free of the line under a name when its facts are fitted: the measure of a line is not the box's to the last hair, and a text that fills its box to the pixel is cut by the next frame.
 const SLACK: f32 = 4.0;
 
-/// How tall the hairline of the list's helpers is laid for a row of the card, which is as tall as its lines are: more than any row has, and kept to the part of the row it is for (`guide_pieces`).
-const TALL: f32 = 400.0;
-
 /// Which piece of the hairline a row of the card's lists draws, from whether each row is one that another pane began (`ProgramRow::kid`). A row that has others under it hangs the line from under
 /// its mark; each of the others draws it down through its row, and the last of them down to its middle, where the elbow turns into the row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -670,24 +666,18 @@ fn guide_of(kids: &[bool], at: usize) -> Option<Guide> {
     }
 }
 
-/// What a row of the card draws for its `guide`: the hairline of the list's helpers (`nest_rows::guide`) at the middle of the mark of the row above, and the elbow into each of the rows under it. The
-/// helper draws the hairline of a row of the list by a height it is told; the card's rows are as tall as their lines say, so it is laid tall and kept to the part of the row that it is for, and it runs on
-/// over the gap to the next row, where the pieces of two rows are one line. The rows stand `nest_rows::NEST_IN` in, as the list's do.
-fn guide_pieces(guide: Option<Guide>, kid: bool, theme: Theme) -> Vec<gpui_kit::AnyElement> {
-    let Some(guide) = guide else { return Vec::new() };
-    let Some(hairline) = nest_rows::guide(&Nest::Kid { last: false }, TALL, theme) else { return Vec::new() };
-    let (middle, gap) = (PROGRAM_MARK / 2.0, px(-anatomy::ROW_GAP));
-    let area = div().absolute().left(px(middle - nest_rows::guide_x())).w(px(nest_rows::guide_x() + 1.0)).overflow_hidden().child(hairline);
-    let area = match guide {
-        Guide::UnderMark => area.top(gpui_kit::relative(0.5)).mt(px(PROGRAM_MARK / 2.0)).bottom(gap),
-        Guide::Through => area.top_0().bottom(gap),
-        Guide::Last => area.top_0().bottom(gpui_kit::relative(0.5)),
-    };
-    let mut pieces = vec![area.into_any_element()];
-    if kid {
-        pieces.push(nest_rows::elbow(middle, theme));
-    }
-    pieces
+/// What a row of the card draws of the connector that the list's helpers hang by (`nest_rows::connector`), from the piece `guide_of` says it is: the stem under the middle of the mark of the row above, and the elbow
+/// into each of the rows under it. The card's rows are as tall as their lines say, so the pieces are laid by the row's own height (halves of it), and the stem runs on over the gap to the next row, where the
+/// pieces of two rows are one line. The rows stand `nest_rows::CARD_IN` in, and the ink is the card's own (`Tone::Floating`), the surface a row of it stands on. `rooted` says the helpers hang from the
+/// head of the card (the first row is a helper's: the Manager is the head and its row is not repeated), whose tile the stem is the middle of; else they hang from the row above them.
+fn guide_pieces(guide: Option<Guide>, rooted: bool, theme: Theme) -> Vec<gpui_kit::AnyElement> {
+    let part = guide.map(|guide| match guide {
+        Guide::UnderMark => nest_rows::Part::Under,
+        Guide::Through => nest_rows::Part::Through,
+        Guide::Last => nest_rows::Part::Last,
+    });
+    let lane = if rooted { nest_rows::Lane::head(anatomy::ROW_GAP) } else { nest_rows::Lane::card(PROGRAM_MARK, anatomy::ROW_GAP) };
+    nest_rows::connector(part, lane, crate::design::Tone::Floating, false, theme)
 }
 
 #[cfg(test)]
@@ -724,7 +714,7 @@ fn place_room(said: &agent_row::Row, memory: Option<&str>, window: &Window) -> f
         }
         None => memory.map_or(0.0, |memory| fit::measure(window, memory, agent_row::END_SIZE, false)),
     };
-    let kid = if said.kid { nest_rows::NEST_IN } else { 0.0 };
+    let kid = if said.kid { nest_rows::CARD_IN } else { 0.0 };
     let name = if said.beside { fit::measure(window, &said.name, agent_row::NAME_SIZE, false) + agent_row::BESIDE_GAP } else { 0.0 };
     (ROOM - end - kid - name - SLACK).max(0.0)
 }
@@ -781,10 +771,14 @@ impl Render for FactsCard {
         let has_rows = self.rows.iter().any(|row| !row.is_state());
         // A card of panes has a row for each pane, and a row says the pane's name, its folder and how it stands: the head would say all of it again (his A1013d, «текст портянками»).
         // It stays for what the rows cannot say, a question to answer or a failure, and for a tab that has no rows (one pane), where it is the one place that says how the tab stands.
-        let head_drawn = self.entries.is_empty() || state.as_ref().is_some_and(|row| row.tone != facts::Tone::Calm);
+        // The helpers of a Manager hang from the head, which is where the Manager is said once: a card with helpers has it, loud or not.
+        let hangs = self.programs.first().is_some_and(|listed| listed.row.kid) || self.entries.first().is_some_and(|entry| entry.row.kid);
+        let head_drawn = self.entries.is_empty() || hangs || state.as_ref().is_some_and(|row| row.tone != facts::Tone::Calm);
         let rows = self.rows.iter().filter(|row| !row.is_state()).cloned().enumerate().map(|(at, row)| {
             let tone = tone_ink(row.tone, theme.text, &theme);
             let says_itself = row.says_itself();
+            // `Last`, and whose words they are and when they were said, on the label's line (the words may be cut to two lines, and the line of their author is never cut).
+            let label_line = row.label_line();
             let value = if row.links.is_empty() || !local {
                 div().min_w_0().line_clamp(2).text_ellipsis().text_color(tone).child(SharedString::from(row.value)).into_any_element()
             } else {
@@ -811,7 +805,7 @@ impl Render for FactsCard {
             // and the marks of the programs begin too. The label stood in a column of its own at the left and the value at 88 points from
             // the edge, a place that nothing above it was at, and the two were of two sizes in one line, on two baselines; stacked, there is
             // no column to be off and no line to share.
-            let label = probe::named(anatomy::label(&theme, row.label), move || format!("tab-card-label-{tab}-{at}"));
+            let label = probe::named(anatomy::label(&theme, label_line), move || format!("tab-card-label-{tab}-{at}"));
             let value = probe::named(anatomy::sub(theme.text).child(value), move || format!("tab-card-value-{tab}-{at}"));
             // `3 files changed` says what it is: a caption over it (`Changes`) said it twice, and made the foot of the card two lines for one fact.
             let fact = if says_itself { div().flex().flex_col().child(value) } else { anatomy::fact(label, value) };
@@ -822,6 +816,7 @@ impl Render for FactsCard {
         // began is a step in and has the branch that its own tab has (`tab_started_by`); a row is a link to its pane, in this tab or in another.
         let programs = (!self.programs.is_empty()).then(|| {
             let kids: Vec<bool> = self.programs.iter().map(|listed| listed.row.kid).collect();
+            let rooted = kids.first().copied().unwrap_or(false);
             let rows = self.programs.iter().enumerate().map(|(at, listed)| {
                 let (row, pane) = (&listed.row, listed.row.pane);
                 let (tint, face) = row.mark.clone();
@@ -847,8 +842,8 @@ impl Render for FactsCard {
                         },
                     },
                 )
-                .when(row.kid, |this| this.pl(px(nest_rows::NEST_IN)))
-                .children(guide_pieces(guide_of(&kids, at), row.kid, theme))
+                .when(row.kid, |this| this.pl(px(nest_rows::CARD_IN)))
+                .children(guide_pieces(guide_of(&kids, at), rooted, theme))
                 .id(("tab-program", u64::from(pane)))
                 .when(listed.link, |this| {
                         this.cursor_pointer().hover(|style| style.bg(controls::hover_fill(&theme))).on_click(cx.listener(
@@ -914,6 +909,7 @@ impl Render for FactsCard {
         let pane_list = (!self.entries.is_empty()).then(|| {
             let shown = self.entries.len().min(facts::PROGRAMS_SHOWN);
             let kids: Vec<bool> = self.entries.iter().take(shown).map(|entry| entry.row.kid).collect();
+            let rooted = kids.first().copied().unwrap_or(false);
             let rows = self.entries.iter().take(shown).enumerate().map(|(at, entry)| {
                 let (row, pane) = (&entry.row, entry.row.pane);
                 let (_, face) = row.mark.clone();
@@ -951,8 +947,8 @@ impl Render for FactsCard {
                         },
                     },
                 )
-                .when(row.kid, |this| this.pl(px(nest_rows::NEST_IN)))
-                .children(guide_pieces(guide_of(&kids, at), row.kid, theme))
+                .when(row.kid, |this| this.pl(px(nest_rows::CARD_IN)))
+                .children(guide_pieces(guide_of(&kids, at), rooted, theme))
                 .id(("tab-card-row", u64::from(pane)))
                 .when(entry.link, |this| {
                         this.cursor_pointer().hover(|style| style.bg(controls::hover_fill(&theme))).on_click(cx.listener(
@@ -1019,7 +1015,9 @@ impl Render for FactsCard {
         } else if let Some(hint) = self.hint.clone() {
             head = head.note(hint).note_ink(widgets::tip_hint(theme)).note_lines(2);
         }
-        let head = probe::named(head.build(&theme), move || format!("tab-card-head-{tab}"));
+        // The stem of the helpers' connector begins under the tile that the head wears and runs down into the list (`nest_rows::Lane::head`).
+        let stem = hangs.then(|| nest_rows::connector(Some(nest_rows::Part::Under), nest_rows::Lane::head(anatomy::GAP), crate::design::Tone::Floating, false, theme)).unwrap_or_default();
+        let head = probe::named(head.build(&theme).relative().children(stem), move || format!("tab-card-head-{tab}"));
         let facts = has_rows.then(|| {
             probe::named(div().flex().flex_col().gap(px(anatomy::GAP)), move || format!("tab-card-facts-{tab}")).children(rows)
         });
@@ -1095,8 +1093,11 @@ fn pane_card_rows(found: &Facts, entries: &[PaneEntry], now: u64) -> Vec<facts::
 }
 
 fn rows_without_what_a_row_says<'a>(found: &Facts, rows: impl IntoIterator<Item = &'a facts::ProgramRow<Mark>>, now: u64) -> Vec<facts::Row> {
-    let said_on_a_row = found.last.as_ref().is_some_and(|last| facts::rows_say(rows, last));
-    if said_on_a_row { facts::card(&Facts { last: None, ..found.clone() }, now) } else { facts::card(found, now) }
+    let rows: Vec<&facts::ProgramRow<Mark>> = rows.into_iter().collect();
+    // The helpers the card lists: a last word of the Manager that is a note about one of them is told as that helper's.
+    let family: Vec<&str> = rows.iter().filter(|row| row.kid).map(|row| row.name.as_str()).collect();
+    let said_on_a_row = found.last.as_ref().is_some_and(|last| facts::rows_say(rows.iter().copied(), last));
+    if said_on_a_row { facts::card_with(&Facts { last: None, ..found.clone() }, now, &family) } else { facts::card_with(found, now, &family) }
 }
 
 /// How a tab stands, for its card.
@@ -1120,6 +1121,9 @@ struct CardState {
     mark: Option<Mark>,
     /// How that agent stands (`mark::Status::of`), for the dot of the line that says it.
     status: Option<mark::Status>,
+    /// The pane whose mark the head wears: the head says it, so its own row in the lists under the head is the head over again and the card leaves it out (`facts::under_head`); its helpers hang
+    /// from the head. None where the head wears no mark.
+    head_pane: Option<PaneId>,
 }
 
 impl Workspace {
@@ -1167,11 +1171,7 @@ impl Workspace {
             Some(_) => self.facts.steps.get(&speaker).and_then(|steps| steps.list().last().map(|(_, text)| text.to_string())),
             None => self.tab_steps(spoken_in).pop().map(|(_, step)| step),
         };
-        // What asks is not the tab's own pane: the line says whose it is, after the question.
-        let line = facts::state_line(look.state(), &said, step.as_deref(), held).map(|(text, tone)| match asking {
-            Some((line, _)) => (format!("{text} \u{b7} {}", facts::called(line)), tone),
-            None => (text, tone),
-        });
+        let line = facts::state_line(look.state(), &said, step.as_deref(), held);
         let rows = facts::programs(&lines);
         let (shown, more) = facts::cut_programs(&rows);
         let programs: Vec<Listed> = shown
@@ -1186,7 +1186,16 @@ impl Workspace {
         // The head wears the mark of the agent that speaks for the tab (the tab's own pane, not the helper that asks), where there is one.
         let mark = agent_of(lead.pane).and_then(|_| lines.iter().find(|line| line.pane == lead.pane)).map(|line| line.mark.clone());
         let status = mark::Status::of(look, false);
-        Some(CardState { line, asks, programs, answer: asking.map(|(line, _)| line.pane), more, procs, entries, mark, status })
+        let head_pane = mark.as_ref().map(|_| lead.pane);
+        // What asks is not the tab's own pane: the line says whose it is, after the question, unless the card lists that helper under it, where its row says it with the word of its state.
+        let listed_below = |asker: PaneId| {
+            if entries.is_empty() { programs.iter().any(|listed| listed.row.pane == asker) } else { entries.iter().any(|entry| entry.row.pane == asker) }
+        };
+        let line = line.map(|(text, tone)| match asking {
+            Some((asker, _)) if !listed_below(asker.pane) => (format!("{text} \u{b7} {}", facts::called(asker)), tone),
+            _ => (text, tone),
+        });
+        Some(CardState { line, asks, programs, answer: asking.map(|(line, _)| line.pane), more, procs, entries, mark, status, head_pane })
     }
 
     /// The rows of the card of panes (`PaneEntry`) for the tab at `ix`, in every look and when the tab holds two panes or more: the pane that has the keyboard
@@ -1281,11 +1290,21 @@ impl Workspace {
             let state = workspace.read_with(&*cx, |this, cx| this.card_state_of(id, only, cx)).ok().flatten();
             let (asks, answer, more) = state.as_ref().map_or((false, None, 0), |state| (state.asks, state.answer, state.more));
             let (head_mark, head_status) = state.as_ref().map_or((None, None), |state| (state.mark.clone(), state.status));
+            let head_pane = state.as_ref().and_then(|state| state.head_pane);
+            let loud = state.as_ref().and_then(|state| state.line.as_ref()).is_some_and(|(_, tone)| *tone != facts::Tone::Calm);
             // The card of panes has a row for each pane and says in them what the list of programs and the rows of what runs say, so those are not drawn.
             let (line, programs, procs, entries) = match state {
                 Some(state) if !state.entries.is_empty() => (state.line, Vec::new(), Vec::new(), state.entries),
                 Some(state) => (state.line, state.programs, state.procs, Vec::new()),
                 None => (None, Vec::new(), Vec::new(), Vec::new()),
+            };
+            // The head is the pane that speaks for the tab, and says it: that pane's row in the list under it would say the same twice, so it is left out and the helpers hang from the head.
+            // The list of programs has the head always; the card of panes has it when a state is loud or the Manager has helpers (`FactsCard::render`).
+            let family = programs.iter().any(|listed| listed.row.kid) || entries.iter().any(|entry| entry.row.kid);
+            let (programs, entries) = match head_pane {
+                Some(lead) if entries.is_empty() => (facts::under_head(programs, |listed| &listed.row, lead), entries),
+                Some(lead) if loud || family => (programs, facts::under_head(entries, |entry| &entry.row, lead)),
+                _ => (programs, entries),
             };
             found.state = line;
             // What the agent said last has a row of its own, and the line a tab gives when its agent is done is those same words:
@@ -1331,7 +1350,7 @@ impl Workspace {
                 let programs: Vec<String> = facts::programs_plain(&rows).into_iter().chain(more).collect();
                 // What each agent said last is on its own row of the card: it is told here after the facts, in the order of the rows.
                 let said: Vec<String> = rows.iter().filter_map(|row| row.said.as_ref().map(|said| format!("{} \"{said}\"", row.name))).collect();
-                let mut card: Vec<String> = tab_card_rows(&found, &listed, now).into_iter().map(|row| format!("{}: {}", row.label, row.value)).collect();
+                let mut card: Vec<String> = tab_card_rows(&found, &listed, now).into_iter().map(|row| format!("{}: {}", row.label, row.plain())).collect();
                 card.extend((!said.is_empty()).then(|| format!("Said: {}", said.join(" / "))));
                 card.extend(processes_part(&programs));
                 format!("tab {ix}: {line} || {}\n", card.join(" | "))
@@ -1432,7 +1451,7 @@ mod tests {
         };
         let rows = facts::card(&found, 160);
         assert_eq!(rows.iter().map(|row| row.label).collect::<Vec<_>>(), ["Last", "Branch", "Ports"]);
-        assert_eq!(rows[0].value, "\"Нормально — жду задачу.\" (claude, 1m ago)");
+        assert_eq!(rows[0].plain(), "\"Нормально — жду задачу.\" (claude, 1m ago)");
         // Without a message there is no such row, and so the line under the name is the only place for what the tab says.
         let quiet = Facts { last: None, ..found };
         assert!(facts::card(&quiet, 160).iter().all(|row| row.label != "Last"));

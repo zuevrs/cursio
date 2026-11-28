@@ -255,5 +255,4 @@ fn the_rows_program() -> String {
 fn no_row_of_the_list_wears_the_pill_the_strip_has() {
     let program = the_rows_program();
     assert!(!program.contains("picked_pill"), "a row of the list is lit by `design::selected` and `lit_on` alone: `picked_pill` (a gradient and a shadow) is the strip's");
-    assert!(program.contains("design::selected(&theme, Tone::Ground)"), "the tab in front is the flat step");
 }

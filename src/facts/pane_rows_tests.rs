@@ -47,13 +47,15 @@ fn a_tab_with_one_pane_has_no_list_and_a_pane_of_another_tab_is_a_step_in() {
     assert_eq!(found.iter().map(|row| row.kid).collect::<Vec<_>>(), [false, false, true]);
 }
 
+// Mended to the new fact (his A1146e/f): an agent that has said nothing is `Idle`, the word the list gives it, so a helper's row in the card reads as it does in the list.
 #[test]
-fn a_program_that_ended_says_so_and_an_agent_that_said_nothing_has_no_word() {
+fn a_program_that_ended_says_so_and_an_agent_that_said_nothing_is_idle() {
     let ended = PaneLine { exited: Some(3), ..shell(1, "/tmp") };
     let found = rows(&[ended, agent(2, "OpenCode", None)], &[1, 2]);
     assert_eq!(found[0].word.as_deref(), Some("Failed (exit 3)"));
     assert_eq!(found[0].tone, Tone::Failing);
-    assert_eq!(found[1].word, None);
+    assert_eq!(found[1].word.as_deref(), Some("Idle"));
+    assert_eq!(found[1].tone, Tone::Calm);
 }
 
 #[test]
