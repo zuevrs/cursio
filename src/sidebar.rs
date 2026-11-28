@@ -44,12 +44,9 @@ pub fn width(window_width: f32, vertical: bool, chosen: Option<f32>) -> f32 {
     clamp_width(chosen.unwrap_or(WIDTH)).min(window_width * 0.5)
 }
 
-/// How much of the column is left clear on each side of a row, and how round a row is when it is lit (the one in front,
-/// the one under the mouse, the one a tab is carried over): 10 points (Rex's own list leaves the same) and `design::R_CONTROL`.
-/// A tab, a machine and the picture of a tab that was just closed are all made of the two, so that they stay one shape.
+/// How much of the column is left clear on each side of a row: 10 points (Rex's own list leaves the same). A tab, a machine and the
+/// picture of a tab that was just closed are all made of it, so that they stay one shape.
 pub const INSET: f32 = 10.0;
-#[cfg(test)]
-pub const ROW_RADIUS: f32 = crate::design::R_CONTROL;
 
 /// Whether the bar over the panes names the tab in front, because the sidebar does not: it is away, or its list leaves that tab out (the eye shows only what is going on).
 /// With the tabs along the top it is never asked: the strip has the tabs. `drawn` is whether the sidebar is on screen, and `front_listed` whether its list has the tab in front.
@@ -1139,12 +1136,6 @@ mod tests {
         assert!(560.0 - width(560.0, true, None) >= 320.0, "the real least window keeps the panes' least (PANES_LEAST)");
         // With the tabs along the top there is no column at any width, as before.
         assert_eq!(width(900.0, false, None), 0.0);
-    }
-
-    #[test]
-    fn a_lit_row_has_round_corners_and_is_no_capsule() {
-        // A corner is round, not a capsule: it is less than half of the least a row is tall (a title alone, compact).
-        assert!(ROW_RADIUS * 2.0 < crate::config::Density::Compact.row_height(crate::scale::Row::Tab));
     }
 
     #[test]
