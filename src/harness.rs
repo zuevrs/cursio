@@ -104,9 +104,10 @@
 //! chat /tmp/s.txt     the conversation of the agent in the pane in front, when it tells one
 //! window /tmp/w.txt      where the window is: x y width height
 //! inwindow settings   the settings are a window of their own: the steps after this one are for that window (`main`: the first window; `auto`: each step
-//!                     finds its own, as it does until the script says: a `ctl` goes to the window that drew the control, a key to the window that the last `ctl`, `click` or
-//!                     `scroll` was for, and to the settings window while none has been since it opened)
-//! settingsshot /tmp/s.png [backdrop]   a picture of the settings window, as `render` takes one of the first
+//!                     finds its own, as it does until the script says: a `ctl` goes to the window that drew the control, a key and a `render` to the window that the last `ctl`,
+//!                     `click` or `scroll` was for, and to the settings window while none has been since it opened; a scene that wants the first window while the settings
+//!                     window is open and the hand is in it says `inwindow main` before the `render`)
+//! settingsshot /tmp/s.png [backdrop]   a picture of the settings window whichever window the hand is in, as `render` takes one of the window that the hand is in
 //! scale /tmp/s.txt       the window's scale: how many pixels a point is (2 on a Retina Mac, 1.25 on a PC at 125 per cent), as a number on a line
 //! dpi 150             on Windows, tell the window that it is on a screen of 150 per cent, as it is when it is moved to one: the pictures that follow are
 //!                     drawn at that scale (`start@1.5x.png`) and the window keeps its size in points. Nothing of the display is set. A Mac says it has no such step
@@ -141,7 +142,8 @@
 //!                     `offscreen` feature). The picture is the window's size in points times its scale. On Windows the scale is in the
 //!                     file's name (`/tmp/s.png` is written as `/tmp/s@1.25x.png`; a name that already ends in `@<scale>x` is kept), and the
 //!                     picture is drawn by Direct3D 11 and DirectWrite, the renderer of the real window, into a texture that is read back:
-//!                     not by Metal and CoreText, so the face, the smoothing of its edges and the scale are not the Mac's
+//!                     not by Metal and CoreText, so the face, the smoothing of its edges and the scale are not the Mac's. While the settings window
+//!                     is open the picture is of the window that the hand is in (`inwindow`, above; `settingsshot` takes the settings window)
 //! theme               switch between light and dark
 //! system dark|light|auto   what the Mac says its look is (a scripted run has no system to turn): the window that follows it between two
 //!                     looks of its own (`theme_light`, `theme_dark`) puts on that side's, as it does when the real system turns; `auto` gives
@@ -2906,30 +2908,45 @@ std::thread_local! {
     static HAND: std::cell::Cell<Option<(u64, bool)>> = const { std::cell::Cell::new(None) };
 }
 
-/// Which window a step is for. The settings are a window of their own: a step that names a control goes to the window that drew it, a key goes to the window that the hand was last in
-/// (`HAND`), and a place (`click X Y`, `scroll X Y N`) is a place of the first window, unless `inwindow settings` pinned the steps after it to the settings window (`pinned` says which
-/// window the script asked for; none lets each step choose).
+/// Which window a step is for. The settings are a window of their own: a step that names a control goes to the window that drew it, a key and a picture (`render`) go to the window that
+/// the hand was last in (`HAND`), and a place (`click X Y`, `scroll X Y N`) is a place of the first window, unless `inwindow settings` pinned the steps after it to the settings window
+/// (`pinned` says which window the script asked for; none lets each step choose).
 fn step_window(first: AnyWindowHandle, pinned: Option<bool>, command: &str, rest: &str, cx: &mut gpui_kit::AsyncApp) -> AnyWindowHandle {
     let Some(settings) = cx.update(|cx| crate::shell::settings_window::open_handle(cx)) else { return first };
     if settings == first {
         return first;
     }
     let number = settings.window_id().as_u64();
-    let hand = |to_settings: bool| {
-        HAND.with(|last| last.set(Some((number, to_settings))));
-        to_settings
-    };
-    let to_settings = match command {
-        #[cfg(feature = "offscreen")]
-        "ctl" | "tapctl" | "ctlhover" | "ctlscroll" | "ctlinto" => {
-            hand(pinned == Some(true) || rest.split_whitespace().find_map(crate::probe::window_of).is_some_and(|drawn_by| drawn_by == number))
-        }
-        "click" | "tap" | "rclick" | "dclick" | "drag" | "hold" | "scroll" | "scrollpx" | "hover" => hand(pinned == Some(true)),
-        "key" | "press" | "type" | "mods" => pinned.unwrap_or_else(|| HAND.with(std::cell::Cell::get).filter(|(was, _)| *was == number).is_none_or(|(_, to_settings)| to_settings)),
-        "resize" if rest.trim_start().starts_with("settings") => true,
-        _ => pinned == Some(true),
-    };
+    #[cfg(feature = "offscreen")]
+    let drawn_by = rest.split_whitespace().find_map(crate::probe::window_of);
+    #[cfg(not(feature = "offscreen"))]
+    let drawn_by = None;
+    let resize_settings = command == "resize" && rest.trim_start().starts_with("settings");
+    let (to_settings, hand_now) = route(command, pinned, HAND.with(std::cell::Cell::get), number, drawn_by, resize_settings);
+    if let Some(hand_now) = hand_now {
+        HAND.with(|last| last.set(Some((number, hand_now))));
+    }
     if to_settings { settings } else { first }
+}
+
+/// What `step_window` decides, apart from the windows: whether a step is for the settings window `number`, and where the hand is after it (none: the step does not move the hand).
+/// `drawn_by` is the window that drew the control a `ctl` step names, `hand` is where the hand was last (the number of the settings window it was in front of, and whether it was in it).
+/// A key, and the picture `render` takes, go where the hand is, and to the settings window while the hand has not been anywhere since that window opened: it opens with the
+/// keyboard in it, as the card that it was did, and a scene that opened the page to look at it takes a picture of the page. A scene that wants the first window beside it says
+/// `inwindow main` (`settingsshot` is the settings window whatever the hand did).
+fn route(command: &str, pinned: Option<bool>, hand: Option<(u64, bool)>, number: u64, drawn_by: Option<u64>, resize_settings: bool) -> (bool, Option<bool>) {
+    match command {
+        "ctl" | "tapctl" | "ctlhover" | "ctlscroll" | "ctlinto" => {
+            let to_settings = pinned == Some(true) || drawn_by == Some(number);
+            (to_settings, Some(to_settings))
+        }
+        "click" | "tap" | "rclick" | "dclick" | "drag" | "hold" | "scroll" | "scrollpx" | "hover" => (pinned == Some(true), Some(pinned == Some(true))),
+        "key" | "press" | "type" | "mods" | "render" => {
+            (pinned.unwrap_or_else(|| hand.filter(|(was, _)| *was == number).is_none_or(|(_, to_settings)| to_settings)), None)
+        }
+        "resize" if resize_settings => (true, None),
+        _ => (pinned == Some(true), None),
+    }
 }
 
 /// Lays out and paints the window now, whether or not anyone is looking, and the other window of the run that a step may be for (the first window, and the settings window while it is
@@ -4185,3 +4202,5 @@ mod swipe_step_tests;
 mod tap_tests;
 #[cfg(test)]
 mod save_prompt_tests;
+#[cfg(test)]
+mod route_tests;
