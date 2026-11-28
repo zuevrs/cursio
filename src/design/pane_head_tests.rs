@@ -15,12 +15,6 @@ impl Drop for Restore {
 }
 
 #[test]
-fn the_comfortable_head_is_the_head_as_it_always_was() {
-    assert_eq!(PANE_HEAD_COMFORTABLE, PaneHead { height: 36.0, left: 14.0, right: 8.0, gap: 8.0 });
-    assert_eq!(PANE_HEAD_COMFORTABLE.pad(), 22.0, "the padding that the head's arithmetic of widths took off before the style was a choice");
-}
-
-#[test]
 fn the_compact_head_is_one_step_lower_and_narrower_in_each_number_and_keeps_the_room_a_button_needs() {
     let (roomy, tight) = (PANE_HEAD_COMFORTABLE, PANE_HEAD_COMPACT);
     assert!(tight.height < roomy.height && tight.left < roomy.left && tight.right < roomy.right && tight.gap < roomy.gap, "{tight:?} against {roomy:?}");

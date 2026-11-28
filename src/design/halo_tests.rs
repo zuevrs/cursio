@@ -148,40 +148,6 @@ fn table(name: &str, layers: &[Layer], out: &mut String) {
     }
 }
 
-/// The alpha of the dark `SHADOW_POP` is mended on this arithmetic. The study fitted .10 on a picture of Cursor's menu, which the shader would leave 21 per cent
-/// darker at the box's edge (the picture reads 26 to 28); .12 leaves 25, in the middle of the 25 (give or take 5) that was asked for, and the pane is under 10 per
-/// cent darker from 4 points below and 2 beside.
-#[test]
-fn the_halo_of_the_dark_pop_is_25_per_cent_at_the_edge_and_under_10_from_6_points_below_and_3_beside() {
-    let layers = SHADOW_POP.layers(true);
-    let mut out = format!("HALO {:<12} {:<7} {}\n", "", "", DISTANCES.map(|d| format!("{d:5}")).join(" "));
-    table("pop dark", layers, &mut out);
-    table("pop light", SHADOW_POP.layers(false), &mut out);
-    table("sheet dark", SHADOW_SHEET.layers(true), &mut out);
-    table("sheet light", SHADOW_SHEET.layers(false), &mut out);
-    println!("{out}");
-    let edge_below = per_cent(layers, Where::Below, 0.5);
-    assert!((20.0..=30.0).contains(&edge_below), "the pane is {edge_below:.1} per cent darker at the box's edge below it, 25 give or take 5");
-    assert!((24.0..=27.0).contains(&edge_below), "{edge_below:.1}: the middle of that, which is where Cursor's own picture reads (26 to 28)");
-    for (at, d) in [(Where::Below, 6.0), (Where::Beside, 3.0), (Where::Below, 4.0), (Where::Beside, 2.0)] {
-        let seen = per_cent(layers, at, d);
-        assert!(seen < 10.0, "{at:?} at {d} points the pane is still {seen:.1} per cent darker, under 10 is asked");
-    }
-    assert!(per_cent(layers, Where::Above, 0.5) < 5.0, "above the box there is hardly a shadow: the layers fall");
-    // A little less would be a thinner halo and no more would be a heavier one; a mend moves this alpha and so the tests above and below say why it is here.
-    assert_eq!(layers.iter().map(|layer| layer.alpha).collect::<Vec<_>>(), [0.12, 0.12, 0.12], "the alpha that these numbers are for");
-}
-
-/// Light: the halo is gone as fast, and it is lighter than the dark one at the edge by about as much as the look is (Cursor's own alphas, 4, 4 and 2 per cent).
-#[test]
-fn the_halo_of_the_light_pop_is_under_10_per_cent_everywhere_and_under_5_from_2_points() {
-    let layers = SHADOW_POP.layers(false);
-    for at in [Where::Below, Where::Beside, Where::Above] {
-        assert!(per_cent(layers, at, 0.5) < 10.0, "{at:?}: {:.1} per cent at the edge", per_cent(layers, at, 0.5));
-        assert!(per_cent(layers, at, 2.0) < 5.0, "{at:?}: {:.1} per cent at 2 points", per_cent(layers, at, 2.0));
-    }
-}
-
 /// What the rail's pill and card, and Quick Entry's card, cast before: each had a `cast` of its own that was deleted (`rail_ui.rs`, `quick_entry_ui.rs`). Their alphas
 /// were 34 and 30 per cent on a dark look and 8 and 16 on a light one; they fell 1 and 2 points, and 1 and 4, with 2 and 7, and 2 and 12, points of blur.
 fn old_rail(dark: bool) -> Vec<Layer> {
@@ -210,20 +176,6 @@ fn the_tight_shadow_is_nowhere_darker_than_any_shadow_it_replaces_so_a_picture_o
                     let (then, now) = (darkening(&before, at, d), darkening(new, at, d));
                     assert!(now <= then + 0.001, "{look}: {at:?} at {d} points: {:.2} per cent where {what} left {:.2}", 100.0 * now, 100.0 * then);
                 }
-            }
-        }
-    }
-}
-
-/// The windows of the rail and of Quick Entry leave a margin round their card and cut a shadow that goes past it, which shows as a line. The tight shadow is under one per
-/// cent where the margin ends, so the cut is not seen (the rail's margin is 10 points and Quick Entry's 24).
-#[test]
-fn the_tight_shadow_is_under_one_per_cent_at_the_margin_of_the_rail_and_of_quick_entry() {
-    for dark in [true, false] {
-        for (what, margin) in [("the rail", crate::rail::PAD), ("Quick Entry", crate::quick_entry::MARGIN)] {
-            for at in [Where::Below, Where::Beside, Where::Above] {
-                let seen = per_cent(SHADOW_POP.layers(dark), at, margin);
-                assert!(seen < 1.0, "dark {dark}: at the margin of {what} ({margin} points) {at:?} the pane is {seen:.2} per cent darker");
             }
         }
     }

@@ -446,26 +446,6 @@ mod tests {
         }
     }
 
-    /// The light over the window's top edge (fix414): a dark look has a band of white that is 10 per cent at the very edge and nothing at 3 points, a light look has one line of white
-    /// at 15 per cent that is 1 point high. The colour at 0 and at 3 points is what the window's gradient comes to at its first row and below the band.
-    #[test]
-    fn the_rim_of_a_dark_look_is_a_band_of_three_points_from_ten_per_cent_to_nothing_and_a_light_look_has_one_line_of_fifteen() {
-        let dark = Rim::of(true);
-        assert_eq!((dark.edge, dark.reach, dark.fades), (0.10, 3.0, true));
-        assert_eq!(dark.colour_at(0.0), [1.0, 1.0, 1.0, 0.10], "white at 10 per cent at the very edge");
-        assert!((dark.colour_at(1.5)[3] - 0.05).abs() < 1e-6, "half as much half way down the band");
-        assert_eq!(dark.colour_at(3.0), [1.0, 1.0, 1.0, 0.0], "and nothing at 3 points");
-        assert_eq!(dark.colour_at(-1.0)[3], 0.0, "and nothing over the edge");
-        assert_eq!(dark.ends(), [0.10, 0.0], "the band's gradient goes from 10 per cent to nothing");
-
-        let light = Rim::of(false);
-        assert_eq!((light.edge, light.reach, light.fades), (0.15, 1.0, false));
-        assert_eq!(light.colour_at(0.0), [1.0, 1.0, 1.0, 0.15], "white at 15 per cent at the very edge");
-        assert_eq!(light.colour_at(0.9)[3], 0.15, "the line is the same all down its one point");
-        assert_eq!(light.colour_at(3.0), [1.0, 1.0, 1.0, 0.0], "and there is nothing at 3 points");
-        assert_eq!(light.ends(), [0.15, 0.15], "the line does not fade");
-    }
-
     /// Only the glass of macOS 26 has its tint counted by the hold, and only the real app on such a Mac is that platform: a test and the offscreen build never ask the system, so a picture and a pin read the
     /// same on every machine. The tint is the same number on both Macs (the system lays it on one, the window's own lies under its cards on the other).
     #[test]

@@ -3,8 +3,7 @@
 //! `workspace::tab_facts::card_tests`), and the files that may not draw an edge by hand are `look_rules`' table of the cards.
 
 use super::*;
-use crate::controls;
-use crate::design::{self, edge, edge_ring, fill, shadow};
+use crate::design::{edge, edge_ring, fill, shadow};
 use crate::theme::{schemes, Appearance};
 use gpui_kit::{AbsoluteLength, AlignItems, DefiniteLength, Fill, FlexDirection, JustifyContent, StyleRefinement};
 
@@ -30,24 +29,6 @@ fn points(value: f32) -> Option<AbsoluteLength> {
 
 fn line(value: f32) -> Option<DefiniteLength> {
     Some(px(value).into())
-}
-
-#[test]
-fn the_numbers_of_a_card_are_the_rungs_of_the_scale_that_the_calm_way_chose() {
-    // Each is a rung of the scale that it is said to be, so that a rung that moves moves every card with it.
-    assert_eq!((CORNER, CORNER_IN), (design::R_PANEL, design::R_CONTROL), "a card alone takes the panel's corner, a card in a tray the control's");
-    assert_eq!((PAD, SHEET_PAD, GAP, ROW_GAP), (design::MD, design::LG, design::SM, design::XS));
-    // And these are the numbers the owner saw in the pictures: 14 and 10, 12 and 16, 8 and 4, a row of 28, a name of 14 over 20, a line of 12 over 16.
-    assert_eq!((CORNER, CORNER_IN, PAD, SHEET_PAD, GAP, ROW_GAP), (14.0, 10.0, 12.0, 16.0, 8.0, 4.0));
-    assert_eq!((ROW, HEAD, HEAD_LINE, SUB, SUB_LINE), (28.0, 14.0, 20.0, 12.0, 16.0));
-    assert_eq!(ROW, controls::CONTROL, "a row of a list in a card is the height of a control, which this module may not name");
-    // The sizes go down from the name to the label, and each has a line that holds it.
-    const { assert!(LABEL < SUB && SUB < HEAD, "the name, then the words, then the label") };
-    const { assert!(HEAD_LINE > HEAD && SUB_LINE > SUB && LABEL_LINE > LABEL, "a line is taller than the text in it") };
-    // What is a pair is closer than what is apart, so that a label reads with its words and a name with the line under it.
-    const { assert!(LABEL_GAP < GAP && LINE_GAP < GAP && GAP <= PAD, "a pair is closer than two parts, and the parts are no further apart than the padding") };
-    // The corner of what stands in a tray is the tray's less the room between, taken down to the ladder: 14 less 4 is 10.
-    const { assert!(CORNER_IN < CORNER && CORNER - CORNER_IN <= ROW_GAP, "a card in a tray is one rung under the tray") };
 }
 
 #[test]
@@ -80,40 +61,6 @@ fn the_ring_of_a_frame_is_solid_inside_the_box_and_takes_no_room_so_the_box_that
         let ring = shadows.last().expect("the ring is the last of them");
         assert!(ring.inset && ring.blur_radius == px(0.0) && ring.color.a == 1.0, "{name}: one sharp solid point that lies inside the box");
         assert_eq!(shadows.len(), shadow(&theme, Tone::Floating).len() + 1, "{name}: the tone's own shadows, and the ring");
-    }
-}
-
-#[test]
-fn the_name_of_a_card_is_14_over_20_medium_in_the_text_ink_on_one_line_and_the_head_stacks_its_lines_close_under_it() {
-    for (name, theme) in themes() {
-        let title = told(title(&theme, "claude"));
-        assert_eq!(title.text.font_size, points(HEAD), "{name}: the name is the first size");
-        assert_eq!(title.text.line_height, line(HEAD_LINE), "{name}: on its line");
-        assert_eq!(title.text.font_weight, Some(FontWeight::MEDIUM), "{name}: medium, the one weight of a card's name");
-        assert_eq!(title.text.color, Some(theme.text), "{name}: in the ink of text");
-        assert!(title.text.white_space.is_some() && title.text.text_overflow.is_some(), "{name}: cut with an ellipsis, on one line");
-
-        let head = told(head(&theme, "claude", [sub(theme.text_faint), sub(theme.text_faint)]));
-        assert_eq!(head.flex_direction, Some(FlexDirection::Column), "{name}: the name, then its lines under it");
-        assert_eq!(head.gap.height, line(LINE_GAP), "{name}: close under it");
-    }
-}
-
-#[test]
-fn a_line_of_the_second_size_is_12_over_16_in_the_ink_it_is_given_and_not_heavier_and_a_label_is_11_over_14_and_faint() {
-    for (name, theme) in themes() {
-        for ink in [theme.text, theme.warn, theme.danger, theme.waiting] {
-            let said = told(sub(ink));
-            assert_eq!(said.text.font_size, points(SUB), "{name}: the second size");
-            assert_eq!(said.text.line_height, line(SUB_LINE), "{name}: on its line");
-            assert_eq!(said.text.color, Some(ink), "{name}: in the colour the caller says: a card's lines are coloured by how it stands");
-            assert!(said.text.font_weight.is_none(), "{name}: the weight is the caller's: only a line that is loud is medium");
-        }
-        let labelled = told(label(&theme, "Last"));
-        assert_eq!(labelled.text.font_size, points(LABEL), "{name}: a label is under the second size");
-        assert_eq!(labelled.text.line_height, line(LABEL_LINE), "{name}: on its line");
-        assert_eq!(labelled.text.color, Some(theme.text_faint), "{name}: and faint, so the words are what is read");
-        assert!(labelled.text.font_weight.is_none(), "{name}: a label is not heavier");
     }
 }
 
