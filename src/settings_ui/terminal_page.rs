@@ -307,8 +307,8 @@ pub(super) fn tab_list_words(place: config::TabsPlace) -> &'static str {
     match place {
         config::TabsPlace::Left => tr!("Slides out at the left edge or on a swipe right"),
         config::TabsPlace::Right => tr!("Slides out at the right edge or on a swipe left"),
-        config::TabsPlace::Top => tr!("Comes back when the pointer touches the top edge"),
-        config::TabsPlace::Bottom => tr!("Comes up when the pointer touches the bottom edge"),
+        config::TabsPlace::Top => tr!("The whole bar comes back when the pointer touches the top edge"),
+        config::TabsPlace::Bottom => tr!("The tab strip comes up when the pointer touches the bottom edge"),
     }
 }
 /// What the row says while the choice is `Hidden` (his A1046b): the pointer brings nothing then, so the line says how the tabs come back, which is `Reveal the tabs` in the palette and, where the tabs stand in the list, the key
@@ -319,6 +319,9 @@ pub(super) fn hidden_words(place: config::TabsPlace) -> String {
     let in_the_list = matches!(place, config::TabsPlace::Left | config::TabsPlace::Right);
     match crate::keymap::live::hint("focus-next-area").filter(|_| in_the_list) {
         Some(key) => tr_f!("Comes back with {key} or {command} in the palette", key = key, command = command),
+        // With the tabs along the top the whole bar hides (his A1144d) and the line says so; the strip at the foot is the only part of the window that goes with it.
+        None if place == config::TabsPlace::Top => tr_f!("The whole bar comes back with {command} in the palette", command = command),
+        None if place == config::TabsPlace::Bottom => tr_f!("The tab strip comes back with {command} in the palette", command = command),
         None => tr_f!("Comes back with {command} in the palette", command = command),
     }
 }
