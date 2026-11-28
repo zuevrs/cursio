@@ -95,6 +95,21 @@ fn measuring(give: impl Fn(Bounds<Pixels>) + 'static) -> gpui_kit::AnyElement {
     canvas(move |bounds, _, _| give(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full().into_any_element()
 }
 
+/// The box of the hairline round a run of chips that stands at `run` while the strip shows `view`: the run with `room` round it, and where the run goes on past the view at an end, that end moved out
+/// of sight by the height of the line, so that what is seen there is the straight line going on under the strip's fade and no arc. The arc of an end that the view cuts is the cut of the clip and not the
+/// end of the run, and beside the capsule that holds the strip it stood as a second line (his case at 860 points, where the Manager's tab is scrolled out and its chip is the first thing seen).
+fn run_outline(run: Bounds<Pixels>, view: Bounds<Pixels>, room: Pixels) -> Bounds<Pixels> {
+    let (top, height) = (run.origin.y - room, run.size.height + room * 2.0);
+    let (mut left, mut right) = (run.origin.x - room, run.origin.x + run.size.width + room);
+    if left < view.origin.x {
+        left = view.origin.x - height;
+    }
+    if right > view.origin.x + view.size.width {
+        right = view.origin.x + view.size.width + height;
+    }
+    Bounds::new(point(left, top), size(right - left, height))
+}
+
 /// Whether the chip of a tab wears the plate that glides to the tab in front (b3313) and so fills no pill of its own: the tab in front, in the row that scrolls, with no others chosen beside it.
 /// A pinned chip is in a row that the plate does not cross, and a tab chosen with others keeps a pill each; the picture of a tab that was closed takes the same answer from here.
 pub(super) fn wears_the_plate(front: bool, pinned: bool, chosen: bool) -> bool {
@@ -165,8 +180,8 @@ impl StripMoves {
         let mask = Bounds::new(point(view.origin.x, view.origin.y - room), size(view.size.width, view.size.height + room * 2.0));
         window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
             for run in runs.iter().flatten() {
-                let bounds = Bounds::new(point(run.origin.x - room, run.origin.y - room), size(run.size.width + room * 2.0, run.size.height + room * 2.0));
-                let corner = gpui_kit::px(crate::scale::lens(design::capsule_corner(crate::scale::design(f32::from(bounds.size.height)))));
+                let bounds = run_outline(*run, view, room);
+                let corner = gpui_kit::px(crate::scale::lens(design::capsule_corner(crate::scale::design(f32::from(run.size.height + room * 2.0)))));
                 window.paint_quad(outline(bounds, ink, BorderStyle::default()).corner_radii(Corners::all(corner)));
             }
         });
@@ -205,5 +220,38 @@ impl StripMoves {
             window.paint_quad(gpui_kit::PaintQuad { corner_radii: corners, ..fill(bounds, shade) });
         });
         crate::probe::note("tab-plate", bounds);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::{point, px, size};
+
+    fn at(x: f32, width: f32) -> Bounds<Pixels> {
+        Bounds::new(point(px(x), px(10.0)), size(px(width), px(34.0)))
+    }
+
+    #[test]
+    fn a_run_that_stands_whole_in_the_view_is_outlined_with_its_room_and_nothing_else() {
+        let (view, run, room) = (at(0.0, 600.0), at(100.0, 300.0), px(2.0));
+        let outline = run_outline(run, view, room);
+        assert_eq!(outline.origin, point(run.origin.x - room, run.origin.y - room));
+        assert_eq!(outline.size, size(run.size.width + room * 2.0, run.size.height + room * 2.0));
+    }
+
+    #[test]
+    fn a_run_that_goes_on_past_the_view_has_that_end_out_of_sight_so_that_no_arc_is_cut_at_the_edge() {
+        let (view, room) = (at(100.0, 400.0), px(2.0));
+        let (left_run, right_run, both_run) = (at(60.0, 200.0), at(300.0, 400.0), at(50.0, 700.0));
+        let left = run_outline(left_run, view, room);
+        assert!(left.origin.x <= view.origin.x - left.size.height, "the arc is as wide as the line is tall, and it lies out of the view");
+        assert_eq!(left.origin.x + left.size.width, left_run.origin.x + left_run.size.width + room, "the end that is in view stays where it was");
+        let right = run_outline(right_run, view, room);
+        assert!(right.origin.x + right.size.width >= view.origin.x + view.size.width + right.size.height);
+        assert_eq!(right.origin.x, right_run.origin.x - room);
+        let both = run_outline(both_run, view, room);
+        assert!(both.origin.x <= view.origin.x - both.size.height && both.origin.x + both.size.width >= view.origin.x + view.size.width + both.size.height);
+        assert_eq!((both.origin.y, both.size.height), (left.origin.y, left.size.height), "the line keeps its height");
     }
 }

@@ -256,3 +256,19 @@ fn the_list_at_the_side_nests_the_rows_itself_and_the_strip_has_no_chip_for_it(c
     assert!(report(cx, &opened).is_empty(), "{}", report(cx, &opened));
     assert!(items(cx, &opened).iter().all(|item| matches!(item, tabs::Item::Tab(_))), "no chip, and every tab is in the items");
 }
+
+#[test]
+fn a_chip_that_was_drawn_is_told_by_its_width_for_the_words_it_had_and_for_no_others() {
+    // The strip shares its room out once the chips have theirs, and what the words of a chip come to is for the person's language to say (his A1146, the bar pack): the room the chip took when
+    // it was drawn is the room it takes, until its words change; a guess that stood 8 points over put his case into cells at 1100 points.
+    let moves = crate::workspace::strip_moves::StripMoves::default();
+    assert_eq!(moves.chip_width(7, "2 helpers|1|0"), None, "a chip that was never drawn is guessed");
+    moves.chip_drawn(7, "2 helpers|1|0", 112.0);
+    assert_eq!(moves.chip_width(7, "2 helpers|1|0"), Some(112.0));
+    assert_eq!(moves.chip_width(7, "3 helpers|1|0"), None, "other words, other width");
+    assert_eq!(moves.chip_width(7, "2 helpers|2|0"), None, "another count of the ones that ask, another width");
+    assert_eq!(moves.chip_width(8, "2 helpers|1|0"), None, "another Manager's chip");
+    moves.chip_drawn(7, "3 helpers|1|0", 120.0);
+    assert_eq!(moves.chip_width(7, "3 helpers|1|0"), Some(120.0));
+    assert_eq!(moves.chip_width(7, "2 helpers|1|0"), None, "the last drawing is the one told");
+}
