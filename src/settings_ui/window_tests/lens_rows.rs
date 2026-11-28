@@ -50,7 +50,6 @@ fn the_sentences_say_what_the_switch_is_for_and_that_a_lens_starts_only_when_ask
         assert!(!sentence.ends_with('.') && sentence.chars().count() <= 72, "a sentence that does not wrap in the page: {sentence:?}");
     }
     assert!(LENS_LONG.0.contains("palette command"), "the long output's row says that the palette's command goes too: {}", LENS_LONG.0);
-    assert!(!LENS_JSON.0.contains("palette"), "and the others have none: {}", LENS_JSON.0);
 }
 
 #[gpui_kit::test]

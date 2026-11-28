@@ -27,14 +27,14 @@ impl Dimensions for Size {
 }
 
 /// A pane with a shell that says where its commands are, and a clock that is ours.
-struct Pane {
+pub(super) struct Pane {
     term: Term<Quiet>,
     parser: Processor<StdSyncHandler>,
     taps: Taps,
 }
 
 impl Pane {
-    fn new(columns: usize, rows: usize) -> Pane {
+    pub(super) fn new(columns: usize, rows: usize) -> Pane {
         let term = Term::new(osc::emulator(20_000, Osc52::OnlyCopy), &Size(columns, rows), Quiet);
         Pane { term, parser: Processor::new(), taps: Taps::default() }
     }
@@ -44,12 +44,12 @@ impl Pane {
     }
 
     /// A prompt of two lines, with the command typed at it and Return pressed.
-    fn prompt(&mut self, command: &str) {
+    pub(super) fn prompt(&mut self, command: &str) {
         self.feed(&format!("\x1b]133;A\x07~/proj main\r\n$ \x1b]133;B\x07{command}\r\n"));
     }
 
     /// A command that printed `output` (its lines end as a program's do), begun at `from` and 50 ms later over, with `exit`.
-    fn run(&mut self, command: &str, output: &str, from: u64, exit: i32) {
+    pub(super) fn run(&mut self, command: &str, output: &str, from: u64, exit: i32) {
         self.prompt(command);
         self.taps.now = Some(from);
         self.feed("\x1b]133;C\x07");
@@ -59,11 +59,11 @@ impl Pane {
     }
 
     /// What every block in the history is offered.
-    fn lenses(&self) -> Vec<Option<OutputLens>> {
+    pub(super) fn lenses(&self) -> Vec<Option<OutputLens>> {
         self.ticks().iter().map(|tick| tick.lens).collect()
     }
 
-    fn ticks(&self) -> Vec<Tick> {
+    pub(super) fn ticks(&self) -> Vec<Tick> {
         ticks(&self.term, self.term.topmost_line(), self.term.bottommost_line())
     }
 }

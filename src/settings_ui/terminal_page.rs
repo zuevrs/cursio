@@ -266,17 +266,17 @@ pub(super) const SCROLLBAR: (&str, &str) = (
 );
 
 /// What the three rows of the output lenses say under their titles, and the words a search for them goes by. Each says what the switch is for, the door of
-/// the lens, and that a lens starts only when it is asked for: off hides the door and does nothing more.
+/// the lens (its command in the palette), and that a lens starts only when it is asked for: off hides the door and does nothing more.
 pub(super) const LENS_JSON: (&str, &str) = (
-    tr_const!("Its line in a block\u{2019}s More list; a lens starts only when asked"),
-    "output lens json format formatting pretty print raw object array api response command block more list line hide show terminal",
+    tr_const!("Its palette command; a lens starts only when asked"),
+    "output lens json format formatting pretty print raw object array api response command block more list line palette command hide show terminal",
 );
 pub(super) const LENS_FRAMES: (&str, &str) = (
-    tr_const!("Its line in a block\u{2019}s More list; a lens starts only when asked"),
-    "output lens stack trace stacktrace frames fold unfold panic exception error backtrace library runtime command block more list line hide show terminal",
+    tr_const!("Its palette command; a lens starts only when asked"),
+    "output lens stack trace stacktrace frames fold unfold panic exception error backtrace library runtime command block more list line palette command hide show terminal",
 );
 pub(super) const LENS_LONG: (&str, &str) = (
-    tr_const!("Its More line and palette command; a lens starts only when asked"),
+    tr_const!("Its palette command; a lens starts only when asked"),
     "output lens long output fold unfold flood lines screens command block more list line palette command hide show terminal",
 );
 /// What the search is matched against for the row `Interface style`, beside its title: the page's row and the search's table share it.

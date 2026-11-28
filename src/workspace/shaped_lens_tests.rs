@@ -14,7 +14,7 @@ const TREE: &str = "cursio v0.1.0\n├── anyhow v1.0.80\n└── serde v1.
 const LISTING: &str = "total 8\ndrwxr-xr-x   5 me  staff   160 Oct 30 12:01 src\n-rw-r--r--@  1 me  staff  1234 Oct  3  2025 Cargo.toml\n";
 
 /// What a shell with marks says when `command` printed `output`: it began at `from`, and a prompt follows it.
-fn print(terminal: &Entity<Terminal>, command: &str, output: &str, from: u64, cx: &mut gpui_kit::App) {
+pub(super) fn print(terminal: &Entity<Terminal>, command: &str, output: &str, from: u64, cx: &mut gpui_kit::App) {
     terminal.update(cx, |terminal, _| {
         let mut term = terminal.term.lock();
         let (mut parser, mut taps) = (Processor::<StdSyncHandler>::new(), Taps::default());
@@ -27,29 +27,29 @@ fn print(terminal: &Entity<Terminal>, command: &str, output: &str, from: u64, cx
     });
 }
 
-fn listed(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, workspace: &Entity<Workspace>, command: Command) -> bool {
+pub(super) fn listed(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, workspace: &Entity<Workspace>, command: Command) -> bool {
     let entries = cx.update_window(handle, |_, _, cx| workspace.read(cx).palette_entries(cx)).expect("the window is open");
     entries.iter().any(|entry| matches!(entry.choice, Choice::Command(found) if found == command))
 }
 
 /// What the corner of the pane says, and whether it is a trouble.
-fn corner(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<(String, bool)> {
+pub(super) fn corner(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<(String, bool)> {
     cx.update(|cx| workspace.read(cx).panes[&91].note.as_ref().map(|note| (note.text.clone(), note.bad)))
 }
 
 /// What the person does: asks the window for the command.
-fn ask(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, workspace: &Entity<Workspace>, command: Command) {
+pub(super) fn ask(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, workspace: &Entity<Workspace>, command: Command) {
     cx.update_window(handle, |_, window, cx| {
         workspace.update(cx, |ws, cx| ws.run_command(command, window, cx));
     })
     .expect("the window is open");
 }
 
-fn at_work(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> usize {
+pub(super) fn at_work(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> usize {
     cx.update(|cx| workspace.read(cx).panes[&91].view.read(cx).lenses_at_work())
 }
 
-fn open(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, gpui_kit::AnyWindowHandle, Entity<Workspace>, Entity<Terminal>) {
+pub(super) fn open(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, gpui_kit::AnyWindowHandle, Entity<Workspace>, Entity<Terminal>) {
     let (guard, handle, workspace) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[91], "main", window, cx);

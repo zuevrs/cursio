@@ -3399,8 +3399,8 @@ impl TerminalView {
         }
     }
 
-    /// The block that a palette command of a lens of a program (`Show output as tree`, `Show output as table`) takes: the one the pointer is on, when
-    /// that one has the lens, else the last block of the pane that has it (`command_lens::pick`), among the last `LENS_REACH` rows of the pane and
+    /// The block that a palette command of a lens (`Show output as tree`, `Show output as table`, `Format JSON output`, `Show stack trace`) takes: the one the
+    /// pointer is on, when that one has the lens, else the last block of the pane that has it (`command_lens::pick`), among the last `LENS_REACH` rows of the pane and
     /// its history: the last tree is likely near, and the scan of a history of a hundred thousand rows is what a door in a list cannot afford.
     fn lens_block(&self, lens: crate::blocks::OutputLens, cx: &App) -> Option<(i64, Line)> {
         let at = self.pointer.map(|position| self.grid_point(position, cx).0.line);
@@ -3416,7 +3416,13 @@ impl TerminalView {
         self.lens_block(lens, cx).is_some()
     }
 
-    /// The palette's `Show output as tree` and `Show output as table`: the lens on the block that `lens_block` names, or off again when it is on.
+    /// Whether the palette lists the command of `lens`: the pane has a block that has it, and the lens's door is shown on that block (`lens_shown`): its switch is on,
+    /// or it is at work there and the way back from it stays. A lens of a program has no switch, so for it this is `has_lens`.
+    pub fn offers_lens(&self, lens: crate::blocks::OutputLens, cx: &App) -> bool {
+        self.lens_block(lens, cx).is_some_and(|(key, _)| self.lens_shown(lens, key, cx))
+    }
+
+    /// The palette's lens commands (tree, table, JSON, stack trace): the lens on the block that `lens_block` names, or off again when it is on.
     /// Whether there was a block, so that the window can say so when there was none.
     pub fn use_lens(&mut self, lens: crate::blocks::OutputLens, cx: &mut Context<Self>) -> bool {
         let Some((key, line)) = self.lens_block(lens, cx) else {
