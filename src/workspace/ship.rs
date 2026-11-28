@@ -2827,17 +2827,6 @@ pub(super) fn undo_wanted(branch: &gitops::Branch, listed: usize) -> bool {
     branch.name.is_some() && branch.oid.is_some() && (branch.ahead > 0 || branch.upstream.is_none()) && listed >= 2
 }
 
-/// A fence of backticks that nothing in the block can end: more than the longest run of them in it, and three at least.
-fn fence_of(block: &str) -> String {
-    let mut longest = 0;
-    let mut run = 0;
-    for ch in block.chars() {
-        run = if ch == '`' { run + 1 } else { 0 };
-        longest = longest.max(run);
-    }
-    "`".repeat(longest.max(2) + 1)
-}
-
 /// What goes on the line of an agent for a check that failed: which check, where to read it, and the end of its log in a fence that
 /// nothing in the log can end (a log is somebody else's text, and so are the names). When the log could not be read the reason is
 /// said instead, so that the agent knows what it has.
@@ -2849,7 +2838,7 @@ pub(super) fn failure_message(check: &Check, log: &Result<String, gitops::Error>
     match log {
         Ok(log) if !log.trim().is_empty() => {
             let log = log.trim_end();
-            let fence = fence_of(log);
+            let fence = crate::diff::fence_for(log);
             text.push_str(&format!("\nThe end of what it said:\n{fence}text\n{log}\n{fence}\n"));
         }
         Ok(_) => text.push_str("\nIt said nothing that can be read here.\n"),

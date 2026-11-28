@@ -273,7 +273,7 @@ pub fn forget(session: &str) {
 }
 
 /// The files beyond the newest `most`, by their time, go. A folder that cannot be read has nothing taken from it.
-fn prune(folder: &Path, most: usize) {
+pub(crate) fn prune(folder: &Path, most: usize) {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return;
     };

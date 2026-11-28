@@ -14,7 +14,7 @@
 //! The file is read like the other tables of the config: a value of the wrong kind is left out with its line and column (`Config::parse_keeping_the_good_keys`), a
 //! table whose name is no agent's card is dropped by `settle`, and nothing of an agent's own file is read or written here.
 
-use super::project::{Key, View};
+use super::project::{Key, View, rank};
 use super::*;
 use crate::vendors::{self, VendorId};
 use std::collections::BTreeMap;
@@ -96,16 +96,6 @@ impl Config {
     /// What the person said a new Thread of this agent starts with, none where the table says nothing for it.
     pub fn agent_start_of(&self, card: VendorId) -> Option<&AgentStart> {
         self.agent_start.get(card.spec().key)
-    }
-}
-
-/// The place of a level on the ladder of Cursio's tools: none, what only looks, the panes and the browser, and those and the screen.
-fn rank(level: ChatTools) -> u8 {
-    match level {
-        ChatTools::None => 0,
-        ChatTools::Read => 1,
-        ChatTools::Panes => 2,
-        ChatTools::All => 3,
     }
 }
 

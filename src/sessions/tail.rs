@@ -78,13 +78,6 @@ pub fn preview_in(homes: &Homes, product: Product, cwd: &Path, id: &str) -> Vec<
     last_exchanges(product, &file, EXCHANGES)
 }
 
-/// A file to be read, if it is a regular one: a pipe that is named like a session file is none, and is not waited for.
-fn open_regular(path: &Path) -> Option<File> {
-    use crate::os_fs::OpenOptionsExt;
-    let file = std::fs::OpenOptions::new().read(true).custom_flags(crate::os_fs::O_NONBLOCK).open(path).ok()?;
-    file.metadata().ok()?.is_file().then_some(file)
-}
-
 /// The last `TAIL_BYTES` of the file, and whether that is the whole of it (the first line is then whole too).
 pub(crate) fn tail_of(path: &Path) -> Option<(Vec<u8>, bool)> {
     // A rollout that Codex packed has its end where it unpacks to, which is read through all of it.

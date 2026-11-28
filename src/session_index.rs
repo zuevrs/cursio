@@ -284,7 +284,7 @@ fn stamp_of(meta: &std::fs::Metadata) -> u64 {
 // ---- reading a session file ----------------------------------------------------------------------------------------
 
 /// A file to be read, if it is a regular one: a pipe that is named like a session file is none, and is not waited for.
-fn open_regular(path: &Path) -> Option<File> {
+pub(crate) fn open_regular(path: &Path) -> Option<File> {
     use crate::os_fs::OpenOptionsExt;
     let file = std::fs::OpenOptions::new().read(true).custom_flags(crate::os_fs::O_NONBLOCK).open(path).ok()?;
     file.metadata().ok()?.is_file().then_some(file)

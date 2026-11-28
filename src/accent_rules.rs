@@ -47,7 +47,7 @@ fn counted(path: &str) -> bool {
 
 /// The part of a file that is the program: everything before its `mod tests` (the module of unit tests that sits at the foot of most
 /// files; `#[cfg(test)]` on one function higher up does not end the program).
-fn program_lines(text: &str) -> Vec<&str> {
+pub(crate) fn program_lines(text: &str) -> Vec<&str> {
     let lines: Vec<&str> = text.lines().collect();
     // A module that is declared in another file (`mod tests;`) has no body here, and ends nothing.
     let end = lines

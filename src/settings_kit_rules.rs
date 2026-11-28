@@ -16,6 +16,7 @@
 //! The reading of the sources is a grep like `accent_rules`: lines of the program (not its `mod tests`, not a comment) are counted, a file
 //! that is not in a table has none, and the files of tests are not read.
 
+use crate::accent_rules::program_lines;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -226,18 +227,6 @@ pub(crate) fn card_faults(page: &str, pieces: &[Piece], later: &[(&str, &str, us
 }
 
 // ---- the sources ---------------------------------------------------------------------------------------------------------------
-
-/// The part of a file that is the program: what is before its module of unit tests, as `accent_rules` reads it.
-fn program_lines(text: &str) -> Vec<&str> {
-    let lines: Vec<&str> = text.lines().collect();
-    let end = lines
-        .iter()
-        .position(|line| line.starts_with("mod tests") && line.contains('{'))
-        .map(|at| if at > 0 && lines[at - 1].starts_with("#[cfg(test)]") { at - 1 } else { at })
-        .or_else(|| lines.windows(2).position(|pair| pair[0].starts_with("#[cfg(test)]") && pair[1].starts_with("mod ") && pair[1].contains('{')))
-        .unwrap_or(lines.len());
-    lines[..end].to_vec()
-}
 
 /// How many times the program of this text draws a chip or a raw button: `Button::new(`, `widgets::chip(` and `controls::chip(`, on
 /// lines that are not comments.

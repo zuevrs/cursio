@@ -114,7 +114,7 @@ pub(super) fn save_in(folder: &Path, session: &str, notes: &[(usize, String)], n
     // The window's own thread writes it, each time that a note is put: whole or not at all, and not waiting for the disk (`atomic_file::write_quick`).
     atomic_file::write_quick(&path, &bytes, atomic_file::PRIVATE)?;
     if new {
-        prune(folder, most_files);
+        crate::chat_kept::prune(folder, most_files);
     }
     Ok(())
 }
@@ -165,25 +165,6 @@ pub(super) fn read_in(folder: &Path, session: &str, now: u64) -> Result<Notes, L
 /// The file of `session` is not wanted any more: its Thread was closed for good.
 pub fn forget(session: &str) {
     if let Some(path) = folder().and_then(|folder| path_in(&folder, session)) {
-        let _ = std::fs::remove_file(path);
-    }
-}
-
-/// The files beyond the newest `most`, by their time, go. A folder that cannot be read has nothing taken from it.
-fn prune(folder: &Path, most: usize) {
-    let Ok(entries) = std::fs::read_dir(folder) else {
-        return;
-    };
-    let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
-        .flatten()
-        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
-        .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
-        .collect();
-    if files.len() <= most {
-        return;
-    }
-    files.sort_by(|a, b| b.cmp(a));
-    for (_, path) in files.into_iter().skip(most) {
         let _ = std::fs::remove_file(path);
     }
 }

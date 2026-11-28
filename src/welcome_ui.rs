@@ -255,7 +255,7 @@ fn command_box(theme: &Theme, line: &'static str) -> Div {
 }
 
 /// The end of a long path, the part that says where it is: `…/projects/cursio`.
-fn tail(text: &str, most: usize) -> String {
+pub(crate) fn tail(text: &str, most: usize) -> String {
     if text.chars().count() <= most {
         return text.to_string();
     }
