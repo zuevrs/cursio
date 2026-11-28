@@ -604,13 +604,14 @@ const HELP_HEAD: &str = "\
 cursio: a terminal workspace
 
 usage: cursio                 open the window
-       cursio open [PATH] [--machine NAME]
+       cursio open [PATH] [--machine NAME] [--focus]
                               open a folder as a new tab with a Terminal in it, or show a file in the viewer, in the window
                               of this Mac, and start Cursio when it is not running. PATH is a folder or a file, and `cursio .`
                               is the folder you are in; `cursio PATH` is the same where PATH is no verb, and `cursio` typed
                               alone in a terminal opens the folder it is in. A path that is not there is said, exit 2. With
                               --machine NAME the path is a folder of that Computer, written in full, and its tab opens behind
-                              the front one. `cursio ADDRESS` takes a link of Cursio's (`cursio://open?folder=PATH`,
+                              the front one. --focus asks for the front, which the window gives only where the person turned on
+                              agents_may_focus. `cursio ADDRESS [--focus]` takes a link of Cursio's (`cursio://open?folder=PATH`,
                               `cursio://prompt?agent=KEY&text=WORDS`, ...) to the window as a link pressed in a browser or a
                               tracker is, and says why when the link is refused
        cursio -e [--name NAME] [--wait [--timeout SECONDS] | --close] COMMAND [-- ARGUMENT...]

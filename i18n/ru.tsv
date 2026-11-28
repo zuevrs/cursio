@@ -4606,7 +4606,8 @@ Allow in System Settings	Разрешить в системных настрой
 Take away	Отозвать
 Shows the 5-hour and weekly limits. Off puts your own status line back	Показывает пятичасовой и недельный лимиты. Если выключить, возвращается ваша собственная строка состояния
 Tell the agent where it runs	Сказать агенту, где он работает
-Claude Code and Codex are told, when a Thread begins, that they are in Cursio and which of its tools they have	Claude Code и Codex при начале Треда узнают, что они в Cursio и какие у них есть его инструменты
+When a Thread begins, each agent is told that it is in Cursio and which of its tools it has: in its system prompt for {names}, in a note with its first message for every other agent	При начале Треда каждый агент узнаёт, что он в Cursio и какие у него есть его инструменты: в системном промпте у {names}, в заметке с первым сообщением у всех остальных агентов
+When a Thread begins, each agent is told that it is in Cursio and which of its tools it has, in a note with its first message	При начале Треда каждый агент узнаёт, что он в Cursio и какие у него есть его инструменты, из заметки с первым сообщением
 
 # Settings: src/settings_ui/trusted_links.rs
 Ask first shows a card with the address; web links and files never ask	«Сначала спросить» показывает карточку с адресом; веб-ссылки и файлы не спрашивают никогда

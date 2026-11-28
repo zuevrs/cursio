@@ -10,6 +10,7 @@ mod help_tests;
 mod hooks_help_tests;
 mod keys_tests;
 mod leaf_help_tests;
+mod open_usage_tests;
 mod os_error_tests;
 mod piped_text_tests;
 mod server_words_tests;
