@@ -278,10 +278,10 @@ pub fn source(shown: &str) -> &str {
 /// words: the place that makes one says it here, once, with the English that the same sentence is in an English window, and `source` gives that English back.
 #[cfg(feature = "gui")]
 pub fn spoken_as(shown: &'static str, english: &'static str) {
-    if shown != english {
-        if let Ok(mut told) = spoken().lock() {
-            told.insert(shown, english);
-        }
+    if shown != english
+        && let Ok(mut told) = spoken().lock()
+    {
+        told.insert(shown, english);
     }
 }
 
