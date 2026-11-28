@@ -1716,9 +1716,8 @@ impl ChatView {
         let ground = field_ground(theme);
         let view = cx.entity().downgrade();
         if let Some(bar) = git.bar.as_ref() {
-            // The words of the line and its one button, in the box of a chip. The line is a chip in the strip that stands on the card's top edge (`foot_chips`), so none of it is
-            // across the card's border and the border cannot run through its words; its fill is the chip laid on the field's own ground as ONE opaque colour, the ground the strip is on.
-            let line = div().flex_none().h(px(PILL)).flex().items_center().pl(px(S3)).rounded(px(design::R_SMALL)).bg(over(theme.chip, ground)).child(self.git_line(bar, cx));
+            // The words of the line and its one button, in the box of a pill of the row over the card (`foot_chips`): an outline pill of the height of the others, on the field's own ground.
+            let line = div().flex_none().h(px(super::foot_chips::POD)).flex().items_center().pl(px(S3)).rounded(px(design::R_CONTROL)).border_1().border_color(theme.outline_of(ground)).child(self.git_line(bar, cx));
             acts.changes = Some((format!("{} {}", bar.words, bar.step.label()), line.into_any_element()));
         }
         if wants.commit {
@@ -1727,9 +1726,9 @@ impl ChatView {
                 .custom(look)
                 .compact()
                 .with_size(Size::XSmall)
-                .h(px(PILL))
+                .h(px(super::foot_chips::POD))
                 .px(px(S3))
-                .rounded(px(design::R_SMALL))
+                .rounded(px(design::R_CONTROL))
                 .text_size(px(META))
                 .border_1()
                 .border_color(theme.outline_of(ground))
@@ -1775,12 +1774,12 @@ impl ChatView {
                 div()
                     .id("chat-above-localhost-pill")
                     .flex_none()
-                    .h(px(PILL))
+                    .h(px(super::foot_chips::POD))
                     .px(px(S3))
                     .flex()
                     .items_center()
                     .gap(px(S2))
-                    .rounded(px(design::R_SMALL))
+                    .rounded(px(design::R_CONTROL))
                     .bg(ground)
                     .border_1()
                     // accent: press — the edge round the browser line's chip

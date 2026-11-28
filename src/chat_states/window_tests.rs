@@ -53,7 +53,7 @@ pub(super) struct Frame {
 impl Render for Frame {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Where the field is, a conversation whose program ended has its band (nothing, otherwise): the conversation draws it so.
-        let band = self.states.update(cx, |states, cx| states.band(false, 75.0, cx));
+        let band = self.states.update(cx, |states, cx| states.band(75.0, cx));
         div()
             .size_full()
             .child(div().relative().w(gpui_kit::px(self.width)).h(gpui_kit::px(self.height)).child(self.states.clone()))

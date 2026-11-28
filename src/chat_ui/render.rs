@@ -1057,8 +1057,6 @@ impl ChatView {
         let one_row = shape == field::Shape::OneRow;
         let (inside, stacked_text) = if one_row { (Some(self.row_text(input, usable, cx)), None) } else { (None, Some(input)) };
         let frame = self.footer_frame(cx);
-        // Whether the card has a `+` (a Thread on another computer cannot attach): the strip over the one row stands on the axis of the `+` only where there is one.
-        let has_plus = clip.is_some();
         let bar = self.bar(clip.map(IntoElement::into_any_element), voice.map(IntoElement::into_any_element), action.into_any_element(), inside, &frame, cx);
         let bottom = div().w_full().min_w_0().px(px(field::SIDE_CONTROLS)).when(!one_row, |this| this.pb(px(field::BOTTOM))).child(bar);
         // What is going on, and the chips of the plan, the queued follow-ups and the changes, stand on the top edge of the composer card in one line,
@@ -1077,9 +1075,9 @@ impl ChatView {
         let history_rail = history_rail::draw(self, has_todos, cx);
         let selection = self.selection_menu(window, cx);
         let format = self.format_bar(window, cx);
-        // What asks the user something is one card over the field, and nothing else stands there while it is open: not the strip docked on the card's top edge (the
-        // working line, and the chips of the plan, the agents that run, what waits in the queue, what is offered to the message, the changes, the branch
-        // and the server: `foot_chips`).
+        // What asks the user something is one card over the field, and nothing else stands there while it is open: not the row of pills on the card's top edge (the
+        // working line, and the pills of the plan, the agents that run, what waits in the queue, what is offered to the message, the changes
+        // and the server: `foot_chips`), and not what else asks (`over_order`).
         let asking = self.ask_dock(window, cx);
         let status = self.edge(covered, wants_middle, line_up, cx);
         let footer = self.footer_bar(cx);
@@ -1092,25 +1090,20 @@ impl ChatView {
         // what is round the card (the line on its edge, the line under it) stays, so that the list above it does not move where its line and its buttons
         // stand in one row.
         let band_height = field::rest_height(self.row.rest);
-        let band = self.states.update(cx, |states, cx| states.band(false, band_height, cx));
+        let band = self.states.update(cx, |states, cx| states.band(band_height, cx));
         // The foot row under the card (`slots::Bar::new` with `foot`): the same in an empty Thread and in one with messages, and none where a band stands in the card's place.
         let foot_row = if band.is_none() { self.foot_row(agent_up && !working, if one_row { field::SEND_INSET } else { 0.0 }, &frame, cx) } else { None };
-        // The working line and the chips of the row are ONE strip that stands on the field's top edge, the working line first (`foot_chips`): as wide as the field, its
-        // bottom edge the field's top edge, with nothing of it over the field's border. It is no part of the flow, so nothing moves when a chip comes or goes, and it
-        // stands in the same place whatever it holds.
-        // In the one row that has a `+` the first chip of the strip stands on the row's two axes, the middle of the `+` and where the words begin; the stacked card's strip and the strip of a row with no `+` stand
-        // where they stood (his A1037g).
-        let axes = (one_row && has_plus).then(foot_chips::row_axes);
-        let over = self.foot(asking.is_some(), working, band.is_none(), axes, status, window, cx);
+        // The working line and the pills of the row are ONE row that stands over the field's top edge, the working line first (`foot_chips`): as wide as the field, its pills
+        // `POD_AIR` over the field, with nothing under them and no ground of its own (Cursor's row, not a band docked on the field: his A1146). It is no part of the flow, so nothing
+        // moves when a pill comes or goes, and it stands in the same place whatever it holds.
+        let over = self.foot(asking.is_some(), working, band.is_none(), status, window, cx);
         // The bar of the find is made after the foot, where the card of the plan tells the find which of its steps say the words (`Find::plan_lights`): the count that it says is the count of this frame.
         // A Thread that is kept as a picture has no strip of the find that was open (`still`).
         let finding = if self.still { None } else { self.find_bar(cx) };
-        // Where the program ended a band stands in the field's place: a strip that stands on it squares the band's top as it squares the field's, for the two are one block.
-        let band = if over.docked && band.is_some() { self.states.update(cx, |states, cx| states.band(true, band_height, cx)) } else { band };
-        // The list of what can be named stands 8 points over what is highest over the card, which is the strip: all of it is over the card, so the list clears the
-        // strip and not only the card, and so do the strips that stand over the field in the flow (below).
-        let lift = if over.line.is_some() || over.reserved { foot_chips::STRIP } else { 0.0 };
-        // The way back to the latest stands S2 over the strip: the scroller lifts it one rem (16) and its renderer adds the rest.
+        // The list of what can be named stands 8 points over what is highest over the card, which is the row: all of it is over the card, so the list clears the
+        // row and not only the card, and so does what stands over the field in the flow (below).
+        let lift = if over.line.is_some() { foot_chips::STRIP } else { 0.0 };
+        // The way back to the latest stands S2 over the row: the scroller lifts it one rem (16) and its renderer adds the rest.
         strip_reach.set((lift - 16.0).max(0.0));
         // Where the field stands: in the middle of the pane, or at the foot, where a list of offers that would reach over the head puts it.
         let middle = self.field_stands(wants_middle, lift) == newroom::Stand::Middle;
@@ -1153,17 +1146,14 @@ impl ChatView {
                 })
         });
         // The card has the corner of the field (`design::R_FIELD`, 20: a capsule at its one row; the panels that stand over it keep the 14 of
-        // a panel): all four of its corners are round, but where the strip stands on it (`foot_chips`), which has the round corners at the top: the card's are square
-        // there, and the two are one block with no notch where they meet. It is the same corner whether the card is one row or stacked and however far it grows.
-        // Where the band stands above the field the strip stands on the band, and the field is a card of its own under it with all its corners round.
-        let docked = over.docked && !(band.is_some() && resumes);
+        // a panel): all four of its corners are round, whatever stands over it (the row of pills is no part of it, `foot_chips`). It is the same corner whether the card is one row or
+        // stacked and however far it grows.
         let outline = div()
             .absolute()
             .top_0()
             .left_0()
             .size_full()
             .rounded(px(design::R_FIELD))
-            .when(docked, |outline| outline.rounded_t(px(0.0)))
             .border_1()
             .border_color(to);
         // Known by name while it is drawn, so that a script can see that the keyboard has the field.
@@ -1188,7 +1178,6 @@ impl ChatView {
             .flex()
             .flex_col()
             .rounded(px(design::R_FIELD))
-            .when(docked, |field| field.rounded_t(px(0.0)))
             // The fill is not on the card but under it (`field_filled`), where it can step back while the agent works and ease from one fill to the other.
             .when(self.local, |this| {
                 // A file that is dragged over the field lifts its fill by the design's one wash (6 per cent of the text), as the card of a question that takes files does
@@ -1203,7 +1192,7 @@ impl ChatView {
         let field = named(field, || "chat-field".to_string());
         // A change of shape that what is written made (`settle_shape`) is a move of the card's height and not a jump of it by 36 points.
         let field = self.field_glide(field);
-        let field = self.field_filled(field, working, docked);
+        let field = self.field_filled(field, working);
         // The field is what had the keyboard, and it is not drawn while the band stands in its place: a window with nothing focused hears no
         // Tab (the root hears it from a focus that is inside), so the keyboard goes to the band, and back to the field when it returns.
         let band_focus = self.states.read(cx).band_focus();
@@ -1219,29 +1208,40 @@ impl ChatView {
             Some(band) => band,
             None => field,
         };
-        // What stands over the field in the flow clears the strip that stands on it (`lift`), as the tray of what runs does: the strip lies over the last points of what is
-        // under them and would cover their words. Where there is no strip nothing is added, and they stand as they stood.
+        // What stands over the field in the flow clears the row of pills that stands on it (`lift`), as the list of offers does: the row lies over the last points of what is
+        // under it and would cover their words. Where there is no row nothing is added, and they stand as they stood.
         let clear = move |piece: AnyElement| if lift > 0.0 { div().w_full().min_w_0().pb(px(lift)).child(piece).into_any_element() } else { piece };
-        // An omp that died in the middle of a turn and was opened again: one quiet strip over the field with the way to go on (`continue_where.rs`, D5).
-        let continuing = self.continue_strip(asking.is_some(), cx).map(clear);
-        // What a switch of agent would end, asked once over the field where the agent left programs running (`leaving.rs`, b2080): it lists the same programs as the tray and
-        // stands in its place, so it clears the strip as the tray does.
-        let leaving = self.leaving_strip(asking.is_some(), cx).map(clear);
-        // What the agent left running, in the open over the field with a Stop each, only while there is one (`tray.rs`, b1422).
-        let tray = self.tray_strip(asking.is_some() || leaving.is_some(), lift, cx);
-        // The one line that says the folder is on another branch than the Thread, only while it is (`branch_notice.rs`): told, never acted on.
-        let notice = self.notice_strip(asking.is_some(), cx).map(clear);
-        // The words of an answer that a question took with it when it went, given back in one line with a way to put them in the field (`ask_dock/lost_answer.rs`, b2079).
-        let lost = self.lost_strip(asking.is_some(), cx).map(clear);
-        // The one line that says a Claude Thread's prompt cache has expired and the next message reads the context again, only while it has (`cache_hint.rs`): told, never acted on.
-        // The offer to compact a quiet Thread that holds a lot (`compact_offer.rs`, b2837): where it stands the plain line of the cache is not drawn, the card says the same and more.
-        // The spent budget of a Task (`budget_guard.rs`, b1721): nothing is sent while it stands, so the card that offers a message (`Compact`) and the line of the cache give way to it.
-        let budget = self.budget_strip(asking.is_some(), cx).map(clear);
-        let compact = self.compact_offer_strip(asking.is_some(), cx).map(clear).filter(|_| budget.is_none());
-        let cache = self.cache_strip(asking.is_some(), cx).map(clear).filter(|_| compact.is_none() && budget.is_none());
-        // The one line that says a NEW Thread's plan is full before the first message, with the button of the agent that is ready (`limit_ahead.rs`, b2853): told, and the press is the person's.
-        let ahead = self.limit_ahead_strip(asking.is_some(), cx).map(clear);
-        // The banner of a queued message or the goal that the field is changing (`edit_session.rs`): the strip nearest the card.
+        // What asks the person something stands over the field ONE at a time, in the order of `over_order` (his A1146: up to twelve strips stood there, each with a frame of its own): the first that has
+        // something to say takes the place, and each of the others is told that the place is taken, as it is told that the Thread asks, and draws nothing; it is asked again in the frame after.
+        // A switch of agent that would end programs (`leaving.rs`, b2080), a spent budget (`budget_guard.rs`, b1721: nothing is sent while it stands), an omp that died in the middle of a turn and
+        // was opened again (`continue_where.rs`), the offer to compact a quiet Thread that holds a lot (`compact_offer.rs`, b2837), the words of an answer that a question took with it
+        // (`ask_dock/lost_answer.rs`, b2079), the one line that says the folder is on another branch (`branch_notice.rs`), and a NEW Thread's plan that is full before the first message
+        // (`limit_ahead.rs`, b2853).
+        let mut held = over_order::Held::begin(asking.is_some());
+        let mut stands: Option<(over_order::Over, AnyElement)> = None;
+        for kind in over_order::Over::ORDER {
+            let taken = held.is_taken();
+            let strip = match kind {
+                over_order::Over::Leaving => self.leaving_strip(taken, cx),
+                over_order::Over::Budget => self.budget_strip(taken, cx),
+                over_order::Over::Continuing => self.continue_strip(taken, cx),
+                over_order::Over::Compact => self.compact_offer_strip(taken, cx),
+                over_order::Over::Lost => self.lost_strip(taken, cx),
+                over_order::Over::Notice => self.notice_strip(taken, cx),
+                over_order::Over::Ahead => self.limit_ahead_strip(taken, cx),
+            };
+            if let Some(strip) = held.take(strip) {
+                stands = Some((kind, clear(strip)));
+            }
+        }
+        // The one line that says a Claude Thread's prompt cache has expired and the next message reads the context again (`cache_hint.rs`) TELLS and asks nothing: it is not over the field but under
+        // it, with the line of the subscription, and it gives way to the offer to compact and to the spent budget, which say the same and more.
+        let cache = self.cache_strip(asking.is_some(), cx).filter(|_| !matches!(stands, Some((over_order::Over::Compact | over_order::Over::Budget, _))));
+        // What the agent left running, in the open over the field with a Stop each, only while there is one (`tray.rs`, b1422): a hairline and rows with no frame, no fill and no ring. It tells and asks nothing, and
+        // it is the one flat block of the flow that stays where it was (`zone.md`: its move into the tray of a `Running` pill is not done); where a switch of agent asks about the same programs it gives way.
+        let tray = self.tray_strip(asking.is_some() || matches!(stands, Some((over_order::Over::Leaving, _))), lift, cx);
+        let stands = stands.map(|(_, strip)| strip);
+        // The banner of a queued message or the goal that the field is changing (`edit_session.rs`): what the person started, nearest the card.
         let changing = self.edit_banner(asking.is_some(), cx).map(clear);
         // The listening strip while dictation is on (`dictation_bar.rs`): the chart of the microphone, the words so far and the buttons that end the talk, over the card.
         let hearing = self.dictation_strip().map(clear);
@@ -1250,15 +1250,8 @@ impl ChatView {
                 .flex()
                 .flex_col()
                 .children(asking.map(clear))
-                .children(budget)
-                .children(continuing)
-                .children(leaving)
+                .children(stands)
                 .children(tray)
-                .children(notice)
-                .children(lost)
-                .children(cache)
-                .children(compact)
-                .children(ahead)
                 .children(changing)
                 .children(hearing)
                 // What stands on the card: the strip of the working line and the chips, which hold what the strips held, on its top edge and out of the flow, and the
@@ -1283,7 +1276,8 @@ impl ChatView {
                             .when(middle, |this| this.child(self.anchor_mark())),
                     ),
                 )
-                // Under the card, with no card of its own: the computer of a Thread whose link is not up, and the line of the subscription. What the Thread was given stands in the foot row above.
+                // Under the card, with no card of its own: the line of the cache, the computer of a Thread whose link is not up, and the line of the subscription. What the Thread was given stands in the foot row above.
+                .children(cache)
                 .children(footer),
         )
         // How tall the composer is, for the window to put a note over it (`field_room`).

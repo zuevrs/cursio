@@ -287,7 +287,7 @@ impl ChatView {
         let line = div()
             .w_full()
             .min_w_0()
-            .pb(px(S2))
+            .pt(px(S2))
             .px(px(S2))
             .flex()
             .items_center()

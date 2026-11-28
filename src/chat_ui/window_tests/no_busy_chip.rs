@@ -69,11 +69,6 @@ fn a_thread_that_has_running_2_shows_that_chip_alone_whether_the_mac_is_overload
                 let busy = drawn_at(window, cx, width);
                 assert_eq!(names_with(&busy, "chat-foot-chip-"), ["chat-foot-chip-running"], "at {width}: `Running 2` is the one chip of the strip: {:?}", strip(&busy));
                 assert_eq!(strip(&busy), strip(&calm), "at {width}: the strip is the same whether the Mac is overloaded or not");
-                assert!(
-                    busy.contains_key("chat-foot-first-words") && !busy.contains_key("chat-foot-first-mark"),
-                    "at {width}: the words of that chip are the first thing of the strip and no dot stands before them: {:?}",
-                    strip(&busy)
-                );
                 assert!(!busy.keys().any(|name| name.starts_with("chat-busy-")), "at {width}: nothing of the Mac's word is drawn: {:?}", names_with(&busy, "chat-busy-"));
             }
             // Its card is the card of what runs, a Stop for each program, and it says nothing of the Mac.

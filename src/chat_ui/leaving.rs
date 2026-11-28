@@ -221,7 +221,7 @@ impl ChatView {
             .child(words)
             .child(buttons);
         // The room the tray has beneath it: the card stands where the tray stands, and ends in the same gap over the field. It is what the person has to answer before the
-        // switch goes on, so it is drawn over the card of a failed turn, which floats over the field and takes the presses of what lies under it (`foot_chips::card_shell`): a
+        // switch goes on, so it is drawn over the card of a failed turn, which floats over the field and takes the presses of what lies under it (`foot_chips::tray_shell`): a
         // Thread at its limit has that card up, and a press on `Keep` or `Switch anyway` would be a press on it. The card takes the presses of its own part of the window too,
         // so that what lies under a part of it that holds no control is no way through.
         let card = named(card, || "chat-leaving".to_string()).occlude();

@@ -204,12 +204,12 @@ impl ChatView {
 
     /// The field as it is drawn: its fill laid under it as a layer of its own, which steps back while the agent works and eases from one fill to the other in the time of the ring
     /// (`widgets::moves()` false: at once), so that the card, which is a box with the words in it, keeps its own box and is not asked to change a colour that it does not hold.
-    /// It has the card's corners, square at the top where the strip stands on it (`docked`).
-    pub(super) fn field_filled(&self, field: AnyElement, working: bool, docked: bool) -> AnyElement {
+    /// It has the card's corners, all four round.
+    pub(super) fn field_filled(&self, field: AnyElement, working: bool) -> AnyElement {
         let theme = self.theme;
         let (stepped, turn) = self.fill_turn(working);
         let (rest, back) = (field_ground(theme), field::working::fill(theme));
-        let plate = div().absolute().top_0().left_0().size_full().rounded(px(design::R_FIELD)).when(docked, |plate| plate.rounded_t(px(0.0))).bg(if stepped { back } else { rest });
+        let plate = div().absolute().top_0().left_0().size_full().rounded(px(design::R_FIELD)).bg(if stepped { back } else { rest });
         let plate = if turn == 0 {
             plate.into_any_element()
         } else {

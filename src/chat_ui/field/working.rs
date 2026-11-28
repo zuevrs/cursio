@@ -37,6 +37,7 @@ pub(in crate::chat_ui) fn fill(theme: Theme) -> gpui_kit::Hsla {
 }
 
 /// The fill that the field has now: stepped back while the agent works, what it always was otherwise.
+#[cfg(test)]
 pub(in crate::chat_ui) fn fill_of(theme: Theme, working: bool) -> gpui_kit::Hsla {
     if working { fill(theme) } else { field_ground(theme) }
 }
