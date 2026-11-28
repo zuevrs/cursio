@@ -133,3 +133,30 @@ fn the_plist_is_well_formed_and_the_shell_fills_in_only_what_it_should() {
     let filled = text.replace("$icon_name", "<key>CFBundleIconName</key><string>AppIcon</string>").replace("$version", "0.1.0");
     assert_eq!(balanced(&filled), Ok(()));
 }
+
+/// The code that the bundle lists for a language of the window. A match with no other arm: a language that the window learns stops this file from compiling until the plist is told.
+fn bundle_code(lang: crate::i18n::Lang) -> &'static str {
+    match lang {
+        crate::i18n::Lang::En => "en",
+        crate::i18n::Lang::Ru => "ru",
+    }
+}
+
+#[test]
+fn the_plist_lists_the_languages_that_the_window_speaks_so_that_the_dialogs_of_the_system_speak_them_too() {
+    use crate::config::Language;
+    use crate::i18n::{self, Lang};
+    // The window has its own words for all it draws; the open panel and the permission asks are the system's, and it picks their language from the list of the bundle.
+    let plist = flat(&plist());
+    let head = "<key>CFBundleLocalizations</key><array>";
+    let start = plist.find(head).expect("bundle.sh lists the languages of the bundle") + head.len();
+    let list = &plist[start..start + plist[start..].find("</array>").expect("the list ends")];
+    let listed: Vec<&str> = list.split("</string>").filter_map(|entry| entry.strip_prefix("<string>")).collect();
+    let spoken: Vec<&str> = [Lang::En, Lang::Ru].into_iter().map(bundle_code).collect();
+    assert_eq!(listed, spoken, "the languages of Info.plist are those of `i18n::Lang`, English first");
+    // Each code names the language that the window reads it as, so a code that the window does not know cannot be listed.
+    for (code, lang) in listed.iter().zip([Lang::En, Lang::Ru]) {
+        assert_eq!(i18n::decide(Language::Auto, &[code.to_string()], false), lang, "{code}");
+    }
+    assert!(plist.contains("<key>CFBundleDevelopmentRegion</key><string>en</string>"), "the language that the code is written in comes first: {plist}");
+}
