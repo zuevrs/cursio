@@ -313,11 +313,12 @@ fn at_a_narrow_pane_the_agents_word_of_a_thread_row_gives_way_before_the_threads
     type_all(cx, handle, &view, "see @thread:");
     assert_eq!(offered(cx, &view), ["Fix the login bug", "What Cursor Agent said it has", "Add tests for login"]);
     // Mended to the new fact (pack_composer_popups_like_cursor_1127): the list is a small popover 300 wide that is never wider than the card, so a pane of 410 and one of 360 give it the same width; the narrow
-    // panes are the ones under it.
+    // panes are the ones under it. Its row is 292 wide at the most, so the long name (row 1, 200 wide) leaves no room for the word of the agent even at 410: the short names are the rows that keep their word there,
+    // and the long one is a row whose word has gone already (the last line of the test).
     let (wide, middle, narrow) = (thread_rows_at(cx, handle, 410.0), thread_rows_at(cx, handle, 300.0), thread_rows_at(cx, handle, 240.0));
     let (name, agent, ago, row) = (0, 1, 2, 3);
     for at in 0..3 {
-        assert!(wide[at][agent] > 20.0, "at 410 points the word of the agent stands whole in row {at}: {wide:?}");
+        assert!(at == 1 || wide[at][agent] > 20.0, "at 410 points the word of the agent stands whole in the row {at} of a short name: {wide:?}");
         for (width, rows) in [(300.0, &middle), (240.0, &narrow)] {
             assert!((rows[at][ago] - wide[at][ago]).abs() <= 0.5, "when is the point of the row: it keeps its width at {width} (row {at}): {rows:?} against {wide:?}");
             assert!(rows[at][row] < wide[at][row] - 1.0, "the pane is narrower at {width}, and so is the row: {rows:?} against {wide:?}");
@@ -331,7 +332,7 @@ fn at_a_narrow_pane_the_agents_word_of_a_thread_row_gives_way_before_the_threads
     for rows in [&middle, &narrow] {
         assert!((rows[0][name] - wide[0][name]).abs() <= 0.5, "a short name keeps its box: {rows:?} against {wide:?}");
     }
-    assert!(narrow[1][agent] < wide[1][agent] - 20.0, "at 240 points the word of the agent of the long name is cut or gone: {narrow:?} against {wide:?}");
+    assert!(wide[1][agent] <= 0.5 && narrow[1][agent] <= 0.5, "the word of the agent of the long name is gone at 410 and stays gone at 240: {narrow:?} against {wide:?}");
 }
 
 /// Where the parts of the three rows of the Threads stand when the pane is `width` points wide: for each row how far when begins from the
