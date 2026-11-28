@@ -41,6 +41,7 @@ impl SettingsView {
         let mut lines: Vec<AnyElement> = vec![self.agent_page_line("agent-page-status".to_string(), tr!("Status"), at_status, Some((data.status.words.clone(), ink)))];
         lines.extend(hooks);
         lines.extend(self.cursio_health_line(row, cx));
+        lines.extend(self.cursio_account_line(data.vendor));
         lines.push(self.cursio_tools_line(data.vendor, cx));
         lines.extend(self.cursio_helper_line(row));
         lines.extend(self.cursio_opens_line(row, cx));
@@ -51,6 +52,13 @@ impl SettingsView {
         lines.extend(self.agent_accounts(row.entry, &row.state, window, cx).map(|accounts| div().flex_none().px(px(controls::MD)).py(px(controls::SM)).child(accounts).into_any_element()));
         let heading = crate::settings_ui::diagnostics_page::kept_told(CURSIO_IN, "name", row.agent.title()).to_string();
         self.agent_page_frame_as(heading, tr!(FRAME_CURSIO.0), FRAME_CURSIO.1, "cursio", lines)
+    }
+
+    /// What a card says of the person's account at its vendor, as a line with no control: Antigravity's, which says how Cursio reaches the program and that it reads no sign-in
+    /// (`vendors::antigravity::ACCOUNT_WORDS`). The other cards have no such words and so no line.
+    fn cursio_account_line(&self, vendor: VendorId) -> Option<AnyElement> {
+        let words = (vendor == VendorId::Antigravity).then_some(crate::vendors::antigravity::ACCOUNT_WORDS)?;
+        Some(self.cursio_line("agent-page-account-words", tr!("Sign-in"), vec![(tr!(words).to_string(), self.theme.text_dim)], None))
     }
 
     /// One line of the frame with a control at its right and quiet lines of words under its title.
