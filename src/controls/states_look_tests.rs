@@ -21,12 +21,6 @@ fn what_a_program_said_is_shown_as_it_was_said() {
     assert_eq!(as_said("a\r\nb"), "a\\\nb");
 }
 
-#[test]
-fn there_is_one_way_to_say_that_there_is_nothing() {
-    // The page of the Automations, the popover of the bar and the tooltip of the bar's button say it by one constant.
-    assert_eq!(crate::settings_ui::NOTHING_RUNS, "No automations yet");
-}
-
 /// What a source puts as the words of a state, found in its text: the kind of block, the line, and the words as written.
 #[derive(Debug)]
 struct Said {

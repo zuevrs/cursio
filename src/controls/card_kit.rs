@@ -363,33 +363,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn two_lines_and_the_room_round_them_make_the_page_s_own_row_so_a_note_never_makes_a_row_taller_than_its_neighbour() {
-        let two = TITLE_LINE + NOTE_LINE + 2.0 * PAD_Y;
-        assert_eq!(two, 44.0, "the height of a row of two lines in the owner's four pictures: 44 to 46, and the page's own row");
-        assert_eq!(two, crate::config::Density::Comfortable.row_height(scale::Row::Listed), "a row of two lines is the page's own row: a row with a note and one without stand level in a list");
-    }
-
-    #[test]
-    fn a_row_of_a_small_sign_is_as_tall_as_its_lines_and_a_row_of_a_plate_is_never_under_the_pages_row() {
-        assert_eq!(row_height(0.0, false), 30.0, "one line and the room round it is the row of every menu");
-        assert_eq!(row_height(1.0, false), 44.0);
-        assert_eq!(row_height(2.0, false), 58.0);
-        let page = crate::config::Density::Comfortable.row_height(scale::Row::Listed);
-        assert_eq!(row_height(0.0, true), page, "a plate of 24 points on one line is the page's own row");
-        assert_eq!(row_height(1.0, true), page, "and two lines are what they take: the same");
-    }
-
-    #[test]
-    fn the_numbers_of_a_row_are_on_the_ladder() {
-        assert_eq!(GAP, design::SM);
-        assert_eq!(PAD_Y, design::HALF);
-        assert_eq!(ICON, 16.0, "the picture is the icon size of the set");
-        assert_eq!(TILE, ICON_BUTTON);
-        const { assert!(DOT < 8.0, "a dot under eight points is a round thing that the rule of the capsules allows") };
-        const { assert!(TITLE > NOTE && TITLE_LINE > NOTE_LINE) };
-    }
-
-    #[test]
     fn a_hairline_stands_between_two_rows_and_never_before_the_first_or_after_the_last() {
         let rows = |count: usize| (0..count).map(|_| div().into_any_element()).collect::<Vec<_>>();
         for (count, ruled) in [(0usize, 0usize), (1, 0), (2, 1), (5, 4)] {

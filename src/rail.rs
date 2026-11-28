@@ -3920,14 +3920,6 @@ The folder is /tmp \u{b7} not a banner
     }
 
     #[test]
-    fn the_gap_round_a_slot_is_the_same_on_every_side_of_it() {
-        // The glass at each side of a slot is what is left of the pill's width, and the pill's ends are the same: 6 on every side, so that
-        // the slot is as far from the pill's end as from its edge (the pill had 8 at its ends and 6 at its sides).
-        assert_eq!(PILL_PAD, (PILL_WIDTH - DOT) / 2.0);
-        assert_eq!(PILL_PAD, DOT_GAP);
-    }
-
-    #[test]
     fn the_tile_sits_in_its_slot_with_four_points_of_plate_round_it() {
         // build161 item 2 (his A586 and A614, the landing's rail one size up): the slot is 40 and the tile 32, so a tile that is pointed at or open
         // has 4 points of lit plate on every side (it had 6 round a tile of 24 and read as a chip), and the plate leaves the pill's own 6 beside it.

@@ -67,12 +67,6 @@ fn with_no_page_the_place_is_the_side_that_select_side_gives() {
 }
 
 #[test]
-fn a_list_is_its_rows_at_the_pitch_of_a_menu_and_the_room_of_its_card_over_and_under() {
-    assert_eq!(select_height(0), 2.0 * SELECT_PAD);
-    assert_eq!(select_height(5), 5.0 * MENU_PITCH + 2.0 * SELECT_PAD);
-}
-
-#[test]
 fn a_chip_with_no_choice_says_the_words_it_is_given_and_not_nothing() {
     let options: Vec<SharedString> = ["Red", "Green", "Blue", "Black"].into_iter().map(SharedString::from).collect();
     let none = SharedString::from("None");

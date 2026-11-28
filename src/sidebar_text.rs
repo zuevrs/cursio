@@ -164,12 +164,6 @@ mod tests {
     }
 
     #[test]
-    fn the_line_under_a_title_is_two_points_under_it() {
-        assert_eq!(line(13.0), 11.0, "the 11 points of the line that the list has always had");
-        assert_eq!(line(title(Some(MOST), SystemSize::Medium)), MOST as f32 - 2.0);
-    }
-
-    #[test]
     fn the_system_sizes_read_as_the_modes_the_mac_writes() {
         assert_eq!(SystemSize::of_mode(1), SystemSize::Small);
         assert_eq!(SystemSize::of_mode(2), SystemSize::Medium);

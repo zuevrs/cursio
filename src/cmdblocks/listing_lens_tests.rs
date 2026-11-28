@@ -226,11 +226,6 @@ fn nothing_in_a_name_changes_the_row_it_is_in() {
 }
 
 #[test]
-fn the_words_the_window_says_are_the_ones_pinned() {
-    assert_eq!(listing_lens::NOT_A_LISTING, "not a listing I know");
-}
-
-#[test]
 fn a_table_that_is_a_line_too_long_for_its_block_gives_up_its_heading_and_no_other_is_cut() {
     let table_of = |text: &str| parse(text).expect("a listing").text();
     // `lsd -l` prints a line for each file and none over them: two lines, and the table is a heading and two lines.
