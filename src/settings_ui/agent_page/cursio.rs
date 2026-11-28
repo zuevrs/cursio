@@ -12,6 +12,9 @@ use crate::agent_page::cursio as model;
 use crate::config::{ChatTools, StartWord};
 use crate::config_edit::Pick;
 
+/// The head of the frame: a row of the table with the hole `{name}`, kept in a constant so that its English can be filled in by hand (`diagnostics_page::kept_told`).
+const CURSIO_IN: &str = tr_const!("Cursio in {name}");
+
 /// What the line of hooks and skill says and offers: one fact, drawn by the line and said by the dump.
 struct HooksLine {
     /// How far Cursio is set up in the agent, in a word, or what is being done now.
@@ -46,7 +49,7 @@ impl SettingsView {
         lines.extend(self.cursio_place_line(row, cx));
         lines.extend(self.cursio_small_jobs_line(row, cx));
         lines.extend(self.agent_accounts(row.entry, &row.state, window, cx).map(|accounts| div().flex_none().px(px(controls::MD)).py(px(controls::SM)).child(accounts).into_any_element()));
-        let heading = tr_f!("Cursio in {name}", name = row.agent.title());
+        let heading = crate::settings_ui::diagnostics_page::kept_told(CURSIO_IN, "name", row.agent.title()).to_string();
         self.agent_page_frame_as(heading, tr!(FRAME_CURSIO.0), FRAME_CURSIO.1, "cursio", lines)
     }
 

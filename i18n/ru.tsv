@@ -2687,7 +2687,7 @@ branch  {branch} (made here where origin/{branch} is, and following it)	ветк
 Answer…	Ответить…
 Close {n} done. It stays on the Board, with Bring back.	Закрыть {n} завершённого агента. Он останется на Доске: там есть «Вернуть».	Закрыть {n} завершённых агента. Они останутся на Доске: там есть «Вернуть».	Закрыть {n} завершённых агентов. Они останутся на Доске: там есть «Вернуть».
 Close done	Закрыть завершённых
-Review	Проверить
+Review	Просмотреть
 Review the work. Opens the Board with these agents in front.	Проверить работу. Открывает Доску, где эти агенты стоят первыми.
 Confirm	Подтвердить
 Stop all	Остановить всех
