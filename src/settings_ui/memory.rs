@@ -1,5 +1,5 @@
 //! What a person keeps of the settings from one opening to the next (his A1145d: a click that missed took the whole page away, and the way back to the row was to be found again).
-//! Putting the settings away drops the view, and the next opening makes a new one (`Shell::close_settings`, `Shell::open_the_settings`), so what a person had done with the page went
+//! Putting the settings away drops the view, and the next opening makes a new one (`Shell::put_the_settings_away`, `Shell::open_settings_window`), so what a person had done with the page went
 //! with it: how far it was scrolled, the words typed in the search, the groups of advanced settings that were opened, `This project`. `SettingsMemory::of` reads those from the view as
 //! it is put away, the window keeps the value for the running program (nothing is written: it is a place, not a setting), and `SettingsView::restore` gives it to the next view as it
 //! is made. The page that the settings open on is not decided here: that is `last_page_idx`, which stays the one place of it. The page is in the value only as the key of what belongs
@@ -41,7 +41,7 @@ impl SettingsMemory {
 }
 
 impl SettingsView {
-    /// What was kept the last time the settings were put away is put back on the view that was just made, before it is drawn (`Shell::open_the_settings`). A value that does not fit
+    /// What was kept the last time the settings were put away is put back on the view that was just made, before it is drawn (`Shell::make_settings`). A value that does not fit
     /// is dropped and the view starts as it would have: the place and the words only for the page they were on (the scroller itself holds a place within a page that is shorter now),
     /// `This project` only for the project that it meant. The folds are the window's, of whatever page, and what the page's own rule opens (`open_what_is_set`) stays open.
     pub fn restore(&mut self, kept: &SettingsMemory, window: &mut Window, cx: &mut Context<Self>) {

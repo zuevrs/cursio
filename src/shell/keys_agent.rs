@@ -7,10 +7,10 @@ use super::*;
 impl Shell {
     pub(super) fn hand_keys_to_agent(&mut self, command: &str, brief: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.close_import(window, cx);
-        // The settings or the welcome that the dialog was opened over are put away too: the pane is the point.
-        if self.settings.is_some() {
-            self.close_settings(window, cx);
-        }
+        // The sheet or the welcome that the dialog was opened over are put away too: the pane is the point. The settings window, if it asked for the dialog, stays where it is and the
+        // first window comes forward.
+        self.close_customize(window, cx);
+        window.activate_window();
         if self.welcome.is_some() {
             self.close_welcome(window, cx);
         }

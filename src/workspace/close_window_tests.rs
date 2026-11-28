@@ -1,6 +1,6 @@
 //! Cmd-W when there is nothing left to close. Rex Beta's `client.close` "closes the tab or window when there is no pane", and Cursor's Cmd-W closes the window when no
 //! editor is open: the key closes the pane, the last pane takes its tab with it, and in the window with no tab it closes the window as the red button does, after
-//! any sheet that stands over the window has been put away by its own press of the key. The shell is GPUI's test platform over a session that is closed, with the
+//! the settings window and any sheet that stands over the window have been put away by their own press of the key. The shell is GPUI's test platform over a session that is closed, with the
 //! app's own keys, through the real input path (as in `settings_toggle_tests`).
 
 use super::settings_toggle_tests::{opened, press, settings_open, settle, Opened};
@@ -48,12 +48,13 @@ fn the_last_tab_goes_with_the_first_cmd_w_and_the_window_with_the_next(cx: &mut 
 }
 
 #[gpui_kit::test]
-fn a_sheet_over_the_window_with_no_tab_is_put_away_before_the_window_goes(cx: &mut TestAppContext) {
+fn the_settings_window_of_a_window_with_no_tab_is_put_away_before_the_window_goes(cx: &mut TestAppContext) {
     let o = emptied(cx);
     press(cx, &o, "cmd-,");
-    assert!(settings_open(cx, &o), "the settings are over the window");
+    assert!(settings_open(cx, &o), "the settings are open in their window");
+    assert_eq!(windows(cx), 2, "which is a second window");
     press(cx, &o, "cmd-w");
-    assert!(!settings_open(cx, &o), "the first Cmd-W puts the settings away");
+    assert!(!settings_open(cx, &o), "the first Cmd-W, pressed in it, puts the settings away");
     assert_eq!(windows(cx), 1, "and leaves the window");
     press_and_let_the_window_go(cx, &o);
     assert_eq!(windows(cx), 0, "the next one closes it");

@@ -241,6 +241,13 @@ pub(super) fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str
 
 /// A press and a let-go of the left button at a point of the window, in points.
 fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
+    press_counted(cx, handle, x, y, 1);
+}
+
+/// The same as a press of `clicks` in a row (`click_count`). A place of the FIRST window that moves it (the free part of its bar, of the head of its list) answers a plain press by asking the
+/// system for the move (`workspace::drag_window`: `start_window_move`), which GPUI's test window cannot do and stops the test for; a double press asks that place for the title bar's
+/// double click instead, which the test window takes as nothing. What is not such a place takes either as a press.
+fn press_counted(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32, clicks: usize) {
     let position = gpui_kit::point(px(x), px(y));
     cx.update_window(handle, |_, window, cx| {
         window.dispatch_event(
@@ -248,7 +255,7 @@ fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
                 button: gpui_kit::MouseButton::Left,
                 position,
                 modifiers: Default::default(),
-                click_count: 1,
+                click_count: clicks,
                 first_mouse: false,
             }
             .to_platform_input(),
@@ -259,7 +266,7 @@ fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
                 button: gpui_kit::MouseButton::Left,
                 position,
                 modifiers: Default::default(),
-                click_count: 1,
+                click_count: clicks,
             }
             .to_platform_input(),
             cx,

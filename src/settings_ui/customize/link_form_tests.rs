@@ -91,16 +91,16 @@ fn the_window_opens_customize_for_a_server_link_and_a_second_link_fills_it_again
         settle(cx, handle);
     };
 
-    assert!(shell.read_with(cx, |shell, _| shell.settings_view()).is_none(), "nothing is open to start with");
+    assert!(shell.read_with(cx, |shell, _| shell.customize_view()).is_none(), "nothing is open to start with");
     give(cx, server("files", "npx -y @acme/files", ""));
-    let view = shell.read_with(cx, |shell, _| shell.settings_view()).expect("Customize is open");
+    let view = shell.read_with(cx, |shell, _| shell.customize_view()).expect("Customize is open");
     assert!(view.read_with(cx, |view, _| view.is_sheet()), "it is the sheet of Customize, not the settings with their pages");
     let now = said(cx, &view);
     assert_eq!(form_of(&now), "  library form: server\n  library fields: name \"files\", first \"npx -y @acme/files\", second \"\"", "{now}");
 
     // The sheet is open and the keyboard is in it: a link is no toggle, so it neither puts the sheet away nor leaves the form as it was.
     give(cx, server("docs", "https://x.example/mcp", "Authorization=Bearer-t"));
-    let view = shell.read_with(cx, |shell, _| shell.settings_view()).expect("Customize is still open");
+    let view = shell.read_with(cx, |shell, _| shell.customize_view()).expect("Customize is still open");
     let now = said(cx, &view);
     assert_eq!(form_of(&now), "  library form: server\n  library fields: name \"docs\", first \"https://x.example/mcp\", second \"Authorization=Bearer-t\"", "{now}");
 }

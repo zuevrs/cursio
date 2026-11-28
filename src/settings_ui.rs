@@ -226,46 +226,47 @@ pub enum SettingsEvent {
     RailMiddle,
     /// macOS is to be asked now for the microphone and speech recognition.
     AllowVoice,
-    /// The computer of this name is to be opened, and the settings put away.
+    /// The computer of this name is to be opened in the first window, which comes forward; the settings window stays open.
     OpenMachine(String),
-    /// The frame for pointing at the screen is to be drawn now, as the key
-    /// would, and the settings put away to let it be drawn on the window.
+    /// The frame for pointing at the screen is to be drawn now, as the key would: the first window comes forward to be drawn on, and the settings window stays where it is.
     PointAtScreen,
+    /// The settings are to be put away: the window's own button, Escape, the key that puts a window away or the key that opened it (the window), or the sheet of Customize's.
     Close,
     /// The computer of this name, which is open, is let go of and taken up again, to use the Cursio that was just put on it.
     ReconnectMachine(String),
-    /// A tab is to be opened that runs this line (the chat with an agent, or its sign-in), and the settings put away.
+    /// A tab is to be opened that runs this line (the chat with an agent, or its sign-in), in the first window, which comes forward; the settings window stays open.
     StartChat(String),
-    /// A tab is to be opened with this line typed into its shell and not run (how to install an agent, or the ssh login of a Computer that only a person can make), and the settings put away.
+    /// A tab is to be opened with this line typed into its shell and not run (how to install an agent, or the ssh login of a Computer that only a person can make), in the first window,
+    /// which comes forward; the settings window stays open.
     TypeInNewTab(String),
-    /// The dialog that brings another terminal's settings along is asked for, over the settings.
+    /// The dialog that brings another terminal's settings along is asked for, over the first window, which comes forward.
     Import,
-    /// Something is to be done to a plugin, or a plugin asked for: the window does it (the chat of New plugin... puts the settings away).
+    /// Something is to be done to a plugin, or a plugin asked for: the window does it (the chat of New plugin... is in the first window, which comes forward).
     Plugin(plugins_page::PluginDo),
     /// A setting was changed for ONE project (`This project` of a page): it is written in that project's table, `folder` as the file names
     /// it, and is in effect where that folder is. `pick` is a setting that a project may say (`config::project::ALLOWED`).
     PickForProject { folder: String, pick: Pick },
     /// A project's own setting is to go back to the general one (`Reset to general`): the key is taken out of the project's table.
     ResetForProject { folder: String, key: config::project::Key },
-    /// The list of the buttons of the top bar, or of a pane's head, is asked for in the window, and the settings put away to let it be seen
+    /// The list of the buttons of the top bar, or of a pane's head, is asked for in the first window, which comes forward; the settings window stays open
     /// (the row `Buttons` of Appearance, `build127_calm_chrome_rex_model`).
     CustomizeButtons(crate::chrome_buttons::Place),
     /// The About page's `Check now` was pressed: the window looks for a newer Cursio at once and answers in ONE sentence
     /// (`SettingsView::update_checked`; `build135_updates_download`, t1).
     CheckForUpdates,
     /// `Update` on the row of an agent of the Agents page was pressed: the window does what the notice's `Update` does for the agent whose card has
-    /// this key (it types the card's update line into a new tab and follows the tab, `workspace/agent_update.rs`), and the settings are put away to
-    /// let the tab be seen (`build139_agent_update_follows`).
+    /// this key (it types the card's update line into a new tab and follows the tab, `workspace/agent_update.rs`); the settings window stays open and the first window, where the tab
+    /// is, comes to the front (`build139_agent_update_follows`).
     UpdateAgent(&'static str),
-    /// A folder or a file that a row of Customize points at is to be shown in this Mac's window, and the settings put away to let it be seen
-    /// (`Open file`, `Open folder`; `build172_customize_one_place`).
+    /// A folder or a file that a row of Customize points at is to be shown in this Mac's window, which comes to the front (`Open file`, `Open folder`;
+    /// `build172_customize_one_place`); the settings window stays open.
     OpenPath(std::path::PathBuf),
-    /// The sheet of Customize becomes the settings, on the page that already does what a door of the sheet says (`Place`): the view that is open, not one put away and made again.
+    /// A door of the sheet of Customize that leads to a page of the settings (`Place`): the sheet is put away and the settings window is opened, or brought forward, on that page.
     Show(Place),
-    /// The settings' own door to Customize was pressed (the button at the head of the Agents page): the settings are put away and the sheet opens.
+    /// The settings' own door to Customize was pressed (the button at the head of the Agents page): the sheet opens over the first window, and the settings window stays where it is.
     OpenCustomize,
-    /// The sheet that edits a colour scheme is asked for (`Edit...` is `new: false`, `New scheme...` is `new: true`), and the settings
-    /// are put away to let the window be seen, for the window is the preview (`build185_rex_theme_editor`).
+    /// The sheet that edits a colour scheme is asked for (`Edit...` is `new: false`, `New scheme...` is `new: true`): it opens over the first window, which is the preview
+    /// (`build185_rex_theme_editor`), and the settings window stays open beside it.
     EditLook { new: bool },
     /// A kind of link that opens another program was taken off the list of the trusted ones (`Trusted links` of the Terminal page, `links::apps`): the
     /// window writes its layout file with the list as it is now (build186, l1).
@@ -273,16 +274,16 @@ pub enum SettingsEvent {
     /// The switch of the days of the Used block of the Subscriptions page was pressed: the window keeps the choice with its layout (`true` is the last 30 days).
     UsageMonth(bool),
     /// The `Server` row of About was asked to end all panes and was told yes: the window does what `Quit and End All Panes` does (`Shell::quit_and_end`, which asks again
-    /// where an agent is working), and the settings are put away to let what it says be read.
+    /// where an agent is working); the settings window stays open, and the first window, where the question is asked, comes to the front.
     QuitAndEnd,
     /// The pointer or the keys are on a look in the rows of the theme (`Some`), or have left them all (`None`): the window wears the look while they are there and
     /// is put back when they leave, as the picker of looks does. Nothing is written; a press on the look is a `Pick`.
     TryLook(Option<ThemeChoice>),
     /// The page of an agent asks for that agent's own settings sheet (`Open omp's settings`): the sheet opens over the Thread of it that is in front, and where none is the Thread
-    /// starts with this line, whose `/settings` is the same sheet. The settings are put away to let it be seen.
+    /// starts with this line, whose `/settings` is the same sheet. The settings window stays open and the first window comes to the front.
     OpenAgentSheet(crate::vendors::VendorId, String),
-    /// A line of what an agent has was pressed on its page: the settings are put away and Customize opens on that kind, narrowed to that agent (`Shell::open_customize`
-    /// with both named), so that the rows it shows are the ones that the line counted.
+    /// A line of what an agent has was pressed on its page: Customize opens over the first window on that kind, narrowed to that agent (`Shell::open_customize`
+    /// with both named), so that the rows it shows are the ones that the line counted; the settings window stays.
     OpenCustomizeFor(crate::vendors::customize::Kind, crate::vendors::VendorId),
     /// `Send a test` of the Notifications page was pressed: the window tells one notification of its own now, with the tone, as the volume and the switches say it
     /// (`Shell::test_notification`). Nothing is written.
@@ -291,10 +292,10 @@ pub enum SettingsEvent {
     /// the grid say. Nothing is written; a word taken from the list of the row is a `Pick`.
     PlayTone(crate::config::SoundTone),
     /// The `+ New` at the head of a mode's strip of looks was pressed: the sheet that edits a colour scheme is asked for, starting a copy of Cursio's own look of that mode (not of the
-    /// look in use, which may be of the other mode), and the settings are put away to let the window be seen, for the window is the preview.
+    /// look in use, which may be of the other mode); it opens over the first window, which is the preview, and the settings window stays open beside it.
     NewLook(crate::theme::Appearance),
-    /// `Choose...` of the row `Thread background`, or of the row `Scene` of a plugin that gives scenes, was pressed: the card that chooses what stands behind the Threads is asked for, and
-    /// these settings step aside while it is over the window and come back as they were (`Shell::open_scene_card`; A1145).
+    /// `Choose...` of the row `Thread background`, or of the row `Scene` of a plugin that gives scenes, was pressed: the card that chooses what stands behind the Threads is asked for: it is
+    /// over the first window, and the settings window stays open and has the keyboard back when the card is put away (`Shell::open_scene_card_from_settings`; A1145).
     ChooseScene,
 }
 
@@ -342,21 +343,45 @@ fn lines_shown(lines: usize) -> String {
     if lines >= 1000 && lines.is_multiple_of(1000) { format!("{}k", lines / 1000) } else { lines.to_string() }
 }
 
-/// The card of the sheet of Customize, which has no list of pages beside it: it keeps the width it had. (The card of the settings follows the window: `card_shape`.)
+/// The card of the sheet of Customize, which has no list of pages beside it: it keeps the width it had. (The settings are a window of their own: `window_shape`.)
 const WIDTH: f32 = 820.0;
-/// The side of the card that lists the pages: 200, the least that Rex Beta gives the list of its settings window (its divider is held between 200 and 240) and the
-/// most that Cursor's settings give theirs (a quarter of the room, never over 200). It was 196, under the least of Rex's; what a card has beyond it goes to the page.
-const SIDEBAR: f32 = 200.0;
-/// How much of the window's width the card takes, up to `MOST_ACROSS`.
+/// The card of the list of pages in the settings window: 216, inside the 200 to 240 that Rex Beta holds the divider of its settings window between (`settings_keys/001.c:243152`), so
+/// that the page keeps the 480 that Rex gives its detail at the narrowest layout beside a list (`NARROW`, 760: 760 less this card and the three margins is 520).
+const SIDEBAR: f32 = 216.0;
+/// The room between the settings window's edge and the cards in it, and between the two cards: the gutter that the first window has between its own panels.
+pub(crate) const MARGIN: f32 = 8.0;
+/// The row at the head of the list's card in which the window's own three buttons stand (a Mac's; the card's search is under it).
+pub(crate) const LIGHTS_ROW: f32 = 36.0;
+/// How far from the window's left edge the first of the window's own buttons stands, in real points: the margin and the room of a capsule's end inside the card.
+pub(crate) const LIGHTS_LEFT: f32 = MARGIN + 12.0;
+/// How far down the middle of the window's own buttons is: the middle of the row that the list's card keeps for them.
+pub(crate) const LIGHTS_MIDDLE: f32 = MARGIN + LIGHTS_ROW / 2.0;
+/// The room that the window's own buttons take at the left of the strip of a narrow window, where the search shares their row: three buttons and the room round them.
+const LIGHTS_RESERVE: f32 = 80.0;
+/// The least that the settings window is made at: the smallest that the first window works at, because the layouts for a narrow window (`NARROW`) and a low one (`COMPACT`) are
+/// rules of the window's widths and heights, and they are reached from here. Rex's own 200 and 480 are what the wide layout keeps (`SIDEBAR`, `NARROW`).
+pub(crate) const MIN_WIDTH: f32 = 560.0;
+pub(crate) const MIN_HEIGHT: f32 = 360.0;
+/// How much of the width the card of the sheet of Customize takes of its window, and how much of the screen's width the settings window opens with (up to `OPEN_ACROSS`).
 const SHARE_ACROSS: f32 = 0.94;
-/// Down it takes 92 %, where it took 88: the list of pages and the file under it want a card 678 high, and at the window that a person starts with (760 high) the card was
-/// 669, so the last page was cut and faded.
+/// Down it takes 92 %: the list of pages and the file under it want 678 points, and the window that a person starts with (760 high) left the page 669.
 const SHARE_DOWN: f32 = 0.92;
-/// The most that the card is wide. Beyond it the sheet stops growing: a row's words are a line of about a hundred letters there (the page is 792 wide, less the card's room, the
-/// control and the gap), and a wider sheet over a big window would be a wall; neither Rex's settings window nor Cursor's page has a limit, but neither is a sheet.
+/// The most that the card of the sheet is wide. Beyond it the sheet stops growing: a row's words are a line of about a hundred letters there, and a wider sheet over a big window
+/// would be a wall.
 const MOST_ACROSS: f32 = 1040.0;
-/// The most that it is high: the shape that Rex's window opens in, 740 across and 520 down, at the width of `MOST_ACROSS` (730.8, to a whole point).
+/// The most that the card of the sheet is high: the shape that Rex's window opens in, 740 across and 520 down, at the width of `MOST_ACROSS` (730.8, to a whole point).
 const MOST_DOWN: f32 = 731.0;
+/// The most that the settings window opens wide: 860, which leaves the page 620 beside the list (a row's words are a line of about eighty letters) and, on a screen of 1440, room at both
+/// sides of it for the window it changes (Rex's own opens 740 wide, `0x100021714`; ours has nineteen pages where Rex has nine and a row of ours says more). A person drags the edge for more.
+const OPEN_ACROSS: f32 = 860.0;
+/// The most that it opens high: 756, the height at which the list of pages shows all nineteen of them, the last (`About`) whole, and the way to the file under them (at 731 the last page was
+/// half under the fade at the foot of the list, and a script pressed it where the way to the file stood). A screen that is lower than 756 over 0.92 gives the window less, and the list scrolls.
+const OPEN_DOWN: f32 = 756.0;
+
+/// How big the settings window opens on a screen (its visible room) of this size: most of it, up to `OPEN_ACROSS` by `OPEN_DOWN`, in whole points, and never under the least that it works at.
+pub(crate) fn opening_size(room_wide: f32, room_high: f32) -> (f32, f32) {
+    ((room_wide * SHARE_ACROSS).min(OPEN_ACROSS).round().max(MIN_WIDTH), (room_high * SHARE_DOWN).min(OPEN_DOWN).round().max(MIN_HEIGHT))
+}
 /// The row under the field of the programs, where a refused name is told.
 const NOTE_HEIGHT: f32 = 16.0;
 /// The room between one section of a page and the next: what a heading has over it.
@@ -373,6 +398,14 @@ const CHIP_LINE: f32 = 26.0;
 const ROW_WORDS_LEAST: f32 = 120.0;
 /// Under this width of the window the pages are a strip over the page, not a list beside it.
 const NARROW: f32 = 760.0;
+/// How wide the line of one row is in a settings window that is not narrow (the pages are a list beside the page): the window less the three margins, the list's card, the page's room at both
+/// sides (`controls::XL`) and the row's own (`controls::MD`).
+fn row_line_width(window_width: f32) -> f32 {
+    window_width - SIDEBAR - 3.0 * MARGIN - 2.0 * controls::XL - 2.0 * controls::MD
+}
+/// Under this width of a row's line a control that is wide goes under the words of its row, as it does in a narrow window, and does not stand beside them: in the window as it opens (860, a line of
+/// 540) the three words of `Show app icon` left their own words 164 points and the five pictures of `App icon artwork` left them 14, and a title broke letter by letter down the page.
+const ROWS_STACK_BELOW: f32 = 640.0;
 /// Under this height of the window, a strip of pages is two lines and not three or four: the pages are one row that scrolls and
 /// the way to the file is beside the search, so that the page keeps most of the height (the smallest window is 560 x 360).
 const COMPACT: f32 = 500.0;
@@ -396,8 +429,8 @@ struct Shape {
     lead: bool,
 }
 
-/// The card for a window of `width` x `height` points. It is most of the window up to `MOST_ACROSS` by `MOST_DOWN`, and in a low and narrow one (the strip of
-/// pages would take two thirds of it) it is all of the window but a margin. Where the window gives it more than the most it stands in the middle of it.
+/// The card of the sheet of Customize in a window of `width` x `height` points: most of the window up to `MOST_DOWN` high, and in a low and narrow one all of the window but a margin.
+/// It stands in the middle of the window. (The settings window is not a card: `window_shape`.)
 fn card_shape(width: f32, height: f32) -> Shape {
     let narrow = width < NARROW;
     let compact = narrow && height < COMPACT;
@@ -408,6 +441,17 @@ fn card_shape(width: f32, height: f32) -> Shape {
     let top = if compact { 12.0 } else { ((height - card) / 2.0).floor().max(24.0) };
     let head = if compact { 40.0 } else { 56.0 };
     Shape { narrow, compact, across, card, top, head, lead: !compact && rhythm::lead_fits(card, narrow, head) }
+}
+
+/// The settings window of `width` x `height` points: it is the window, so what the card was is the window less its margins. Under `NARROW` the pages are a strip over the page and under
+/// `COMPACT` high the strip is two lines: the same rules of the window's widths as the card had. Where the strip stands over the page the margin between the two is no room of the
+/// page's either, so the `card` that the lead is weighed against (`rhythm::lead_fits`) has it taken off.
+fn window_shape(width: f32, height: f32) -> Shape {
+    let narrow = width < NARROW;
+    let compact = narrow && height < COMPACT;
+    let head = if compact { 40.0 } else { 56.0 };
+    let card = (height - 2.0 * MARGIN - if narrow { MARGIN } else { 0.0 }).round();
+    Shape { narrow, compact, across: width, card, top: 0.0, head, lead: !compact && rhythm::lead_fits(card, narrow, head) }
 }
 /// How wide the first of two fields of a form is: the name of what is added.
 const FORM_NAME: f32 = 160.0;
@@ -1224,9 +1268,9 @@ pub struct SettingsView {
     /// Whether the window is narrow (the pages are a strip over the page): the rows of a page then put a control that has no room
     /// beside the title under it (`row_line`). Said by the frame before the rows are laid out.
     rows_wrap: std::cell::Cell<bool>,
-    /// Whether the rows of the page stand in the column that the list of the Agents page leaves (`agent_page_around`): the window is not narrow and the body is a column all the same, with
-    /// the width of the list gone from it, so a row puts a control that has no room beside the title under it, as it does in a narrow window. Said by the frame before the rows are laid out,
-    /// as `rows_wrap` is.
+    /// Whether the rows of the page stand in a column that is short for them: the one that the list of the Agents page leaves (`agent_page_around`), or the page of a settings window that is not
+    /// wide enough for a row's words and a wide control side by side (`ROWS_STACK_BELOW`). The window is not narrow and the body is a column all the same, so a row puts a control that has no room
+    /// beside the title under it, as it does in a narrow window. Said by the frame before the rows are laid out, as `rows_wrap` is.
     rows_in_column: std::cell::Cell<bool>,
     /// Whether the window is the compact card (narrow and low): its pages keep most of the height, so the choice of `This project` is not
     /// drawn and the pages show the general settings (`project_scope.rs`). Said by the frame, as `rows_wrap` is.
@@ -1301,6 +1345,8 @@ pub struct SettingsView {
     /// Whether the window moves less now, as the app has it (`cx.reduce_motion()`: the system's word with the file's `reduce_motion` over it), read when the settings open and each time the file is
     /// taken up. The row `Animation style` says that animation is disabled by it (`terminal_page::animation_style_words`), and the search's table is made without a `cx`, so it is kept here.
     motion_less: bool,
+    /// The look that the window the settings are in was last dressed for (`dress_the_window`), so that it is dressed once for each look.
+    dressed: std::cell::Cell<Option<(crate::theme::Appearance, [u32; 4])>>,
 }
 
 impl SettingsView {
@@ -1321,7 +1367,7 @@ impl SettingsView {
         let agent_command = cx.new(|cx| Field::new(tr!("What starts it, like my-agent --fast"), theme, 13.0, window, cx));
         let machine_name = cx.new(|cx| Field::new(tr!("Name"), theme, 13.0, window, cx));
         let machine_host = cx.new(|cx| Field::new(page_words::MACHINE_HOST_HINT, theme, 13.0, window, cx));
-        let search = cx.new(|cx| Field::new(tr!("Search"), theme, 13.0, window, cx));
+        let search = cx.new(|cx| Field::new(tr!("Search Settings"), theme, 13.0, window, cx));
         let terminal_command = cx.new(|cx| {
             let mut field = Field::new(tr!("A program, like fish or tmux new -A -s main"), theme, 13.0, window, cx);
             field.preset(&config.terminal_command, window, cx);
@@ -1485,6 +1531,7 @@ impl SettingsView {
             editor_more: false,
             trail_demo: Default::default(),
             motion_less: cx.reduce_motion(),
+            dressed: std::cell::Cell::new(None),
         };
         window.focus(&view.focus, cx);
         let mut view = view;
@@ -1980,17 +2027,6 @@ impl SettingsView {
     /// Whether this view is the sheet of Customize and not the settings.
     pub fn is_sheet(&self) -> bool {
         self.sheet
-    }
-
-    /// The sheet of Customize becomes the settings, with the pages beside it again (`SettingsEvent::Show`: a door of the sheet that leads to a page of the settings): the view that is
-    /// open goes on being the one that is open, and the caller asks for the page after this. The visits begin as those of a window that has just opened do, on the page the settings were
-    /// last on, so that Back goes there and not to the sheet, which has no row in the list of pages.
-    pub fn leave_the_sheet(&mut self, cx: &mut Context<Self>) {
-        if self.sheet {
-            self.sheet = false;
-            self.visits = visits::Visits::new(opening_page());
-            cx.notify();
-        }
     }
 
     /// Whether the keyboard is in the settings, in a field of them or on the sheet itself: the key that opens them closes them only then.
@@ -3795,9 +3831,10 @@ impl SettingsView {
             .when_some(note, |row, note| row.child(note))
     }
 
-    /// The head of a page: the arrows, the title and the close sign on the title row, and under the title the page's lead where the window leaves
-    /// room for it (`rhythm`). Without a lead the head is the 56 (40 in the compact card) that it always was, the title centred in it, so a search
-    /// and the sheet of Customize draw what they drew. The close sign stands over the end of the row and takes no room of it.
+    /// The head of a page, the title bar of the settings window: the arrows (back and forward) and the title on the title row, and under the title the page's lead where the window
+    /// leaves room for it (`rhythm`). Without a lead the head is the 56 (40 in the compact window) high, the title centred in it, so a search and the sheet of Customize draw what they
+    /// drew. The window takes itself by the head, as it does by the bar of the first window; the sheet of Customize has the close sign, which stands over the end of the row and
+    /// takes no room of it (the window has the system's own button).
     fn page_head(
         &self,
         shape: Shape,
@@ -3809,9 +3846,23 @@ impl SettingsView {
     ) -> Div {
         let theme = self.theme;
         let pad = (shape.head - rhythm::TITLE_ROW) / 2.0;
-        let arrows = (!visit_buttons.is_empty())
-            .then(|| div().flex_none().h(px(rhythm::TITLE_ROW)).flex().items_center().gap(px(controls::SM)).children(visit_buttons));
+        // The two arrows stand in one capsule, the one the first window's bar has for the same two steps (`workspace::nav_buttons`), centred on the title's row and a little taller than it
+        // (the head's padding takes the difference). A press on it is no press on the place under the head that moves the window: the move would take the press away from the button.
+        let arrows = (!visit_buttons.is_empty()).then(|| {
+            div().flex_none().h(px(rhythm::TITLE_ROW)).flex().items_center().child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(design::rhythm::BETWEEN_BUTTONS))
+                    .px(px(design::rhythm::PLATE_ROOM))
+                    .plate(&theme)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .children(visit_buttons),
+            )
+        });
         let about = SharedString::from(about.to_string());
+        let sheet = self.sheet;
         div()
             .flex_none()
             .relative()
@@ -3820,6 +3871,7 @@ impl SettingsView {
             .py(px(pad))
             .flex()
             .gap(px(controls::SM))
+            .children(if sheet { None } else { crate::caption::drag_under_row() })
             .children(arrows)
             .child(
                 div()
@@ -3833,8 +3885,8 @@ impl SettingsView {
                             .flex()
                             .items_center()
                             .gap(px(controls::SM))
-                            // The close sign stands over the end of this row: the title and the count of a search never run under it.
-                            .pr(px(controls::ICON_BUTTON + controls::SM))
+                            // The close sign of the sheet stands over the end of this row: the title and the count of a search never run under it.
+                            .when(sheet, |row| row.pr(px(controls::ICON_BUTTON + controls::SM)))
                             .child(named(
                                 div()
                                     .flex_none()
@@ -3872,13 +3924,13 @@ impl SettingsView {
                         ))
                     }),
             )
-            .child(
-                div().absolute().top(px(pad)).right(px(controls::MD)).h(px(rhythm::TITLE_ROW)).flex().items_center().child(named(
+            .when(sheet, |head| {
+                head.child(div().absolute().top(px(pad)).right(px(controls::MD)).h(px(rhythm::TITLE_ROW)).flex().items_center().child(named(
                     controls::icon_button("settings-close", assets::CLOSE, theme)
                         .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Close))),
                     || "settings-close".to_string(),
-                )),
-            )
+                )))
+            })
     }
 
     /// What a section is for, in words that are read once.
@@ -5533,16 +5585,17 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The side of the card: what is looked for, the pages, and the file. It stands on the Ground, and the page that is open is
-    /// lit on it; a group of pages has its name over its first page (`group_head`). When the window is narrow it is a strip over
-    /// the page instead, with the pages as chips that wrap, and no names.
+    /// The list of the settings window: what is looked for, the pages, and the file, in a card of its own at the left of the page, with the window's own buttons in the row at its head
+    /// (a Mac's; the card keeps the row on every system, and it moves the window). The card is the window's panel (see-through where the look is Glass, as the first window's panels
+    /// are), the page that is open is lit on it, and a group of pages has its name over its first page (`group_head`). When the window is narrow the card is a strip over the page
+    /// instead, with the pages as chips that wrap, and no names; its first row keeps the room for the buttons at the left of the search.
     fn sidebar(&self, shape: Shape, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let searching = !self.search.read(cx).text().is_empty();
         let focused = self.search.read(cx).focus.is_focused(window);
         let focus = self.search.read(cx).focus.clone();
-        // The card is a sheet that nothing shows through, whatever the window is: the Ground here is the whole of its colour.
-        let ground = Hsla { a: 1.0, ..design::fill(&theme, Tone::Ground) };
+        let on = Tone::Panel;
+        let panel = design::fill(&theme, on);
         let state = if focused { controls::FieldState::Focused } else { controls::FieldState::Rest };
         let search = named(
             controls::field_well(&theme, state)
@@ -5571,8 +5624,8 @@ impl SettingsView {
         let search = named(search, || "settings-search".to_string());
         // The wide list has the way to the file and the way to the docs in one row: a second row would take the last page of the list out of the biggest card.
         let shared = !shape.narrow;
-        let open_config = self.config_link("open-config", Tone::Ground, shared, cx);
-        let open_docs = self.docs_link("open-docs", Tone::Ground, shared, cx);
+        let open_config = self.config_link("open-config", on, shared, cx);
+        let open_docs = self.docs_link("open-docs", on, shared, cx);
         // The pages are one stop of the Tab key, whichever way they are laid out: the arrows go from one to the next inside it,
         // and the ring is on the page that is lit while the keyboard is there.
         let group = self.stop("pages", cx);
@@ -5591,7 +5644,7 @@ impl SettingsView {
                             if searching { format!("{} {}", page.title(), self.counts[ix]) } else { page.title().to_string() },
                             theme,
                         )
-                        .on(Tone::Ground)
+                        .on(on)
                         .selected(lit)
                         .when(looks > 0, |chip| chip.child(named(count_badge::badge(looks, &theme), move || format!("page-{}-badge", page.name()))))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -5602,28 +5655,33 @@ impl SettingsView {
                     ))
                     .when(group_ring && lit, |chip| chip.child(keys::ring_over(&theme, controls::RADIUS)))
             });
-            // In a low window the strip is two lines: the search with the way to the file beside it, and the pages in one row
+            // The first row of the strip is the one that the window's own buttons stand in the middle of (`LIGHTS_MIDDLE`): the room for them is at its left, and the search shares it
+            // with the way to the file in a low window. The row over it is the top padding that puts its middle there.
+            let reserve = if cfg!(target_os = "macos") { LIGHTS_RESERVE - controls::MD } else { 0.0 };
+            let top = (LIGHTS_MIDDLE - MARGIN - crate::design::rhythm::CONTROL / 2.0).max(controls::XS);
+            let first = |row: Div| {
+                row.flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::SM))
+                    .child(div().w(px(reserve)).h(px(crate::design::rhythm::CONTROL)).flex_none())
+            };
+            // In a low window the strip is two lines: the search row with the way to the file beside it, and the pages in one row
             // that scrolls (a wheel or a trackpad moves it; the page that is open is brought into view).
             if shape.compact {
                 return div()
                     .w_full()
-                    .h(px(COMPACT_STRIP))
                     .flex_none()
                     .flex()
                     .flex_col()
                     .gap(px(controls::SM))
-                    .p(px(controls::SM))
-                    .rounded_t(px(controls::RADIUS_BIG))
-                    .bg(ground)
-                    .child(
-                        div()
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .gap(px(controls::SM))
-                            .child(search.flex_1().min_w_0())
-                            .child(open_config),
-                    )
+                    .px(px(controls::SM))
+                    .pt(px(top))
+                    .pb(px(controls::SM))
+                    .rounded(px(controls::RADIUS_BIG))
+                    .bg(panel)
+                    .children(crate::caption::drag_under_row())
+                    .child(first(div().relative()).child(search.flex_1().min_w_0()).child(open_config))
                     .child(
                         div()
                             .id("settings-chips")
@@ -5645,10 +5703,13 @@ impl SettingsView {
                 .flex()
                 .flex_col()
                 .gap(px(controls::SM))
-                .p(px(controls::MD))
-                .rounded_t(px(controls::RADIUS_BIG))
-                .bg(ground)
-                .child(search)
+                .px(px(controls::MD))
+                .pt(px(top))
+                .pb(px(controls::MD))
+                .rounded(px(controls::RADIUS_BIG))
+                .bg(panel)
+                .children(crate::caption::drag_under_row())
+                .child(first(div().relative()).child(search.flex_1().min_w_0()))
                 .child(
                     div()
                         .flex()
@@ -5698,8 +5759,8 @@ impl SettingsView {
                     .cursor_pointer()
                     .text_size(px(13.0))
                     .text_color(ink)
-                    .when(active, |row| row.selected_tone(&theme, Tone::Ground))
-                    .when(!active, |row| row.eased_hover_press_tone(&theme, Tone::Ground))
+                    .when(active, |row| row.selected_tone(&theme, on))
+                    .when(!active, |row| row.eased_hover_press_tone(&theme, on))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.go(page, window, cx);
                         window.focus(&this.focus, cx);
@@ -5730,44 +5791,51 @@ impl SettingsView {
             .into_any_element();
             head.into_iter().chain(std::iter::once(line))
         });
+        // The pages scroll when the window is too low for them, so that the file below them is never pushed out; the one that is open is brought into view when it changes, and the
+        // fades at the edges say that there are more. Over a glass card a fade would be see-through too and show as a band, so the card says it with its scroll bar alone.
+        let list = div()
+            .id("settings-pages")
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap(px(PAGE_GAP))
+            .overflow_y_scroll()
+            .track_scroll(&self.pages_scroll)
+            .track_focus(&group.tab_stop(true))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.pages_key(event, window, cx)))
+            .children(pages);
+        let scrolled = widgets::scrolling(list, &self.pages_scroll).when(!theme.glass, |list| list.child(page_list_fades(self.pages_scroll.clone(), panel)));
         div()
             .w(px(SIDEBAR))
             .h_full()
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(controls::XS))
-            .p(px(controls::MD))
-            .rounded_l(px(controls::RADIUS_BIG))
-            .bg(ground)
-            // How the server stands, over the search (his A1119); nothing where the window was told nothing.
-            .children(self.server_status_line())
-            .child(search)
-            .child(div().h(px(controls::XS)).flex_none())
-            // They scroll when the window is too low for them, so that the file below them is never pushed out; the one that is open is
-            // brought into view when it changes, and the bar says that there are more.
+            .rounded(px(controls::RADIUS_BIG))
+            .bg(panel)
+            .overflow_hidden()
+            // The row that the window's own buttons stand in (a Mac's) and that takes the window by a press, as the bar of the first window does.
+            .child(crate::caption::drags_the_window(div().w_full().h(px(LIGHTS_ROW)).flex_none()))
             .child(
-                widgets::scrolling(
-                    div()
-                        .id("settings-pages")
-                        .flex_1()
-                        .min_h_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(PAGE_GAP))
-                        .overflow_y_scroll()
-                        .track_scroll(&self.pages_scroll)
-                        .track_focus(&group.tab_stop(true))
-                        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.pages_key(event, window, cx)))
-                        .children(pages),
-                    &self.pages_scroll,
-                )
-                .child(page_list_fades(self.pages_scroll.clone(), ground)),
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(controls::XS))
+                    .px(px(controls::MD))
+                    .pb(px(controls::MD))
+                    // The search is the first thing under the window's buttons, as Rex's `Search Settings` is; how the server stands (his A1119) comes under it, and nothing where the
+                    // window was told nothing.
+                    .child(search)
+                    .children(self.server_status_line())
+                    .child(div().h(px(controls::XS)).flex_none())
+                    .child(scrolled)
+                    .child(div().flex_none().flex().items_center().gap(px(controls::XS)).child(open_config).child(open_docs)),
             )
-            .child(div().flex_none().flex().items_center().gap(px(controls::XS)).child(open_config).child(open_docs))
     }
 }
-
 
 /// Whether there is more of the list of pages above and below what it shows, from where it stands: how far it was taken up (an offset is
 /// never above 0) and how far it can go.
@@ -5966,8 +6034,12 @@ impl Render for SettingsView {
         probe::forget();
         let theme = self.theme;
         self.note_keyboard(window, cx);
+        if !self.sheet {
+            self.dress_the_window(window);
+        }
         let viewport = crate::scale::viewport(window);
-        let shape = card_shape(f32::from(viewport.width), f32::from(viewport.height));
+        let (across, down) = (f32::from(viewport.width), f32::from(viewport.height));
+        let shape = if self.sheet { card_shape(across, down) } else { window_shape(across, down) };
         self.rows_wrap.set(shape.narrow);
         self.scope_hidden.set(shape.compact);
         if self.page == Page::Terminal {
@@ -5979,7 +6051,7 @@ impl Render for SettingsView {
         self.customize_prepare(window, cx);
         let query = self.search.read(cx).text().trim().to_string();
         let searching = !query.is_empty();
-        self.rows_in_column.set(!shape.narrow && self.agent_page_shown(searching));
+        self.rows_in_column.set(!shape.narrow && (self.agent_page_shown(searching) || (!self.sheet && row_line_width(across) < ROWS_STACK_BELOW)));
         // The readout of the row `Tab list` is looked at only while it is on the screen (fix434).
         self.swipe_readout_watch(cx);
         // The page's lead stands under its title while the page is shown: not over the results of a search, not on the sheet of Customize (its
@@ -6075,7 +6147,105 @@ impl Render for SettingsView {
 
         let head = self.page_head(shape, title, &about, lead, visit_buttons, cx);
 
-        // Tab walks the controls of the settings, round from the last to the first, and never the ones of the window behind.
+        // The page: the head, the choice of scope that stands under it, the body with its own scroll, and what stands under the body.
+        let column = div()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .when(!in_rows, |column| column.h_full())
+            .rounded(px(controls::RADIUS_BIG))
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .bg(raised)
+            .child(head)
+            // The choice of `All projects` and `This project` stands under the head and does not scroll away with the rows.
+            .children(scope)
+            // Behind the key `agent_page` the list of the agents and the head of the one that is picked stand round the body and do not scroll with it.
+            .child(self.agent_page_around(named(widgets::scrolling(body, &self.scroll).child(head_edge::head_edge(self.scroll.clone(), &theme, narrow || !self.agent_page_shown(searching))), || "settings-body".to_string()), narrow, searching, cx))
+            // The foot of the form of an Automation does not scroll away: Save and Cancel stay in sight under a long form (build171, f1).
+            .children(if self.page == Page::Schedules && !searching { self.schedule_foot(cx) } else { None })
+            .when_some(self.problem.clone(), |column, problem| {
+                // What went wrong takes the red of a refused field, as a strip at the foot of the page.
+                column.child(
+                    div()
+                        .flex_none()
+                        .mx(px(controls::XL))
+                        .mb(px(controls::MD))
+                        .px(px(controls::MD))
+                        .py(px(controls::SM))
+                        .max_h(px(90.0))
+                        .overflow_hidden()
+                        .rounded(px(controls::RADIUS_CARD))
+                        .bg(design::refused(&theme))
+                        .text_size(px(12.0))
+                        .text_color(theme.danger)
+                        .child(SharedString::from(problem)),
+                )
+            });
+        if self.sheet {
+            return self.sheet_over_the_window(column, shape, cx).into_any_element();
+        }
+        // Tab walks the controls of the settings, round from the last to the first, and never the ones of the window behind. The window is two cards on its own ground: the list of the
+        // pages (a strip over the page where the window is narrow) and the page. The ways out are the window's own button, Escape and the key that opened the settings
+        // (`Shell::open_settings`); a press anywhere else closes nothing (a click that missed a control must not take the page away with its place, its search and its folds).
+        let content = div()
+            .id("settings")
+            .focus_trap("settings-trap", &self.focus)
+            .key_context("Settings")
+            .relative()
+            .size_full()
+            .flex()
+            .when(in_rows, |window| window.flex_col())
+            .p(px(MARGIN))
+            .gap(px(MARGIN))
+            .bg(design::fill(&theme, Tone::Ground))
+            .track_focus(&self.focus)
+            // A press in the window takes the keyboard back from what it was in (a field, a list of pages), as a press inside the card of the sheet does: a click on a name or on the
+            // ground is a click on the page, and the keys that follow are the page's. What it points at has taken its own press first.
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| window.focus(&this.focus, cx)))
+            // While a shortcut is recorded every key is for it, and no
+            // action of the app takes the key before it is seen.
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if let Some(which) = this.recording {
+                    this.record_key(which, event, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .on_key_down(cx.listener(Self::key_down))
+            // The keys of a window that is not the first: the one that puts a window away puts this one away (the pane's own key, ⌘W, and the window's, ⇧⌘W), as does the key that
+            // opened it (`Shell::open_settings` raises the window when the press is made elsewhere); the system's own three are the window's.
+            .on_action(cx.listener(|_, _: &crate::actions::ClosePane, _, cx| cx.emit(SettingsEvent::Close)))
+            .on_action(cx.listener(|_, _: &crate::actions::CloseWindow, _, cx| cx.emit(SettingsEvent::Close)))
+            .on_action(cx.listener(|_, _: &crate::actions::OpenSettings, _, cx| cx.emit(SettingsEvent::Close)))
+            // The key of the Diagnostics page says where to go and does not put the window away: it is pressed here, in a window that is not the first, so the first window's own handler is not on the path.
+            .on_action(cx.listener(|this, _: &crate::actions::OpenDiagnostics, window, cx| {
+                this.show_diagnostics(window, cx);
+                this.take_keyboard(window, cx);
+            }))
+            .on_action(|_: &crate::actions::Minimize, window, _| window.minimize_window())
+            .on_action(|_: &crate::actions::Zoom, window, _| window.zoom_window())
+            .children(sidebar)
+            // The old name of the page that Customize replaced, for the scripts that press it: it opens Customize on Skills. It is one
+            // point wide and high and has no look, so that a person never meets it.
+            .child(named(
+                div().id("page-library").absolute().top_0().left_0().size(px(1.0)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.go(Page::Customize, window, cx);
+                    this.customize_show(Some("skills"), None, cx);
+                })),
+                || "page-library".to_string(),
+            ))
+            .child(column)
+            // The window's own box, for the tests and the scripts that read how big it is.
+            .children(probe::mark(|| "settings-card".to_string()));
+        crate::caption::wrap(content, theme, true, window).into_any_element()
+    }
+}
+
+impl SettingsView {
+    /// The sheet of Customize, over the window it edits: the card with the page in it, on the scrim that takes the press and the keyboard back to it.
+    fn sheet_over_the_window(&self, column: Div, shape: Shape, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
         div()
             .id("settings")
             .focus_trap("settings-trap", &self.focus)
@@ -6100,9 +6270,8 @@ impl Render for SettingsView {
                 }
             }))
             .on_key_down(cx.listener(Self::key_down))
-            // A press on the margin round the card closes nothing: a click that missed a control must not take the page away with its place, its search and its folds. The ways out are
-            // the button at the head, Escape and the key that opened the settings (`Shell::open_settings`); the scrim still takes the press (`occlude`), so it never reaches the window
-            // behind, and it takes the keyboard back to the settings, as a press inside the card does.
+            // A press on the margin round the card closes nothing: a click that missed a control must not take the sheet away. The ways out are the button at the head, Escape and the key that
+            // opened it; the scrim still takes the press (`occlude`), so it never reaches the window behind, and it takes the keyboard back to the sheet, as a press inside the card does.
             // The top strip moves or zooms the window.
             .child(
                 div()
@@ -6121,8 +6290,7 @@ impl Render for SettingsView {
                     .relative()
                     .rounded(px(controls::RADIUS_BIG))
                     .flex_row()
-                    .when(in_rows, |card| card.flex_col())
-                    .w(px(if self.sheet { WIDTH } else { shape.across }))
+                    .w(px(WIDTH))
                     .max_w(gpui_kit::relative(SHARE_ACROSS))
                     .h(px(shape.card))
                     // A click inside is not a click on the scrim; it takes the
@@ -6131,60 +6299,24 @@ impl Render for SettingsView {
                         window.focus(&this.focus, cx);
                         cx.stop_propagation();
                     }))
-                    .children(sidebar)
-                    // The old name of the page that Customize replaced, for the scripts that press it: it opens Customize on Skills. It is one
-                    // point wide and high and has no look, so that a person never meets it.
-                    .when(!self.sheet, |card| {
-                        card.child(named(
-                            div().id("page-library").absolute().top_0().left_0().size(px(1.0)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.go(Page::Customize, window, cx);
-                                this.customize_show(Some("skills"), None, cx);
-                            })),
-                            || "page-library".to_string(),
-                        ))
-                    })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .min_h_0()
-                            .when(!in_rows, |column| column.h_full())
-                            .when(!in_rows && !self.sheet, |column| column.rounded_r(px(controls::RADIUS_BIG)))
-                            .when(in_rows, |column| column.rounded_b(px(controls::RADIUS_BIG)))
-                            .when(self.sheet, |column| column.rounded(px(controls::RADIUS_BIG)))
-                            .flex()
-                            .flex_col()
-                            .bg(raised)
-                            .child(head)
-                            // The choice of `All projects` and `This project` stands under the head and does not scroll away with the rows.
-                            .children(scope)
-                            // Behind the key `agent_page` the list of the agents and the head of the one that is picked stand round the body and do not scroll with it.
-                            .child(self.agent_page_around(named(widgets::scrolling(body, &self.scroll).child(head_edge::head_edge(self.scroll.clone(), &theme, narrow || !self.agent_page_shown(searching))), || "settings-body".to_string()), narrow, searching, cx))
-                            // The foot of the form of an Automation does not scroll away: Save and Cancel stay in sight under a long form (build171, f1).
-                            .children(if self.page == Page::Schedules && !searching { self.schedule_foot(cx) } else { None })
-                            .when_some(self.problem.clone(), |column, problem| {
-                                // What went wrong takes the red of a refused field, as a strip at the foot of the page.
-                                column.child(
-                                    div()
-                                        .flex_none()
-                                        .mx(px(controls::XL))
-                                        .mb(px(controls::MD))
-                                        .px(px(controls::MD))
-                                        .py(px(controls::SM))
-                                        .max_h(px(90.0))
-                                        .overflow_hidden()
-                                        .rounded(px(controls::RADIUS_CARD))
-                                        .bg(design::refused(&theme))
-                                        .text_size(px(12.0))
-                                        .text_color(theme.danger)
-                                        .child(SharedString::from(problem)),
-                                )
-                            }),
-                    )
+                    .child(column)
                     // The card's own box, for the tests and the scripts that read how big the sheet is.
                     .children(probe::mark(|| "settings-card".to_string())),
                 "settings-card",
             ))
+    }
+
+    /// Dresses the window the settings are in for the look that they are drawn in: the system's light or dark and the tint of the glass behind the window (the first window does it
+    /// when its look changes, `Workspace::dress_again`), once for each look that is shown.
+    fn dress_the_window(&self, window: &Window) {
+        let theme = self.theme;
+        let wanted = (theme.appearance, theme.tint.map(f32::to_bits));
+        if self.dressed.replace(Some(wanted)) == Some(wanted) {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        crate::macos::set_appearance(window, theme.appearance, theme.tint);
+        let _ = window;
     }
 }
 

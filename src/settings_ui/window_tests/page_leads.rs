@@ -11,7 +11,7 @@ fn every_page_says_its_lead_under_its_title_in_line_with_it_one_line_or_two_and_
     for page in Page::listed_pages() {
         click(cx, handle, &format!("page-{}", page.name()));
         let boxes = drawn(cx, handle);
-        let (title, lead, body, close) = (boxes.at("settings-title"), boxes.at("settings-lead"), boxes.at("settings-body"), boxes.at("settings-close"));
+        let (title, lead, body, window) = (boxes.at("settings-title"), boxes.at("settings-lead"), boxes.at("settings-body"), boxes.at("settings-card"));
         let name = page.title();
         assert!(same(lead.x, title.x), "{name}: the lead {lead:?} stands in line with the title {title:?}");
         assert!(lead.y >= title.bottom() - 1.0, "{name}: the lead {lead:?} is under the title {title:?}");
@@ -21,22 +21,24 @@ fn every_page_says_its_lead_under_its_title_in_line_with_it_one_line_or_two_and_
             lead.h
         );
         assert!(body.y - lead.bottom() >= rhythm::LEAD_FOOT, "{name}: the page {body:?} stands {} under the lead", body.y - lead.bottom());
-        // Its box ends where the sign's does, and its own padding of `XL - MD` keeps the letters where the cards end; the sign stands over the title row only.
-        assert!(same(lead.right(), close.right()), "{name}: the lead {lead:?} ends where the head's room ends, the sign is {close:?}");
+        // MENDED to the new fact (his A1148c): the window has no close sign of its own to end the head's room at (the sheet of Customize has), so the room ends where the page's does: the
+        // window's edge less its margin and the head's own `MD`. The lead's own padding of `XL - MD` keeps the letters where the cards end.
+        assert!(same(lead.right(), window.right() - MARGIN - controls::MD), "{name}: the lead {lead:?} ends where the head's room ends, the window is {window:?}");
         assert!(lead.right() > title.right(), "{name}: the lead has the width of the card and not of the title");
     }
 }
 
+/// MENDED to the new fact (his A1148c): the close sign and its size (24 high, 16 from the head's top) were the sheet's; the window closes by the system's own button, Escape and
+/// the key that opened it, so there is no sign to share a line with. What stands is that the arrows and the title are on one line, Back before Forward.
 #[gpui_kit::test]
-fn the_close_sign_and_the_arrows_stand_where_they_stood_with_a_lead_under_the_title(cx: &mut TestAppContext) {
+fn the_arrows_and_the_title_stand_on_one_line_with_a_lead_under_the_title_and_the_window_has_no_close_sign(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
     let boxes = drawn(cx, handle);
-    let (close, title) = (boxes.at("settings-close"), boxes.at("settings-title"));
-    // The head's room over its title row is 14, and the sign (24 high) is centred on the row of 28: 16 from the head's top, as it was in a head of 56.
+    let title = boxes.at("settings-title");
     let (back, forward) = (boxes.at("settings-back"), boxes.at("settings-forward"));
-    assert!(same(back.middle(), close.middle()) && same(forward.middle(), close.middle()), "the arrows {back:?} {forward:?} and the sign {close:?} share a line");
-    assert!(same(title.middle(), close.middle()), "the title {title:?} is centred on that line too");
-    assert!(same(close.h, controls::ICON_BUTTON), "the close sign is {close:?}");
+    assert!(same(back.middle(), title.middle()) && same(forward.middle(), title.middle()), "the arrows {back:?} {forward:?} and the title {title:?} share a line");
+    assert!(back.right() <= forward.x + 0.5 && forward.right() <= title.x, "Back, Forward, then the title: {back:?} {forward:?} {title:?}");
+    assert!(!boxes.has("settings-close"), "the window is put away by its own button; the sign is the sheet's");
 }
 
 #[gpui_kit::test]
@@ -44,11 +46,13 @@ fn the_strip_of_pages_of_a_narrow_window_is_no_taller_than_the_table_says_and_th
     let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
     for (width, height) in [(560.0, 560.0), (700.0, 760.0), (759.0, 600.0)] {
         let boxes = narrow(cx, handle, width, height);
-        let shape = card_shape(width, height);
-        let (close, body) = (boxes.at("settings-close"), boxes.at("settings-body"));
+        // MENDED to the new fact (his A1148c): the strip is a card of its own over the page's, with the window's margin over it and between the two, not a part of the one card of the
+        // sheet; the head's top is the title row's less the head's padding, and the strip is what lies between the margins.
+        let shape = window_shape(width, height);
+        let (title, body) = (boxes.at("settings-title"), boxes.at("settings-body"));
         let pad = (shape.head - rhythm::TITLE_ROW) / 2.0;
-        let head_top = close.y - (rhythm::TITLE_ROW - controls::ICON_BUTTON) / 2.0 - pad;
-        let strip = head_top - shape.top;
+        let head_top = title.middle() - rhythm::TITLE_ROW / 2.0 - pad;
+        let strip = head_top - 2.0 * MARGIN;
         assert!(strip <= rhythm::NARROW_STRIP, "{width} x {height}: the strip is {strip} high and the table says {}", rhythm::NARROW_STRIP);
         assert!(
             body.h - rhythm::BODY_TOP >= rhythm::THREE_ROWS,
@@ -65,10 +69,10 @@ fn the_compact_card_has_no_lead_and_the_head_it_always_had(cx: &mut TestAppConte
     let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
     let boxes = narrow(cx, handle, 700.0, 480.0);
     assert!(!boxes.has("settings-lead"), "no lead in the compact card");
-    let shape = card_shape(700.0, 480.0);
-    let close = boxes.at("settings-close");
-    // 40 high head: the sign is centred on it.
-    assert!(same(close.h, controls::ICON_BUTTON) && shape.head == 40.0, "the compact head is 40: {close:?}");
+    let shape = window_shape(700.0, 480.0);
+    // MENDED to the new fact (his A1148c): the head is still the 40 it always was; what showed it (the close sign centred in it) is the sheet's, so the arrows and the title stand on one line in it.
+    let (title, back) = (boxes.at("settings-title"), boxes.at("settings-back"));
+    assert!(same(back.middle(), title.middle()) && shape.head == 40.0, "the compact head is 40 and the arrows are on the title's line: {back:?} {title:?}");
 }
 
 /// The first card of Appearance, Notifications and Shortcuts has the label that its page names it by (`FIRST_CARD` in each page's file): small, grey, outside the card and

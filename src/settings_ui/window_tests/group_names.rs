@@ -11,10 +11,12 @@
 //! With both pages in the list (the batch that brought the two together) the row is 26 high: seventeen rows of 26 and their gaps are 474 points, under the 478 that the fifteen of 30 took.
 //! MENDED again to the new fact (b2703): the page of the places that a plugin may fill is the eighteenth row, and eighteen rows of 26 and their gaps are 502 points, past the 478, so the row is 24 high
 //! (`PAGE_ROW`, the least that a hand needs: eighteen rows of 24 and their gaps are 466 points, 12 to spare). The pin is not loosened: the number in it is the row's new height.
+//! MENDED again to the new fact (his A1148c): the settings are a window of their own, and the size that it opens at (`OPEN_DOWN`, 756: the card of the sheet was 731 and the list's last page was
+//! half under the fade there) is the size the window is made at here, and the list is asked to stand in it with nothing to scroll; nothing is loosened.
 
 use super::welcome_settings::narrow;
 use super::*;
-use super::super::{GROUP_NAME_HEIGHT, GROUP_ROOM, MOST_DOWN, PAGE_GAP, PAGE_ROW};
+use super::super::{GROUP_NAME_HEIGHT, GROUP_ROOM, MARGIN, OPEN_ACROSS, OPEN_DOWN, PAGE_GAP, PAGE_ROW};
 
 /// Two lengths that are the same to the eye: the boxes are read to a whole point (`probe::all`), so two edges may be a point apart without a fault.
 /// (`same` allows two, which would let a gap of 2 points be none.)
@@ -80,21 +82,22 @@ fn the_rows_are_24_high_and_2_apart_and_a_name_takes_the_place_of_the_room_betwe
     }
 }
 
-/// The pin of the item: the whole list, with the five names, stands in the biggest card that the settings have (`MOST_DOWN`, as the
-/// window of a test gives it) and has nothing to scroll. If a row or a name is made taller, or one is added, this is where it says that the list no longer fits.
+/// The pin of the item: the whole list, with the five names, stands in the window as it opens (`OPEN_DOWN`) and has nothing to scroll. If a row or a name is made taller, or one is added,
+/// this is where it says that the list no longer fits.
 #[gpui_kit::test]
-fn the_whole_list_stands_in_the_biggest_card_with_nothing_to_scroll(cx: &mut TestAppContext) {
+fn the_whole_list_stands_in_the_window_as_it_opens_with_nothing_to_scroll(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
-    let boxes = drawn(cx, handle);
+    // MENDED to the new fact (his A1148c): the size that the window opens at (`OPEN_DOWN`, 756, where the card of the sheet was `MOST_DOWN`, 731, which the test window's 1080 let it be)
+    // is the window, so it is made that size and the list is asked to fit in it. (The first window the test gives is 1536 x 1080, a size that every list fits.)
+    let boxes = narrow(cx, handle, OPEN_ACROSS, OPEN_DOWN);
     let body = boxes.at("settings-body");
-    // MENDED to the new fact (design51, his A835): the head holds the page's lead under the title now, so the page under it is no longer 624 high. The card is the
-    // head and the page, and this says that the window is the biggest card (680) and not one that a low window shrank. The head is read off the drawn boxes: from the
-    // top of the title's row (28 high, 14 of room over it) to where the page begins.
+    // The head holds the page's lead under the title (design51, his A835), so it is read off the drawn boxes: from the top of the title's row (28 high, 14 of room over it) to where the
+    // page begins; the window is the head and the page between its margins.
     let title = boxes.at("settings-title");
     let head = body.y - (title.middle() - rhythm::TITLE_ROW / 2.0 - 14.0);
     let card = boxes.at("settings-card");
-    assert!(near(card.h, MOST_DOWN), "the card of this window is the biggest one, {MOST_DOWN} high: {card:?}");
-    assert!(near(head + body.h, card.h), "the card is its head and its page: its head is {head} and its page {body:?}");
+    assert!(near(card.h, OPEN_DOWN), "the window is as high as it opens, {OPEN_DOWN}: {card:?}");
+    assert!(near(head + body.h, card.h - 2.0 * MARGIN), "the page is its head and its body between the window's margins: its head is {head} and its body {body:?}");
     let (first, about, link, search) = (boxes.at(&name_of("Personal")), row(&boxes, Page::About), boxes.at("open-config"), boxes.at("search"));
     assert!(about.bottom() <= link.y + 0.5, "About stands over the file link: {about:?} {link:?}");
     assert!(first.y >= search.bottom() - 0.5, "the first name stands under the search: {first:?} {search:?}");

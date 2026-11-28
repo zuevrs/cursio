@@ -143,7 +143,7 @@ fn settings_open(cx: &mut TestAppContext, o: &Opened) {
 
 /// The scheme the open settings sheet is drawn in.
 fn sheet_wears(cx: &mut TestAppContext, o: &Opened) -> &'static str {
-    o.shell.read_with(cx, |shell, cx| shell.settings.as_ref().expect("the settings are open").read(cx).wears())
+    o.shell.read_with(cx, |shell, cx| shell.settings_view().expect("the settings are open").read(cx).wears())
 }
 
 // `fix157` t2: plain `auto` follows the Mac as the pair does, and the settings sheet that is open when it turns turns with the window.

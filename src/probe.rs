@@ -379,9 +379,21 @@ pub fn letters_of(label: &str, instead: impl FnOnce() -> String) -> String {
 
 /// A card is about to be drawn again: what was known of its controls is not
 /// to be believed any more.
+///
+/// Where a frame of one window is open (a scripted run draws the first window and then the settings window), only that window's names go: the names of the other windows are theirs,
+/// and the card that is drawn now is not to wipe what the window beside it painted a moment ago. With no frame open (a window test draws by itself) everything goes.
 pub fn forget() {
     #[cfg(feature = "offscreen")]
-    with_seen(|seen| seen.clear());
+    with_seen(|seen| match stamp() {
+        Some((window, _)) => seen.retain(|_, at| at.7.is_some_and(|(owner, _)| owner != window)),
+        None => seen.clear(),
+    });
+}
+
+/// The number of the window that painted this name last, where a frame stamped it (`begin_frame`): which window a script's press on the name goes to.
+#[cfg(feature = "offscreen")]
+pub fn window_of(name: &str) -> Option<u64> {
+    with_seen(|seen| seen.get(name).and_then(|at| at.7).map(|(window, _)| window))
 }
 
 /// The same for the controls whose names start with this: they are about to

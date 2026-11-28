@@ -1,12 +1,12 @@
-//! The window's answer to a door of a Thread or of an agent's own screen (`Shell::open_agent_settings`): Settings open on Agents with the page of THAT agent picked, over the window, so that
-//! the person never leaves the Thread; the Thread in front is told to the page (it says `This Thread uses X` beside the file's value); Settings that were open stay open and are taken to
-//! the agent, and the sheet of Customize, which stands in their place, gives way to them. The doors themselves (`/settings`, the row of the list under the field, the line of the head's menu,
+//! The window's answer to a door of a Thread or of an agent's own screen (`Shell::open_agent_settings`): Settings open on Agents with the page of THAT agent picked, in their window beside
+//! the Thread, so that the person never leaves it; the Thread in front is told to the page (it says `This Thread uses X` beside the file's value); Settings that were open stay open and are
+//! taken to the agent, and the sheet of Customize, which is over the first window, is left where it is (his A1148c). The doors themselves (`/settings`, the row of the list under the field, the line of the head's menu,
 //! the palette's row) end in the event that this answers: `chat_ui::window_tests::agent_settings_doors` and `workspace::agent_door_tests`. The shell is GPUI's test platform over a session
 //! that is closed (as in `settings_toggle_tests`), the panes are stand-ins whose session is closed, and the files are a throwaway home's: no agent runs.
 
 use super::agent_door_tests::begins_a_thread;
 use super::door_tests::tab_of;
-use super::settings_toggle_tests::{Opened, opened_with, press, settings_open, settle};
+use super::settings_toggle_tests::{Opened, opened_with, press, settings_handle, settings_open, settle};
 use super::*;
 use crate::agent_sheet::test_home::TestHome;
 use crate::config::Config;
@@ -63,7 +63,7 @@ fn says(cx: &mut TestAppContext, o: &Opened) -> String {
 }
 
 fn is_the_sheet(cx: &mut TestAppContext, o: &Opened) -> bool {
-    o.shell.read_with(cx, |shell, cx| shell.settings_view().is_some_and(|view| view.read(cx).is_sheet()))
+    o.shell.read_with(cx, |shell, cx| shell.customize_view().is_some_and(|view| view.read(cx).is_sheet()))
 }
 
 /// The agent whose page is picked, and the agent of the Thread that Settings were opened from.
@@ -83,10 +83,8 @@ fn a_door_of_the_thread_in_front_opens_settings_on_its_agents_page_over_the_wind
     let seen = says(cx, &o);
     assert!(seen.contains("page: agents") && !is_the_sheet(cx, &o), "the Agents page, and not the sheet of Customize: {seen}");
     assert_eq!(picked(cx, &o), (Some(VendorId::Codex), Some(VendorId::Codex)), "the page of Codex, and the Thread that the door was pressed in is Codex's");
-    let keyboard = o
-        .handle
-        .update(cx, |_, window, cx| o.shell.read(cx).settings_view().is_some_and(|view| view.read(cx).has_keyboard(window, cx)))
-        .expect("the window is open");
+    let window = settings_handle(cx).expect("the settings are a window of their own");
+    let keyboard = window.update(cx, |_, window, cx| o.shell.read(cx).settings_view().is_some_and(|view| view.read(cx).has_keyboard(window, cx))).expect("the window is open");
     assert!(keyboard, "the keyboard is in the settings");
     // The person did not leave the Thread: it is still the pane in front.
     local.read_with(cx, |ws, _| assert_eq!(ws.tabs[ws.active].focused, THREAD));
@@ -110,16 +108,18 @@ fn the_line_of_the_head_over_an_agents_own_screen_takes_open_settings_to_that_ag
     assert!(settings_open(cx, &o) && says(cx, &o).contains("page: agents"), "Settings that were open stay open: {}", says(cx, &o));
     assert_eq!(picked(cx, &o), (Some(VendorId::Claude), None), "the page of Claude Code, and the Thread of Codex is forgotten");
 
-    // The key of the settings puts them away (the page has the keyboard), and with them closed the same line opens them.
+    // The key of the settings puts them away (their window has the keyboard), and with them closed the same line opens them.
     press(cx, &o, "cmd-,");
-    assert!(!settings_open(cx, &o), "the page had the keyboard, so the key closed it");
+    assert!(!settings_open(cx, &o), "the window had the keyboard, so the key closed it");
     door(cx, &o, &local, |ws, window, cx| ws.open_omp_settings_from_head(SCREEN, window, cx));
     assert!(settings_open(cx, &o) && !is_the_sheet(cx, &o), "the line opened Settings");
     assert_eq!(picked(cx, &o), (Some(VendorId::Claude), None));
 }
 
+// Changed with A1148c (the settings are a window of their own): the sheet is over the first window and the settings are a window beside it, so a door of the page does not put the sheet
+// away to open them ("gives way ... never stand together" is gone): the two are open, each in its own window.
 #[gpui_kit::test]
-fn the_sheet_of_customize_gives_way_to_the_page_and_the_two_never_stand_together(cx: &mut TestAppContext) {
+fn the_sheet_of_customize_stays_where_it_is_when_the_page_of_an_agent_opens_in_the_settings_window(cx: &mut TestAppContext) {
     let _stand = crate::settings_ui::CustomizeStand::new("page-door-customize");
     let home = TestHome::new("page-door-customize");
     let (o, local) = shell_with_thread(cx, &home);
@@ -127,7 +127,7 @@ fn the_sheet_of_customize_gives_way_to_the_page_and_the_two_never_stand_together
     assert!(is_the_sheet(cx, &o), "the sheet of Customize is open");
 
     door(cx, &o, &local, |ws, window, cx| ws.toggle_settings_in(THREAD, window, cx));
-    assert!(settings_open(cx, &o) && !is_the_sheet(cx, &o), "the sheet is put away for the page of the agent, in the same place: {}", says(cx, &o));
+    assert!(settings_open(cx, &o) && is_the_sheet(cx, &o), "the page of the agent is open in the settings window and the sheet is still over the first window: {}", says(cx, &o));
     assert!(says(cx, &o).contains("page: agents"), "{}", says(cx, &o));
     assert_eq!(picked(cx, &o), (Some(VendorId::Codex), Some(VendorId::Codex)));
 }

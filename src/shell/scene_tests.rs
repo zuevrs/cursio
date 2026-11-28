@@ -68,20 +68,33 @@ fn the_palettes_scene_opens_the_card_and_the_card_is_put_away_by_escape_with_not
     assert_eq!(o.shell.read_with(cx, |shell, _| shell.config.thread_background.clone()), ThreadBackground::Glyphs, "and nothing was written");
 }
 
+// Changed with A1148c (the settings are a window of their own): the card is over the first window and the settings window beside it hides nothing and is hidden by nothing, so
+// nothing steps aside any more ("the settings are still there, and not drawn" is gone): the same view is open before the card, while it is over the window, and after it is put away.
 #[gpui_kit::test]
-fn the_settings_step_aside_for_the_card_and_are_the_very_sheet_that_was_open_when_it_is_put_away(cx: &mut TestAppContext) {
+fn the_settings_window_stays_open_for_the_card_and_is_the_very_view_that_was_open_when_it_is_put_away(cx: &mut TestAppContext) {
     let o = opened(cx);
     ask(cx, &o, |shell, window, cx| shell.open_settings(window, cx));
-    let sheet = o.shell.read_with(cx, |shell, _| shell.settings_view()).expect("the settings are open");
-    let sheet_id = sheet.entity_id();
-    cx.update(|cx| sheet.update(cx, |_, cx| cx.emit(SettingsEvent::ChooseScene)));
+    let settings = o.shell.read_with(cx, |shell, _| shell.settings_view()).expect("the settings are open");
+    let settings_id = settings.entity_id();
+    cx.update(|cx| settings.update(cx, |_, cx| cx.emit(SettingsEvent::ChooseScene)));
     let card = card_of(cx, &o).expect("the row's Choose... opens the card");
-    assert!(o.shell.read_with(cx, |shell, _| shell.settings_stepped_aside()), "the settings are still there, and not drawn");
-    assert_eq!(o.shell.read_with(cx, |shell, _| shell.settings_view().map(|view| view.entity_id())), Some(sheet_id), "it is the same sheet, not another one made again");
+    assert_eq!(o.shell.read_with(cx, |shell, _| shell.settings_view().map(|view| view.entity_id())), Some(settings_id), "the settings window is still open and is the same view, not another one made again");
     cx.update(|cx| card.update(cx, |_, cx| cx.emit(SceneCardEvent::Close)));
     assert!(card_of(cx, &o).is_none());
-    assert!(!o.shell.read_with(cx, |shell, _| shell.settings_stepped_aside()), "the settings are drawn again");
-    assert_eq!(o.shell.read_with(cx, |shell, _| shell.settings_view().map(|view| view.entity_id())), Some(sheet_id), "and are the very sheet that was open: its page, its scroll and its search are where they were");
+    assert_eq!(o.shell.read_with(cx, |shell, _| shell.settings_view().map(|view| view.entity_id())), Some(settings_id), "and it is the very view that was open: its page, its scroll and its search are where they were");
+}
+
+// The sheet of Customize is what still covers the first window (it stays a sheet), so it is the one that steps aside for the card.
+#[gpui_kit::test]
+fn the_sheet_of_customize_steps_aside_for_the_card_and_is_the_very_sheet_that_was_open_when_it_is_put_away(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    ask(cx, &o, |shell, window, cx| shell.open_customize(None, None, window, cx));
+    let sheet_id = o.shell.read_with(cx, |shell, _| shell.customize_view().map(|view| view.entity_id())).expect("the sheet is open");
+    ask(cx, &o, |shell, window, cx| shell.open_scene_card(window, cx));
+    assert!(o.shell.read_with(cx, |shell, _| shell.sheet_stepped_aside()), "the sheet is still there, and not drawn");
+    ask(cx, &o, |shell, window, cx| shell.close_scene_card(window, cx));
+    assert!(!o.shell.read_with(cx, |shell, _| shell.sheet_stepped_aside()), "the sheet is drawn again");
+    assert_eq!(o.shell.read_with(cx, |shell, _| shell.customize_view().map(|view| view.entity_id())), Some(sheet_id), "and is the very sheet that was open");
 }
 
 #[gpui_kit::test]

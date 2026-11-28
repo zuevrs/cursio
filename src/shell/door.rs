@@ -45,8 +45,8 @@ impl Shell {
             Ok(crate::deeplink::Link::Server { name, first, second }) => {
                 // Asked on the servers' pill: the sheet that is open already stays open (asked with no pill, the key that opens it would put it away).
                 self.open_customize(Some(crate::vendors::customize::Kind::Servers), None, window, cx);
-                if let Some(settings) = self.settings_view() {
-                    settings.update(cx, |settings, cx| settings.fill_server_form(&name, &first, &second, window, cx));
+                if let Some(sheet) = self.customize_view() {
+                    sheet.update(cx, |sheet, cx| sheet.fill_server_form(&name, &first, &second, window, cx));
                 }
             }
             Ok(crate::deeplink::Link::Settings(link)) => self.open_settings_link(&link, window, cx),
@@ -76,19 +76,10 @@ impl Shell {
             return;
         }
         self.show_this_mac(window, cx);
-        // The sheet of Customize stands where the settings do: it is put away for them, never both.
-        if self.settings.as_ref().is_some_and(|settings| settings.read(cx).is_sheet()) {
-            self.close_settings(window, cx);
-        }
-        if self.settings.is_none() {
-            self.open_the_settings(None, window, cx);
-        }
-        if let Some(settings) = &self.settings {
-            settings.update(cx, |settings, cx| {
-                settings.show_link(link, window, cx);
-                settings.take_keyboard(window, cx);
-            });
-        }
+        self.show_in_settings(window, cx, |settings, window, cx| {
+            settings.show_link(link, window, cx);
+            settings.take_keyboard(window, cx);
+        });
     }
 
     /// The tab that has the pane to the front, in this Mac's window.

@@ -360,21 +360,23 @@ fn the_shell_already_hears_settings_welcome_minimize_and_zoom_in_the_window_with
         })
         .expect("the window is open");
     assert_eq!(heard, [("OpenSettings", true), ("OpenWelcome", true), ("Minimize", true), ("Zoom", true)], "the root of the shell hears them");
-    // And Cmd-, does what it does in the window with tabs: the settings are over the window.
+    // And Cmd-, does what it does in the window with tabs: the settings open in their window.
     cx.simulate_keystrokes(o.handle, "cmd-,");
     settle(cx, o.handle);
-    assert!(o.shell.read_with(cx, |shell, _| shell.settings_view().is_some()), "Cmd-, opens the settings over the window with no tab");
+    assert!(o.shell.read_with(cx, |shell, _| shell.settings_view().is_some()), "Cmd-, opens the settings window from the window with no tab");
 }
 
 #[gpui_kit::test]
-fn the_keys_of_the_window_are_heard_again_when_the_settings_go_from_over_the_window_with_no_tab(cx: &mut TestAppContext) {
+fn the_keys_of_the_window_are_heard_again_when_the_settings_window_goes_away_with_no_tab_in_the_first_window(cx: &mut TestAppContext) {
     let o = opened_empty(cx);
     close_its_last_tab(cx, &o);
     let local = o.shell.read_with(cx, |shell, _| shell.local());
     cx.simulate_keystrokes(o.handle, "cmd-,");
     settle(cx, o.handle);
     assert!(o.shell.read_with(cx, |shell, _| shell.settings_view().is_some()));
-    cx.simulate_keystrokes(o.handle, "escape");
+    // Escape is pressed in the settings window, which has the keyboard.
+    let settings = cx.read(crate::shell::settings_window::open_handle).expect("the settings are a window of their own");
+    cx.simulate_keystrokes(settings, "escape");
     settle(cx, o.handle);
     assert!(o.shell.read_with(cx, |shell, _| shell.settings_view().is_none()), "Escape closes the settings");
     // The proof that the window has the keyboard: its own keys work.

@@ -258,8 +258,12 @@ pub fn run() {
         crate::workspace::agent_window::install(cx);
         cx.on_window_closed(|cx, _| {
             // The rail's windows are not what keeps Cursio going, and neither are the windows of agents that were taken out of the window that is closed: they go with it, and what they
-            // hold is saved in its layout as tabs (`workspace::agent_window`).
-            if cx.windows().iter().all(|window| rail_ui::is_panel(window.window_id()) || crate::workspace::agent_window::is_agent(window.window_id(), cx)) {
+            // hold is saved in its layout as tabs (`workspace::agent_window`). The settings window is not either: it is for the window that it changes.
+            if cx.windows().iter().all(|window| {
+                rail_ui::is_panel(window.window_id())
+                    || crate::workspace::agent_window::is_agent(window.window_id(), cx)
+                    || crate::shell::settings_window::is_settings(window.window_id(), cx)
+            }) {
                 cx.quit();
             }
         })

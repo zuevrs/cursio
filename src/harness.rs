@@ -103,10 +103,14 @@
 //! facts /tmp/s.txt       what each tab knows about itself: its branch, its ports, the last thing its agent said
 //! chat /tmp/s.txt     the conversation of the agent in the pane in front, when it tells one
 //! window /tmp/w.txt      where the window is: x y width height
+//! inwindow settings   the settings are a window of their own: the steps after this one are for that window (`main`: the first window; `auto`: each step
+//!                     finds its own, as it does until the script says: a `ctl` goes to the window that drew the control, a key to the window that the last `ctl`, `click` or
+//!                     `scroll` was for, and to the settings window while none has been since it opened)
+//! settingsshot /tmp/s.png [backdrop]   a picture of the settings window, as `render` takes one of the first
 //! scale /tmp/s.txt       the window's scale: how many pixels a point is (2 on a Retina Mac, 1.25 on a PC at 125 per cent), as a number on a line
 //! dpi 150             on Windows, tell the window that it is on a screen of 150 per cent, as it is when it is moved to one: the pictures that follow are
 //!                     drawn at that scale (`start@1.5x.png`) and the window keeps its size in points. Nothing of the display is set. A Mac says it has no such step
-//! resize 900 600      resize the window (points)
+//! resize 900 600      resize the window (points); `resize settings 900 600` is the settings window
 //! hover 400 300       move the pointer without pressing (also takes `cmd`)
 //! mods cmd            press or release modifier keys: cmd, shift, alt, ctrl, none
 //! shot /tmp/s.png     a screenshot of the window. On a Mac, a capture of the screen where the window is (the compositor's own picture); on Windows the
@@ -777,6 +781,7 @@ impl gpui_kit::Platform for ScriptedPlatform {
 }
 
 pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut App) {
+    FIRST_WINDOW.with(|first| first.set(Some(window)));
     let script = match std::fs::read_to_string(&path) {
         Ok(script) => script,
         Err(error) => {
@@ -787,6 +792,10 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
     let shell = shell.downgrade();
 
     cx.spawn(async move |cx| {
+        // The window that the script began with: the first window. A step may be for the settings window, which is a window of its own (`step_window`); `window` below is the one it is for.
+        let first = window;
+        // `inwindow settings` pins the steps after it to the settings window, `inwindow main` to the first, `inwindow auto` lets each step choose (`window FILE` is the step that writes where the first window is).
+        let mut pinned: Option<bool> = None;
         let mut feed = serve::Feed::new(&script);
         // A golden run has a pointer of its own, where the script put it, and asks for no window the old screen could not give (`golden_run`, b625).
         let golden = golden_run::golden_run();
@@ -822,6 +831,15 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 None => line,
             };
             let (command, rest) = line.split_once(' ').unwrap_or((line, ""));
+            if command == "inwindow" {
+                pinned = match rest.trim() {
+                    "settings" => Some(true),
+                    "main" => Some(false),
+                    _ => None,
+                };
+                continue;
+            }
+            let window = step_window(first, pinned, command, rest, cx);
             // A window that nobody can see (the display is asleep, the screen
             // is locked) is not asked for frames, and without one nothing is
             // laid out: no pane learns its size, no key finds its target.
@@ -890,6 +908,20 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         .and_then(|hex| u32::from_str_radix(hex.trim_start_matches('#'), 16).ok())
                         .unwrap_or(0xd7dae0);
                     take_picture(&window, cx, &path, backdrop, None).await;
+                }
+                // A picture of the settings window (`settingsshot PATH [BACKDROP]`), as `render` takes one of the first: the window is a window of its own.
+                #[cfg(feature = "offscreen")]
+                "settingsshot" => {
+                    let mut parts = rest.split_whitespace();
+                    let path = parts.next().map_or_else(|| script_file("cursio-settings.png"), str::to_string);
+                    let backdrop = parts
+                        .next()
+                        .and_then(|hex| u32::from_str_radix(hex.trim_start_matches('#'), 16).ok())
+                        .unwrap_or(0xd7dae0);
+                    match cx.update(|cx| crate::shell::settings_window::open_handle(cx)) {
+                        Some(handle) => take_picture(&handle, cx, &path, backdrop, None).await,
+                        None => eprintln!("cursio: settingsshot: the settings window is not open"),
+                    }
                 }
                 #[cfg(feature = "offscreen")]
                 "strip" => {
@@ -991,8 +1023,8 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 #[cfg(feature = "offscreen")]
                 "diagconsole" => {
                     let text = unescape(rest);
-                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
-                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.console_put(&text, window, cx)));
+                    if let Ok(Some((target, view))) = shell.read_with(cx, |shell, _| shell.settings_target(first)) {
+                        let _ = target.update(cx, |_, window, cx| view.update(cx, |view, cx| view.console_put(&text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }
@@ -1818,16 +1850,16 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 }
                 "settingstype" => {
                     let text = unescape(rest);
-                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
-                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_text(&text, window, cx)));
+                    if let Ok(Some((target, view))) = shell.read_with(cx, |shell, _| shell.settings_target(first)) {
+                        let _ = target.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_text(&text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }
                 }
                 "settingssearch" => {
                     let text = unescape(rest);
-                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
-                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_search(&text, window, cx)));
+                    if let Ok(Some((target, view))) = shell.read_with(cx, |shell, _| shell.settings_target(first)) {
+                        let _ = target.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_search(&text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to search in");
                     }
@@ -1836,16 +1868,16 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     // `settingsagent name TEXT` or `settingsagent command TEXT`.
                     let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
                     let (command, text) = (which == "command", unescape(text));
-                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
-                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_agent(command, &text, window, cx)));
+                    if let Ok(Some((target, view))) = shell.read_with(cx, |shell, _| shell.settings_target(first)) {
+                        let _ = target.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_agent(command, &text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }
                 }
                 "settingshistory" => {
                     let text = unescape(rest);
-                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
-                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_history(&text, window, cx)));
+                    if let Ok(Some((target, view))) = shell.read_with(cx, |shell, _| shell.settings_target(first)) {
+                        let _ = target.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_history(&text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }
@@ -1853,16 +1885,16 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 "settingsterminalcommand" => {
                     // `settingsterminalcommand fish -l`: what is typed in the field of the Terminal command block, instead of what was in it.
                     let text = unescape(rest);
-                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
-                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_terminal_command(&text, window, cx)));
+                    if let Ok(Some((target, view))) = shell.read_with(cx, |shell, _| shell.settings_target(first)) {
+                        let _ = target.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_terminal_command(&text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }
                 }
                 "settingsroot" => {
                     let text = unescape(rest);
-                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
-                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_root(&text, window, cx)));
+                    if let Ok(Some((target, view))) = shell.read_with(cx, |shell, _| shell.settings_target(first)) {
+                        let _ = target.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_root(&text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }
@@ -1871,8 +1903,8 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     // `settingsmachine name TEXT` or `settingsmachine host TEXT`.
                     let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
                     let (host, text) = (which == "host", unescape(text));
-                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
-                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_machine(host, &text, window, cx)));
+                    if let Ok(Some((target, view))) = shell.read_with(cx, |shell, _| shell.settings_target(first)) {
+                        let _ = target.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_machine(host, &text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }
@@ -1882,8 +1914,8 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     // port-label, path-here, path-there), instead of what was in it.
                     let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
                     let (which, text) = (which.to_string(), unescape(text));
-                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
-                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_field(&which, &text, window, cx)));
+                    if let Ok(Some((target, view))) = shell.read_with(cx, |shell, _| shell.settings_target(first)) {
+                        let _ = target.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_field(&which, &text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }
@@ -1904,8 +1936,8 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     // `settingslibrary name TEXT`, `first TEXT` or `second TEXT`: the fields of the Library page's form.
                     let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
                     let (which, text) = (which.to_string(), unescape(text));
-                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
-                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_library(&which, &text, window, cx)));
+                    if let Ok(Some((target, view))) = shell.read_with(cx, |shell, _| shell.settings_target(first)) {
+                        let _ = target.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_library(&which, &text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }
@@ -1933,8 +1965,8 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     // of `Find an agent`.
                     let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
                     let (which, text) = (which.to_string(), unescape(text));
-                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
-                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_catalogue(&which, &text, window, cx)));
+                    if let Ok(Some((target, view))) = shell.read_with(cx, |shell, _| shell.settings_target(first)) {
+                        let _ = target.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_catalogue(&which, &text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }
@@ -1944,8 +1976,8 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     // instead of what was in it; with no text the field is emptied. A word that is no field of the form is said on stderr (b893).
                     let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
                     let (which, text) = (which.to_string(), unescape(text));
-                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
-                        let _ = window.update(cx, |_, window, cx| {
+                    if let Ok(Some((target, view))) = shell.read_with(cx, |shell, _| shell.settings_target(first)) {
+                        let _ = target.update(cx, |_, window, cx| {
                             view.update(cx, |view, cx| {
                                 if !view.type_schedule(&which, &text, window, cx) {
                                     eprintln!("cursio: the form of an Automation has no field called {which:?}");
@@ -1958,8 +1990,8 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 }
                 "settingsplugininstall" => {
                     let text = unescape(rest);
-                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
-                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_plugin_install(&text, window, cx)));
+                    if let Ok(Some((target, view))) = shell.read_with(cx, |shell, _| shell.settings_target(first)) {
+                        let _ = target.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_plugin_install(&text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }
@@ -2865,8 +2897,53 @@ impl Spread {
     }
 }
 
-/// Lays out and paints the window now, whether or not anyone is looking.
+std::thread_local! {
+    /// The window that the script runs began with (`run`), so that a frame is drawn for it whichever window a step is for.
+    static FIRST_WINDOW: std::cell::Cell<Option<AnyWindowHandle>> = const { std::cell::Cell::new(None) };
+    /// Where the script's hand was last, with the number of the settings window it was in front of: whether the last step that pointed at something (`ctl`, `click`, `scroll` ...) was for
+    /// the settings window. A key goes where the hand is, and to the settings window while the hand has not been anywhere since that window opened: it opens with the keyboard in it,
+    /// as the card that it was did. (The scripted window has no operating system to say which window is key: `Platform::active_window` names the first window all the time.)
+    static HAND: std::cell::Cell<Option<(u64, bool)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Which window a step is for. The settings are a window of their own: a step that names a control goes to the window that drew it, a key goes to the window that the hand was last in
+/// (`HAND`), and a place (`click X Y`, `scroll X Y N`) is a place of the first window, unless `inwindow settings` pinned the steps after it to the settings window (`pinned` says which
+/// window the script asked for; none lets each step choose).
+fn step_window(first: AnyWindowHandle, pinned: Option<bool>, command: &str, rest: &str, cx: &mut gpui_kit::AsyncApp) -> AnyWindowHandle {
+    let Some(settings) = cx.update(|cx| crate::shell::settings_window::open_handle(cx)) else { return first };
+    if settings == first {
+        return first;
+    }
+    let number = settings.window_id().as_u64();
+    let hand = |to_settings: bool| {
+        HAND.with(|last| last.set(Some((number, to_settings))));
+        to_settings
+    };
+    let to_settings = match command {
+        #[cfg(feature = "offscreen")]
+        "ctl" | "tapctl" | "ctlhover" | "ctlscroll" | "ctlinto" => {
+            hand(pinned == Some(true) || rest.split_whitespace().find_map(crate::probe::window_of).is_some_and(|drawn_by| drawn_by == number))
+        }
+        "click" | "tap" | "rclick" | "dclick" | "drag" | "hold" | "scroll" | "scrollpx" | "hover" => hand(pinned == Some(true)),
+        "key" | "press" | "type" | "mods" => pinned.unwrap_or_else(|| HAND.with(std::cell::Cell::get).filter(|(was, _)| *was == number).is_none_or(|(_, to_settings)| to_settings)),
+        "resize" if rest.trim_start().starts_with("settings") => true,
+        _ => pinned == Some(true),
+    };
+    if to_settings { settings } else { first }
+}
+
+/// Lays out and paints the window now, whether or not anyone is looking, and the other window of the run that a step may be for (the first window, and the settings window while it is
+/// open), so that what a step for one of them did is drawn in the other too.
 fn draw_now(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
+    draw_one(window, cx);
+    let others = [FIRST_WINDOW.with(std::cell::Cell::get), cx.update(|cx| crate::shell::settings_window::open_handle(cx))];
+    for other in others.into_iter().flatten().filter(|other| other != window) {
+        draw_one(&other, cx);
+    }
+}
+
+/// Lays out and paints one window now.
+fn draw_one(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
     #[cfg(feature = "offscreen")]
     let number = window.window_id().as_u64();
     let _ = window.update(cx, |_, window, cx| {

@@ -45,8 +45,9 @@ impl Shell {
             }
         }
         let theme = self.local().read(cx).theme;
-        if let Some(settings) = &self.settings {
-            settings.update(cx, |settings, cx| settings.set_theme(theme, cx));
+        self.in_settings_window(cx, |settings, _, cx| settings.set_theme(theme, cx));
+        if let Some(sheet) = &self.customize {
+            sheet.update(cx, |sheet, cx| sheet.set_theme(theme, cx));
         }
         if let Some(welcome) = &self.welcome {
             welcome.update(cx, |welcome, cx| welcome.set_theme(theme, cx));
