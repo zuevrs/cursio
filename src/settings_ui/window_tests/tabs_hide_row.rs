@@ -90,9 +90,8 @@ fn the_sentence_says_what_the_choice_does_and_changes_with_the_place(cx: &mut Te
     assert_eq!(left, "Slides out at the left edge or on a swipe right", "what the choice does, by the pointer and by the fingers (A980b, A1013d)");
     assert_eq!(right, "Slides out at the right edge or on a swipe left", "a list at the right is reached at the right edge, and the swipe goes the other way");
     // MENDED to the new fact (his A1039f, rule 8): with the tabs along the top the sentence was `Does nothing while Tabs is Horizontal: there is no list`, the same at either side. The strip hides by this row too,
-    // so each of its two places says what the pointer does there, and the strip has no swipe to say.
-    assert_eq!(top, "Comes back when the pointer touches the top edge", "the strip along the top returns into the bar's row");
-    assert_eq!(bottom, "Comes up when the pointer touches the bottom edge", "the strip along the bottom comes up over the panes");
+    // so each of its two places says what the pointer does there, and the strip has no swipe to say. DELETED (his A1144d, rule 8): the two lines that pinned the words `Comes back when the pointer touches the top edge`
+    // and `Comes up when the pointer touches the bottom edge`: with the tabs along the top the whole bar hides and comes back, and the sentence says WHAT comes back; the words are the page's, not a fact to pin.
     for sentence in [left, right, top, bottom] {
         assert!(!sentence.ends_with('.'), "the page's sentences have no full stop: {sentence:?}");
     }
