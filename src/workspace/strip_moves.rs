@@ -88,13 +88,15 @@ impl Workspace {
     /// picked (`model::plate`) and not a pill that each chip draws, which jumped from chip to chip. It is the first child of the strip's box, so every chip is drawn over it,
     /// and it takes no press. It is painted, not laid out: where a chip stands is only known once the chips are placed, and a plate that was put where the frame before
     /// found it would trail the chips by a frame while the strip moves. The canvas forgets the last chip in its own prepaint, which comes before the chips'.
-    pub(super) fn strip_plate(&self) -> gpui_kit::AnyElement {
+    ///
+    /// `flat` is whether the tabs stand in a capsule of their own (`strip_capsules.rs`): the pill then casts no shadow, for the capsule has the rim already (`Surface::picked_pill_in_plate`).
+    pub(super) fn strip_plate(&self, flat: bool) -> gpui_kit::AnyElement {
         let moves = &self.strip_moves;
         let (front, theme, scroll) = (moves.front.get(), self.theme, self.tab_scroll.clone());
         let (forget, draw) = (moves.clone(), moves.clone());
         canvas(
             move |_, _, _| forget.picked.set(None),
-            move |_, (), window, _| draw.paint_plate(front, &scroll, &theme, window),
+            move |_, (), window, _| draw.paint_plate(front, &scroll, &theme, flat, window),
         )
         .absolute()
         .size_full()
@@ -104,7 +106,7 @@ impl Workspace {
 
 impl StripMoves {
     /// The plate of this frame: told where the chip in front stands, it follows (`Plate::follow`), and is painted as the pill of a picked chip is (`design::picked_look`).
-    fn paint_plate(&self, front: Option<u64>, scroll: &ScrollHandle, theme: &Theme, window: &mut Window) {
+    fn paint_plate(&self, front: Option<u64>, scroll: &ScrollHandle, theme: &Theme, flat: bool, window: &mut Window) {
         let (view, slid) = (scroll.bounds(), scroll.offset().x);
         let chip = self.picked.get();
         // The chip's place in points from where the strip's row begins: what a scroll does not change, so that a strip that is scrolled moves the plate with its chips and
@@ -130,7 +132,9 @@ impl StripMoves {
         let shade = linear_gradient(180.0, linear_color_stop(look.top, 0.0), linear_color_stop(look.bottom, 1.0));
         // Inside what the strip clips to, as the pill of a chip was: the strip's edge cuts it where it cuts the chips.
         window.with_content_mask(Some(ContentMask { bounds: view }), |window| {
-            window.paint_drop_shadows(bounds, corners, &[look.shadow]);
+            if !flat {
+                window.paint_drop_shadows(bounds, corners, &[look.shadow]);
+            }
             window.paint_quad(gpui_kit::PaintQuad { corner_radii: corners, ..fill(bounds, shade) });
         });
         crate::probe::note("tab-plate", bounds);

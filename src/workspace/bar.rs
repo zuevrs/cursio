@@ -320,7 +320,7 @@ impl Workspace {
             .gap(px(controls::SM))
             .pl(px(mark_room_in(chip)))
             .rounded(px(design::capsule_corner(chip)))
-            .when(own_pill, |this| this.picked_pill(&theme))
+            .when(own_pill, |this| if self.strip_in_capsules() { this.picked_pill_in_plate(&theme) } else { this.picked_pill(&theme) })
             .when(own_pill, |this| this.child(probe::named(div().absolute().size(px(0.0)), move || format!("tab-leaves-pill-{serial}"))))
             .child(self.side_face_small(row))
             .when(!row.pinned, |this| {
@@ -815,7 +815,7 @@ impl Workspace {
                     // A pill, half the chip's height (17 on the row's 34, 16 on the compact look's 32, 13 on the foot's 26): the reference window's tab surface is a pill too, 16.5 on its 34.
                     .rounded(px(design::capsule_corner(chip_h)))
                     .cursor_pointer()
-                    .when(selected || (active && !plated), |this| this.picked_pill(&theme))
+                    .when(selected || (active && !plated), |this| if capsules { this.picked_pill_in_plate(&theme) } else { this.picked_pill(&theme) })
                     // The tab that the question of a close is about stands back while the card is up (`close_ask`, b3322).
                     .when(self.close_ask_tab() == Some(tab.id), |this| this.opacity(super::close_ask::DIM));
                 // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame. The chip that the plate is still on its way to keeps the look of one
@@ -1367,7 +1367,7 @@ impl Workspace {
                                 // list of tabs stands one gap from the sessions' toggle, as it stands from the plus.
                                 .when(no_room, |this| this.invisible().w(px(0.0)).ml(px(-controls::SM)).overflow_hidden())
                                 // The plate of the tab in front lies under the chips: the first child, so every chip is drawn over it.
-                                .child(self.strip_plate())
+                                .child(self.strip_plate(capsules))
                                 .child(
                                     div()
                                         .id("tab-strip")

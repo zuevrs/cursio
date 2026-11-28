@@ -501,6 +501,8 @@ impl Workspace {
                 .icon(assets::FOLDER)
                 .when(!compact, |chip| chip.chevron())
                 .selected(open)
+                // In the bar the chip stands in a capsule while the strip hides (`strip_capsules.rs`): the capsule's rim is the one line, so an open chip adds none of its own. The chip of the list's head stands on no capsule.
+                .in_plate(hangs.is_none() && self.strip_in_capsules())
                 .bright(scope.is_some())
                 .max_w(px(widest))
                 .children(colour)

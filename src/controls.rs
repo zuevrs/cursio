@@ -861,6 +861,8 @@ pub struct Chip {
     /// Where it was drawn, for its tooltip, and the words it shows (`widgets::Anchor`); the mark is drawn only when it has one.
     anchor: widgets::Anchor,
     tipped: bool,
+    /// It stands in a plate (a capsule that has its own rim): while it is picked it is filled and has no line of its own along its top (`in_plate`).
+    in_plate: bool,
 }
 
 /// A chip with these words on it.
@@ -893,6 +895,7 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, theme: The
         height: ICON_BUTTON,
         anchor: widgets::Anchor::default(),
         tipped: false,
+        in_plate: false,
     }
 }
 
@@ -912,6 +915,12 @@ impl Chip {
     /// Whether what it opens is open.
     pub fn selected(mut self, open: bool) -> Self {
         self.selected = open;
+        self
+    }
+
+    /// It stands in a plate, a capsule that has its own rim (`Surface::plate`): while it is open it is filled and draws no line of its own along its top, which would be a second outline beside the capsule's.
+    pub fn in_plate(mut self, in_plate: bool) -> Self {
+        self.in_plate = in_plate;
         self
     }
 
@@ -980,7 +989,11 @@ impl RenderOnce for Chip {
         let gate = (self.chevron && self.tipped).then(|| list_gate(&self.anchor, self.id.clone(), self.selected, window, cx));
         let el = lit_pressed_on(self.el, self.id, self.selected, self.radius, self.on, self.height, &theme, window, cx);
         el.when_some(gate, pressed_gate)
-            .when(self.selected, |el| el.selected_tone(&theme, if self.on == Tone::Raised { Tone::Panel } else { self.on }).children(top_edge(&theme, self.radius)))
+            .when(self.selected, |el| {
+                let el = el.selected_tone(&theme, if self.on == Tone::Raised { Tone::Panel } else { self.on });
+                // A chip in a capsule has the capsule's rim: a lighter line along its own top would be a second one (his A1144f).
+                el.children(top_edge(&theme, self.radius).filter(|_| !self.in_plate))
+            })
             .children(self.icon.map(|icon| glyph(icon, ICON_SMALL, colour)))
             .child(
                 div()

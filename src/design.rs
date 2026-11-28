@@ -451,17 +451,25 @@ pub trait Surface: Styled + Sized {
         self.bg(linear_gradient(180.0, linear_color_stop(look.top, 0.0), linear_color_stop(look.bottom, 1.0))).shadow(vec![look.shadow])
     }
 
+    /// A pill that stands IN a plate (the open tab in the capsule of the tabs): `picked_pill` without the shadow that lifts it off the bar. The capsule round it has its rim already, and a pill that casts
+    /// its own shadow inside it puts a dark line beside the rim: two outlines where a box stands in a box (his A1144f). What tells it from the capsule is its fill, lit from above.
+    fn picked_pill_in_plate(self, theme: &Theme) -> Self {
+        let look = picked_look(theme);
+        self.bg(linear_gradient(180.0, linear_color_stop(look.top, 0.0), linear_color_stop(look.bottom, 1.0)))
+    }
+
     /// A PLATE: the frame that holds a group of round things (the window's three buttons, two icon buttons, a strip of marks). It is a capsule `rhythm::PLATE` tall on the fill of
-    /// what floats, with the one rim and the shadow of what floats, so that two plates side by side have one height, one shape, one rim and one fill, and what stands in them
-    /// takes its corner from theirs (`inner_radius` of `capsule_corner`, which `IconButton::in_plate` asks for). The rim is the one point of a border here and not the ring of
-    /// `edge`: the plate's own room is what its buttons are laid out in, and a ring would give each of them a point back. Its width is the caller's, and so is where it stands.
+    /// what floats, with the one rim of what floats and the soft shadow of a capsule that sits on the bar (`SHADOW_PLATE`), so that two plates side by side have one height, one shape, one rim and
+    /// one fill, and what stands in them takes its corner from theirs (`inner_radius` of `capsule_corner`, which `IconButton::in_plate` asks for). The rim is the one point of a border here and not
+    /// the ring of `edge`: the plate's own room is what its buttons are laid out in, and a ring would give each of them a point back. Its width is the caller's, and so is where it stands.
+    /// It used to cast what a menu casts (`SHADOW_POP`: three tight layers, the first a point below the box), and on the Glass that stood as a dark line outside the light rim: a double outline (his A1144f).
     fn plate(self, theme: &Theme) -> Self {
         self.h(px(rhythm::PLATE))
             .rounded(px(capsule_corner(rhythm::PLATE)))
             .bg(Hsla { a: 1.0, ..fill(theme, Tone::Floating) })
             .border_1()
             .border_color(edge(theme, Tone::Floating))
-            .shadow(shadow(theme, Tone::Floating))
+            .shadow(SHADOW_PLATE.of(theme))
     }
 }
 
@@ -766,6 +774,11 @@ pub const SHADOW_POP: Shadow = Shadow {
     dark: &[Layer { down: 1.0, blur: 0.5, alpha: 0.12 }, Layer { down: 2.0, blur: 2.5, alpha: 0.12 }, Layer { down: 3.0, blur: 4.0, alpha: 0.12 }],
     light: &[Layer { down: 1.0, blur: 0.5, alpha: 0.04 }, Layer { down: 3.0, blur: 4.5, alpha: 0.04 }, Layer { down: 6.0, blur: 9.0, alpha: 0.02 }],
 };
+
+/// What a capsule that SITS on the bar casts (`Surface::plate`: the chip of the project, the tabs, the buttons, the pill of the window's own buttons): one soft layer all round, with no fall, which is Rex's own
+/// capsule (`ToolbarCapsuleView`: black at 12 per cent, a radius of 4 and no offset, in the build of 2077; a light scheme takes about half of that, as `SHADOW_POP`'s does). Nothing here is tight, so no dark line
+/// stands outside the rim; `SHADOW_POP` is what floats OVER content (a menu, a card) and keeps its three tight layers.
+pub const SHADOW_PLATE: Shadow = Shadow { dark: &[Layer { down: 0.0, blur: 4.0, alpha: 0.12 }], light: &[Layer { down: 0.0, blur: 4.0, alpha: 0.07 }] };
 
 /// How much of the text's colour the ring of a floating frame is, plain: 12 per cent. In the version of Cursor that he looks at (3.24.18) the line of a floating menu reads
 /// 1.42 : 1 over its fill (`#3a3a3a` on `#212121`, three pictures; the token alone, 9.4 per cent, would give 1.27), where `EDGE_STEP`, 7 per cent, reads 1.20 : 1 on Cursio
