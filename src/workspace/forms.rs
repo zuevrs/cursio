@@ -1029,6 +1029,13 @@ impl Workspace {
         terminal.session().map(str::trim).filter(|id| !id.is_empty())
     }
 
+    /// The ids of the sessions whose whole talk a pane of this window carries above its own session (`Terminal::carried_sessions`: the Thread was continued there with another
+    /// agent). The tab has what was said in them, so the lists of earlier sessions leave them out while it is open, whether or not its program is over (it shows what was said
+    /// still), and offer them again when it is closed. An explicit way to one (`holder_of_session`, a link of a Thread) is not asked.
+    pub(super) fn sessions_carried<'a>(&'a self, cx: &'a gpui_kit::App) -> Vec<&'a str> {
+        self.panes.values().flat_map(|pane| pane.terminal.read(cx).carried_sessions().iter().map(String::as_str)).collect()
+    }
+
     /// A chat as a window starts one, for a scripted run: a new pane whose shell is given `command` (`cursio acp ... -- agent`), in
     /// the place of the pane in front, as the palette starts an agent. A `cursio acp` that is typed by hand into a plain pane is no
     /// chat, on purpose (see `chat::Token`), so a script does not start one that way.

@@ -215,7 +215,9 @@ impl Workspace {
                 })
                 .collect(),
         );
-        Sources { files, root, no_files, history, no_history, words, no_words, text_in, labels }
+        // The sessions whose whole talk a tab of this window has are not found again by what was said in them (`Sources::carried`).
+        let carried = Arc::new(self.sessions_carried(cx).into_iter().map(str::to_string).collect());
+        Sources { files, root, no_files, history, no_history, words, no_words, text_in, labels, carried }
     }
 
     /// The index of the words said in the Threads, as it is now, and why there is none when there is none. When it was never read or is old,
@@ -413,12 +415,14 @@ impl Workspace {
     /// The rows of the sessions that were read, newest first, called by the name the user gave them when they gave one, and the ones
     /// that were put away after the others, saying so. The window is what asks for them to be read (`goto_sources`); these are what is
     /// there now.
-    pub(super) fn session_entries(&self) -> Vec<Entry> {
+    pub(super) fn session_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
         let Some((_, heard)) = &self.goto.sessions else {
             return Vec::new();
         };
         let now = sessions::wall_now();
-        session_entries_of(heard, |past| self.given_in_the_panel(past), |root| self.config.project_label(root), now)
+        // A session whose whole talk a tab of this window has (the Thread was continued there with another agent) is that tab's work, not an earlier one.
+        let carried = self.sessions_carried(cx);
+        session_entries_without(heard, &carried, |past| self.given_in_the_panel(past), |root| self.config.project_label(root), now)
     }
 
     /// What the Sessions panel keeps of a session that the search lists: the name (the marks first, then the names an older layout
@@ -586,8 +590,20 @@ fn read_goto_sessions(
 ///
 /// `label` says what the project of a session is called where it is drawn (`Config::project_label`).
 pub(super) fn session_entries_of(heard: &[Heard], given: impl Fn(&sessions::Past) -> Given, label: impl Fn(&Path) -> String, now: SystemTime) -> Vec<Entry> {
+    session_entries_without(heard, &[], given, label, now)
+}
+
+/// `session_entries_of`, without the sessions that `carried` names: the ones whose whole talk a tab of the window has (`Workspace::sessions_carried`), which the search does not offer
+/// as earlier sessions while that tab is open.
+pub(super) fn session_entries_without(
+    heard: &[Heard],
+    carried: &[&str],
+    given: impl Fn(&sessions::Past) -> Given,
+    label: impl Fn(&Path) -> String,
+    now: SystemTime,
+) -> Vec<Entry> {
     let (mut listed, mut away) = (Vec::new(), Vec::new());
-    for found in heard {
+    for found in heard.iter().filter(|found| !carried.contains(&found.past.id.as_str())) {
         let given = given(&found.past);
         let title = given.name.as_deref().unwrap_or(found.past.title.as_str());
         let when = if given.archived { tr!(ARCHIVED_SAID).to_string() } else { crate::elapsed::ago_at(now, found.past.at) };
