@@ -31,8 +31,9 @@
 //!
 //! A table only shrinks. A file that has MORE places than its row, or has a place and no row, fails the test and names the file and the
 //! line, so that a new place is mended (the helpers of the Windows work, `docs/WINDOWS.md` says which) or, if it has to stay, given a
-//! row that says why. A file that has FEWER than its row still passes, and the test says `lower the row` on the real stderr (not
-//! through the harness's capture, so a green run says it too): the work that takes places away is the one that lowers the rows, and a
+//! row that says why. A file that has FEWER than its row still passes, and the test says `lower the row` on the real stderr when its process
+//! ends (not through the harness's capture, so a green run says it too, and not while the test runs: a note said then cuts the line
+//! `test NAME ... ok` that a harness reads when it runs the test alone): the work that takes places away is the one that lowers the rows, and a
 //! count that is lowered is what stops a place from coming back in the same file.
 //!
 //! How a file is read, because a grep cannot: a small lexer blanks out comments, strings and characters first (a brace in a raw

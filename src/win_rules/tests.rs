@@ -718,9 +718,28 @@ fn judge(table: &Table, found: &BTreeMap<String, Vec<usize>>) -> Verdict {
     verdict
 }
 
-/// The note goes to the real stderr, not through the harness's capture, so that a green run says it too.
+/// What the tests of this file say that is no failure (a row that can go down). A note goes to the real stderr, not through the harness's capture, so that a green run says it too, and it waits for the
+/// end of the process. A test that is run on its own (`--test-threads 1`, both streams in one file, as a harness runs the tests that take long) has the line `test NAME ... ` open while it runs, and a note
+/// said then cuts it: the `ok` that follows is on no line that names the test, and the run reads a test that passed, with exit status 0, as a process that ended with no result.
+static NOTES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+static SAY_AT_EXIT: std::sync::Once = std::sync::Once::new();
+
+extern "C" fn say_the_notes() {
+    // The tests are over, and a thread that is still about holds no lock that this needs: a lock that is held is skipped, never waited for.
+    let Ok(mut notes) = NOTES.try_lock() else { return };
+    for note in notes.drain(..) {
+        let _ = writeln!(std::io::stderr(), "{note}");
+    }
+}
+
 fn say(note: &str) {
-    let _ = writeln!(std::io::stderr(), "{note}");
+    SAY_AT_EXIT.call_once(|| {
+        // SAFETY: `say_the_notes` takes no argument, returns nothing and does not unwind.
+        unsafe { libc::atexit(say_the_notes) };
+    });
+    if let Ok(mut notes) = NOTES.lock() {
+        notes.push(note.to_string());
+    }
 }
 
 fn root() -> &'static Path {
@@ -737,6 +756,39 @@ fn the_program_has_no_new_place_that_is_wrong_on_windows_and_a_lower_count_says_
         verdict.lower.iter().for_each(|note| say(note));
     }
     assert!(wrong.is_empty(), "{} place(s) that build on Windows and are wrong there:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Set in the process that the test below starts: it says a note, as the test above does for a row that can go down, and ends.
+const NOTE_CHILD: &str = "CURSIO_WIN_RULES_NOTE_TEST_CHILD";
+const NOTE_TEST: &str = "a_note_is_said_when_the_process_ends_and_never_on_the_line_of_the_test_that_is_running";
+const PRETEND_NOTE: &str = "lower the row of src/pretend.rs from 2 to 1 (a place that is not there)";
+
+/// A harness that runs one test on its own reads its result from the line `test NAME ... ok`, so a note must not be said on that line. The test is started again the way such a harness starts it
+/// (`--test-threads 1`, both streams in ONE file): the result has to stand whole on its line, and the note comes after the run.
+#[test]
+fn a_note_is_said_when_the_process_ends_and_never_on_the_line_of_the_test_that_is_running() {
+    if std::env::var_os(NOTE_CHILD).is_some() {
+        say(PRETEND_NOTE);
+        return;
+    }
+    let folder = crate::testkit::scratch::Scratch::new("win-rules-note");
+    let both = folder.create().join("both.txt");
+    let one_file = fs::File::create(&both).expect("the file that holds both streams");
+    let mut command = std::process::Command::new(std::env::current_exe().expect("this test binary"));
+    command
+        .args(["--test-threads", "1", NOTE_TEST])
+        .env(NOTE_CHILD, "1")
+        .stdin(std::process::Stdio::null())
+        .stdout(one_file.try_clone().expect("a second handle on the file"))
+        .stderr(one_file);
+    let mut child = crate::catalogue::spawn_until(&mut command, std::time::Instant::now() + crate::testkit::slack_for(std::time::Duration::from_secs(10))).expect("this test binary starts again");
+    let status = child.wait().expect("it ends");
+    let said = fs::read_to_string(&both).expect("what it said");
+    assert!(status.success(), "the test that says the note did not pass:\n{said}");
+    let line = said.lines().find(|line| line.starts_with("test ") && line.contains(NOTE_TEST)).unwrap_or_else(|| panic!("the test that says the note was not run:\n{said}"));
+    assert!(line.ends_with(" ... ok"), "a note that is said while the test runs cuts the line that a harness reads for its result:\n{said}");
+    let (ended, noted) = (said.find("test result: ok."), said.find(&format!("\n{PRETEND_NOTE}\n")));
+    assert!(ended.is_some() && noted > ended, "the note comes after the run, on a line of its own:\n{said}");
 }
 
 #[test]
