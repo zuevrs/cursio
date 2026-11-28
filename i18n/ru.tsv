@@ -538,12 +538,12 @@ The edge the list stands at; Files and Changes go to the other	Край, у ко
 Model under Threads	Модель под Тредами
 The agent and its model under the name, in the tab list and in Sessions	Агент и его модель под названием — в списке вкладок и в панели сессий
 Project order	Порядок проектов
-By hand	Вручную
+By hand	В ручном порядке
 Recent	Недавние
 Created	Новые
 Which project the tab list shows first: by hand, last used or newest	Какой проект список вкладок показывает первым: по вашему порядку, по последнему использованию или самый новый
 Button order	Порядок кнопок
-Standard	По умолчанию
+Standard	Обычный
 Reversed	Обратный
 Turns round the buttons at the head and foot of the list	Меняет порядок кнопок в начале и в конце списка
 Sidebar text size	Размер текста боковой панели
@@ -2299,7 +2299,7 @@ Find a File…	Найти файл…
 Go to a Project…	Перейти к проекту…
 Go to a Tab…	Перейти к вкладке…
 Go to a Session…	Перейти к сессии…
-Notices	Уведомления
+Notices	Оповещения
 Show Thread Pictures	Показать картинки Треда
 Bigger	Крупнее
 Smaller	Мельче
@@ -3603,8 +3603,8 @@ Newest {bound} shown	Показаны самые новые: {bound}
 Is set up	Настроен
 Forward port	Пробросить порт
 # This computer on a PC, in a list and in a sentence, and the four notices that hold the word: it stands in the hole as a name, so each sentence is made to read with it as it is
-This PC	Этот компьютер
-this PC	этот компьютер
+This PC	Этот ПК
+this PC	этот ПК
 The folders to go to are {}'s: a window of another computer lists none.	Папки для перехода — те, что запомнил {}: окно другого компьютера их не показывает.
 The recent paths are {}'s: a window of another computer lists none.	Недавние пути — те, что запомнил {}: окно другого компьютера их не показывает.
 The recent folders are {}'s: a window of another computer lists none.	Недавние папки — те, что запомнил {}: окно другого компьютера их не показывает.
@@ -3785,7 +3785,7 @@ Set update automation...	Настроить автоматизацию обно�
 set update automation automatic automatically auto download install look check manual cursio	настроить автоматизация обновлений автоматически авто загрузка скачать установить проверять проверка вручную
 Copy debug info	Скопировать отладочные сведения
 copy debug info diagnostics report issue clipboard paste doctor health hooks plugins cursio	скопировать отладка сведения диагностика отчёт проблема буфер обмена вставить доктор состояние хуки плагины
-Select Update Channel...	Выбрать канал обновлений...
+Select Update Channel...	Выбор канала обновлений...
 Channel	Канал
 Update channel	Канал обновлений
 Select Update Automation...	Выбрать автоматизацию обновлений...
@@ -6633,7 +6633,7 @@ Code block	Блок кода
 Pictures of this Thread	Картинки этого Треда
 No pictures in this Thread yet	В этом Треде пока нет картинок
 # src/chat_ui/git_bar.rs
-Push	Отправить
+Push	Отправить изменения
 Create pull request	Создать пулл-реквест
 Commit what the agent changed	Закоммитить то, что изменил агент
 Opens the commit box with its files in it	Открывает окно коммита с его файлами
@@ -6642,7 +6642,7 @@ The first push sets what this branch follows	Первая отправка за�
 Make the pull request	Оформить пулл-реквест
 Opens the sheet to write it: nothing is made before you press Create	Открывает лист, где его можно написать: ничего не создаётся, пока вы не нажмёте «Создать»
 Not committed	Не закоммичено
-Pushing…	Отправляем…
+Pushing…	Отправляем изменения…
 {shown} commit not pushed	{shown} коммит не отправлен	{shown} коммита не отправлено	{shown} коммитов не отправлено
 Not pushed yet	Ещё не отправлено
 No pull request yet	Пулл-реквеста ещё нет
@@ -8445,9 +8445,9 @@ Run an automation	Запустить автоматизацию
 Join a session that runs	Присоединиться к работающей сессии
 Show the file at	Показать файл на ревизии
 Start a Thread on	Начать Тред на компьютере
-Insert a recent path	Вставить недавний путь
+Insert a recent path	Вставка недавнего пути
 Go to a folder	Перейти в папку
-Go to a recent folder	Перейти в недавнюю папку
+Go to a recent folder	Переход в недавнюю папку
 Select Theme...	Выберите тему...
 Select Light Theme...	Выберите светлую тему...
 Select Dark Theme...	Выберите тёмную тему...

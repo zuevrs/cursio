@@ -23,6 +23,14 @@ const MANIFEST_FILE: &str = "plugin.toml";
 /// The most rows that a card of a page holds (`settings_kit_rules::CARD_ROWS`: `places_page_tests` keeps the two numbers one).
 const CARD_MOST: usize = 8;
 
+/// A title that names its place, as the `&'static str` that a row's title is, and with the English that the names of its controls are made of: `i18n::source` cannot find a
+/// sentence with the place's id in it among the words of the table, so the page says it (a Russian window has the names that an English one has).
+fn titled(english: String, shown: String) -> &'static str {
+    let shown = kept(&shown);
+    crate::i18n::spoken_as(shown, kept(&english));
+    shown
+}
+
 /// A part of the page, in its order.
 enum Part {
     Heading(&'static str),
@@ -88,11 +96,11 @@ fn plan_of(table: &[Place]) -> Vec<Part> {
         let row = |title: &'static str, detail: Option<String>, value: Option<(String, String)>| Part::Row(Planned { title, detail, words, value });
         plan.push(Part::Heading(place.id));
         plan.push(Part::About(kept(&sentence(tr!(place.what)))));
-        plan.push(row(kept(&tr_f!("How {place} is filled", place = place.id)), None, Some((filled, format!("place-{slug}-fill")))));
-        plan.push(row(kept(&tr_f!("Data of {place}", place = place.id)), Some(place.shape.to_string()), None));
-        plan.push(row(kept(&tr_f!("Rule of {place}", place = place.id)), Some(tr!(place.rule).to_string()), None));
+        plan.push(row(titled(format!("How {} is filled", place.id), tr_f!("How {place} is filled", place = place.id)), None, Some((filled, format!("place-{slug}-fill")))));
+        plan.push(row(titled(format!("Data of {}", place.id), tr_f!("Data of {place}", place = place.id)), Some(place.shape.to_string()), None));
+        plan.push(row(titled(format!("Rule of {}", place.id), tr_f!("Rule of {place}", place = place.id)), Some(tr!(place.rule).to_string()), None));
         plan.push(row(
-            kept(&tr_f!("Permission for {place}", place = place.id)),
+            titled(format!("Permission for {}", place.id), tr_f!("Permission for {place}", place = place.id)),
             Some(tr_f!("Written as capabilities = [\"{word}\"] in plugin.toml.", word = place.permission)),
             Some((place.permission.to_string(), format!("place-{slug}-permission"))),
         ));
@@ -104,8 +112,12 @@ fn plan_of(table: &[Place]) -> Vec<Part> {
         } else {
             let each = limits.len().div_ceil(limits.len().div_ceil(CARD_MOST));
             for (card, some) in limits.chunks(each).enumerate() {
-                let head = if card == 0 { tr_f!("Limits of {place}", place = place.id) } else { tr_f!("More limits of {place}", place = place.id) };
-                plan.push(Part::Heading(kept(&head)));
+                let (english, head) = if card == 0 {
+                    (format!("Limits of {}", place.id), tr_f!("Limits of {place}", place = place.id))
+                } else {
+                    (format!("More limits of {}", place.id), tr_f!("More limits of {place}", place = place.id))
+                };
+                plan.push(Part::Heading(titled(english, head)));
                 plan.extend(some.iter().enumerate().map(|(at, limit)| limit_row(card * each + at, limit)));
             }
         }
