@@ -4,6 +4,8 @@
 //! only shows what is pushed to the Thread that has the keyboard (`Workspace::dictation_bar`), and a press on a button is a command of the window (`summon::Command`), as the
 //! microphone's own press is.
 
+use super::foot_card::{FootCard, Sign, Way, letters_in};
+use super::thread_card;
 use super::*;
 use crate::dictation::{Bar, Stage};
 use crate::summon::{Command, send};
@@ -14,8 +16,6 @@ const BAR_WIDTH: f32 = 2.0;
 const BAR_GAP: f32 = 2.0;
 const BAR_LEAST: f32 = 2.0;
 const BAR_MOST: f32 = 16.0;
-/// The size of the strip's words.
-const STRIP_TEXT: f32 = 12.0;
 
 /// How high a bar is for a level of the microphone (from 0 to 1, which `speech` has already stretched to what a voice reaches): a quiet room is still seen to move.
 fn height(level: f32) -> f32 {
@@ -29,6 +29,27 @@ pub(super) fn chart(levels: &[f32]) -> Vec<f32> {
     let mut bars = vec![BAR_LEAST; BARS - kept.len()];
     bars.extend(kept.iter().map(|level| height(*level)));
     bars
+}
+
+/// How much of the card's line the words have: the card's width less the room of the mark, the chart, the ways that end the talk and the gaps between them.
+fn words_room(width: f32) -> f32 {
+    let around = 2.0 * thread_card::SIDE + thread_card::SIGN + thread_card::GAP + 2.0 * thread_card::ROOM;
+    let chart = BARS as f32 * BAR_WIDTH + (BARS - 1) as f32 * BAR_GAP;
+    let ways = 3.0 * crate::controls::ICON_BUTTON + 2.0 * thread_card::CLOSE;
+    width - around - chart - 2.0 * thread_card::GAP - ways
+}
+
+/// The words heard, from as far back as `room` points of the card's line hold to their end: a person who talks wants to see the newest words, and the line cuts what has no room at its end,
+/// so the oldest are the ones given up (`…` stands for them). The cut is at a space and never in a letter's accents or in a family of emoji; the count is the guess that every card makes.
+pub(super) fn latest(words: &str, room: f32) -> String {
+    let most = letters_in(room).max(2);
+    if words.chars().count() <= most {
+        return words.to_string();
+    }
+    let kept = crate::graphemes::tail(words, most - 1);
+    let begins_a_word = words[..words.len() - kept.len()].ends_with(char::is_whitespace) || kept.starts_with(char::is_whitespace);
+    let kept = if begins_a_word { kept } else { kept.split_once(char::is_whitespace).map_or(kept, |(_, rest)| rest) };
+    format!("\u{2026}{}", kept.trim_start())
 }
 
 impl ChatView {
@@ -55,54 +76,33 @@ impl ChatView {
         }
         let bar = self.dictation.as_ref()?;
         let theme = self.theme;
-        let button = |id: &'static str, icon: &'static str, tip: &'static str, command: Command| {
-            crate::probe::named(
-                crate::controls::icon_button(id, icon, theme).tip(tip, None).on_click(move |_: &ClickEvent, _, _| send(command)),
-                move || id.to_string(),
-            )
-        };
-        let words = |text: SharedString, id: &'static str| {
-            crate::probe::named(div().flex_1().min_w_0().truncate().text_color(dim(theme)).child(text), move || id.to_string())
-        };
-        let strip = div()
-            .w_full()
-            .min_w_0()
-            .mb(px(S1))
-            .px(px(S2))
-            .py(px(2.0))
-            .flex()
-            .items_center()
-            .gap(px(S2))
-            .rounded(px(crate::design::R_SMALL))
-            .bg(field_ground(theme))
-            .text_size(px(STRIP_TEXT))
-            .text_color(theme.text.opacity(0.9));
-        let strip = match bar.stage {
+        // The family's one card (`foot_card.rs`): the microphone, the chart that keeps its place, the words heard so far as its sentence, and the ways that end the talk as pictures at the right
+        // (a person who talks does not read words).
+        let end = |probe: &'static str, icon: &'static str, tip: &'static str, command: Command| Way::icon(probe, icon, tip, move |_: &ClickEvent, _, _| send(command));
+        let card = match bar.stage {
             Stage::Listening => {
-                let heard = if bar.words.is_empty() { SharedString::from(tr!("Listening…")) } else { SharedString::from(bar.words.clone()) };
+                let heard = if bar.words.is_empty() { tr!("Listening…").to_string() } else { latest(&bar.words, words_room(self.foot_width())) };
                 let bars = div().flex_none().h(px(BAR_MOST)).flex().items_center().gap(px(BAR_GAP)).children(
                     chart(&bar.levels).into_iter().map(|high| div().w(px(BAR_WIDTH)).h(px(high)).flex_none().bg(dim(theme))),
                 );
-                strip
-                    .child(button("chat-dictation-cancel", assets::CLOSE, tr!("Cancel recording"), Command::DictateCancel))
-                    .child(crate::probe::named(bars, || "chat-dictation-chart".to_string()))
-                    .child(words(heard, "chat-dictation-words"))
+                // The words grow while the person talks: the ways stay where they are and the end of the sentence is cut (`one_line`), so that the card never changes its height in mid-talk.
+                FootCard::new(theme, "chat-dictation", Sign::Mic, heard).one_line().title_also_named("chat-dictation-words").before(crate::probe::named(bars, || "chat-dictation-chart".to_string())).ways([
+                    end("chat-dictation-cancel", assets::CLOSE, tr!("Cancel recording"), Command::DictateCancel),
                     // The stop of a recording keeps the words in the field: a check. (The one square is what stops a turn, `controls::stop_mark`.)
-                    .child(button("chat-dictation-stop", assets::CHECK, tr!("Stop recording"), Command::Dictate))
-                    .child(button("chat-dictation-send", assets::SEND, tr!("Send voice input"), Command::DictateSend))
+                    end("chat-dictation-stop", assets::CHECK, tr!("Stop recording"), Command::Dictate),
+                    end("chat-dictation-send", assets::SEND, tr!("Send voice input"), Command::DictateSend),
+                ])
             }
-            Stage::Processing => strip
-                .child(button("chat-dictation-cancel", assets::CLOSE, tr!("Cancel recording"), Command::DictateCancel))
-                .child(words(SharedString::from(tr!("Processing voice input…")), "chat-dictation-words")),
-            Stage::Unavailable => {
-                let title = div().flex_none().child(tr!("Voice input unavailable"));
-                strip
-                    .child(title)
-                    .child(words(SharedString::from(bar.words.clone()), "chat-dictation-words"))
-                    .child(button("chat-dictation-cancel", assets::CLOSE, tr!("Close"), Command::DictateCancel))
-            }
+            Stage::Processing => FootCard::new(theme, "chat-dictation", Sign::Mic, tr!("Processing voice input…"))
+                .one_line()
+                .title_also_named("chat-dictation-words")
+                .ways([end("chat-dictation-cancel", assets::CLOSE, tr!("Cancel recording"), Command::DictateCancel)]),
+            Stage::Unavailable => FootCard::new(theme, "chat-dictation", Sign::Warn, tr!("Voice input unavailable"))
+                .note(bar.words.clone())
+                .note_named("chat-dictation-words")
+                .ways([Way::new("chat-dictation-cancel", tr!("Close"), move |_: &ClickEvent, _, _| send(Command::DictateCancel))]),
         };
-        Some(crate::probe::named(strip, || "chat-dictation".to_string()).into_any_element())
+        Some(card.width(self.foot_width()).element())
     }
 }
 
@@ -130,5 +130,38 @@ mod tests {
         assert_eq!(height(1.0), BAR_MOST);
         assert_eq!((height(-3.0), height(7.0)), (BAR_LEAST, BAR_MOST));
         assert!(height(0.25) < height(0.5) && height(0.5) < height(0.75), "louder is higher");
+    }
+
+    /// The words that are heard are shown from their end: what fits is kept whole, and a talk that has outgrown the line loses its oldest words, at a space, and says so with `…`.
+    #[test]
+    fn the_words_heard_show_their_newest_end_and_are_cut_at_a_space_and_never_in_a_letter() {
+        let room = 300.0;
+        let most = letters_in(room);
+        assert_eq!(latest("Make the parser keep going", room), "Make the parser keep going", "words that fit are kept whole");
+        let talk = "Make the parser keep going after a bad row and then add a test for the case where the file has no header row at all";
+        assert!(talk.chars().count() > most);
+        let shown = latest(talk, room);
+        assert!(shown.starts_with('\u{2026}') && shown.chars().count() <= most, "the oldest words are given up and the line is not longer than it holds: {shown:?}");
+        assert!(talk.ends_with(&shown['\u{2026}'.len_utf8()..]), "what is kept is the end of the talk: {shown:?}");
+        let kept = &shown['\u{2026}'.len_utf8()..];
+        assert!(!kept.starts_with(' ') && talk[..talk.len() - kept.len()].ends_with(' '), "and it begins at a word, not in the middle of one: {shown:?}");
+        let one_word = "x".repeat(most * 3);
+        let long_word = latest(&one_word, room);
+        assert!(long_word.starts_with('\u{2026}') && long_word.chars().count() <= most, "a word that is longer than the line is cut where it must be: {long_word:?}");
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        let crowd = family.repeat(most);
+        let torn = latest(&crowd, room);
+        let rest = &torn['\u{2026}'.len_utf8()..];
+        assert!(rest.chars().count() % family.chars().count() == 0 && rest.chars().count() < most, "a family of emoji is whole or not there: {} chars", rest.chars().count());
+        assert_eq!(latest("", room), "", "no words, none shown");
+    }
+
+    /// What the words have of the line is what the card has less the room of what stands with them; it is none where the card is narrower than that.
+    #[test]
+    fn the_words_have_what_the_chart_and_the_ways_leave_them_of_the_line() {
+        let wide = words_room(780.0);
+        assert!(wide > words_room(478.0) && wide < 780.0, "a wide card leaves more of the line to the words than a narrow one, and never more than the card has: {wide}");
+        assert!(((wide - words_room(478.0)) - (780.0 - 478.0)).abs() < 0.5, "the room is the card's width less what stands with the words, which does not depend on the width");
+        assert!(words_room(100.0) < 0.0 && letters_in(words_room(100.0)) == 0, "a card with no room shows no letters, and never a number below zero");
     }
 }

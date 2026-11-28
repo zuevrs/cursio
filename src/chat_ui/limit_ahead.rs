@@ -15,6 +15,7 @@
 //! The wait it says is the failure line's: of the full windows the one that frees the agent LAST (the agent can be used when every full window has reset), in the words of
 //! `elapsed::span_fine` that `Part::resets_in` already holds.
 
+use super::foot_card::{FootCard, Sign, Way};
 use super::*;
 use crate::chat_states::{self, Action, LimitKind, continue_with};
 use crate::controls::limits_card::seconds_of;
@@ -70,25 +71,11 @@ impl ChatView {
     pub(super) fn limit_ahead_strip(&mut self, asking: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         forget_named(NAME);
         let (words, next) = self.limit_ahead(cx).filter(|_| !asking)?;
-        let theme = self.theme;
         let id = next.id.clone();
         let label = Action::ContinueWith(next.vendor).label().into_owned();
-        let press = named(
-            widgets::button(CONTINUE, SharedString::from(label), widgets::Kind::Secondary, theme)
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ChatEvent::PickAgent { id: id.clone(), alt: false }))),
-            || CONTINUE.to_string(),
-        );
-        let strip = div()
-            .w_full()
-            .min_w_0()
-            .pb(px(S2))
-            .flex()
-            .items_center()
-            .justify_center()
-            .gap(px(S3))
-            .child(div().text_size(px(META)).text_color(theme.text_dim).child(SharedString::from(words)))
-            .child(press);
-        Some(named(strip, || NAME.to_string()).into_any_element())
+        // The family's one card (`foot_card.rs`): the failure line's own words in the head and the button of the agent that is ready as its one way.
+        let way = Way::new(CONTINUE, label, cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ChatEvent::PickAgent { id: id.clone(), alt: false }))).main();
+        Some(FootCard::new(self.theme, NAME, Sign::Warn, words).ways([way]).width(self.foot_width()).element())
     }
 }
 

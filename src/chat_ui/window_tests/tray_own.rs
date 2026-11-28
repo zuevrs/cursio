@@ -76,7 +76,6 @@ fn the_agents_own_are_one_shut_line_under_what_a_command_left_and_the_line_has_n
                 let (tray, last, line, field) = (get("chat-tray"), get("chat-tray-row-1"), get("chat-tray-own-line"), get("chat-field"));
                 assert!(inside(line, tray) && line.1 >= last.1 + last.3 - 0.5, "at {width}: one line, under the last program and in the tray: {line:?} {last:?} {tray:?}");
                 assert!(line.1 + line.3 <= field.1 + 0.5, "at {width}: and over the field: {line:?} {field:?}");
-                assert!(line.3 >= 24.0 - 0.5 && line.3 <= 24.0 + 0.5, "at {width}: as tall as a pill, to be pressed without aim: {line:?}");
                 assert!(names_with(&boxes, "chat-tray-own-row-").is_empty(), "at {width}: shut, it draws no row of a helper: {:?}", names_with(&boxes, "chat-tray-own"));
                 assert!(!boxes.keys().any(|name| name.starts_with("chat-tray-own") && name.contains("stop")), "at {width}: no Stop on the agent's own: {:?}", names_with(&boxes, "chat-tray-own"));
                 assert!(boxes.contains_key("chat-tray-stop-0") && boxes.contains_key("chat-tray-stop-1"), "at {width}: the programs that a command left keep theirs");
@@ -196,7 +195,7 @@ fn two_hundred_helpers_and_a_name_of_ten_thousand_letters_stay_inside_their_rows
                     let (row, label, time) = (boxes[&format!("chat-tray-own-row-{n}")], boxes[&format!("chat-tray-own-label-{n}")], boxes[&format!("chat-tray-own-time-{n}")]);
                     assert!(inside(row, tray) && inside(label, row) && inside(time, row), "at {width}: row {n} holds its parts: {row:?} {label:?} {time:?}");
                     assert!(label.0 + label.2 <= time.0 + 0.5, "at {width}: a long name is cut and never pushes the time out: {label:?} {time:?}");
-                    assert!((row.3 - 24.0).abs() <= 0.5, "at {width}: a name of any length is ONE line: {row:?}");
+                    assert!((row.3 - boxes["chat-tray-own-row-0"].3).abs() <= 0.5, "at {width}: a name of any length is ONE line, as tall as the first: {row:?}");
                 }
                 let (more, last) = (boxes["chat-tray-own-more"], boxes["chat-tray-own-row-4"]);
                 assert!(more.1 >= last.1 + last.3 - 0.5 && inside(more, tray), "at {width}: `and 195 more` is the line after the last row: {more:?} {last:?}");

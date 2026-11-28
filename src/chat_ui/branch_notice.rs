@@ -11,8 +11,9 @@
 //! folder on which the agent was at work, which is what the tip of the chain asks to say that the folder is on one where it has not (`Record::unworked`, b3382).
 
 use super::branch_chip::WhereNow;
+use super::foot_card::{FootCard, Sign, Way};
+use super::thread_card;
 use super::*;
-use gpui_kit::component::Disableable as _;
 
 /// What the line says: the branch the Thread is on, and the one the folder is on now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -216,53 +217,46 @@ impl ChatView {
         };
         let theme = self.theme;
         let moving = self.memory.checkout;
-        let line = div().w_full().min_w_0().pb(px(S2)).px(px(S2)).flex().items_center().gap(px(S2));
-        let mark = div().flex_none().child(glyph(assets::ALERT, crate::controls::ICON_SMALL, theme.warn));
-        let text = |words: String| div().min_w_0().truncate().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(words));
-        let line = match moving.question(&notice.from) {
-            // The question and its buttons: they go under the question where the pane is narrow.
+        // The family's one card (`foot_card.rs`): a warning, the sentence, and the ways at its right; where the line asks what to do with the changes that stand in the way, the question
+        // is its sentence and the ways are the answers (they go under the sentence where the pane is narrow).
+        let card = match moving.question(&notice.from) {
             Some(question) => {
-                let buttons = match moving {
-                    Moving::Sure(_) => vec![self.checkout_button("chat-where-discard", tr!("Discard"), Press::Discard, false, cx), self.checkout_button("chat-where-cancel", tr!("Cancel"), Press::Cancel, false, cx)],
+                let ways = match moving {
+                    Moving::Sure(_) => vec![self.checkout_way("chat-where-cancel", tr!("Cancel"), Press::Cancel, false, cx), self.checkout_way("chat-where-discard", tr!("Discard"), Press::Discard, false, cx).danger()],
                     _ => vec![
-                        self.checkout_button("chat-where-stash", tr!("Stash"), Press::Stash, false, cx),
-                        self.checkout_button("chat-where-commit", tr!("Commit"), Press::Commit, false, cx),
-                        self.checkout_button("chat-where-discard", tr!("Discard"), Press::Discard, false, cx),
-                        self.checkout_button("chat-where-cancel", tr!("Cancel"), Press::Cancel, false, cx),
+                        self.checkout_way("chat-where-stash", tr!("Stash"), Press::Stash, false, cx),
+                        self.checkout_way("chat-where-commit", tr!("Commit"), Press::Commit, false, cx),
+                        self.checkout_way("chat-where-discard", tr!("Discard"), Press::Discard, false, cx),
+                        self.checkout_way("chat-where-cancel", tr!("Cancel"), Press::Cancel, false, cx),
                     ],
                 };
-                line.flex_wrap().gap_y(px(S1)).child(mark).child(text(question).flex_none()).children(buttons)
+                FootCard::new(theme, "chat-where-notice", Sign::Warn, question).ways(ways)
             }
             None => {
+                let code_words = notice.code();
+                let letters = code_words.chars().count();
                 let code = div()
                     .flex_shrink_1()
                     .min_w_0()
                     .max_w(px(260.0))
                     .truncate()
                     .font_family(self.mono.clone())
-                    .text_size(px(META - 0.5))
+                    .text_size(px(thread_card::FIGURE))
                     .text_color(theme.text_faint)
-                    .child(SharedString::from(notice.code()));
+                    .child(SharedString::from(code_words));
                 let working = moving == Moving::Working;
                 let label = if working { tr!("Switching\u{2026}").to_string() } else { notice.button() };
-                let button = self.checkout_button("chat-where-checkout", label, Press::Checkout, working, cx);
-                line.child(mark).child(text(notice.words()).flex_1()).child(named(code, || "chat-where-notice-code".to_string())).child(button)
+                let way = self.checkout_way("chat-where-checkout", label, Press::Checkout, working, cx).main();
+                FootCard::new(theme, "chat-where-notice", Sign::Warn, notice.words()).chip(named(code, || "chat-where-notice-code".to_string()), letters).ways([way])
             }
         };
-        Some(named(line, || "chat-where-notice".to_string()).into_any_element())
+        Some(card.width(self.foot_width()).element())
     }
 
-    /// One button of the line: the small raised one of the error lines, named for a script. A button that waits (`Switching…`) is not pressed.
-    fn checkout_button(&self, name: &'static str, label: impl Into<SharedString>, press: Press, waiting: bool, cx: &mut Context<Self>) -> AnyElement {
-        let view = cx.entity().downgrade();
-        let button = cards::error_button(Button::new(name).label(label), self.theme, cx)
-            .flex_none()
-            .key_context(crate::controls::stop_context(name))
-            .disabled(waiting)
-            .on_click(move |_: &ClickEvent, _, cx| {
-                view.update(cx, |this, cx| this.checkout_press(press, cx)).ok();
-            });
-        named(button, move || name.to_string()).into_any_element()
+    /// One way of the card, named for a script. A way that waits (`Switching…`) is not pressed.
+    fn checkout_way(&self, name: &'static str, label: impl Into<SharedString>, press: Press, waiting: bool, cx: &mut Context<Self>) -> Way {
+        let way = Way::new(name, label, cx.listener(move |this, _: &ClickEvent, _, cx| this.checkout_press(press, cx)));
+        if waiting { way.waiting() } else { way }
     }
 
     /// A press on one of the buttons of the line: what it leads to, and, where it is a way to take the folder to the Thread's branch, the window is asked.

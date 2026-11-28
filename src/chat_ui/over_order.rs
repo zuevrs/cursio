@@ -5,7 +5,8 @@
 //! This file is the order and the one rule, as data: `Over` says what may stand and in which order, and `Held` says whether the place over the field is taken while the kinds are asked in that
 //! order, so that a later one is not even kept. What each strip says and how it is drawn is its own file. The Thread's own question (`ask_dock`) is above all of them and is asked first
 //! (`Held::begin`). Not in the order: what the person started and keeps (`changing`, the banner of a message that is being edited, and `hearing`, the strip of the dictation), which stand nearest the
-//! field whatever else stands, and what only TELLS (the line of the cache goes under the field with the subscription's, and the programs the agent left running are the pill `Running`).
+//! field whatever else stands, and what only TELLS (the line of the cache, which gives way to the offer to compact and to the budget, and the programs the agent left running, which give way to a
+//! switch of agent that asks about the same ones). Every card of the place, in the order or out of it, is drawn by `foot_card.rs`: one shape, one gap to the field.
 
 /// What may stand over the field and ask the person something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -355,6 +355,9 @@ mod mend_stream;
 // The one card of the Thread: the frame, the head, the rows and the foot that the card of the files a turn changed, the queue of messages that wait and the plan are drawn
 // from (`build315_thread_cards_one_style`), and the key cap that the rows of a question have their letter in.
 mod thread_card;
+// The one card between the last row and the field, the family of the field's own (`thread_card::Seat::Field`): the switch of agent, the budget, the restart, the offer to compact, a lost answer,
+// the branch, the plan's limit, the line of the cache, the programs left running, the banner of an edit and the strip of the dictation are drawn from it.
+mod foot_card;
 // What the agent says that the person writes next (AIR `promptSuggestions`): grey in the empty field, with a `Tab` that takes it.
 mod suggest;
 // The capsule of a question that the agent asks and does not wait for (`Event::Later`): `? 2 questions` at the end of the working line, which opens the card.

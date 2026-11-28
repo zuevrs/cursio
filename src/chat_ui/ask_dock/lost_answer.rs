@@ -9,7 +9,7 @@
 //! that one is done.
 
 use super::*;
-use crate::chat_ui::thread_card::{self, Head, Seat, ThreadCard};
+use crate::chat_ui::foot_card::{FootCard, Sign, Way};
 
 /// What the strip holds.
 pub(in crate::chat_ui) struct Lost {
@@ -68,27 +68,15 @@ impl ChatView {
         if asking || self.ask.lost.is_none() {
             return None;
         }
-        let theme = self.theme;
-        let view = cx.entity().downgrade();
-        let (restore_view, dismiss_view) = (view.clone(), view);
-        let restore = named(
-            thread_card::action(("ask-lost-restore", 0), "chat-ask-lost-restore", tr!("Restore answer"), theme.text).on_click(move |_: &ClickEvent, window, cx| {
-                restore_view.update(cx, |this, cx| this.lost_restore(window, cx)).ok();
-            }),
-            || "chat-ask-lost-restore".to_string(),
-        );
-        let dismiss = named(
-            thread_card::action(("ask-lost-dismiss", 0), "chat-ask-lost-dismiss", tr!("Dismiss"), dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
-                dismiss_view.update(cx, |this, cx| this.lost_dismiss(cx)).ok();
-            }),
-            || "chat-ask-lost-dismiss".to_string(),
-        );
-        let head = Head::new(("ask-lost", 0), tr!("That question is gone."))
-            .sign(glyph(assets::ALERT, crate::controls::ICON_SMALL, theme.warn))
+        // The family's one card (`foot_card.rs`): a warning, the sentence, what is kept after it, and the two words that do something, `Restore answer` the main one.
+        let card = FootCard::new(self.theme, "chat-ask-lost", Sign::Warn, tr!("That question is gone."))
             .note(tr!("Your answer to it is kept."))
-            .actions([restore.into_any_element(), dismiss.into_any_element()]);
-        let card = ThreadCard::new(Seat::Field, theme).named("chat-ask-lost").head(head).element();
-        Some(div().w_full().min_w_0().pb(px(S2)).child(card).into_any_element())
+            .ways([
+                Way::new("chat-ask-lost-dismiss", tr!("Dismiss"), cx.listener(|this, _: &ClickEvent, _, cx| this.lost_dismiss(cx))),
+                Way::new("chat-ask-lost-restore", tr!("Restore answer"), cx.listener(|this, _: &ClickEvent, window, cx| this.lost_restore(window, cx))).main(),
+            ])
+            .width(self.foot_width());
+        Some(card.element())
     }
 
     /// `Restore answer`: the words are put at the end of the field (a blank line stands between them and what is written there already) with the keyboard after

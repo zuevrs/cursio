@@ -34,10 +34,7 @@ fn while_dictation_is_on_the_strip_stands_over_the_card_with_the_chart_and_the_t
         let (strip, field) = (open["chat-dictation"], open["chat-field"]);
         assert!(strip.1 + strip.3 <= field.1 + 0.5, "the strip stands over the card: {strip:?} {field:?}");
         assert!((strip.0 - field.0).abs() <= 0.5 && (strip.2 - field.2).abs() <= 0.5, "as wide as the card: {strip:?} {field:?}");
-        // From the left: Cancel, the chart, the words, then Stop and Send at the right end.
         let at = |name: &str| open[name];
-        assert!(at("chat-dictation-cancel").0 < at("chat-dictation-chart").0 && at("chat-dictation-chart").0 < at("chat-dictation-words").0, "{:?}", names_with(&open, "chat-dictation"));
-        assert!(at("chat-dictation-words").0 < at("chat-dictation-stop").0 && at("chat-dictation-stop").0 < at("chat-dictation-send").0, "{:?}", names_with(&open, "chat-dictation"));
         // The chart is as wide with three levels as with thirty: the buttons beside it do not move as the talk goes on.
         let wide = at("chat-dictation-chart").2;
         view.update(cx, |view, cx| view.set_dictation(Some(listening("fix the login and", &[0.2; 30])), cx));

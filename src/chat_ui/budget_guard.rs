@@ -9,7 +9,7 @@
 //! Thread whose agent does not say what its turns cost, or that is not in a Task, or whose window has no budget set, is not touched. The setting reaches a Thread by a push of the window
 //! (`set_task_budget`), because `sync` runs while the window is being updated and cannot ask it.
 
-use super::compact_offer::{DOT, WORDS_LEAST};
+use super::foot_card::{FootCard, Sign, Way};
 use super::*;
 use crate::task_budget;
 use std::path::{Path, PathBuf};
@@ -172,47 +172,12 @@ impl ChatView {
         let limit = self.budget.limit?;
         let theme = self.theme;
         let by = task_budget::to_add(limit, self.budget.added, self.budget.spent);
-        let title = div()
-            .w_full()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(px(S2))
-            .child(widgets::dot(theme.waiting, DOT))
-            .child(named(
-                div().flex_1().min_w_0().text_size(px(THREAD_ROW)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(tr!(TITLE))),
-                || "chat-budget-title".to_string(),
-            ));
-        let body = named(
-            div()
-                .w_full()
-                .min_w_0()
-                .pl(px(DOT + S2))
-                .text_size(px(THREAD_META))
-                .text_color(dim(theme))
-                .child(SharedString::from(body_words(self.budget.spent, limit.saturating_add(self.budget.added)))),
-            || "chat-budget-body".to_string(),
-        );
-        let words = div().flex_1().min_w(px(WORDS_LEAST)).flex().flex_col().gap(px(S1)).child(title).child(body);
-        let add = named(
-            widgets::button("chat-budget-add", SharedString::from(add_words(by)), widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.budget_add(cx))),
-            || "chat-budget-add".to_string(),
-        );
-        let buttons = div().flex_none().flex().items_center().gap(px(S2)).child(add);
-        let card = div()
-            .w_full()
-            .min_w_0()
-            .p(px(S3))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(S3))
-            .rounded(px(design::R_PANEL))
-            .bg(field_ground(theme))
-            .edged(design::edge_on(&theme, field_ground(theme)))
-            .child(words)
-            .child(buttons);
-        Some(named(div().w_full().min_w_0().pb(px(S2)).child(named(card, || "chat-budget".to_string())), || "chat-budget-strip".to_string()).into_any_element())
+        // The family's one card (`foot_card.rs`): what is spent in the head, what holds the send under it, and the one way on.
+        let card = FootCard::new(theme, "chat-budget", Sign::Dot, tr!(TITLE))
+            .said(body_words(self.budget.spent, limit.saturating_add(self.budget.added)))
+            .ways([Way::new("chat-budget-add", add_words(by), cx.listener(|this, _: &ClickEvent, _, cx| this.budget_add(cx))).main()])
+            .width(self.foot_width());
+        Some(card.element())
     }
 }
 

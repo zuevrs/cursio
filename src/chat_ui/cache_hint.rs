@@ -14,6 +14,7 @@
 //!
 //! The rules (`assess`, `tip`, `strip_words`) and the memory (`Seen`) are plain data, tested with no window (`tests/cache_hint.rs`); what is drawn of them is under `impl ChatView`.
 
+use super::foot_card::{FootCard, Sign};
 use super::*;
 use crate::vendors::VendorId;
 
@@ -283,17 +284,7 @@ impl ChatView {
             return None;
         }
         let words = strip_words(&self.cache_observation(cx), when::wall())?;
-        let theme = self.theme;
-        let line = div()
-            .w_full()
-            .min_w_0()
-            .pt(px(S2))
-            .px(px(S2))
-            .flex()
-            .items_center()
-            .gap(px(S2))
-            .child(div().flex_none().child(glyph(assets::INFORMATION_CIRCLE, crate::controls::ICON_SMALL, theme.text_faint)))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(words)));
-        Some(named(line, || "chat-cache-notice".to_string()).into_any_element())
+        // The family's one card (`foot_card.rs`): a fact, the sentence in its head and nothing to press.
+        Some(FootCard::new(self.theme, "chat-cache-notice", Sign::Info, words).quiet().width(self.foot_width()).element())
     }
 }

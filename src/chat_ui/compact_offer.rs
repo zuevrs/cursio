@@ -9,14 +9,9 @@
 //! offered nothing. It is offered ONCE for each quiet: `Compact` and `Not now` both answer it, and the next turn that ends begins
 //! another. While the card stands the plain line of the cache (`cache_hint.rs`) is not drawn: the card says the same and more.
 
+use super::foot_card::{FootCard, Sign, Way};
 use super::*;
 use std::time::{Duration, SystemTime};
-
-/// How large the dot at the start of the title is: a dot of a state, under eight points (as the card of a switch of agent has it).
-pub(super) const DOT: f32 = 6.0;
-
-/// The card's own width of words before it gives its buttons the second line: under this the title would be cut to nothing.
-pub(super) const WORDS_LEAST: f32 = 200.0;
 
 /// Where the window says whether it offers (`offer_compact`): none is no offer, as for a Thread that is not in a window.
 pub type Source = std::rc::Rc<dyn Fn(&App) -> bool>;
@@ -148,47 +143,15 @@ impl ChatView {
         }
         let (idle, context) = (idle?, observation.context_tokens?);
         let theme = self.theme;
-        let title = div()
-            .w_full()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(px(S2))
-            .child(widgets::dot(theme.waiting, DOT))
-            .child(named(
-                div().flex_1().min_w_0().text_size(px(THREAD_ROW)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(tr!(TITLE))),
-                || "chat-compact-offer-title".to_string(),
-            ));
-        let body = named(
-            div().w_full().min_w_0().pl(px(DOT + S2)).text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(body_words(idle, context))),
-            || "chat-compact-offer-body".to_string(),
-        );
-        let words = div().flex_1().min_w(px(WORDS_LEAST)).flex().flex_col().gap(px(S1)).child(title).child(body);
-        let leave = named(
-            widgets::button("chat-compact-offer-not-now", SharedString::from(tr!(LEAVE)), widgets::Kind::Secondary, theme)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.compact_not_now(cx))),
-            || "chat-compact-offer-not-now".to_string(),
-        );
-        let keep = named(
-            widgets::button("chat-compact-offer-compact", SharedString::from(tr!(COMPACT)), widgets::Kind::Primary, theme)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.compact_now(cx))),
-            || "chat-compact-offer-compact".to_string(),
-        );
-        let buttons = div().flex_none().flex().items_center().gap(px(S2)).child(leave).child(keep);
-        let card = div()
-            .w_full()
-            .min_w_0()
-            .p(px(S3))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(S3))
-            .rounded(px(design::R_PANEL))
-            .bg(field_ground(theme))
-            .edged(design::edge_on(&theme, field_ground(theme)))
-            .child(words)
-            .child(buttons);
-        Some(named(div().w_full().min_w_0().pb(px(S2)).child(named(card, || "chat-compact-offer".to_string())), || "chat-compact-offer-strip".to_string()).into_any_element())
+        // The family's one card (`foot_card.rs`): the question in the head, what compacting does under it, and the two ways, the main one last.
+        let card = FootCard::new(theme, "chat-compact-offer", Sign::Dot, tr!(TITLE))
+            .said(body_words(idle, context))
+            .ways([
+                Way::new("chat-compact-offer-not-now", tr!(LEAVE), cx.listener(|this, _: &ClickEvent, _, cx| this.compact_not_now(cx))),
+                Way::new("chat-compact-offer-compact", tr!(COMPACT), cx.listener(|this, _: &ClickEvent, _, cx| this.compact_now(cx))).main(),
+            ])
+            .width(self.foot_width());
+        Some(card.element())
     }
 }
 
