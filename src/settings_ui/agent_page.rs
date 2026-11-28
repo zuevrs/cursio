@@ -56,6 +56,8 @@ pub(in crate::settings_ui) const FRAME_SESSIONS: (&str, &str) = (tr_const!("Sess
 pub(in crate::settings_ui) const FOOT: (&str, &str) = (tr_const!("Homepage and command"), "homepage command run runs show hide about computers another computer program flags");
 
 /// The mark of an agent in the list, in the strip and in the head.
+/// The head over how to get an agent that is not here: a row of the table with the hole `{name}`, kept in a constant so that its English can be filled in by hand (`diagnostics_page::kept_told`).
+const GET_IT: &str = tr_const!("Get {name}");
 const LIST_MARK: f32 = 24.0;
 const STRIP_MARK: f32 = 28.0;
 const HEAD_MARK: f32 = 36.0;
@@ -462,7 +464,8 @@ impl SettingsView {
             Step::Check => Stand::Failed.action(),
             Step::Update(_) => Stand::Update.action(),
         }?;
-        let (id, name) = (id.to_string(), format!("agent-page-action-{}", probe::slug(label, || "step".to_string())));
+        // The name is made of the English of the label (`i18n::source`): in a Russian window the label is another word.
+        let (id, name) = (id.to_string(), format!("agent-page-action-{}", probe::slug(crate::i18n::source(label), || "step".to_string())));
         let button = widgets::button(SharedString::from(name.clone()), label, Kind::Secondary, self.theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| match step {
             Step::SignIn => this.catalogue_sign_in(&id, cx),
             Step::OpenInTab => this.catalogue_start(&id, cx),
@@ -744,7 +747,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(rhythm::group_label(tr_f!("Get {name}", name = agent.title()), "", &theme))
+            .child(rhythm::group_label(super::diagnostics_page::kept_told(GET_IT, "name", agent.title()), "", &theme))
             .child(named(
                 controls::settings_card(&theme).child(
                     div()

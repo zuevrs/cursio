@@ -174,6 +174,15 @@ pub(super) fn kept(text: &str) -> &'static str {
     leaked
 }
 
+/// A title made with a value in it (`Get Claude Code`, from the row `Get {name}`), as the `&'static str` that a title is, and told to `i18n::source` with the English that it is in an
+/// English window: the names of the head and of its line are made of that English, and no row of the table can tell a sentence with a value in it back, so a Russian window has the
+/// names that an English one has. `key` is the row of the table and `hole` the name of its one hole.
+pub(super) fn kept_told(key: &'static str, hole: &str, value: &str) -> &'static str {
+    let shown = kept(&crate::i18n::told(key, &[], &[(hole, &value)]));
+    crate::i18n::spoken_as(shown, kept(&key.replace(&format!("{{{hole}}}"), value)));
+    shown
+}
+
 /// What the one search is given for the row of one agent: the words about the agents and the agent's own key (`omp`), kept once for each key.
 fn agent_words(key: &str) -> &'static str {
     kept(&format!("{AGENT_WORDS} {key}"))
