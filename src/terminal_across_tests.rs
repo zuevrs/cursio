@@ -535,6 +535,10 @@ mod heads_tests;
 #[path = "terminal_across_tests/kept_notes_tests.rs"]
 mod kept_notes_tests;
 
+/// The sessions that a Thread went on from are kept with its rows, and a pane that takes its place has them (`fix_continued_session_offered_1128`).
+#[path = "terminal_across_tests/carried_tests.rs"]
+mod carried_tests;
+
 /// The session that a Thread says and the one that the hooks of a screen name are noted as said, for the guess of a screen's session to leave out.
 #[path = "terminal_across_tests/said_tests.rs"]
 mod said_tests;

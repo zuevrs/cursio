@@ -25,6 +25,8 @@ pub const MOST_ROWS: usize = 2_000;
 pub const MOST_BYTES: usize = 4 * 1024 * 1024;
 /// The most files in the folder: the newest are kept.
 pub const MOST_FILES: usize = 200;
+/// The most sessions that a file says its rows carry: a Thread that was continued that many times was not made by hand, and the newest are the ones that a list could offer.
+pub const MOST_CARRIED: usize = 64;
 /// The most bytes that a file is read of: what is over it was not written by this code.
 const READ_AT_MOST: u64 = 2 * MOST_BYTES as u64 + 1024 * 1024;
 /// What this build writes and reads.
@@ -46,6 +48,10 @@ pub struct Kept {
     pub stale: Option<String>,
     /// The rows, each with the agent that said it (`ChatLog::put_by`): the earlier agents' words and the notes between them.
     pub rows: Vec<(Item, String)>,
+    /// The sessions whose whole talk the rows carry, the oldest first: the ones the Thread was continued from (`Terminal::carries_sessions`). A list of earlier
+    /// sessions does not offer them while the Thread is open, as it has what they said already, and offers them again when it is closed. Empty in a file that an
+    /// earlier build wrote (`handoff::sessions_before` reads them out of the pointers among the rows then).
+    pub carried: Vec<String>,
 }
 
 impl Kept {
@@ -91,8 +97,22 @@ impl Kept {
             out.push((Item::Note { text: CUT_NOTE.to_string(), bad: false }, by));
         }
         out.extend(self.rows[from..].iter().cloned());
-        Kept { title: self.title.clone(), pointer: self.pointer.clone(), stale: self.stale.clone(), rows: out }
+        Kept { title: self.title.clone(), pointer: self.pointer.clone(), stale: self.stale.clone(), rows: out, carried: self.carried.clone() }
     }
+}
+
+/// The ids of sessions that are worth a place in a file: each one that can be a session's id (`sessions::valid_session_id`, and no longer than a name is), once,
+/// the newest `MOST_CARRIED` of them. What a file says of them is read by lists that offer sessions, so a word that is no id is none.
+pub fn clean_carried(ids: &[String]) -> Vec<String> {
+    let mut clean: Vec<String> = Vec::new();
+    for id in ids {
+        if crate::sessions::valid_session_id(id) && id.len() <= 200 && !clean.contains(id) {
+            clean.push(id.clone());
+        }
+    }
+    let over = clean.len().saturating_sub(MOST_CARRIED);
+    clean.drain(..over);
+    clean
 }
 
 /// The rows that a switch keeps (`chat_restart::seeded`) in the words of a file. A row of another kind is not kept: a tool, a thought, a plan
@@ -195,6 +215,9 @@ struct File {
     /// Absent in a file that an earlier build wrote (it reads as none), and ignored by a build that does not know it: the version is the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stale: Option<String>,
+    /// The sessions whose talk the rows carry. Absent in a file that an earlier build wrote (it reads as none), and ignored by a build that does not know it: the version is the same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    carried: Vec<String>,
     rows: Vec<Row>,
 }
 
@@ -228,6 +251,7 @@ fn save_in(folder: &Path, session: &str, kept: &Kept, most_files: usize) -> std:
         title: kept.title.clone(),
         pointer: kept.pointer.clone(),
         stale: kept.stale.clone(),
+        carried: clean_carried(&kept.carried),
         rows: kept.rows.iter().filter_map(|(item, by)| Some(Row { by: by.clone(), item: Mirror::of(item)? })).collect(),
     };
     let bytes = serde_json::to_vec(&file).map_err(std::io::Error::other)?;
@@ -261,7 +285,8 @@ fn load_in(folder: &Path, session: &str) -> Option<Kept> {
     if file.version != VERSION || file.session != session {
         return None;
     }
-    let kept = Kept { title: file.title, pointer: file.pointer, stale: file.stale, rows: file.rows.into_iter().map(|row| (row.item.into_item(), row.by)).collect() }.without_repeated_cards();
+    let carried = clean_carried(&file.carried);
+    let kept = Kept { title: file.title, pointer: file.pointer, stale: file.stale, rows: file.rows.into_iter().map(|row| (row.item.into_item(), row.by)).collect(), carried }.without_repeated_cards();
     (!kept.is_empty()).then(|| kept.capped())
 }
 
@@ -295,3 +320,5 @@ pub(crate) fn prune(folder: &Path, most: usize) {
 mod tests;
 #[cfg(test)]
 mod secret_tests;
+#[cfg(test)]
+mod carried_tests;
