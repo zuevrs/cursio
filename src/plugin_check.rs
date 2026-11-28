@@ -219,3 +219,5 @@ mod luau_tests;
 mod example_tests;
 #[cfg(test)]
 mod shipped_tests;
+#[cfg(test)]
+mod scenes_tests;

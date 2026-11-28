@@ -23,23 +23,23 @@ const PICTURES_TOGETHER: u64 = 6 * 1024 * 1024;
 /// The least a picture of a scene is across and down, so that it covers a pane of an ordinary window without being blown up.
 const AT_LEAST: (u32, u32) = (1600, 900);
 
-fn plugins() -> PathBuf {
+pub(super) fn plugins() -> PathBuf {
     crate::testkit::tree::root().join("plugins")
 }
 
 /// The ids that `plugins/SHIPPED` names: one a line, and a line that begins with `#` is a note.
-fn shipped() -> Vec<String> {
+pub(super) fn shipped() -> Vec<String> {
     let list = fs::read_to_string(plugins().join("SHIPPED")).expect("the list of the plugins that the app carries");
     list.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')).map(str::to_string).collect()
 }
 
-fn manifest_of(dir: &Path) -> PluginManifest {
+pub(super) fn manifest_of(dir: &Path) -> PluginManifest {
     validate_staged_plugin(dir, None, MAX_TOTAL_BYTES, MAX_SINGLE_FILE_BYTES).unwrap_or_else(|why| panic!("{}: {why}", dir.display()))
 }
 
 /// What the bundle's script copies of a folder: its manifest, its Luau files (not the ones under `tools`, which holds the scripts that make the pictures) and the files of `img`
 /// that do not begin with a dot.
-fn bundled(from: &Path, to: &Path) {
+pub(super) fn bundled(from: &Path, to: &Path) {
     fn copy(from: &Path, to: &Path, keep: &dyn Fn(&Path) -> bool) {
         fs::create_dir_all(to).expect("the folder");
         for entry in fs::read_dir(from).expect("the folder to copy").flatten() {
