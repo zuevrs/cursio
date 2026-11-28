@@ -1,11 +1,13 @@
-# Scene 13: Settings (a window of their own: `settingsshot` takes their pictures, `render` the first window beside them), every page of its list (Appearance, Notifications, Keyboard, Dictation, Projects, Terminal, Agents, Rail, Tools, Computers, Automations, Cursio plugins, About) and the Customize sheet: a picture of each at its top and, for a page that goes on below the window, pictures further down and at its foot (Keyboard and Terminal are long: every 50th notch of the wheel). The pictures stand on a dark ground (202020), as the window of Windows 11 does.
+# Scene 13: Settings (a window of their own: `settingsshot` takes their pictures, `inwindow main` and `render` the first window beside them), every page of its list (Appearance, Notifications, Keyboard, Dictation, Projects, Terminal, Agents, Rail, Tools, Computers, Automations, Cursio plugins, About) and the Customize sheet: a picture of each at its top and, for a page that goes on below the window, pictures further down and at its foot (Keyboard and Terminal are long: every 50th notch of the wheel). The pictures stand on a dark ground (202020), as the window of Windows 11 does.
 #@ size 1180 760
 #@ config theme = "dark"
 wait 1500
 wait_for dump 20000 project>
 key ctrl-,
 wait 1500
+inwindow main
 render {{OUT}}\first_beside_settings.png
+inwindow auto
 describe {{OUT}}\describe_first.txt
 controls {{OUT}}\controls_list.txt
 dump {{OUT}}\dump.txt

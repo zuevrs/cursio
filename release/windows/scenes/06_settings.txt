@@ -1,11 +1,13 @@
-# Scene 6: Settings (a window of their own: `settingsshot` takes their pictures, `render` the first window beside them) at the page it opens on (Appearance, the first of the list), at Appearance down at its Startup rows, and at the pages of the keys (Shortcuts) and of Dictation.
+# Scene 6: Settings (a window of their own: `settingsshot` takes their pictures, `inwindow main` and `render` the first window beside them) at the page it opens on (Appearance, the first of the list), at Appearance down at its Startup rows, and at the pages of the keys (Shortcuts) and of Dictation.
 #@ size 1180 760
 #@ config theme = "dark"
 wait 1500
 wait_for dump 20000 project>
 key ctrl-,
 wait 1500
+inwindow main
 render {{OUT}}\first_beside_settings.png
+inwindow auto
 describe {{OUT}}\describe_first.txt
 controls {{OUT}}\controls_first.txt
 dump {{OUT}}\dump.txt
