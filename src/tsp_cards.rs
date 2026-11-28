@@ -9,8 +9,6 @@
 //! back into the pty; `Stop` / cancel writes `Command::Cancel` before falling
 //! back to `SIGINT`. Active `Node` items anchored to terminal rows project
 //! into collapsible native header cards in the terminal view.
-// dead-allow: TSP is in progress and its pieces are wired as it grows
-#![allow(dead_code)]
 
 use crate::acp::plan::{Phase, Todo, TodoStatus};
 use crate::tsp::{Ask, AskAction, AskOption};
@@ -818,14 +816,6 @@ fn preview_first_line(text: &str) -> Option<String> {
     if line.chars().nth(48).is_none() { Some(line.to_string()) } else { Some(format!("{}\u{2026}", crate::graphemes::head(line, 48))) }
 }
 
-/// Projects all nodes in a slice into [`Card`] descriptors. Zero-cost when `nodes` is empty.
-pub fn project_nodes(nodes: &[Node]) -> Vec<Card> {
-    if nodes.is_empty() {
-        return Vec::new();
-    }
-    nodes.iter().map(Node::card).collect()
-}
-
 /// Per-terminal `OSC 7770` session state: tracks active and finished [`Node`]s,
 /// the current [`Ask`], and whether a `Command::Cancel` is in flight.
 #[derive(Clone, Debug, Default)]
@@ -837,23 +827,10 @@ pub struct Session {
     cancel_pending: bool,
     current_task: Option<String>,
     current_activity: Option<String>,
-    last_status: Option<NodeStatus>,
     next_seq: usize,
 }
 
-/// Alias for [`Session`] used by card-store callers and protocol tests.
-pub type CardStore = Session;
-
 impl Session {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Recorded TSP nodes in terminal order.
-    pub fn nodes(&self) -> &[Node] {
-        &self.nodes
-    }
-
     pub fn node_count(&self) -> usize {
         self.nodes.len()
     }
@@ -874,10 +851,6 @@ impl Session {
             .sum();
         let ask_bytes = self.ask.as_ref().map_or(0, |a| a.question.len());
         node_bytes + ask_bytes
-    }
-
-    pub fn nodes_mut(&mut self) -> &mut [Node] {
-        &mut self.nodes
     }
 
     pub fn is_empty(&self) -> bool {
@@ -906,10 +879,6 @@ impl Session {
         self.trusted = trusted;
     }
 
-    pub fn is_trusted(&self) -> bool {
-        self.trusted
-    }
-
     /// Clears any pending ask, activity, and running task state when a foreground shell command finishes.
     pub fn finish_shell_command(&mut self) {
         self.ask = None;
@@ -930,18 +899,6 @@ impl Session {
 
     pub fn clear_ask(&mut self) {
         self.ask = None;
-    }
-
-    pub fn cancel_pending(&self) -> bool {
-        self.cancel_pending
-    }
-
-    pub fn mark_cancel_sent(&mut self) {
-        self.cancel_pending = true;
-    }
-
-    pub fn clear_cancel_pending(&mut self) {
-        self.cancel_pending = false;
     }
 
     /// Resets the session state when a terminal process exits.
@@ -972,13 +929,10 @@ impl Session {
         self.current_activity.as_deref()
     }
 
-    pub fn last_status(&self) -> Option<NodeStatus> {
-        self.last_status
-    }
-
-    /// Projects active/recorded nodes into [`Card`] descriptors. Returns an empty Vec without allocating when empty.
+    /// The card of every node, for the tests.
+    #[cfg(test)]
     pub fn cards(&self) -> Vec<Card> {
-        project_nodes(&self.nodes)
+        self.nodes.iter().map(Node::card).collect()
     }
 
     /// Projects only the nodes visible inside the `[0, rows)` viewport at `(display_offset, history_size)` into
@@ -1024,11 +978,6 @@ impl Session {
         self.nodes.push(node);
     }
 
-    /// Applies an [`Event`] at line `0`.
-    pub fn apply(&mut self, event: Event) {
-        self.apply_at(event, 0);
-    }
-
     /// Applies an [`Event`] anchored to terminal grid `line`.
     pub fn apply_at(&mut self, event: Event, line: i32) {
         if matches!(event, Event::Ask { .. }) && !self.trusted && !self.has_running_task() {
@@ -1043,7 +992,6 @@ impl Session {
                 if !title.is_empty() {
                     self.current_task = Some(title.clone());
                 }
-                self.last_status = Some(NodeStatus::Running);
                 if let Some(Node::TaskRun { title: t, status, line: l, .. }) =
                     self.nodes.iter_mut().find(|n| matches!(n, Node::TaskRun { id: existing, .. } if existing == &id))
                 {
@@ -1068,7 +1016,6 @@ impl Session {
                 self.cancel_pending = false;
                 self.ask = None;
                 self.current_activity = None;
-                self.last_status = Some(status);
                 let target = self.nodes.iter_mut().rev().find(|n| match n {
                     Node::TaskRun { id: existing, status: s, .. } => {
                         if id.is_empty() {
@@ -1395,7 +1342,7 @@ mod tests {
 
     #[test]
     fn session_tracks_nodes_anchored_to_lines_and_projects_cards() {
-        let mut session = Session::new();
+        let mut session = Session::default();
         assert!(session.is_empty());
         assert!(session.cards().is_empty());
 
@@ -1493,17 +1440,6 @@ mod gui {
     };
 
     impl TerminalView {
-        /// Toggles whether native TSP node cards are shown in this terminal view.
-        pub fn toggle_tsp_cards(&mut self, cx: &mut Context<Self>) -> bool {
-            let next = self.terminal.update(cx, |terminal, cx| {
-                terminal.tsp_cards = !terminal.tsp_cards;
-                cx.notify();
-                terminal.tsp_cards
-            });
-            cx.notify();
-            next
-        }
-
         /// Toggles the collapsed state of a TSP node card by `id`.
         pub fn toggle_tsp_node(&mut self, id: &str, cx: &mut Context<Self>) {
             self.terminal.update(cx, |terminal, cx| {
@@ -1730,9 +1666,8 @@ mod blocks_tests {
 
     #[test]
     fn tsp_node_cards_project_tool_subtask_plan_and_stay_zero_cost_when_empty() {
-        let mut session = Session::new();
+        let mut session = Session::default();
         assert!(session.is_empty());
-        assert!(project_nodes(session.nodes()).is_empty());
 
         // ToolRun card: tool name, status badge, elapsed time, Copy Output / Collapse state
         session.apply_at(
@@ -1802,7 +1737,7 @@ mod blocks_tests {
 
     #[test]
     fn stop_bytes_sends_cancel_osc_7770_before_falling_back_to_sigint() {
-        let mut session = Session::new();
+        let mut session = Session::default();
         session.apply_at(Event::TaskStart { id: "task-1".into(), title: "Build".into() }, 0);
         assert_eq!(session.next_stop_bytes(), Command::Cancel.encode());
         // Streaming thinking/tool events while cancel is pending must not reset `cancel_pending`,
@@ -1825,19 +1760,19 @@ mod blocks_tests {
             },
             2,
         );
-        assert!(session.cancel_pending());
+        assert!(session.cancel_pending);
         assert_eq!(session.next_stop_bytes(), b"\x03".to_vec());
 
         // Starting a new task resets `cancel_pending`.
         let _ = session.next_stop_bytes();
-        assert!(session.cancel_pending());
+        assert!(session.cancel_pending);
         session.apply_at(Event::TaskStart { id: "task-2".into(), title: "Next".into() }, 3);
-        assert!(!session.cancel_pending());
+        assert!(!session.cancel_pending);
     }
 
     #[test]
     fn untrusted_session_rejects_bare_ask_and_visible_cards_tracks_scroll_without_cloning_outputs() {
-        let mut session = Session::new();
+        let mut session = Session::default();
         let ask_ev = parse_osc(
             r#"7770;{"type":"ask","id":"spoof-1","kind":"confirm","title":"Spoofed confirm?"}"#,
         )

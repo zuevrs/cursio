@@ -10,7 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Total `allow(dead_code)` attributes allowed across `src/`. The budget only goes down.
-const DEAD_CODE_CAP: usize = 5;
+const DEAD_CODE_CAP: usize = 4;
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else { return };

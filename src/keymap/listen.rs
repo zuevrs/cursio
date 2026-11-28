@@ -30,7 +30,7 @@ use std::cell::{Cell, RefCell};
 use std::time::Instant;
 
 /// The app has the interceptor.
-struct Listening(#[allow(dead_code)] Subscription);
+struct Listening { _subscription: Subscription }
 
 impl Global for Listening {}
 
@@ -116,7 +116,7 @@ pub fn install(cx: &mut App) {
             cx.stop_propagation();
         }
     });
-    cx.set_global(Listening(subscription));
+    cx.set_global(Listening { _subscription: subscription });
     // The two entries that turn a key mode on and off (`modes.rs`) name no command of a pane or of the window, so the app answers them, once, for
     // whichever window has the keyboard (a key, the palette's line and the chip all reach it with `dispatch_action`).
     cx.on_action(|action: &EnterKeyMode, cx| {
