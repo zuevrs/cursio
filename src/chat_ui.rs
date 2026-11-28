@@ -1391,6 +1391,8 @@ pub struct ChatView {
     this_mac: String,
     /// What is offered for the word that is being written, if there is a word to complete.
     offering: Option<Offering>,
+    /// What the last frame read of where the field drew the word that is being completed (`view_offers.rs`): none while no list is open, and `Some(None)` where the field had not drawn the word yet.
+    offers_read: std::cell::Cell<Option<Option<field::offers_at::Typed>>>,
     /// The sheet of omp's settings over this thread, while it is open (see `omp_settings`).
     omp_sheet: Option<omp_settings::Open>,
     /// The picker over this Thread (omp's sessions, its models), while it is open (see `omp_sheets`).
@@ -2181,6 +2183,7 @@ impl ChatView {
             machine: None,
             this_mac: crate::sidebar::this_mac().to_string(),
             offering: None,
+            offers_read: std::cell::Cell::new(None),
             omp_sheet: None,
             picker_sheet: None,
             refused_open: None,

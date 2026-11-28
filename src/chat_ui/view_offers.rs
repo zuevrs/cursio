@@ -1,5 +1,7 @@
+use super::field::offers_at;
 use super::*;
 use crate::widgets::TipBeside as _;
+use gpui_kit::{Edges, anchored, deferred, point};
 
 /// How many chips the row of suggestions has at the most: three files, or two files and the command that failed (`active_suggestions`).
 const CHIPS_MOST: usize = 3;
@@ -52,20 +54,16 @@ pub(super) const POPOVER_WIDTH: f32 = 300.0;
 const HEAD_ROW: f32 = S1 + 1.0 + super::newroom::SMALL_LINE;
 
 /// What the list of offers is made of: a list of step 1 with the corner of a popup (`design::POP.list().popup()`: `R_POPUP`, 16, the rung that his A1065a-b gave to the list of offers over a
-/// Thread's field, where Cursor's typeahead has 12 and the ladder has no rung there), 4 round its rows, the tight shadow and the one ring, `POPOVER_WIDTH` wide at the field's left edge, `S2` over
-/// the card and its `lift`, its rows in a column 1 point apart. It floats: nothing under it moves when it comes or goes.
+/// Thread's field, where Cursor's typeahead has 12 and the ladder has no rung there), 4 round its rows, the tight shadow and the one ring, its rows in a column 1 point apart. It floats:
+/// nothing under it moves when it comes or goes.
+fn list_body(theme: &Theme) -> gpui_kit::Div {
+    named(div(), || "chat-offers".to_string()).flex().flex_col().gap(px(1.0)).elevated(theme, design::POP.list().popup())
+}
+
+/// The list where the field has not drawn the word that is completed yet (the first frame of a word that was typed in it): `POPOVER_WIDTH` wide at the field's left edge, `S2` over the card
+/// and its `lift`. The frame after has the word's place and the list stands there (`field::offers_at`).
 pub(super) fn list_frame(theme: &Theme, lift: f32) -> gpui_kit::Div {
-    named(div(), || "chat-offers".to_string())
-        .absolute()
-        .left(px(0.0))
-        .w(px(POPOVER_WIDTH))
-        .max_w_full()
-        .bottom(relative(1.0))
-        .mb(px(S2 + lift))
-        .flex()
-        .flex_col()
-        .gap(px(1.0))
-        .elevated(theme, design::POP.list().popup())
+    list_body(theme).absolute().left(px(0.0)).w(px(POPOVER_WIDTH)).max_w_full().bottom(relative(1.0)).mb(px(S2 + lift))
 }
 
 /// How tall the list of offers is, in design points, for the rows it shows, the heads over parts of them and the row of `Manage skills` that the `/` list ends in: the panel's room round
@@ -751,12 +749,13 @@ impl ChatView {
         self.offering.as_ref().map(|offering| (offering.rows.iter().map(Offer::title).collect(), offering.at))
     }
 
-    /// The list of offers: a small popover at the field's left edge (`list_frame`) and not a panel as wide as the card, its rows the height of Cursor's typeahead, the kind of a row
+    /// The list of offers: a small popover at the word that is being completed (`field::offers_at`) and not a panel as wide as the card, its rows the height of Cursor's typeahead, the kind of a row
     /// told by its picture and the sentence of what it does by the picked row alone (`Offer::note_shown`), no line of keys under them, the first row picked. It floats, 8 points
     /// over what is highest of what stands on the card; `lift` is how high the row of pills stands over the card's top edge (none where there is no row), which the list clears.
-    pub(super) fn offers_list(&self, lift: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn offers_list(&self, lift: f32, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Some(offering) = self.offering.as_ref() else {
             forget_named("chat-offers");
+            self.offers_read.set(None);
             return None;
         };
         let theme = self.theme;
@@ -866,10 +865,69 @@ impl ChatView {
             .into_any_element());
         }
         // No line of keys at the foot: Cursor's list has none, and the keys (the arrows, Return and Tab, Escape) do what they always did.
-        let list = list_frame(&theme, lift).children(rows).children(manage);
-        // It comes up two points from below in 100 ms (`design::motion::POP_IN`), as what pops up beside the thing that asked for it does: the box stands on its foot, so it is
-        // lowered by taking from its margin.
-        Some(super::motion::pop_in(super::motion::tray_moves(), list, "chat-offers-in", move |list, below| list.mb(px(S2 + lift - below))))
+        // It comes up two points from below in 100 ms (`design::motion::POP_IN`), as what pops up beside the thing that asked for it does.
+        let reach_top = self.spans.borrow().top();
+        let pane = self.spans.borrow().sides().or_else(|| self.field_sides(cx));
+        // The field draws a word in the frame after it was typed, so what it says in this frame is what the frame before drew: where it is not what the last frame read, the list is drawn again
+        // (the first frames of a list are clear still, as it comes, and the place is right by the second).
+        let read = self.typed_word(offering, cx);
+        if self.offers_read.replace(Some(read)) != Some(read) {
+            cx.notify();
+        }
+        let Some(((typed, pane), height)) = read.zip(pane).zip(self.open_list_height()) else {
+            // The box stands on its foot, so it is lowered by taking from its margin.
+            let list = list_frame(&theme, lift).children(rows).children(manage);
+            return Some(super::motion::pop_in(super::motion::tray_moves(), list, "chat-offers-in", move |list, below| list.mb(px(S2 + lift - below))));
+        };
+        // At the word that is being completed, as Cursor's typeahead stands at the box of the typed `@` (`field::offers_at`): its left edge is the word's, it stands over the line where the room
+        // over it allows and under it where not, and it keeps inside the pane and the window.
+        let place = offers_at::place(
+            typed,
+            (crate::scale::lens(POPOVER_WIDTH), crate::scale::lens(height)),
+            pane,
+            (reach_top, f32::from(window.viewport_size().height)),
+            crate::scale::lens(S2),
+            crate::scale::lens(S2),
+        );
+        let list = list_body(&theme).w(crate::scale::raw(place.width)).children(rows).children(manage);
+        // A word on the first line: the list stands over the card where it always stood, in the frame of the card's own layout, and not at the place where the field drew the letter in the frame
+        // before, so that it goes with a field that glides (`newroom`: forty points in one frame at the start of it); only its left edge is the word's.
+        let card_left = self.field_sides(cx).map(|(left, _)| left);
+        if let (true, Some(card_left)) = (typed.first_line, card_left) {
+            let list = list.absolute().left(crate::scale::raw(place.left - card_left)).bottom(relative(1.0)).mb(px(S2 + lift));
+            return Some(super::motion::pop_in(super::motion::tray_moves(), list, "chat-offers-in", move |list, below| list.mb(px(S2 + lift - below))));
+        }
+        // It is lowered (raised, where it stands under the line) by `below` points as it comes, and is drawn over the cards of the foot.
+        let rise = if place.below { -1.0 } else { 1.0 };
+        let list = super::motion::pop_in(super::motion::tray_moves(), list, "chat-offers-in", move |list, below| list.relative().top(px(rise * below)));
+        let corner = if place.below { Anchor::TopLeft } else { Anchor::BottomLeft };
+        // The window's margin is kept at the sides and the foot; at the top the list may end at the head of the pane, which is where the rule that brings a field of an empty Thread down
+        // (`newroom`) lets a list reach, and a margin there would push the list onto the card that it stands over.
+        let margins = Edges { top: px(0.0), right: px(S2), bottom: px(S2), left: px(S2) };
+        Some(
+            deferred(anchored().position(point(crate::scale::raw(place.left), crate::scale::raw(place.edge))).anchor(corner).snap_to_window_with_margin(margins).child(list))
+                .with_priority(1)
+                .into_any_element(),
+        )
+    }
+
+    /// Where the left and the right of the field's text are, with the room of the card round it, in the window's points: the pane that the list of offers keeps inside of where the Thread has
+    /// no list of rows that says it (a Thread that has not begun).
+    fn field_sides(&self, cx: &App) -> Option<(f32, f32)> {
+        let text = self.composer.read(cx).text_bounds()?;
+        let around = crate::scale::lens(S3);
+        Some((f32::from(text.left()) - around, f32::from(text.right()) + around))
+    }
+
+    /// Where the field drew the first letter of the word that is completed (the `@` or the `/`) and the line it stands on, in the window's points, or none while the field has not drawn it
+    /// (a word typed in this frame is drawn in the next).
+    fn typed_word(&self, offering: &Offering, cx: &App) -> Option<offers_at::Typed> {
+        let field = self.composer.read(cx);
+        let start = offering.word.range.start;
+        let letter = field.range_to_bounds(&(start..start + 1))?;
+        let text = field.text_bounds()?;
+        let (top, bottom) = (f32::from(letter.origin.y), f32::from(letter.origin.y + letter.size.height));
+        Some(offers_at::Typed { left: f32::from(letter.origin.x), top, bottom, first_line: top - f32::from(text.origin.y) < bottom - top })
     }
 
     /// Asks which files are to go along with the next message.
