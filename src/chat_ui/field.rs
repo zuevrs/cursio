@@ -23,7 +23,7 @@ use gpui_kit::svg;
 
 // Where the list of offers stands: at the word that is completed.
 pub(in crate::chat_ui) mod offers_at;
-// What the field looks like while the agent works: the step its fill takes back and the share of the full ink that each part of its chrome is drawn in.
+// What the field looks like while the agent works: the share of the full ink that each part of its chrome is drawn in (its fill does not change).
 pub(in crate::chat_ui) mod working;
 
 /// How many rows of text the field has when nothing is written, and the most that it grows to (as many as `MOST_HEIGHT` holds); past that the text scrolls inside. A pane that is not

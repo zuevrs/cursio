@@ -583,11 +583,8 @@ fn what_is_typed_reads_on_the_field_in_every_look_and_the_library_draws_it_in_th
         for scheme in schemes::all() {
             let theme = Theme::from_scheme(scheme);
             let ink = gpui_kit::Hsla { a: 1.0, ..theme.text };
-            for (what, ground) in [
-                ("at rest", theme.field_ground()),
-                ("while the agent works", crate::chat_ui::field::working::fill_of(theme, true)),
-                ("at rest, as the card of a look is filled", crate::chat_ui::field::working::fill_of(theme, false)),
-            ] {
+            // The box is filled the same while the agent works (`field_filled`), so there is the one ground.
+            for (what, ground) in [("at rest and while the agent works", theme.field_ground())] {
                 let reads = contrast(ink, gpui_kit::Hsla { a: 1.0, ..ground });
                 assert!(reads >= READABLE, "{}: what is typed reads {reads:.2} on the field {what}, least {READABLE}", scheme.name);
             }
