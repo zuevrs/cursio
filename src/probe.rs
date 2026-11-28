@@ -396,34 +396,45 @@ pub fn window_of(name: &str) -> Option<u64> {
     with_seen(|seen| seen.get(name).and_then(|at| at.7).map(|(window, _)| window))
 }
 
+/// Whether the window that painted this name is the one beside the window whose frame is open. A sweep by name is made by the window that draws, for the names it may have painted, and the
+/// settings are a window of their own beside the first with names that begin as the first window's do (`terminal-scrollbar-always` and `terminal-scrollbar`, `tabs-fill` and `tabs-`,
+/// `files-machine-0` and `files-`, `card-usage-30d` and `card-`): the first window's sweep must not take what the settings painted a moment before. Where no frame is open (a window test
+/// draws by itself), or where no frame stamped the name, nothing is beside and the sweep takes it, as it always did.
+#[cfg(feature = "offscreen")]
+fn painted_beside(at: &Seen) -> bool {
+    matches!((stamp(), at.7), (Some((open, _)), Some((owner, _))) if owner != open)
+}
+
 /// The same for the controls whose names start with this: they are about to
-/// be drawn again, or not at all.
+/// be drawn again, or not at all. Where a frame is open the names of the window beside it stay (`painted_beside`), as in `forget`.
 pub fn forget_named(prefix: &str) {
     #[cfg(feature = "offscreen")]
-    with_seen(|seen| seen.retain(|name, _| !name.starts_with(prefix)));
+    with_seen(|seen| seen.retain(|name, at| !name.starts_with(prefix) || painted_beside(at)));
     #[cfg(not(feature = "offscreen"))]
     let _ = prefix;
 }
 
 /// The control of exactly this name is not drawn now: it is not where it was. (`forget_named` takes every name that begins with
-/// its argument, and `pane-proc-1` is the beginning of `pane-proc-10`.)
+/// its argument, and `pane-proc-1` is the beginning of `pane-proc-10`.) A name that the window beside painted is that window's (`tooltip` is one that both paint).
 pub fn forget_exact(name: &str) {
     #[cfg(feature = "offscreen")]
     with_seen(|seen| {
-        seen.remove(name);
+        if seen.get(name).is_some_and(|at| !painted_beside(at)) {
+            seen.remove(name);
+        }
     });
     #[cfg(not(feature = "offscreen"))]
     let _ = name;
 }
 
 /// The controls of the tabs (`tab-3`, `tab-disc-3-0`, `tab-more-3`): a tab that is gone must not be
-/// found where it was. Other names that begin with `tab-` are not theirs.
+/// found where it was. Other names that begin with `tab-` are not theirs, and the window beside keeps its own (`painted_beside`).
 pub fn forget_tabs() {
     #[cfg(feature = "offscreen")]
     with_seen(|seen| {
-        seen.retain(|name, _| {
+        seen.retain(|name, at| {
             let numbered = name.strip_prefix("tab-").is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()));
-            !(numbered || name.starts_with("tab-disc-") || name.starts_with("tab-more-"))
+            !(numbered || name.starts_with("tab-disc-") || name.starts_with("tab-more-")) || painted_beside(at)
         });
     });
 }
@@ -729,6 +740,77 @@ mod tests {
         // The end of a frame that was never begun takes nothing.
         end_frame();
         assert_eq!(centre("pill-dot"), Some((220.0, 18.0)));
+    }
+
+    /// A window that sweeps names by their beginning sweeps its own. The settings are a window of their own beside the first, and a name of theirs begins as one of the first window's can:
+    /// the Terminal page's `terminal-scrollbar-always` with the `terminal-scrollbar` that a pane takes out of the list when its bar is not drawn, `tabs-fill` with `tabs-`, the Computers
+    /// page's `files-machine-0` with `files-`, the Usage page's `card-usage-30d` with `card-`. A scripted step for the settings draws the first window after them, so its sweep took their names
+    /// and `ctl terminal-scrollbar-always` found no control (the scripts of the Terminal, Rail, Tabs, Computers and Usage pages were red on it). Inside a frame a sweep takes the names of that
+    /// frame's window and those that no frame stamped, by its beginning, by one exact name (`tooltip` is painted by both windows) and as the tabs'; with no frame open (a window test draws
+    /// by itself) it takes every name, as it always did.
+    #[test]
+    fn a_sweep_of_names_by_their_beginning_takes_the_names_of_its_own_window_and_not_of_the_one_beside() {
+        let _guard = lock_window();
+        let at = |x: f32| gpui_kit::Bounds {
+            origin: gpui_kit::point(gpui_kit::px(x), gpui_kit::px(8.0)),
+            size: gpui_kit::size(gpui_kit::px(40.0), gpui_kit::px(20.0)),
+        };
+        // The settings are window 2 and are drawn first; window 1 has the bar of a pane, the hide mark of its tabs, a file row and a card.
+        begin_frame(2);
+        note("terminal-scrollbar-always", at(10.0));
+        note("tabs-fill", at(60.0));
+        note("files-machine-0", at(110.0));
+        note("card-usage-30d", at(160.0));
+        note("tab-1", at(210.0));
+        end_frame();
+        begin_frame(1);
+        note("terminal-scrollbar", at(300.0));
+        note("tabs-hide-mark", at(350.0));
+        note("file-row-0", at(400.0));
+        note("card-top", at(450.0));
+        note("tab-0", at(500.0));
+        end_frame();
+        // The next frame of window 1 paints none of its own, and sweeps their beginnings: its names go, the settings' stay.
+        begin_frame(1);
+        forget_named("terminal-scrollbar");
+        forget_named("tabs-");
+        forget_named("file-");
+        forget_named("files-");
+        forget_named("card-");
+        forget_tabs();
+        end_frame();
+        let first: Vec<_> = ["terminal-scrollbar", "tabs-hide-mark", "file-row-0", "card-top", "tab-0"].map(centre).into();
+        assert_eq!(first, [None; 5], "a window's sweep takes its own names: {}", all());
+        let settings: Vec<_> = ["terminal-scrollbar-always", "tabs-fill", "files-machine-0", "card-usage-30d", "tab-1"].map(centre).into();
+        assert_eq!(
+            settings,
+            [Some((30.0, 18.0)), Some((80.0, 18.0)), Some((130.0, 18.0)), Some((180.0, 18.0)), Some((230.0, 18.0))],
+            "a sweep in the first window leaves what the settings window painted: {}",
+            all()
+        );
+        // A name with no frame (painted between two frames) is nobody's, and the sweep of a window takes it.
+        note("tabs-hide-always", at(550.0));
+        begin_frame(1);
+        forget_named("tabs-");
+        end_frame();
+        assert_eq!(centre("tabs-hide-always"), None);
+        assert_eq!(centre("tabs-fill"), Some((80.0, 18.0)));
+        // With no frame open every window's names go, as a window test that draws by itself has always had them go.
+        forget_named("tabs-");
+        assert_eq!(centre("tabs-fill"), None);
+        assert_eq!(centre("terminal-scrollbar-always"), Some((30.0, 18.0)));
+        // A name that both windows paint (`tooltip`) belongs to the one that painted it last: the other window's sweep of that exact name leaves it, and its own takes it.
+        begin_frame(2);
+        note("tooltip", at(600.0));
+        end_frame();
+        begin_frame(1);
+        forget_exact("tooltip");
+        end_frame();
+        assert_eq!(centre("tooltip"), Some((620.0, 18.0)), "the first window's sweep of an exact name leaves the settings' tooltip");
+        begin_frame(2);
+        forget_exact("tooltip");
+        end_frame();
+        assert_eq!(centre("tooltip"), None);
     }
 }
 
