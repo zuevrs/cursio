@@ -1143,29 +1143,6 @@ pub(crate) fn format_merged_child_reports(reports: &[ChildReport], dropped: usiz
     append_dropped_notice(base, dropped)
 }
 
-/// Merges child reports whose timestamps fall within `REPORT_MERGE_WINDOW` (2 s) of the first report in a batch.
-#[cfg(test)]
-pub(crate) fn merge_child_reports(reports: &[ChildReport], mut dropped: usize) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < reports.len() {
-        let first = &reports[i];
-        let mut end = i + 1;
-        if matches!(first.state, AgentState::Done | AgentState::Error) {
-            while end < reports.len()
-                && matches!(reports[end].state, AgentState::Done | AgentState::Error)
-                && reports[end].at.saturating_duration_since(first.at) <= REPORT_MERGE_WINDOW
-            {
-                end += 1;
-            }
-        }
-        out.push(format_merged_child_reports(&reports[i..end], dropped));
-        dropped = 0;
-        i = end;
-    }
-    out
-}
-
 /// Fallback `[cursio]` report text for a `SubagentWake` whose `report` field was omitted.
 pub(crate) fn format_wake_fallback(wake: &wire::SubagentWake) -> String {
     if let Some(report) = &wake.report {
@@ -10625,53 +10602,6 @@ sleep 6
         let cut_single = clean_report_excerpt(&single_long);
         assert_eq!(cut_single.chars().count(), REPORT_MAX_CHARS);
         assert!(cut_single.ends_with('\u{2026}'));
-
-        // Multiple children finishing within 2 s merge into `[cursio] N agents finished: ...`,
-        // while a child finishing > 2 s later becomes a separate message.
-        let batch = vec![
-            ChildReport {
-                child_pane: 7,
-                child_name: "codex".into(),
-                state: AgentState::Done,
-                duration: Duration::from_secs(12),
-                detail: "first done".into(),
-                at: now,
-                folder: None,
-                said: None,
-                wait: None,
-            },
-            ChildReport {
-                child_pane: 8,
-                child_name: "claude".into(),
-                state: AgentState::Error,
-                duration: Duration::from_secs(18),
-                detail: "second failed".into(),
-                at: now + Duration::from_millis(1500),
-                folder: None,
-                said: None,
-                wait: None,
-            },
-            ChildReport {
-                child_pane: 9,
-                child_name: "pi".into(),
-                state: AgentState::Done,
-                duration: Duration::from_secs(30),
-                detail: "third later".into(),
-                at: now + Duration::from_millis(2500),
-                folder: None,
-                said: None,
-                wait: None,
-            },
-        ];
-        let merged = merge_child_reports(&batch, 2);
-        assert_eq!(merged.len(), 2);
-        assert!(merged[0].starts_with("[cursio] 2 agents finished: pane 7 (codex) finished in 12s."));
-        assert!(merged[0].contains("pane 8 (claude) failed in 18s:"));
-        assert!(merged[0].ends_with("(+2 earlier reports dropped)"));
-        assert_eq!(
-            merged[1],
-            "[cursio] pane 9 (pi) finished in 30s. Its last answer: \"third later\" (read all of it: cursio read 9)"
-        );
     }
 
     #[test]
