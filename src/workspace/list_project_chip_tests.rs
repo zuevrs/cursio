@@ -97,7 +97,12 @@ fn the_list_has_the_strips_chip_in_a_second_row_and_its_menu_leaves_only_the_tab
         (at_rest, chip(cx, handle)[2])
     };
     assert!(list_with_alpha < list_at_rest, "`alpha` is shorter than `All projects`: {list_with_alpha} {list_at_rest}");
-    assert_eq!((strip_at_rest, strip_with_alpha), (list_at_rest, list_with_alpha), "the strip's chip and the list's chip are the same chip");
+    // MENDED to the new fact (rule 8; `pack_horizontal_bar_like_rex_1127`, his A1146c/g): the strip's chip is a capsule with its own room before the words (`controls::CAPSULE_ROOM`) and the list's chip is the
+    // control's box, so the two are not as wide as each other any more (a width is a pin of look). What is the same is the words, and what they add to the width is: the same in both.
+    assert!(
+        ((strip_at_rest - strip_with_alpha) - (list_at_rest - list_with_alpha)).abs() < 0.5,
+        "the strip's chip and the list's chip say the same words: {strip_at_rest} {strip_with_alpha} {list_at_rest} {list_with_alpha}"
+    );
 }
 
 /// The menu is taken from the chip that was pressed: a list at the right has its chip at the right edge, and the menu begins there, not at the strip's left edge.

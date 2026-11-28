@@ -38,9 +38,9 @@ fn everything_that_is_pressed_in_the_bar_is_one_height_on_one_centre_line(cx: &m
         let rows = crate::design::top_row();
         let centre = rows.strip.row / 2.0;
         for (name, spot) in &drawn {
-            // DELETED (rule 8, a pin of look; `pack_horizontal_bar_like_rex_1127`, his A1146c/g: one chip shape in the bar): the project pill's height. It is a capsule of the strip's chip, as the tabs are, and no
-            // longer a button of `CONTROL`; what stays for it is the centre line below.
-            let height = if name.starts_with("tab-") { Some(rows.strip.chip) } else if *name == "strip-scope-chip" { None } else { Some(rhythm::CONTROL) };
+            // DELETED (rule 8, a pin of look; `pack_horizontal_bar_like_rex_1127`, his A1146c/g: one chip shape in the bar): the height of the project pill and of the chip of the list of tabs. They are capsules
+            // of the strip's chip, as the tabs are, and no longer buttons of `CONTROL`; what stays for them is the centre line below.
+            let height = if name.starts_with("tab-") { Some(rows.strip.chip) } else if matches!(*name, "strip-scope-chip" | "tabs-all") { None } else { Some(rhythm::CONTROL) };
             if let Some(height) = height {
                 assert!((spot[3] - height).abs() <= 0.5, "at {width} {name} is {} high, its height in the bar is {height}", spot[3]);
             }
