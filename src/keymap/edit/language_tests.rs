@@ -29,13 +29,14 @@ fn a_line_about_a_command_that_is_none_is_one_sentence_with_the_id_put_in_as_the
 fn a_line_that_names_the_two_commands_of_one_key_says_each_of_them_in_the_words_of_the_window() {
     // New tab is given the key of Reopen closed tab.
     let mine = file_of(&[("new-tab", &["cmd-shift-t"])]);
-    let clash = |lines: Vec<String>| lines.into_iter().find(|line| line.contains("both have")).expect("the two commands that have one key are told");
-    let english = clash(problems(&mine));
+    let clash = |lines: Vec<String>, marker: &str| lines.into_iter().find(|line| line.contains(marker)).expect("the two commands that have one key are told");
+    let english = clash(problems(&mine), "both have");
     assert!(english.starts_with("New tab and Reopen closed tab both have "), "{english}");
     assert!(english.ends_with(": only one of them runs"), "{english}");
 
     let _speaking = i18n::forced::speak(Lang::Ru);
-    let russian = clash(problems(&mine));
+    // Mended to the new fact: the sentence has its row now, so the Russian line is found by the command that it names and not by the English `both have`.
+    let russian = clash(problems(&mine), "Вернуть закрытую вкладку");
     assert!(russian.contains("Вернуть закрытую вкладку"), "the command that the table has words for is said in them: {russian}");
     assert!(!russian.contains("Reopen closed tab"), "{russian}");
     // The key is drawn as it was, and no line is lost or doubled by the words.

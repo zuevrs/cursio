@@ -4822,7 +4822,7 @@ What you change shows here, to review and commit	Здесь видно, что �
 Undo works without it. Run git init in this folder to start one	Отмена работает и без репозитория. Выполните git init в этой папке, чтобы завести его
 Go to a Project	Перейти к проекту
 Your agents' sessions show here, to open again	Здесь появятся сессии ваших агентов, чтобы открыть их снова
-Retry	Повторить
+Retry	Повторить попытку
 Load	Загрузить
 Couldn’t load {names} sessions	Не удалось загрузить сессии: {names}
 {name} did not list its sessions	{name} не вернул список своих сессий
@@ -4949,7 +4949,7 @@ Puts {name} with line {line} on the prompt of the agent in front. Nothing is sen
 Add lines {first}–{last}	Добавить строки {first}–{last}
 Add lines {first}–{last} to the prompt	Добавить строки {first}–{last} в промпт
 Puts {name} with lines {first}–{last} on the prompt of the agent in front. Nothing is sent: add your question, then send it	Кладёт {name} со строками {first}–{last} в промпт переднего агента. Ничего не отправляется: допишите вопрос и отправьте
-Add to the prompt	Добавить в промпт
+Add to the prompt	Добавить к промпту
 Puts {name} on the prompt of the agent in front. Nothing is sent. Click a line number to add lines, Shift for a run	Кладёт {name} в промпт переднего агента. Ничего не отправляется. Нажмите на номер строки, чтобы добавить строки, с Shift — целый диапазон
 # src/workspace/card/preview/at_line.rs
 That file is not in the project that the Files panel shows	Этого файла нет в проекте, который показывает панель файлов
@@ -4986,7 +4986,7 @@ The file as it is written, with the numbers of its lines	Файл как он н
 Show as table	Показать как таблицу
 The rows and columns of the file, with its head at the top	Строки и столбцы файла, заголовок сверху
 # src/workspace/card/review_ask.rs
-Ask the agent	Спросить агента
+Ask the agent	Спросить у агента
 Each ask goes on the agent’s line: read it, add to it, then send	Каждый запрос попадает в строку агента: прочитайте, дополните и отправьте
 Goes on the agent’s line	Попадает в строку агента
 Review these changes	Проверить эти изменения
@@ -4994,7 +4994,7 @@ Review these changes	Проверить эти изменения
 since {age}	уже {age}
 What runs in {who} could not be read.	Не удалось прочитать, что запущено в {who}.
 # src/workspace/card/session_drop.rs
-Resume here	Продолжить здесь
+Resume here	Возобновить здесь
 # src/workspace/card/session_note_rows.rs
 Add a note	Добавить заметку
 Add note…	Добавить заметку…
@@ -5044,7 +5044,7 @@ Press to put the list away	Нажмите, чтобы убрать список
 on {branch}	на {branch}
 on no branch	без ветки
 Drop {title}? It is gone from the list, and only its hash ({hash}) can bring it back.	Удалить {title}? Оно исчезнет из списка, вернуть его сможет только хеш ({hash}).
-Drop it	Удалить
+Drop it	Выбросить
 # src/workspace/card/ship_history.rs
 The history is of a project that git keeps, and this folder is not in one	История есть только у проекта, который ведёт git, а эта папка не в таком
 That file is not in the project that the Changes panel shows	Этого файла нет в проекте, который показывает панель «Изменения»
@@ -5175,7 +5175,7 @@ Viewed: {count} line changed.	Просмотрено: изменена {count} �
 It stays viewed until the file changes	Остаётся просмотренным, пока файл не изменится
 Mark as viewed	Отметить просмотренным
 Press to mark it as not viewed	Нажмите, чтобы снять отметку о просмотре
-Viewed	Просмотрено
+Viewed	Уже просмотрено
 Press to mark it as viewed again	Нажмите, чтобы снова отметить просмотренным
 # src/workspace/carry_on.rs
 {label} was running here before the restart (no session ID was reported) — {hint} to pick a session.	{label} работал здесь до перезапуска (идентификатор сессии не сообщён) — {hint}, чтобы выбрать сессию.
@@ -5557,8 +5557,8 @@ Started {}	{} запущен
 No panes are parked: {keys} parks the one you are in	Нет отложенных панелей: {keys} откладывает ту, в которой вы находитесь
 No panes are parked	Нет отложенных панелей
 # src/workspace/park/pile.rs
-Deal back	Вернуть
-Show them all	Показать все
+Deal back	Вернуть из отложенных
+Show them all	Показать все отложенные
 {count} more parked	Ещё отложено: {count}
 Park	Отложить
 # src/workspace/paste_picture.rs
@@ -5640,7 +5640,7 @@ That plugin is not there any more.	Этого плагина больше нет
 {plugin} could not do it.	{plugin} не смог этого сделать.
 {what} did not run. {why}	{what} не запустилось. {why}
 {n} more plugin chip	ещё {n} метка плагина	ещё {n} метки плагинов	ещё {n} меток плагинов
-Open with {}	Открыть в {}
+Open with {}	Открыть через {}
 Open with {} · {}	Открыть в {} · {}
 {plugin} does not know how to open files, though it says it does.	{plugin} не умеет открывать файлы, хотя утверждает обратное.
 {plugin} stopped while it was opening the file.	{plugin} остановился, пока открывал файл.
@@ -5652,7 +5652,7 @@ It was started by an older Cursio. Quit Cursio with “Quit and End All Panes”
 It is written when the plugin has something to say.	Записывается, когда у плагина есть что сказать.
 No log to show yet	Журнала пока нет
 {name} was not removed	{name} не удалён
-The plugin	Плагин
+The plugin	Этот плагин
 Settings, Plugins	Настройки, «Плагины»
 # src/workspace/pr_loop.rs
 Closed without merging	Закрыт без слияния
@@ -5781,7 +5781,7 @@ The agent is signing in: try again in a moment	Агент входит в акк
 Reconnecting: try again when it is back	Переподключаемся: повторите, когда связь вернётся
 It is asking something on its screen: answer that first	Он спрашивает что-то на своём экране: сначала ответьте на это
 That program would run each line as a command: send one line	Эта программа выполнит каждую строку как команду: отправьте одну строку
-That question is not asked any more	Этот вопрос больше не задаётся
+That question is not asked any more	Этот вопрос уже не задаётся
 The Thread could not be opened	Не удалось открыть Тред
 Not sent: {why}. Your words: {words}	Не отправлено: {why}. Ваш текст: {words}
 The Thread did not start in time. Your words: {words}	Тред не запустился вовремя. Ваш текст: {words}
@@ -6273,13 +6273,13 @@ binary output, {shown} byte	двоичный вывод, {shown} байт	дво
 # src/chat_tools.rs
 Reading	Чтение
 Listing	Просмотр
-Searching	Поиск
+Searching	Идёт поиск
 List	Список
-Listed	Просмотрено
+Listed	Перечислено
 Searched	Выполнен поиск
 Run	Запустить
 Ran	Выполнено
-Editing	Правка
+Editing	Редактирование
 Writing	Запись
 Write	Записать
 Wrote	Записано
@@ -6370,7 +6370,7 @@ The element could not be kept for the message	Не удалось сохрани
 What you type goes to the agent and is kept nowhere else.	То, что вы вводите, уходит агенту и больше нигде не хранится.
 What you type is written to {file} in this folder. The agent is not shown it.	То, что вы вводите, записывается в {file} в этой папке. Агенту это не показывается.
 Sign in to use it here.	Войдите, чтобы пользоваться им здесь.
-Submit	Отправить
+Submit	Отправить ответы
 Run `{command}`?	Выполнить `{command}`?
 Use Cursio's question tool?	Использовать инструмент вопросов Cursio?
 Run this command?	Выполнить эту команду?
@@ -6439,7 +6439,7 @@ and {n} more line	и ещё {n} строка	и ещё {n} строки	и ещ�
 # src/chat_ui/attach_window.rs
 Attach a window	Приложить окно
 Attach {app}	Приложить {app}
-A window	Окно
+A window	Окно без названия
 No other window to attach	Нет другого окна для приложения
 Choose another window	Выбрать другое окно
 # src/chat_ui/backdrops.rs
@@ -6544,7 +6544,7 @@ The pasted text	Вставленный текст
 The earlier Thread	Прежний Тред
 The annotation	Аннотация
 The review	Проверка
-The window	Окно
+The window	Окно целиком
 Changes	Изменения
 Page	Страница
 Symbol	Символ
@@ -6688,7 +6688,7 @@ This line waits for the agent and goes as soon as the agent is up.	Эта стр
 Waiting for the agent	Ждём агента
 # src/chat_ui/help_card.rs
 Commands in this Thread	Команды в этом Треде
-Show fewer	Показать меньше
+Show fewer	Свернуть список
 Show {n} more	Показать ещё {n}
 # src/chat_ui/history_rail.rs
 Empty message	Пустое сообщение
@@ -6851,7 +6851,7 @@ Prompts from every session	Промпты из всех сессий
 Search prompts…	Поиск по промптам…
 prompts	промптов
 when	когда
-Insert	Вставить
+Insert	Подставить
 # src/chat_ui/omp_sheets/host.rs
 Sessions are read from files on this computer. Resume them from omp's own screen on the other one.	Сессии читаются из файлов на этом компьютере. Возобновляйте их на собственном экране omp на другом.
 This Thread has no model to switch.	У этого Треда нет модели, которую можно сменить.
@@ -7157,7 +7157,7 @@ Thought	Размышлял
 pane {pane}	панель {pane}
 Open {who}	Открыть {who}
 New	Новое
-Copy the answer	Копировать ответ
+Copy the answer	Скопировать ответ
 Worked for {}	Работал {}
 Message is too long to display	Сообщение слишком длинное для показа
 Steered	Направлено
@@ -7239,7 +7239,7 @@ done	готово
 Goal · {}	Цель · {}
 # src/chat_ui/subagent_card.rs
 Waiting for approval	Ждёт одобрения
-Completed	Завершено
+Completed	Завершён
 Stopped with error	Остановлено из-за ошибки
 Status unavailable	Статус недоступен
 # src/chat_ui/table_big.rs
@@ -7466,7 +7466,7 @@ No {which} found on {on}	Не найдено: {which} ({on})
 {plan} plan	План {plan}
 Asking {name}…	Спрашиваем {name}…
 Updated {ago}	Обновлено {ago}
-Refresh	Обновить
+Refresh	Перезапросить
 {percent}% used	Использовано {percent}%
 {percent}% remaining	Осталось {percent}%
 Resets in {time}	Сброс через {time}
@@ -7552,7 +7552,7 @@ When {seat} of {rig} is done	Когда закончит {seat} из {rig}
 Every day at {time}	Каждый день в {time}
 Every weekday at {time}	Каждый будний день в {time}
 Every {days} at {time}	По дням недели: {days} в {time}
-Every hour	Каждый час
+Every hour	Раз в час
 Every day at midnight	Каждый день в полночь
 Every Sunday at midnight	Каждое воскресенье в полночь
 On the first of every month at midnight	Первого числа каждого месяца в полночь
@@ -7734,7 +7734,7 @@ its folder {} is not there	папки {} не существует
 {program} is not there	программа {program} не найдена
 # src/keymap/table.rs
 Go to	Перейти
-Look	Оформление
+Look	Внешний вид
 Quit and end all panes	Завершить, остановив все панели
 Hide other apps	Скрыть остальные приложения
 Select all	Выделить всё
@@ -7870,7 +7870,7 @@ the screen can only be pictured on a Mac	снимок экрана можно с
 screencapture could not be run: {why}	не удалось запустить screencapture: {why}
 screencapture made no picture	программа screencapture не сделала снимок
 # src/runs_inbox.rs
-It finished	Завершено
+It finished	Завершился
 It did not finish	Не завершено
 It was still going at its time limit	Ещё шло, когда вышло время
 It waits for your answer	Ждёт вашего ответа
@@ -8120,7 +8120,7 @@ Takes target and .next out of the task's Worktree	Убирает target и .next
 Lists merged branches and those whose upstream is gone, to delete the ticked ones	Показывает слитые ветки и те, у которых исчез upstream, чтобы удалить отмеченные
 Select Notification Position...	Выберите расположение уведомлений...
 Select Terminal Font Style...	Выберите начертание шрифта терминала...
-Style	Начертание
+Style	Стиль
 # src/palette.rs
 open thread terminal shell window agent	открыть тред терминал оболочка окно агент вкладка новая
 pane vertical divide side	панель вертикально разделить сторона справа
@@ -8439,8 +8439,8 @@ go to switch tab	перейти переключить вкладка
 Go to a tab, session, file or command	Перейти к вкладке, сессии, файлу или команде
 Insert a prompt	Вставить промпт
 Change the key of...	Изменить клавишу команды...
-Type it, then Enter	Введите и нажмите Enter
-Reopen a closed tab	Открыть закрытую вкладку снова
+Type it, then Enter	Введите, затем Enter
+Reopen a closed tab	Открыть закрытую вкладку заново
 Run an automation	Запустить автоматизацию
 Join a session that runs	Присоединиться к работающей сессии
 Show the file at	Показать файл на ревизии
@@ -8456,7 +8456,7 @@ Search the commands you ran	Поиск по выполненным команд�
 Thread & Terminal	Тред и терминал
 Thread only	Только Тред
 Terminal only	Только терминал
-new Thread	новый Тред
+new Thread	в новом Треде
 new tab	новая вкладка
 split	разделить
 as Thread	как Тред

@@ -183,6 +183,7 @@ fn a_name_in_a_sentence_of_a_row_is_put_in_by_the_sentence_of_the_table_and_the_
 #[test]
 fn a_computer_row_has_its_english_sentence_among_its_words_on_a_russian_window_and_in_english_nothing_is_added() {
     const WORDS: &str = "machine computer remote ssh server host";
+    const WORDS_RU: &str = "машина компьютер удалённый сервер хост";
     assert_eq!(Entry::ssh_host("mini", "~/.ssh/config").keywords, WORDS, "the title is the English sentence and is searched itself");
     assert_eq!(Entry::machine("old", "old", None, true).keywords, WORDS);
     assert_eq!(Entry::machine("old", "Old Mac", None, false).keywords, format!("{WORDS} old"));
@@ -190,10 +191,11 @@ fn a_computer_row_has_its_english_sentence_among_its_words_on_a_russian_window_a
     let _speaking = i18n::forced::speak(Lang::Ru);
     let known = Entry::ssh_host("mini", "~/.ssh/config");
     assert_eq!(known.title, "Подключиться к mini");
-    assert_eq!(known.keywords, format!("{WORDS} Connect to mini"), "the English sentence with the name put in, after the words");
+    // Mended to the new fact: the list of words has its Russian row now, and the English list and the English sentence with the name put in stand after it.
+    assert_eq!(known.keywords, format!("{WORDS_RU} {WORDS} Connect to mini"), "the English sentence with the name put in, after the words");
     // Mended to the new fact: `Switch to {name}` has its row now, so it is told like the sentence above it: the Russian title, and the English sentence after the words.
     let open = Entry::machine("old", "old", None, true);
-    assert_eq!((open.title.as_str(), open.keywords.as_str()), ("Переключиться на old", format!("{WORDS} Switch to old").as_str()));
+    assert_eq!((open.title.as_str(), open.keywords.as_str()), ("Переключиться на old", format!("{WORDS_RU} {WORDS} Switch to old").as_str()));
     // A sentence that the table has no words for is the English one already: it is not said twice.
     assert_eq!(found_by_title(WORDS.to_string(), "Flurb old", "Flurb {name}", &[("name", &"old" as &dyn std::fmt::Display)]), WORDS);
 

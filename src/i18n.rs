@@ -262,19 +262,33 @@ fn text_in(table: Option<&Table>, key: &'static str) -> &'static str {
 
 /// The English that a text on the screen was asked for with, when the window speaks another language and the text is the table's word for it. The names that scripts and tests press a
 /// control by are made of the English (`probe::slug`), so they do not change with the language of the window. A text that is no word of the table, or that more than one English text is
-/// told by, is its own source; in an English window every text is.
+/// told by, is its own source, unless those English texts make one name (`Split Down` and `Split down` are told by one Russian text, and the name of both is `split-down`): then the first
+/// of them in the order of the letters is the source. In an English window every text is.
 #[cfg(feature = "gui")]
 pub fn source(shown: &str) -> &str {
     let Some(table) = table() else { return shown };
     static BACK: OnceLock<HashMap<&'static str, Option<&'static str>>> = OnceLock::new();
-    let back = BACK.get_or_init(|| {
-        let mut back: HashMap<&'static str, Option<&'static str>> = HashMap::new();
-        for (&key, &words) in &table.words {
-            back.entry(words).and_modify(|taken| *taken = None).or_insert(Some(key));
-        }
-        back
-    });
-    back.get(shown).copied().flatten().unwrap_or(shown)
+    BACK.get_or_init(|| back_of(table)).get(shown).copied().flatten().unwrap_or(shown)
+}
+
+/// For each text of a table, the English that it is told by: none where it is the word of more than one English text that do not make one name.
+#[cfg(feature = "gui")]
+fn back_of(table: &Table) -> HashMap<&'static str, Option<&'static str>> {
+    let name = |english: &str| crate::probe::slug(english, String::new);
+    let mut rows: Vec<(&'static str, &'static str)> = table.words.iter().map(|(&key, &words)| (key, words)).collect();
+    // The order of the letters, so that the same English text comes first on every run.
+    rows.sort_unstable();
+    let mut back: HashMap<&'static str, Option<&'static str>> = HashMap::new();
+    for (key, words) in rows {
+        back.entry(words)
+            .and_modify(|taken| {
+                if taken.is_some_and(|first| name(first) != name(key)) {
+                    *taken = None;
+                }
+            })
+            .or_insert(Some(key));
+    }
+    back
 }
 
 /// A text with its holes filled, in the words of the table for another language: the values come in the order a `{}` takes them, by their number
@@ -571,6 +585,16 @@ mod tests {
         assert_eq!(source("Всегда"), "Always", "the Russian word goes back to the English of its row");
         assert_eq!(source("Always"), "Always", "a text that is no word of the table is its own source");
         assert_eq!(source("Left over, with no row"), "Left over, with no row");
+    }
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn two_english_texts_that_make_one_name_have_one_source_and_two_that_make_two_names_have_none() {
+        let table = Table::of("Split Down\tРазделить вниз\nSplit down\tРазделить вниз\nOpen in {}\tОткрыть в {}\nOpen with {}\tОткрыть в {}\nAlways\tВсегда\n");
+        let back = back_of(&table);
+        assert_eq!(back["Всегда"], Some("Always"));
+        assert_eq!(back["Разделить вниз"], Some("Split Down"), "the first in the order of the letters, and either one makes the name `split-down`");
+        assert_eq!(back["Открыть в {}"], None, "`open-in` and `open-with` are two names, and neither is the source");
     }
 
     #[test]
