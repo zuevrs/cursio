@@ -669,7 +669,7 @@ fn a_direct_start_gets_the_compile_cache_and_the_npx_line_does_not() {
     stage::executable(&says, "#!/bin/sh\nprintf '%s' \"${NODE_COMPILE_CACHE-none}\"\n");
     #[cfg(windows)]
     let says = crate::testkit::stage_windows::built(&machine.bin, "says_env.exe", "adapters-says-env", SAYS_ENV_SOURCE).expect("a compiler to build the program with");
-    let said = |env: Vec<(&'static str, PathBuf)>| {
+    let said = |env: Vec<(&'static str, OsString)>| {
         let out = crate::os_exec::command(&says).env_remove(COMPILE_CACHE_VAR).envs(env).output().unwrap();
         String::from_utf8(out.stdout).unwrap()
     };
@@ -684,6 +684,46 @@ fn a_direct_start_gets_the_compile_cache_and_the_npx_line_does_not() {
     assert_eq!(said(direct_env(true, &w.home, &|name| name == COMPILE_CACHE_VAR)), "none");
     // Node is never asked its version to find out whether it takes the variable (an older one ignores it).
     assert!(!machine.bin.join("node-ran").exists());
+}
+
+/// A network that re-signs what it carries has its root in the store of the system and not in the list that Node carries, so the npm that put an adapter on a Windows computer of a company
+/// ended with `unable to verify the first certificate`, and so did the `npx` that the Thread fell back to (the owner's A1159c): Claude Code and Codex never opened a Thread there.
+/// `NODE_USE_SYSTEM_CA=1` makes Node believe the roots of the system as well. The npm of an install and of a look for a version, and the `node FILE` of a direct start, carry it; the line that
+/// was given is told by the name of its program (`acp::cli::agent_env` reads `runs_on_node`); and where the person set the variable, `0` too, it is theirs and nothing is put beside it.
+/// Nothing runs: the commands and the names are read.
+#[test]
+fn the_npm_and_the_node_that_run_for_an_adapter_trust_the_roots_of_the_system_and_what_the_person_set_is_theirs() {
+    let (nobody, own) = (|_: &str| false, |name: &str| name == SYSTEM_CA_VAR);
+    let given = |command: &Command, name: &str| command.get_envs().find(|(var, _)| var.to_str() == Some(name)).map(|(_, value)| value.map(|value| value.to_string_lossy().into_owned()));
+    // The npm that installs and the npm that looks are one command with other words; it keeps what it always had.
+    let tools = Tools { node: PathBuf::from("/node/bin/node"), npm: PathBuf::from("/node/bin/npm") };
+    let args = [OsStr::new("install"), OsStr::new("--prefix")];
+    let npm = npm_command(&tools, &args, &nobody);
+    assert_eq!(given(&npm, SYSTEM_CA_VAR), Some(Some("1".to_string())), "the npm of an install trusts the roots of the system");
+    assert_eq!(given(&npm, "npm_config_fund"), Some(Some("false".to_string())), "what it was always given is still there");
+    assert_eq!(npm.get_args().collect::<Vec<_>>(), args, "and it is still asked the same");
+    assert_eq!(given(&npm_command(&tools, &args, &own), SYSTEM_CA_VAR), None, "the person set it: the command says nothing of it, and npm has theirs as they set it");
+    // `node FILE` from the folder of the adapter: the roots beside the cache (the Codex bridge starts its adapter by this list as well).
+    let home = Path::new("/cursio-home/adapters");
+    let started = |own: &dyn Fn(&str) -> bool| direct_env(true, home, own).into_iter().find(|(name, _)| *name == SYSTEM_CA_VAR).map(|(_, value)| value);
+    assert_eq!(started(&nobody), Some(OsString::from("1")), "a direct start trusts the roots of the system");
+    assert_eq!(started(&own), None, "the person set it");
+    // The cache of their own does not take the roots away, and the roots of their own do not take the cache away.
+    assert_eq!(started(&|name| name == COMPILE_CACHE_VAR), Some(OsString::from("1")));
+    assert!(direct_env(true, home, &own).iter().any(|(name, _)| *name == COMPILE_CACHE_VAR));
+    // The line that was given is no start from the folder: none of this list is for it.
+    assert!(direct_env(false, home, &nobody).is_empty());
+    // The line as it was given is read by the name of its program, as the endings of Windows spell it, wherever it stands: Node, npm and npx, and no other.
+    for program in ["node", "npm", "npx", "NPX.CMD", "npm.cmd", "node.exe", "/opt/homebrew/bin/npx", "/usr/local/bin/node"] {
+        assert!(runs_on_node(program), "{program}");
+    }
+    #[cfg(windows)]
+    for program in [r"C:\Program Files\nodejs\npx.cmd", r"C:\Program Files\nodejs\node.exe"] {
+        assert!(runs_on_node(program), "{program}");
+    }
+    for program in ["", "omp", "claude", "codex-acp", "gemini", "sh", "nodejs", "node-gyp", "my-npx", "npx.sh", "npm-check", "/usr/bin/env"] {
+        assert!(!runs_on_node(program), "{program} is not Node, npm or npx");
+    }
 }
 
 #[test]

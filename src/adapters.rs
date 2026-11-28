@@ -44,7 +44,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use crate::os_fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -375,6 +375,28 @@ pub fn path_with(bin_dir: &Path) -> Option<OsString> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
+// The roots that Node believes.
+
+/// The variable that makes Node believe the certificates of the system as well as the list of roots it carries (Node 22.15, 23.8 and every later one; an older Node
+/// ignores it, so it is given always and `node --version` is never run). A company's network that re-signs the downloads it carries has its root in the store of the system and
+/// not in Node's list, so the `npm` that installs an adapter and the `npx` that a Thread falls back to ended with `unable to verify the first certificate`, and Claude Code and
+/// Codex never opened a Thread there (the owner's A1159c, a Windows computer: with this one variable the same install ended well). It says which roots Node believes and
+/// nothing else: no token, no login and no address is read or sent.
+pub const SYSTEM_CA_VAR: &str = "NODE_USE_SYSTEM_CA";
+
+/// Whether `program` is Node, npm or npx, by its name and not by where it stands, with the ending of a program taken off (npm makes `npx.cmd` on Windows): the programs that are
+/// given `SYSTEM_CA_VAR` when the line that was given runs as it is (`acp::cli::agent_env`), and no other, for an agent that is not Node's has a way of its own to trust a network.
+pub fn runs_on_node(program: &str) -> bool {
+    let name = Path::new(program).file_name().and_then(OsStr::to_str).map(crate::vendors::without_program_extension);
+    name.is_some_and(|name| ["node", "npm", "npx"].iter().any(|node| name.eq_ignore_ascii_case(node)))
+}
+
+/// `SYSTEM_CA_VAR` for a program that is Node's, unless the person set it in the environment they gave (`own`): to `0` too it is theirs, and the program inherits it as it is.
+fn system_ca(own: &dyn Fn(&str) -> bool) -> Option<(&'static str, &'static str)> {
+    (!own(SYSTEM_CA_VAR)).then_some((SYSTEM_CA_VAR, "1"))
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
 // The compile cache of Node.
 
 /// The variable that makes Node keep the compiled code of the modules it loads, so that the next start of the same adapter does not compile
@@ -392,14 +414,17 @@ pub fn compile_cache_in(home: &Path) -> PathBuf {
     home.join(".compile-cache")
 }
 
-/// What the environment of an adapter gets besides `PATH` when it is started from its folder (`direct`): the compile cache. Nothing for a
-/// start that runs the line that was given (`CURSIO_ADAPTERS=npx`, or a start that fell back from the folder), and nothing where the person
-/// has a cache of their own set (`own` says whether a variable is set in the environment the program was given).
-pub fn direct_env(direct: bool, home: &Path, own: &dyn Fn(&str) -> bool) -> Vec<(&'static str, PathBuf)> {
-    if !direct || own(COMPILE_CACHE_VAR) {
+/// What the environment of an adapter gets besides `PATH` when it is started from its folder (`direct`): the compile cache, and the roots of the system for Node
+/// (`SYSTEM_CA_VAR`; the start is `node FILE`, so no name is asked). Nothing for a start that runs the line that was given (`CURSIO_ADAPTERS=npx`, or a start that fell back
+/// from the folder: that line is given the roots by the name of its program, `acp::cli::agent_env`), and nothing of a variable that the person has set of their own (`own` says
+/// whether a variable is set in the environment the program was given). The Codex bridge starts its adapter by this list too.
+pub fn direct_env(direct: bool, home: &Path, own: &dyn Fn(&str) -> bool) -> Vec<(&'static str, OsString)> {
+    if !direct {
         return Vec::new();
     }
-    vec![(COMPILE_CACHE_VAR, compile_cache_in(home))]
+    let cache = (!own(COMPILE_CACHE_VAR)).then(|| (COMPILE_CACHE_VAR, compile_cache_in(home).into_os_string()));
+    let roots = system_ca(own).map(|(name, value)| (name, OsString::from(value)));
+    cache.into_iter().chain(roots).collect()
 }
 
 /// Every file of the cache, with its size and its time, looked for a few folders deep and never through a link.
@@ -515,23 +540,28 @@ fn npm_path(tools: &Tools) -> Option<OsString> {
     path_with(tools.node.parent()?)
 }
 
+/// The npm of `tools` with `args`, and what its environment is given besides what it inherits: no notice of a newer npm and no ask for funding, the folder of its own node first on
+/// the PATH (`npm_path`), and the roots of the system for Node (`SYSTEM_CA_VAR`, unless the person set it: `own`). Nothing is run here.
+fn npm_command(tools: &Tools, args: &[&OsStr], own: &dyn Fn(&str) -> bool) -> Command {
+    let mut command = crate::os_exec::command(&tools.npm);
+    command.args(args).env("npm_config_update_notifier", "false").env("npm_config_fund", "false");
+    if let Some((name, value)) = system_ca(own) {
+        command.env(name, value);
+    }
+    if let Some(path) = npm_path(tools) {
+        command.env("PATH", path);
+    }
+    command
+}
+
 /// Runs the npm of `tools` in its own group and waits for it: `progress` is told the time that has gone by, and the program is
 /// ended when it takes longer than `within`.
 fn run_tool(tools: &Tools, args: &[&OsStr], home: &Path, within: Duration, progress: &mut dyn FnMut(Duration)) -> Result<Ran, Failed> {
     let stem = format!(".npm-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
     let (out_file, err_file) = (home.join(format!("{stem}.out")), home.join(format!("{stem}.err")));
     let result = (|| {
-        let mut command = crate::os_exec::command(&tools.npm);
-        command
-            .args(args)
-            .env("npm_config_update_notifier", "false")
-            .env("npm_config_fund", "false")
-            .stdin(Stdio::null())
-            .stdout(Stdio::from(fs::File::create(&out_file)?))
-            .stderr(Stdio::from(fs::File::create(&err_file)?));
-        if let Some(path) = npm_path(tools) {
-            command.env("PATH", path);
-        }
+        let mut command = npm_command(tools, args, &|name| std::env::var_os(name).is_some());
+        command.stdin(Stdio::null()).stdout(Stdio::from(fs::File::create(&out_file)?)).stderr(Stdio::from(fs::File::create(&err_file)?));
         let mut child = crate::os_process::own_group(&mut command).spawn()?;
         if LOWER.with(Cell::get) {
             lower_priority(child.id());

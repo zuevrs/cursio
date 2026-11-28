@@ -413,13 +413,17 @@ fn lines_in(tx: mpsc::Sender<Ev>) {
 
 /// What the environment of an agent is given besides what it inherits, by the program that is run (by its name, not by where it
 /// is). OpenCode is told that a client speaks to it over ACP, and that it has no question tool: ACP cannot answer one, and the
-/// agent would wait for ever; Droid is told not to update itself. What the owner has set himself is left as he set it: `set` says whether he has.
+/// agent would wait for ever; Droid is told not to update itself; Node, npm and npx are told to believe the roots of the system as well as their own list (a network that re-signs
+/// what it carries is believed by the system and not by Node). What the owner has set himself is left as he set it: `set` says whether he has.
 pub(super) fn agent_env(program: &str, set: impl Fn(&str) -> bool) -> Vec<(&'static str, &'static str)> {
     // The name is the program's with the ending of a program taken off (`opencode.cmd` is what npm makes on Windows, and `opencode.exe` its own build).
     let table: &[(&str, &str)] = match Path::new(program).file_name().and_then(|name| name.to_str()).map(crate::vendors::without_program_extension) {
         Some(name) if name.eq_ignore_ascii_case("opencode") => &[("OPENCODE_CLIENT", "acp"), ("OPENCODE_ENABLE_QUESTION_TOOL", "false")],
         // Droid is not to update itself in the middle of a session: the two variables that its registry entry gives with its line (its card holds them).
         Some(name) if name.eq_ignore_ascii_case("droid") => crate::vendors::droid::START_ENV,
+        // The line of a Thread as it was given (`npx -y PACKAGE`, or a `node FILE` of the person's own), and the direct start of an adapter, whose line begins with `npx` too: the npm that
+        // installed the adapter was given the same (`adapters::npm_command`).
+        _ if crate::adapters::runs_on_node(program) => &[(crate::adapters::SYSTEM_CA_VAR, "1")],
         _ => &[],
     };
     table.iter().filter(|(name, _)| !set(name)).copied().collect()
@@ -2014,6 +2018,15 @@ mod tests {
         }
         for program in ["opencode-acp.cmd", "my-opencode.exe", "codex-acp-x.cmd", "codex-acp.sh"] {
             assert!(agent_env(program, |_| false).is_empty() && !crate::codex_bridge::is_codex_adapter(&[program.to_string()]), "{program} is another program");
+        }
+        // Node, npm and npx are told to trust the roots of the system under every name they have (the line as it was given: `npx -y ...` when no adapter is installed, or a program of the
+        // person's own that is `node FILE`), and what the person set is theirs; a name that only has one in it is another program.
+        for program in placed(&["npx", "npx.cmd", "NPX.CMD", "node", "node.exe", "npm", "npm.cmd", "/usr/local/bin/npx"], &[r"C:\Program Files\nodejs\npx.cmd", r"C:\Program Files\nodejs\node.exe"]) {
+            assert_eq!(agent_env(program, |_| false), [("NODE_USE_SYSTEM_CA", "1")], "{program}");
+            assert!(agent_env(program, |name| name == "NODE_USE_SYSTEM_CA").is_empty(), "{program}: the person set it");
+        }
+        for program in ["nodejs", "my-npx", "npx-run.cmd", "npm.sh", "npm-check"] {
+            assert!(agent_env(program, |_| false).is_empty(), "{program} is another program");
         }
     }
 
