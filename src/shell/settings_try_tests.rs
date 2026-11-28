@@ -76,7 +76,9 @@ fn the_settings_going_away_with_a_look_on_put_the_window_back(cx: &mut TestAppCo
     ask(cx, &o, |shell, window, cx| shell.open_settings(window, cx));
     point(cx, &o, Some(ThemeChoice::Light));
     assert_ne!(worn(cx, &o), "nord");
-    ask(cx, &o, |shell, window, cx| shell.close_settings(window, cx));
+    ask(cx, &o, |shell, window, cx| {
+        shell.close_settings_window(window, cx);
+    });
     assert!(o.shell.read_with(cx, |shell, _| shell.settings_view().is_none()), "the settings are gone");
     assert_eq!(worn(cx, &o), "nord", "a look that was only shown does not stay on the window");
     assert_eq!(kept(cx, &o), "nord");

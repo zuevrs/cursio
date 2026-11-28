@@ -64,7 +64,7 @@ impl Shell {
         cx.notify();
     }
 
-    /// The card is taken away and the keyboard goes back to what was under it: the sheets that stand under it, or the pane that had it.
+    /// The card is taken away and the keyboard goes back to what was under it: the sheets of the first window that stand under it, or the pane that had it.
     fn close_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.ask.take().is_none() {
             return;
@@ -74,8 +74,8 @@ impl Shell {
             import.update(cx, |import, cx| import.take_keyboard(window, cx));
         } else if let Some(welcome) = &self.welcome {
             welcome.update(cx, |welcome, cx| welcome.take_keyboard(window, cx));
-        } else if let Some(settings) = &self.settings {
-            settings.update(cx, |settings, cx| settings.take_keyboard(window, cx));
+        } else if let Some(sheet) = &self.customize {
+            sheet.update(cx, |sheet, cx| sheet.take_keyboard(window, cx));
         } else if let Some(workspace) = self.workspace() {
             workspace.update(cx, |workspace, cx| workspace.focus(window, cx));
         }

@@ -37,9 +37,10 @@ fn a_window_that_has_just_opened_has_both_buttons_drawn_and_off(cx: &mut TestApp
     let (_guard, handle, view) = opened(cx);
     let boxes = drawn(cx, handle);
     assert!(boxes.has("settings-back") && boxes.has("settings-forward"), "both buttons are in the head");
-    let (back, forward, close) = (boxes.at("settings-back"), boxes.at("settings-forward"), boxes.at("settings-close"));
-    assert!(back.x < forward.x && forward.x < close.x, "they are at the left of the head, close is at the right: {back:?} {forward:?} {close:?}");
-    assert!(same(back.y, forward.y) && same(back.y, close.y), "on one line with the close button");
+    // MENDED to the new fact (his A1148c): the window has no close sign of its own (the sheet's), so the buttons are read against the title: before it, on its line.
+    let (back, forward, title) = (boxes.at("settings-back"), boxes.at("settings-forward"), boxes.at("settings-title"));
+    assert!(back.x < forward.x && forward.x < title.x, "they are at the left of the head, the title after them: {back:?} {forward:?} {title:?}");
+    assert!(same(back.middle(), forward.middle()) && same(back.middle(), title.middle()), "on one line with the title");
     assert_eq!(visits(cx, &view), "pages visited: 1, back no, forward no");
     // A press on a button that is off does nothing.
     click(cx, handle, "settings-back");

@@ -1,4 +1,4 @@
-//! The settings are made again each time they are opened over the window and are put away by dropping them (`Shell::close_settings`):
+//! The settings are made again each time they are opened and are put away by dropping them (`Shell::put_the_settings_away`):
 //! nothing of the ones that were may stay. A window that opened and put them away fifty times held fifty of them, if a handle of the
 //! view lived on in something that outlasts it (a callback on the window or the app, a task that loops, a list that only grows).
 

@@ -353,7 +353,7 @@ impl Workspace {
         self.open_customize_default(window, cx);
     }
 
-    /// One of the two lists of buttons, for the row `Buttons` of Settings (the shell puts the settings away first): the list of the bar's
+    /// One of the two lists of buttons, for the row `Buttons` of Settings (the settings window stays where it is and the first window comes forward, `Shell::show_in_main`): the list of the bar's
     /// buttons or of the pane head's, where Customize View would have opened it.
     pub(crate) fn open_customize_buttons(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
         let at = Self::customize_default_at(window, self.bar_menu_top());

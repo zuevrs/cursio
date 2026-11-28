@@ -275,17 +275,23 @@ fn a_key_that_cannot_be_changed_is_not_offered_to_another_command(cx: &mut TestA
     assert!(picked.borrow().is_empty());
 }
 
+/// MENDED to the new fact (his A1148c): the settings are a window of their own, and Command W is that window's own key (it asks for the window to be put away, `SettingsEvent::Close`) and no
+/// longer reaches the app's `ClosePane` of a pane. What the test holds is the same: out of a recording the key does what it does, in a recording it is the page's and nothing is run.
 #[gpui_kit::test]
 fn a_recorded_key_is_not_run_by_the_window(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &Config::default());
     let closed = Rc::new(Cell::new(0));
     let counted = closed.clone();
-    cx.update(|cx| {
-        cx.on_action(move |_: &crate::actions::ClosePane, _| counted.set(counted.get() + 1));
+    let _asked = cx.update(|cx| {
+        cx.subscribe(&view, move |_, event: &SettingsEvent, _| {
+            if matches!(event, SettingsEvent::Close) {
+                counted.set(counted.get() + 1);
+            }
+        })
     });
     // Control: out of a recording the key does what it does.
     hit(cx, handle, "cmd-w");
-    assert_eq!(closed.get(), 1, "a press of Command W in this window closes a pane");
+    assert_eq!(closed.get(), 1, "a press of Command W in this window asks for it to be put away");
     // In a recording it is the page's, whoever has it.
     plus(cx, handle, &view, "find");
     hit(cx, handle, "cmd-w");

@@ -41,7 +41,7 @@ fn become_the_sheet(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, 
     cx.background_executor.run_until_parked();
 }
 
-/// What `Shell::open_the_settings` does for a fresh sheet: the view that was just made becomes it and nothing asks for the keyboard after that
+/// What `Shell::open_the_settings` does for a fresh sheet of Customize: the view that was just made becomes it and nothing asks for the keyboard after that
 /// (`become_the_sheet` does, as the window's second door does when the sheet is open already), so this shows where a sheet that opens puts it.
 fn open_the_sheet(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, view: &Entity<SettingsView>) {
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_customize(None, None, window, cx))).expect("the window is open");

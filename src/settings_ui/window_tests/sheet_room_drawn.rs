@@ -1,23 +1,12 @@
-//! The card of the settings as it is drawn in the windows of a person (his A1085j, picture 10: «окно настроек слишком мелкое»): as wide and as high as `card_shape` says, in the middle of
-//! the window and inside it, and the column of the page of an agent given the room the card leaves it. (The numbers of the shape are the tests of `tests/sheet_room.rs`; this is the wiring.)
+//! The room that the window of the settings gives its page, as it is drawn (his A1085j, picture 10: «окно настроек слишком мелкое»): the column of the page of an agent is given the room the window
+//! leaves it. DELETED (his A1148c, the settings are a window of their own): `the_card_is_drawn_as_big_as_the_shape_says_in_the_middle_of_the_window`, a pin of the LOOK of the old card (its size by
+//! `card_shape`, its place in the middle of the window and its distance from the top); the settings are the window now and have no card to stand in the middle of one, and the sheet of Customize,
+//! which keeps `card_shape`, has its numbers in the tests of `tests/sheet_room.rs`.
 
 use super::agent_page::the_page;
 use crate::settings_ui::catalogue_page::agent_page::{COLUMN_LEAST, COLUMN_MOST};
 use super::welcome_settings::narrow;
 use super::*;
-
-#[gpui_kit::test]
-fn the_card_is_drawn_as_big_as_the_shape_says_in_the_middle_of_the_window(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = settings_window(cx, Page::General, &Config::default());
-    for (width, height) in [(900.0, 640.0), (1180.0, 760.0), (1280.0, 800.0), (1600.0, 1000.0), (2560.0, 1440.0)] {
-        let boxes = narrow(cx, handle, width, height);
-        let (card, shape) = (boxes.at("settings-card"), card_shape(width, height));
-        assert!(same(card.w, shape.across) && same(card.h, shape.card), "{width} x {height}: drawn {card:?}, the shape says {} x {}", shape.across, shape.card);
-        assert!(same(card.x, (width - card.w) / 2.0), "{width} x {height}: the card is in the middle across: {card:?}");
-        assert!(same(card.y, shape.top), "{width} x {height}: and {} from the top: {card:?}", shape.top);
-        assert!(card.x >= -0.5 && card.right() <= width + 0.5 && card.bottom() <= height + 0.5, "{width} x {height}: inside the window: {card:?}");
-    }
-}
 
 /// His fault: the column of the page of an agent was a fixed 360 and the card gave it no more. At the window a person starts with, it is as wide as the card leaves it, which is
 /// the least that Rex Beta's page is given or more, and the frames of the page are as wide as its head.

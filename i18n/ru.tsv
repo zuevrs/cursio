@@ -1077,6 +1077,7 @@ A name, like My agent	Название, например My agent
 What starts it, like my-agent --fast	Что его запускает, например my-agent --fast
 Name	Название
 Search	Поиск
+Search Settings	Искать в настройках
 A program, like fish or tmux new -A -s main	Программа, например fish или tmux new -A -s main
 A command or a key	Команда или клавиша
 e.g., send, submit	например, send, submit

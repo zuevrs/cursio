@@ -2,8 +2,9 @@
 //! It is the shell's because it is put over the window as the editor of a colour scheme is, and because what it tries is worn by every Thread of every window behind it
 //! (`backdrops::set_preview`): nothing is written until a background is chosen, and the card going away, whichever way, puts the old one back.
 //!
-//! Where Settings are open they STEP ASIDE while the card is: the sheet is not drawn (it covers the whole window, and the Thread behind is what the card is for) and it is not closed, so its page,
-//! its scroll and its search are where they were when the card is put away, and the keyboard goes back to it.
+//! The settings are a window of their own (`settings_window.rs`): the row that asks for the card brings the first window forward and the card comes over it; the settings window stays where it
+//! is, with its page, its scroll and its search, and the keyboard goes back to it when the card is put away. The sheet of Customize, which covers the first window, STEPS ASIDE while the card
+//! is open: it is not drawn (the Thread behind is what the card is for) and it is not closed.
 
 use super::*;
 use crate::chat_ui::backdrops;
@@ -12,6 +13,8 @@ use crate::chat_ui::scene_card::{Front, SceneCard, SceneCardEvent};
 /// The card while it is open: the view, and what it is listened to by.
 pub(super) struct OpenCard {
     pub(super) view: Entity<SceneCard>,
+    /// Whether a row of the settings window asked for it: the keyboard goes back to that window when the card is put away, and not to the pane of the first window.
+    from_settings: bool,
     _events: Subscription,
 }
 
@@ -29,19 +32,29 @@ impl Shell {
         let view = cx.new(|cx| SceneCard::new(theme, general, front, cx));
         view.update(cx, |card, cx| card.take_keyboard(window, cx));
         let events = cx.subscribe_in(&view, window, Self::on_scene_card);
-        self.scene_card = Some(OpenCard { view, _events: events });
+        self.scene_card = Some(OpenCard { view, from_settings: false, _events: events });
         cx.notify();
     }
 
-    /// The card is put away: the background that stood stands again (what the card tried is taken off every Thread), and the keyboard goes back to what was under it, the settings that
-    /// stepped aside or the pane that had it.
-    pub(super) fn close_scene_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.scene_card.take().is_none() {
-            return;
+    /// The card, asked for by a row of the settings window: as `open_scene_card`, and the settings window is where the keyboard goes back to.
+    pub(super) fn open_scene_card_from_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_scene_card(window, cx);
+        if let Some(open) = &mut self.scene_card {
+            open.from_settings = true;
         }
+    }
+
+    /// The card is put away: the background that stood stands again (what the card tried is taken off every Thread), and the keyboard goes back to what was under it, the sheet that
+    /// stepped aside, the settings window that asked for the card, or the pane that had it.
+    pub(super) fn close_scene_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.scene_card.take() else {
+            return;
+        };
         backdrops::set_preview(None);
-        if let Some(settings) = &self.settings {
-            settings.update(cx, |settings, cx| settings.take_keyboard(window, cx));
+        if let Some(sheet) = &self.customize {
+            sheet.update(cx, |sheet, cx| sheet.take_keyboard(window, cx));
+        } else if open.from_settings && self.settings_window.is_some() {
+            self.raise_settings_window(cx);
         } else if let Some(workspace) = self.workspace() {
             workspace.update(cx, |workspace, cx| workspace.focus(window, cx));
         }
@@ -95,10 +108,10 @@ impl Shell {
         self.scene_card.as_ref().map(|open| open.view.clone())
     }
 
-    /// Whether the settings are open and stepped aside for the card: what a test asks to tell a sheet that is hidden from one that is closed.
+    /// Whether the sheet of Customize is open and stepped aside for the card: what a test asks to tell a sheet that is hidden from one that is closed.
     #[cfg(test)]
-    pub fn settings_stepped_aside(&self) -> bool {
-        self.settings.is_some() && self.scene_card.is_some()
+    pub fn sheet_stepped_aside(&self) -> bool {
+        self.customize.is_some() && self.scene_card.is_some()
     }
 
     /// What the card says of itself, for a script, when it is open.

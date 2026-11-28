@@ -1,9 +1,9 @@
-//! The sheet that edits a colour scheme, as the shell holds it (`build185_rex_theme_editor`, e1): Settings, Appearance asks for it and is put away; the
+//! The sheet that edits a colour scheme, as the shell holds it (`build185_rex_theme_editor`, e1): Settings, Appearance asks for it and stays open beside it; the
 //! window in front wears every colour that is typed whole and nothing else; Revert and closing put the window back in the look it wore and write nothing;
 //! a look of the person's own is changed where it stands and a built-in one is copied. The shell is GPUI's test platform over a session that is closed.
 
 use super::*;
-use crate::config::{Config, State};
+use crate::config::{Config, State, ThemeChoice};
 use crate::session::Session;
 use crate::settings_ui::SettingsEvent;
 use crate::theme::custom::edit::{TRYING_ID, Well};
@@ -134,14 +134,29 @@ fn the_sheet_is_put_away_by_the_close_it_sends_and_a_second_close_is_nothing(cx:
     assert_eq!(worn(cx, &o), before, "closed again, nothing moves");
 }
 
+// Changed with A1148c (the settings are a window of their own): the sheet is over the first window, which is the preview, and the settings window beside it has no need to go, so
+// the old line "the settings are put away to let the window be seen" is now "the settings stay open".
 #[gpui_kit::test]
-fn settings_ask_for_the_sheet_and_are_put_away_for_it(cx: &mut TestAppContext) {
+fn settings_ask_for_the_sheet_and_stay_open_beside_it(cx: &mut TestAppContext) {
     let o = opened(cx, nord());
     ask(cx, &o, |shell, window, cx| shell.open_settings(window, cx));
     let settings = o.shell.read_with(cx, |shell, _| shell.settings_view()).expect("the settings are open");
     cx.update(|cx| settings.update(cx, |_, cx| cx.emit(SettingsEvent::EditLook { new: true })));
-    assert!(o.shell.read_with(cx, |shell, _| shell.settings_view().is_none()), "the settings are put away to let the window be seen");
+    assert!(o.shell.read_with(cx, |shell, _| shell.settings_view().is_some()), "the settings window stays open: the preview is the first window");
     assert!(said(cx, &o).contains("mode: new"));
+}
+
+#[gpui_kit::test]
+fn a_look_the_pointer_is_on_in_the_settings_is_not_worn_while_the_sheet_previews_colours(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    ask(cx, &o, |shell, window, cx| shell.open_settings(window, cx));
+    let settings = o.shell.read_with(cx, |shell, _| shell.settings_view()).expect("the settings are open");
+    cx.update(|cx| settings.update(cx, |_, cx| cx.emit(SettingsEvent::EditLook { new: true })));
+    let editing = worn(cx, &o);
+    cx.update(|cx| settings.update(cx, |_, cx| cx.emit(SettingsEvent::TryLook(Some(ThemeChoice::Light)))));
+    assert_eq!(worn(cx, &o), editing, "the window's colours are the sheet's while it is open");
+    cx.update(|cx| settings.update(cx, |_, cx| cx.emit(SettingsEvent::TryLook(None))));
+    assert_eq!(worn(cx, &o), editing, "and the pointer leaving the looks does not put them back from under it");
 }
 
 #[gpui_kit::test]
@@ -152,7 +167,7 @@ fn a_new_look_asked_from_the_strip_of_a_mode_starts_a_copy_of_cursios_own_look_o
         ask(cx, &o, |shell, window, cx| shell.open_settings(window, cx));
         let settings = o.shell.read_with(cx, |shell, _| shell.settings_view()).expect("the settings are open");
         cx.update(|cx| settings.update(cx, |_, cx| cx.emit(SettingsEvent::NewLook(mode))));
-        assert!(o.shell.read_with(cx, |shell, _| shell.settings_view().is_none()), "the settings are put away to let the window be seen");
+        assert!(o.shell.read_with(cx, |shell, _| shell.settings_view().is_some()), "the settings window stays open: the preview is the first window");
         let said_new = said(cx, &o);
         let own = schemes::default_for(mode);
         assert!(said_new.contains("mode: new") && said_new.contains(&format!("name: My {}", own.name)), "{said_new}");

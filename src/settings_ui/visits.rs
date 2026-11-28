@@ -130,19 +130,24 @@ impl SettingsView {
         }
     }
 
-    /// The two quiet buttons at the left of the head. Back is off at the first page of the window and Forward until the person has walked back;
-    /// a press on one that is off does nothing.
+    /// The two quiet buttons at the left of the head, the halves of the capsule that the head draws round them (`page_head`), drawn as the halves of the first window's capsule of
+    /// the same two steps are (`workspace::nav_buttons`: the bar's button in a plate, the small chevron). Back is off at the first page of the window and Forward until the person has
+    /// walked back; a press on one that is off does nothing.
     pub(super) fn visit_buttons(&self, cx: &mut Context<Self>) -> [AnyElement; 2] {
         let theme = self.theme;
         let back = named(
-            controls::icon_button("settings-back", assets::ARROW_LEFT, theme)
+            controls::bar_button("settings-back", assets::CHEVRON_LEFT, theme)
+                .in_plate(true)
+                .icon_size(controls::ICON_SMALL)
                 .disabled(!self.visits.can_back())
                 .tip(tr!("Back"), Some(back_keys()))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.visit_back(window, cx))),
             || "settings-back".to_string(),
         );
         let forward = named(
-            controls::icon_button("settings-forward", assets::ARROW_RIGHT, theme)
+            controls::bar_button("settings-forward", assets::CHEVRON_RIGHT, theme)
+                .in_plate(true)
+                .icon_size(controls::ICON_SMALL)
                 .disabled(!self.visits.can_forward())
                 .tip(tr!("Forward"), Some(forward_keys()))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.visit_forward(window, cx))),

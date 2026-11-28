@@ -116,6 +116,7 @@ mod disconnect_tests;
 mod start_on_tests;
 // The sheet that edits a colour scheme, and the window as its preview (`build185_rex_theme_editor`).
 mod theme_editor;
+pub(crate) mod settings_window;
 #[cfg(all(test, feature = "offscreen"))]
 mod theme_editor_tests;
 // The card that chooses what stands behind the Threads, tried behind it, and the settings stepping aside for it (A1145).
@@ -155,6 +156,12 @@ mod reduce_motion_tests;
 // A look of the rows of the theme that the settings point at is worn by the window while they do, and put back when they leave.
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_try_tests;
+// The settings as a window of their own (his A1148c): the one window, the keyboard, the frame it keeps, where it opens, and its going with the first window.
+#[cfg(all(test, feature = "offscreen"))]
+mod settings_window_tests;
+// What the actions of the settings window do to the windows: the first window comes forward to show the result and the settings window stays open; from the sheet, the sheet goes.
+#[cfg(all(test, feature = "offscreen"))]
+mod settings_window_actions_tests;
 // A link to a setting that the system handed over opens the settings at the page and the row it names (b3477).
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_link_tests;
@@ -435,9 +442,13 @@ pub struct Shell {
     /// The card was brought with the inbox key: when it is answered, the next
     /// agent that wants the user is shown, until there is none.
     rail_inbox: bool,
-    /// The settings, while they are open over the window.
-    settings: Option<Entity<SettingsView>>,
-    _settings_events: Option<Subscription>,
+    /// The settings, while they are open: a window of their own (`settings_window.rs`).
+    settings_window: Option<settings_window::SettingsWindow>,
+    /// Where the settings window stood the last time it was seen (each move and each resize notes it), for the next opening and the file that the next run reads.
+    settings_frame: Option<WindowState>,
+    /// The sheet of Customize, while it is open over the window: the settings' own view with no pages beside it.
+    customize: Option<Entity<SettingsView>>,
+    _customize_events: Option<Subscription>,
     /// What a person kept of the settings when they were last put away (`SettingsMemory`: where the page was scrolled to, the words of the search, the folds that were open, the project
     /// that `This project` meant), which the next opening gives to the view it makes. None until the settings have been put away once; a value of the running program only.
     settings_memory: Option<crate::settings_ui::SettingsMemory>,
@@ -677,8 +688,10 @@ impl Shell {
             rail_answers: 0,
             far: Watching::new(),
             rail_inbox: false,
-            settings: None,
-            _settings_events: None,
+            settings_window: None,
+            settings_frame: None,
+            customize: None,
+            _customize_events: None,
             settings_memory: None,
             welcome: None,
             _welcome_events: None,
@@ -1187,56 +1200,18 @@ impl Shell {
             // The palette's `Import theme file...`: the dialog that brings another terminal's settings and colours along, the same one that the Terminal page opens.
             WorkspaceEvent::ImportThemeFile => self.open_import(None, window, cx),
             WorkspaceEvent::RailPick(pick) | WorkspaceEvent::Setting(pick) => self.pick(pick, window, cx),
-            WorkspaceEvent::AddComputer => {
-                self.open_settings(window, cx);
-                if let Some(settings) = &self.settings {
-                    settings.update(cx, |settings, cx| settings.show_machines(window, cx));
-                }
-            }
-            WorkspaceEvent::Tools => {
-                self.open_settings(window, cx);
-                if let Some(settings) = &self.settings {
-                    settings.update(cx, |settings, cx| settings.show_tools(window, cx));
-                }
-            }
-            WorkspaceEvent::OptionKey => {
-                self.open_settings(window, cx);
-                if let Some(settings) = &self.settings {
-                    settings.update(cx, |settings, cx| settings.show_option_key(window, cx));
-                }
-            }
-            WorkspaceEvent::CursorBlinkInterval => {
-                self.open_settings(window, cx);
-                if let Some(settings) = &self.settings {
-                    settings.update(cx, |settings, cx| settings.show_cursor_blink_interval(window, cx));
-                }
-            }
-            WorkspaceEvent::CursorStyle => {
-                self.open_settings(window, cx);
-                if let Some(settings) = &self.settings {
-                    settings.update(cx, |settings, cx| settings.show_cursor_style(window, cx));
-                }
-            }
+            WorkspaceEvent::AddComputer => self.show_in_settings(window, cx, |settings, window, cx| settings.show_machines(window, cx)),
+            WorkspaceEvent::Tools => self.show_in_settings(window, cx, |settings, window, cx| settings.show_tools(window, cx)),
+            WorkspaceEvent::OptionKey => self.show_in_settings(window, cx, |settings, window, cx| settings.show_option_key(window, cx)),
+            WorkspaceEvent::CursorBlinkInterval => self.show_in_settings(window, cx, |settings, window, cx| settings.show_cursor_blink_interval(window, cx)),
+            WorkspaceEvent::CursorStyle => self.show_in_settings(window, cx, |settings, window, cx| settings.show_cursor_style(window, cx)),
             // A line of the palette that is a row of the settings: the row's page, taken to the row, with its group of advanced settings open.
             WorkspaceEvent::SettingRow { page, title, group } => {
-                self.open_settings(window, cx);
-                if let Some(settings) = &self.settings {
-                    let (page, title, group) = (*page, *title, *group);
-                    settings.update(cx, |settings, cx| settings.show_setting_row(page, title, group, window, cx));
-                }
+                let (page, title, group) = (*page, *title, *group);
+                self.show_in_settings(window, cx, |settings, window, cx| settings.show_setting_row(page, title, group, window, cx));
             }
-            WorkspaceEvent::ChatAgents => {
-                self.open_settings(window, cx);
-                if let Some(settings) = &self.settings {
-                    settings.update(cx, |settings, cx| settings.show_chat_agents(window, cx));
-                }
-            }
-            WorkspaceEvent::ComputerDo(machine, what) => {
-                self.open_settings(window, cx);
-                if let Some(settings) = &self.settings {
-                    settings.update(cx, |settings, cx| settings.show_computer(machine, what.clone(), window, cx));
-                }
-            }
+            WorkspaceEvent::ChatAgents => self.show_in_settings(window, cx, |settings, window, cx| settings.show_chat_agents(window, cx)),
+            WorkspaceEvent::ComputerDo(machine, what) => self.show_in_settings(window, cx, |settings, window, cx| settings.show_computer(machine, what.clone(), window, cx)),
             WorkspaceEvent::Upload(machine, files, folder) => self.upload_dropped(machine, files, folder, cx),
             // A machine changed the file (it was told to follow a program):
             // they all read it again.
@@ -1261,26 +1236,11 @@ impl Shell {
             }
             WorkspaceEvent::NextWaiting => self.go_to_next_waiting(window, cx),
             WorkspaceEvent::RailOverFullScreen => self.switch_over_fullscreen(window, cx),
-            WorkspaceEvent::Schedules(template) => {
-                self.open_settings(window, cx);
-                if let Some(settings) = &self.settings {
-                    settings.update(cx, |settings, cx| settings.show_schedules(*template, window, cx));
-                }
-            }
+            WorkspaceEvent::Schedules(template) => self.show_in_settings(window, cx, |settings, window, cx| settings.show_schedules(*template, window, cx)),
             WorkspaceEvent::Customize(sort, agent) => self.open_customize(*sort, *agent, window, cx),
             WorkspaceEvent::AgentSettings(vendor) => self.open_agent_settings(*vendor, window, cx),
-            WorkspaceEvent::TeachAgents => {
-                self.open_settings(window, cx);
-                if let Some(settings) = &self.settings {
-                    settings.update(cx, |settings, cx| settings.show_teach(window, cx));
-                }
-            }
-            WorkspaceEvent::AgentCatalogue => {
-                self.open_settings(window, cx);
-                if let Some(settings) = &self.settings {
-                    settings.update(cx, |settings, cx| settings.show_agent_catalogue(window, cx));
-                }
-            }
+            WorkspaceEvent::TeachAgents => self.show_in_settings(window, cx, |settings, window, cx| settings.show_teach(window, cx)),
+            WorkspaceEvent::AgentCatalogue => self.show_in_settings(window, cx, |settings, window, cx| settings.show_agent_catalogue(window, cx)),
             // Only this Mac's plugins are on the page: the rest of the window is told when the chips are drawn again. They are also the only ones that give scenes to the ground behind an
             // empty Thread, whichever Computer a window shows: read again from this Mac's own folder, never from what another Computer's server says (b2698).
             WorkspaceEvent::PluginsChanged => {
@@ -1293,16 +1253,12 @@ impl Shell {
             WorkspaceEvent::Subscriptions => {
                 self.open_settings(window, cx);
                 self.subscriptions_into_settings(cx);
-                if let Some(settings) = &self.settings {
-                    settings.update(cx, |settings, cx| settings.show_subscriptions(window, cx));
-                }
+                self.in_settings_window(cx, |settings, window, cx| settings.show_subscriptions(window, cx));
             }
             WorkspaceEvent::OpenPlugins => {
                 self.open_settings(window, cx);
                 self.show_plugins_in_settings(cx);
-                if let Some(settings) = &self.settings {
-                    settings.update(cx, |settings, cx| settings.show_plugins(window, cx));
-                }
+                self.in_settings_window(cx, |settings, window, cx| settings.show_plugins(window, cx));
             }
             WorkspaceEvent::OpenDiagnostics => self.open_diagnostics(window, cx),
             WorkspaceEvent::BoardAnswer { pane, option, label } => self.answer_from_board(source, *pane, *option, label, window, cx),
@@ -1312,12 +1268,7 @@ impl Shell {
                 self.notifier.limit_reset(note.clone(), thread, *all, cx);
             }
             // The palette's `Change keybinding...`: the Keyboard page, with the command's row waiting for the keys.
-            WorkspaceEvent::ChangeKeybinding(id) => {
-                self.open_settings(window, cx);
-                if let Some(settings) = &self.settings {
-                    settings.update(cx, |settings, cx| settings.show_key_recording(id, window, cx));
-                }
-            }
+            WorkspaceEvent::ChangeKeybinding(id) => self.show_in_settings(window, cx, |settings, window, cx| settings.show_key_recording(id, window, cx)),
             WorkspaceEvent::Tone(note) => {
                 // What an agent in a pane asks for is toned from the queue, once for each ask and with its banner (see `asking`); every
                 // other tone of the grid is played as it comes.
@@ -1330,24 +1281,18 @@ impl Shell {
             WorkspaceEvent::CheckForUpdates => self.check_for_updates(cx),
             // The look ended in a sentence: the About page, when it is open, shows it where the press was.
             WorkspaceEvent::UpdateChecked(sentence) => {
-                if let Some(settings) = &self.settings {
-                    let sentence = sentence.clone();
-                    settings.update(cx, |settings, cx| settings.update_checked(sentence, cx));
-                }
+                let sentence = sentence.clone();
+                self.in_settings_window(cx, |settings, _, cx| settings.update_checked(sentence, cx));
             }
             // The download of a newer Cursio went on, ended or failed: the row of the About page says where it stands.
             WorkspaceEvent::UpdateStanding(standing) => {
-                if let Some(settings) = &self.settings {
-                    let standing = standing.clone();
-                    settings.update(cx, |settings, cx| settings.update_standing(standing, cx));
-                }
+                let standing = standing.clone();
+                self.in_settings_window(cx, |settings, _, cx| settings.update_standing(standing, cx));
             }
             // An update of an agent that the window follows began or went to another stage: the Agents page, when it is open, says it on the row.
             WorkspaceEvent::AgentUpdates(said) => {
-                if let Some(settings) = &self.settings {
-                    let said = said.clone();
-                    settings.update(cx, |settings, cx| settings.agent_updates(said, cx));
-                }
+                let said = said.clone();
+                self.in_settings_window(cx, |settings, _, cx| settings.agent_updates(said, cx));
             }
             WorkspaceEvent::StartOnComputer { computer, id, folder, words } => {
                 self.start_on(computer, PageStart { id: id.clone(), folder: folder.clone(), words: words.clone() }, window, cx)
@@ -1388,7 +1333,6 @@ impl Shell {
             welcome.update(cx, |welcome, cx| welcome.take_keyboard(window, cx));
             return;
         }
-        self.close_settings(window, cx);
         let theme = self.local().read(cx).theme;
         let welcome = cx.new(|cx| WelcomeView::new(theme, window, cx));
         self._welcome_events = Some(cx.subscribe_in(&welcome, window, Self::on_welcome));
@@ -1515,11 +1459,9 @@ impl Shell {
             return;
         }
         self._import_events = None;
-        // The keyboard goes back to what was under it: the welcome, the settings, or the pane that had it.
+        // The keyboard goes back to what was under it: the welcome, or the pane that had it (the settings are a window of their own: they keep the keyboard that they had).
         if let Some(welcome) = &self.welcome {
             welcome.update(cx, |welcome, cx| welcome.take_keyboard(window, cx));
-        } else if let Some(settings) = &self.settings {
-            settings.update(cx, |settings, cx| settings.take_keyboard(window, cx));
         } else if let Some(workspace) = self.workspace() {
             workspace.update(cx, |workspace, cx| workspace.focus(window, cx));
         }
@@ -1548,230 +1490,32 @@ impl Shell {
 
     // ---- the settings --------------------------------------------------------
 
-    /// The settings, while they are open, for tests.
-    pub fn settings_view(&self) -> Option<Entity<SettingsView>> {
-        self.settings.clone()
-    }
-
-    /// Opens the settings over the window; with them open and the keyboard elsewhere it brings them back to it, and with the keyboard in them
-    /// it puts them away, as the palette's key does (`build96`, t7).
-    pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(settings) = &self.settings {
-            // The sheet of Customize stands in the same place: the key of the settings puts it away and opens them.
-            if !settings.read(cx).is_sheet() {
-                if settings.read(cx).has_keyboard(window, cx) {
-                    self.close_settings(window, cx);
-                } else {
-                    settings.update(cx, |settings, cx| settings.take_keyboard(window, cx));
-                }
-                return;
-            }
-            self.close_settings(window, cx);
-        }
-        self.open_the_settings(None, window, cx);
-    }
-
-    /// Opens the settings on the Diagnostics page, with the keyboard in them (Rex Beta's `cmd+shift+,`, `client.diagnostics`). Where `open_settings` puts the settings away when its key is
-    /// pressed again, this key says where to go: settings that are open are taken to the page, and asked again it asks again. The sheet of Customize, which stands in the same place, is
-    /// put away for them (never both).
-    pub fn open_diagnostics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.settings.as_ref().is_some_and(|settings| settings.read(cx).is_sheet()) {
-            self.close_settings(window, cx);
-        }
-        if self.settings.is_none() {
-            self.open_the_settings(None, window, cx);
-        }
-        if let Some(settings) = &self.settings {
-            settings.update(cx, |settings, cx| {
-                settings.show_diagnostics(window, cx);
-                settings.take_keyboard(window, cx);
-            });
-        }
-    }
-
-    /// Opens Customize, the sheet of what the agents on this Mac can use (`build172_customize_one_place`): on the pill that is asked for and
-    /// narrowed to an agent where one is named. It is the settings' own view with no pages beside it, so it has the same handle and only one of
-    /// the two is ever open. With the sheet open and the keyboard in it, the key that opens it puts it away; with the keyboard elsewhere the key
-    /// gives it back, as the settings' does (`build96`, t7); a pill or an agent that is asked for is shown at once.
-    pub fn open_customize(&mut self, sort: Option<crate::vendors::customize::Kind>, agent: Option<crate::vendors::VendorId>, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(settings) = &self.settings {
-            if settings.read(cx).is_sheet() {
-                let asked = sort.is_some() || agent.is_some();
-                if settings.read(cx).has_keyboard(window, cx) && !asked {
-                    self.close_settings(window, cx);
-                } else {
-                    settings.update(cx, |settings, cx| {
-                        if asked {
-                            settings.customize_show(sort.map(|sort| sort.slug()), agent.map(|id| id.spec().key), cx);
-                        }
-                        settings.take_keyboard(window, cx);
-                    });
-                }
-                return;
-            }
-            // The settings with their pages are put away for it: the sheet is what is open, never both.
-            self.close_settings(window, cx);
-        }
-        self.open_the_settings(Some((sort, agent)), window, cx);
-    }
-
-    /// Opens the settings on the page of one agent, Agents with that agent picked: what the four doors of a Thread lead to (`/settings`, the row of the list under the field, the row of the
-    /// head's menu and the row of the palette) and the line of the head's menu over an agent's own screen. The settings are a sheet over the window, so a person does not leave the Thread:
-    /// the page is told which Thread is in front (it says `This Thread uses X` beside the file's value) and puts the agent first. Settings that are open with no page of an agent in front
-    /// are kept and taken to the agent; the sheet of Customize, which stands in the same place, is put away for them (never both). The door asked again asks again: it does not close the page.
-    pub fn open_agent_settings(&mut self, vendor: crate::vendors::VendorId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.settings.as_ref().is_some_and(|settings| settings.read(cx).is_sheet()) {
-            self.close_settings(window, cx);
-        }
-        let fresh = self.settings.is_none();
-        if fresh {
-            self.open_the_settings(None, window, cx);
-        }
-        // What the Thread in front holds is what it began with: taken when the door is pressed. A window that was just made took it as it was made.
-        let thread = self.workspace().and_then(|workspace| workspace.read(cx).front_thread(cx));
-        if let Some(settings) = &self.settings {
-            settings.update(cx, |settings, cx| {
-                if !fresh {
-                    settings.agent_page_thread(thread, cx);
-                }
-                settings.show_agent(vendor, window, cx);
-            });
-        }
-    }
-
-    /// Makes the view that stands over the window: the settings with their pages, or (with the pill and the agent it was asked for) the sheet of
-    /// Customize.
-    fn open_the_settings(&mut self, sheet: Option<(Option<crate::vendors::customize::Kind>, Option<crate::vendors::VendorId>)>, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_welcome(window, cx);
-        let local = self.local();
-        let (theme, choice, standing, updates, last_editor, server, running) = {
-            let workspace = local.read(cx);
-            (workspace.theme, workspace.theme_choice(), workspace.update_standing(), workspace.agent_update_said(), workspace.last_editor(), workspace.server_holder(), workspace.panes_running(cx))
-        };
-        let config = self.config.clone();
-        let trouble = self.problems();
-        let (plugins, hosted, progress) = {
-            let workspace = local.read(cx);
-            (
-                workspace.plugins().to_vec(),
-                workspace.plugins_known(),
-                workspace.plugin_progress().cloned(),
-            )
-        };
-        // The project the front tab is in, for the pages with a setting that a project may say for itself (`This project`).
-        let front = self.workspace().and_then(|workspace| workspace.read(cx).front_project());
-        // The projects the window lists, for the fold `Your projects` of the Projects page: a name and a logo for each.
-        let known = local.read(cx).known_projects();
-        // The Thread in front, for the page of its agent: its rows say what the Thread uses beside what the agent's file says.
-        let thread = self.workspace().and_then(|workspace| workspace.read(cx).front_thread(cx));
-        // Where the Subscriptions page reads what the agents used from: the projects of the window in front, here or on its Computer.
-        let subscriptions = self.workspace().map(|workspace| workspace.read(cx).spend_source());
-        // The Computer that the front tab runs on: what the sheet of Customize shows is this Mac's whichever it is, and says so.
-        let computer = (self.active != 0).then(|| self.list[self.active].name.clone());
-        // What a person kept of the settings when they were last put away: the sheet of Customize is made again as it was asked for and has none of it.
-        let kept = if sheet.is_none() { self.settings_memory.clone() } else { None };
-        let settings = cx.new(|cx| {
-            let mut view = SettingsView::new(&config, theme, choice, window, cx);
-            view.set_trouble(trouble, cx);
-            view.set_plugins(plugins, hosted, cx);
-            view.set_plugin_progress(progress, cx);
-            view.set_project(front, cx);
-            view.set_known_projects(known, window, cx);
-            view.agent_page_thread(thread, cx);
-            if let Some((source, month)) = subscriptions {
-                view.set_subscriptions(source, month, cx);
-            }
-            view.set_last_editor(last_editor, cx);
-            // What holds this Mac's panes: the About page's `Server` row says its build, and where it is older than the window, offers to end it.
-            view.set_server(server, cx);
-            // How many panes run: where a server outlives the window the same row says that `Quit` leaves them and what `Quit and End All Panes` does (b2275).
-            view.set_panes_running(running, cx);
-            // The place on the page, the words of the search, the folds and `This project` as they were left: after the project in front is known, before the view is drawn.
-            if let Some(kept) = &kept {
-                view.restore(kept, window, cx);
-            }
-            if let Some((sort, agent)) = sheet {
-                view.show_customize(sort, agent, window, cx);
-                view.customize_set_computer(computer, cx);
-            }
-            // A download that waits or goes is only the window's to say; what the folder says, the page reads itself.
-            if matches!(standing, crate::update_check::download::Standing::Waiting | crate::update_check::download::Standing::Going) {
-                view.update_standing(standing, cx);
-            }
-            // What an update of an agent came to, when the window follows one: the row says it as soon as the page is opened (b918).
-            if !updates.is_empty() {
-                view.agent_updates(updates, cx);
-            }
-            view
-        });
-        self._settings_events = Some(cx.subscribe_in(&settings, window, Self::on_settings));
-        self.settings = Some(settings);
-        cx.notify();
-    }
-
-    /// The window in front says where the Subscriptions page reads what the agents used from, and what its switch of the days was left at, when the settings are open.
-    fn subscriptions_into_settings(&self, cx: &mut Context<Self>) {
-        let Some(settings) = &self.settings else { return };
-        let Some((source, month)) = self.workspace().map(|workspace| workspace.read(cx).spend_source()) else { return };
-        settings.update(cx, |settings, cx| settings.set_subscriptions(source, month, cx));
-    }
-
-    /// The plugins of this Mac, as the server last said, are handed to the settings when they are open: the Plugins page shows them.
-    fn show_plugins_in_settings(&self, cx: &mut Context<Self>) {
-        let Some(settings) = &self.settings else { return };
-        let (plugins, hosted, progress) = {
-            let workspace = self.local().read(cx);
-            (
-                workspace.plugins().to_vec(),
-                workspace.plugins_known(),
-                workspace.plugin_progress().cloned(),
-            )
-        };
-        settings.update(cx, |settings, cx| {
-            settings.set_plugins(plugins, hosted, cx);
-            settings.set_plugin_progress(progress, cx);
-        });
-    }
-
-    fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(settings) = self.settings.take() else {
-            return;
-        };
-        // What a person kept in them is read before the view goes: the next opening makes a new one (`open_the_settings`) and gives it this, so a page that was put away by a click, an
-        // action of the window or the key is found as it was left. The page itself is kept by `last_page_idx`; the sheet of Customize keeps nothing.
-        if let Some(kept) = crate::settings_ui::SettingsMemory::of(settings.read(cx), cx) {
-            self.settings_memory = Some(kept);
-        }
-        drop(settings);
-        self._settings_events = None;
-        // A look that the pointer was on, to show it, is not left on the window by the sheet going away.
-        self.try_looks(None, window, cx);
-        // A shortcut that was being recorded is not any more.
-        self.pause_shortcuts(false, cx);
-        // The keyboard goes back to the pane that had it.
-        if let Some(workspace) = self.workspace() {
-            workspace.update(cx, |workspace, cx| workspace.focus(window, cx));
-        }
-        cx.notify();
-    }
-
+    /// What the settings say: the window of the settings, and the sheet of Customize, which is the same view over the first window. An action that shows something in the first window
+    /// leaves the settings window where it is and brings the first window forward (`show_in_main`); the sheet covers that window, so it is put away for the action, as the card was.
     fn on_settings(
         &mut self,
-        _: &Entity<SettingsView>,
+        emitter: &Entity<SettingsView>,
         event: &SettingsEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let from_sheet = self.customize.as_ref() == Some(emitter);
         match event {
-            SettingsEvent::Close => self.close_settings(window, cx),
+            SettingsEvent::Close if from_sheet => self.close_customize(window, cx),
+            SettingsEvent::Close => {
+                self.close_settings_window(window, cx);
+            }
             SettingsEvent::OpenFile => {
                 if let Err(error) = crate::config::open_settings() {
                     eprintln!("cursio: cannot open the settings: {}", crate::io_words::why(&error));
                 }
             }
             SettingsEvent::Pick(pick) => self.pick(pick, window, cx),
-            // The row `Thread background` and the row of a plugin's scene: the card that chooses it comes over the window and these settings step aside while it is there (`scene.rs`).
-            SettingsEvent::ChooseScene => self.open_scene_card(window, cx),
+            // The row `Thread background` and the row of a plugin's scene: the card that chooses it comes over the first window, and the keyboard goes back to the settings when it is put away (`scene.rs`).
+            SettingsEvent::ChooseScene => {
+                self.show_in_main(from_sheet, window, cx);
+                self.open_scene_card_from_settings(window, cx);
+            }
             SettingsEvent::PickForProject { folder, pick } => {
                 let _ = self.save_changes(&pick.changes_for(folder), window, cx);
             }
@@ -1783,79 +1527,93 @@ impl Shell {
             SettingsEvent::Recording(on) => self.pause_shortcuts(*on, cx),
             SettingsEvent::RailMiddle => self.move_rail(rail::MIDDLE, None, window, cx),
             SettingsEvent::PointAtScreen => {
-                self.close_settings(window, cx);
+                self.show_in_main(from_sheet, window, cx);
                 self.point_at_screen(window, cx);
             }
             SettingsEvent::AllowVoice => self.allow_voice(window, cx),
             SettingsEvent::CustomizeButtons(place) => {
-                self.close_settings(window, cx);
+                self.show_in_main(from_sheet, window, cx);
                 if let Some(workspace) = self.workspace() {
                     let place = *place;
                     workspace.update(cx, |workspace, cx| workspace.open_customize_buttons(place, window, cx));
                 }
             }
             SettingsEvent::OpenMachine(name) => {
-                self.close_settings(window, cx);
+                self.show_in_main(from_sheet, window, cx);
                 self.open_machine(name, true, window, cx);
             }
             SettingsEvent::ReconnectMachine(name) => self.reconnect_machine(name, window, cx),
             SettingsEvent::StartChat(line) | SettingsEvent::TypeInNewTab(line) => {
-                // The tab is in the window, so the settings are put away to let it be seen.
+                // The tab is in the first window, which comes forward to show it.
                 let run = matches!(event, SettingsEvent::StartChat(_));
-                self.close_settings(window, cx);
+                self.show_in_main(from_sheet, window, cx);
                 let line = line.clone();
                 self.local().update(cx, |workspace, cx| workspace.open_tab_with(line, run, window, cx));
             }
             SettingsEvent::OpenAgentSheet(vendor, line) => {
-                // The settings are put away to let the sheet be seen: over the Thread of the agent that is in front, or over a new one that the line starts.
-                self.close_settings(window, cx);
+                // The sheet is over the Thread of the agent that is in front, or over a new one that the line starts, in the first window, which comes forward to show it.
+                self.show_in_main(from_sheet, window, cx);
                 let (vendor, line) = (*vendor, line.clone());
                 self.local().update(cx, |workspace, cx| workspace.open_agent_sheet(vendor, line, window, cx));
             }
             SettingsEvent::UpdateAgent(key) => {
-                // The same tab as the notice's Update opens, in this Mac's window, and followed there; the settings are put away to let it be seen.
+                // The same tab as the notice's Update opens, in this Mac's window, and followed there; the first window comes forward to show it.
                 // This Mac's window is the one in front when it is the first of the list: only then is the tab seen, and only then may Return be
                 // pressed for the person (`agent_update_return`).
-                self.close_settings(window, cx);
+                self.show_in_main(from_sheet, window, cx);
                 let (key, seen) = (*key, self.active == 0);
                 self.local().update(cx, |workspace, cx| workspace.agent_update_by_key(key, seen, window, cx));
             }
             SettingsEvent::Show(place) => {
-                // The sheet turns into the settings where its door leads, as the palette's rows for those places lead: the same view with the pages beside it, not put away and made
-                // again, so the card does not blink, and the next opening is on the page the door led to (as any page is kept).
+                // The sheet's door to a page of the settings: the settings window opens on it (or comes forward and goes to it), and the sheet, whose door it was, is put away: it
+                // used to turn into the settings, which are a window of their own now.
+                let place = *place;
+                self.close_customize(window, cx);
+                self.open_settings(window, cx);
                 if matches!(place, crate::settings_ui::Place::Plugins) {
                     self.show_plugins_in_settings(cx);
                 }
-                if let Some(settings) = &self.settings {
-                    settings.update(cx, |settings, cx| {
-                        settings.leave_the_sheet(cx);
-                        match place {
-                            crate::settings_ui::Place::Tools => settings.show_tools(window, cx),
-                            crate::settings_ui::Place::Teach => settings.show_teach(window, cx),
-                            crate::settings_ui::Place::Plugins => settings.show_plugins(window, cx),
-                        }
-                        settings.take_keyboard(window, cx);
-                    });
-                }
+                self.in_settings_window(cx, |settings, window, cx| {
+                    match place {
+                        crate::settings_ui::Place::Tools => settings.show_tools(window, cx),
+                        crate::settings_ui::Place::Teach => settings.show_teach(window, cx),
+                        crate::settings_ui::Place::Plugins => settings.show_plugins(window, cx),
+                    }
+                    settings.take_keyboard(window, cx);
+                });
             }
-            SettingsEvent::OpenCustomize => self.open_customize(None, None, window, cx),
-            SettingsEvent::OpenCustomizeFor(kind, vendor) => self.open_customize(Some(*kind), Some(*vendor), window, cx),
+            // The sheet of Customize is over the first window, which comes forward to show it when a row of the settings window asked for it (a line of the sheet itself moves it, in place).
+            SettingsEvent::OpenCustomize => {
+                if !from_sheet {
+                    window.activate_window();
+                }
+                self.open_customize(None, None, window, cx);
+            }
+            SettingsEvent::OpenCustomizeFor(kind, vendor) => {
+                if !from_sheet {
+                    window.activate_window();
+                }
+                self.open_customize(Some(*kind), Some(*vendor), window, cx);
+            }
             SettingsEvent::OpenPath(path) => {
-                // What a row of Customize points at is shown in this Mac's window, as `cursio PATH` shows it, so the settings are put away.
-                self.close_settings(window, cx);
+                // What a row of Customize points at is shown in this Mac's window, as `cursio PATH` shows it, which comes forward.
+                self.show_in_main(from_sheet, window, cx);
                 self.open_path_handed_over(path, window, cx);
             }
             // The kinds of link that are trusted are this Mac's: its window writes the layout file with the list as it is.
             SettingsEvent::TrustedLinksChanged => self.local().update(cx, |workspace, cx| workspace.links_changed(cx)),
-            SettingsEvent::Import => self.open_import(None, window, cx),
+            SettingsEvent::Import => {
+                self.show_in_main(from_sheet, window, cx);
+                self.open_import(None, window, cx);
+            }
             SettingsEvent::EditLook { new } => {
-                // The window is the preview, so the settings are put away to let it be seen.
-                self.close_settings(window, cx);
+                // The first window is the preview, so it comes forward; the settings window stays beside it and the look is seen at once.
+                self.show_in_main(from_sheet, window, cx);
                 self.open_theme_editor(*new, window, cx);
             }
             // `+ New` over the strip of a mode: a copy of Cursio's own look of that mode, so that a new Light look is not made from the dark look in use.
             SettingsEvent::NewLook(mode) => {
-                self.close_settings(window, cx);
+                self.show_in_main(from_sheet, window, cx);
                 self.open_theme_editor_from(true, Some(*crate::theme::schemes::default_for(*mode)), window, cx);
             }
             SettingsEvent::CheckForUpdates => self.check_for_updates(cx),
@@ -1867,17 +1625,17 @@ impl Shell {
                 }
             }
             SettingsEvent::Plugin(what) => {
-                // The chat of a new plugin is in the window, so the settings are put away to let it be seen.
+                // The chat of a new plugin is in the first window, which comes forward to show it.
                 if *what == crate::settings_ui::plugins_page::PluginDo::New {
-                    self.close_settings(window, cx);
+                    self.show_in_main(from_sheet, window, cx);
                 }
                 let what = what.clone();
                 self.local().update(cx, |workspace, cx| workspace.plugin_do(what, window, cx));
             }
             SettingsEvent::QuitAndEnd => {
-                // What `Quit and End All Panes` does, by the one function that does it. The settings are put away first, so that what it says (it asks again where an agent
+                // What `Quit and End All Panes` does, by the one function that does it. The first window comes forward first, so that what it says (it asks again where an agent
                 // is working) is in the window to be read.
-                self.close_settings(window, cx);
+                self.show_in_main(from_sheet, window, cx);
                 self.quit_and_end(window, cx);
             }
             SettingsEvent::TryLook(choice) => self.try_looks(*choice, window, cx),
@@ -1887,9 +1645,24 @@ impl Shell {
         }
     }
 
+    /// What an action of the settings that shows its result in the first window does first (the table of the twelve in the pack's `zone.md`): the settings window stays where it is and
+    /// the first window comes forward; the sheet of Customize covers the first window, so it is put away for the action.
+    fn show_in_main(&mut self, from_sheet: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if from_sheet {
+            self.close_customize(window, cx);
+        } else {
+            window.activate_window();
+        }
+    }
+
     /// The settings are pointed at a look of the theme (`Some`), or away from all of them (`None`): the window of every machine wears it, or goes back to the look it
     /// wore, as the picker of looks does while it is open. The settings and the rail are dressed in it too. Nothing is written.
     fn try_looks(&mut self, choice: Option<crate::config::ThemeChoice>, window: &mut Window, cx: &mut Context<Self>) {
+        // The settings window stays open beside the sheet that edits a colour scheme, and the window's colours are that sheet's to try (it is the preview): a look that the pointer
+        // is on is not worn meanwhile, and the colours of the sheet are not put back from under it when the pointer leaves.
+        if self.theme_editor.is_some() {
+            return;
+        }
         for machine in &self.list {
             if let Slot::Ready { workspace, .. } = &machine.slot {
                 workspace.update(cx, |workspace, cx| match choice {
@@ -1899,8 +1672,9 @@ impl Shell {
             }
         }
         let theme = self.local().read(cx).theme;
-        if let Some(settings) = &self.settings {
-            settings.update(cx, |settings, cx| settings.set_theme(theme, cx));
+        self.in_settings_window(cx, |settings, _, cx| settings.set_theme(theme, cx));
+        if let Some(sheet) = &self.customize {
+            sheet.update(cx, |sheet, cx| sheet.set_theme(theme, cx));
         }
         self.rail.set_theme(theme, cx);
         cx.notify();
@@ -1986,8 +1760,10 @@ impl Shell {
     fn write_changes(&mut self, changes: &[config_edit::Change], cx: &mut Context<Self>) -> Option<Config> {
         if let Err(problem) = config_edit::save(changes) {
             eprintln!("cursio: {problem}");
-            if let Some(settings) = &self.settings {
-                settings.update(cx, |settings, cx| settings.fail(problem.clone(), cx));
+            let said = problem.clone();
+            self.in_settings_window(cx, |settings, _, cx| settings.fail(said, cx));
+            if let Some(sheet) = &self.customize {
+                sheet.update(cx, |sheet, cx| sheet.fail(problem.clone(), cx));
             }
             if let Some(welcome) = &self.welcome {
                 welcome.update(cx, |welcome, cx| welcome.fail(problem, cx));
@@ -2168,7 +1944,7 @@ impl Shell {
         self.refresh_status();
         self.publish_extras(cx);
         self.sync_forwards();
-        if let Some(settings) = &self.settings {
+        if self.settings_window.is_some() || self.customize.is_some() {
             let (theme, choice) = {
                 let workspace = self.local().read(cx);
                 (workspace.theme, workspace.theme_choice())
@@ -2176,12 +1952,16 @@ impl Shell {
             let trouble = self.problems();
             // A project that was taken out, or put back, is in the list of the fold `Your projects` or is not.
             let known = self.local().read(cx).known_projects();
-            settings.update(cx, |settings, cx| {
+            let tell = |settings: &mut SettingsView, window: &mut Window, cx: &mut Context<SettingsView>| {
                 settings.set_theme(theme, cx);
                 settings.show(&new, choice, cx);
-                settings.set_known_projects(known, window, cx);
-                settings.set_trouble(trouble, cx);
-            });
+                settings.set_known_projects(known.clone(), window, cx);
+                settings.set_trouble(trouble.clone(), cx);
+            };
+            self.in_settings_window(cx, tell);
+            if let Some(sheet) = self.customize.clone() {
+                sheet.update(cx, |sheet, cx| tell(sheet, window, cx));
+            }
         }
         if let Some(welcome) = &self.welcome {
             let theme = self.local().read(cx).theme;
@@ -2357,6 +2137,7 @@ impl Shell {
 
     fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.note_window(window, cx);
+        self.note_settings_frame_for_quit(cx);
         self.local().update(cx, |workspace, cx| workspace.save_now(cx));
         // Whoever quits is there to see what was said.
         self.notifier.retract(cx);
@@ -2372,6 +2153,7 @@ impl Shell {
             return;
         }
         self.note_window(window, cx);
+        self.note_settings_frame_for_quit(cx);
         self.notifier.retract(cx);
         crate::forward::stop_all();
         self.local().update(cx, |workspace, cx| workspace.quit_and_end(cx));
@@ -2380,6 +2162,9 @@ impl Shell {
     /// The window is being closed: what is kept is written down first. A
     /// window that is always at hand is only sent away.
     pub fn closing(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // The settings window goes with the window it changes (it is put away with what a person kept in it, as when it is closed): a window that stays at hand is sent away
+        // and the settings with it.
+        self.put_the_settings_away(window, cx);
         self.note_window(window, cx);
         self.local().update(cx, |workspace, cx| workspace.save_now(cx));
         if self.resident {
@@ -2982,7 +2767,7 @@ impl Shell {
         self.refresh_rail(window, cx);
         self.follow_secure_input(window, cx);
         // The frame over the screen has the keyboard: that is not turning away.
-        if self.scripted || !self.visible || window.is_window_active() || self.region.is_some() {
+        if self.scripted || !self.visible || window.is_window_active() || self.region.is_some() || self.settings_window.is_some() {
             return;
         }
         // The moments around being summoned are not the user turning away.
@@ -3220,7 +3005,7 @@ impl Shell {
     /// card says, and whether it is to be on the screen at all.
     fn refresh_rail(&mut self, window: &Window, cx: &mut Context<Self>) {
         if self.visible
-            && self.settings.is_none()
+            && self.customize.is_none()
             && self.welcome.is_none()
             && let Some(workspace) = self.workspace()
         {
@@ -4738,9 +4523,7 @@ impl Shell {
 
     /// What is shown of the system's leave is read again.
     fn refresh_voice_access(&mut self, cx: &mut Context<Self>) {
-        if let Some(settings) = &self.settings {
-            settings.update(cx, |settings, cx| settings.refresh_access(cx));
-        }
+        self.in_settings_window(cx, |settings, _, cx| settings.refresh_access(cx));
     }
 
     /// Whatever moved dictation on: its words are typed, and it is told the
@@ -4869,7 +4652,7 @@ impl Shell {
         if let Some(welcome) = &self.welcome {
             out.push_str(&welcome.read(cx).describe());
         }
-        if let Some(settings) = &self.settings {
+        for settings in self.settings_window.iter().map(|open| &open.view).chain(&self.customize) {
             out.push_str(&settings.read(cx).describe(cx));
             let local = self.local();
             let local = local.read(cx);
@@ -5097,7 +4880,7 @@ impl Render for Shell {
         // The notice that a newer Cursio is out waits while a sheet is over the window (build33_update_notices): beside the sheet it
         // would show dimmed and cut in half. The window under is told when this changes, and every sheet notifies the shell as it opens
         // and closes.
-        let covered = self.settings.is_some() || self.welcome.is_some() || self.import.is_some() || self.theme_editor.is_some() || self.scene_card.is_some() || self.ask.is_some();
+        let covered = self.customize.is_some() || self.welcome.is_some() || self.import.is_some() || self.theme_editor.is_some() || self.scene_card.is_some() || self.ask.is_some();
         if let Slot::Ready { workspace, .. } = &self.list[self.active].slot
             && workspace.read(cx).update_covered() != covered
         {
@@ -5128,8 +4911,8 @@ impl Render for Shell {
                     this.close_import(window, cx);
                 } else if this.welcome.is_some() {
                     this.close_welcome(window, cx);
-                } else if this.settings.is_some() {
-                    this.close_settings(window, cx);
+                } else if this.customize.is_some() {
+                    this.close_customize(window, cx);
                 } else if this.workspace().is_some_and(|workspace| workspace.read(cx).is_empty_window()) && this.closing(window, cx) {
                     // Nothing is open and nothing stands over the window: the key that closed the pane and then its tab closes the window, as the red button does
                     // (Rex Beta's `client.close` and Cursor's Cmd-W do). A window that is kept at hand is hidden by `closing` and stays.
@@ -5160,8 +4943,8 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &OpenWelcome, window, cx| this.open_welcome(window, cx)))
             .child(body)
             // Over everything else, with the keyboard.
-            // The settings are not drawn while the card that chooses the background is open (it is the Thread behind that the card is for) and are not closed either (`scene.rs`).
-            .children(self.settings.clone().filter(|_| self.scene_card.is_none()).map(|sheet| over_the_window(layer_deferred, sheet)))
+            // The sheet of Customize is not drawn while the card that chooses the background is open (it is the Thread behind that the card is for) and is not closed either (`scene.rs`).
+            .children(self.customize.clone().filter(|_| self.scene_card.is_none()).map(|sheet| over_the_window(layer_deferred, sheet)))
             .children(self.welcome.clone().map(|sheet| over_the_window(layer_deferred, sheet)))
             .children(self.import.clone().map(|sheet| over_the_window(layer_deferred, sheet)))
             .children(self.theme_editor.as_ref().map(|open| over_the_window(layer_deferred, open.view.clone())))

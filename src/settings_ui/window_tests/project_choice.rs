@@ -82,7 +82,8 @@ fn the_choice_stands_under_the_head_of_each_page_that_has_a_row_a_project_may_sa
         let (all, this) = (boxes.has("settings-scope-all"), boxes.has("settings-scope-this"));
         assert_eq!((all, this), (page.has_project_rows(), page.has_project_rows()), "{page:?}: {:?}", boxes.0.keys().collect::<Vec<_>>());
         if page.has_project_rows() {
-            let (head, body, strip) = (boxes.at("settings-close"), boxes.at("settings-body"), boxes.at("settings-scope-all"));
+            // MENDED to the new fact (his A1148c): the head is read by its title, the window having no close sign (the sheet's) to stand for it.
+            let (head, body, strip) = (boxes.at("settings-title"), boxes.at("settings-body"), boxes.at("settings-scope-all"));
             assert!(strip.y >= head.bottom() && strip.bottom() <= body.y, "the choice is between the head and the rows, and does not scroll: {head:?} {strip:?} {body:?}");
         }
     }

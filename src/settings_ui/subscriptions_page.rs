@@ -75,7 +75,7 @@ pub(super) struct Subs {
     /// The list of the models and the list of the folders are open to every row.
     pub(super) models_all: bool,
     pub(super) folders_all: bool,
-    /// Where it reads from, as the window in front says it when the settings open (`Shell::open_the_settings`).
+    /// Where it reads from, as the window in front says it when the settings open (`Shell::make_settings`).
     pub(super) source: spend_read::Source,
     pub(super) spent: Option<Spent>,
     pub(super) reading: Option<Task<()>>,
@@ -107,7 +107,7 @@ pub(super) fn kinds_of(name: &str, all: &sessions::Kinds) -> Option<sessions::Ki
 }
 
 impl SettingsView {
-    /// The window in front says where the Used block reads from, and what its switch was left at (`Shell::open_the_settings`).
+    /// The window in front says where the Used block reads from, and what its switch was left at (`Shell::make_settings`).
     pub(crate) fn set_subscriptions(&mut self, source: spend_read::Source, month: bool, cx: &mut Context<Self>) {
         self.subs.source = source;
         self.subs.month = month;

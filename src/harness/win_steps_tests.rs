@@ -19,7 +19,7 @@ const GPU_CARD: &str = "the step runs, but the GPU card reads a Mac's own regist
 const FILE_ADDRESS: &str = "the step gives each path as the address `file://` and the path that a Mac's Services menu hands over, and a Windows path is not read in that form, so no file is found";
 
 /// Every step of the harness, in order of name, with `works` or why not.
-const STEPS: [(&str, &str); 124] = [
+const STEPS: [(&str, &str); 126] = [
     ("action", WORKS),
     ("active", WORKS),
     ("answer_paths", WORKS),
@@ -69,6 +69,8 @@ const STEPS: [(&str, &str); 124] = [
     ("hover", WORKS),
     ("if", WORKS),
     ("ime", WORKS),
+    // The two steps of the settings window (his A1148c): `inwindow` is read before the `match` as `if` is (no arm of its own), `settingsshot` takes a picture as `render` does.
+    ("inwindow", WORKS),
     ("key", WORKS),
     ("keyboard", WORKS),
     ("letgo", WORKS),
@@ -118,6 +120,7 @@ const STEPS: [(&str, &str); 124] = [
     ("settingsplugininstall", WORKS),
     ("settingsroot", WORKS),
     ("settingssearch", WORKS),
+    ("settingsshot", WORKS),
     ("settingsterminalcommand", WORKS),
     ("settingstype", WORKS),
     ("sever", WORKS),
@@ -309,7 +312,7 @@ fn every_step_of_the_harness_has_a_row_and_every_row_is_a_step() {
 fn a_step_that_is_said_to_work_on_windows_has_an_arm_that_a_windows_build_has() {
     let arms = arms();
     for (step, status) in STEPS {
-        if status != WORKS || step == "if" {
+        if status != WORKS || step == "if" || step == "inwindow" {
             continue;
         }
         let built = arms.iter().any(|(names, built_on_windows)| *built_on_windows && names.iter().any(|name| name == step));

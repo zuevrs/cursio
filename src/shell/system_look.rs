@@ -27,16 +27,20 @@ impl Shell {
         if !moved {
             return;
         }
-        if let Some(settings) = &self.settings {
+        if self.settings_window.is_some() || self.customize.is_some() {
             let (theme, choice) = {
                 let workspace = self.local().read(cx);
                 (workspace.theme, workspace.theme_choice())
             };
             let config = self.config.clone();
-            settings.update(cx, |settings, cx| {
+            let tell = |settings: &mut SettingsView, cx: &mut Context<SettingsView>| {
                 settings.set_theme(theme, cx);
                 settings.show(&config, choice, cx);
-            });
+            };
+            self.in_settings_window(cx, |settings, _, cx| tell(settings, cx));
+            if let Some(sheet) = self.customize.clone() {
+                sheet.update(cx, |sheet, cx| tell(sheet, cx));
+            }
         }
         let theme = self.local().read(cx).theme;
         if let Some(welcome) = &self.welcome {

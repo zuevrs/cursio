@@ -1,14 +1,15 @@
 //! Settings that stay until a person puts them away, and that are where they were left when they are opened again (his A1145d: a click that missed took the whole page away and
-//! the way to it had to be found again). A press on the margin round the card closes nothing; Escape, the button at the head and the key that opens them (`cmd-,`) still do. What a
-//! person keeps of the page (how far it was scrolled, the words of the search, the folds that were open, the project that `This project` meant) comes back with the next opening in
-//! the same run. The door of the sheet of Customize to a page turns the sheet that is open into the settings there, and does not put it away to make others. The shell is GPUI's test
-//! platform over a session that is closed; nothing is started, written or asked.
+//! the way to it had to be found again). The settings are a window of their own (his A1148c, `Shell::settings_window`): a press anywhere in the first window closes nothing, and
+//! Escape, the window's own close, `cmd-w` and the key that opens them (`cmd-,`) put it away. What a person keeps of the page (how far it was scrolled, the words of the search, the
+//! folds that were open, the project that `This project` meant) comes back with the next opening in the same run. The door of the sheet of Customize to a page opens the settings
+//! window there and puts the sheet away. The shell is GPUI's test platform over a session that is closed; nothing is started, written or asked.
 
 use super::*;
 use crate::config::State;
 use crate::session::Session;
 use crate::settings_ui::{CustomizeStand, Place, SettingsMemory};
 use crate::shell::Shell;
+use gpui_kit::VisualTestContext;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -43,17 +44,34 @@ fn shelled(cx: &mut TestAppContext) -> Shelled {
     o
 }
 
+/// The window of the settings, while it is open.
+fn the_window(cx: &mut TestAppContext) -> AnyWindowHandle {
+    cx.read(crate::shell::settings_window::open_handle).expect("the settings are open in a window of their own")
+}
+
 fn settle(cx: &mut TestAppContext, o: &Shelled) {
     let time = Duration::from_millis(600);
     cx.executor().advance_clock(time);
     crate::widgets::advance_clock(time);
     cx.run_until_parked();
     cx.update_window(o.handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    if let Some(settings) = cx.read(crate::shell::settings_window::open_handle) {
+        let _ = cx.update_window(settings, |_, window, cx| window.render_frame(cx));
+    }
 }
 
-/// A key through the real input path, and the window left to settle.
+/// A key through the real input path, to the window that is in front (the system sends it to the window that has the keyboard), and the windows left to settle.
 fn key(cx: &mut TestAppContext, o: &Shelled, keys: &str) {
-    cx.simulate_keystrokes(o.handle, keys);
+    let front = cx.read(|cx| cx.active_window()).unwrap_or(o.handle);
+    cx.simulate_keystrokes(front, keys);
+    settle(cx, o);
+}
+
+/// The red button of the settings window: the window is asked to close, and says so to the view.
+fn close_by_the_button(cx: &mut TestAppContext, o: &Shelled) {
+    let handle = the_window(cx);
+    let vetoed = !VisualTestContext::from_window(handle, cx).simulate_close();
+    assert!(vetoed, "the window is never closed from under its own state: the view is told and the shell puts it away");
     settle(cx, o);
 }
 
@@ -75,15 +93,16 @@ fn scrolled(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> f32 {
     cx.update(|cx| f32::from(view.read(cx).scroll.offset().y))
 }
 
-fn scroll_to(cx: &mut TestAppContext, o: &Shelled, view: &Entity<SettingsView>, down: f32) {
-    cx.update_window(o.handle, |_, _, cx| {
+fn scroll_to(cx: &mut TestAppContext, view: &Entity<SettingsView>, down: f32) {
+    let handle = the_window(cx);
+    cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
             view.scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-down)));
             cx.notify();
         })
     })
     .expect("the window is open");
-    drawn(cx, o.handle);
+    drawn(cx, handle);
 }
 
 fn searched(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> String {
@@ -101,38 +120,46 @@ fn page_of(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Page {
     cx.update(|cx| view.read(cx).page)
 }
 
+/// A frame of the settings window is drawn, and the controls it drew are read.
+fn drawn_settings(cx: &mut TestAppContext) {
+    let handle = the_window(cx);
+    drawn(cx, handle);
+}
+
 /// The settings are on the Keyboard page, which is the longest list of rows that needs nothing from this Mac, and the page is longer than the window by this much.
-fn on_the_long_page(cx: &mut TestAppContext, o: &Shelled, view: &Entity<SettingsView>) {
-    click(cx, o.handle, "page-shortcuts");
-    drawn(cx, o.handle);
+fn on_the_long_page(cx: &mut TestAppContext, view: &Entity<SettingsView>) {
+    let handle = the_window(cx);
+    click(cx, handle, "page-shortcuts");
+    drawn(cx, handle);
     assert_eq!(page_of(cx, view), Page::Shortcuts);
     let longest = cx.update(|cx| f32::from(view.read(cx).scroll.max_offset().y));
     assert!(longest > 500.0, "the page is long enough to be scrolled a good way: {longest}");
 }
 
 #[gpui_kit::test]
-fn a_press_on_the_margin_leaves_the_settings_open_and_escape_the_button_and_the_key_put_them_away(cx: &mut TestAppContext) {
+fn a_press_in_the_first_window_leaves_the_settings_open_and_escape_the_button_the_close_key_and_the_key_put_them_away(cx: &mut TestAppContext) {
     let o = shelled(cx);
     key(cx, &o, "cmd-,");
     assert!(is_open(cx, &o), "the key opens the settings");
-    let card = drawn(cx, o.handle).at("settings-card");
-    assert!(card.x > 8.0, "the card has margin of the window beside it to press on: {card:?}");
-    // A click that missed the card, at the middle of its height, on its left.
-    press(cx, o.handle, card.x / 2.0, card.middle());
-    settle(cx, &o);
-    assert!(is_open(cx, &o), "a press on the margin beside the card put the settings away");
-    press(cx, o.handle, card.x / 2.0, card.middle());
-    settle(cx, &o);
-    assert!(is_open(cx, &o), "and a second one");
+    assert_eq!(cx.update(|cx| cx.windows().len()), 2, "in a window of their own");
+    // A click that landed anywhere in the first window, on the pane, on a bar, on nothing. (The free part of the bar moves the window by a plain press, which the test window cannot do: it is pressed twice.)
+    for (x, y, clicks) in [(20.0, 200.0, 1), (500.0, 300.0, 1), (900.0, 40.0, 2)] {
+        press_counted(cx, o.handle, x, y, clicks);
+        settle(cx, &o);
+        assert!(is_open(cx, &o), "a press at {x}, {y} of the first window put the settings away");
+    }
     // The ways out are the ones that name what they do.
     key(cx, &o, "escape");
     assert!(!is_open(cx, &o), "Escape puts them away");
+    assert_eq!(cx.update(|cx| cx.windows().len()), 1, "and the window is gone");
     key(cx, &o, "cmd-,");
     assert!(is_open(cx, &o));
-    drawn(cx, o.handle);
-    click(cx, o.handle, "settings-close");
-    settle(cx, &o);
-    assert!(!is_open(cx, &o), "the button at the head puts them away");
+    close_by_the_button(cx, &o);
+    assert!(!is_open(cx, &o), "the window's own button puts them away");
+    key(cx, &o, "cmd-,");
+    assert!(is_open(cx, &o));
+    key(cx, &o, "cmd-w");
+    assert!(!is_open(cx, &o), "the key that puts a window away puts them away");
     key(cx, &o, "cmd-,");
     assert!(is_open(cx, &o));
     key(cx, &o, "cmd-,");
@@ -144,21 +171,22 @@ fn the_scroll_and_the_open_fold_come_back_with_the_next_opening_and_a_first_open
     let o = shelled(cx);
     key(cx, &o, "cmd-,");
     let first = open_one(cx, &o);
-    drawn(cx, o.handle);
+    drawn_settings(cx);
     assert_eq!((page_of(cx, &first), scrolled(cx, &first), searched(cx, &first), folds_open(cx, &first)), (Page::General, 0.0, String::new(), Vec::new()), "a first opening has nothing kept");
-    on_the_long_page(cx, &o, &first);
-    scroll_to(cx, &o, &first, 420.0);
+    on_the_long_page(cx, &first);
+    scroll_to(cx, &first, 420.0);
     let at = scrolled(cx, &first);
     assert!(at <= -400.0, "the page is scrolled: {at}");
     // A fold that a person opened, as the press on its line does it.
-    cx.update_window(o.handle, |_, window, cx| first.update(cx, |view, cx| view.toggle_advanced("terminal", window, cx))).expect("the window is open");
+    let handle = the_window(cx);
+    cx.update_window(handle, |_, window, cx| first.update(cx, |view, cx| view.toggle_advanced("terminal", window, cx))).expect("the window is open");
     assert_eq!(folds_open(cx, &first), ["terminal"]);
     key(cx, &o, "cmd-,");
     assert!(!is_open(cx, &o), "the key put them away");
 
     key(cx, &o, "cmd-,");
     let again = open_one(cx, &o);
-    drawn(cx, o.handle);
+    drawn_settings(cx);
     assert_ne!(again.entity_id(), first.entity_id(), "the settings were made again: what is the same comes from the window");
     assert_eq!(page_of(cx, &again), Page::Shortcuts, "the page is where it was left");
     assert_eq!(scrolled(cx, &again), at, "and it is scrolled as far as it was");
@@ -171,17 +199,17 @@ fn the_words_of_the_search_come_back_with_the_next_opening(cx: &mut TestAppConte
     let o = shelled(cx);
     key(cx, &o, "cmd-,");
     let first = open_one(cx, &o);
-    drawn(cx, o.handle);
-    cx.update_window(o.handle, |_, window, cx| first.update(cx, |view, cx| view.type_search("font", window, cx))).expect("the window is open");
-    drawn(cx, o.handle);
+    let handle = the_window(cx);
+    drawn(cx, handle);
+    cx.update_window(handle, |_, window, cx| first.update(cx, |view, cx| view.type_search("font", window, cx))).expect("the window is open");
+    drawn(cx, handle);
     assert_eq!(searched(cx, &first), "font");
     // Escape would take the words away first; the button puts the settings away with them.
-    click(cx, o.handle, "settings-close");
-    settle(cx, &o);
+    close_by_the_button(cx, &o);
     assert!(!is_open(cx, &o));
     key(cx, &o, "cmd-,");
     let again = open_one(cx, &o);
-    drawn(cx, o.handle);
+    drawn_settings(cx);
     assert_eq!(searched(cx, &again), "font", "the words are in the search");
     assert!(said(cx, &again).contains("search: \"font\""), "and the list is what they find: {}", said(cx, &again));
 }
@@ -191,16 +219,17 @@ fn the_place_of_one_page_is_not_put_on_another_that_the_settings_open_on_and_the
     let o = shelled(cx);
     key(cx, &o, "cmd-,");
     let first = open_one(cx, &o);
-    on_the_long_page(cx, &o, &first);
-    scroll_to(cx, &o, &first, 420.0);
-    cx.update_window(o.handle, |_, window, cx| first.update(cx, |view, cx| view.toggle_advanced("terminal", window, cx))).expect("the window is open");
+    on_the_long_page(cx, &first);
+    scroll_to(cx, &first, 420.0);
+    let handle = the_window(cx);
+    cx.update_window(handle, |_, window, cx| first.update(cx, |view, cx| view.toggle_advanced("terminal", window, cx))).expect("the window is open");
     key(cx, &o, "cmd-,");
     assert!(!is_open(cx, &o));
     // The palette's About Cursio: the settings open on another page than the one that was left.
     crate::settings_ui::open_on_about();
     key(cx, &o, "cmd-,");
     let about = open_one(cx, &o);
-    drawn(cx, o.handle);
+    drawn_settings(cx);
     assert_eq!(page_of(cx, &about), Page::About);
     assert_eq!(scrolled(cx, &about), 0.0, "how far another page was scrolled is not put on this one");
     assert_eq!(folds_open(cx, &about), ["terminal"], "a fold that was open is open on whatever page: it is the window's");
@@ -250,14 +279,16 @@ fn the_sheet_of_customize_keeps_nothing_for_the_settings(cx: &mut TestAppContext
     assert!(cx.update(|cx| SettingsMemory::of(view.read(cx), cx)).is_none(), "the sheet has no pages, no search of its own here and no folds: it keeps nothing");
 }
 
+// Changed with A1148c: the sheet of Customize is over the first window and the settings are a window of their own, so the door of the sheet no longer "turns the sheet into the settings"
+// (one view that changed what it was): the sheet is put away and the settings window opens, or comes forward, on the page that the door leads to, with the keyboard in it.
 #[gpui_kit::test]
-fn the_door_of_the_sheet_to_a_page_turns_the_sheet_that_is_open_into_the_settings_there(cx: &mut TestAppContext) {
+fn the_door_of_the_sheet_to_a_page_puts_the_sheet_away_and_opens_the_settings_window_there(cx: &mut TestAppContext) {
     let _stand = CustomizeStand::new("stay-open-show");
     let o = shelled(cx);
     let open_the_sheet = |cx: &mut TestAppContext| {
         o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.open_customize(None, None, window, cx))).expect("the window is open");
         settle(cx, &o);
-        let sheet = open_one(cx, &o);
+        let sheet = o.shell.read_with(cx, |shell, _| shell.customize_view()).expect("the sheet is open");
         assert!(cx.update(|cx| sheet.read(cx).is_sheet()), "the sheet is open");
         sheet
     };
@@ -268,11 +299,12 @@ fn the_door_of_the_sheet_to_a_page_turns_the_sheet_that_is_open_into_the_setting
     for (place, page) in [(Place::Tools, Page::Tools), (Place::Teach, Page::Agents), (Place::Plugins, Page::Plugins)] {
         let sheet = open_the_sheet(cx);
         tell(cx, &sheet, place);
+        assert!(o.shell.read_with(cx, |shell, _| shell.customize_view()).is_none(), "{place:?}: the sheet is put away");
         let now = open_one(cx, &o);
-        assert_eq!(now.entity_id(), sheet.entity_id(), "{place:?}: the sheet that was open is the settings now, and no other was made");
-        assert!(!cx.update(|cx| now.read(cx).is_sheet()), "{place:?}: with the pages beside it");
+        assert!(!cx.update(|cx| now.read(cx).is_sheet()), "{place:?}: the settings window, with the pages beside the page");
         assert_eq!(page_of(cx, &now), page, "{place:?}: on the page that the door leads to");
-        let in_them = cx.update_window(o.handle, |_, window, cx| now.read(cx).has_keyboard(window, cx)).expect("the window is open");
+        let handle = the_window(cx);
+        let in_them = cx.update_window(handle, |_, window, cx| now.read(cx).has_keyboard(window, cx)).expect("the window is open");
         assert!(in_them, "{place:?}: the keyboard is in the settings");
         // The next opening is where the door led.
         key(cx, &o, "cmd-,");
