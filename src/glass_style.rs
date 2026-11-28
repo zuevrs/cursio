@@ -125,22 +125,6 @@ impl Rim {
         }
     }
 
-    /// The alpha of the white `depth` points under the top edge: `edge` at the edge itself, and none from `reach` on (and none above the edge). The window paints a gradient
-    /// between the two `ends`, and this is what the gradient comes to at a depth: the tests read the rim here, at the edge and at the foot of the band.
-    #[cfg(test)]
-    pub fn alpha_at(self, depth: f32) -> f32 {
-        if !(0.0..self.reach).contains(&depth) {
-            return 0.0;
-        }
-        if self.fades { self.edge * (1.0 - depth / self.reach) } else { self.edge }
-    }
-
-    /// The colour of the light `depth` points under the top edge: white, with `alpha_at` for its alpha (red, green, blue, alpha, as `Theme::tint` has them).
-    #[cfg(test)]
-    pub fn colour_at(self, depth: f32) -> [f32; 4] {
-        [1.0, 1.0, 1.0, self.alpha_at(depth)]
-    }
-
     /// The alpha at the two ends of the band, the top of it and its foot, which are the two stops of the gradient the window paints: a band that fades ends in nothing, a line does not.
     pub fn ends(self) -> [f32; 2] {
         [self.edge, if self.fades { 0.0 } else { self.edge }]

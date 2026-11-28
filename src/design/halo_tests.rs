@@ -82,10 +82,6 @@ fn darkening(layers: &[Layer], at: Where, d: f64) -> f64 {
     1.0 - keep
 }
 
-fn per_cent(layers: &[Layer], at: Where, d: f64) -> f64 {
-    100.0 * darkening(layers, at, d)
-}
-
 // ---- what floats casts the tight shadow and a sheet keeps the far one -----------------------------------------------------------------------
 
 #[test]
@@ -133,20 +129,6 @@ fn the_four_sheets_ask_for_the_far_shadow_by_name() {
 }
 
 // ---- the halo ---------------------------------------------------------------------------------------------------------------------------
-
-const DISTANCES: [f64; 10] = [0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0];
-
-/// The table that the report quotes (`cargo test ... the_halo -- --nocapture`): the darkening of the pane by distance, below, beside and above the box.
-fn table(name: &str, layers: &[Layer], out: &mut String) {
-    for at in [Where::Below, Where::Beside, Where::Above] {
-        let label = format!("{at:?}");
-        out.push_str(&format!("HALO {name:<12} {label:<7}"));
-        for d in DISTANCES {
-            out.push_str(&format!(" {:5.1}", per_cent(layers, at, d)));
-        }
-        out.push('\n');
-    }
-}
 
 /// What the rail's pill and card, and Quick Entry's card, cast before: each had a `cast` of its own that was deleted (`rail_ui.rs`, `quick_entry_ui.rs`). Their alphas
 /// were 34 and 30 per cent on a dark look and 8 and 16 on a light one; they fell 1 and 2 points, and 1 and 4, with 2 and 7, and 2 and 12, points of blur.
