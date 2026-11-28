@@ -16,3 +16,4 @@ mod plugin_words;
 mod what_it_keeps;
 mod release_hardening;
 mod release_strip;
+mod vendor_accounts;
