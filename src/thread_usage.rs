@@ -429,7 +429,9 @@ pub fn sessions_in_dir(dir: &Path, roots: &[PathBuf], now: SystemTime) -> Vec<Re
 }
 
 /// What the Threads that were recorded in `dir` cost in the folder `root` and the folders inside it, in nanodollars, over the days that the file keeps. A record whose folder is spelled another
-/// way through a link than `root` is spelled is found by the real path of `root` as well. A session that said nothing of its cost adds nothing.
+/// way through a link than `root` is spelled is found by the real path of `root` as well. Whether a folder is inside another is the rule of `os_fs::is_within`, the one that every place that
+/// asks it has: a system that does not tell letters by their case, or a slash from a backslash, finds the record of a folder that was written the other way. A session that said nothing of its
+/// cost adds nothing.
 pub fn cost_nanos_in_dir(dir: &Path, root: &Path, now: SystemTime) -> u64 {
     let cutoff = now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs().saturating_sub(KEEP_WINDOW_SECS);
     let real = crate::os_fs::canonical(root).ok();
@@ -437,7 +439,7 @@ pub fn cost_nanos_in_dir(dir: &Path, root: &Path, now: SystemTime) -> u64 {
         .records
         .iter()
         .filter(|rec| rec.at >= cutoff)
-        .filter(|rec| rec.cwd.starts_with(root) || real.as_deref().is_some_and(|real| rec.cwd.starts_with(real)))
+        .filter(|rec| crate::os_fs::is_within(&rec.cwd, root) || real.as_deref().is_some_and(|real| crate::os_fs::is_within(&rec.cwd, real)))
         .fold(0u64, |sum, rec| sum.saturating_add(rec.cost_nanos))
 }
 

@@ -30,6 +30,30 @@ fn what_the_threads_of_a_folder_and_of_the_folders_in_it_cost_is_summed() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// Whether a folder is inside the Task's is the rule of `os_fs::is_within`, the same for every place that asks it: where it says that a folder written in other letters is the Task's (a system that
+/// does not tell letters by their case), the Thread recorded there is counted, and where it says no it is not. The test asks the rule about each place and adds up what it says, so it holds on
+/// every system and says nothing of any one of them; what is the same on all (the folder, a folder in it, one that only begins with the same letters, the one above) is held as it is.
+#[test]
+fn a_thread_is_counted_where_the_rule_of_the_system_says_its_folder_is_inside_the_tasks() {
+    let dir = folder("rule");
+    let now = SystemTime::now();
+    let task = Path::new("/work/task-a");
+    let places = [task.to_path_buf(), task.join("src"), PathBuf::from("/work/TASK-A"), PathBuf::from("/work/TASK-A/src"), PathBuf::from("/work/task-ab"), PathBuf::from("/work")];
+    let mut told = 0u64;
+    for (n, place) in places.iter().enumerate() {
+        // Each Thread costs a bit of its own, so that the sum says which of them were counted.
+        let cost = 1u64 << n;
+        record(&dir, &format!("s{n}"), place, cost, now);
+        if crate::os_fs::is_within(place, task) {
+            told += cost;
+        }
+    }
+    assert_eq!(cost_nanos_in_dir(&dir, task, now), told, "a Thread counts when `is_within` says its folder is in the Task's, and no other does");
+    assert_eq!(told & 0b11, 0b11, "the folder and the one in it are the Task's on every system");
+    assert_eq!(told & 0b11_0000, 0, "a folder that only begins with the same letters, and the one above, are not");
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn what_was_recorded_more_than_the_file_keeps_is_not_counted() {
     let dir = folder("old");
