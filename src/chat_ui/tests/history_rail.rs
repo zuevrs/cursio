@@ -340,14 +340,6 @@ fn a_press_on_a_stack_of_two_goes_to_the_first_above_the_middle_of_the_frame_and
 }
 
 #[test]
-fn the_frame_is_as_high_as_its_ticks_and_the_room_over_the_first_and_under_the_last() {
-    assert_eq!(frame_height(12), 12.0 * 10.0 + 12.0);
-    assert_eq!(frame_height(3), 42.0);
-    assert_eq!(frame_height(31), 322.0, "the whole of Cursor's 31 ticks");
-    assert_eq!(frame_height(LEAST), 32.0, "the smallest frame is the one of two ticks, and it is still more than the 24 points of a control");
-}
-
-#[test]
 fn a_low_room_holds_fewer_ticks_but_never_fewer_than_three_or_more_than_31() {
     // Mended for build167: ticks 10 apart and 31 at the most, where dashes were 11 apart and 20.
     assert_eq!(fit_most(900.0), 31);

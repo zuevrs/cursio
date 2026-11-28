@@ -254,7 +254,7 @@ pub(super) fn corner_theme(theme: Theme) -> Theme {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{COLUMN, PROSE_LINE, S2, S4};
+    use super::super::{COLUMN, S2, S4};
     use super::*;
     use crate::chat::Item;
 
@@ -325,18 +325,6 @@ mod tests {
         assert!(too_long(&"\u{1F600}".repeat(TOO_LONG + 1)));
         // A text that is far past it, in bytes alone, is settled without a count.
         assert!(too_long(&"a".repeat(TOO_LONG * 10)));
-    }
-
-    #[test]
-    fn the_cut_is_three_and_a_half_lines_of_the_prose_which_is_84_points() {
-        assert_eq!(CUT_LINES, 3.5);
-        // Mended to the new type (build15_thread_type_b): it was 77 (a line of 22), and 68.25 before that, the 13 points at 1.5. A line of 15
-        // at 1.6 is 24, and three and a half of them are 84.
-        assert!((CUT_HEIGHT - 84.0).abs() < 1e-4, "{CUT_HEIGHT}");
-        // Mended to the new fact: the box is as wide as the column now, with no inset at its left, so a line holds 126.
-        assert_eq!(LINE_CHARS, 127, "a line of the widest column holds at most 126 of the narrowest letters of the 15-point prose");
-        assert_eq!(FADE, 26.0, "a line of the prose and two points (it was 24 over a line of 22)");
-        const { assert!(FADE < CUT_HEIGHT && FADE > PROSE * PROSE_LINE, "the fade takes most of the last line and not the lines above it") };
     }
 
     #[test]

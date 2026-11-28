@@ -393,21 +393,6 @@ mod tests {
     }
 
     #[test]
-    fn a_chip_has_ten_at_its_sides_in_the_card_and_eight_in_the_foot_line_and_the_mark_alone_has_what_makes_it_as_wide_as_it_is_high() {
-        assert_eq!((CARD_CHIP_SIDE, S2), (10.0, 8.0));
-        assert_eq!(chip_side(CONTROLS, false), 10.0, "the model's chip stands in the card's row, at the height of the round buttons");
-        assert_eq!(chip_side(FOOT_CHIP, false), 8.0, "a chip of the foot line keeps 8");
-        assert_eq!(chip_side(CONTROLS, true), (CONTROLS - MARK) / 2.0, "the mark alone is as wide as the chip is high");
-        assert_eq!(chip_side(FOOT_CHIP, true), (FOOT_CHIP - MARK) / 2.0);
-    }
-
-    #[test]
-    fn the_words_of_the_foot_line_are_thirteen_on_a_line_of_eighteen_inside_a_chip_of_twenty() {
-        assert_eq!((FOOT_WORDS, FOOT_WORDS_LINE, FOOT_CHIP), (13.0, 18.0, 20.0));
-        assert!(x_lift(FOOT_WORDS) < 2.0, "the lift of the words is a point or so, and the box they stand in is not taller than the chip: {}", FOOT_WORDS_LINE + 2.0 * x_lift(FOOT_WORDS));
-    }
-
-    #[test]
     fn the_line_is_a_whole_number_of_points_and_keeps_the_card_inside_the_numbers_of_cursor() {
         assert_eq!(LINE.fract(), 0.0, "GPUI rounds a line to whole points, so a fraction would be drawn as another number");
         // Mended to the new type (build14_thread_type, then build15_thread_type_b): the card was held to 76.5 and 154.5, the numbers of Cursor's

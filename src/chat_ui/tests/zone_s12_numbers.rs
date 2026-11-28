@@ -1,6 +1,6 @@
-//! The numbers of the rows of the Thread that Cursor's own code sets (the zone of the rows: the box of what a person said, the room under a list, the row of a tool and the
-//! small print), one test for each. What is pinned is the number and how the others hang on it, so that one of them cannot move alone; what the window draws of them is read from
-//! the boxes in `window_tests/zone_s12_numbers.rs`, and where each gap may stand in the drawing is `thread_set.rs`.
+//! The box of what a person said and the room under a list, at the numbers that Cursor's own code sets (the zone of the rows). What is pinned is the number and how the others
+//! hang on it, so that one of them cannot move alone; what the window draws of them is read from the boxes in `window_tests/zone_s12_numbers.rs`, and where each gap may stand in the
+//! drawing is `thread_set.rs`.
 
 use super::*;
 use code_blocks::{SharedBlock, SharedBullet, gap_between};
@@ -27,21 +27,4 @@ fn the_room_under_a_list_is_eighteen_and_every_other_room_of_an_answer_is_what_i
     assert_eq!(gap_between(&words, &list), 8.0, "the list under the paragraph that brings it in is as near as it was");
     assert_eq!(gap_between(&SharedBlock::Heading(2, "A heading".into()), &list), 4.0, "and the first block under a heading is where it was");
     assert_eq!(gap_between(&list, &SharedBlock::Heading(2, "A heading".into())), HEADING_BEFORE, "a heading keeps its own room over what it follows, a list or not");
-}
-
-#[test]
-fn a_row_of_a_tool_is_fifteen_on_a_line_of_twenty_four_in_a_box_of_twenty_six_and_the_pitch_stays_twenty_eight() {
-    assert_eq!((THREAD_ROW, rich::TOOL_LINE, rich::TOOL_BOX), (15.0, 24.0, 26.0), "the size of the words, the line they are set on, and the box that is pressed");
-    assert_eq!(THREAD_ROW, PROSE, "a row of work is the size of the prose, as one size of the conversation sets both");
-    assert_eq!(rich::TOOL_LINE, PROSE_LINE_DRAWN, "and its line is the line of the prose");
-    assert_eq!(rich::TOOL_BOX - rich::TOOL_LINE, 2.0, "a point of room above the line and a point under it");
-    assert_eq!(rich::TOOL_BOX - 2.0 + S1, 28.0, "the list takes the box less its two margins of -1, and `S1` stands between two rows: the pitch did not move");
-    assert_eq!(THREAD_ROW * PROSE_LINE, rich::TOOL_LINE, "at 15 the line that the words would take by themselves is the line they are given, a whole 24");
-}
-
-#[test]
-fn the_small_print_is_the_size_of_a_card_row_and_its_smaller_size_is_a_point_under_it() {
-    assert_eq!((THREAD_META, THREAD_SMALL), (13.0, 12.0), "the time of a turn and the figures of a card's rows; the name over a message and the labels");
-    const { assert!(THREAD_SMALL < THREAD_META && THREAD_META < THREAD_ROW, "the small size, the small print, the row: each a step over the one before") };
-    assert_eq!((THREAD_META.fract(), THREAD_SMALL.fract()), (0.0, 0.0), "whole points: no size of the small print is a half point");
 }

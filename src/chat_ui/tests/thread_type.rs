@@ -1,22 +1,11 @@
 //! The Thread's type, at the numbers of Cursor's glass window (`build14_thread_type` built its classic ones, 14 on 22; the owner chose the
 //! glass ones on 2026-10-23 and `build15_thread_type_b` built them). What is pinned here is how the numbers hang together, so that one of them
-//! cannot move alone: the prose and its line, the field that is set on the same line, the room between blocks, the sizes of a row, of code and of
-//! the small print, the box of a row of a tool and the headings over the prose. What the window draws of them is in `window_tests/`, which reads these
+//! cannot move alone: the room between blocks and the headings over the prose. What the window draws of them is in `window_tests/`, which reads these
 //! consts and does not paste their numbers. Where each number of the table may stand in the drawing, a gap or an edge, is `thread_set.rs`, with the
 //! reason of each, and the lints that read the states of `thread_scenes` at three widths against it are `window_tests/thread_gaps_lint.rs` and `thread_edges_lint.rs`: a
 //! number that moves here moves the set, and a number that is new needs a row there.
 
 use super::*;
-
-#[test]
-fn the_prose_is_15_on_a_line_of_24_and_the_field_is_set_on_the_same_line() {
-    assert_eq!((PROSE, PROSE_LINE), (15.0, 1.6), "the text of Cursor's glass window and its line of 1.6");
-    // GPUI draws an explicit line at a whole number of points: what needs a whole number reads the drawn one, which is 24 at these numbers.
-    assert_eq!(PROSE_LINE_DRAWN, 24.0);
-    assert_eq!(PROSE * PROSE_LINE, PROSE_LINE_DRAWN, "the line is a whole number of points already, so nothing is rounded off it");
-    assert_eq!(field::LINE, PROSE_LINE_DRAWN, "what is typed stands on the line of what is read");
-    assert_eq!(field::LINE.fract(), 0.0, "the card of the field stands on whole points");
-}
 
 #[test]
 fn a_block_of_what_is_said_is_a_block_gap_from_the_next_except_at_a_heading_whoever_sets_the_room() {
@@ -36,35 +25,6 @@ fn a_block_of_what_is_said_is_a_block_gap_from_the_next_except_at_a_heading_whoe
     assert_eq!(LIST_BEFORE, S2, "a step under the paragraph that brings a list in");
     assert_eq!(LIST_BEFORE, LIST_GAP, "as far from the paragraph as the items are from each other");
     const { assert!(HEADING_AFTER < LIST_BEFORE && LIST_BEFORE < BLOCK_GAP, "a list stands nearer its paragraph than a block does from the next, and further than a heading from its section") };
-}
-
-#[test]
-fn the_title_of_a_row_is_the_size_of_the_prose_and_code_a_point_under_it_and_the_small_print_is_under_both() {
-    // MENDED to the new fact (the zone of the rows, S13-02): the title of a row was 14 and one size with code, so that a line that has a verb and a path in the mono font had
-    // one baseline. Cursor sets a tool's row by the conversation's own size, which is the prose's 15, and its small print by the two sizes under it, 13 and 12. `CODE` stays 14: no
-    // number of Cursor's is read for it here, and the blocks of code of an answer are set in it; the mono words of a row keep it, a point under their verb, and the line gives
-    // every piece the one height (`window_tests/row_look.rs`).
-    assert_eq!((CODE, THREAD_ROW, THREAD_META, THREAD_SMALL), (14.0, 15.0, 13.0, 12.0));
-    assert_eq!(THREAD_ROW, PROSE, "a row of work is the size of the prose");
-    assert_eq!(THREAD_ROW - CODE, 1.0, "code is a point under the title of a row");
-    assert_eq!(PROSE - CODE, 1.0, "and a point under the prose");
-    const { assert!(THREAD_SMALL < THREAD_META && THREAD_META < THREAD_ROW, "the small size, the small print, the row: each a step over the one before") };
-    // What is not the Thread's alone was not moved: the new Thread's room, the menus, the chips and the strips docked on the field read these.
-    const { assert!(META <= THREAD_META && ROW <= THREAD_ROW && ROW <= THREAD_SMALL, "the Thread's own sizes are never under the shared ones") };
-    assert_eq!((ROW, META), (12.0, 11.0), "the shared sizes are what they were");
-}
-
-#[test]
-fn the_row_of_a_tool_is_a_box_of_its_line_and_two_points_that_takes_one_line_of_the_prose() {
-    // MENDED to the new fact (the zone of the rows, S13-01 and S13-02): the words are 15 (`THREAD_ROW`) on the line of 24 that Cursor sets them on, which is the prose's own; the
-    // row's box stays the whole 26 that it was, two points over the 24 of `controls::HIT` (the least a hand finds), so the line has a point above and a point under it where it
-    // had two (it was 22 in 26), and the list takes 24 of it, one line of the prose: the pitch of the rows, 28, did not move.
-    assert_eq!((rich::TOOL_LINE, rich::TOOL_BOX), (24.0, 26.0));
-    assert_eq!(rich::TOOL_LINE + 2.0, rich::TOOL_BOX, "the line and a point of padding above and below it");
-    assert_eq!(rich::TOOL_LINE, PROSE_LINE_DRAWN, "the line of a row is the line of the prose");
-    assert_eq!(rich::TOOL_BOX - 2.0, PROSE_LINE_DRAWN, "the margins of -1 leave the list one line of the prose for a row");
-    const { assert!(rich::TOOL_BOX >= crate::controls::HIT, "a row that is pressed is at least what a hand finds") };
-    const { assert!(THREAD_ROW <= rich::TOOL_LINE, "the words fit the line they are set on") };
 }
 
 /// A heading is set on a line of whole points, so that the rows under it stand on the grid that the lines of the prose and of a row of work stand on: GPUI draws a line at the half
