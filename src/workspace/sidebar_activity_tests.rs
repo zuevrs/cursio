@@ -4,8 +4,10 @@
 //! panes, and ask what was drawn by the names that a script knows (`bar-activity`, `activity-card`, `activity-card-head`, `activity-card-close`, `side-tab-N`).
 
 use super::activity_card::{Held, KEPT_IN, PULL, WIDTH, carried, left_in, opens_at, pulled, wide_in};
+use super::sidebar_hide_tests::point_at;
+use super::strip_bottom_tests::{frames, set_place, strip_scene};
 use super::*;
-use crate::config::TabsLayout;
+use crate::config::{StripAt, TabsHide, TabsLayout};
 use crate::wire::AgentState;
 use crate::workspace::bar_menu::MoreDo;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
@@ -307,4 +309,45 @@ fn the_eye_stands_beside_the_search_and_over_no_other_button_of_the_bar(cx: &mut
         assert!(apart, "the eye {eye:?} is over {name} {other:?}");
     }
     assert!(seen.contains_key("palette"), "the search is still drawn: {:?}", names(&seen));
+}
+
+/// The corner and the shorter side, in points, of the fill that the window laid over the button `name` while the pointer was on its middle. A button has no fill of its own at rest and the
+/// capsule's quad is far bigger than the button, so the quad over the very box that the probe gave the button is the one that lights it.
+fn lit(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) -> (f32, f32) {
+    let [x, y, w, h] = *boxes(cx, handle).get(name).unwrap_or_else(|| panic!("{name} is not drawn"));
+    point_at(cx, handle, x + w / 2.0, y + h / 2.0);
+    // The fill comes up over a fade of the motion clock: the clock goes past its end, and the frames after it draw the whole fill.
+    settle(cx);
+    frames(cx, handle);
+    let (scale, quads) = cx.update_window(handle, |_, window, _| (window.scale_factor(), window.painted_quads())).expect("the window is open");
+    let points = |pixels: f64| pixels as f32 / scale;
+    let over: Vec<(f32, f32)> = quads
+        .iter()
+        .filter(|quad| {
+            let at = [quad.bounds.origin.x, quad.bounds.origin.y, quad.bounds.size.width, quad.bounds.size.height].map(|side| points(f64::from(side)));
+            at.iter().zip([x, y, w, h]).all(|(seen, wanted)| (seen - wanted).abs() <= 1.0) && quad.background.as_solid().is_some_and(|colour| colour.a > 0.0)
+        })
+        .map(|quad| (points(f64::from(quad.corner_radii.top_left)), points(f64::from(quad.bounds.size.width).min(f64::from(quad.bounds.size.height)))))
+        .collect();
+    over.last().copied().unwrap_or_else(|| panic!("no fill is laid over {name} {:?} while the pointer is on it", [x, y, w, h]))
+}
+
+/// His A1151b: the pointer on the eye lit a rounded square where the search beside it lit a disc, and in the capsule that Rex draws the same eye is lit as a disc. Inside a capsule every button
+/// of the bar's right end is lit as one disc (a corner that is half its side), whether each group has a capsule of its own (the strip stays) or the strip's one capsule holds them all (the
+/// strip hides and comes with the pointer at the top). What is read is the shape of the fill that the window laid, never its size or its colour.
+#[gpui_kit::test]
+fn the_eye_is_lit_as_the_same_disc_as_the_search_beside_it_in_either_capsule_of_the_bar(cx: &mut TestAppContext) {
+    let (_held, handle, workspace) = strip_scene(cx, 1000.0, 3, TabsLayout::Horizontal, StripAt::Top, TabsHide::Never);
+    for (hide, capsule) in [(TabsHide::Never, "bar-capsule-actions"), (TabsHide::Auto, "strip-capsule-buttons")] {
+        set_place(cx, &workspace, handle, StripAt::Top, hide);
+        point_at(cx, handle, 500.0, 2.0);
+        frames(cx, handle);
+        let seen = boxes(cx, handle);
+        assert!(seen.contains_key(capsule), "the premise: the buttons stand in {capsule}: {:?}", names(&seen));
+        for button in ["palette", "bar-activity"] {
+            let (corner, side) = lit(cx, handle, button);
+            assert!(near(corner * 2.0, side, 0.6), "{capsule}: {button} is lit as a disc, its corner (half) {corner} against its side {side}");
+        }
+        assert_eq!(lit(cx, handle, "bar-activity"), lit(cx, handle, "palette"), "{capsule}: the eye is lit as the search beside it is");
+    }
 }
