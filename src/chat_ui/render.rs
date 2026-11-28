@@ -1096,7 +1096,7 @@ impl ChatView {
         // The working line and the pills of the row are ONE row that stands over the field's top edge, the working line first (`foot_chips`): as wide as the field, its pills
         // `POD_AIR` over the field, with nothing under them and no ground of its own (Cursor's row, not a band docked on the field: his A1146). It is no part of the flow, so nothing
         // moves when a pill comes or goes, and it stands in the same place whatever it holds.
-        let over = self.foot(asking.is_some(), working, band.is_none(), status, window, cx);
+        let over = self.foot(asking.is_some(), working, band.is_none(), line_up, status, window, cx);
         // The bar of the find is made after the foot, where the card of the plan tells the find which of its steps say the words (`Find::plan_lights`): the count that it says is the count of this frame.
         // A Thread that is kept as a picture has no strip of the find that was open (`still`).
         let finding = if self.still { None } else { self.find_bar(cx) };
@@ -1234,9 +1234,10 @@ impl ChatView {
                 stands = Some((kind, clear(strip)));
             }
         }
-        // The one line that says a Claude Thread's prompt cache has expired and the next message reads the context again (`cache_hint.rs`) TELLS and asks nothing: it is not over the field but under
-        // it, with the line of the subscription, and it gives way to the offer to compact and to the spent budget, which say the same and more.
-        let cache = self.cache_strip(asking.is_some(), cx).filter(|_| !matches!(stands, Some((over_order::Over::Compact | over_order::Over::Budget, _))));
+        // The one line that says a Claude Thread's prompt cache has expired and the next message reads the context again (`cache_hint.rs`) TELLS and asks nothing, and it stays where it stood, a line of
+        // words over the field in the flow: under the field it would move the field up when it comes (`cache_hint_window` holds that it takes no room from the field). It gives way to the offer to
+        // compact and to the spent budget, which say the same and more. (The one thing of the sort that is not moved off the field: `zone.md`.)
+        let cache = self.cache_strip(asking.is_some(), cx).filter(|_| !matches!(stands, Some((over_order::Over::Compact | over_order::Over::Budget, _)))).map(clear);
         // What the agent left running, in the open over the field with a Stop each, only while there is one (`tray.rs`, b1422): a hairline and rows with no frame, no fill and no ring. It tells and asks nothing, and
         // it is the one flat block of the flow that stays where it was (`zone.md`: its move into the tray of a `Running` pill is not done); where a switch of agent asks about the same programs it gives way.
         let tray = self.tray_strip(asking.is_some() || matches!(stands, Some((over_order::Over::Leaving, _))), lift, cx);
@@ -1252,6 +1253,7 @@ impl ChatView {
                 .children(asking.map(clear))
                 .children(stands)
                 .children(tray)
+                .children(cache)
                 .children(changing)
                 .children(hearing)
                 // What stands on the card: the strip of the working line and the chips, which hold what the strips held, on its top edge and out of the flow, and the
@@ -1276,8 +1278,7 @@ impl ChatView {
                             .when(middle, |this| this.child(self.anchor_mark())),
                     ),
                 )
-                // Under the card, with no card of its own: the line of the cache, the computer of a Thread whose link is not up, and the line of the subscription. What the Thread was given stands in the foot row above.
-                .children(cache)
+                // Under the card, with no card of its own: the computer of a Thread whose link is not up, and the line of the subscription. What the Thread was given stands in the foot row above.
                 .children(footer),
         )
         // How tall the composer is, for the window to put a note over it (`field_room`).

@@ -3,14 +3,14 @@
 //! edge, with a fill, a ring and round corners at its top, the field's own top corners squared to meet it, and the card of the agents joined to it as a tab: a form drawn over the field. It is
 //! gone. The row is what Cursor draws (`ui-agent-tray__prompt-header-agents-pill`, composer/m09032): outline pills `POD` (28) high standing `POD_AIR` (8) over the field's top edge, with nothing
 //! under them and no ground of their own, and the field has all four of its corners. The row holds the working line first (the pill, where the agent works and its own line is out of sight), then
-//! the pills in the order of the row: `Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`, then the ones that say how the folder stands (the changes, the branch, the server), and last the one of the programs
-//! the agent left running (`Running 2`: the block of them that stood in the flow, `b1422`, is gone; its line of the agent's own is in the tray of this pill).
+//! the pills in the order of the row: `Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`, then the ones that say how the folder stands (the changes, the branch, the server). The programs
+//! the agent left running are not a pill here while the quiet block of them stands in the flow (`tray.rs`, `b1422`: it tells a state and takes no room from the field, and it is the one thing
+//! of this zone that was not moved; `Running 2` is the pill for where that block does not stand).
 //!
 //! A press on a pill opens ITS TRAY over the row: one shape for all (`tray_shell`: the field's width as Cursor's trays are, the corner of a tray on the ladder, one soft shadow, at most `CARD_MOST` high and
 //! scrolling inside itself), `POD_AIR` over the pills and over the Thread without taking any room from either, and ONE motion for its coming (`motion::tray_in`). One tray is open at a time; a press away
 //! from it or Escape shuts it, and the pill is lit while its tray is open. The offered files (`Files 3`) are no tray: they are the rows of the small popover of `@` (`popover_shell`), at the row's left
-//! edge and as wide as that list. What each tray holds is the strip that it replaced (the plan, the roster of the agents and the panes the Thread started, the queued lines, the offered files, the
-//! programs left running), and the pills that say how the folder stands keep the action that their pill had.
+//! edge and as wide as that list. What each tray holds is the strip that it replaced (the plan, the roster of the agents and the panes the Thread started, the queued lines, the offered files), and the pills that say how the folder stands keep the action that their pill had.
 //!
 //! The pills stand in ONE place whatever the row holds: it is absolute on the field's top edge, as wide as the field with `STRIP_SIDE` kept at each end, and the working line is its first thing, so
 //! the pills stand where they stood when one comes. The row is `STRIP` high (the pills and the air under them) and has no height in the flow, so the box of the list keeps its height and the room under
@@ -37,6 +37,8 @@ pub(super) struct FootHold {
     pub hold: Hold,
     /// Where the row was drawn at the last frame: a press on it is a chip's own, and does not shut the card as a press away from it does.
     row_at: Rc<Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
+    /// Where the pill `Files` was drawn at the last frame: the popover of the offered files stands over it.
+    files_at: Rc<Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
 }
 
 /// What the plan's chip needs of the plan (`ChatView::plan_strip`): how far it has come, whether the agent holds a goal, and its card where it is open.
@@ -224,8 +226,9 @@ impl ChatView {
 
     /// The row of pills over the field for this frame: the working line and the chips of the row after it, on the field's top edge, or none where there is neither, and the
     /// tray that a chip has open. `asking` is whether the Thread asks the person something in a card of its own (nothing else stands over the field then),
-    /// `working` whether the agent is at work, `field_is_there` whether there is a field to add to (a Thread that ended has a band in its place), `pill` the working line.
-    pub(super) fn foot(&mut self, asking: bool, working: bool, field_is_there: bool, pill: Option<AnyElement>, window: &mut Window, cx: &mut Context<Self>) -> Foot {
+    /// `working` whether the agent is at work, `field_is_there` whether there is a field to add to (a Thread that ended has a band in its place), `line_up` whether the Thread's own live line
+    /// stands under its last row (a tray clears it), `pill` the working line.
+    pub(super) fn foot(&mut self, asking: bool, working: bool, field_is_there: bool, line_up: bool, pill: Option<AnyElement>, window: &mut Window, cx: &mut Context<Self>) -> Foot {
         // What is not drawn is not named: a script draws frame after frame and never clears what it knows, so the card that was shut, and the chips that stood
         // in the card of `+N` or are folded behind it, are named again only by the frame that draws them.
         forget_named("chat-foot-chip-");
@@ -307,6 +310,8 @@ impl ChatView {
         // The way out of a turn that failed stands over the field of itself, as the tray of a chip does, in the place that a tray has. It gives way to what the person asks
         // for: the tray that a chip opens, the Thread's own question and the list of names; it is there again when they are gone (`error_card`).
         let error_card = if asking || held_back { None } else { self.error_card(cx) };
+        // The live line stands right over the pills: a tray that opened over them would cut its words in two with its lower edge, so it stands over the line.
+        let clear = if line_up { super::live_line::ROOM - super::live_line::AIR } else { 0.0 };
         if row.is_empty() {
             forget_named("chat-foot-");
             acts.forget_unplaced();
@@ -315,7 +320,7 @@ impl ChatView {
             // With the working line in the row the tray stands over it; with nothing in the row it ends over the field's top edge.
             let card = error_card.map(|card| {
                 let place = if line.is_some() { spot() } else { on_the_field() };
-                place.child(self.tray_shell(vec![card], list, cx)).into_any_element()
+                place.child(self.tray_shell(vec![card], list, clear, cx)).into_any_element()
             });
             return Foot { line, card };
         }
@@ -343,7 +348,7 @@ impl ChatView {
         // the field (see `Foot`).
         let popover = open == Some(Slot::Chip(Kind::Files));
         let card = body.map(|parts| {
-            let shell = if popover { self.popover_shell(parts, cx) } else { self.tray_shell(parts, list, cx) };
+            let shell = if popover { self.popover_shell(parts, clear, cx) } else { self.tray_shell(parts, list, clear, cx) };
             spot().child(shell).into_any_element()
         });
         let at = self.pills.foot.row_at.clone();
@@ -383,6 +388,7 @@ impl ChatView {
         let rest_ink = chip_ink(theme, open);
         #[cfg(test)]
         CHIPS.with(|chips| chips.borrow_mut().insert(kind.probe().to_string(), (rest_ink, chip_ink(theme, true), chip_fill(&theme, open))));
+        let at = self.pills.foot.files_at.clone();
         let chip = div()
             .id(("chat-foot-chip", kind as usize))
             .relative()
@@ -405,6 +411,8 @@ impl ChatView {
                 }
                 _ => this.foot_toggle(Slot::Chip(kind), cx),
             }))
+            // Where the pill of the offered files is, so that the popover of their rows stands over it (`popover_shell`).
+            .when(kind == Kind::Files, move |chip| chip.child(gpui_kit::canvas(move |bounds, _, _| at.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full()))
             .children(dot)
             .child(words);
         named(chip, move || kind.probe().to_string()).into_any_element()
@@ -460,36 +468,47 @@ impl ChatView {
     /// `motion::tray_in` says. It floats over the Thread and takes no room from it; where it is taller than the Thread has room for (`list` is how tall the Thread was drawn, and `CARD_MOST`
     /// is the most) it scrolls in itself, inside the frame, so that the shadow is not cut. A press away from it (that is not on the row, whose chips take their own) shuts it, after the
     /// press has done what it was for: a press on an item of a list that a tray opened is away from the tray too. A press on it is its own (`occlude`): a part of it that holds no control is no way
-    /// through to what lies under it.
-    fn tray_shell(&self, parts: Vec<AnyElement>, list: f32, cx: &mut Context<Self>) -> AnyElement {
+    /// through to what lies under it. `clear` is what stands over the pills besides their air: the box of the live line while it is up, which the tray stands over and never cuts.
+    fn tray_shell(&self, parts: Vec<AnyElement>, list: f32, clear: f32, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let most = (list - S4).clamp(CARD_LEAST, CARD_MOST);
+        let most = (list - S4 - clear).clamp(CARD_LEAST, CARD_MOST);
         let tray = named(div().id("chat-foot-card"), || "chat-foot-card".to_string())
             .absolute()
             .left(px(0.0))
             .right(px(0.0))
             .bottom(relative(1.0))
-            .mb(px(POD_AIR))
+            .mb(px(POD_AIR + clear))
             .rounded(px(design::R_PANEL))
             .shadow(design::CARD.shadow.of(&theme))
             .occlude()
             .on_mouse_up_out(MouseButton::Left, self.shut_by_a_press_away(cx))
             .child(div().id("chat-foot-card-rows").max_h(px(most)).overflow_y_scroll().rounded(px(design::R_PANEL)).flex().flex_col().gap(px(S1)).children(parts));
-        super::motion::tray_in(super::motion::tray_moves(), tray, "chat-foot-card-in", |tray, below| tray.mb(px(POD_AIR - below)))
+        super::motion::tray_in(super::motion::tray_moves(), tray, "chat-foot-card-in", move |tray, below| tray.mb(px(POD_AIR + clear - below)))
     }
 
-    /// The place of the offered files: no tray but the rows of the small popover of `@` (`suggestions_card`), at the row's left edge, `POD_AIR` over the pills, coming as a popover does
-    /// (`motion::pop_in`). The rows bring their own frame, and a press away from them shuts them as it shuts a tray.
-    fn popover_shell(&self, parts: Vec<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
+    /// The place of the offered files: no tray but the rows of the small popover of `@` (`suggestions_card`), over the pill that opened it, `POD_AIR` over the pills and `clear` more where the live line stands (as a tray
+    /// stands, `tray_shell`), coming as a popover does (`motion::pop_in`). The rows bring their own frame, and a press away from them shuts them as it shuts a tray.
+    fn popover_shell(&self, parts: Vec<AnyElement>, clear: f32, cx: &mut Context<Self>) -> AnyElement {
+        // Over the pill that opened it, as far as the row has room for it, and no wider than the row keeps for it (it is told where the pill stood at the last frame; the first frame has it
+        // at the row's start): a pane narrower than the list shrinks the list to the row, as it does the list of `@`, and it never leaves the column of the field.
+        let (left, wide) = match (self.pills.foot.row_at.get(), self.pills.foot.files_at.get()) {
+            (Some(row), Some(pill)) => {
+                let width = f32::from(row.size.width);
+                let left = f32::from(pill.origin.x - row.origin.x).clamp(STRIP_SIDE, (width - super::view_offers::POPOVER_WIDTH).max(STRIP_SIDE));
+                (left, (width - left - STRIP_SIDE).clamp(0.0, super::view_offers::POPOVER_WIDTH))
+            }
+            _ => (STRIP_SIDE, super::view_offers::POPOVER_WIDTH),
+        };
         let list = named(div().id("chat-foot-card"), || "chat-foot-card".to_string())
             .absolute()
-            .left(px(STRIP_SIDE))
+            .left(px(left))
+            .w(px(wide))
             .bottom(relative(1.0))
-            .mb(px(POD_AIR))
+            .mb(px(POD_AIR + clear))
             .occlude()
             .on_mouse_up_out(MouseButton::Left, self.shut_by_a_press_away(cx))
             .children(parts);
-        super::motion::pop_in(super::motion::tray_moves(), list, "chat-foot-popover-in", |list, below| list.mb(px(POD_AIR - below)))
+        super::motion::pop_in(super::motion::tray_moves(), list, "chat-foot-popover-in", move |list, below| list.mb(px(POD_AIR + clear - below)))
     }
 
     /// What a press away from an open card does: it shuts it, after the press has done what it was for, unless the press was on the row, whose chips take their own.

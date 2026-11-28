@@ -861,12 +861,14 @@ fn the_plan_the_agents_and_the_queue_are_chips_of_one_row_at_the_cards_edge_and_
                 // One strip, as wide as the card, standing on its top edge: the working line at its left end and the chips after it in the order of the row.
                 as_wide_as_the_card(&boxes, "chat-foot-row", &when);
                 let (row, edge) = (boxes["chat-foot-row"], boxes["chat-edge"]);
-                assert!((row.1 + row.3 - card.1).abs() < 0.5, "the strip's bottom is {} from the card's top edge {when}", row.1 + row.3 - card.1);
+                // Mended to the new fact (pack_composer_popups_like_cursor_1127): the row of pills stands over the field and not on it (the band that was docked on it is gone).
+                assert!(row.1 + row.3 <= card.1 + 0.5, "the row stands over the card, not on it {when}: {row:?} over {card:?}");
                 let chips: Vec<(f32, f32, f32, f32)> = cards.iter().map(|(chip, _)| boxes[*chip]).collect();
                 let mut after = edge.0 + edge.2;
                 for (at, (chip, _)) in chips.iter().zip(cards) {
                     assert!(at.0 >= after - 0.5, "{chip} stands after what is before it in the row {when}: {at:?} after {after}");
-                    assert!((at.3 - PILL).abs() < 0.5 && at.1 >= row.1 - 0.5 && at.1 + at.3 <= row.1 + row.3 + 0.5, "{chip} is a chip of the row, {PILL} high {when}: {at:?} in {row:?}");
+                    // The height of a pill (24 here, a pin of the old chip's look) is deleted with the chip: a pill is a pill of the row if the row holds it.
+                    assert!(at.1 >= row.1 - 0.5 && at.1 + at.3 <= row.1 + row.3 + 0.5, "{chip} is a chip of the row {when}: {at:?} in {row:?}");
                     after = at.0 + at.2;
                 }
                 // While the cards are shut nothing of them is drawn.

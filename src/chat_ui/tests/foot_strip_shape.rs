@@ -1,31 +1,19 @@
-//! The shape of the strip over the field, in Cursor's numbers (his A1013c, 2026-11-19, the third word about this strip after A948e and A979l: build326 docked it on the field, and what it
-//! docked was a band 28 points high, almost as tall as the one-row field of 44, with ONE small filled chip in its corner and a hairline under it, which read as a second empty row,
-//! «выглядит не красиво»). Cursor's bar over its input is one point of line and a row of 26, and what stands in it is a word in the quiet ink with `4px 8px` round it, which has a
-//! box only under the pointer (`workbench.glass.main.js`, the files row of the composer: `height: 26px`, `padding: 4px 8px`, `font-size: 12px`, `color: var(--cursor-icon-secondary)`).
-//! The strip is the same here, and each number is pinned beside where Cursor has it; what the window DRAWS of it (the strip's box on the field's edge, its corners and its line, the
-//! pill and the chips in one place) is `window_tests::files_strip_docked`, which reads `STRIP` from the same constant, so that the two cannot part.
+//! The ink and the boxes of a pill of the row over the field (his A1013c, 2026-11-19, and his A1146f, 2026-11-27): a pill is a word in the quiet ink with no box at rest, the wash of a hover
+//! under the pointer and the picked step while its tray is open, and each is read on the ground it stands on. The numbers of the strip that this test held (a line of one point and a row of 26,
+//! a chip of 24 with a point of air round it, 8 round its words and the width that those make) are deleted with the band they measured (pack_composer_popups_like_cursor_1127, rule 8): the pills
+//! are outline pills standing over the field, and what the window DRAWS of the row is `window_tests::files_strip_docked`, which reads `POD` and `STRIP` from the code that draws it.
 
 use super::*;
 use crate::chat_ui::foot_chips::{self, chip_fill, chip_ink, chip_wash};
-use crate::chat_ui::foot_row::{self, Chip, Kind};
+use crate::chat_ui::foot_row;
 use crate::theme::schemes;
 use field::working as work;
 
 #[test]
-fn the_strip_is_cursors_line_and_row_of_26_and_a_chip_is_a_word_with_8_round_it_and_a_box_only_under_the_pointer() {
-    // The bar: `border: 1px` over a row of `height: 26px`, 27 together (it was `CHIP + 2`, 28, and a chip of 24 had a point and a half of air over it and under it).
-    assert_eq!(CHIP, 26.0, "the row of the strip is the box of the working line, which is Cursor's 26");
-    assert_eq!(foot_chips::STRIP, 1.0 + 26.0, "Cursor's bar is a line of one point and a row of 26");
-    // A chip is Cursor's toggle: 24 high (the height of its section heads), a point of air over it and under it in the row.
-    assert_eq!(PILL, 24.0);
-    assert_eq!((foot_chips::STRIP - 1.0 - PILL) / 2.0, 1.0, "a point of air over the chip and one under it");
-    // `padding: 4px 8px` of the toggle: 8 round the words of a chip, and the strip keeps 8 at each end for the first and the last (both were 12: a filled chip's box stood level with
-    // the `+`). The planner counts the same 8 (`foot_row::SIDE`), and the words at the same 12 (`foot_row::LABEL`) with six tenths of it for a letter, over what the face has.
-    assert_eq!(foot_row::SIDE, 8.0, "8 points at each side of the words of a chip, and the planner counts the same 8");
-    assert_eq!(foot_chips::STRIP_SIDE, 8.0, "8 points kept at each end of the strip");
-    assert_eq!(foot_row::LABEL, 12.0, "the words of a chip are 12 points (Cursor's `font-size: 12px`), as the chips under the field are");
-    let queue = Chip { kind: Kind::Queue, text: "Queue 2".into(), dot: None, lead: false };
-    assert!((queue.width() - (2.0 * 8.0 + 7.0 * 7.2)).abs() < 0.01, "a chip is 8 + its letters at 7.2 + 8, not 12 + letters at 6.6 + 12: {}", queue.width());
+fn a_pill_is_a_word_in_the_quiet_ink_with_no_box_at_rest_and_a_box_only_under_the_pointer_or_while_its_tray_is_open() {
+    // The row keeps 8 at each end for the first and the last, and the words of a pill are 12 points (Cursor's `font-size: 12px`), as the chips under the field are.
+    assert_eq!(foot_chips::STRIP_SIDE, 8.0, "8 points kept at each end of the row");
+    assert_eq!(foot_row::LABEL, 12.0, "the words of a pill are 12 points, as the chips under the field are");
     for scheme in schemes::all() {
         let theme = Theme::from_scheme(scheme);
         let name = scheme.name;

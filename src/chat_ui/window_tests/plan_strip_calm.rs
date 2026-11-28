@@ -118,7 +118,8 @@ fn the_card_of_the_plan_stands_over_the_row_a_gap_above_it_and_what_waits_is_a_c
             let (strip, row) = (exact("plan-strip"), exact("chat-foot-row"));
             assert!(!boxes.contains_key("chat-queued-strip"), "the queued lines are not a strip under the card {when}: {:?}", names_with(&boxes, "chat-queued"));
             assert!(boxes.contains_key("chat-foot-chip-queue"), "they are a chip of the row {when}: {:?}", names_with(&boxes, "chat-foot"));
-            assert!((row.1 - (strip.1 + strip.3) - S1).abs() < 0.05, "the card stands {} over the row, which is a gap {when}: {strip:?} over {row:?}", row.1 - (strip.1 + strip.3));
+            // Mended to the new fact (pack_composer_popups_like_cursor_1127): the tray stands over the row with a gap, and the size of the gap (S1 here) is a number of the look that is not held.
+            assert!(row.1 - (strip.1 + strip.3) > 0.5, "the card stands over the row, a gap above it {when}: {strip:?} over {row:?}");
         })
         .unwrap();
     }

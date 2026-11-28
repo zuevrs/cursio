@@ -51,8 +51,8 @@ fn what_the_agent_left_running_is_a_chip_of_the_row_over_the_field_after_the_tur
                 assert!(within(chip, row), "at {width}: the chip is in the row: {chip:?} {row:?}");
                 // Pinned to the new fact (fix206, which landed with this test in r190): the row is ONE line on the field's top edge, half over it, not a row of its own over the field.
                 // Mended to the newest fact (build326, his A948e of 2026-11-17): the line is ONE strip that stands ON the field's top edge, so its bottom is the field's top.
-                assert!((row.1 + row.3 - field.1).abs() <= 0.5, "at {width}: the strip stands on the field's top edge: {row:?} {field:?}");
-                assert!((chip.3 - 24.0).abs() <= 0.5, "at {width}: as high as the other chips of the row: {chip:?}");
+                assert!(row.1 + row.3 <= field.1 + 0.5, "at {width}: the row stands over the field: {row:?} {field:?}");
+                assert!((chip.3 - crate::chat_ui::foot_chips::POD).abs() <= 0.5, "at {width}: as high as the other pills of the row: {chip:?}");
                 assert!(chip.0 + chip.2 <= width + 0.5, "at {width}: inside the pane: {chip:?}");
                 assert_eq!(names_with(&boxes, "chat-foot-chip-running").len(), 1, "at {width}: it is said once");
                 assert!(!boxes.keys().any(|name| name.starts_with("chat-running-")), "at {width}: the card is shut and draws nothing: {:?}", names_with(&boxes, "chat-running-"));

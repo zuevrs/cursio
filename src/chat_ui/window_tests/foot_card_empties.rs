@@ -63,13 +63,12 @@ fn size_to(window: &mut Window, cx: &mut App, width: f32) {
     }
 }
 
-/// The card is up, and its chip is the one that opened it. Mended to the new fact (his A1116): the chip of the agents and the chip of the plan are not drawn while their card is up
-/// (the head of the card says the same words as the chip), and the chips of the queue and of the files stand beside theirs.
+/// The tray is up, and its pill is the one that opened it. Mended to the new fact (pack_composer_popups_like_cursor_1127): the pill of a tray stays in the row, lit, while its tray is up, whichever it is (it was
+/// not drawn for the agents and the plan while their card stood, A1116).
 fn is_open(view: &Entity<ChatView>, cx: &App, chip: &str, boxes: &Boxes, what: &str) {
     assert_eq!(view.read(cx).foot_open(), Some(chip), "{what}: the card of {chip} is open");
     assert!(boxes.contains_key("chat-foot-card"), "{what}: the card is drawn: {:?}", names_with(boxes, "chat-foot"));
-    let aside = chip == AGENTS || chip == PLAN;
-    assert_eq!(boxes.contains_key(chip), !aside, "{what}: the chip of a card is drawn beside it unless the head of the card has its words ({chip}): {:?}", names_with(boxes, "chat-foot"));
+    assert!(boxes.contains_key(chip), "{what}: the pill of a tray stays in the row while its tray is up ({chip}): {:?}", names_with(boxes, "chat-foot"));
 }
 
 /// What is left when the last line of a card goes, in the frame in which it goes: no card is open, none is drawn, the chip is gone, and the row names

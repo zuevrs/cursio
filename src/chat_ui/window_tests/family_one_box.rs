@@ -116,9 +116,10 @@ fn the_tab_counts_every_helper_that_was_started_and_has_one_dot_of_the_state_tha
             say(&told, kids);
             view.update(cx, |_, cx| cx.notify());
             let mut boxes = frames_of(window, cx);
-            // A helper's question opens the card by itself, and the tab is not drawn while that card stands (his A1116): the person shuts the card, and the tab is what is left.
+            // A helper's question opens the tray by itself, and the pill stays in the row while that tray stands (mended to the new fact, pack_composer_popups_like_cursor_1127: it was not drawn while its card stood,
+            // A1116): the person shuts the tray, and the pill is what is left.
             if view.read(cx).foot_open() == Some(AGENTS) {
-                assert!(!boxes.contains_key(AGENTS), "{what}: the tab is not drawn while the card that the question opened stands");
+                assert!(boxes.contains_key(AGENTS), "{what}: the pill stays in the row while the tray that the question opened stands");
                 view.update(cx, |view, cx| view.foot_close(cx));
                 boxes = frames_of(window, cx);
             }
@@ -200,8 +201,10 @@ fn a_card_that_is_taller_than_the_thread_has_room_for_scrolls_inside_its_box_and
         assert!(card.3 < 36.0 + 9.0 * 28.0, "the card is cut to the room that the Thread has: {card:?}");
         assert!(card.1 >= 0.0, "and it is inside the window: {card:?}");
         let quads = painted(window);
-        let ring = quads.iter().find(|quad| same(quad.at, card) && quad.line.iter().any(|width| *width > 0.0));
-        assert!(ring.is_some(), "its line is as tall as the box that scrolls, not as tall as what is in it: {:?}", quads.iter().filter(|quad| near(quad.at.0, card.0)).map(|quad| quad.at).collect::<Vec<_>>());
+        // Mended to the new fact (pack_composer_popups_like_cursor_1127): the edge of a frame is an inner shadow (`Surface::edged`) and no border any more, so no quad has a line; what holds is that the frame is the box that
+        // scrolls and not as tall as what is in it.
+        let frame = quads.iter().find(|quad| same(quad.at, card));
+        assert!(frame.is_some(), "its frame is as tall as the box that scrolls, not as tall as what is in it: {:?}", quads.iter().filter(|quad| near(quad.at.0, card.0)).map(|quad| (quad.at, quad.line)).collect::<Vec<_>>());
     })
     .unwrap();
 }
