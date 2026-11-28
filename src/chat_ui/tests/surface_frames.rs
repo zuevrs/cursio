@@ -1,8 +1,9 @@
 //! The frames that dock above the Thread's field and the arrival they share (build168, s9, from the study of surfaces `research39`): the ask card is a card of the table, with
-//! the ring and the tight shadow of one; the offers list is a list of step 1 with the corner of a popup (it was a control's, and a panel's 14 before) and the selection bar one with the corner of a control; a tray comes up eight points
-//! from clear, over 150 ms, and is where it is when it is done. Pure: the boxes are read from what they were told, no window.
+//! the ring and the tight shadow of one; the selection bar is a list of step 1 with the corner of a control; a tray comes up eight points
+//! from clear, over 150 ms, and is where it is when it is done. Pure: the boxes are read from what they were told, no window. (The test of the offers list's frame, a list of step 1
+//! with the corner of a popup, is deleted: the list is Cursor's small popover now, with its own corner, and the test fixed the look of the old one.)
 
-use crate::chat_ui::{ask_card, cursor, motion, view_offers};
+use crate::chat_ui::{ask_card, cursor, motion};
 use crate::design::{self, frame_check::{assert_corner, assert_frame, assert_room, themes, told}};
 use crate::theme::contrast;
 
@@ -21,17 +22,6 @@ fn the_ask_card_has_a_ring_and_the_shadow_of_a_card_in_every_scheme() {
         assert_eq!(style.box_shadow, Some(wanted), "{name}: the shadow of a card, and the one ring after it");
         let (ring, outline, ground) = (ask_card::ring(theme), ask_card::edge(theme), ask_card::ground(theme));
         assert!(contrast(ring, ground) >= contrast(outline, ground), "{name}: the ring ({}) reads no worse than the outline it had ({})", contrast(ring, ground), contrast(outline, ground));
-    }
-}
-
-/// The offers list is a list of step 1 with the corner of a popup (`b3307`; it was a control's, and a panel's before): 4 round its rows, the tight shadow and the ring of 12 per cent.
-/// Mended to the new fact: it is drawn as the step it says it takes, `popup`.
-#[test]
-fn the_offers_list_is_a_list_of_step_one_with_the_corner_of_a_popup_in_every_scheme() {
-    for (name, theme) in themes() {
-        let style = told(&mut view_offers::list_frame(&theme, 12.0));
-        assert_frame(&style, &theme, design::POP.list().popup(), name);
-        assert_room(&style, (4.0, 4.0, 4.0, 4.0), name);
     }
 }
 
@@ -66,4 +56,21 @@ fn a_tray_comes_up_eight_points_from_clear_and_is_where_it_is_when_it_is_done() 
     // A box that is anchored at its foot is lowered by taking from its margin: the offers list says it.
     let list = told(&mut motion::tray_step(div().mb(crate::scale::px(20.0)), 0.0, |list, below| list.mb(crate::scale::px(20.0 - below))));
     assert_eq!(list.margin.bottom, Some(crate::scale::px(12.0).into()));
+}
+
+/// A popover (the list of `@` and `/`, Cursor's typeahead, which is no tray) comes up from a little below its place and from clear, and is where it is and whole when it is done; it is quicker
+/// than a tray and rises less, and what it lowers is its margin, so nothing under it moves.
+#[test]
+fn a_popover_comes_up_from_clear_and_is_where_it_is_when_it_is_done_and_is_quicker_than_a_tray() {
+    use gpui_kit::{Styled as _, div};
+    let lower = |list: gpui_kit::Div, below: f32| list.mb(crate::scale::px(20.0 - below));
+    let (_, below) = design::motion::POP_IN.at(0.0);
+    assert!(below > 0.0 && below < design::motion::TRAY_IN.at(0.0).1, "it rises a little, and less than a tray does: {below}");
+    let begins = told(&mut motion::pop_step(div().mb(crate::scale::px(20.0)), 0.0, lower));
+    assert_eq!(begins.opacity, Some(0.0), "clear when it starts");
+    assert_eq!(begins.margin.bottom, Some(crate::scale::px(20.0 - below).into()), "lowered by taking from its margin");
+    let ends = told(&mut motion::pop_step(div().mb(crate::scale::px(20.0)), 1.0, lower));
+    assert_eq!(ends.opacity, Some(1.0), "whole when it is done");
+    assert_eq!(ends.margin.bottom, Some(crate::scale::px(20.0).into()), "and in its place");
+    assert!(design::motion::POP_IN.motion.time < design::motion::TRAY_IN.motion.time, "a popover is quicker than a tray");
 }

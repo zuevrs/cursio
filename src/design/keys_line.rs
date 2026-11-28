@@ -33,18 +33,15 @@ pub const HEIGHT: f32 = 1.0 + PAD_Y * 2.0 + LINE;
 /// What parts one act from the next: a point with a space on each side.
 pub const SEPARATOR: &str = " \u{b7} ";
 
-/// The keys themselves: the arrows, Enter, Enter or Tab, and Escape.
+/// The keys themselves: the arrows, Enter and Escape.
 pub const UP_DOWN: &str = "\u{2191}\u{2193}";
 pub const ENTER: &str = "\u{21b5}";
-pub const ENTER_OR_TAB: &str = "\u{21b5} \u{21e5}";
 pub const ESC: &str = "esc";
 
-/// The acts, each with the one word that names it. `choose` moves the pick up and down; `take` takes what is picked (Enter, and Tab where Tab takes
-/// it too); `close` ends a list that was over something and leaves what is under it as it was; `back` leaves a mode that took the place of
+/// The acts, each with the one word that names it. `choose` moves the pick up and down; `take` takes what is picked (Enter); `close` ends a list that was over something and leaves what is under it as it was; `back` leaves a mode that took the place of
 /// another view and goes to it.
 pub const CHOOSE: Key = Key { keys: UP_DOWN, word: "choose" };
 pub const TAKE: Key = Key { keys: ENTER, word: "take" };
-pub const TAKE_WITH_TAB: Key = Key { keys: ENTER_OR_TAB, word: "take" };
 pub const CLOSE: Key = Key { keys: ESC, word: "close" };
 pub const BACK: Key = Key { keys: ESC, word: "back" };
 /// What Enter does while files are picked for the next message: it is not `take`, it puts the file's name in the field.
@@ -55,8 +52,6 @@ pub const DISMISS: Key = Key { keys: ESC, word: "dismiss" };
 
 /// The keys of the completions under a terminal's cursor.
 pub const COMPLETIONS: &[Key] = &[CHOOSE, TAKE, CLOSE];
-/// The keys of the `/` and `@` menu over a Thread's field.
-pub const OFFERS: &[Key] = &[CHOOSE, TAKE_WITH_TAB, CLOSE];
 /// The keys of the file picking that stands over the tree of the Files panel.
 pub const FILES: &[Key] = &[CHOOSE, ADD_TO_PROMPT, BACK];
 /// The keys of the list of agents that something is to be sent to one of (its rows also take the digit that stands at their right).

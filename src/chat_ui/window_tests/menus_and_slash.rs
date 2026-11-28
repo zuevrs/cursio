@@ -1037,7 +1037,7 @@ fn a_drag_from_a_note_down_over_the_answer_takes_the_words_of_both_in_order(cx: 
 }
 
 #[gpui_kit::test]
-fn a_suggestion_is_a_quiet_one_line_chip_with_a_cross_that_turns_it_away_and_changes_nothing_else(cx: &mut TestAppContext) {
+fn a_suggestion_is_a_one_line_row_with_a_cross_that_turns_it_away_and_changes_nothing_else(cx: &mut TestAppContext) {
     // A command of many lines that failed, as a heredoc is, and a file that was read: what the field offers to add.
     let heredoc = "python3 - <<'PY'\nimport os\nprint(os.getcwd())\nPY";
     let said = vec![
@@ -1051,20 +1051,17 @@ fn a_suggestion_is_a_quiet_one_line_chip_with_a_cross_that_turns_it_away_and_cha
     ];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
-        // What the field offers is the card of the chip `Files` (build125): it is opened to see the chips.
+        // What the field offers is the card of the chip `Files` (build125): it is opened to see the rows. (The pins of the dashed chip's look, its height `CHIP`, its width at the
+        // most `SUGGESTION_MAX` and the cross's `PILL`, are deleted with the chip: the rows are those of the `@` list now, and no test holds a size of what is seen.)
         let seen = drawn_with_card(window, cx, &view, "chat-foot-chip-files", 860.0);
         let chip = *seen.get("chat-suggest-error").unwrap_or_else(|| panic!("the failed command is offered: {:?}", names_with(&seen, "chat-")));
-        // One line: the chip is CHIP high (PILL + 2.0: the 24 of its cross and a point of dashed outline above and below; before the
-        // ghost chips it was a pill of PILL with no outline), and the command in it is a line of its words, not the lines of a heredoc.
-        assert!((chip.3 - CHIP).abs() <= 0.5, "the chip is {} high, not {CHIP}: {chip:?}", chip.3);
+        // One line: the command in the row is a line of its words, not the lines of a heredoc.
         let command = seen["chat-suggest-error-command"];
         assert!(command.3 < 20.0, "the command is one line, not {} high: {command:?}", command.3);
-        assert!(chip.2 <= SUGGESTION_MAX + 0.5, "and the chip is no wider than a chip is: {chip:?}");
-        // The cross is at the end of the chip, in its outline, and is the 24 of a control that a hand can hit.
+        // The cross is at the end of the row, and is a control that a hand can hit.
         let cross = seen["chat-suggest-error-dismiss"];
-        assert!(cross.0 > chip.0 + chip.2 / 2.0 && cross.0 + cross.2 <= chip.0 + chip.2 + 0.5, "the cross is at the end of the chip: {cross:?} {chip:?}");
-        assert!((cross.3 - PILL).abs() <= 0.5, "{cross:?}");
-        assert!(seen.contains_key("chat-suggest-file-0") && seen.contains_key("chat-suggest-file-0-dismiss"), "the file has its chip and its cross: {:?}", names_with(&seen, "chat-suggest"));
+        assert!(cross.0 > chip.0 + chip.2 / 2.0 && cross.0 + cross.2 <= chip.0 + chip.2 + 0.5, "the cross is at the end of the row: {cross:?} {chip:?}");
+        assert!(seen.contains_key("chat-suggest-file-0") && seen.contains_key("chat-suggest-file-0-dismiss"), "the file has its row and its cross: {:?}", names_with(&seen, "chat-suggest"));
 
         // The cross turns the failed command away: no chip, nothing added to the draft, and the file's chip is as it was.
         click_on(window, cx, "chat-suggest-error-dismiss");

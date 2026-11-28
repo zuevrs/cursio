@@ -1,4 +1,4 @@
-//! The line of keys: its words, its numbers, and the five places that say it.
+//! The line of keys: its words, its numbers, and the four places that say it.
 
 use super::*;
 
@@ -12,12 +12,11 @@ fn an_act_is_its_key_then_its_word_and_the_acts_are_parted_by_a_point() {
 #[test]
 fn each_list_says_its_keys_from_the_one_table() {
     assert_eq!(words(COMPLETIONS), "\u{2191}\u{2193} choose \u{b7} \u{21b5} take \u{b7} esc close");
-    assert_eq!(words(OFFERS), "\u{2191}\u{2193} choose \u{b7} \u{21b5} \u{21e5} take \u{b7} esc close");
     assert_eq!(words(FILES), "\u{2191}\u{2193} choose \u{b7} \u{21b5} add to prompt \u{b7} esc back");
 }
 
 /// Every act of the table, to read it as a whole.
-const ACTS: [Key; 8] = [CHOOSE, TAKE, TAKE_WITH_TAB, CLOSE, BACK, ADD_TO_PROMPT, TAKE_BACK, DISMISS];
+const ACTS: [Key; 7] = [CHOOSE, TAKE, CLOSE, BACK, ADD_TO_PROMPT, TAKE_BACK, DISMISS];
 
 #[test]
 fn one_act_has_one_word_and_it_is_not_one_of_the_old_ones() {
@@ -55,10 +54,10 @@ fn a_sign_that_the_words_family_lacks_is_looked_for_in_the_family_a_machine_name
     assert!(mac.text_style().font_fallbacks.is_none(), "a cap on a Mac is given no list: it is drawn as it was");
 }
 
-/// The places that say keys at the foot of a list, and the name of the table that each takes its words from.
-const PLACES: [(&str, &str); 5] = [
+/// The places that say keys at the foot of a list, and the name of the table that each takes its words from. (The list over a Thread's field said them too until it became Cursor's
+/// small popover, which has no line of keys: its keys do what they did and are told by nothing.)
+const PLACES: [(&str, &str); 4] = [
     ("src/view.rs", "keys_line::COMPLETIONS"),
-    ("src/chat_ui/view_offers.rs", "keys_line::OFFERS"),
     ("src/workspace/files_view.rs", "keys_line::FILES"),
     ("src/palette.rs", "keys_line::CHOOSE"),
     ("src/rail_ui.rs", "keys_line::TAKE_BACK"),
@@ -68,7 +67,7 @@ const PLACES: [(&str, &str); 5] = [
 const HAND_WRITTEN: [&str; 6] = ["Enter or Tab to take it", "Esc to leave it", "take   esc close", "pick \\u{b7}", "what: \"select\"", "\"r reply\""];
 
 #[test]
-fn the_five_strings_come_from_the_one_table() {
+fn the_four_strings_come_from_the_one_table() {
     let root = crate::testkit::tree::root();
     for (file, name) in PLACES {
         let source = std::fs::read_to_string(root.join(file)).unwrap_or_else(|why| panic!("{file}: {why}"));

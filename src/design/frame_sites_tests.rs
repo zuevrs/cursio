@@ -24,10 +24,10 @@ const SITES: &[Site] = &[
     Site { file: "import_ui.rs", text: include_str!("../import_ui.rs"), says: &[("widgets::card_of(theme, crate::design::CARD)", 1)], no_more: &[] },
     Site { file: "palette.rs", text: include_str!("../palette.rs"), says: &[(".elevated(&theme, design::SHEET)", 1)], no_more: &[] },
     Site { file: "chat_ui/omp_settings/sheet.rs", text: include_str!("../chat_ui/omp_settings/sheet.rs"), says: &[(".elevated(&theme, crate::design::SHEET)", 1)], no_more: &[] },
-    // The three cards docked over the Thread's field come up as `TRAY_IN` says (the pure steps are `tray_step`'s tests): the call that wraps each of them is read here, since a window test
-    // never sees them move (the clock of a test stands still, so `tray_moves` is false there).
+    // The cards docked over the Thread's field come up as `TRAY_IN` says (the pure steps are `tray_step`'s tests) and the list of offers, a popover, as `POP_IN` says (`pop_step`): the call that
+    // wraps each of them is read here, since a window test never sees them move (the clock of a test stands still, so `tray_moves` is false there).
     Site { file: "chat_ui/ask_dock.rs", text: include_str!("../chat_ui/ask_dock.rs"), says: &[("motion::tray_in(super::motion::tray_moves(), dock,", 1)], no_more: &[] },
-    Site { file: "chat_ui/view_offers.rs", text: include_str!("../chat_ui/view_offers.rs"), says: &[("motion::tray_in(super::motion::tray_moves(), list,", 1), (".elevated(theme, design::POP.list().popup())", 1)], no_more: &[] },
+    Site { file: "chat_ui/view_offers.rs", text: include_str!("../chat_ui/view_offers.rs"), says: &[("motion::pop_in(super::motion::tray_moves(), list,", 1), (".elevated(theme, design::POP.list().popup())", 1)], no_more: &[] },
     Site { file: "chat_ui/side/card.rs", text: include_str!("../chat_ui/side/card.rs"), says: &[("motion::tray_in(crate::chat_ui::motion::tray_moves(), root,", 1)], no_more: &[] },
     // The Quick Entry window leaves 24 points round its card (`quick_entry::MARGIN`), and the shadow of a sheet is seen 33 to 45 out: it would be cut at the window's edge and show as a line,
     // so its card and its list take the tight shadow of step 2, and the copy of `cast` that it kept for itself is gone.
