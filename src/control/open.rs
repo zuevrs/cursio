@@ -20,8 +20,8 @@ use std::path::{Component, Path, PathBuf};
 
 /// What `cursio open --help` says.
 pub(super) const OPEN_USAGE: &str = "usage: cursio [PATH]
-       cursio open [PATH] [--machine NAME]
-       cursio ADDRESS
+       cursio open [PATH] [--machine NAME] [--focus]
+       cursio ADDRESS [--focus]
 
 Opens a folder as a tab in Cursio, with a Terminal in it. `cursio .` is the folder you are in, and `cursio` typed alone in a terminal does
 the same. A file is shown in Cursio's viewer. Cursio is started when it is not running, and comes to the front.
@@ -29,6 +29,9 @@ With --machine NAME the folder is one of that Computer's, written in full (/home
 opens behind the front one with a note, as a tab that a program opened does.
 ADDRESS is a link of Cursio's (cursio://...), handed to the window as it stands, as a link pressed in a browser or a tracker is: `cursio 'cursio://open?folder=/Users/me/app'` opens
 that folder and `cursio 'cursio://prompt?text=hello'` puts words on the line of a new Thread. Quote it, for a shell reads the & and the ? of an address. A link that is refused says why, exit 2.
+Run by an agent, this opens what an agent may ask for and no more: a folder (a path or `cursio://open?folder=PATH`) and a Thread that the person already has (`cursio://thread?agent=KEY&session=ID`), each as a tab
+BEHIND the front one with a note and a Go button, and never the window. --focus asks for the front, which the window gives only where the person turned on agents_may_focus; the words say what came of it. A Thread that a pane holds
+already is not opened twice. A file and any other link are a person's, and an agent is refused with a sentence.
 ";
 
 /// What `cursio -e --help` says.
@@ -365,7 +368,9 @@ pub(super) fn open(rest: &[String]) -> Done {
         print!("{OPEN_USAGE}");
         return Ok(0);
     }
-    let args = Args::read(rest, &[], &[])?;
+    // `--focus` is an agent's word: a person's folder or link always comes to the front, so for a person it changes nothing.
+    let args = Args::read(rest, &["--focus"], &[])?;
+    let focus = args.flag(&["--focus"]);
     let typed = match args.words.as_slice() {
         [] => ".".to_string(),
         [one] => one.clone(),
@@ -375,7 +380,10 @@ pub(super) fn open(rest: &[String]) -> Done {
         if machine().is_some() {
             return Err("a link is opened in the window of this computer: leave out --machine".to_string());
         }
-        return open_link(&typed, typed_by_a_person(), &mut RealDoors);
+        if typed_by_a_person() {
+            return open_link(&typed, &mut RealDoors);
+        }
+        return open_link_behind(&typed, &mut RealBehind, env_pane(), focus);
     }
     if machine().is_some() {
         return open_on_computer(&typed, args.words.is_empty());
@@ -383,19 +391,24 @@ pub(super) fn open(rest: &[String]) -> Done {
     let here = here_now().ok_or("cannot tell which folder this is: the folder is gone or cannot be read")?;
     let path = full_path(&typed, &here, procinfo::home().as_deref());
     let kind = look_at(&path, &typed)?;
-    open_here(&path, kind, typed_by_a_person(), &mut RealDoors)
+    open_here(&path, kind, typed_by_a_person(), focus, &mut RealDoors)
 }
 
-/// Opens a path of this Mac: through the window for a person, and as a tab behind the front one for an agent.
-fn open_here(path: &Path, kind: Kind, person: bool, doors: &mut dyn Doors) -> Done {
+/// Opens a path of this Mac: through the window for a person, and as a tab behind the front one for an agent. `focus` is the agent's asking for the front, which the window gives only where
+/// the person allowed that (`agents_may_focus`).
+fn open_here(path: &Path, kind: Kind, person: bool, focus: bool, doors: &mut dyn Doors) -> Done {
     if person {
         return answered(ask_the_window(doors, &Asked::Open(path.to_path_buf()))?);
     }
     if kind == Kind::File {
-        return Err("a file is shown to a person, in the viewer: an agent reads files itself".to_string());
+        return Err(A_FILE_IS_A_PERSONS.to_string());
     }
-    open_shell_behind(&path.display().to_string(), env_pane())
+    open_shell_behind(&path.display().to_string(), env_pane(), focus)
 }
+
+/// Why a file is not opened for an agent: the viewer is the window's own and always takes the front, which no agent may do (`agents_may_focus` is about tabs, and a viewer is no tab), and the
+/// agent has the file already.
+const A_FILE_IS_A_PERSONS: &str = "a file is shown to a person, in the viewer: an agent reads files itself";
 
 /// What a command comes to for what the window said: a folder or a file opened, shown or gone to is done; a window that does not know the tab yet is a failure of this try; a refusal is the window's words.
 fn answered(said: Said) -> Done {
@@ -407,15 +420,132 @@ fn answered(said: Said) -> Done {
 }
 
 /// A link of ours, put to the window of this Mac (`Asked::Link`), which reads it and does what a link does there; when no window answers, Cursio is started and the link is asked again. It is a person's
-/// call only: an agent never takes the window, so a link that an agent's tool hands over is refused here as the window would refuse it. A link that the door cannot read whole is refused, never cut.
-fn open_link(link: &str, person: bool, doors: &mut dyn Doors) -> Done {
-    if !person {
-        return Err("a link is opened for a person, in the window: an agent does not take the window".to_string());
-    }
+/// call: an agent never takes the window, so what an agent may ask of a link goes another way (`open_link_behind`). A link that the door cannot read whole is refused, never cut.
+fn open_link(link: &str, doors: &mut dyn Doors) -> Done {
     if !open_door::link_fits(link) {
-        return Err("that link is too long to be handed to the window from a command line".to_string());
+        return Err(LINK_TOO_LONG.to_string());
     }
     answered(ask_the_window(doors, &Asked::Link(link.to_string()))?)
+}
+
+/// What a link too long for the door is told as.
+const LINK_TOO_LONG: &str = "that link is too long to be handed to the window from a command line";
+
+/// What the server is asked for when an agent opens something: a tab behind the front one, the sessions of the agents that this computer keeps, and the panes that it has. A test says its own.
+pub(super) trait Behind {
+    /// The panes that the server has, to see whether one holds a Thread already.
+    fn panes(&mut self) -> Result<Vec<PaneInfo>, String>;
+    /// The earlier session of the agent `product` with this id, as the sessions of this computer list it.
+    fn past(&mut self, product: crate::sessions::Product, session: &str) -> Option<crate::sessions::Past>;
+    /// Opens one tab with `launch` in its one pane, behind the front one; with `focus` it asks for the front too, and says what came of that.
+    fn tab(&mut self, launch: Launch, caller: Option<u32>, focus: bool) -> Done;
+    /// Asks for the front for a tab that is open already, and says what came of that.
+    fn go(&mut self, tab: u32) -> Done;
+}
+
+/// The server and the sessions of this computer, as they are.
+struct RealBehind;
+
+impl Behind for RealBehind {
+    fn panes(&mut self) -> Result<Vec<PaneInfo>, String> {
+        connect(false).and_then(|mut line| panes_of(&mut line))
+    }
+
+    fn past(&mut self, product: crate::sessions::Product, session: &str) -> Option<crate::sessions::Past> {
+        crate::sessions::past_here(product, Path::new("/"), session)
+    }
+
+    fn tab(&mut self, launch: Launch, caller: Option<u32>, focus: bool) -> Done {
+        open_launch_behind(launch, caller, focus)
+    }
+
+    fn go(&mut self, tab: u32) -> Done {
+        tab_go(&[tab.to_string()])
+    }
+}
+
+/// What an agent may ask of a link: a folder to open, or a Thread that the person already has to go back to. Nothing else of what a link can do is an agent's (`Link::an_agent_may_open`).
+#[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "gui"), allow(dead_code))]
+enum ForAnAgent {
+    Folder(String),
+    Thread { agent: String, session: String },
+}
+
+/// `ForAnAgent` of what a link says, or the sentence that says why it is not an agent's. Only where there is a reading of links to ask (`deeplink`, the window's); the headless server has none, and says so.
+/// Every kind of link is named, none by a wildcard, so that a kind that is added has to be put on one side of this line or the other.
+#[cfg(feature = "gui")]
+fn read_for_an_agent(link: &str) -> Result<ForAnAgent, String> {
+    use crate::deeplink::{self, Link};
+    match deeplink::parse(link) {
+        None => Err("that is not a link of Cursio's, so nothing was opened".to_string()),
+        Some(Err(_)) => Err("that link is not whole or not one that Cursio takes, so nothing was opened".to_string()),
+        Some(Ok(Link::Folder(folder))) => Ok(ForAnAgent::Folder(folder)),
+        Some(Ok(Link::Thread { agent, session, .. })) => Ok(ForAnAgent::Thread { agent, session }),
+        Some(Ok(Link::Prompt(_) | Link::Review { .. } | Link::Server { .. } | Link::Settings(_) | Link::AgentPrompt { .. } | Link::Files(_))) => {
+            Err(AN_AGENT_NEVER_TAKES_THE_REST.to_string())
+        }
+    }
+}
+
+#[cfg(not(feature = "gui"))]
+fn read_for_an_agent(_: &str) -> Result<ForAnAgent, String> {
+    Err("this Cursio has no window of its own to read links (it serves the window of another computer), so no link was opened".to_string())
+}
+
+/// Why a link that is not a folder and not a Thread is not an agent's.
+#[cfg(feature = "gui")]
+const AN_AGENT_NEVER_TAKES_THE_REST: &str =
+    "a link of that kind is for a person, in the window: an agent may open a folder or a Thread that the person already has, and does not take the window";
+
+/// A link of ours for an agent: a folder opens as `cursio open PATH` does for one, and a Thread that the person already has is gone back to, both as a tab BEHIND the front one with a note and a Go
+/// button (`--focus` asks for the front, which the window gives only where `agents_may_focus` allows it). A Thread that a pane holds already is not opened twice: the pane is said, and with `--focus` its
+/// tab is asked for. Every other link is refused in a sentence. The start of the agent is judged by the server like any other start of an agent (the power of the one that asked, the caps of `[orchestration]`).
+fn open_link_behind(link: &str, behind: &mut dyn Behind, caller: Option<u32>, focus: bool) -> Done {
+    if !open_door::link_fits(link) {
+        return Err(LINK_TOO_LONG.to_string());
+    }
+    match read_for_an_agent(link)? {
+        ForAnAgent::Folder(folder) => {
+            let path = PathBuf::from(&folder);
+            if !path.is_dir() {
+                return Err(format!("{folder} is not there any more, so nothing was opened"));
+            }
+            behind.tab(Launch { cwd: Some(folder), name: None, input: None, parent_pane: remote_safe_parent(caller, machine()), idem: None }, caller, focus)
+        }
+        ForAnAgent::Thread { agent, session } => open_thread_behind(&agent, &session, behind, caller, focus),
+    }
+}
+
+/// The pane among `panes` that has the session `session` of its agent, as the agent said it (`PaneStatus::session`): the Thread is open there already, in either form of the pane.
+fn pane_that_holds(panes: &[PaneInfo], session: &str) -> Option<(u32, Option<u32>)> {
+    panes.iter().find(|pane| pane.status.as_ref().and_then(|status| status.session.as_deref()) == Some(session)).map(|pane| (pane.id, pane.tab))
+}
+
+/// Goes back to a session of an agent that this computer keeps, as the window does for a link of a Thread (`Workspace::open_thread_link`): a pane that holds it is not opened again; else a tab in the folder that
+/// the session was in, with the line that carries on from it typed in its shell, as a Thread where the agent has one and on the agent's own screen where it has not.
+fn open_thread_behind(agent: &str, session: &str, behind: &mut dyn Behind, caller: Option<u32>, focus: bool) -> Done {
+    let product = crate::sessions::Product::all().iter().copied().find(|product| product.key() == agent).ok_or_else(|| format!("{agent} is not an agent that keeps sessions, so nothing was opened"))?;
+    if let Some((pane, tab)) = pane_that_holds(&behind.panes()?, session) {
+        match tab {
+            Some(tab) => println!("tab {tab}: pane {pane} holds that Thread already, so no second one was opened"),
+            None => println!("pane {pane} holds that Thread already, so no second one was opened"),
+        }
+        return match tab {
+            Some(tab) if focus => behind.go(tab),
+            _ => Ok(0),
+        };
+    }
+    let none = || format!("{} has no session with that number on this computer, so nothing was opened", product.name());
+    let past = behind.past(product, session).ok_or_else(none)?;
+    let as_chat = product.resume_as_chat(&past.id).is_some();
+    let (command, _) = product.resume_pane(&past.id, as_chat, true).ok_or_else(none)?;
+    let folder = past.cwd.display().to_string();
+    if !past.cwd.is_dir() {
+        return Err(format!("{folder} is not there any more, so the session was not gone back to"));
+    }
+    let launch = Launch { cwd: Some(folder), name: None, input: Some(format!("{command}\r")), parent_pane: remote_safe_parent(caller, machine()), idem: None };
+    behind.tab(launch, caller, focus)
 }
 
 /// `cursio open PATH --machine NAME`: a tab in a folder of that Computer, behind the front one. The path is the other computer's, so it is
@@ -425,7 +555,7 @@ fn open_on_computer(typed: &str, nothing_typed: bool) -> Done {
     folder_of_computer(typed, nothing_typed, windows)?;
     let caller = env_pane();
     check_machine_parent_caps(caller)?;
-    open_shell_behind(typed, caller)
+    open_shell_behind(typed, caller, false)
 }
 
 /// What `open_on_computer` makes of the folder that was typed: nothing where it is one of that Computer's written in full, and else the words that say what to type (as that Computer writes it).
@@ -448,14 +578,23 @@ fn written_in_full(typed: &str, windows: bool) -> bool {
 
 /// One tab with a shell in `folder`, opened through the server and left behind the front one, with the note and the Go button of a tab that
 /// a program opened. Says the tab's number, as `tab new` does.
-fn open_shell_behind(folder: &str, caller: Option<u32>) -> Done {
-    let mut line = connect(true)?;
+fn open_shell_behind(folder: &str, caller: Option<u32>, focus: bool) -> Done {
     let launch = Launch { cwd: Some(folder.to_string()), name: None, input: None, parent_pane: remote_safe_parent(caller, machine()), idem: None };
-    let spec = TabSpec { name: None, layout: None, panes: vec![launch], focus: false, idem: None, ratio: None };
+    open_launch_behind(launch, caller, focus)
+}
+
+/// One tab with the one pane `launch`, opened through the server. It is left behind the front one with the note and the Go button of a tab that a program opened; with `focus` the tab is asked for the front
+/// as `tab new --focus` asks, and the words say what came of it (the window goes where `agents_may_focus` is on, and else leaves the tab and asks its person). Says the tab's number, as `tab new` does.
+fn open_launch_behind(launch: Launch, caller: Option<u32>, focus: bool) -> Done {
+    let mut line = connect(true)?;
+    let spec = TabSpec { name: None, layout: None, panes: vec![launch], focus, idem: None, ratio: None };
     let (tab, _, opened) = open_tab(&mut line, spec)?;
     let panes: Vec<u32> = opened.iter().map(|info| info.id).collect();
     say_unlinked(caller, &panes);
     println!("tab {tab}: panes {}", panes.iter().map(u32::to_string).collect::<Vec<_>>().join(" "));
+    if focus {
+        println!("{}", front_words(tab, focus_for(Config::load().0.agents_may_focus, true)));
+    }
     Ok(0)
 }
 

@@ -1290,7 +1290,7 @@ pub fn pane_tools() -> Vec<Tool> {
                 text("idem", "An idempotence key: repeating the same key and command returns the same pane."),
                 yes("wait", "With a prompt: wait until the agent is done with it, or needs the user. For several helpers leave it out and make one `pane_wait` for all."),
                 number("timeout", "Seconds to wait at most, with wait (30 when left out)."),
-                yes("same_folder", "Keep a helper that may write in this Folder and not in a Worktree of its own (left out: it gets a Worktree; one that only reads shares the Folder)."),
+                yes("same_folder", "Keep a helper that may write in this Folder and not in a Worktree of its own (left out: it gets a Worktree)."),
                 text("notify", "When this helper wakes you: `end` (every end; the default), `stuck` (only when it asks or fails) or `off` (never). The person still sees every end."),
                 machine(),
                 records("helpers", HELPERS_ABOUT, HELPER_FIELDS),
@@ -1364,7 +1364,7 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "tab_open",
             "Open a tab of panes",
-            "Open a tab behind the current tab with a pane for each command in `commands` (a shell when left out), arranged by `layout`. Says the tab and pane numbers; the person gets a note with a Go button. `focus` asks for the tab to come to the front; the answer says `the person was asked` when the person has not allowed that: an answer, not a failure. A command that starts a helper with more power than its Manager has is refused whole, with its tab: exit 5, words that begin `refused:`, nothing opens; the Manager's person can start it by hand. One that may write gets a Worktree of its own (`same_folder` keeps it here).",
+            "Open a tab behind the current tab with a pane for each command in `commands` (a shell when left out), arranged by `layout`. Says the tab and pane numbers; the person gets a note with a Go button. A command that starts a helper with more power than its Manager has is refused whole, with its tab: exit 5, words that begin `refused:`, nothing opens; the Manager's person can start it by hand.",
             Group::Panes,
             // Each of `commands` is run in a pane of its own: `Does` (fix102 s2).
             Effect::Does,
@@ -1375,7 +1375,7 @@ pub fn pane_tools() -> Vec<Tool> {
                 pick("layout", "How the panes are arranged: top (one wide pane over the rest), row, col, or grid.", &["top", "row", "col", "grid"]),
                 number("ratio", "Split percentage (10..90 or 0.1..0.9) for the first split."),
                 text("idem", "An idempotence key: repeating the same key and commands returns the same tab."),
-                yes("focus", "Ask for the tab to come to the front: the window does it only when the person turned on `agents_may_focus` (off by default), else the tab stays behind."),
+                yes("focus", "Ask for the tab to come to the front, as `tab_go` does: only when the person turned on `agents_may_focus`."),
                 yes("same_folder", "Keep a helper that may write in this Folder and not in a Worktree of its own (left out: it gets a Worktree)."),
                 machine(),
             ],
@@ -1436,10 +1436,9 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "tab_go",
             "Ask for a tab to come to the front",
-            "Ask for the tab of a tab group (its number or name) to come to the front. It does only when the person turned on \
-             `agents_may_focus` (off by default). Otherwise nothing moves, the person gets a note with a Go button, and the answer \
-             says `the person was asked`: that is an answer and not a failure, and asking again does not get past it. Fails when \
-             there is no such tab, or no window is open to tell.",
+            "Ask for a tab (its number or name) to come to the front. It does only when the person turned on `agents_may_focus` \
+             (off by default); otherwise nothing moves, the person gets a note with a Go button, and the answer says `the person was asked`: \
+             an answer, not a failure, and asking again changes nothing. Fails when there is no such tab or no window.",
             Group::Panes,
             Effect::Does,
             vec![
@@ -1449,6 +1448,22 @@ pub fn pane_tools() -> Vec<Tool> {
             |params| {
                 let tab = params.some("tab").ok_or("tab is needed: its number from tab_list, or its name")?;
                 Ok(Argv::of(&["tab", "go"]).machine(params).word("--").word(tab).done(30))
+            },
+        ),
+        // The one door of an agent to what the person has: a folder, or an earlier Thread of an agent (`cursio open`, `control/open.rs`). Never a file, never another link. The tab opens behind the
+        // current one; `tab_go` is the way to ask for it in front, so the door has no argument for it.
+        Tool::new(
+            "open",
+            "Open a folder or Thread",
+            "Open a folder as a tab, or go back to a Thread the person has by its link (`Copy link to this Thread`). The tab opens behind the current one, with a note and a Go button; \
+             `tab_go` asks for it in front. Never a file.",
+            Group::Panes,
+            // A Thread that is gone back to is an agent that starts: `Does`, as `agent_start` is.
+            Effect::Does,
+            vec![text("what", "A folder in full, or the link of a Thread.").must()],
+            |params| {
+                let what = params.some("what").ok_or("what is needed: a folder in full, or the link of a Thread")?;
+                Ok(Argv::of(&["open"]).word("--").word(what).done(30))
             },
         ),
         Tool::new(
@@ -4008,6 +4023,7 @@ mod tests {
     mod project_words;
     mod list_budget;
     mod briefing_words;
+    mod door_tool;
     mod run_tool;
     mod machines;
     mod profile_start;
@@ -4190,8 +4206,13 @@ mod tests {
                 // with it, and it is the one name of the group that has no prefix.
                 // `machines` is mended in (build145, t7) to the new fact: the list of Computers, which are not panes, agents or tabs, is the second name of the
                 // group that has no prefix.
+                // `open` is mended in (`pack_agents_one_briefing_1128`) to the new fact: the one door of an agent to a folder or a Thread that the person has is
+                // named for the command it runs (`cursio open`), the third name of the group that has no prefix.
                 Group::Panes => {
-                    tool.name == "run" || tool.name == "machines" || ["pane_", "agent_", "tab_"].iter().any(|prefix| tool.name.starts_with(prefix))
+                    tool.name == "run"
+                        || tool.name == "machines"
+                        || tool.name == "open"
+                        || ["pane_", "agent_", "tab_"].iter().any(|prefix| tool.name.starts_with(prefix))
                 }
                 Group::Browser => tool.name.starts_with("browser_"),
                 Group::Screen => tool.name.starts_with("screen_"),
@@ -4243,6 +4264,8 @@ mod tests {
             "pane_close",
             "tab_close",
             "tab_go",
+            // A Thread that `open` goes back to is an agent that starts, so it is among the tools that do (and a folder it opens is no less a tab).
+            "open",
             "agent_start",
             "agent_prompt",
             "agent_answer",
@@ -4275,8 +4298,9 @@ mod tests {
 
         let panes = names(&Options::parse(&words(&["--panes"])).unwrap());
         // Mended in build137 (t2) to the new fact: `run` is a tool of the panes that no prefix names. And in build145 (t7): so is `machines`.
+        // And for the one door (`pack_agents_one_briefing`): so is `open`, the folder or the earlier Thread that an agent opens behind the front tab.
         assert!(panes.iter().all(|name| {
-            *name == "run" || *name == "machines" || name.starts_with("pane_") || name.starts_with("agent_") || name.starts_with("tab_")
+            *name == "run" || *name == "machines" || *name == "open" || name.starts_with("pane_") || name.starts_with("agent_") || name.starts_with("tab_")
         }));
         let browser = names(&Options::parse(&words(&["--browser"])).unwrap());
         assert!(browser.iter().all(|name| name.starts_with("browser_")) && !browser.is_empty());
@@ -4436,6 +4460,10 @@ mod tests {
             ("tab_close", json!({ "tab": "fleet", "machine": "devbox" }), vec!["tab", "close", "--machine", "devbox", "--", "fleet"]),
             ("tab_go", json!({ "tab": 4 }), vec!["tab", "go", "--", "4"]),
             ("tab_go", json!({ "tab": "fleet", "machine": "devbox" }), vec!["tab", "go", "--machine", "devbox", "--", "fleet"]),
+            // The one door of an agent (`open`, `pack_agents_one_briefing`): a folder or a link, after `--`, so that nothing an agent says is taken for an option.
+            ("open", json!({ "what": "/tmp/p" }), vec!["open", "--", "/tmp/p"]),
+            ("open", json!({ "what": "cursio://thread?agent=claude&session=abc-1" }), vec!["open", "--", "cursio://thread?agent=claude&session=abc-1"]),
+            ("open", json!({ "what": "--machine=x" }), vec!["open", "--", "--machine=x"]),
         ];
         for (tool, given, expected) in table {
             assert_eq!(argv(tool, given.clone()), words(&expected), "{tool} {given}");
@@ -5630,6 +5658,8 @@ mod tests {
             "javascript": "1+1",
             "action": "back",
             "name": "task",
+            // `open` (`pack_agents_one_briefing_1128`) is told a folder or the link of a Thread.
+            "what": "/tmp/work",
             "path": "src/main.rs",
             "message": "fix",
             "paths": ["src/main.rs"],

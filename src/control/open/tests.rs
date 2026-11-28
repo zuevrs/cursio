@@ -397,20 +397,20 @@ fn a_window_that_cannot_be_asked_is_told_at_once_and_the_app_is_not_started() {
 fn a_person_is_answered_by_the_window_in_the_window_words() {
     let there = Path::new("/work/app");
     let mut fake = Fake::new(vec![Fake::says("opened\n")]);
-    assert_eq!(open_here(there, Kind::Folder, true, &mut fake), Ok(0));
+    assert_eq!(open_here(there, Kind::Folder, true, false, &mut fake), Ok(0));
     assert_eq!(fake.asked, vec![Asked::Open(there.to_path_buf())]);
     let mut fake = Fake::new(vec![Fake::says("shown\n")]);
-    assert_eq!(open_here(Path::new("/work/notes.md"), Kind::File, true, &mut fake), Ok(0));
+    assert_eq!(open_here(Path::new("/work/notes.md"), Kind::File, true, false, &mut fake), Ok(0));
     let mut fake = Fake::new(vec![Fake::says("cursio: /work/app is not there any more\n")]);
-    assert_eq!(open_here(there, Kind::Folder, true, &mut fake), Err("/work/app is not there any more".to_string()));
+    assert_eq!(open_here(there, Kind::Folder, true, false, &mut fake), Err("/work/app is not there any more".to_string()));
     let mut fake = Fake::new(vec![Fake::says("not yet\n")]);
-    assert_eq!(open_here(there, Kind::Folder, true, &mut fake), Err("the window does not know that yet: try again".to_string()));
+    assert_eq!(open_here(there, Kind::Folder, true, false, &mut fake), Err("the window does not know that yet: try again".to_string()));
 }
 
 #[test]
 fn an_agent_is_never_shown_a_file_in_the_viewer_and_the_window_is_not_asked() {
     let mut fake = Fake::new(vec![Fake::says("shown\n")]);
-    let said = open_here(Path::new("/work/notes.md"), Kind::File, false, &mut fake).unwrap_err();
+    let said = open_here(Path::new("/work/notes.md"), Kind::File, false, false, &mut fake).unwrap_err();
     assert!(said.contains("a file is shown to a person"), "{said}");
     assert!(fake.asked.is_empty() && fake.started == 0);
 }
@@ -512,8 +512,10 @@ fn a_command_that_is_not_written_whole_is_told_where_its_arguments_go() {
 #[test]
 fn the_new_verbs_are_the_command_lines_own_and_no_tool_of_the_mcp_server() {
     assert!(run_known("open") && run_known("-e"));
-    // The tools of the MCP server are a list of their own (`mcp_roster_tests` pins it), and an agent that wants a tab has `tab new`: no tool
-    // runs the verbs that bring a tab to a person.
+    // MENDED to the new fact (`pack_agents_one_briefing_1128`): the MCP server has ONE tool that runs `open`, the door of an agent to a folder or an earlier Thread that the person
+    // has (the command itself judges what an agent may open: `open_here`, `open_link_behind`), and none that runs `-e`, which brings a file to a person. The tools of the server are
+    // a list of their own (`mcp_roster_tests` pins it).
     let mcp = include_str!("../../mcp.rs");
-    assert!(!mcp.contains("Argv::of(&[\"open\"") && !mcp.contains("Argv::of(&[\"-e\""), "an MCP tool runs a verb that opens a tab for a person");
+    assert_eq!(mcp.matches("Argv::of(&[\"open\"").count(), 1, "one tool, and only one, runs the verb that opens a tab: the door of an agent");
+    assert!(!mcp.contains("Argv::of(&[\"-e\""), "an MCP tool runs a verb that opens a file for a person");
 }
