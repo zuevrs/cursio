@@ -95,6 +95,21 @@ pub fn lines(made: &[Made]) -> Vec<Line> {
     lines
 }
 
+/// The words under each tile, from what each entry is called (`plain`), what the list says where two entries of the whole list read alike (`long`, `backdrops::labels`: the plugin in brackets) and the
+/// kinds of the entries (`kinds`): the plain name, and the long one only for a tile that has a twin in its own group. The heading over a group already tells a scene named like one of ours from ours, and
+/// a long name that is cut short at the edge of a tile tells nothing (`Dusk (project-g...`).
+pub fn captions(plain: &[SharedString], long: &[SharedString], kinds: &[Made]) -> Vec<SharedString> {
+    (0..plain.len())
+        .map(|at| {
+            let twin = (0..plain.len()).any(|other| other != at && kinds.get(other).is_some() && kinds.get(other) == kinds.get(at) && plain[other] == plain[at]);
+            match long.get(at) {
+                Some(long) if twin => long.clone(),
+                _ => plain[at].clone(),
+            }
+        })
+        .collect()
+}
+
 /// The place, among the lines, of the row that holds the tile `at`: what the card scrolls to when a key takes the pointer off the part that is shown.
 pub fn line_of(lines: &[Line], at: usize) -> Option<usize> {
     lines.iter().position(|line| matches!(line, Line::Tiles(row) if row.contains(&at)))
@@ -340,8 +355,14 @@ impl SceneCard {
         self.made.iter().map(|made| made.unwrap_or(Made::ForDark)).collect()
     }
 
+    /// The words under the tiles as the card draws them now, in the order of the list.
+    fn captions(&self) -> Vec<SharedString> {
+        let plain: Vec<SharedString> = self.list.iter().map(Backdrop::label).collect();
+        captions(&plain, &self.names, &self.kinds())
+    }
+
     /// What the card says of itself, for a script and for tests: the one that stands, the one that is pointed at, the tiles in the order they are drawn, and the names that stand under them in the order of
-    /// the list (a scene that reads like another says its plugin).
+    /// the list (a scene that reads like another of its group says its plugin).
     pub fn describe(&self) -> String {
         let key = |at: usize| self.list.get(at).map_or_else(String::new, |entry| entry.key.to_string());
         // One item for each group: its heading and then its tiles, the rows of a group one after another.
@@ -361,7 +382,8 @@ impl SceneCard {
                 }
             }
         }
-        let names: Vec<&str> = self.names.iter().map(SharedString::as_ref).collect();
+        let captions = self.captions();
+        let names: Vec<&str> = captions.iter().map(SharedString::as_ref).collect();
         // Where the front tab is in a project: which choice is on, whose name it is, and what the project's table says (`nothing` where it says no background).
         let scope = self.front.as_ref().map_or_else(String::new, |front| {
             let on = if self.scope == Scope::This { "this" } else { "all" };
@@ -415,7 +437,7 @@ impl SceneCard {
     }
 
     /// One tile: the picture, and under it the name. The one that stands now has a dot on its corner, the one the pointer is on has the ring.
-    fn tile(&self, at: usize, worn: Option<usize>, cx: &mut Context<Self>) -> AnyElement {
+    fn tile(&self, at: usize, worn: Option<usize>, caption: SharedString, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let entry = &self.list[at];
         let name = format!("scene-card-tile-{}", entry.key.replace('/', "-"));
@@ -444,7 +466,7 @@ impl SceneCard {
             .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.point_at(at, cx)))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose(at, cx)))
             .child(frame)
-            .child(div().w_full().truncate().text_center().text_size(px(11.5)).text_color(if pointed { theme.text } else { theme.text_dim }).child(self.names[at].clone()));
+            .child(div().w_full().truncate().text_center().text_size(px(11.5)).text_color(if pointed { theme.text } else { theme.text_dim }).child(caption));
         named(tile, move || name).into_any_element()
     }
 
@@ -530,10 +552,11 @@ pub fn thumbnail(entry: &Backdrop, theme: &Theme) -> AnyElement {
 /// What the thumbnail of the field of letters shows: a few letters and digits in the faint ink, as the field has them over the ground.
 fn letters(theme: &Theme) -> AnyElement {
     let ink = Hsla { a: 0.7, ..theme.text_faint };
-    // Three rows of five cells, a letter and a digit each, none of them a word: the cells are made, not written, so that no text of the window stands here.
+    // Three rows of four cells, a letter and a digit each, none of them a word: the cells are made, not written, so that no text of the window stands here. Four and not five, so that the dot of the
+    // tile that stands has its corner to itself.
     let letters: Vec<char> = ('a'..='z').chain('A'..='Z').collect();
     let rows: Vec<String> = (0..3usize)
-        .map(|row| (0..5usize).map(|column| format!("{}{}", letters[(row * 11 + column * 7) % letters.len()], (row * 3 + column * 2 + 1) % 10)).collect::<Vec<_>>().join("  "))
+        .map(|row| (0..4usize).map(|column| format!("{}{}", letters[(row * 11 + column * 7) % letters.len()], (row * 3 + column * 2 + 1) % 10)).collect::<Vec<_>>().join("  "))
         .collect();
     div().absolute().inset_0().px(px(8.0)).flex().flex_col().justify_around().text_size(px(9.0)).text_color(ink).children(rows.into_iter().map(|row| div().child(row))).into_any_element()
 }
@@ -550,6 +573,7 @@ impl Render for SceneCard {
         let theme = self.theme;
         let lines = lines(&self.kinds());
         let worn = self.worn_at();
+        let captions = self.captions();
         let viewport = window.viewport_size();
         let top = BAR_HEIGHT + MARGIN;
         let chrome = CHROME + if self.front.is_some() { SCOPE_ROW } else { 0.0 };
@@ -569,7 +593,7 @@ impl Render for SceneCard {
                     .w_full()
                     .flex()
                     .gap(px(GAP))
-                    .children(row.iter().map(|at| self.tile(*at, worn, cx)))
+                    .children(row.iter().map(|at| self.tile(*at, worn, captions[*at].clone(), cx)))
                     .children((row.len()..COLUMNS).map(|_| div().flex_1().min_w_0()))
                     .into_any_element(),
             })
