@@ -7,10 +7,13 @@
 //! sign. Never in a test: a build for a test starts no program (`ask` there answers what the test said, or that Antigravity is not installed), the report is read by plain functions of its text (`quotas_in`, `read_report`),
 //! and `run` is tried with a stand-in that is a few lines of `sh`.
 //!
-//! What a line of the report must hold to be read: a percentage (`42%`) with the word `used` or `remaining` (or `left`) near it, and a reset after the words `resets in` (or `refreshes in`, `renews in`) written as
-//! days, hours, minutes and seconds (`3h 12m`, `2 days 4 hours`). A line that holds less is not a quota that can be put in a window, and is skipped; a report with no such line is told as "no quotas", never as a
-//! number that was guessed. The quotas of the models are folded into the windows of the card by when they reset: what resets within five hours is the five-hour window, within a week the week, later the month, and
-//! of the quotas in one window the most used one is the window's.
+//! What a line of the report must hold to be read. What the CLI answers in print mode is a record to a line (`record_of`, read from a real answer): four fields parted by tabs, the group of models, the name of the
+//! quota (`Five Hour Limit Remaining`, `Weekly Limit Remaining`), how much of it is left (`99%`) and when it resets, a time in UTC (`2026-11-28T00:49:10Z`); a group that was not used says the first day of 1970
+//! for its reset, which is no time to wait for, so it has no window to show. A report worded as a sentence is read too (`quota_of`): a percentage (`42%`) with the word `used` or `remaining` (or `left`) near it, and a
+//! reset after the words `resets in` (or `refreshes in`, `renews in`) written as days, hours, minutes and seconds (`3h 12m`, `2 days 4 hours`). A line that holds less is not a quota that can be put in a window, and
+//! is skipped. A report with no such line is told for what it is (the quotas that were all idle, or the first line it said, masked), never as a number that was guessed. The quotas are folded into the windows of the
+//! card by their own names where they have one (a weekly quota is the week, whenever it resets) and by when they reset where they have not: what resets within five hours is the five-hour window, within a week the
+//! week, later the month; of the quotas in one window the most used one is the window's.
 
 use super::codex_ask::Launch;
 use super::{Ask, FIVE_HOURS, Limits, WEEK, Window};
@@ -38,6 +41,10 @@ const SAID_SHOWN: usize = 40;
 const SAID_READ: usize = 200;
 /// The longest run of letters and digits that is told as a word: what is longer is a key, an id or a path, which says nothing to a person and may be a secret.
 const LONGEST_WORD: usize = 20;
+/// Where the card's three windows stand in the list that the quotas are folded into: the five hours, the week and the month.
+const AT_FIVE_HOURS: usize = 0;
+const AT_WEEK: usize = 1;
+const AT_MONTH: usize = 2;
 
 /// Why the answer did not come, in the words the card says in the place of its age.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,6 +60,8 @@ pub(crate) enum Failure {
     NoQuotas(String),
     /// It ended with an error, in these words (its own, masked, cut).
     Refused(String),
+    /// It answered with quotas and none of them is counting: each resets at no time (a group that was not used says the first day of 1970) or at a time that has passed. Nothing is wrong, and there is no window to show.
+    NothingUsed,
 }
 
 impl Failure {
@@ -66,6 +75,7 @@ impl Failure {
             Failure::NoQuotas(said) => tr_f!("Unreadable answer: {said}", said = crate::graphemes::head(said.trim(), SAID_SHOWN)),
             Failure::Refused(said) if said.trim().is_empty() => tr!("Antigravity would not say").to_string(),
             Failure::Refused(said) => tr_f!("Antigravity said: {said}", said = crate::graphemes::head(said.trim(), SAID_SHOWN)),
+            Failure::NothingUsed => tr!("No quota used yet in Antigravity").to_string(),
         }
     }
 }
@@ -368,6 +378,10 @@ pub(crate) fn answer_of(text: &str, success: Option<bool>, now: i64) -> Result<L
     if let Some(told) = read_report(text, now) {
         return Ok(told);
     }
+    // Quotas that were read and none of which is counting: nothing is wrong and nothing is used, which is not the same as a report that could not be read.
+    if !quotas_in(text, now).is_empty() {
+        return Err(Failure::NothingUsed);
+    }
     let lower = text.to_lowercase();
     let wants_signing_in = ["sign in", "signed in", "log in", "login", "not authenticated", "authentication", "unauthorized"].iter().any(|word| lower.contains(word));
     if wants_signing_in {
@@ -400,18 +414,19 @@ fn masked(word: &str) -> String {
     }
 }
 
-/// A report read as the card's windows: none when no line of it is a quota.
+/// A report read as the card's windows: none when no line of it is a quota that is counting.
 pub(crate) fn read_report(text: &str, now: i64) -> Option<Limits> {
-    let quotas = quotas_in(text);
     let mut windows: [Option<Quota>; 3] = [None; 3];
-    for quota in quotas {
-        let at = if quota.resets_in <= FIVE_HOURS + SLACK {
-            0
+    // A quota with no reset ahead is no window of the card: a group that was not used says the first day of 1970, and a time that has passed is a quota that was renewed since.
+    for quota in quotas_in(text, now).into_iter().filter(|quota| quota.resets_in > 0) {
+        // The window that the quota's own name says (a weekly quota is the week, whenever it resets), and where the name says none the one that its reset falls in.
+        let at = quota.window.unwrap_or(if quota.resets_in <= FIVE_HOURS + SLACK {
+            AT_FIVE_HOURS
         } else if quota.resets_in <= WEEK + DAY {
-            1
+            AT_WEEK
         } else {
-            2
-        };
+            AT_MONTH
+        });
         // The quota of the window that is nearer to being used up is the window's; of two that are as used, the one that resets sooner.
         let better = |held: &Quota| quota.used > held.used || (quota.used == held.used && quota.resets_in < held.resets_in);
         if windows[at].as_ref().is_none_or(better) {
@@ -424,16 +439,18 @@ pub(crate) fn read_report(text: &str, now: i64) -> Option<Limits> {
     told.live(now)
 }
 
-/// One quota of the report: how much is used, from 0 to 100, and in how many seconds it resets.
+/// One quota of the report: how much is used, from 0 to 100, in how many seconds it resets (nought or less where it resets at no time ahead), and the window that its own name says it is, if it says one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Quota {
     pub used: f32,
     pub resets_in: i64,
+    /// The place of the window in the card's list (`AT_FIVE_HOURS`, `AT_WEEK`, `AT_MONTH`): none where the name of the quota says no window, and its reset tells.
+    pub window: Option<usize>,
 }
 
-/// The quotas that the lines of a report say, in their order.
-pub(crate) fn quotas_in(text: &str) -> Vec<Quota> {
-    text.lines().filter_map(quota_of).collect()
+/// The quotas that the lines of a report say, in their order, as of the time `now`: a record of print mode where a line is one, and a sentence where it is not.
+pub(crate) fn quotas_in(text: &str, now: i64) -> Vec<Quota> {
+    text.lines().filter_map(|line| record_of(line, now).or_else(|| quota_of(line))).collect()
 }
 
 /// A line as one quota: a percentage with `used` or `remaining` near it, and a reset after `resets in`. Nothing where the line says less.
@@ -442,7 +459,37 @@ fn quota_of(line: &str) -> Option<Quota> {
     let (percent, from, to) = percent_in(&line)?;
     let used = if left_is_said(&line, from, to)? { 100.0 - percent } else { percent };
     let resets_in = reset_in(&line)?;
-    Some(Quota { used: used.clamp(0.0, 100.0), resets_in })
+    Some(Quota { used: used.clamp(0.0, 100.0), resets_in, window: None })
+}
+
+/// A line as one record of what print mode answers (`agy -p /usage`): four fields parted by tabs, the group of models, the name of the quota (`Five Hour Limit Remaining`), how much of it is left (`99%`) and when
+/// it resets, a time in UTC (`2026-11-28T00:49:10Z`). A group that was not used says the first day of 1970, so its `resets_in` is far below nought: the quota is read, and the fold passes it by. Nothing where the line
+/// is not four fields or the last two are not a figure and a time.
+fn record_of(line: &str, now: i64) -> Option<Quota> {
+    let fields: Vec<&str> = line.split('\t').collect();
+    let [_, name, share, reset] = fields.as_slice() else { return None };
+    let (name, share) = (plain(name), plain(share));
+    let (percent, from, to) = percent_in(&share)?;
+    let resets_in = super::rfc3339(reset.trim())? - now;
+    let words: Vec<&str> = words_of(&name).into_iter().map(|(_, word)| word).collect();
+    // What the figure counts is said by the figure's own field (`42% used`) or else by the name (`Remaining`, `Used`); with neither the CLI's way stands, and it is what is left.
+    let left = left_is_said(&share, from, to).unwrap_or(!words.iter().any(|word| matches!(*word, "used" | "consumed" | "spent")));
+    let used = if left { 100.0 - percent } else { percent };
+    Some(Quota { used: used.clamp(0.0, 100.0), resets_in, window: window_named(&words) })
+}
+
+/// The window of the card that the words of a quota's name say: the week (`Weekly Limit Remaining`), the month, or the five hours (`Five Hour Limit Remaining`, `5h`). None where the name says no window.
+fn window_named(words: &[&str]) -> Option<usize> {
+    let has = |wanted: &[&str]| words.iter().any(|word| wanted.contains(word));
+    if has(&["weekly", "week"]) {
+        Some(AT_WEEK)
+    } else if has(&["monthly", "month"]) {
+        Some(AT_MONTH)
+    } else if has(&["5h", "5hr", "5hrs"]) || (has(&["hour", "hours", "hourly"]) && has(&["five", "5"])) {
+        Some(AT_FIVE_HOURS)
+    } else {
+        None
+    }
 }
 
 /// The line as plain lower-case words: no colour codes, and the bars and boxes that a report is drawn with (block and box-drawing characters) are blanks.
@@ -679,6 +726,83 @@ mod tests {
         assert_eq!(read_report("Model quota usage\nContext window: 12% used\nAll quotas are fine.\n", NOW), None);
     }
 
+    /// The answer of one real run of `agy -p /usage` (the names and the times as the CLI printed them, and nothing else): a record to a line, four fields parted by tabs. The group of Claude and GPT models was
+    /// not used, and says the first day of 1970 for the reset of both its quotas.
+    const RECORDS: &str = "Gemini Models\tWeekly Limit Remaining\t99%\t2026-12-03T21:40:54Z\n\
+        Gemini Models\tFive Hour Limit Remaining\t99%\t2026-11-28T00:49:10Z\n\
+        Claude and GPT models\tWeekly Limit Remaining\t100%\t1970-01-01T00:00:00Z\n\
+        Claude and GPT models\tFive Hour Limit Remaining\t100%\t1970-01-01T00:00:00Z\n";
+
+    /// The moment of that run: the CLI said that the five-hour quota refreshes fully in 4 hours 27 minutes.
+    const ASKED: &str = "2026-11-27T20:22:10Z";
+
+    /// A time written as the CLI writes it, in seconds.
+    fn at(time: &str) -> i64 {
+        crate::limits::rfc3339(time).expect("a time that the test wrote whole")
+    }
+
+    #[test]
+    fn what_print_mode_answers_is_read_record_by_record_and_the_group_that_was_not_used_is_no_window() {
+        let now = at(ASKED);
+        let told = read_report(RECORDS, now).expect("the records of a real answer are quotas");
+        // The figure of a record is what is LEFT (99% left is 1% used) and each quota is the window that its own name says; the group of Claude and GPT models resets in 1970 and is not counting.
+        assert_eq!(told.five_hour, Some(Window { used: 1.0, resets_at: at("2026-11-28T00:49:10Z") }));
+        assert_eq!(told.week, Some(Window { used: 1.0, resets_at: at("2026-12-03T21:40:54Z") }));
+        assert_eq!(told.month, None);
+        assert_eq!((told.seen_at, told.plan), (now, None), "it is told when it was asked, and Antigravity says no plan");
+        assert_eq!(answer_of(RECORDS, Some(true), now), Ok(told.clone()), "and that is what the card is given");
+        // A notice before the records and a line among them that is no record change nothing.
+        let noisy = format!("Checking your quota...\n{RECORDS}Context window: 12% used\n");
+        assert_eq!(read_report(&noisy, now), Some(told));
+        // The lines of a Windows pipe end with a carriage return, which the lines of a report do not hold.
+        assert_eq!(read_report(&RECORDS.replace('\n', "\r\n"), now), read_report(RECORDS, now));
+    }
+
+    #[test]
+    fn a_quota_is_the_window_its_name_says_and_the_window_its_reset_falls_in_only_where_the_name_says_none() {
+        let now = at(ASKED);
+        let windows = |lines: &[&str]| {
+            let told = read_report(&(lines.join("\n") + "\n"), now).expect("quotas that are counting");
+            [told.five_hour.map(|window| window.used), told.week.map(|window| window.used), told.month.map(|window| window.used)]
+        };
+        // A weekly quota that resets in three hours is still the week, and the five hours stay empty: its name says what it is, and its time does not.
+        assert_eq!(windows(&["Gemini Models\tWeekly Limit Remaining\t40%\t2026-11-27T23:22:10Z"]), [None, Some(60.0), None]);
+        // A name with a number of hours is the five hours, however it is spelt, and a name of a month is the month, however soon it resets.
+        assert_eq!(windows(&["Pro\t5h limit\t90% left\t2026-11-27T23:22:10Z", "Pro\tMonthly quota\t50% left\t2026-11-27T23:22:10Z"]), [Some(10.0), None, Some(50.0)]);
+        // A name that says no window leaves it to the reset: three hours, four days and twenty days.
+        assert_eq!(windows(&["Pro\tQuota\t30% used\t2026-11-27T23:22:10Z"]), [Some(30.0), None, None]);
+        assert_eq!(windows(&["Pro\tQuota\t30% used\t2026-12-01T20:22:10Z"]), [None, Some(30.0), None]);
+        assert_eq!(windows(&["Pro\tQuota\t70% left\t2026-12-17T20:22:10Z"]), [None, None, Some(30.0)]);
+        // What the figure counts is said by its own field or by the name: `Used` in the name makes a bare figure the use.
+        assert_eq!(windows(&["Pro\tWeekly Limit Used\t25%\t2026-12-01T20:22:10Z"]), [None, Some(25.0), None]);
+        // Of two quotas of one window the most used is the window's, as it is for the sentences.
+        assert_eq!(windows(&["A\tFive Hour Limit Remaining\t80%\t2026-11-27T23:22:10Z", "B\tFive Hour Limit Remaining\t50%\t2026-11-28T00:49:10Z"]), [Some(50.0), None, None]);
+    }
+
+    #[test]
+    fn quotas_that_are_not_counting_are_told_as_nothing_used_and_a_record_that_cannot_be_read_is_no_quota() {
+        let now = at(ASKED);
+        let idle = "Claude and GPT models\tWeekly Limit Remaining\t100%\t1970-01-01T00:00:00Z\nClaude and GPT models\tFive Hour Limit Remaining\t100%\t1970-01-01T00:00:00Z\n";
+        assert_eq!(read_report(idle, now), None, "a reset of the first day of 1970 is no window");
+        assert_eq!(answer_of(idle, Some(true), now), Err(Failure::NothingUsed), "and the answer is that nothing is used, which is not that it could not be read");
+        // A time that has passed is a quota that was renewed since: no window either, and it takes none from the quota that is counting beside it.
+        let passed = "Gemini Models\tFive Hour Limit Remaining\t10%\t2026-11-27T20:21:10Z\n";
+        assert_eq!(answer_of(passed, Some(true), now), Err(Failure::NothingUsed));
+        assert_eq!(read_report(&format!("{passed}{RECORDS}"), now), read_report(RECORDS, now));
+        let said: Vec<String> = [Failure::NothingUsed, Failure::NoQuotas(String::new()), Failure::Silent].iter().map(Failure::words).collect();
+        assert!(!said[0].is_empty() && said[0] != said[1] && said[0] != said[2], "it has words of its own: {said:?}");
+        // No figure, a figure and no time, a time and no figure, three fields, five fields: no record, and no sentence either.
+        for line in [
+            "Gemini Models\tWeekly Limit Remaining\tn/a\tsoon",
+            "Gemini Models\tWeekly Limit Remaining\t99%\tsoon",
+            "Gemini Models\tWeekly Limit Remaining\tsoon\t2026-12-03T21:40:54Z",
+            "Gemini Models\t99%\t2026-12-03T21:40:54Z",
+            "Gemini Models\tWeekly Limit Remaining\t99%\t2026-12-03T21:40:54Z\textra",
+        ] {
+            assert_eq!(quotas_in(line, now), Vec::new(), "not a record: {line:?}");
+        }
+    }
+
     #[test]
     fn what_the_cli_printed_is_an_answer_or_the_reason_for_none() {
         assert!(answer_of(REPORT, Some(true), NOW).is_ok());
@@ -802,6 +926,20 @@ mod tests {
         let told = run(&stand_in_for(dir.create(), report, windows), crate::testkit::slack_for(Duration::from_secs(20)), NOW).expect("the stand-in answers");
         assert_eq!(told.five_hour.map(|window| window.used), Some(45.0));
         assert_eq!(told.week.map(|window| window.used), Some(10.0));
+    }
+
+    /// The records of print mode through the pipes and the lines that `run` reads: the tabs come out as they went in, and the group that was not used is no window. The stand-in is `sh`, so only where there is one.
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_prints_the_records_of_print_mode_is_asked_read_and_ended() {
+        let dir = crate::testkit::scratch::Scratch::new("antigravity_ask_records");
+        let body = "printf 'Gemini Models\\tWeekly Limit Remaining\\t99%%\\t2026-12-03T21:40:54Z\\n'\n\
+            printf 'Gemini Models\\tFive Hour Limit Remaining\\t99%%\\t2026-11-28T00:49:10Z\\n'\n\
+            printf 'Claude and GPT models\\tFive Hour Limit Remaining\\t100%%\\t1970-01-01T00:00:00Z\\n'";
+        let told = run(&stand_in(dir.create(), body), crate::testkit::slack_for(Duration::from_secs(20)), at(ASKED)).expect("the stand-in answers");
+        assert_eq!(told.five_hour.map(|window| window.used), Some(1.0));
+        assert_eq!(told.week.map(|window| window.used), Some(1.0));
+        assert_eq!(told.month, None);
     }
 
     #[test]
