@@ -1107,7 +1107,7 @@ impl ChatView {
         strip_reach.set((lift - 16.0).max(0.0));
         // Where the field stands: in the middle of the pane, or at the foot, where a list of offers that would reach over the head puts it.
         let middle = self.field_stands(wants_middle, lift) == newroom::Stand::Middle;
-        let offers = self.offers_list(lift, cx);
+        let offers = self.offers_list(lift, window, cx);
         // The composer is one card, as thin as Cursor's: its fill and the edge of the design, with no tint of the mode. While the keyboard
         // has the field, its edge is one step firmer (`design::keyed_edge`, never a ring and never the 3 : 1 of `Theme::focus`: the caret says
         // the rest), and it fades in and out. It is an overlay of its own, so that it takes no room: nothing inside the card moves for the

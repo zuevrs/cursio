@@ -21,6 +21,8 @@ use super::*;
 use crate::theme::contrast;
 use gpui_kit::svg;
 
+// Where the list of offers stands: at the word that is completed.
+pub(in crate::chat_ui) mod offers_at;
 // What the field looks like while the agent works: the step its fill takes back and the share of the full ink that each part of its chrome is drawn in.
 pub(in crate::chat_ui) mod working;
 
