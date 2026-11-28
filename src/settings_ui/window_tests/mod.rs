@@ -789,3 +789,5 @@ mod computers_disconnect;
 // The strip of three sample tabs over the rows of the tab switches (b4156), on the Appearance page and on the Rail page: a row or a column by where the tabs stand, and the sign of work, the word,
 // the x and the stack of cards by the switches.
 mod tab_strip;
+// Every page drawn in Russian has its controls under the names they have in English (the names are made of the English of the titles, `i18n::source`).
+mod russian_names;
