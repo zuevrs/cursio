@@ -34,8 +34,9 @@ fn after_colon(words: &str) -> String {
 fn held_line(hold: &Hold, number: u64, base: &str) -> (String, Line) {
     let not_yet = |rest: &str| tr_f!("Not yet: {}", after_colon(rest));
     match hold {
-        Hold::Merged => (tr_f!("#{number} is merged already: nothing is left to merge.", number = number), Line::Good),
-        Hold::Closed => (tr_f!("#{number} was closed without being merged, so there is nothing to merge.", number = number), Line::Bad),
+        // The `#` is part of the hole: a line of the table that begins with `#` is a comment, so a text that began with it could never have a row.
+        Hold::Merged => (tr_f!("{number} is merged already: nothing is left to merge.", number = format!("#{number}")), Line::Good),
+        Hold::Closed => (tr_f!("{number} was closed without being merged, so there is nothing to merge.", number = format!("#{number}")), Line::Bad),
         Hold::Failing { .. } => (tr_f!("{} Fix it, and push.", not_yet(&hold.says(base))), Line::Bad),
         Hold::Conflicts => (tr_f!("{} Open the tab, resolve the conflicts and push.", not_yet(&hold.says(base))), Line::Bad),
         Hold::ChangesRequested => (not_yet(&hold.says(base)), Line::Bad),
@@ -135,7 +136,7 @@ fn merge_facts(root: &Path) -> Result<MergeFacts, String> {
 fn merged_told(number: u64, after: Option<&gitops::Pr>, clean_days: u32) -> String {
     match after {
         Some(pr) if pr.state == gitops::PrState::Merged => {
-            tr_f!("#{number} was merged into {}. {}", pr.base, stays_after_merge(clean_days), number = number)
+            tr_f!("{number} was merged into {}. {}", pr.base, stays_after_merge(clean_days), number = format!("#{number}"))
         }
         Some(_) => tr_f!("GitHub took the merge of #{number}, but does not say it is merged yet: it may be waiting in a merge queue.", number = number),
         None => tr_f!("GitHub took the merge of #{number}. The card follows when GitHub says so.", number = number),

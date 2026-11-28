@@ -836,7 +836,8 @@ pub(super) fn pr_said(pr: &gitops::Pr) -> String {
     };
     let checks = checks_said(&pr.checks);
     if conflicts_with_base(pr) {
-        tr_f!("#{} {state}, conflicts with {}, {checks}", pr.number, base_of(pr), state = state, checks = checks)
+        // The `#` is part of the hole: a line of the table that begins with `#` is a comment, so a text that began with it could never have a row.
+        tr_f!("{number} {state}, conflicts with {}, {checks}", base_of(pr), number = format!("#{}", pr.number), state = state, checks = checks)
     } else {
         tr_f!("#{} {state}, {checks}", pr.number, state = state, checks = checks)
     }

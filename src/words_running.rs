@@ -43,7 +43,7 @@ impl Processes {
 
     /// The line of the tray after its last row, where more programs run than it has rows for: `and 3 more`.
     pub(crate) fn and_more(&self, n: usize) -> String {
-        tr_f!("and {n} more", n = n)
+        tr_n!(n, "and {n} more", "and {n} more")
     }
 }
 

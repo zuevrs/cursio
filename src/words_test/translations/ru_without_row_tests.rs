@@ -17,25 +17,18 @@ use super::*;
 /// The Russian stack of the window (2026-11-26) takes the rows of the other areas down and leaves Other window files at 330: the 99 texts of the last slice of that area were asked for through `tr!`
 /// before their rows were written, and the rows of that area are still to come.
 const RU_WITHOUT_ROW: [(&str, usize); 7] = [
-    // 465 where the stack lands without the pack of the past rows (464 with it; the scanner of this file said so on both sums).
-    // Raised to 867 where the third slice of the Workspace files was put behind the language layer (`i18n_workspace_c`, his A1033): 544 texts of the area are asked for through `tr!`, `tr_f!`, `tr_n!` and
-    // `tr_const!` that were bare, and the slice writes only the three rows that its own tests read, so 407 more texts have no row yet (460 were found on main, 867 are found now: the scanner of this file said so).
-    // The rows of the area are still to come, as those of Other window files are; the pack that writes them lowers this row to what is left.
-    // Lowered where batch 95 (the keys, the Services, the Diagnostics cards and the screen reader's names) met the three: Settings 723 to 719 and Thread 1075 to 1073 (the scanner of this file said so on the sum).
-    // Lowered where the batches 89, 90 and 92 of 2026-11-27 met in one landing: 867 to 861, 729 to 723, 1086 to 1075, 329 to 328, 568 to 564 and 205 to 204 (the scanner of this file said so on the sum;
-    // each batch alone was scanned on its own base).
-    // Raised to 1242 where the fourth slice of the Workspace files was put behind the language layer (`i18n_workspace_d`, his A1033): 386 more texts of the area are asked for through `tr!`, `tr_f!`, `tr_n!` and
-    // `tr_const!` that were bare, and the slice writes only the five rows that its own tests read, so 381 more texts have no row yet (861 were found on main, 1242 are found now: the scanner of this file said so).
-    // The rows of the area are still to come, as those of the third slice are; the pack that writes them lowers this row to what is left.
-    ("Workspace", 1242),
+    // 0: every text that the Workspace files ask for has its Russian row. A text of these files that is asked for from now on brings its row with it, and the test holds the area here.
+    ("Workspace", 0),
     // 0: every text that the Settings window and its pages ask for has its Russian row (the count was 729 where the third slice of the Settings files asked for 303 more texts before their rows were written). A text of these files that is
     // asked for from now on brings its row with it, and the test holds the area here.
     ("Settings", 0),
-    ("Thread", 1073),
+    // 0: every text of the Thread (its rows, cards, strips and sheets) has its Russian row, and the test holds the area here.
+    ("Thread", 0),
     ("Other window files", 328),
     ("Palette", 564),
     ("Rail, Manager, Board", 0),
-    ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 204),
+    // 0: what a Thread says while it loads, works, waits, fails or is empty, the first-run screens, the controls, the notices, the update words and the words of a failed file or program have their rows.
+    ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 0),
 ];
 
 /// The file of a place that `asked()` gives (`src/palette.rs:120`).
