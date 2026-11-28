@@ -55,6 +55,8 @@ mod terminal_stop_tests;
 #[cfg(test)]
 mod extension_files_tests;
 #[cfg(test)]
+mod pi_briefing_tests;
+#[cfg(test)]
 mod power_tests;
 #[cfg(test)]
 mod power_words_tests;

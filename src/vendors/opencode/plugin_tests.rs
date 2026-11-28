@@ -102,6 +102,24 @@ fn a_turn_is_told_from_the_prompt_to_the_stop() {
     assert_eq!(turn["idle"], json!([report("stop", "s1", json!({"query": "fix the bug please", "response": "Fixed it."}))]));
 }
 
+// The briefing (his A1147b, part two): omp and pi take it on a flag of the start line and pi from an extension, and the card of OpenCode says that neither is known for it (`FlagWay::Unknown`,
+// `ExtensionWay::Unknown`: no saved page of OpenCode shows a flag or a hook that adds words to the system prompt of a session). Nothing is invented in their place, and this holds it: the plugin
+// asks `cursio` for no words (it imports no way to start a program), gives no hook that the news does not need, and changes nothing that OpenCode hands a hook to be changed.
+#[test]
+fn the_card_says_that_no_channel_for_the_briefing_is_known_and_the_plugin_adds_no_words_of_its_own() {
+    use crate::vendors::delivery::{ExtensionWay, FlagWay};
+    let delivery = crate::vendors::VendorId::OpenCode.spec().delivery;
+    assert!(matches!(delivery.flag, FlagWay::Unknown(_)), "{delivery:?}");
+    assert!(matches!(delivery.extension, ExtensionWay::Unknown(_)), "{delivery:?}");
+    let source = Which::OpenCode.source();
+    let imports: Vec<&str> = source.lines().filter(|line| line.starts_with("import ")).collect();
+    assert_eq!(imports, ["import { writeFileSync } from \"node:fs\";", "import { basename } from \"node:path\";"], "the plugin starts no program, so it can ask `cursio` for nothing");
+    assert!(!source.contains("\"hint\"") && !source.contains("--start"), "the plugin asks for the words that no page shows it a place for");
+    let Some(untouched) = seen("untouched") else { return };
+    assert_eq!(untouched["hooks"], json!(["chat.message", "event", "tool.execute.after", "tool.execute.before"]));
+    assert_eq!(untouched["before"], untouched["after"], "a hook of the plugin changed what OpenCode handed it");
+}
+
 #[test]
 fn what_the_agent_asks_of_the_user_is_told_under_the_names_of_the_events_of_both_versions() {
     let Some(asks) = seen("asks") else { return };
@@ -501,6 +519,22 @@ delete process.env.WARP_CLI_AGENT_PROTOCOL_VERSION;
   await event(hooks, "session.idle", { sessionID: "s1" });
   said.idle = taken();
   out.turn = said;
+}
+
+// What it does to the objects that OpenCode hands a hook to be changed: nothing. Its saved pages show no hook that takes words for the system
+// prompt of a session, so the plugin carries none, and it puts nothing into the user's own message or into the arguments of a tool either.
+{
+  const hooks = await inside({}, {});
+  const message = { parts: [text("fix the bug")] };
+  const tool = { args: { command: "git status" } };
+  const system = { system: ["You are opencode."] };
+  const before = JSON.stringify([message, tool, system]);
+  await hooks["chat.message"]({ sessionID: "s1" }, message);
+  await hooks["tool.execute.before"]({ tool: "bash", sessionID: "s1" }, tool);
+  await hooks["tool.execute.after"]({ tool: "bash", sessionID: "s1" }, system);
+  await event(hooks, "session.idle", { sessionID: "s1" });
+  taken();
+  out.untouched = { hooks: Object.keys(hooks).sort(), before, after: JSON.stringify([message, tool, system]) };
 }
 
 // What the agent asks of the user, under the names of the events of each version.

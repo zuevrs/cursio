@@ -5,6 +5,7 @@
 
 use super::delivery::{ExtensionWay, FlagWay, ScreenWay, ThreadWay};
 use super::{VendorId, VendorSpec};
+use crate::briefing::{Fact, Surface, fact_words};
 use serde_json::{Value, json};
 
 /// A report of the start of a session as the agent's own hook sends it, made from the words of the card (`hook_words`): the card names the event that begins a session. A card that names none
@@ -117,6 +118,43 @@ fn a_card_that_names_a_flag_has_a_program_to_put_it_after_and_says_what_a_start_
     }
     assert_eq!(flagged, ["omp", "pi"], "a third agent has to show a flag on a page of its own first, and this test says where");
     assert_eq!(unknown, ["opencode", "droid"], "an agent that was looked at and has no flag says so in its card, and this test says where");
+}
+
+/// The words of the extension file of a card that asks the one command that prints what a session is told (`cursio hint --start`).
+const ASKS_FOR_THE_WORDS: &str = "\"hint\", \"--start\"";
+
+#[test]
+fn a_card_that_says_its_extension_adds_the_briefing_has_an_extension_that_asks_for_the_words_and_no_other_card_has() {
+    let mut appends = Vec::new();
+    let mut unknown = Vec::new();
+    for agent in VendorId::ALL {
+        let card = agent.spec();
+        let asks = card.extension.as_ref().is_some_and(|extension| extension.source.contains(ASKS_FOR_THE_WORDS));
+        match card.delivery.extension {
+            ExtensionWay::Appends => {
+                appends.push(card.key);
+                let extension = card.extension.as_ref().unwrap_or_else(|| panic!("{}: the slice says the extension adds the briefing, the card has no extension file", card.key));
+                assert!(asks, "{}: the extension does not ask for the words", card.key);
+                // A prompt that the extension is given is returned as the prompt of the run, and one that already holds the words is left as it is (the flag of the start line put them there).
+                assert!(extension.source.contains("systemPrompt") && extension.source.contains(".includes(words)"), "{}: the extension does not hand the words on as the prompt of the run", card.key);
+                // The words are asked of `cursio`, never written into the file: a file that held them would say something of its own when the briefing changes.
+                for fact in Fact::IN_ORDER {
+                    for surface in Surface::ALL {
+                        let words = fact_words(fact, surface);
+                        assert!(words.is_empty() || !extension.source.contains(&words), "{}: the extension has the words of {fact:?} in it", card.key);
+                    }
+                }
+            }
+            ExtensionWay::Unknown(seen) => {
+                unknown.push(card.key);
+                assert!(is_a_sentence(seen), "{}: the sentence says what was seen: {seen}", card.key);
+                assert!(!asks, "{}: an extension that adds words where the card says it is not known that they are taken", card.key);
+            }
+            ExtensionWay::None => assert!(!asks, "{}: the extension asks for the words and the card does not say it adds them", card.key),
+        }
+    }
+    assert_eq!(appends, ["pi"], "a second agent has to show a hook that takes the words on a page of its own first, and this test says where");
+    assert_eq!(unknown, ["opencode"], "an agent that was looked at and shows no such hook says so in its card, and this test says where");
 }
 
 #[test]

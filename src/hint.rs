@@ -97,10 +97,13 @@ pub fn note(name_tabs: bool) -> String {
 }
 
 const USAGE: &str = "\
-usage: cursio hint [--json]
+usage: cursio hint [--json | --start]
 
 Prints the short start-of-session hint when run inside a Cursio pane
 (where CURSIO_PANE is set); prints nothing and exits 0 outside Cursio.
+With --start it prints what a session that starts there is told: nothing
+until the person lets agents be told (tell_agents), and then the words of
+the start hook and of the file that Cursio's own start line names.
 ";
 
 /// The pane number from `CURSIO_PANE`, when this process was started inside a Cursio pane.
@@ -128,12 +131,20 @@ pub fn output_of(pane: Option<u32>, json: bool, kept: Kept) -> Option<String> {
     }
 }
 
-/// `cursio hint [--json]`.
+/// What `cursio hint --start` prints for `pane`: the note that a session which starts there is told (`Config::session_note`), none until the person lets agents be told. It is the one
+/// command that the extension of an agent asks for the words, so that the same switches give it the same bytes as the start hook and the file of the start line (`vendors::briefing_flag`).
+pub fn start_output_of(pane: Option<u32>, note: Option<String>) -> Option<String> {
+    pane?;
+    note
+}
+
+/// `cursio hint [--json | --start]`.
 pub fn command(args: &[String]) -> i32 {
-    let mut json = false;
+    let (mut json, mut start) = (false, false);
     for arg in args {
         match arg.as_str() {
             "--json" => json = true,
+            "--start" => start = true,
             "-h" | "--help" | "help" => {
                 print!("{USAGE}");
                 return 0;
@@ -144,7 +155,13 @@ pub fn command(args: &[String]) -> i32 {
             }
         }
     }
-    if let Some(out) = output_of(pane_from_env(), json, crate::config::Config::load().0.note_kept()) {
+    if json && start {
+        eprintln!("cursio hint: --json and --start do not go together\n{USAGE}");
+        return 2;
+    }
+    let config = crate::config::Config::load().0;
+    let out = if start { start_output_of(pane_from_env(), config.session_note()) } else { output_of(pane_from_env(), json, config.note_kept()) };
+    if let Some(out) = out {
         println!("{out}");
     }
     0
@@ -152,3 +169,6 @@ pub fn command(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod start_tests;
