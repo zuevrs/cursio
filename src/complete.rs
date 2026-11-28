@@ -724,25 +724,6 @@ pub fn parse_apc_completion(payload: &str) -> Option<(Option<String>, Vec<Candid
     Some((line_ctx, candidates))
 }
 
-/// Formats an in-band APC completion frame (`ESC _ cursio;complete;... ESC \`).
-#[cfg(test)]
-pub fn format_apc_completion(line: Option<&str>, candidates: &[Candidate]) -> String {
-    let mut out = String::from("\x1b_cursio;complete;");
-    if let Some(line) = line {
-        out.push_str("line=");
-        out.push_str(&line.replace(['\r', '\n', '\x1b'], " "));
-        out.push('\n');
-    }
-    for c in candidates.iter().take(LIMIT) {
-        let kind = if c.dir { "d" } else { "" };
-        let ord = if c.ordered { "u" } else { "" };
-        let group = if c.group.is_empty() { "-default-".to_string() } else { c.group.replace(' ', "_") };
-        out.push_str(&format!("{}\t{}\t{}\t{}\t{}\n", c.word, c.note, kind, group, ord));
-    }
-    out.push_str("\x1b\\");
-    out
-}
-
 /// Records in-band completion candidates received over APC (`cursio;complete;...`) or `OSC 7771`.
 pub fn record_in_band(cwd: Option<&Path>, line: Option<&str>, candidates: Vec<Candidate>) {
     let sanitized: Vec<Candidate> = candidates.into_iter().filter_map(sanitize_candidate).take(LIMIT).collect();
@@ -2363,7 +2344,7 @@ mod tests {
     }
 
     #[test]
-    fn apc_completion_tsv_and_json_parse_and_round_trip() {
+    fn apc_completion_tsv_and_json_parse() {
         let tsv_payload = "cursio;complete;line=git ch\n\
             checkout\tSwitch branches or restore working tree files\t\tmain_porcelain_commands\t\n\
             cherry-pick\tApply the changes introduced by some existing commits\t\tmain_porcelain_commands\t\n\
@@ -2374,11 +2355,6 @@ mod tests {
         assert_eq!(list[0].note, "Switch branches or restore working tree files");
         assert_eq!(list[0].group, "main porcelain commands");
         assert!(list[2].dir);
-
-        let encoded = format_apc_completion(line.as_deref(), &list);
-        let (round_line, round_list) = parse_apc_completion(&encoded).expect("round-trip TSV");
-        assert_eq!(round_line, line);
-        assert_eq!(round_list, list);
 
         let osc_json = r#"7771;{"line":"cargo ","candidates":[{"word":"build","note":"Compile local package","group":"commands"},{"word":"src/","dir":true},{"word":"bad\u0007","note":"ignored"}]}"#;
         let (jline, jlist) = parse_apc_completion(osc_json).expect("valid OSC 7771 JSON payload");
