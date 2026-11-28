@@ -1,7 +1,7 @@
 use super::field::offers_at;
 use super::*;
 use crate::widgets::TipBeside as _;
-use gpui_kit::{Edges, anchored, deferred, point};
+use gpui_kit::{Bounds, Edges, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId, Pixels, anchored, deferred, point};
 
 /// How many chips the row of suggestions has at the most: three files, or two files and the command that failed (`active_suggestions`).
 const CHIPS_MOST: usize = 3;
@@ -64,6 +64,62 @@ fn list_body(theme: &Theme) -> gpui_kit::Div {
 /// and its `lift`. The frame after has the word's place and the list stands there (`field::offers_at`).
 pub(super) fn list_frame(theme: &Theme, lift: f32) -> gpui_kit::Div {
     list_body(theme).absolute().left(px(0.0)).w(px(POPOVER_WIDTH)).max_w_full().bottom(relative(1.0)).mb(px(S2 + lift))
+}
+
+/// The list of a word on the first line, drawn with its left edge at `left`, a place in the window's points that `offers_at::place` gives. The list is laid out over the card, at the card's own
+/// left edge, so that it goes with a field that glides; this puts it across to where the rule says, in the frame that it is laid out in. A place in the card's frame was once worked out from
+/// where the field says its text is, less the room of the card of two rows round it, but the text of the card of one row stands after the `+`, thirty points further in: the list stood that
+/// much short of the word, and at the narrowest pane it stood past the window's left edge. The card's edge is never asked, so no card can be taken for another.
+///
+/// The move is made as the model menu's is (`model_menu::inside`): an offset of everything that is drawn and placed from the list's root, so its rows, their boxes and their hitboxes ride with it
+/// and it lags no frame behind the layout.
+struct AtLeft {
+    left: f32,
+    child: Option<AnyElement>,
+}
+
+impl AtLeft {
+    fn new(left: f32, child: impl IntoElement) -> Self {
+        AtLeft { left, child: Some(child.into_any_element()) }
+    }
+}
+
+impl IntoElement for AtLeft {
+    type Element = AtLeft;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl Element for AtLeft {
+    type RequestLayoutState = AnyElement;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, _id: Option<&GlobalElementId>, _inspector_id: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, Self::RequestLayoutState) {
+        let mut child = self.child.take().expect("the list is laid out once in a frame");
+        (child.request_layout(window, cx), child)
+    }
+
+    fn prepaint(&mut self, _id: Option<&GlobalElementId>, _inspector_id: Option<&InspectorElementId>, bounds: Bounds<Pixels>, child: &mut Self::RequestLayoutState, window: &mut Window, cx: &mut App) {
+        // `bounds` is where the layout put the list, at the card's left edge; the move is what takes it from there to `left`, in the same real points of the window.
+        let moved = self.left - f32::from(bounds.origin.x);
+        window.with_element_offset(point(crate::scale::raw(moved), gpui_kit::px(0.0)), |window| {
+            child.prepaint(window, cx);
+        });
+    }
+
+    fn paint(&mut self, _id: Option<&GlobalElementId>, _inspector_id: Option<&InspectorElementId>, _bounds: Bounds<Pixels>, child: &mut Self::RequestLayoutState, _prepaint: &mut Self::PrepaintState, window: &mut Window, cx: &mut App) {
+        child.paint(window, cx);
+    }
 }
 
 /// How tall the list of offers is, in design points, for the rows it shows, the heads over parts of them and the row of `Manage skills` that the `/` list ends in: the panel's room round
@@ -891,11 +947,11 @@ impl ChatView {
         );
         let list = list_body(&theme).w(crate::scale::raw(place.width)).children(rows).children(manage);
         // A word on the first line: the list stands over the card where it always stood, in the frame of the card's own layout, and not at the place where the field drew the letter in the frame
-        // before, so that it goes with a field that glides (`newroom`: forty points in one frame at the start of it); only its left edge is the word's.
-        let card_left = self.field_sides(cx).map(|(left, _)| left);
-        if let (true, Some(card_left)) = (typed.first_line, card_left) {
-            let list = list.absolute().left(crate::scale::raw(place.left - card_left)).bottom(relative(1.0)).mb(px(S2 + lift));
-            return Some(super::motion::pop_in(super::motion::tray_moves(), list, "chat-offers-in", move |list, below| list.mb(px(S2 + lift - below))));
+        // before, so that it goes with a field that glides (`newroom`: forty points in one frame at the start of it); across, its left edge is the word's, said in the window's points (`AtLeft`).
+        if typed.first_line {
+            let list = list.absolute().left(px(0.0)).bottom(relative(1.0)).mb(px(S2 + lift));
+            let list = super::motion::pop_in(super::motion::tray_moves(), list, "chat-offers-in", move |list, below| list.mb(px(S2 + lift - below)));
+            return Some(AtLeft::new(place.left, list).into_any_element());
         }
         // It is lowered (raised, where it stands under the line) by `below` points as it comes, and is drawn over the cards of the foot.
         let rise = if place.below { -1.0 } else { 1.0 };

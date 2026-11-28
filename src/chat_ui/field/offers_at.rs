@@ -5,7 +5,8 @@
 //! middle of that move. It goes under the line only where the head of the pane leaves it no room over.
 //!
 //! A word on the first line of the field is not placed from the letter's top: the list stands over the card, in the frame of the card's own layout (`view_offers.rs`), as it always stood, so that it
-//! goes with a field that glides (the letter's place is what the frame before drew, and a field that moves forty points in a frame would leave the list behind); only its left edge is the word's. The
+//! goes with a field that glides (the letter's place is what the frame before drew, and a field that moves forty points in a frame would leave the list behind); only its left edge is the word's, and
+//! that is said in the window's points, as the rule below gives it, and not as a distance from the card's edge (the text of the card of one row stands after the `+`, not a fixed way in from it). The
 //! rule below is for a word on a later line, and for the left edge and the width of all of them.
 //!
 //! This is the rule only, in real points of the window (what `range_to_bounds` of the field says and what the pane drew); the window's part is `view_offers.rs`.
