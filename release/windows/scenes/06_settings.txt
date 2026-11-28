@@ -1,28 +1,29 @@
-# Scene 6: Settings at the page it opens on (Appearance, the first of the list), at Appearance down at its Startup rows, and at the pages of the keys (Shortcuts) and of Dictation.
+# Scene 6: Settings (a window of their own: `settingsshot` takes their pictures, `render` the first window beside them) at the page it opens on (Appearance, the first of the list), at Appearance down at its Startup rows, and at the pages of the keys (Shortcuts) and of Dictation.
 #@ size 1180 760
 #@ config theme = "dark"
 wait 1500
 wait_for dump 20000 project>
 key ctrl-,
 wait 1500
+render {{OUT}}\first_beside_settings.png
 describe {{OUT}}\describe_first.txt
 controls {{OUT}}\controls_first.txt
 dump {{OUT}}\dump.txt
-render {{OUT}}\settings_first.png
+settingsshot {{OUT}}\settings_first.png
 ctl page-appearance
 wait 1000
 ctlinto settings-body login-item
 wait 1000
 describe {{OUT}}\describe_appearance.txt
 controls {{OUT}}\controls_appearance.txt
-render {{OUT}}\settings_appearance.png
+settingsshot {{OUT}}\settings_appearance.png
 ctl page-shortcuts
 wait 1200
 controls {{OUT}}\controls_shortcuts.txt
-render {{OUT}}\settings_shortcuts.png
+settingsshot {{OUT}}\settings_shortcuts.png
 ctl page-dictation
 wait 1200
 controls {{OUT}}\controls_dictation.txt
-render {{OUT}}\settings_dictation.png
+settingsshot {{OUT}}\settings_dictation.png
 scale {{OUT}}\scale.txt
 quit

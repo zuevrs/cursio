@@ -13,6 +13,6 @@ ctl page-appearance
 wait 1200
 describe {{OUT}}\describe_settings.txt
 controls {{OUT}}\controls_settings.txt
-render {{OUT}}\glass_settings.png
+settingsshot {{OUT}}\glass_settings.png
 scale {{OUT}}\scale.txt
 quit

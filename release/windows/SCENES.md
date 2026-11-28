@@ -20,7 +20,7 @@ It is the window drawn by the app's own renderer (Direct3D 11 and DirectWrite) i
 - `03_tabs_vertical`: the vertical list of tabs, three tabs.
 - `04_tabs_horizontal`: the tabs along the top, three tabs.
 - `05_palette`: the command palette open, with a word typed.
-- `06_settings`: Settings at its first page, at Appearance lower down, at Shortcuts and at Dictation.
+- `06_settings`: Settings (a window of their own, pictured by `settingsshot`) at its first page, at Appearance lower down, at Shortcuts and at Dictation.
 - `07_sessions_left`: the Sessions panel at the left.
 - `08_files_changes_right`: the Files and Changes panel at the right.
 - `09_narrow`: a window asked to be 520 points wide (it gets 560).
