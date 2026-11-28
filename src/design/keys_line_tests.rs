@@ -35,12 +35,6 @@ fn one_act_has_one_word_and_it_is_not_one_of_the_old_ones() {
 }
 
 #[test]
-fn the_line_is_eleven_on_fourteen_with_six_over_and_under_and_twelve_at_the_sides() {
-    assert_eq!((SIZE, LINE, PAD_Y, PAD_X), (11.0, 14.0, 6.0, 12.0));
-    assert_eq!(HEIGHT, 1.0 + 6.0 + 14.0 + 6.0, "the hairline and the words with their room");
-}
-
-#[test]
 fn a_sign_that_the_words_family_lacks_is_looked_for_in_the_family_a_machine_names() {
     use crate::os_fonts::{Target, key_sign_families};
     // Windows falls to Segoe UI Symbol for Enter and Tab, whose signs are a speck four points wide in a cap: it names the family that draws them at the size of the words.

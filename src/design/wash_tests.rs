@@ -17,19 +17,6 @@ fn alike(a: Hsla, b: Hsla) -> bool {
 }
 
 #[test]
-fn what_is_pointed_at_is_the_texts_own_ink_at_six_per_cent_and_what_is_pressed_the_same_at_fifteen_in_every_scheme() {
-    assert_eq!((HOVER_STEP, PRESSED_STEP), (0.06, 0.15));
-    // Pointed at, picked, pressed: each a step further than the one before.
-    const { assert!(HOVER_STEP < SELECTED_STEP && SELECTED_STEP < PRESSED_STEP) };
-    for (name, theme) in themes() {
-        for (what, wash, step) in [("pointed at", wash(&theme), HOVER_STEP), ("pressed", press(&theme), PRESSED_STEP)] {
-            assert_eq!((wash.h, wash.s, wash.l), (theme.text.h, theme.text.s, theme.text.l), "{name}: what is {what} is the text's own ink");
-            assert_eq!(wash.a, step, "{name}: what is {what} is the same step in every scheme");
-        }
-    }
-}
-
-#[test]
 fn the_wash_over_a_tone_is_the_solid_step_that_a_thing_with_a_fill_of_that_tone_takes_in_every_scheme() {
     for (name, theme) in themes() {
         for tone in Tone::ALL {

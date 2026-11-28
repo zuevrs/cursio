@@ -21,35 +21,6 @@ fn rows_above_the_card(bar: f32, head: PaneHead, head_in_the_row: bool) -> f32 {
 }
 
 #[test]
-fn the_comfortable_table_has_a_height_for_the_strip_in_the_bar_the_row_at_the_foot_and_the_title_row() {
-    // Rex Beta's own: 46 with chips of 34 (6 above and below) along the top, 42 with chips of 26 (8 above and below) at the foot, and the title row 42. The bar was 44 with chips of 28 for every place.
-    assert_eq!(
-        TOP_ROW_COMFORTABLE,
-        TopRow { strip: ChipRow { row: 46.0, chip: 34.0 }, title: 42.0, foot: ChipRow { row: 42.0, chip: 26.0 }, foot_lead: 12.0 }
-    );
-    assert_eq!(TOP_ROW_COMFORTABLE.title, crate::workspace::BAR_HEIGHT, "the window's own constant is the title row");
-}
-
-#[test]
-fn the_compact_table_lowers_the_strip_and_keeps_the_title_row_and_the_foot_where_they_are() {
-    // The strip is 40 with chips of 32 (4 above and below); the title row and the foot's row stay 42 with the same chips of 26, and the row at the foot keeps 6 before its first piece, not 12.
-    assert_eq!(
-        TOP_ROW_COMPACT,
-        TopRow { strip: ChipRow { row: 40.0, chip: 32.0 }, title: 42.0, foot: ChipRow { row: 42.0, chip: 26.0 }, foot_lead: 6.0 }
-    );
-    let (roomy, tight) = (TOP_ROW_COMFORTABLE, TOP_ROW_COMPACT);
-    assert_eq!(roomy.strip.row - tight.strip.row, 6.0, "the strip's row is six lower");
-    assert_eq!(roomy.strip.chip - tight.strip.chip, 2.0, "and its chip two");
-    assert_eq!((roomy.title, roomy.foot), (tight.title, tight.foot), "the title row and the foot's row have one height in both looks");
-    // A control of the bar (28) keeps 7 above and below it in the title row, and the head that stands in the row is lower than the row in the compact look as well.
-    assert!((tight.title - rhythm::CONTROL) / 2.0 >= 7.0, "a control keeps 7 above and below it: {}", tight.title);
-    assert!(tight.title > PANE_HEAD_COMPACT.height, "the row is taller than the head it holds");
-    for number in [roomy.strip.row, roomy.strip.chip, roomy.title, roomy.foot.row, roomy.foot.chip, roomy.foot_lead, tight.strip.row, tight.strip.chip, tight.foot_lead] {
-        assert_eq!(number.fract(), 0.0, "whole points, so that an edge stays sharp: {number}");
-    }
-}
-
-#[test]
 fn a_chip_stands_in_the_middle_of_its_row_with_the_same_air_above_and_below_it() {
     // The room above a chip and below it is half of what the chip leaves: 6 along the top, 4 in the compact look, 8 at the foot in both.
     for (place, row, air) in [

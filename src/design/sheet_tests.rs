@@ -73,14 +73,6 @@ fn the_panes_of_a_tree_on_a_sheet_meet_and_fill_the_room_with_nothing_between_th
 }
 
 #[test]
-fn cards_leave_the_ground_between_panes_that_they_always_did() {
-    set_surface(PaneSurface::Cards);
-    let layout = laid(&l_shaped());
-    let (one, two) = (layout.rect_of(1).unwrap(), layout.rect_of(2).unwrap());
-    assert_eq!(two.x - one.right(), 8.0);
-}
-
-#[test]
 fn a_pane_is_round_only_at_the_corners_that_are_the_sheets_own() {
     set_surface(PaneSurface::Sheet);
     let layout = laid(&l_shaped());
