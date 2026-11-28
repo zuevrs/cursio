@@ -2,10 +2,10 @@
 //! choice writes, and what the Threads wear while the card tries one. The logic only; the card in a window is `settings_ui::window_tests::scene_card` and the shell's hold of it `shell::scene_tests`.
 
 use crate::chat_ui::backdrops::{self, LIST};
-use crate::chat_ui::scene_card::{COLUMNS, Front, Go, LIGHT_FROM, Line, Made, Scope, changes, forget, line_of, lines, made_for, walk};
+use crate::chat_ui::scene_card::{COLUMNS, Front, Go, LIGHT_FROM, Line, Made, Scope, captions, changes, forget, line_of, lines, made_for, walk};
 use crate::config::ThreadBackground;
 use crate::config_edit::Pick;
-use gpui_kit::Hsla;
+use gpui_kit::{Hsla, SharedString};
 
 /// A block of a picture: grey at this brightness (0 to 1), covering this much of it.
 fn block(lightness: f32, covers: f32) -> Hsla {
@@ -174,4 +174,31 @@ fn what_the_card_tries_is_worn_over_the_setting_and_the_setting_is_back_when_it_
     backdrops::set_preview(None);
     assert_eq!(backdrops::worn(), ThreadBackground::Dusk, "the card put away: the setting again");
     crate::chat_ui::set_thread_background(ThreadBackground::Glyphs);
+}
+
+fn words(list: &[&str]) -> Vec<SharedString> {
+    list.iter().map(|word| SharedString::from(word.to_string())).collect()
+}
+
+#[test]
+fn a_tile_says_its_plugin_only_where_another_tile_of_its_own_group_reads_the_same() {
+    use Made::*;
+    // The five of ours, then a night that is called like one of ours (Dusk), two mornings of two plugins that are called alike (Pines), and a morning that is called what no other is.
+    let plain = words(&["Glyphs", "Plain", "Aurora", "Dots", "Dusk", "Dusk", "Pines", "Pines", "Dawn"]);
+    let long = words(&["Glyphs", "Plain", "Aurora", "Dots", "Dusk", "Dusk (grounds)", "Pines (lake)", "Pines (wood)", "Dawn"]);
+    let kinds = [Anywhere, Anywhere, Anywhere, Anywhere, Anywhere, ForDark, ForLight, ForLight, ForLight];
+    assert_eq!(
+        captions(&plain, &long, &kinds),
+        words(&["Glyphs", "Plain", "Aurora", "Dots", "Dusk", "Dusk", "Pines (lake)", "Pines (wood)", "Dawn"]),
+        "a scene named like one of ours stands under another heading and keeps its own name, which fits under the tile; two that stand together and read alike say their plugin"
+    );
+}
+
+#[test]
+fn a_caption_is_the_plain_name_where_the_other_lists_are_short() {
+    use Made::*;
+    // A list that is short of a long name or of a kind must not stop the card: the plain name stands.
+    let plain = words(&["Dusk", "Dusk"]);
+    assert_eq!(captions(&plain, &[], &[ForDark, ForDark]), plain, "twins with no long names to say: the plain ones");
+    assert_eq!(captions(&plain, &words(&["Dusk", "Dusk (grounds)"]), &[ForDark]), plain, "a kind that is not there makes no twin");
 }
