@@ -4,12 +4,14 @@
 //! and bring nothing, and it goes with the very event that takes the pointer beyond the margin: it waits for nothing and no timer runs for it. The rule is written for an edge at the left, so a point is given
 //! to it as a MIRROR shows it: `(how far from the strip's edge, how far along it)`.
 //!
-//! With the setting on and the strip along the top, the strip is not drawn: the bar keeps the traffic lights, the clock of the Sessions, the chip of the project and its buttons, and names the tab in front
-//! where the strip was. It comes back in that same row while the pointer is in the bar's row, and goes when the pointer is past the margin: the panes never move for it.
-//! With the strip at the foot (`strip_at = "bottom"`, `strip_bottom.rs`) it is not in the layout and comes OVER the panes, the last row of the window. Either one comes and goes as a fade of 120 ms
-//! with a slide of eight points toward its own edge (`Fade`: ease-out coming, ease-in going), and one that is turned round half way goes on from what was drawn. It comes with the pointer in its row, with the key of
+//! With the setting on and the strip along the top, the WHOLE row of the bar goes with it (his A1144d: «не скрывается все как в рексе»; Rex hides its whole toolbar, one group of views): the traffic lights, the
+//! clock of the Sessions, the chip of the project, the name of the tab in front and the buttons are not drawn while the strip is away, and come back as one, in the same row, while the pointer is in the bar's row;
+//! they go when the pointer is past the margin. The place is kept: the panes never move for it (a hide that gave the row back would resize every terminal each time the bar came), and what is left of the row is an
+//! empty band that takes the window by it. A window of Windows keeps the bar and hides the strip only (`bar_row_hides`: its three buttons of the caption stand in that row).
+//! With the strip at the foot (`strip_at = "bottom"`, `strip_bottom.rs`) it is not in the layout and comes OVER the panes, the last row of the window, and the bar stays whole. Either one comes and goes as a fade of 120 ms
+//! with a slide of eight points toward its own edge (`Glide`: ease-out coming, ease-in going; it is the glide of the pill, `sidebar/reveal.rs`, and the numbers are the pill's: `design::STRIP_*`), and one that is turned round half way goes on from what was drawn. It comes with the pointer in its row, with the key of
 //! the list's button (the View menu's `Show or Hide Tab List`, which is the key the list's drawer has; F6 walks the areas and brings the list's drawer only) and goes with the pointer leaving, Escape or a press in a pane, never while a menu of a
-//! tab, a rename, a tab that is carried or the card of a tab is open. The list's own state is not touched: a window has either the list or the strip, and the state of this one is its own (`Hiding::strip`).
+//! tab, a rename, a tab that is carried, the card of a tab or the card of the Sessions that hangs from the clock is open. The list's own state is not touched: a window has either the list or the strip, and the state of this one is its own (`Hiding::strip`).
 //!
 //! On the Glass the row lays no fill of its own, as the drawer does not (his A1037c): what lies under it is cut away (`layer_above_strip`), so the glass shows through it as it does through the bar. Where the ground
 //! is solid (Classic) it has the drawer's fill and a shadow.
@@ -17,35 +19,10 @@
 use super::sidebar_hide::drawer_edge;
 use super::*;
 use crate::config::{StripAt, TabsHide};
-use crate::design::{self, motion::Curve};
+use crate::design;
 use crate::sidebar::hide::{self, Drawer, Moment, Reach};
+use crate::sidebar::reveal::Glide;
 use gpui_kit::{AnyElement, MouseExitEvent, Pixels, Point};
-
-/// How the strip last came or went: how much of it was drawn then (0 is away, 1 is all there), where it goes, and since when. It is the strip's own (the list's drawer has its `Glide`): `design::motion::STRIP`
-/// long, on the curve of the way it goes (`Curve::EASE_OUT` coming, `Curve::EASE_IN` going), and a fade that is turned round starts from what was DRAWN, never from the end it was heading for.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Fade {
-    pub(super) from: f32,
-    pub(super) to: f32,
-    pub(super) since: Instant,
-}
-
-impl Fade {
-    /// How much of the strip is drawn at `now`: its opacity, and `design::STRIP_SLIDE` times what is missing is how far it still has to slide. Exactly `to` once the time is over.
-    pub(super) fn at(self, now: Instant) -> f32 {
-        let done = now.saturating_duration_since(self.since).as_secs_f32() / design::motion::STRIP.as_secs_f32();
-        if done >= 1.0 {
-            return self.to;
-        }
-        let curve = if self.to > self.from { Curve::EASE_OUT } else { Curve::EASE_IN };
-        self.from + (self.to - self.from) * curve.at(done.max(0.0))
-    }
-
-    /// Whether its time is over.
-    pub(super) fn over(self, now: Instant) -> bool {
-        now.saturating_duration_since(self.since) >= design::motion::STRIP
-    }
-}
 
 /// What the last pointer event or frame knew of the window that the timer and the next frame need again.
 #[derive(Clone, Copy, Debug, Default)]
@@ -71,8 +48,8 @@ pub(super) struct StripHiding {
     free: bool,
     /// Whether the last frame drew the strip as up.
     was_up: bool,
-    /// The fade that is on its way, if one is.
-    fade: Option<Fade>,
+    /// The glide that is on its way, if one is: the pill's own (`sidebar::reveal::Glide`, 120 ms, an ease-out coming and an ease-in going, a turned-round one starting from what was drawn).
+    fade: Option<Glide>,
     /// How much of the strip is there in this frame, 0 to 1 (its opacity): `strip_frame` says it before the bar is made and the bar reads it.
     out: f32,
     /// The timer of a peek (`Reveal the tabs`, b3171): the strip waits for nothing when the pointer leaves it, so no clock runs for that, but a peek goes by itself, and this is what asks the rule again when
@@ -123,6 +100,12 @@ impl Workspace {
         self.sidebar.hiding.strip.drawer.is_up()
     }
 
+    /// Whether the strip's hiding takes the WHOLE row of the bar with it (his A1144d): the strip hides along the top, where it is the bar's row. A strip at the foot is another row and leaves the bar whole, and a
+    /// window of Windows keeps its bar, whose row holds the three buttons of the caption. It is one answer for what makes the bar (`render_bar`), the window's own buttons (`strip_frame`, `chrome_frame`) and what holds it.
+    pub(super) fn bar_row_hides(&self) -> bool {
+        self.strip_hides() && !self.strip_below() && !crate::caption::windows_window()
+    }
+
     /// Whether this frame draws the strip at all: it does not hide, or it is up or on its way in or out. The bar reads it to make the strip's pieces, in the frame after `strip_frame` has said it.
     pub(super) fn strip_shown(&self) -> bool {
         !self.strip_hides() || self.sidebar.hiding.strip.out > 0.0
@@ -143,7 +126,8 @@ impl Workspace {
     }
 
     /// Whether something that belongs to the strip is open, so that it stays: the menu of a tab, the menu of its mark, a rename, a tab or a pane that is carried, the card of a tab, a menu that hangs
-    /// from the strip's own doors (`sidebar.menu`: the chip of the project, the plus), a glance that a key asked for (`glance.rs`).
+    /// from the strip's own doors (`sidebar.menu`: the chip of the project, the plus, the `...`), a glance that a key asked for (`glance.rs`), and, where the whole row hides with the strip, the card of the
+    /// Sessions, which hangs from the clock of that row.
     fn strip_is_held(&self, cx: &gpui_kit::App) -> bool {
         self.sidebar.menu.is_some()
             || self.bar_glance_holds()
@@ -151,6 +135,7 @@ impl Workspace {
             || self.renaming.is_some()
             || self.sidebar.carry.is_some()
             || self.sidebar.hiding.cards.get() > 0
+            || (self.bar_row_hides() && self.sessions_card_open())
             || cx.has_active_drag()
     }
 
@@ -319,7 +304,7 @@ impl Workspace {
 
     // ---- the frame ---------------------------------------------------------------------------------------------------------------------------
 
-    /// Looked at in each frame before it is drawn: what the rule says for this frame, and the fade of the strip, which comes and goes the same way at either edge (`Fade`; where motion is not wanted it is
+    /// Looked at in each frame before it is drawn: what the rule says for this frame, and the fade of the strip, which comes and goes the same way at either edge (`Glide`; where motion is not wanted it is
     /// there at once and gone at once). It gives how much of the strip is there (0 to 1: its opacity, and the slide of `design::STRIP_SLIDE` still missing) when it hides, and is read as `strip_out` by the bar that makes the
     /// strip's pieces.
     pub(super) fn strip_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<f32> {
@@ -342,7 +327,7 @@ impl Workspace {
             // A fade turned round half way goes on from what was drawn, and takes its own 120 ms from there.
             let from = hiding.fade.map_or(if hiding.was_up { 1.0 } else { 0.0 }, |fade| fade.at(now));
             hiding.was_up = up;
-            hiding.fade = moves.then_some(Fade { from, to: if up { 1.0 } else { 0.0 }, since: now });
+            hiding.fade = moves.then_some(Glide::new(from, if up { 1.0 } else { 0.0 }, now));
         }
         let out = match hiding.fade {
             Some(fade) if moves => {
@@ -357,6 +342,11 @@ impl Workspace {
             _ => 0.0,
         };
         hiding.out = out;
+        // The window's own three buttons stand in the row that goes with the strip: they are as clear as the row is, on the same move (the pill does the same for the corner, `chrome_pill.rs`). In full screen the
+        // system draws them in its own menu bar's place, which comes and goes by itself (the bar is the host, `fullscreen_host.rs`), so they are left whole there.
+        if self.bar_row_hides() {
+            self.show_the_lights(if view.fullscreen { 1.0 } else { out }, window);
+        }
         Some(out)
     }
 

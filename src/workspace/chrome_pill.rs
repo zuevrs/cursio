@@ -564,7 +564,8 @@ impl Workspace {
             if windows {
                 // The three buttons of the caption are drawn as the window's own, and the bar and the heads keep their room (`caption::room`).
                 crate::caption::pill::tell(window, None);
-            } else if !head {
+            } else if !head && !self.bar_row_hides() {
+                // A row that goes with the strip has the buttons in its row, and says how clear they are itself (`strip_hide.rs`, in the frame before this one).
                 self.show_the_lights(1.0, window);
             }
             return None;
@@ -607,7 +608,7 @@ impl Workspace {
     }
 
     /// The window's own buttons are as clear as `alpha` says (hidden at 0), when that is not what they were last asked to be. Only a Mac's window has them to ask.
-    fn show_the_lights(&mut self, alpha: f32, window: &Window) {
+    pub(super) fn show_the_lights(&mut self, alpha: f32, window: &Window) {
         if !self.sidebar.note_lights(alpha) {
             return;
         }

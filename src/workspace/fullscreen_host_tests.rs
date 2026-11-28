@@ -21,7 +21,7 @@ fn only_a_macs_window_in_full_screen_with_the_tabs_along_the_top_that_hide_is_th
     assert!(!is_host(true, false, TabsLayout::Vertical, StripAt::Top, TabsHide::Auto), "the list of the tabs is not the strip");
     assert!(!is_host(true, false, TabsLayout::Horizontal, StripAt::Bottom, TabsHide::Auto), "the strip at the foot leaves the bar its row");
     assert!(!is_host(true, false, TabsLayout::Horizontal, StripAt::Top, TabsHide::Never), "tabs that do not hide leave the bar where it is");
-    assert!(!is_host(true, false, TabsLayout::Horizontal, StripAt::Top, TabsHide::Hidden), "`hidden` is brought by a hand and nothing else: the bar stays");
+    assert!(!is_host(true, false, TabsLayout::Horizontal, StripAt::Top, TabsHide::Hidden), "`hidden` is brought by a hand and nothing else: it is no host (the row is away too, and keeps its room)");
 }
 
 #[test]
@@ -73,7 +73,9 @@ fn a_bar_whose_tabs_hide_gives_its_room_back_in_full_screen_and_is_not_made_whil
     let (_held, handle, workspace) = scene(cx, TabsHide::Auto, false);
     let (top_in_a_window, _) = panes_span(cx, &workspace);
     assert!(top_in_a_window >= strip_row(), "in a window the cards begin under the bar's row: {top_in_a_window}");
-    assert!(bar_is_drawn(cx, handle), "the bar is drawn in a window: {:?}", all_boxes(cx, handle).keys().collect::<Vec<_>>());
+    // MENDED to the new fact (his A1144d, rule 8): this read the bar drawn in a window while its strip was away. The whole row goes with the strip in a window too (`bar_row_hides`), but the window keeps
+    // the room of the row, which is what the full screen gives back.
+    assert!(!bar_is_drawn(cx, handle), "the row of the bar is away in a window too: {:?}", all_boxes(cx, handle).keys().collect::<Vec<_>>());
     cx.update_window(handle, |_, window, _| window.toggle_fullscreen()).expect("the window is open");
     settle(cx);
     frames(cx, handle);
@@ -86,7 +88,7 @@ fn a_bar_whose_tabs_hide_gives_its_room_back_in_full_screen_and_is_not_made_whil
     settle(cx);
     frames(cx, handle);
     assert_eq!(panes_span(cx, &workspace).0, top_in_a_window, "the cards are where they were");
-    assert!(bar_is_drawn(cx, handle), "and the bar is back");
+    assert!(!bar_is_drawn(cx, handle), "and the row is away again, as it is in any window with the strip away");
 }
 
 #[gpui_kit::test]
@@ -134,16 +136,18 @@ fn with_motion_it_comes_in_a_fade_and_the_row_slides_down_to_the_menu_bars_place
     assert!(at_rest >= seen["palette"][1], "it slid down to its place and not up");
 }
 
+// MENDED to the new fact (his A1144d, rule 8): `Hidden` was in this loop with `Never` and the bar was drawn in full screen for both. `Hidden` hides the whole row until the key of the list's button now, in full screen as in a
+// window, so the bar is not drawn there; it is still no host, so the cards stand where they stood and no backstop is laid.
 #[gpui_kit::test]
 fn a_bar_that_does_not_hide_keeps_its_row_in_full_screen_as_it_has_always_done(cx: &mut TestAppContext) {
-    for hide in [TabsHide::Never, TabsHide::Hidden] {
+    for (hide, drawn) in [(TabsHide::Never, true), (TabsHide::Hidden, false)] {
         let (_held, handle, workspace) = scene(cx, hide, false);
         let in_a_window = panes_span(cx, &workspace).0;
         cx.update_window(handle, |_, window, _| window.toggle_fullscreen()).expect("the window is open");
         settle(cx);
         frames(cx, handle);
         assert_eq!(panes_span(cx, &workspace).0, in_a_window, "{hide:?}: the cards stand where they stood");
-        assert!(bar_is_drawn(cx, handle), "{hide:?}: the bar is drawn in full screen");
+        assert_eq!(bar_is_drawn(cx, handle), drawn, "{hide:?}: the bar is drawn in full screen only where it does not hide");
         assert!(!all_boxes(cx, handle).contains_key("bar-host-backstop"), "{hide:?}: with no backstop");
     }
 }

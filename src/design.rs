@@ -959,7 +959,8 @@ pub mod motion {
     pub const SLOWER: Duration = ms(300);
     pub const DRAWER: Duration = ms(250);
     /// What the strip of the tabs that hides takes to come and to go, each way, and the whole of what it waits before it goes: nothing (`STRIP_SLIDE` is how far it slides). It comes on `Curve::EASE_OUT`
-    /// and goes on `Curve::EASE_IN`; a strip that is turned round half way goes on from what was drawn and takes its own time.
+    /// and goes on `Curve::EASE_IN`; a strip that is turned round half way goes on from what was drawn and takes its own time. It is also the time of the whole row of the bar that goes with the strip and of the
+    /// window's top buttons that come under the pointer (`CHROME_IN`, `CHROME_OUT`): one time for all that hides at the top, which is Rex's.
     pub const STRIP: Duration = ms(120);
     pub const HOLD: Duration = ms(1200);
     pub const CONFIRM: Duration = ms(1600);
@@ -1054,10 +1055,11 @@ pub mod motion {
     /// stiffness of 1000 whose damping just keeps it from swinging, which is within a thousandth of its way after 0.29 s. Of the curves of the table this is the nearest one to that
     /// spring over those 300 ms (0.055 off it on average, 0.15 at the most and 0.085 after the first 50 ms; `outCubic` is 0.058 and 0.10), and it comes to rest exactly at 300 ms.
     pub const SIDEBAR: Move = Move { time: SLOWER, curve: Curve::OUT_STRONG };
-    /// The window's top buttons coming under the pointer (`sidebar::reveal`): 120 ms, an ease-out, fading in and coming down eight points to their place.
-    pub const CHROME_IN: Move = Move { time: ms(120), curve: Curve::EASE_OUT };
-    /// The same going away: 120 ms, an ease-in, fading out and going up eight points.
-    pub const CHROME_OUT: Move = Move { time: ms(120), curve: Curve::EASE_IN };
+    /// The window's top buttons coming under the pointer (`sidebar::reveal`) and, as the same move, the whole row of the bar that hides with its strip (`workspace/strip_hide.rs`): `STRIP`'s time, an ease-out,
+    /// fading in and coming down eight points to its place. The two are one rule since his A1144d, so the time is written once.
+    pub const CHROME_IN: Move = Move { time: STRIP, curve: Curve::EASE_OUT };
+    /// The same going away: `STRIP`'s time, an ease-in, fading out and going up eight points.
+    pub const CHROME_OUT: Move = Move { time: STRIP, curve: Curve::EASE_IN };
     pub const TOAST: Move = Move { time: SLOWER, curve: Curve::EASE_OUT };
     pub const SCROLLBAR_IN: Move = Move { time: FAST, curve: Curve::LINEAR };
     pub const SCROLLBAR_OUT: Move = Move { time: ms(800), curve: Curve::LINEAR };

@@ -40,19 +40,20 @@ fn a_strip_that_stays_is_flat_on_the_bar_and_has_no_capsule(cx: &mut TestAppCont
 fn a_strip_that_hides_has_the_chip_of_the_project_and_the_buttons_in_a_capsule_each_and_the_tabs_in_one_more_when_it_is_up(cx: &mut TestAppContext) {
     let (_held, handle, workspace) = strip_scene(cx, 1000.0, 3, TabsLayout::Horizontal, StripAt::Top, TabsHide::Auto);
     assert!(read(cx, &workspace, |ws| ws.strip_in_capsules()), "the rule says yes");
-    // Down: the strip is not there, so the capsule of the tabs is not; what the bar keeps of its own stands in two.
+    // Down: MENDED to the new fact (his A1144d, rule 8): this read the capsule of the project's chip and the capsule of the buttons standing in the bar while the strip was away. The whole row goes with the strip now
+    // (`bar_row_hides`), so none of the three capsules is drawn while it is down.
     let seen = all_boxes(cx, handle);
-    assert!(!seen.contains_key(TABS), "no strip, no capsule of its tabs");
-    let (picker, buttons) = (box_of(&seen, PICKER), box_of(&seen, BUTTONS));
-    assert!(inside(box_of(&seen, "strip-scope-chip"), picker), "the chip of the project stands in its capsule: {picker:?}");
-    for name in ["palette", "bar-more"] {
-        assert!(inside(box_of(&seen, name), buttons), "{name} stands in the capsule of the buttons: {buttons:?}");
+    for name in [PICKER, TABS, BUTTONS, "strip-scope-chip", "palette", "bar-more"] {
+        assert!(!seen.contains_key(name), "{name} is not drawn while the row is away: {:?}", seen.keys().collect::<Vec<_>>());
     }
-    // Up: the tabs come in a capsule, and the free end of the strip stays outside it. The plus comes with them, but as the last button of the group in the capsule of the buttons (b3931).
+    // Up: the tabs come in a capsule, the chip of the project and the buttons in a capsule each, and the free end of the strip stays outside the tabs'. The plus comes with them, but as the last button of the group in the capsule of the buttons (b3931).
     point_at(cx, handle, ALONG, 2.0);
     frames(cx, handle);
     let seen = all_boxes(cx, handle);
     let tabs = box_of(&seen, TABS);
+    for name in ["palette", "bar-more"] {
+        assert!(inside(box_of(&seen, name), box_of(&seen, BUTTONS)), "{name} stands in the capsule of the buttons");
+    }
     for name in TABS_PIECES {
         assert!(inside(box_of(&seen, name), tabs), "{name} stands in the capsule of the tabs: {tabs:?}");
     }
