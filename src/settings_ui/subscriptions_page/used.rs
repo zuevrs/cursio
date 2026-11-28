@@ -105,7 +105,8 @@ fn caption_words(theme: &Theme, word: &'static str) -> Div {
 /// The name of a section, and at its right what is `aside` (the switch of the days is 24 points tall, and the heading that holds it is as
 /// tall as it needs).
 pub(super) fn caption(word: &'static str, aside: Option<AnyElement>, theme: Theme) -> Div {
-    let key = probe::slug(word, || "section".to_string());
+    // The names are made of the English of the word (`i18n::source`): in a Russian window the word is another.
+    let key = probe::slug(crate::i18n::source(word), || "section".to_string());
     let words = {
         let key = key.clone();
         probe::named(caption_words(&theme, word), move || format!("card-usage-caption-{key}-words"))

@@ -267,8 +267,29 @@ fn text_in(table: Option<&Table>, key: &'static str) -> &'static str {
 #[cfg(feature = "gui")]
 pub fn source(shown: &str) -> &str {
     let Some(table) = table() else { return shown };
+    if let Some(english) = spoken().lock().ok().and_then(|told| told.get(shown).copied()) {
+        return english;
+    }
     static BACK: OnceLock<HashMap<&'static str, Option<&'static str>>> = OnceLock::new();
     BACK.get_or_init(|| back_of(table)).get(shown).copied().flatten().unwrap_or(shown)
+}
+
+/// A sentence that was made with a value in it (`Rule of composer.line`, from the row `Rule of {place}`) is no word of the table, so `source` cannot find the English of it by its
+/// words: the place that makes one says it here, once, with the English that the same sentence is in an English window, and `source` gives that English back.
+#[cfg(feature = "gui")]
+pub fn spoken_as(shown: &'static str, english: &'static str) {
+    if shown != english {
+        if let Ok(mut told) = spoken().lock() {
+            told.insert(shown, english);
+        }
+    }
+}
+
+/// What `spoken_as` was told, for the whole run of the program.
+#[cfg(feature = "gui")]
+fn spoken() -> &'static std::sync::Mutex<HashMap<&'static str, &'static str>> {
+    static SPOKEN: OnceLock<std::sync::Mutex<HashMap<&'static str, &'static str>>> = OnceLock::new();
+    SPOKEN.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
 }
 
 /// For each text of a table, the English that it is told by: none where it is the word of more than one English text that do not make one name.
@@ -585,6 +606,16 @@ mod tests {
         assert_eq!(source("Всегда"), "Always", "the Russian word goes back to the English of its row");
         assert_eq!(source("Always"), "Always", "a text that is no word of the table is its own source");
         assert_eq!(source("Left over, with no row"), "Left over, with no row");
+    }
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn a_sentence_with_a_value_in_it_is_told_back_by_the_place_that_made_it_and_no_other_is() {
+        spoken_as("Правило composer.line", "Rule of composer.line");
+        assert_eq!(source("Правило composer.line"), "Правило composer.line", "an English window has no other source than the text");
+        let _speaking = forced::speak(Lang::Ru);
+        assert_eq!(source("Правило composer.line"), "Rule of composer.line");
+        assert_eq!(source("Правило pane.chip"), "Правило pane.chip", "a sentence that nobody told is its own source");
     }
 
     #[cfg(feature = "gui")]
