@@ -111,6 +111,16 @@ fn a_name_is_cut_whole_at_forty_letters_and_a_cluster_is_not_cut_in_two_and_a_co
     assert_eq!(tabbed.name.as_deref(), Some("abc"));
 }
 
+/// The marks that set a stretch of text to run the other way round (`wire::is_turning`) are no control characters, and a name in a file that was copied from somewhere may have them: the name that the
+/// entry keeps and the name in the line that tells of an entry that is left out have none, so that line is read from the left as it is written.
+#[test]
+fn a_name_has_none_of_the_marks_that_turn_a_line_round_in_the_entry_and_in_the_line_that_tells_of_it() {
+    let marked = read_text("[[key_commands]]\nkeys = \"alt-cmd-r\"\ncommands = \"new-tab\"\nname = \"ab\\u202ecd\\u2066\"\n");
+    assert_eq!(marked.name.as_deref(), Some("abcd"));
+    let told = read("[[key_commands]]\nname = \"ab\\u202ecd\"\nkeys = \"alt-cmd-r\"\n");
+    assert_eq!(told.problems, ["key_commands \"abcd\" has no commands: it is left out"]);
+}
+
 #[test]
 fn the_config_hands_the_entries_to_the_keys_whole_and_a_file_without_them_has_none() {
     let config = crate::config::Config::parse("[[key_commands]]\nkeys = \"alt-cmd-r\"\ncommands = [\"new-tab\", \"next-tab\"]\n").expect("a config");

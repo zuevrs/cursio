@@ -29,6 +29,15 @@ fn a_name_that_another_computer_has_is_refused_with_the_one_sentence_the_form_of
     }
 }
 
+/// A name is compared in the one form of the letters (`fold::lower`): a computer that is called by a letter and its mark apart has the name that the same letter written as one asks for.
+#[test]
+fn a_name_that_is_another_computers_with_a_letter_written_the_other_way_is_refused() {
+    let mut have = have();
+    have.push(MachineConfig { name: "Cafe\u{301} Box".into(), host: "me@cafe-box".into(), command: None, ssh_args: Vec::new(), watch: false });
+    let refused = machine_to_rename("box", "caf\u{e9}-box", &have).expect_err("the name is the other computer's, in the other spelling");
+    assert_eq!(refused.note, NAME_TAKEN);
+}
+
 #[test]
 fn a_name_that_is_too_long_is_cut_as_the_name_of_a_new_computer_is() {
     let long = "n".repeat(60);

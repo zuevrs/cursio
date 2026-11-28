@@ -1341,7 +1341,7 @@ impl FontConfig {
             let mut seen = std::collections::HashSet::new();
             names.retain_mut(|name| {
                 *name = name.trim().to_string();
-                !name.is_empty() && !name.contains(char::is_control) && seen.insert(name.to_lowercase())
+                !name.is_empty() && !name.contains(char::is_control) && seen.insert(crate::fold::lower(name))
             });
             if names.len() > MOST_FALLBACKS {
                 note!("config: font.fallback names {} families; the first {MOST_FALLBACKS} are used", names.len());
@@ -4308,7 +4308,7 @@ impl Schedules {
             } else {
                 entry.mistake(legacy_rigs.contains(&n), machines)
             };
-            let wrong = wrong.or_else(|| (!names.insert(entry.name.to_lowercase())).then(|| "is a second schedule of that name".to_string()));
+            let wrong = wrong.or_else(|| (!names.insert(crate::fold::lower(&entry.name))).then(|| "is a second schedule of that name".to_string()));
             match wrong {
                 Some(why) => self.problems.push(format!("{label}: {why}")),
                 None => {
@@ -4392,7 +4392,7 @@ impl Services {
             entry.name = crate::graphemes::head(entry.name.trim(), MOST_SERVICE_NAME).trim_end().to_string();
             entry.command = bare(&entry.command);
             entry.project = bare(&entry.project);
-            let lowered = entry.name.to_lowercase();
+            let lowered = crate::fold::lower(&entry.name);
             let wrong = if entry.name.is_empty() {
                 Some("has no name")
             } else if entry.name.chars().any(char::is_control) {
@@ -6364,7 +6364,7 @@ impl Config {
         let mut acp = std::collections::HashSet::new();
         config.acp_agents.retain_mut(|name| {
             *name = name.trim().to_string();
-            !name.is_empty() && !name.contains(char::is_control) && acp.insert(name.to_lowercase())
+            !name.is_empty() && !name.contains(char::is_control) && acp.insert(crate::fold::lower(name))
         });
         config.acp_agents.truncate(MOST_ACP);
         config.model_stars = tidy_stars(std::mem::take(&mut config.model_stars));
@@ -6380,13 +6380,13 @@ impl Config {
         let mut own = std::collections::HashSet::new();
         config.own_screen_agents.retain_mut(|name| {
             *name = name.trim().to_string();
-            !name.is_empty() && !name.contains(char::is_control) && own.insert(name.to_lowercase())
+            !name.is_empty() && !name.contains(char::is_control) && own.insert(crate::fold::lower(name))
         });
         config.own_screen_agents.truncate(MOST_ACP);
         let mut speaking = std::collections::HashSet::new();
         config.tsp_agents.retain_mut(|name| {
             *name = name.trim().to_string();
-            !name.is_empty() && !name.contains(char::is_control) && speaking.insert(name.to_lowercase())
+            !name.is_empty() && !name.contains(char::is_control) && speaking.insert(crate::fold::lower(name))
         });
         config.tsp_agents.truncate(MOST_ACP);
         // A folder to look for projects in is a path from the home folder or the root of the disk.
@@ -12335,3 +12335,7 @@ mod nav_buttons_tests;
 // The computers over ssh that were disconnected (`computers_disconnected`, b4147): read forgivingly, tidied, written as the one key, and followed by a computer's removal and its new name.
 #[cfg(test)]
 mod computers_disconnected_tests;
+
+// The names that a file lists once (`font.fallback`, `acp_agents`, `own_screen_agents`, `tsp_agents`) are told apart by `fold::lower`: a letter written as itself and as a letter and its mark apart is one letter.
+#[cfg(test)]
+mod names_folded_tests;

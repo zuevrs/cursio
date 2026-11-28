@@ -11,7 +11,7 @@ const BUSY: &str = tr_const!("Wait until it is done, then rename it");
 /// What the box of a computer makes of what was typed in it: the new name; `None` where there is nothing to change (nothing was typed, or it is the name the computer has); or why the name is
 /// not taken (`NAME_TAKEN`: another computer has it, in whatever letters, and a space is a dash to the file, as it is to every other change that names a computer).
 pub(super) fn machine_to_rename(from: &str, typed: &str, existing: &[MachineConfig]) -> Result<Option<String>, Refused> {
-    let word = |text: &str| text.split_whitespace().collect::<Vec<_>>().join("-").to_lowercase();
+    let word = |text: &str| crate::fold::lower(&text.split_whitespace().collect::<Vec<_>>().join("-"));
     let name = cut_name(typed.trim());
     if name.is_empty() || name == from {
         return Ok(None);
