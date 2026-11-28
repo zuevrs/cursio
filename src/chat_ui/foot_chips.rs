@@ -39,6 +39,8 @@ pub(super) struct FootHold {
     row_at: Rc<Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
     /// Where the pill `Files` was drawn at the last frame: the popover of the offered files stands over it.
     files_at: Rc<Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
+    /// Where the Thread's live line was painted at the last frame (`live_line::hang` writes it, `foot` takes it): a tray stands over the line only where the line is right over the pills (`clear_over`).
+    pub(super) line_at: Rc<Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
 }
 
 /// What the plan's chip needs of the plan (`ChatView::plan_strip`): how far it has come, whether the agent holds a goal, and its card where it is open.
@@ -71,6 +73,15 @@ pub(super) const STRIP: f32 = POD + POD_AIR;
 /// How far in from each end of the row the first and the last pill stand (8, as the strip kept: a pill's own box must lie inside the arc of the field's round corner of 20 where it ends).
 /// The planner is given the row's room less this at both ends.
 pub(super) const STRIP_SIDE: f32 = S2;
+
+/// How much higher than its own air a tray stands over the pills. The Thread's live line hangs under its last row, which lies right over the pills only in a Thread as tall as its window: there the tray's
+/// lower edge (`POD_AIR` over the row) would cut the line in two, so the tray goes up to stand over the line, `POD_AIR` clear of it. Where the line is far over the pills (a Thread shorter than its window)
+/// or not drawn, the tray keeps its air and covers what is under it as it covers a row. `line` and `row` are the boxes of the last frame; where either was not drawn yet there is no lift.
+pub(super) fn clear_over(line: Option<gpui_kit::Bounds<gpui_kit::Pixels>>, row: Option<gpui_kit::Bounds<gpui_kit::Pixels>>) -> f32 {
+    let (Some(line), Some(row)) = (line, row) else { return 0.0 };
+    let edge = row.origin.y - px(POD_AIR);
+    if line.origin.y < edge && line.bottom() > edge { f32::from(edge - line.origin.y) + POD_AIR } else { 0.0 }
+}
 
 /// What a count chip is filled with where it stands, at rest or open. At rest nothing: it is an outline pill on the ground of the Thread; the fill of a picked choice while its tray is open (`foot_toggle`).
 pub(super) fn chip_fill(theme: &Theme, open: bool) -> Option<gpui_kit::Hsla> {
@@ -226,9 +237,8 @@ impl ChatView {
 
     /// The row of pills over the field for this frame: the working line and the chips of the row after it, on the field's top edge, or none where there is neither, and the
     /// tray that a chip has open. `asking` is whether the Thread asks the person something in a card of its own (nothing else stands over the field then),
-    /// `working` whether the agent is at work, `field_is_there` whether there is a field to add to (a Thread that ended has a band in its place), `line_up` whether the Thread's own live line
-    /// stands under its last row (a tray clears it), `pill` the working line.
-    pub(super) fn foot(&mut self, asking: bool, working: bool, field_is_there: bool, line_up: bool, pill: Option<AnyElement>, window: &mut Window, cx: &mut Context<Self>) -> Foot {
+    /// `working` whether the agent is at work, `field_is_there` whether there is a field to add to (a Thread that ended has a band in its place), `pill` the working line.
+    pub(super) fn foot(&mut self, asking: bool, working: bool, field_is_there: bool, pill: Option<AnyElement>, window: &mut Window, cx: &mut Context<Self>) -> Foot {
         // What is not drawn is not named: a script draws frame after frame and never clears what it knows, so the card that was shut, and the chips that stood
         // in the card of `+N` or are folded behind it, are named again only by the frame that draws them.
         forget_named("chat-foot-chip-");
@@ -310,8 +320,9 @@ impl ChatView {
         // The way out of a turn that failed stands over the field of itself, as the tray of a chip does, in the place that a tray has. It gives way to what the person asks
         // for: the tray that a chip opens, the Thread's own question and the list of names; it is there again when they are gone (`error_card`).
         let error_card = if asking || held_back { None } else { self.error_card(cx) };
-        // The live line stands right over the pills: a tray that opened over them would cut its words in two with its lower edge, so it stands over the line.
-        let clear = if line_up { super::live_line::ROOM - super::live_line::AIR } else { 0.0 };
+        // Where the live line stands right over the pills (a Thread as tall as its window) a tray that opened over them would cut its words in two with its lower edge, so it stands over the line; in a
+        // Thread that does not reach the field the line is far above and the tray keeps its air over its pill (`clear_over`, from the boxes that the last frame painted).
+        let clear = clear_over(self.pills.foot.line_at.take(), self.pills.foot.row_at.get());
         if row.is_empty() {
             forget_named("chat-foot-");
             acts.forget_unplaced();
@@ -468,7 +479,7 @@ impl ChatView {
     /// `motion::tray_in` says. It floats over the Thread and takes no room from it; where it is taller than the Thread has room for (`list` is how tall the Thread was drawn, and `CARD_MOST`
     /// is the most) it scrolls in itself, inside the frame, so that the shadow is not cut. A press away from it (that is not on the row, whose chips take their own) shuts it, after the
     /// press has done what it was for: a press on an item of a list that a tray opened is away from the tray too. A press on it is its own (`occlude`): a part of it that holds no control is no way
-    /// through to what lies under it. `clear` is what stands over the pills besides their air: the box of the live line while it is up, which the tray stands over and never cuts.
+    /// through to what lies under it. `clear` is what stands over the pills besides their air: the box of the live line where it is right over them (`clear_over`), which the tray stands over and never cuts.
     fn tray_shell(&self, parts: Vec<AnyElement>, list: f32, clear: f32, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let most = (list - S4 - clear).clamp(CARD_LEAST, CARD_MOST);

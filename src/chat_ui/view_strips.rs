@@ -507,7 +507,7 @@ impl ChatView {
         let log = self.terminal.read(cx).chat()?;
         // The pill shrinks, and what does not fit is cut, where the pane is narrow: what is at work gives way to how many agents run and to
         // how long (a pill that cannot shrink ran out of the pane's edge). It is the card's own tone, with no stroke: over the pane it
-        // stands off it as the card does, and in the strip docked on the card's top edge it is the strip's first thing, on the strip's own ground, which is the field's.
+        // stands off it as the card does, and in the row of pills over the field it is the row's first thing, `STRIP_SIDE` in from the field's left side (`foot_chips::pill_slot`).
         let pill = named(div().id("chat-edge"), || "chat-edge".to_string())
             .min_w_0()
             .overflow_hidden()

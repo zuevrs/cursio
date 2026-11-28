@@ -753,7 +753,7 @@ impl ChatView {
 
     /// The list of offers: a small popover at the field's left edge (`list_frame`) and not a panel as wide as the card, its rows the height of Cursor's typeahead, the kind of a row
     /// told by its picture and the sentence of what it does by the picked row alone (`Offer::note_shown`), no line of keys under them, the first row picked. It floats, 8 points
-    /// over what is highest of what stands on the card; `lift` is how high the strip docked on the card's top edge stands over the card (none where there is no strip), which the list clears.
+    /// over what is highest of what stands on the card; `lift` is how high the row of pills stands over the card's top edge (none where there is no row), which the list clears.
     pub(super) fn offers_list(&self, lift: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Some(offering) = self.offering.as_ref() else {
             forget_named("chat-offers");
