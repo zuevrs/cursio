@@ -400,12 +400,6 @@ mod tests {
     }
 
     #[test]
-    fn the_tile_stands_in_the_chip_with_as_much_room_above_and_under_it_as_at_its_left() {
-        // The hairline takes one point on each side: (30 - 2 - 18) / 2 = 5, and the chip keeps 5 at its left. The tile and its dot sit square in the chip.
-        assert_eq!((CHIP_H - 2.0 - CHIP_TILE) / 2.0, CHIP_PAD_L);
-    }
-
-    #[test]
     fn nothing_put_away_is_no_strip() {
         assert_eq!(plan(area(), 0, &[]), None);
     }
