@@ -87,7 +87,7 @@ const fn verb(
 
 /// Every verb the usage text names, in the order it names them.
 pub const VERBS: &[Verb] = &[
-    verb("open", "open a folder as a tab, or a file in the viewer", &[], &["--machine"], More::Paths),
+    verb("open", "open a folder as a tab, or a file in the viewer", &[], &["--machine", "--focus"], More::Paths),
     verb("-e", "run a command in a new tab, in the folder you are in", &[], &["--name", "--wait", "--timeout", "--close"], More::Nothing),
     verb("--safe", "open the window or run the server with all plugins off", &[], &[], More::Nothing),
     verb("--list", "list the panes the session server is running", &[], &[], More::Nothing),
