@@ -30,7 +30,23 @@ fn a_manager_with_helpers_is_one_nest_that_counts_them_and_those_that_ask() {
     let mut tabs = family(Look::Working, &[Look::Waiting, Look::Working]);
     tabs.push(tab(9, None, Look::Idle));
     let found = nests(&None, &tabs, 1, said);
-    assert_eq!(found, vec![Nest { head: 1, kids: vec![2, 3], away: vec![], asking: 1, folded: false, key: (None, 10) }], "one nest, two helpers, one of them asking, nothing put away while they work");
+    assert_eq!(
+        found,
+        vec![Nest { head: 1, kids: vec![2, 3], away: vec![3], asking: 1, folded: true, key: (None, 10) }],
+        "one nest, two helpers, one of them asking: the one that asks stays a tab, the one that only works is behind the chip"
+    );
+}
+
+#[test]
+fn one_helper_that_asks_does_not_bring_the_other_four_out_of_the_chip() {
+    // His A1146c: five helpers and one ask made six tabs and `6 v` in the strip. The list opens a line by itself while one asks (`family::folded`); the strip does not.
+    let tabs = family(Look::Working, &[Look::Idle, Look::Idle, Look::Waiting, Look::Working, Look::Idle]);
+    let found = nests(&None, &tabs, 1, said);
+    assert!(found[0].folded, "the person said nothing: the strip folds");
+    assert_eq!(found[0].away, vec![2, 3, 5, 6], "the four that do not ask are behind the chip");
+    assert_eq!(found[0].kids.len(), 5, "and the chip still counts all five");
+    assert_eq!(found[0].asking, 1);
+    assert!(!crate::family::folded(&[Look::Idle, Look::Idle, Look::Waiting, Look::Working, Look::Idle], None), "the list's own rule is the other one and is not touched");
 }
 
 #[test]
@@ -123,6 +139,7 @@ fn two_managers_have_a_nest_each_in_the_order_of_the_strip() {
     let found = nests(&None, &tabs, 1, said);
     assert_eq!(found.iter().map(|nest| nest.head).collect::<Vec<_>>(), vec![1, 3]);
     assert_eq!(found[1].asking, 1);
-    assert!(!found[1].folded, "one of them asks: not folded by itself");
+    assert!(found[1].folded, "one of them asks: the strip folds it all the same");
+    assert_eq!(found[1].away, vec![5], "the one that asks stays a tab, the one at rest is behind the chip");
     assert!(found[0].folded, "the first line rests");
 }

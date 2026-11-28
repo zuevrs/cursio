@@ -105,8 +105,8 @@ fn a_manager_whose_helpers_have_tabs_has_one_chip_after_its_tab_that_counts_them
     let tabs = spots(cx, opened.1, "tab-");
     let (manager, first, chip) = (tabs["tab-0"], tabs["tab-1"], chips["strip-helpers-0"]);
     assert!(manager[0] < chip[0] && chip[0] < first[0], "the chip stands after the Manager's tab and before the next: {manager:?} {chip:?} {first:?}");
-    assert!(report(cx, &opened).contains("strip helpers: manager (3 helpers, 1 ask, folded false, 0 behind it)"), "{}", report(cx, &opened));
-    assert_eq!(tabs_drawn(cx, &opened), [0, 1, 2, 3], "while they work and one asks the helpers keep their tabs in the strip");
+    assert!(report(cx, &opened).contains("strip helpers: manager (3 helpers, 1 ask, folded true, 1 behind it)"), "{}", report(cx, &opened));
+    assert_eq!(tabs_drawn(cx, &opened), [0, 1, 3], "the helper that only works is behind the chip; the one that asks and the one that finished unseen keep their tabs");
 }
 
 #[gpui_kit::test]
@@ -122,7 +122,7 @@ fn the_tabs_of_helpers_that_are_quiet_leave_the_strip_when_folded_and_the_one_th
     let manager = 62120;
     let opened = strip_with(cx, manager, &[Waiting, Working, Working], TabsLayout::Horizontal);
     fold(cx, &opened, manager, true);
-    assert_eq!(items(cx, &opened), [tabs::Item::Tab(0), tabs::Item::Helpers { head: 0, tabs: vec![2, 3] }, tabs::Item::Tab(1)], "the chip, and the helper that asks");
+    assert_eq!(items(cx, &opened), [tabs::Item::Tab(0), tabs::Item::Helpers { head: 0, tabs: vec![2, 3], stand: vec![1] }, tabs::Item::Tab(1)], "the chip, and the helper that asks");
     assert_eq!(tabs_drawn(cx, &opened), [0, 1], "the two that work have no chip of their own in the row");
     assert!(report(cx, &opened).contains("strip helpers: manager (3 helpers, 1 ask, folded true, 2 behind it)"), "{}", report(cx, &opened));
     fold(cx, &opened, manager, false);
@@ -131,10 +131,10 @@ fn the_tabs_of_helpers_that_are_quiet_leave_the_strip_when_folded_and_the_one_th
 }
 
 #[gpui_kit::test]
-fn the_helpers_stay_in_sight_while_one_works_and_a_helper_that_finished_is_never_put_away_by_itself(cx: &mut TestAppContext) {
+fn a_helper_that_only_works_is_behind_the_chip_and_one_that_finished_is_never_put_away_by_itself(cx: &mut TestAppContext) {
     use AgentState::*;
     let opened = strip_with(cx, 62130, &[Working, Done], TabsLayout::Horizontal);
-    assert_eq!(tabs_drawn(cx, &opened), [0, 1, 2], "one works: they are in sight");
+    assert_eq!(tabs_drawn(cx, &opened), [0, 2], "one works and one finished: the strip folds the line, and what finished still wants a look");
     // One window at a time: the lock of the windows is held by the one that is open.
     drop(opened);
     // The list's rule: what finished stands as an ending nobody has looked at, which wants a look, so no fold of its own leaves it out.
@@ -144,9 +144,21 @@ fn the_helpers_stay_in_sight_while_one_works_and_a_helper_that_finished_is_never
 }
 
 #[gpui_kit::test]
+fn one_helper_that_asks_does_not_bring_the_others_out_of_the_chip(cx: &mut TestAppContext) {
+    use AgentState::*;
+    // His A1146c: five helpers, one of them asks, and the strip was six tabs and `6 v`. The family is the Manager, its chip and the one that asks.
+    let opened = strip_with(cx, 62135, &[Working, Working, Waiting, Working, Working], TabsLayout::Horizontal);
+    assert_eq!(tabs_drawn(cx, &opened), [0, 3], "the Manager and the helper that asks");
+    assert!(report(cx, &opened).contains("strip helpers: manager (5 helpers, 1 ask, folded true, 4 behind it)"), "{}", report(cx, &opened));
+    let order: Vec<_> = items(cx, &opened);
+    assert_eq!(order.len(), 3, "{order:?}");
+    assert_eq!(crate::tabs::family_runs(&order), vec![(0, 2)], "and they are one run: the Manager's tab, the chip, the helper's tab");
+}
+
+#[gpui_kit::test]
 fn a_line_of_helpers_that_have_said_nothing_is_folded_by_itself_and_the_chip_still_counts_them(cx: &mut TestAppContext) {
     let opened = strip_of(cx, 62145, vec![None, None], TabsLayout::Horizontal);
-    assert_eq!(items(cx, &opened), [tabs::Item::Tab(0), tabs::Item::Helpers { head: 0, tabs: vec![1, 2] }], "nobody said anything: their tabs are behind the chip");
+    assert_eq!(items(cx, &opened), [tabs::Item::Tab(0), tabs::Item::Helpers { head: 0, tabs: vec![1, 2], stand: vec![] }], "nobody said anything: their tabs are behind the chip");
     assert_eq!(tabs_drawn(cx, &opened), [0]);
     assert!(report(cx, &opened).contains("strip helpers: manager (2 helpers, 0 ask, folded true, 2 behind it)"), "{}", report(cx, &opened));
     assert!(spots(cx, opened.1, "strip-helpers-").contains_key("strip-helpers-0"), "and the chip is the way to them");
@@ -204,23 +216,23 @@ fn a_press_on_the_chip_opens_a_list_of_the_helpers_in_the_order_of_need_and_a_li
 }
 
 #[gpui_kit::test]
-fn the_last_line_of_the_list_folds_the_quiet_helpers_away_and_shows_them_again(cx: &mut TestAppContext) {
+fn the_last_line_of_the_list_shows_the_quiet_helpers_in_the_strip_and_folds_them_away_again(cx: &mut TestAppContext) {
     use AgentState::*;
     let manager = 62180;
     let opened = strip_with(cx, manager, &[Working, Working], TabsLayout::Horizontal);
-    assert_eq!(tabs_drawn(cx, &opened), [0, 1, 2]);
+    assert_eq!(tabs_drawn(cx, &opened), [0], "the helpers that work are behind the chip until the person opens the line");
     click(cx, opened.1, "strip-helpers-", "strip-helpers-0");
     settle(cx, opened.1);
     click(cx, opened.1, "strip-helpers-fold", "strip-helpers-fold");
     settle(cx, opened.1);
-    assert_eq!(tabs_drawn(cx, &opened), [0], "the helpers that work are behind the chip");
+    assert_eq!(tabs_drawn(cx, &opened), [0, 1, 2], "the line shows them");
     let kept = cx.update(|cx| opened.2.read(cx).files.card.family_open.get(&(None, manager)).copied());
-    assert_eq!(kept, Some(false), "and the fold is the list's and the Sessions panel's own memory, by the pane that began them");
+    assert_eq!(kept, Some(true), "and what was chosen is the list's and the Sessions panel's own memory, by the pane that began them");
     click(cx, opened.1, "strip-helpers-", "strip-helpers-0");
     settle(cx, opened.1);
     click(cx, opened.1, "strip-helpers-fold", "strip-helpers-fold");
     settle(cx, opened.1);
-    assert_eq!(tabs_drawn(cx, &opened), [0, 1, 2], "the same line shows them again");
+    assert_eq!(tabs_drawn(cx, &opened), [0], "the same line puts them away again");
 }
 
 #[gpui_kit::test]

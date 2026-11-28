@@ -2,10 +2,11 @@
 //!
 //! The strip cannot nest: a tab is a chip in a row and has nothing under it, as a row of the vertical list has (`sidebar_nest`). So the tabs of the helpers that a Manager started
 //! that are quiet stand behind ONE chip after the Manager's own tab, which says how many helpers there are and how many ask and opens a list of them, and what needs a look
-//! stays in the strip as a tab of its own. Which are behind the chip is the vertical list's rule, so the two layouts agree on what a fold puts away: a line of helpers is folded
-//! when the person said so (`family_open`, the Sessions panel's own memory, so a press in one place is seen in all of them) or, when they said nothing, once every helper is at rest
-//! (`family::folded`); a folded line keeps in the strip the tab in front and every tab that wants a look (`activity::Stand::wants_a_look`: it asks, failed, or ended while the
-//! person was away). ONE level: a helper of a helper stands behind the chip of the Manager at the head of the line, as `family::groups` says.
+//! stays in the strip as a tab of its own. A line of helpers is folded unless the person opened it (`family_open`, the Sessions panel's own memory, so a press in one place is seen in
+//! all of them): the list opens a line by itself while a helper works or asks, the strip does not (`strip_folds`), because there every helper that stands is one more peer of its Manager.
+//! A folded line keeps in the strip the tab in front and every tab that wants a look (`activity::Stand::wants_a_look`: it asks, failed, or ended while the person was away), which
+//! `tabs::with_helper_chips` then stands in one group with the Manager's tab and the chip. ONE level: a helper of a helper stands behind the chip of the Manager at the head of the
+//! line, as `family::groups` says.
 //!
 //! The window tells this only what each tab is: which tab, and which pane of it, began a pane of this one (`Tab.parent`), how it looks, and whether it is pinned (a pinned tab stands in
 //! the row of its own, so it nests nothing and nothing nests under it). What comes back is one `Nest` for each tab that has helpers, in the order of the strip.
@@ -51,6 +52,13 @@ fn waits(tab: &Tab, front: u64) -> bool {
     tab.id == front || Stand::of(tab.look.state(), tab.look == Look::Done).wants_a_look()
 }
 
+/// Whether the strip folds a line of helpers. The vertical list opens a line by itself while one helper works, asks or failed (`family::folded`), because a row there costs a line and
+/// nothing else; a tab in the strip is one more peer of its Manager, so one helper that asks used to bring all five out as tabs (his A1146c: «по уродски»). The strip therefore folds a
+/// line unless the person opened it: what asks or is in front still stands in the strip (`waits`), and the chip says how many helpers there are and how many ask.
+fn strip_folds(opened: Option<bool>) -> bool {
+    opened != Some(true)
+}
+
 /// The nests of a strip. `machine` is the computer the window shows (the key's first part), `tabs` the tabs in the order of the strip, `front` the number of the tab in front, and
 /// `opened` what the person chose for the fold of a line of helpers (open: true, folded: false; none when they have not).
 pub fn nests(machine: &Option<String>, tabs: &[Tab], front: u64, opened: impl Fn(&Key) -> Option<bool>) -> Vec<Nest> {
@@ -73,7 +81,7 @@ pub fn nests(machine: &Option<String>, tabs: &[Tab], front: u64, opened: impl Fn
             let began = group.kids.iter().find(|kid| kid.via.is_none()).and_then(|kid| tabs[kid.at].parent).map(|(_, pane)| pane)?;
             let key: Key = (machine.clone(), began);
             let looks: Vec<Look> = group.kids.iter().map(|kid| tabs[kid.at].look).collect();
-            let folded = family::folded(&looks, opened(&key));
+            let folded = strip_folds(opened(&key));
             let kids: Vec<u64> = group.kids.iter().map(|kid| tabs[kid.at].id).collect();
             let away = if folded { group.kids.iter().filter(|kid| !waits(&tabs[kid.at], front)).map(|kid| tabs[kid.at].id).collect() } else { Vec::new() };
             let asking = looks.iter().filter(|look| **look == Look::Waiting).count();
