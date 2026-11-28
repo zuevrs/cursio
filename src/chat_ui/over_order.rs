@@ -1,0 +1,60 @@
+//! Which of the things that ask the person something stands over the field: ONE, the first of the order below (his A1146: over the field there is nothing unless something asks for the
+//! person; Cursor shows ONE tray at a time, the one that blocks before the one a pill opened: `ComposerAnchorTrayOverlay`, composer/m07106). Before this the strips of the flow stacked, up to
+//! twelve of them (a switch of agent, a spent budget, a restart, an offer to compact, a lost answer, the branch, the plan's limit ...), each with a frame of its own.
+//!
+//! This file is the order and the one rule, as data: `Over` says what may stand and in which order, and `Held` says whether the place over the field is taken while the kinds are asked in that
+//! order, so that a later one is not even kept. What each strip says and how it is drawn is its own file. The Thread's own question (`ask_dock`) is above all of them and is asked first
+//! (`Held::begin`). Not in the order: what the person started and keeps (`changing`, the banner of a message that is being edited, and `hearing`, the strip of the dictation), which stand nearest the
+//! field whatever else stands, and what only TELLS (the line of the cache goes under the field with the subscription's, and the programs the agent left running are the pill `Running`).
+
+/// What may stand over the field and ask the person something.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Over {
+    /// A switch of agent that would end the programs the old one left running (`leaving.rs`): the switch waits for the answer.
+    Leaving,
+    /// The spent budget of a Task (`budget_guard.rs`): nothing is sent while it stands.
+    Budget,
+    /// An agent that died in the middle of a turn and was opened again (`continue_where.rs`).
+    Continuing,
+    /// The offer to compact a quiet Thread that holds a lot (`compact_offer.rs`).
+    Compact,
+    /// The words of an answer that a question took with it when it went (`ask_dock/lost_answer.rs`).
+    Lost,
+    /// The folder is on another branch than the Thread (`branch_notice.rs`).
+    Notice,
+    /// A new Thread's plan is full before the first message (`limit_ahead.rs`).
+    Ahead,
+}
+
+impl Over {
+    /// All of them, in the order in which they may stand: what stops the person from going on first (a switch that waits, a budget that holds every send), then what offers a way on (to go on
+    /// after a restart, to compact), then what gives back or tells (a lost answer, the branch, the plan's limit).
+    pub(super) const ORDER: [Over; 7] = [Over::Leaving, Over::Budget, Over::Continuing, Over::Compact, Over::Lost, Over::Notice, Over::Ahead];
+}
+
+/// Whether the place over the field is taken, while the kinds are asked one after another in the order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Held(bool);
+
+impl Held {
+    /// The place is taken from the start where the Thread's own question stands.
+    pub(super) fn begin(asking: bool) -> Held {
+        Held(asking)
+    }
+
+    /// Whether the place is taken: it is what each strip is told as its `asking`, and a strip that is told so draws nothing.
+    pub(super) fn is_taken(self) -> bool {
+        self.0
+    }
+
+    /// What a kind drew, given the place if it is free: the first kind that draws takes it, and what a later kind drew while it was taken is not kept.
+    pub(super) fn take<T>(&mut self, drawn: Option<T>) -> Option<T> {
+        if self.0 {
+            return None;
+        }
+        if drawn.is_some() {
+            self.0 = true;
+        }
+        drawn
+    }
+}

@@ -1,12 +1,12 @@
 //! The one row over the field (build125, `foot_stack_calm`; the owner's words of 2026-11-02: the place by the message field "fills up fast with offers,
 //! agents, plans and the rest"). What stood over the card as strips and pills, one above the other (the roster of the agents, the panes the Thread
-//! started, the offered files, the pills of the changes and the server, the plan, the queued lines), is ONE row of chips here: each chip says
-//! in two words what it holds (`Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`) and is there only while it has something to say, and a press on a chip
-//! opens its card over it, which holds what the strip held. The row is one row at every width: what does not fit is folded into one chip, `+2`, whose card
+//! started, the offered files, the pills of the changes and the server, the plan, the queued lines), is ONE row of pills here: each pill says
+//! in two words what it holds (`Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`) and is there only while it has something to say, and a press on a pill
+//! opens its tray over it, which holds what the strip held. The row is one row at every width: what does not fit is folded into one pill, `+2`, whose tray
 //! lists the rest.
 //!
-//! This file is the rule and nothing else: what the Thread knows (`Facts`) in, the chips of the row and what is folded (`Row`) out, as a function of the
-//! facts and of the room, with no clock and nothing random, so that the same facts are the same row. The drawing of the chips and of their cards is
+//! This file is the rule and nothing else: what the Thread knows (`Facts`) in, the pills of the row and what is folded (`Row`) out, as a function of the
+//! facts and of the room, with no clock and nothing random, so that the same facts are the same row. The drawing of the pills and of their trays is
 //! `foot_chips.rs`.
 
 /// What can stand in the row, in the ONE order that the row has them: what the agent is doing (its plan, its helpers, what waits for it), what is offered
@@ -45,12 +45,6 @@ impl Kind {
             Kind::Ports => "chat-foot-chip-ports",
             Kind::Running => "chat-foot-chip-running",
         }
-    }
-
-    /// Whether its chip is drawn as a count chip (a label with a dot where the thing needs the person: `foot_chips::count_chip`), as against the pills of the folder and of the server, which
-    /// keep their own look and press.
-    pub(super) fn counts(self) -> bool {
-        !matches!(self, Kind::Changes | Kind::Ports)
     }
 }
 
@@ -172,11 +166,11 @@ impl Chip {
 
 /// The size of the words of a chip: Cursor's bar sets its label at 12, and so do the chips under the field.
 pub(super) const LABEL: f32 = super::ROW;
-/// What the room round the words of a chip is (8 points at each side, Cursor's `4px 8px` of the toggle that opens its list; it was 12, round a filled chip), how wide a
-/// letter is at the size of a chip's words (six tenths of it: a little over what the face has, so that a chip that the planner kept is never cut by the room it was kept
-/// in; measured on the chips of the strip, the words `Queue 2` are 45 wide at 11 and 48 at 12, and 7 letters of 7.2 are 50), and what a dot of 7 points or a glyph takes with the 8 points
+/// What the room round the words of a pill is (10 points at each side: Cursor's `Agents` pill is `0 10`, `ui-agent-tray__prompt-header-agents-pill`, composer/m09032), how wide a
+/// letter is at the size of a pill's words (six tenths of it: a little over what the face has, so that a pill that the planner kept is never cut by the room it was kept
+/// in; measured on the pills of the row, the words `Queue 2` are 45 wide at 11 and 48 at 12, and 7 letters of 7.2 are 50), and what a dot of 7 points or a glyph takes with the 8 points
 /// after it.
-pub(super) const SIDE: f32 = 8.0;
+pub(super) const SIDE: f32 = 10.0;
 const LETTER: f32 = 0.6 * LABEL;
 pub(super) const LEAD: f32 = 15.0;
 /// What is between two chips.
@@ -190,44 +184,6 @@ fn width_of(text: &str, lead: bool) -> f32 {
 
 /// How big the dot is that begins a chip, in points.
 pub(super) const DOT: f32 = 7.0;
-
-/// The two axes of the one row that the strip over the field stands on (his A1037g), each as how far in from the card's left edge: where the middle of the dot that begins the strip's first
-/// chip stands, which is the middle of the `+`'s disc, and where its words begin, which is where the words of the field begin. The strip is given them only over a one row that has a `+`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Axes {
-    pub mark: f32,
-    pub words: f32,
-}
-
-/// What the first chip of the strip is given to stand on the axes of the row: how far its box is moved in from where the strip puts it (`before`), and how wide the gap is between its dot and
-/// its words (`gap`; the chip's own, `S2`, where it stays where the strip puts it).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Lead {
-    pub before: f32,
-    pub gap: f32,
-}
-
-impl Lead {
-    /// The chip that stays where the strip puts it.
-    pub(super) const NONE: Lead = Lead { before: 0.0, gap: super::S2 };
-
-    /// How much wider than its own width the chip is drawn with this: what the planner keeps from the strip's room for it.
-    pub(super) fn extra(&self) -> f32 {
-        self.before + self.gap - super::S2
-    }
-}
-
-/// Where the first chip of the strip stands in the one row: the dot of a chip that has one centred on the row's `mark` axis and its words on the `words` axis; a chip with no dot has its
-/// words on the `words` axis. `strip_in` is how far in from the card's edge the strip's own room begins (`foot_chips::STRIP_SIDE`), and the chip has `SIDE` of its own before the first thing
-/// it shows, so that is where its dot, or its words, stand without this. A chip that is not a count chip (the pills of the folder and of the server keep their own look) stays where it is.
-pub(super) fn lead(first: Option<&Chip>, axes: Axes, strip_in: f32) -> Lead {
-    let Some(chip) = first.filter(|chip| chip.kind.counts() && !chip.lead) else { return Lead::NONE };
-    let own = strip_in + SIDE;
-    match chip.dot {
-        Some(_) => Lead { before: (axes.mark - DOT / 2.0 - own).max(0.0), gap: (axes.words - (axes.mark + DOT / 2.0)).max(super::S2) },
-        None => Lead { before: (axes.words - own).max(0.0), gap: super::S2 },
-    }
-}
 
 /// The chip that holds what did not fit: `+N`, with the waiting dot where what it holds has a pane that asks the person something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,0 +1,60 @@
+//! What stands over the field in the flow is ONE thing at a time (`over_order.rs`, his A1146): the order of the kinds and the one rule that a place that is taken stays taken for the kinds
+//! that come after. Pure: no window, the kinds are asked as the composer asks them.
+
+use crate::chat_ui::over_order::{Held, Over};
+
+/// Where a kind stands in the order, said by a match with no wildcard so that a kind added later has to be given its place here too.
+fn rank(kind: Over) -> usize {
+    match kind {
+        Over::Leaving => 0,
+        Over::Budget => 1,
+        Over::Continuing => 2,
+        Over::Compact => 3,
+        Over::Lost => 4,
+        Over::Notice => 5,
+        Over::Ahead => 6,
+    }
+}
+
+#[test]
+fn the_order_names_every_kind_once_and_puts_what_stops_the_person_before_what_offers_and_what_tells() {
+    let mut ranks: Vec<usize> = Over::ORDER.iter().map(|kind| rank(*kind)).collect();
+    assert_eq!(ranks, (0..Over::ORDER.len()).collect::<Vec<_>>(), "each kind once, in the order that the match says");
+    ranks.dedup();
+    assert_eq!(ranks.len(), Over::ORDER.len());
+    // A switch that waits and a budget that holds every send come before the offers; the offers before what only gives back or tells.
+    assert!(rank(Over::Leaving) < rank(Over::Budget) && rank(Over::Budget) < rank(Over::Continuing));
+    assert!(rank(Over::Continuing) < rank(Over::Compact) && rank(Over::Compact) < rank(Over::Lost));
+    assert!(rank(Over::Lost) < rank(Over::Notice) && rank(Over::Notice) < rank(Over::Ahead));
+}
+
+/// The composer's loop, as a test makes it: each kind in the order says whether it has something to draw, and the first that has takes the place.
+fn stands(wants: impl Fn(Over) -> bool, asking: bool) -> Vec<Over> {
+    let mut held = Held::begin(asking);
+    Over::ORDER.iter().filter_map(|kind| held.take(wants(*kind).then_some(*kind))).collect()
+}
+
+#[test]
+fn of_every_set_of_kinds_that_want_to_stand_the_first_of_the_order_does_and_no_other() {
+    for set in 0u32..(1 << Over::ORDER.len()) {
+        let wants = |kind: Over| set & (1 << rank(kind)) != 0;
+        let drawn = stands(wants, false);
+        let first = Over::ORDER.iter().copied().find(|kind| wants(*kind));
+        assert_eq!(drawn.first().copied(), first, "set {set:07b}: the first that wants stands");
+        assert!(drawn.len() <= 1, "set {set:07b}: never two at once: {drawn:?}");
+    }
+}
+
+#[test]
+fn a_question_of_the_thread_takes_the_place_before_any_kind_is_asked_and_a_kind_that_draws_nothing_leaves_it_free() {
+    for set in 0u32..(1 << Over::ORDER.len()) {
+        assert!(stands(|kind| set & (1 << rank(kind)) != 0, true).is_empty(), "set {set:07b}: nothing stands over the question's card");
+    }
+    let mut held = Held::begin(false);
+    assert_eq!(held.take(None::<u8>), None);
+    assert!(!held.is_taken(), "a kind that has nothing to draw does not take the place");
+    assert_eq!(held.take(Some(1u8)), Some(1));
+    assert!(held.is_taken());
+    assert_eq!(held.take(Some(2u8)), None, "what comes after is not kept");
+    assert!(held.is_taken(), "and the place stays taken");
+}

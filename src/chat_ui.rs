@@ -204,6 +204,8 @@ mod view_hunks;
 mod view_strips;
 mod foot_row;
 mod foot_chips;
+// Which of the things that ask the person something stands over the field: one, in an order (his A1146).
+mod over_order;
 mod running_card;
 // The words that the card of the chip says a folder and a length in, and the window's second: the card of a Thread's pane says its rows alike (b2647).
 pub(crate) use running_card::{folder_words, how_long, now_secs};

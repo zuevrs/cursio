@@ -460,9 +460,8 @@ impl States {
     /// The band that stands where the field was, when the Thread's program has ended: the line, and the way on. The window draws it in
     /// the field's place (`chat_ui`), as wide as the field is and no lower than `room` (the field at rest), with whatever is round the
     /// field staying round it, so that the list above does not move. Where a message resumes the Thread (`resumes_on_message`, b2415) the
-    /// field stands under it instead, and the list gives way by the band. `docked` is whether a strip stands on it (the plan, the queued
-    /// lines): its top is then square, as the field's is.
-    pub(crate) fn band(&mut self, docked: bool, room: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// field stands under it instead, and the list gives way by the band.
+    pub(crate) fn band(&mut self, room: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         // What a band that is gone drew is not there any more (the card and its controls: `chat-ended` and `chat-ended-...`).
         forget_named("chat-ended");
         let terminal = self.terminal.read(cx);
@@ -556,8 +555,7 @@ impl States {
             .content_center()
             .gap_x(px(S3))
             .gap_y(px(S2))
-            .when(docked, |this| this.rounded_b(px(design::R_PANEL)))
-            .when(!docked, |this| this.rounded(px(design::R_PANEL)))
+            .rounded(px(design::R_PANEL))
             .bg(theme.field_ground())
             // The line that the field has, where the field was: the band is a card of the Thread like the others.
             .edged(theme.outline_of(theme.field_ground()))

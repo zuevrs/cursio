@@ -407,9 +407,8 @@ impl ChatView {
             crate::probe::forget_exact("chat-family-close-done");
         }
         let head = head_of(&bar, open, theme, &view, stop_all.into_iter().chain(review).chain(close_done).collect());
-        // What the card holds, with no frame of its own: the card of the agents is the open state of the tab `Agents N` and the box that it stands in carries the
-        // ground of the field, the corner of a panel and the line of the strip (`ChatView::boxed_card`). The head and the list are of one tone and no line
-        // stands between them: the head's own room says where one ends.
+        // What the card holds, with no frame of its own: the tray of the pill `Agents N` carries the ground of the field, the corner of a panel and its ring (`ChatView::chrome`).
+        // The head and the list are of one tone and no line stands between them: the head's own room says where one ends.
         Some(named(div(), || "chat-family-card".to_string()).w_full().min_w_0().flex().flex_col().overflow_hidden().child(head).children(rows).into_any_element())
     }
 }
