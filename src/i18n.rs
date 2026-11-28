@@ -295,7 +295,7 @@ fn spoken() -> &'static std::sync::Mutex<HashMap<&'static str, &'static str>> {
 /// For each text of a table, the English that it is told by: none where it is the word of more than one English text that do not make one name.
 #[cfg(feature = "gui")]
 fn back_of(table: &Table) -> HashMap<&'static str, Option<&'static str>> {
-    let name = |english: &str| crate::probe::slug(english, String::new);
+    let name = |english: &str| crate::probe::letters_of(english, String::new);
     let mut rows: Vec<(&'static str, &'static str)> = table.words.iter().map(|(&key, &words)| (key, words)).collect();
     // The order of the letters, so that the same English text comes first on every run.
     rows.sort_unstable();

@@ -1047,7 +1047,7 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
         SharedString::from(line.verb.clone()).into_any_element()
     };
     // What the line says is in the name of a second probe, so that a script reads the words from the boxes (`chat-live-says-reading-src-main-rs`).
-    let says = crate::graphemes::head(&crate::probe::slug(&format!("{} {}", line.verb, line.rest), || "words".to_string()), 64).to_string();
+    let says = crate::graphemes::head(&crate::probe::slug(&format!("{} {}", crate::i18n::source(&line.verb), line.rest), || "words".to_string()), 64).to_string();
     let verb = named(named(div().flex_none().child(verb), || "chat-live-verb".to_string()), move || format!("chat-live-says-{says}"));
     let verb = if entering {
         crate::probe::with_opacity(ink, (0.0, rise), div().flex_none().relative().top(px(rise)).opacity(ink).child(verb))
