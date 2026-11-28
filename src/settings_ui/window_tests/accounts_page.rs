@@ -118,15 +118,17 @@ fn the_account_that_is_next_in_line_is_the_one_the_rotation_moves_to(cx: &mut Te
 #[gpui_kit::test]
 fn sign_in_again_asks_for_the_agents_own_sign_in_in_a_new_tab_with_the_folder_of_that_account_and_moves_nothing(cx: &mut TestAppContext) {
     let base = kit::folder("accounts-page-sign-in");
-    four_accounts(&base, crate::limits::now());
+    // One moment for both reads: an account that is exhausted says since when with the moment it is asked at, so two reads a second apart would differ by that alone.
+    let now = crate::limits::now();
+    four_accounts(&base, now);
     let (_guard, handle, view) = the_page(cx, &base);
     let (tabs, _listening) = listen_for_tabs(cx, &view);
-    let before = accounts::list_in(&base, Some(Product::Claude), crate::limits::now());
+    let before = accounts::list_in(&base, Some(Product::Claude), now);
     click(cx, handle, "accounts-sign-in-claude-team");
     let folder = accounts::profile_dir_in(&base, Product::Claude, "team").display().to_string();
     let expected = crate::os_shell::typed_form().with_variable("CLAUDE_CONFIG_DIR", &folder, "claude auth login").expect("a folder with no control character");
     assert_eq!(*tabs.borrow(), [(expected, true)], "one tab, run, with the variable that names the account's folder and for nothing else");
-    assert_eq!(accounts::list_in(&base, Some(Product::Claude), crate::limits::now()), before, "no account was switched to, made or changed");
+    assert_eq!(accounts::list_in(&base, Some(Product::Claude), now), before, "no account was switched to, made or changed");
 }
 
 #[gpui_kit::test]
