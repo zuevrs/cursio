@@ -1,8 +1,10 @@
-//! The sentence that the paragraph of a Thread has about visuals while `draw_visuals` is on (`system_paragraph::VISUALS`): it comes after the rest, only for the two agents that have a paragraph, within
-//! a hundred words with no number, path or line in it, in the same bytes every time, and a session carries it only where the engine was told that the switch is on (and the paragraph is sent at all).
+//! The fact that the briefing of a Thread has about visuals while `draw_visuals` is on (`briefing::Fact::Visuals`): it comes after the other facts but the name of the tab, only for the two agents that
+//! have a paragraph, within a hundred words with no number, path or line in it, in the same bytes every time, and a session carries it only where the engine was told that the switch is on (and the
+//! paragraph is sent at all).
 
 use super::*;
 use crate::acp::system_paragraph::{paragraph, paragraph_with};
+use crate::briefing::{Fact, Surface, fact_words};
 use crate::config::ChatTools;
 use crate::vendors::VendorId;
 
@@ -59,7 +61,8 @@ fn the_sentence_comes_after_the_rest_and_only_where_it_is_asked_for() {
             for question_tool in [false, true] {
                 let plain = paragraph(agent, tools, question_tool).expect("words");
                 assert_eq!(paragraph_with(agent, tools, question_tool, false).as_deref(), Some(plain.as_str()), "{agent:?}, {tools:?}: with no visuals it is the paragraph that it was");
-                assert_eq!(paragraph_with(agent, tools, question_tool, true), Some(format!("{plain} {SAID}")), "{agent:?}, {tools:?}: the sentence is the last of it");
+                // Mended to the new fact: the briefing is a line for each fact, so the fact comes on a line of its own after the others and not after a space.
+                assert_eq!(paragraph_with(agent, tools, question_tool, true), Some(format!("{plain}\n{SAID}")), "{agent:?}, {tools:?}: the fact is the last line of it");
             }
         }
     }
@@ -71,17 +74,24 @@ fn the_sentence_comes_after_the_rest_and_only_where_it_is_asked_for() {
     }
 }
 
+// Mended to the new fact: the bound of a hundred words, and of no digit, path, line or quotation mark, was the whole paragraph's; the whole is a briefing of six facts and more (the bounds of its
+// words are in `system_paragraph.rs`), and what is held here is the fact of the visuals: within a hundred words, with none of those in it, and the same bytes every time it is asked.
 #[test]
-fn the_paragraph_with_the_sentence_is_at_most_a_hundred_words_and_has_no_number_path_or_line_and_is_the_same_every_time() {
+fn the_fact_of_the_visuals_is_at_most_a_hundred_words_and_has_no_number_path_or_line_and_is_the_same_every_time() {
+    for surface in Surface::ALL {
+        let text = fact_words(Fact::Visuals, surface);
+        let words = text.split_whitespace().count();
+        assert!(words <= 100, "{surface:?}: {words} words: {text}");
+        assert!(!text.chars().any(|letter| letter.is_ascii_digit() || matches!(letter, '/' | '\\' | '$' | '~' | '\n' | '\r' | '\t' | '`')), "{surface:?}: {text}");
+        assert_eq!(text, text.trim(), "no space at either end");
+        assert!(text.ends_with('.'), "a sentence: {text}");
+        assert_eq!(text, SAID, "the same words on every surface: only a Thread draws, so only a Thread tells it");
+    }
     for agent in [VendorId::Claude, VendorId::Codex] {
         for tools in LEVELS {
             for question_tool in [false, true] {
                 let text = paragraph_with(agent, tools, question_tool, true).expect("words");
-                let words = text.split_whitespace().count();
-                assert!(words <= 100, "{agent:?}, {tools:?}: {words} words: {text}");
-                assert!(!text.chars().any(|letter| letter.is_ascii_digit() || matches!(letter, '/' | '\\' | '$' | '~' | '\n' | '\r' | '\t' | '`')), "{agent:?}, {tools:?}: {text}");
-                assert_eq!(text, text.trim(), "no space at either end");
-                assert!(text.ends_with('.'), "a paragraph of sentences: {text}");
+                assert!(text.ends_with(SAID) && text.matches(SAID).count() == 1, "{agent:?}, {tools:?}: told once, last");
                 for _ in 0..3 {
                     assert_eq!(paragraph_with(agent, tools, question_tool, true).as_deref(), Some(text.as_str()));
                 }

@@ -255,11 +255,12 @@ fn a_tool_of_the_project_is_the_command_that_it_stands_for() {
         cwd_arg.about
     );
     let inst = server(&all(), &Fake::saying("")).instructions();
-    assert!(
-        inst.contains("gets a Worktree of its own when agent_start starts it")
-            && inst.contains("one that only reads shares the Folder"),
-        "{inst}"
-    );
+    // MENDED to the new fact (`pack_agents_one_briefing_1128`): where a helper that may write works is told ONCE, by the briefing that the instructions begin with (the fact `Act`);
+    // the paragraph under it keeps what is about the tool (the Task and its branch), and no longer says the same in other words.
+    let act = crate::briefing::fact_words(crate::briefing::Fact::Act, crate::briefing::Surface::Either);
+    assert_eq!(inst.matches(&act).count(), 1, "{inst}");
+    assert!(inst.contains("a Task on the Board") && inst.contains("on a branch cursio/NAME"), "{inst}");
+    assert!(!inst.contains("when agent_start starts it"), "the paragraph says it a second time: {inst}");
 }
 
 #[test]

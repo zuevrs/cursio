@@ -255,6 +255,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // they stay with the agent.
     sign_in_route: super::SignInRoute::AtTerminal(&["oauth-personal"]),
     initialize_within_secs: None,
+    delivery: super::delivery::Delivery::FIRST_TURN_AND_HOOK,
 };
 
 /// What kind each of Gemini CLI's modes is (`mode_look`), from the words of its fixture (`chat_options.rs`), which a real `session/new` of 0.68.0 (2026-11-21) gives again id for id: Default "prompts for approval", Auto Edit `autoEdit` (the edits

@@ -67,6 +67,8 @@ mod graphemes;
 mod json_fold;
 mod handoff;
 mod highlight;
+// What an agent is told about Cursio, built once for every place that tells it (the hook's note, a Thread, the tool server, the skill): `briefing.rs`.
+mod briefing;
 mod hint;
 mod history;
 mod hooks;

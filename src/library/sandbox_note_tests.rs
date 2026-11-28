@@ -35,7 +35,10 @@ fn what_the_skill_said_before_is_among_the_texts_that_are_brought_up_to_this_one
     // The text that the skill was before this clause is one of the older texts that Cursio recognises as its own and replaces (`older_skill_tests.rs` holds the whole list).
     // Mended to the new fact (his A984d): the skill changed once more after the clause, on the line of the several helpers, so the text from before the clause is today's with
     // that line as it was as well: the sentence of the next task is out again and the first turn is "the fastest way to give work, no second call" (the second replace).
-    let before = builtin_cursio_skill_md_with(false)
+    // Mended again (`pack_agents_one_briefing_1128`): today's skill is the briefing's words and no longer the text from which those three edits are made, so they start from the text
+    // that Cursio wrote just before it, the newest of the older ones (`older_skill_tests::older`), which has the three things in it as they were.
+    let newest_older = super::older_skill_tests::older().into_iter().rev().find(|block| !block.named).expect("an older text").text;
+    let before = newest_older
         .replace(" If the person turned on Claude's sandbox, `git worktree add` and a helper's commit fail read-only: use the `worktree_new` tool, or put `cursio` in `sandbox.excludedCommands`.", "")
         .replace(
             "A helper that is there keeps its context and gets the next task: `agent_prompt` to ITS pane, also for what the person says of it (\"let it ...\"), never a new `agent_start`; a new helper is for separate work that has to run beside it. Several helpers: `agent_start` each with its `prompt` (its first turn) or",
@@ -46,6 +49,6 @@ fn what_the_skill_said_before_is_among_the_texts_that_are_brought_up_to_this_one
             "A Cursio plugin is Rust, Python or Node: `cursio plugin new NAME`; `cursio plugin --skill` has the guide.",
             "Cursio plugins are small Rust programs: `cursio plugin new NAME`; `cursio --skill` has the whole guide.",
         );
-    assert_ne!(before, builtin_cursio_skill_md_with(false));
+    assert_ne!(before, newest_older);
     assert_eq!(older_skill_text(&before), Some(false), "the text from before the clause is not in older_skill_texts.txt");
 }

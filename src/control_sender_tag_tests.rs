@@ -35,13 +35,17 @@ fn a_name_goes_in_on_one_line_and_is_cut_at_a_whole_character_never_in_a_family(
     assert_eq!(tagged("x", Some(2), Some(&whole)), format!("[cursio: from pane 2 ({whole})] x"), "a family that fits whole is kept whole");
 }
 
+// Mended to the new fact (`pack_agents_one_briefing_1128`, rule 8): the sentence about the mark was a constant of `hint.rs` that four places pasted; it is the fact `Who` of the briefing now, so the test
+// asks the briefing for its words and holds that each place that tells it carries them.
 #[test]
 fn the_hint_names_the_mark_that_tagged_puts_in_front_and_every_agent_with_a_hook_is_told_it() {
+    use crate::briefing::{Fact, Surface, fact_words};
     let said = tagged("go", Some(7), Some("lead"));
     assert!(said.starts_with("[cursio: from pane 7"), "{said}");
+    let who = fact_words(Fact::Who, Surface::Terminal);
     // The hint says the beginning of the mark with N for the number, and that it is no permission of the user's.
-    assert!(crate::hint::SENDER_LINE.contains("`[cursio: from pane N`"), "{}", crate::hint::SENDER_LINE);
-    assert!(crate::hint::SENDER_LINE.contains("not from the user") && crate::hint::SENDER_LINE.contains("permission"), "{}", crate::hint::SENDER_LINE);
+    assert!(who.contains("`[cursio: from pane N`"), "{who}");
+    assert!(who.contains("not from the user") && who.contains("permission"), "{who}");
     // What each agent that gets the hint from its hook is given (Grok, Pi, OpenCode and Oh My Pi print nothing there: the MCP
     // instructions and the skill carry the same text for them).
     let start = json!({"hook_event_name": "SessionStart"});
@@ -49,17 +53,18 @@ fn the_hint_names_the_mark_that_tagged_puts_in_front_and_every_agent_with_a_hook
         let out = crate::hooks::session_start_reply(agent, Some(&start), true, || true).expect(agent);
         let parsed: Value = serde_json::from_str(&out).unwrap();
         let text = parsed["hookSpecificOutput"]["additionalContext"].as_str().unwrap();
-        assert!(text.contains(crate::hint::SENDER_LINE), "{agent}: {text}");
+        assert!(text.contains(&who), "{agent}: {text}");
     }
     let cursor = crate::hooks::session_start_reply("cursor", Some(&json!({"hook_event_name": "sessionStart"})), true, || true).unwrap();
     let parsed: Value = serde_json::from_str(&cursor).unwrap();
-    assert!(parsed["additional_context"].as_str().unwrap().contains(crate::hint::SENDER_LINE), "cursor");
+    assert!(parsed["additional_context"].as_str().unwrap().contains(&who), "cursor");
     let codex = crate::hooks::session_start_reply("codex", Some(&start), true, || true).unwrap();
-    assert!(codex.contains(crate::hint::SENDER_LINE), "codex");
+    assert!(codex.contains(&who), "codex");
     let dsh = crate::hooks::session_start_reply("dsh", Some(&json!({"event": "session-start"})), true, || true).unwrap();
-    assert!(dsh.contains(crate::hint::SENDER_LINE), "dsh");
-    // The skill and the MCP instructions come from the same macro.
-    assert!(crate::library::builtin_cursio_skill_md().contains(crate::hint::SENDER_LINE));
+    assert!(dsh.contains(&who), "dsh");
+    // The skill, the tool server and the Thread's briefing are made from the same words (the skill's are those of the surface that cannot tell which it is on).
+    assert!(crate::library::builtin_cursio_skill_md().contains(&fact_words(Fact::Who, Surface::Either)));
+    assert_eq!(fact_words(Fact::Who, Surface::Either), who, "the fact is the same words on every surface");
 }
 
 /// What `prompt_agent_from` types into pane 2 (a program with its own screen, bracketed paste on) when `caller` sends "do the work": the

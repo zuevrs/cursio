@@ -1,11 +1,12 @@
-//! The engine's side of the paragraph that tells an agent where it runs (`system_paragraph`, b1544) and of the person's own instructions (b2751): whether this
-//! Thread tells, the field that is added to the request that begins a session or goes back to one, and the note that carries the instructions to an agent whose
+//! The engine's side of the briefing that tells an agent where it runs and how Cursio works (`system_paragraph`, `briefing`, b1544) and of the person's own instructions (b2751): whether this
+//! Thread tells, the field that is added to the request that begins a session or goes back to one, and the note that carries the briefing and the instructions to an agent whose
 //! field cannot. It is a file of its own so that `session.rs`, which makes those requests, has only the call (`with_extra_dirs`, where the four of them are alike).
 
 use serde_json::Value;
 
 use super::{Engine, Saying};
-use crate::acp::system_paragraph::{first_turn_note, paragraph_with, system_prompt, takes_field};
+use crate::acp::system_paragraph::{first_turn_note_with, paragraph_with, system_prompt, takes_field};
+use crate::briefing::thread_briefing;
 
 impl Engine {
     /// Adds the paragraph that tells the agent where it runs (`system_paragraph`) and the person's own instructions to a request that begins a session or goes
@@ -54,8 +55,22 @@ impl Engine {
         Some(self.custom_text()).filter(|text| !text.is_empty())
     }
 
-    /// Puts the person's own instructions before the words of the FIRST turn, as a note of their own, for an agent that was not told them in its system
-    /// prompt: every agent but the two that take the field, and those two where they did not advertise it. Said once, so a turn that is sent again carries the
+    /// The briefing of this Thread as the note of the first turn carries it: the same words as the field, for the same tools, worked out from what the session was made with
+    /// (the engine has no request in hand at the first turn): Cursio's own tool server is among the tools unless the agent refused them (`servers_refused`), and its question tool unless the
+    /// tools came as a program and not as the address of the Thread's door. None where the Thread does not tell (`client_prompt`).
+    fn first_turn_briefing(&self) -> Option<String> {
+        if !(self.tells_where)() {
+            return None;
+        }
+        let own = !self.servers_refused && self.opts.mcp_servers.iter().any(|server| server.name == crate::mcp_setup::NAME);
+        let tools = if own { self.opts.tools } else { crate::config::ChatTools::None };
+        let question_tool = own && self.tools_by_door() && self.doorway_is_open();
+        Some(thread_briefing(self.vendor(), tools, question_tool, (self.tells_visuals)(), crate::briefing::kept_now()).text())
+    }
+
+    /// Puts the briefing and the person's own instructions before the words of the FIRST turn, as a note of their own, for an agent that was not told them in its system
+    /// prompt: every agent whose card does not say it takes the field, and the others where they did not advertise it. The briefing only while the config's `client_prompt` is
+    /// on, as it is in the field; the instructions only where there are some. Said once, so a turn that is sent again carries the
     /// note it was sent with and no second one. A Thread that goes back to a session or forks one is not told again: that session has had its first turn. A
     /// first turn that is a command of the agent (`/review`; `!ls` of omp) goes as it is, since a command is read from the first character of what is sent,
     /// and the note goes with the next turn. What a window shows of the turn is the person's words, with no note in them.
@@ -64,7 +79,8 @@ impl Engine {
             return prompt;
         }
         let carried_by_the_field = self.can_system_prompt && self.vendor().is_some_and(|card| takes_field(card.id));
-        if self.opts.resume.is_some() || self.opts.fork.is_some() || carried_by_the_field || self.custom_text().is_empty() {
+        let briefing = self.first_turn_briefing();
+        if self.opts.resume.is_some() || self.opts.fork.is_some() || carried_by_the_field || (briefing.is_none() && self.custom_text().is_empty()) {
             self.note_spent = true;
             return prompt;
         }
@@ -72,7 +88,7 @@ impl Engine {
         if first.starts_with('/') || first.starts_with('!') {
             return prompt;
         }
-        prompt.note = first_turn_note(self.custom_text());
+        prompt.note = first_turn_note_with(briefing.as_deref(), self.custom_text());
         self.note_spent = true;
         prompt
     }

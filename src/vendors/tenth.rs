@@ -172,6 +172,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     screen_only: &[],
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,
+    delivery: super::delivery::Delivery::FIRST_TURN_AND_SKILL,
 };
 
 impl VendorHooks for TenthHooks {

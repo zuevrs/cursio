@@ -8,10 +8,10 @@
 use super::*;
 
 /// One block of the file: its label, whether its text has the line that asks for a name, and the text of `SKILL.md`.
-struct Block {
-    label: String,
-    named: bool,
-    text: String,
+pub(super) struct Block {
+    pub(super) label: String,
+    pub(super) named: bool,
+    pub(super) text: String,
 }
 
 fn blocks() -> Vec<Block> {
@@ -27,7 +27,7 @@ fn blocks() -> Vec<Block> {
     blocks
 }
 
-fn older() -> Vec<Block> {
+pub(super) fn older() -> Vec<Block> {
     blocks().into_iter().filter(|block| !block.label.starts_with("now")).collect()
 }
 

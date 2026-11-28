@@ -215,6 +215,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     screen_only: &["compact", "feedback", "goal", "permission", "export"],
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,
+    delivery: super::delivery::Delivery::FIRST_TURN_AND_HOOK,
 };
 
 /// What kind each of dsh's modes is (`mode_look`), for the dsh that sends modes (the two rows of `mode_power`): `plan` plans, `agent` says nothing of asking.

@@ -7,17 +7,28 @@
 
 use super::*;
 use crate::acp::system_paragraph::paragraph;
+use crate::briefing::thread_briefing;
 use crate::config::ChatTools;
+use crate::hint::Kept;
 use crate::vendors::VendorId;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// What the person wrote: two lines and a quotation mark, so that nothing is mended on the way.
 const TEXT: &str = "Answer in French. Keep replies short.\n\nNever use the word \"delve\".";
 
-/// What a Thread that has no field to carry the text is given at its first turn, written out here and not made by the engine: the bytes are what a
-/// model is given, and a change of one word shows here.
-fn note_of(text: &str) -> String {
-    format!("Standing instructions from the user, set in Cursio's Settings for every agent:\n\n{text}")
+// Mended to the new fact (`pack_agents_one_briefing_1128`, rule 8): a Thread that has no field to carry the words is given, at its first turn, the briefing of its Thread AND the person's text, in ONE block, the
+// briefing first (it was the text alone: the Thread told the eleven agents that take no field nothing of where they are). The two lines that say whose each part is are written out here and not made by
+// the engine, so a change of one word of what a model is given shows; the briefing is asked of the one source for the agent and its tools, as the engine asks it.
+
+/// What a Thread of `agent` that has `tools` is told in the note of its first turn, with the person's `text` after the briefing.
+fn note_of(agent: VendorId, tools: ChatTools, text: &str) -> String {
+    format!("{}\n\nStanding instructions from the user, set in Cursio's Settings for every agent:\n\n{text}", briefing_note_of(agent, tools))
+}
+
+/// The same where the person has written nothing: the briefing alone, with no line after it and no blank one.
+fn briefing_note_of(agent: VendorId, tools: ChatTools) -> String {
+    let said = thread_briefing(Some(agent.spec()), tools, false, false, Kept::TODAY).text();
+    format!("Cursio, the app this Thread runs in, tells you the following before the user's first message. It is not a message from the user:\n{said}")
 }
 
 fn mine() -> String {
@@ -119,7 +130,8 @@ fn claude_code_and_codex_are_given_the_text_in_the_system_prompt_after_the_parag
         // The field took it, so the first turn is the person's words and nothing else: the text is told once.
         say(&mut talk, "fix the build");
         assert_eq!(blocks_sent(&talk), [["fix the build"]], "{name}");
-        assert!(!carries(&talk, &note_of(TEXT)), "{name}: no note where the field carries the text");
+        assert!(!carries(&talk, &note_of(agent, ChatTools::Panes, TEXT)), "{name}: no note where the field carries the text");
+        assert!(!carries(&talk, "tells you the following before the user's first message"), "{name}: nor the briefing's own, which the field carries");
     }
 }
 
@@ -171,18 +183,19 @@ fn an_empty_text_sends_nothing_not_even_a_blank_line() {
             let mut talk = ready(thread_of(name), takes(said.clone()), blank);
             let new = request_of(&talk, "session/new");
             assert_eq!(new["params"]["systemPrompt"], appended(&paragraph(agent, ChatTools::Panes, false).unwrap()), "{name}: {new}");
-            // Where the field is not advertised, a blank text is no note either.
+            // Where the field is not advertised, a blank text is no part of the note: it is the briefing alone, with no line of the text's and no blank one after it.
             let mut bare = ready(thread_of(name), takes_none(), blank);
             assert!(request_of(&bare, "session/new")["params"].get("systemPrompt").is_none());
             say(&mut bare, "first");
             say(&mut talk, "first");
-            assert_eq!(blocks_sent(&bare), [["first"]], "{name}");
+            assert_eq!(blocks_sent(&bare), [vec![briefing_note_of(agent, ChatTools::Panes), "first".to_string()]], "{name}");
             assert_eq!(blocks_sent(&talk), [["first"]], "{name}");
         }
         for agent in VendorId::ALL.into_iter().filter(|agent| !matches!(agent, VendorId::Claude | VendorId::Codex)) {
             let mut talk = ready(bare_thread_of(agent.spec().key), takes_none(), blank);
             say(&mut talk, "first");
-            assert_eq!(blocks_sent(&talk), [["first"]], "{agent:?}");
+            assert_eq!(blocks_sent(&talk), [vec![briefing_note_of(agent, ChatTools::None), "first".to_string()]], "{agent:?}");
+            assert!(!blocks_sent(&talk)[0][0].contains("Standing instructions"), "{agent:?}: a blank text has no line of its own");
         }
     }
 }
@@ -195,7 +208,7 @@ fn every_other_agent_is_given_the_text_as_a_note_at_its_first_turn_and_never_the
             let mut talk = ready(bare_thread_of(agent.spec().key), capabilities, mine);
             assert!(request_of(&talk, "session/new")["params"].get("systemPrompt").is_none(), "{agent:?}, {what}: {}", request_of(&talk, "session/new"));
             say(&mut talk, "fix the build");
-            assert_eq!(blocks_sent(&talk), [vec![note_of(TEXT), "fix the build".to_string()]], "{agent:?}, {what}: the note goes before the person's words");
+            assert_eq!(blocks_sent(&talk), [vec![note_of(agent, ChatTools::None, TEXT), "fix the build".to_string()]], "{agent:?}, {what}: the note goes before the person's words");
             // Only the first turn: the second is the person's words alone.
             finish(&mut talk);
             say(&mut talk, "and now the tests");
@@ -210,11 +223,11 @@ fn every_other_agent_is_given_the_text_as_a_note_at_its_first_turn_and_never_the
 
 #[test]
 fn claude_code_and_codex_that_did_not_advertise_the_field_are_given_the_note_instead() {
-    for name in ["claude", "codex"] {
+    for (name, agent) in [("claude", VendorId::Claude), ("codex", VendorId::Codex)] {
         let mut talk = ready(thread_of(name), takes_none(), mine);
         assert!(request_of(&talk, "session/new")["params"].get("systemPrompt").is_none(), "{name}");
         say(&mut talk, "hello");
-        assert_eq!(blocks_sent(&talk), [vec![note_of(TEXT), "hello".to_string()]], "{name}");
+        assert_eq!(blocks_sent(&talk), [vec![note_of(agent, ChatTools::Panes, TEXT), "hello".to_string()]], "{name}");
     }
 }
 
@@ -225,7 +238,7 @@ fn a_first_turn_that_is_a_command_of_the_agent_goes_as_it_is_and_the_note_goes_w
     assert_eq!(blocks_sent(&talk), [["/review"]], "a command is read from the first character of its message, so nothing goes before it");
     finish(&mut talk);
     say(&mut talk, "hello");
-    assert_eq!(blocks_sent(&talk)[1], [note_of(TEXT), "hello".to_string()], "{:?}", talk.sent_methods());
+    assert_eq!(blocks_sent(&talk)[1], [note_of(VendorId::Omp, ChatTools::None, TEXT), "hello".to_string()], "{:?}", talk.sent_methods());
     finish(&mut talk);
     say(&mut talk, "again");
     assert_eq!(blocks_sent(&talk)[2], ["again"]);
@@ -267,7 +280,7 @@ fn a_turn_that_is_sent_again_after_a_failure_carries_the_note_it_was_sent_with()
     talk.ev(Ev::Tick);
     let sent = blocks_sent(&talk);
     assert_eq!(sent.len(), 2, "sent again: {:?}", talk.sent_methods());
-    assert_eq!(sent[0], [note_of(TEXT), "fix the build".to_string()]);
+    assert_eq!(sent[0], [note_of(VendorId::Omp, ChatTools::None, TEXT), "fix the build".to_string()]);
     assert_eq!(sent[1], sent[0], "as it was, with the note in it, and not a second note");
 }
 

@@ -3196,20 +3196,24 @@ impl Server {
         &self.tools
     }
 
+    /// What the instructions say first: the briefing of `briefing`, the one place that tells an agent where it is and how Cursio works, with the lines that the person keeps
+    /// (`briefing::kept_now`). A client of this server may be an agent of a Thread or one on its own screen, and the server cannot tell which (a Thread's agent starts it too), so
+    /// the words are those that fit both (`Surface::Either`); the tools the client has are told by the list that it was sent and by the paragraphs below, not by a fact here.
+    fn briefing_words(&self) -> String {
+        let said = crate::briefing::briefing(crate::briefing::Surface::Either, &crate::briefing::Inputs::of_lines(crate::briefing::kept_now()));
+        if said.is_empty() { String::new() } else { format!("{}\n", said.text()) }
+    }
+
     fn instructions(&self) -> String {
-        let mut words = format!("{}\n", crate::hint::TEXT);
+        let mut words = self.briefing_words();
         let has = |group: Group| self.tools.iter().any(|tool| tool.group == group);
         if has(Group::Panes) {
             words.push_str(
-                "Cursio runs terminal panes, and the coding agents in them (Claude Code, Codex, ...). pane_list shows \
-                 them and how each agent is, and agent_list shows which agents are installed (the known ones, and the \
-                 ones the person added), signed in, and what models Cursio knows for them: call agent_list before picking an agent or model when the \
+                "pane_list shows the panes and how each agent in them is, and agent_list shows which agents are installed, signed in, and what \
+                 models Cursio knows for them: call agent_list before picking an agent or model when the \
                  user did not name one, and ask the person before choosing a stronger model than the one you run on, \
-                 or a paid one when a free one will do. Use these tools to hand work to another agent only when the \
-                 user asks. pane_whoami says who you are and who you started. A helper that may write files gets a \
-                 Worktree of its own when agent_start starts it (a Task on the Board, with its own diff, on a branch \
-                 cursio/NAME; the answer says where it is; `same_folder: true` keeps it in your Folder); one that only \
-                 reads shares the Folder. To hand work to an agent: agent_start {command, name, cwd, prompt?, idem} with `prompt` \
+                 or a paid one when a free one will do. The Worktree that agent_start gives a helper that may write is a Task on the Board, \
+                 with its own diff, on a branch cursio/NAME, and the answer says where it is. To hand work to an agent: agent_start {command, name, cwd, prompt?, idem} with `prompt` \
                  (its first turn; or worktree_new with `agent` and `prompt` for a Task that you name), then pane_wait {panes, any?} for it \
                  to be done, then pane_read for what it did. A helper that you started keeps its context: its next work, and what the \
                  person says of it (\"let it ...\", \"ask it ...\"), goes to ITS pane with agent_prompt {pane, prompt, wait?, timeout?} \
@@ -3218,8 +3222,7 @@ impl Server {
                  when any is with `any`): some agents (omp) run the calls of one message one after another, so a call with `wait` holds the \
                  next call back. To stop a running turn \
                  without closing the pane use agent_stop, or \
-                 agent_prompt with interrupt: true to stop and redirect. You may answer a helper's questions with \
-                 agent_answer, but what it asks to be allowed is the user's to allow: tell the user. A helper's power \
+                 agent_prompt with interrupt: true to stop and redirect. A helper's power \
                  follows its Manager's current mode where its agent's mode is known, and the words the Manager was \
                  started with where it is not. How many helpers may work at once, how deep a family may go and whether an agent may \
                  start agents at all are the person's limits: a start that is refused (`refused:`) says what you may do, which is to \
@@ -4004,6 +4007,7 @@ mod tests {
     mod long_names;
     mod project_words;
     mod list_budget;
+    mod briefing_words;
     mod run_tool;
     mod machines;
     mod profile_start;

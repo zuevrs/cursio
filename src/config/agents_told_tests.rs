@@ -5,6 +5,11 @@ use crate::config_edit::{Change, Pick, Setting, apply};
 
 const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
 
+/// The words of the line that asks for a name, as the briefing says them on an agent's own screen (they were `hint::NAME_LINE`).
+fn name_words() -> String {
+    crate::briefing::fact_words(crate::briefing::Fact::Name, crate::briefing::Surface::Terminal)
+}
+
 /// The template's own line for a flat key with its `# ` taken off, as a person uncomments it: it must be one line and parse.
 fn template_line(key: &str) -> String {
     let lines: Vec<String> =
@@ -68,9 +73,11 @@ fn the_switch_for_naming_tabs_is_a_key_at_the_top_that_the_settings_write() {
 fn what_an_agent_is_told_at_the_start_of_a_session_follows_the_two_switches() {
     let said = |tell_agents, agents_name_tabs| Config { tell_agents, agents_name_tabs, ..Config::default() }.session_note();
     assert_eq!(said(false, false), None, "the default says nothing");
-    assert_eq!(said(true, false).as_deref(), Some(crate::hint::TEXT), "the note on is today's note, byte for byte");
+    // Mended to the new fact (`pack_agents_one_briefing_1128`): the note is built by `briefing` and says six facts where it said five lines (the line for acting says the manual and when to act); "today's note" is
+    // the note with the naming line off, and it is the same for every place that tells it.
+    assert_eq!(said(true, false), Some(crate::hint::note(false)), "the note on is today's note, byte for byte");
     assert_eq!(said(true, true), Some(crate::hint::note(true)), "the note and the line that asks for a name");
-    assert_eq!(said(false, true).as_deref(), Some(crate::hint::NAME_LINE), "naming asked for with the note off is that one line, not the five");
+    assert_eq!(said(false, true), Some(name_words()), "naming asked for with the note off is that one line, not the five");
 }
 
 #[test]
@@ -123,16 +130,18 @@ fn a_switch_of_a_line_is_a_key_at_the_top_that_the_settings_write() {
 fn the_note_is_put_together_from_the_switches_and_all_on_is_todays_note_byte_for_byte() {
     use crate::hint::{Kept, Line};
     let on = Config { tell_agents: true, ..Config::default() };
-    assert_eq!(on.session_note().as_deref(), Some(crate::hint::TEXT), "all on is the note as it always was");
-    assert_eq!(crate::hint::note_of(on.note_kept()), crate::hint::TEXT, "and the one function that puts a note together says it too");
+    assert_eq!(on.session_note(), Some(crate::hint::note(false)), "all on is the note of today");
+    assert_eq!(crate::hint::note_of(on.note_kept()), crate::hint::note(false), "and the one function that puts a note together says it too");
     assert_eq!(on.note_kept(), Kept::TODAY);
 
-    // A switch off takes out its line and only its line; the other four keep their words and their order.
+    // A switch off takes out its line and only its line; the other four keep their words and their order. Mended to the new fact: a line holds the facts that its switch keeps (the line for acting
+    // holds two), so the count is of facts, not of lines.
     for line in Line::SWITCHED {
         let note = without(line).session_note().expect("four lines are left");
-        let expected: Vec<&str> = crate::hint::LINES.iter().copied().filter(|said| *said != line.text()).collect();
+        let expected: Vec<String> = Line::SWITCHED.iter().filter(|other| **other != line).map(|other| other.text()).collect();
         assert_eq!(note, expected.join("\n"), "{}", line.key());
-        assert!(!note.contains(line.text()) && note.lines().count() == 4, "{}: {note}", line.key());
+        assert!(!note.contains(&line.text()), "{}: {note}", line.key());
+        assert_eq!(note.lines().count(), crate::briefing::Fact::CORE.len() - line.facts().len(), "{}: {note}", line.key());
     }
 }
 
@@ -142,14 +151,14 @@ fn a_note_with_no_line_is_no_note_and_naming_asked_for_is_that_one_line_whatever
     let said = |file: &str| Config::parse(file).unwrap().session_note();
     assert_eq!(said(&format!("tell_agents = true\n{all_off}")), None, "the note is on and every line is off: nothing is told");
     assert_eq!(
-        said(&format!("tell_agents = true\nagents_name_tabs = true\n{all_off}")).as_deref(),
-        Some(crate::hint::NAME_LINE),
+        said(&format!("tell_agents = true\nagents_name_tabs = true\n{all_off}")),
+        Some(name_words()),
         "the line that asks for a name is still said"
     );
     // The note off: the five switches choose lines of a note that is not said, so they change nothing.
     assert_eq!(said(all_off), None);
-    assert_eq!(said(&format!("agents_name_tabs = true\n{all_off}")).as_deref(), Some(crate::hint::NAME_LINE));
-    assert_eq!(said("agents_name_tabs = true\ntell_act = false\n").as_deref(), Some(crate::hint::NAME_LINE), "off is the naming line alone, as before");
+    assert_eq!(said(&format!("agents_name_tabs = true\n{all_off}")), Some(name_words()));
+    assert_eq!(said("agents_name_tabs = true\ntell_act = false\n"), Some(name_words()), "off is the naming line alone, as before");
 }
 
 #[test]
@@ -158,7 +167,8 @@ fn the_naming_line_comes_last_and_the_switches_leave_the_order_of_the_lines_alon
     let config = Config::parse("tell_agents = true\nagents_name_tabs = true\ntell_plugins = false\n").unwrap();
     let note = config.session_note().expect("a note");
     let lines: Vec<&str> = note.lines().collect();
-    assert_eq!(lines, [Line::Where.text(), Line::Act.text(), Line::Pictures.text(), Line::Sender.text(), Line::Name.text()]);
+    let expected: Vec<String> = [Line::Where, Line::Act, Line::Pictures, Line::Sender, Line::Name].iter().map(|line| line.text()).collect();
+    assert_eq!(lines.join("\n"), expected.join("\n"));
 }
 
 #[test]

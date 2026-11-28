@@ -212,6 +212,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its way to sign in is a terminal way of its own (`opencode auth login`), which a Thread already runs at the pane's terminal: nothing here changes.
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,
+    delivery: super::delivery::Delivery::FIRST_TURN_AND_SKILL,
 };
 
 /// What kind each of OpenCode's agents is when it is shown as a mode (`mode_look`): `plan` has the edit tools off and plans; `build` is its own agent, which no frame says

@@ -548,4 +548,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // of the pane, whose screen has a way to paste a token. The one way that its handshake lists is the browser's.
     sign_in_route: super::SignInRoute::AtTerminal(&["devin-browser"]),
     initialize_within_secs: None,
+    delivery: super::delivery::Delivery::first_turn_and_nothing(
+        "nothing says its SessionStart takes what a hook prints, and it has no folder of skills that Cursio links into",
+    ),
 };
