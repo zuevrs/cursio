@@ -62,7 +62,8 @@ fn frame_of(window: &Window) -> WindowState {
 }
 
 impl Shell {
-    /// The settings window's view, while the window is open, for tests and scripts.
+    /// The settings window's view, while the window is open, for the tests (a script is given the window and the view together by `settings_target`).
+    #[cfg(test)]
     pub fn settings_view(&self) -> Option<Entity<SettingsView>> {
         self.settings_window.as_ref().map(|open| open.view.clone())
     }
