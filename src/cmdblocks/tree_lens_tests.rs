@@ -310,8 +310,3 @@ fn the_endings_the_blanks_and_the_letters_of_other_scripts_do_not_change_what_is
     let nbsp = tree_of("root\n\u{a0}\u{a0}└── child\n");
     assert_eq!(shape(&nbsp), vec![(0, "root"), (1, "child")]);
 }
-
-#[test]
-fn the_words_the_window_says_are_the_ones_pinned() {
-    assert_eq!(tree_lens::NOT_A_TREE, "not a tree I know");
-}

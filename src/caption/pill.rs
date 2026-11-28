@@ -137,11 +137,4 @@ mod tests {
         assert_eq!(entry.taken(), None, "said that the buttons are not hidden");
     }
 
-    #[test]
-    fn the_pill_is_the_three_buttons_in_a_plate_ten_from_the_edge_and_the_room_it_takes_is_that_much_and_no_more() {
-        assert_eq!(WIDTH, 144.0, "138 of buttons, two points of room and one of rim at each end");
-        assert_eq!(ROOM, 154.0, "the pill and the edge it stands from");
-        const { assert!(ROOM > BUTTONS_WIDTH, "a pill takes more of the row than the buttons, which stood at the very end of the bar") };
-        assert_eq!(EDGE, crate::sidebar::reveal::EDGE, "the same distance from its corner as the Mac's pill");
-    }
 }

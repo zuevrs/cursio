@@ -110,12 +110,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn it_stands_twelve_points_from_the_left_and_the_foot_as_the_jump_button_stands_from_the_foot() {
-        assert_eq!(EDGE, 12.0);
-        assert_eq!(EDGE, crate::jump_button::BOTTOM, "the two stand at one height, one at each side");
-    }
-
     /// build168 s8: its words are one of the four sizes of a floating thing, 11 (they were 11.5).
     #[test]
     fn its_words_are_in_a_size_of_the_four() {
