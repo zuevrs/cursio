@@ -1,0 +1,2 @@
+-- Open Scenes: the scenes are in plugin.toml and the window paints their pictures, so this plugin has no code to run.
+-- It is Luau code only because that is what comes with the app on its own: a plugin that starts no program.

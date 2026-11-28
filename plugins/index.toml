@@ -32,3 +32,14 @@ license = "MIT"
 capabilities = ["panes.read", "agents.start", "agents.prompt", "ui.toast", "ui.compose"]
 tags = ["review", "diff", "git", "agent", "checklist"]
 source = "plugins/reviewer"
+
+[[plugin]]
+id = "open-scenes"
+name = "Open Scenes"
+version = "0.1.0"
+description = "Sixteen painted scenes in layers that drift with the pointer, adapted from the theme-examples plugin of Anthropic (Apache-2.0)"
+author = "Anthropic, adapted for Cursio"
+license = "Apache-2.0"
+capabilities = ["places"]
+tags = ["scenes", "background", "pictures"]
+source = "plugins/open-scenes"

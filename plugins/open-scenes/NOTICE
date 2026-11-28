@@ -1,0 +1,20 @@
+Open Scenes
+
+The scenes of this plugin are adapted from the scenes of the theme-examples plugin of Anthropic.
+
+  Source:   https://github.com/anthropics/claude-plugins-official, the folder plugins/theme-examples (version 0.6.0)
+  Author:   Anthropic (support@anthropic.com)
+  Licence:  Apache License, Version 2.0. Its text is the file LICENSE of this folder, as it came with the source.
+
+Twelve of the fourteen scene files of that plugin are used (from classic.ts only the scene aurora, and none of its nine still pictures), and they give the sixteen scenes of this one: where a scene was made for a light window and for a dark one, each is a scene here.
+The names are theirs with the look added in brackets.
+
+What was changed (section 4(b) of the licence):
+
+  - Each of their scenes is a TypeScript function that returns an SVG whose motion is CSS. Here each function was run once, the SVG was settled at its first frame (at rest, in the colours
+    of one look of the window), rendered at 1920 by 1080 and written as WebP pictures. None of their code is in this folder or runs in Cursio: the window moves the pictures.
+  - Each scene was cut into two or three layers where its parts are clearly far and near, so that the layers move against one another with the pointer. The cuts are in
+    tools/render_open_scenes.py, with what each layer holds.
+  - The tool that does it, tools/render_open_scenes.py, is Cursio's own. It reads their files from a folder that is not part of this one, and it copies none of them.
+
+The licence text, as it came, is the file LICENSE. The scenes of this plugin stay under it; the rest of Cursio is under its own licence (see NOTICES.md at the root of the repository).

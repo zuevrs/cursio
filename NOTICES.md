@@ -41,6 +41,11 @@ The looks that come with Cursio are written out in `src/theme/schemes.rs`, each 
 - GitHub Dark: the colours of GitHub's [Primer](https://github.com/primer/github-vscode-theme) (MIT licence).
 - Slate (its id in the settings file is `material`): the dark palette of Material Theme by Mattia Astorino (Apache License 2.0), as the last open copy of its repository, [antfu/vsc-material-theme](https://github.com/antfu/vsc-material-theme), has it. The look is shown as Slate, and the name Material Theme is not used for it. (The project's first address, `material-theme/vsc-material-theme`, now leads to another repository with no licence file.)
 
+## Scenes that come with the app
+
+- Project Grounds (`plugins/project-grounds/`): the twelve painted scenes were drawn for Cursio by `plugins/project-grounds/tools/make_scenes.py` and are under the same licence as the code.
+- Open Scenes (`plugins/open-scenes/`): sixteen scenes adapted from the `theme-examples` plugin of [Anthropic](https://github.com/anthropics/claude-plugins-official) (version 0.6.0, Apache License 2.0). Each was drawn once as pictures and cut into layers; none of their code is in the app. The licence is in `plugins/open-scenes/LICENSE` as it came, `plugins/open-scenes/NOTICE` says what was changed, and the text of the Apache License 2.0 is given in full below, with the licences of the font.
+
 ## Files in the source that are not in the app
 
 `src/acp/schema/` holds two copies of the JSON schema of the [Agent Client Protocol](https://agentclientprotocol.com) (version 1, from `@agentclientprotocol/sdk` 2.6.0) and, beside them, the two older copies of 2.1.0, all unchanged. The protocol and its SDK are under the Apache License 2.0, the licence of their own repository, and the copies stay under it. Tests and the scripted build of Cursio read the two of 2.6.0 to check what Cursio says to an agent; the Mac app and the headless server do not hold any of them (`src/acp/schema/README.md` says why and how).
