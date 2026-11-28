@@ -285,7 +285,8 @@ pub struct Page {
 
 /// The text of a file that begins with the byte order mark of UTF-16, without the mark: `FF FE` is the little end first, which is how Windows PowerShell 5.1 writes a file with
 /// `>`, and `FE FF` the big end first. A letter that is half there at the end is left off, and a unit that stands for no letter is `U+FFFD`. None for a file with no such mark.
-fn utf16_of(bytes: &[u8]) -> Option<String> {
+/// The text search reads a file by this too (`text_find::scan_file`), so what the viewer shows and what the search finds are the same text.
+pub(crate) fn utf16_of(bytes: &[u8]) -> Option<String> {
     let big_end = match bytes.get(..2)? {
         [0xFF, 0xFE] => false,
         [0xFE, 0xFF] => true,
