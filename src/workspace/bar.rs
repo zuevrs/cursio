@@ -1241,6 +1241,9 @@ impl Workspace {
         // paints nothing of its own, so a fade of that ground over it is a second layer of the same tint on the first: each end of the strip had a band of another tone (b1891). There the
         // strip has no fade, and the list of all tabs (`tabs-all`) is what says that there are more.
         let fades = ground.a >= 0.999;
+        // What the fade ends in is what lies behind that end of the strip: the bar's ground, or, where the tabs stand in a capsule, the capsule's own fill (a band of the ground's tone at each end of it was
+        // paler than the capsule on a Light look and darker on a Dark one).
+        let fade_into = if capsules { strip_capsules::tabs_fill(&theme) } else { ground };
 
         let pad_left = if left > 0.0 {
             controls::LG
@@ -1429,8 +1432,8 @@ impl Workspace {
                                             div().absolute().top_0().bottom_0().left(px(shadow_room)).right(px(shadow_room)).child(mark)
                                         })),
                                 )
-                                .when(more_before && fades, |this| this.child(edge_fade(ground, true)))
-                                .when(more_after && fades, |this| this.child(edge_fade(ground, false))),
+                                .when(more_before && fades, |this| this.child(edge_fade(fade_into, true)))
+                                .when(more_after && fades, |this| this.child(edge_fade(fade_into, false))),
                         )
                 })
                 .when(hidden && build_strip, |this| {
