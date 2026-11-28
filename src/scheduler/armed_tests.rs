@@ -6,6 +6,9 @@ use super::*;
 use std::io::Read as _;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
+#[cfg(unix)]
+use crate::atomic_file::kit::{is_root as is_super_user};
+use crate::testkit::scratch::{names_in as entries};
 
 /// 2025-10-09 08:53:20 UTC.
 const T0: Unix = 1_760_000_000;
@@ -17,21 +20,8 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 
-/// The super-user writes where a folder says nobody may, so a refused write cannot be shown by one.
-#[cfg(unix)]
-fn is_super_user() -> bool {
-    // SAFETY: `geteuid` only reads the credentials of this process.
-    unsafe { libc::geteuid() == 0 }
-}
-
 fn table(names: usize, at: Unix) -> BTreeMap<String, Unix> {
     (0..names).map(|n| (format!("schedule-{n}"), at + n as Unix)).collect()
-}
-
-fn entries(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    names
 }
 
 #[test]

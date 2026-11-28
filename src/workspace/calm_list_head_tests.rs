@@ -14,7 +14,7 @@ use crate::chrome_buttons::{self, Place};
 use crate::config::TabsLayout;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::collections::BTreeMap;
-use std::time::Duration;
+use crate::testkit::steps::{settle_clock as settle};
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
@@ -47,14 +47,6 @@ fn open(cx: &mut TestAppContext, width: f32, layout: TabsLayout, hidden: Option<
     });
     settle(cx);
     (guard, handle, view)
-}
-
-/// Time passes for what eases in, and what was asked away from the window comes back.
-fn settle(cx: &mut TestAppContext) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
 }
 
 /// Every control that the last frame drew, by name: its left and top edge, its width and its height.

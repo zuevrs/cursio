@@ -8,7 +8,7 @@ use super::popover_kit::{click, drawn, window};
 use super::*;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::time::Duration;
+use crate::testkit::steps::settle;
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
@@ -23,14 +23,6 @@ fn open(cx: &mut TestAppContext) -> Scene {
     });
     settle(cx, handle);
     (guard, handle, view)
-}
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
 }
 
 /// The last tab is closed the way the window closes it, and the window is told that it is empty, as the shell tells it.

@@ -4,6 +4,7 @@
 use super::*;
 use crate::config::grid::{STATES, State};
 use crate::config_edit::{Pick, apply};
+use crate::testkit::small::{lines_of as keys};
 
 const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
 
@@ -61,11 +62,6 @@ fn the_key_of_a_state_is_its_word_and_tone_and_the_eight_words_are_all_different
     words.sort_unstable();
     words.dedup();
     assert_eq!(words.len(), 8, "{words:?}");
-}
-
-/// How many lines of the file are this key itself (a line of the template that is commented out is not).
-fn keys(text: &str, key: &str) -> usize {
-    text.lines().filter(|line| line.trim_start().starts_with(key)).count()
 }
 
 #[test]

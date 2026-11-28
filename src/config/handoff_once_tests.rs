@@ -2,16 +2,9 @@
 //! asks for the old way, where the pointer to the hand-off brief is sent at once. What an empty file says, what the file's words give, the line of the
 //! template where a person finds the key, and the row of `docs/REFERENCE.md` that tells it.
 use super::*;
+use crate::testkit::small::template_line;
 
 const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
-/// The template's own line for a flat key with its `# ` taken off, as a person uncomments it: it must be one line and parse.
-fn template_line(key: &str) -> String {
-    let lines: Vec<String> =
-        TEMPLATE.lines().filter(|line| line.starts_with(&format!("# {key} = "))).map(|line| format!("{}\n", &line[2..])).collect();
-    assert_eq!(lines.len(), 1, "the template has one line for {key}");
-    lines.concat()
-}
 
 #[test]
 fn a_switch_waits_for_the_person_until_the_file_asks_for_the_old_way() {

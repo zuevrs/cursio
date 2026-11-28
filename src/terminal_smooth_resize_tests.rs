@@ -9,7 +9,8 @@ use crate::view::TerminalView;
 use crate::wire::{PaneInfo, pane_info_for_test};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, size};
-use std::time::{Duration, Instant};
+use std::time::{Instant};
+use crate::testkit::small::ms;
 
 fn attached_pane(id: u32, cx: &mut TestAppContext) -> (Session, Entity<Terminal>) {
     let session = Session::connect(false).expect("a server inside the test");
@@ -19,10 +20,6 @@ fn attached_pane(id: u32, cx: &mut TestAppContext) -> (Session, Entity<Terminal>
     let terminal = cx.update(|cx| cx.new(|cx| Terminal::attach(&session, &info, palette, cx)));
     session.unregister(id);
     (session, terminal)
-}
-
-fn ms(n: u64) -> Duration {
-    Duration::from_millis(n)
 }
 
 /// The pane at a frame of `when`, 30 rows and `cols` columns of 8 by 16: whether its text had to be laid out again.

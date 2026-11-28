@@ -60,11 +60,6 @@ fn signed_in() -> Talk {
     talk
 }
 
-/// The id of the prompt that was sent last: what its end is told by.
-fn last_prompt(talk: &Talk) -> u64 {
-    talk.sent.iter().rev().find(|value| value["method"] == "session/prompt").and_then(|value| value["id"].as_u64()).expect("a prompt was sent")
-}
-
 /// The agent ends the turn that was asked for last.
 fn ends_with(talk: &mut Talk, reason: &str) {
     let id = last_prompt(talk);

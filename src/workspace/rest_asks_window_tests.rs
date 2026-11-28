@@ -47,6 +47,7 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
+use crate::testkit::small::user;
 
 /// A folder that need not exist: nothing here goes back to a session.
 const ROOT: &str = "/tmp/rest-asks-window-tests";
@@ -135,10 +136,6 @@ fn status(state: AgentState) -> PaneStatus {
         session: None,
         doing: None,
     }
-}
-
-fn user(text: &str) -> Event {
-    Event::User { text: text.into(), queued: false, files: Vec::new() }
 }
 
 /// A Thread of three rows whose turn is over: what a person leaves behind when they stop to read.

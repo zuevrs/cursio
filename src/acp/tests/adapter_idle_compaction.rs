@@ -66,10 +66,6 @@ fn says(talk: &mut Talk, text: &str) {
     talk.says(chat::Input::Say { text: text.into(), files: vec![] });
 }
 
-fn cancels(talk: &Talk) -> usize {
-    talk.sent_methods().iter().filter(|method| *method == "session/cancel").count()
-}
-
 /// What the window is told since it looked, kept by the Thread, and given back.
 fn hear(talk: &mut Talk, log: &mut chat::ChatLog) -> Vec<chat::Event> {
     let told = talk.heard();

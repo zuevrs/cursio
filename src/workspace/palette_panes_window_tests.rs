@@ -6,17 +6,8 @@ use super::popover_kit::window;
 use super::*;
 use crate::palette::goto::Kind;
 use crate::palette::Choice;
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::time::Duration;
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
+use crate::testkit::steps::{press_keys as press, settle};
 
 /// A window with the tabs `tabs`, each of the panes it lists in a row, the first tab in front; the pane 3 is called `quokka` by its person.
 fn open(cx: &mut TestAppContext, config: &str, tabs: &[&'static [PaneId]]) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
@@ -43,11 +34,6 @@ fn open(cx: &mut TestAppContext, config: &str, tabs: &[&'static [PaneId]]) -> (c
     .expect("the window is open");
     settle(cx, handle);
     (guard, handle, view)
-}
-
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
-    cx.simulate_keystrokes(handle, keys);
-    settle(cx, handle);
 }
 
 /// The panes that have a row in the one search, and the titles of those rows.

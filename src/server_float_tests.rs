@@ -4,20 +4,7 @@
 
 use super::light_tests::window;
 use super::*;
-
-/// What a window was told since it was last asked.
-fn heard(queue: &mpsc::Receiver<Frame>) -> Vec<Reply> {
-    queue
-        .try_iter()
-        .filter_map(|frame| {
-            let mut bytes = &frame[..];
-            match wire::read_raw(&mut bytes).ok()?.into_outgoing().ok()? {
-                wire::Outgoing::Reply(reply) => Some(reply),
-                _ => None,
-            }
-        })
-        .collect()
-}
+use super::light_tests::heard;
 
 #[test]
 fn a_pane_that_floats_says_so_in_what_the_server_says_of_it_and_one_that_does_not_says_nothing() {

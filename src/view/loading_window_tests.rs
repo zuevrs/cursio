@@ -9,6 +9,7 @@ use crate::theme::Appearance;
 use crate::wire::{PaneInfo, pane_info_for_test};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
+use crate::testkit::steps::wait;
 
 /// A window of one pane that was attached on a session of the Computer `machine` (of this Mac when there is none), and has been given no screen.
 fn open(cx: &mut TestAppContext, machine: Option<&str>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Terminal>) {
@@ -41,13 +42,6 @@ fn says_loading(cx: &mut TestAppContext, handle: AnyWindowHandle) -> bool {
         crate::probe::all().lines().any(|line| line.starts_with("terminal-loading: "))
     })
     .expect("the window is open")
-}
-
-/// Time goes by for the window's clock, the timers of the pane and the widgets' own.
-fn wait(cx: &mut TestAppContext, time: Duration) {
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
 }
 
 #[test]

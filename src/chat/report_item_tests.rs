@@ -3,17 +3,10 @@
 
 use super::*;
 use crate::wire::AgentState;
+use crate::testkit::small::{log_of as told};
 
 fn report(pane: u32, name: &str, state: AgentState, said: &str) -> Event {
     Event::Report { pane, name: name.into(), state, said: said.into() }
-}
-
-fn told(events: Vec<Event>) -> ChatLog {
-    let mut log = ChatLog::default();
-    for event in events {
-        log.apply(event);
-    }
-    log
 }
 
 #[test]

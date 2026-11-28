@@ -5,10 +5,8 @@
 
 use super::*;
 use crate::testkit::hostile;
-
-fn user(text: &str) -> Event {
-    Event::User { text: text.into(), queued: false, files: Vec::new() }
-}
+use crate::testkit::small::{log_of as told};
+use crate::testkit::small::user;
 
 fn hello(who: &str) -> Event {
     Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some(format!("session-of-{who}")) }
@@ -17,14 +15,6 @@ fn hello(who: &str) -> Event {
 /// A turn: the question, the answer and the end.
 fn turn(ask: &str, answer: &str) -> Vec<Event> {
     vec![user(ask), Event::Started, Event::Said { text: answer.into(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 1 }]
-}
-
-fn told(events: Vec<Event>) -> ChatLog {
-    let mut log = ChatLog::default();
-    for event in events {
-        log.apply(event);
-    }
-    log
 }
 
 fn authors(log: &ChatLog) -> Vec<String> {

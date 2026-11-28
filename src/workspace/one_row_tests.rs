@@ -18,7 +18,7 @@ use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::time::Duration;
+use crate::testkit::steps::{settle_clock as settle};
 
 /// The one gutter of a Mac's window, which is also the first card's distance from the window's top edge in one row (`design::GLASS_GUTTER`).
 const GUTTER: f32 = crate::design::GLASS_GUTTER;
@@ -55,14 +55,6 @@ fn open(cx: &mut TestAppContext, width: f32, layout: TabsLayout, hidden: Option<
     });
     settle(cx);
     (guard, handle, view)
-}
-
-/// Time passes for what eases in, and what was asked away from the window comes back.
-fn settle(cx: &mut TestAppContext) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
 }
 
 /// Every control that the last frame drew, by name: its left and top edge, its width and its height.

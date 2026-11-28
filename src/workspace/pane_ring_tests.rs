@@ -8,10 +8,7 @@ use crate::design::continuous::REACH;
 use crate::mark::Status;
 use crate::rail::Look;
 use crate::theme::{Theme, schemes};
-
-fn after(start: Instant, millis: u64) -> Instant {
-    start + Duration::from_millis(millis)
-}
+use crate::testkit::small::after;
 
 fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-3

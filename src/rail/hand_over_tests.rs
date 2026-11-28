@@ -2,11 +2,7 @@
 //! it goes.
 
 use super::hand_over::*;
-use std::time::Duration;
-
-fn ms(n: u64) -> Duration {
-    Duration::from_millis(n)
-}
+use crate::testkit::small::ms;
 
 /// Looks of the pointer as `(milliseconds, tile)`, with the card on tile `open`: the tiles the card was given, in order.
 fn given(open: Option<usize>, looks: &[(u64, Option<usize>)]) -> Vec<usize> {

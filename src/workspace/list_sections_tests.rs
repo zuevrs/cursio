@@ -13,7 +13,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, InputEvent as _, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
+use crate::testkit::steps::{press_keys as key, settle};
 
 // Numbers that no other test gives a pane.
 const FIRST: PaneId = 9660;
@@ -44,15 +44,6 @@ fn open(cx: &mut TestAppContext, sections: &[&str]) -> Opened {
     })
     .expect("the window is open");
     (guard, handle, workspace)
-}
-
-/// Lets the arrivals of the frame end, then draws the frame that has what they came to.
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
 }
 
 /// The id of the tab at `place`.
@@ -114,12 +105,6 @@ fn press_twice(cx: &mut TestAppContext, handle: AnyWindowHandle, heading: &str) 
 /// Types into the name that is being typed.
 fn type_name(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, text: &'static str) {
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.type_text(text, window, cx))).expect("the window is open");
-    settle(cx, handle);
-}
-
-/// A key that goes to what has the keyboard.
-fn key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
-    cx.simulate_keystrokes(handle, keys);
     settle(cx, handle);
 }
 

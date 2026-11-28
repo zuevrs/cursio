@@ -4,10 +4,7 @@ use super::glance::*;
 use super::hide::{self, Cause, Drawer};
 use super::reveal::{Pill, Zone};
 use std::time::{Duration, Instant};
-
-fn ms(n: u64) -> Duration {
-    Duration::from_millis(n)
-}
+use crate::testkit::small::ms;
 
 /// What the list's drawer is asked with: `held` says whether a glance (or a menu) holds it.
 fn drawer_at(held: bool) -> hide::Moment {

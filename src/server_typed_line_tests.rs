@@ -11,6 +11,7 @@ use super::power_cap::set_test_words;
 use super::typed_line::{Line, Typed, Writing};
 use super::*;
 use crate::plugin_proto::{ERR_REFUSED, HostCall};
+use super::light_tests::heard;
 
 /// The Manager (an agent's pane) and the plain shell where it types. The numbers are unusual: a pane's number is the key of stores that every test of the binary shares.
 const MANAGER: u32 = 3640;
@@ -48,20 +49,6 @@ fn refusal() -> String {
 
 fn plugin_refusal() -> String {
     "refused: a plugin that names no agent as its Manager starts only agents that ask before they act: plugin demo asked for full access; ask the user to start it".to_string()
-}
-
-/// Everything the window has been told since it was last asked.
-fn heard(queue: &mpsc::Receiver<Frame>) -> Vec<Reply> {
-    queue
-        .try_iter()
-        .filter_map(|frame| {
-            let mut bytes = &frame[..];
-            match wire::read_raw(&mut bytes).ok()?.into_outgoing().ok()? {
-                wire::Outgoing::Reply(reply) => Some(reply),
-                _ => None,
-            }
-        })
-        .collect()
 }
 
 /// The refusal of the cap in what the window was told, none where the piece was let through.

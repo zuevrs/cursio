@@ -25,6 +25,7 @@ use gpui_kit::{
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
+use crate::testkit::steps::{motion, send, settle_clock as settle};
 
 // ---- the geometry, with no window ----------------------------------------------------------------------------------------------------------
 
@@ -367,35 +368,9 @@ fn plain(cx: &mut TestAppContext, side: TabsSide) -> Scene {
     open(cx, Setup { width: 860.0, layout: TabsLayout::Vertical, hide: TabsHide::Never, side, panels: false })
 }
 
-/// Time passes for what eases in (the column that comes or goes), and what was asked away from the window comes back.
-fn settle(cx: &mut TestAppContext) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-}
-
 /// The window drawn once.
 fn draw(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
-
-/// What the system says about motion, as the window is told it (`widgets::moves()`): the flag is the process's, and a test that turns it holds the window lock.
-fn motion(cx: &mut TestAppContext, wanted: bool) -> bool {
-    let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(1));
-    loop {
-        cx.update(|cx| {
-            cx.set_reduce_motion(!wanted);
-            crate::widgets::follow_the_system(cx);
-        });
-        if crate::widgets::moves() == wanted {
-            return true;
-        }
-        if std::time::Instant::now() >= until {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
 }
 
 /// The window is made `width` points wide, and drawn again.
@@ -408,17 +383,6 @@ fn resize_to(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) {
     .expect("the window is open");
     settle(cx);
     draw(cx, handle);
-}
-
-/// Events through the window's real input path, and a frame after them.
-fn send(cx: &mut TestAppContext, handle: AnyWindowHandle, events: Vec<PlatformInput>) {
-    cx.update_window(handle, |_, window, cx| {
-        for event in events {
-            window.dispatch_event(event, cx);
-        }
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
 }
 
 fn here(x: f32, y: f32) -> gpui_kit::Point<gpui_kit::Pixels> {

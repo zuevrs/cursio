@@ -8,6 +8,7 @@ use crate::gitops::NoLink;
 use crate::palette::{Choice, Command};
 use crate::testkit::scratch::Scratch;
 use gpui_kit::TestAppContext;
+use crate::testkit::steps::clipboard;
 
 /// What a person's own git says, with an identity and with nothing of their settings.
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -40,10 +41,6 @@ fn project(name: &str) -> Option<(Scratch, PathBuf, String)> {
     git(&root, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
     std::fs::write(root.join("loose.txt"), "never committed\n").unwrap();
     Some((scratch, root, oid))
-}
-
-fn clipboard(cx: &mut TestAppContext) -> Option<String> {
-    cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
 }
 
 /// The command, and what is asked out of the way of the window comes back.

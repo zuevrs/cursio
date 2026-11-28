@@ -17,7 +17,7 @@ use crate::wire::AgentState;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext};
 use std::collections::BTreeMap;
-use std::time::Duration;
+use crate::testkit::steps::{settle_clock as settle};
 
 // Numbers that no other test gives a pane.
 const SHELL: PaneId = 9944;
@@ -59,14 +59,6 @@ fn open(cx: &mut TestAppContext, tweak: impl FnOnce(&mut Workspace) + 'static) -
     set(cx, &view, DONE, agent(AgentState::Done, None));
     settle(cx);
     (guard, handle, view)
-}
-
-/// Time passes for what eases in, and what was asked away from the window comes back.
-fn settle(cx: &mut TestAppContext) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
 }
 
 /// Every control that the last frame drew, by name: its left and top edge, its width and its height.

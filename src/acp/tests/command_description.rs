@@ -5,14 +5,6 @@
 
 use super::*;
 
-/// A conversation of a Thread, begun, with what the window was told so far taken away.
-fn thread() -> Talk {
-    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
-    talk.up();
-    talk.heard();
-    talk
-}
-
 /// What the window was told of what calls were for, as `(call, words)`.
 fn assigned(told: &[chat::Event]) -> Vec<(String, String)> {
     told.iter()

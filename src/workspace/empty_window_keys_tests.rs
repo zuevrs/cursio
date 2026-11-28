@@ -17,25 +17,16 @@ use crate::config::{AcpAgentConfig, Config, State};
 use crate::session::Session;
 use crate::shell::Shell;
 use crate::theme::Appearance;
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{Action, AnyWindowHandle, KeyContext, OwnedMenuItem, TestAppContext};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
-use std::time::Duration;
+use crate::testkit::steps::{press_keys as press, settle};
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// What the window told its shell, in words (the events that these keys make; the others are `other`).
 type Told = Rc<RefCell<Vec<String>>>;
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
 
 /// The window of the Workspace alone, with the app's own keys and menus, one tab of one stand-in pane, drawn once. `agent` is a stand-in
 /// that New Thread may start (the catalogue is only it).
@@ -97,11 +88,6 @@ fn listen(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Told {
         cx.subscribe(view, move |_, event: &WorkspaceEvent, _| log.borrow_mut().push(words_of(event))).detach();
     });
     told
-}
-
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
-    cx.simulate_keystrokes(handle, keys);
-    settle(cx, handle);
 }
 
 fn tabs(cx: &mut TestAppContext, view: &Entity<Workspace>) -> usize {

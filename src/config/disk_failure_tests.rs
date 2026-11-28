@@ -13,6 +13,9 @@ use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use crate::atomic_file::kit::is_root;
+use crate::testkit::scratch::names_in;
 
 fn layout(server_id: u64) -> State {
     State { server_id, ..State::default() }
@@ -27,20 +30,8 @@ fn heavy(server_id: u64) -> State {
     }
 }
 
-fn names_in(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    names
-}
-
 fn read_layout(path: &Path) -> State {
     serde_json::from_slice(&std::fs::read(path).unwrap()).expect("the file is a whole layout")
-}
-
-#[cfg(unix)]
-fn is_root() -> bool {
-    // SAFETY: geteuid takes nothing and cannot fail.
-    unsafe { libc::geteuid() == 0 }
 }
 
 /// A folder of the test's own that is opened again (mode 755) before it is taken away, whatever the test ends with.

@@ -5,10 +5,7 @@
 //! `spawn`, `agent start` and `tab new` take the folder from one place, `folder_given`.
 
 use super::*;
-
-fn words(list: &[&str]) -> Vec<String> {
-    list.iter().map(|word| word.to_string()).collect()
-}
+use crate::testkit::small::{strings as words};
 
 fn devbox() -> MachineConfig {
     MachineConfig { name: "devbox".into(), host: "me@devbox".into(), command: None, ssh_args: Vec::new(), watch: false }

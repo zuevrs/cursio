@@ -17,7 +17,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Bounds, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, Pixels, TestAppContext};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
-use std::time::Duration;
+use crate::testkit::steps::{motion, settle_clock};
 
 /// A place in the top band, where the pointer brings the pill.
 const IN_THE_BAND: (f32, f32) = (40.0, 20.0);
@@ -106,32 +106,6 @@ struct His {
     handle: AnyWindowHandle,
     ws: Entity<Workspace>,
     told: Rc<Told>,
-}
-
-/// What the system says about motion, as the window is told it (the flag is the process's: a test that turns it holds the window lock).
-fn motion(cx: &mut TestAppContext, wanted: bool) -> bool {
-    let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(1));
-    loop {
-        cx.update(|cx| {
-            cx.set_reduce_motion(!wanted);
-            crate::widgets::follow_the_system(cx);
-        });
-        if crate::widgets::moves() == wanted {
-            return true;
-        }
-        if std::time::Instant::now() >= until {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-/// Time passes for what eases in, and what was asked away from the window comes back.
-fn settle_clock(cx: &mut TestAppContext) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
 }
 
 fn his_window(cx: &mut TestAppContext) -> His {

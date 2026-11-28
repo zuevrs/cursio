@@ -10,6 +10,7 @@ use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;
+use crate::testkit::steps::clipboard;
 
 const LINE: &str = "session-menu-copy-markdown";
 
@@ -49,10 +50,6 @@ fn listen(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Rc<RefCell<Vec<S
         .detach();
     });
     told
-}
-
-fn clipboard(cx: &mut TestAppContext) -> Option<String> {
-    cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
 }
 
 /// The menu of the row at `ix` opened with the pointer on it and a press of its dots, and the names of its lines.

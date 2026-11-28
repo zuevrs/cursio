@@ -6,17 +6,7 @@
 
 use super::*;
 use crate::atomic_file::kit;
-
-/// `text` as the config file of a folder of its own, read the way the window reads it.
-fn load(name: &str, text: &str) -> (Config, Option<String>) {
-    let dir = kit::folder(name);
-    let path = dir.join("config.toml");
-    std::fs::write(&path, text).unwrap();
-    let read = Config::load_from(&path);
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "the file is not touched by being read");
-    let _ = std::fs::remove_dir_all(&dir);
-    read
-}
+use crate::testkit::small::{load_config as load};
 
 #[test]
 fn a_file_with_tabs_vertical_and_theme_3_is_read_with_tabs_vertical_and_theme_is_the_mistake() {

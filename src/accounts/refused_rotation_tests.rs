@@ -7,6 +7,8 @@ use super::*;
 use crate::atomic_file::kit;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
+#[cfg(unix)]
+use crate::atomic_file::kit::{is_root as is_super_user};
 
 /// What puts a folder that nobody may write in right again, so that the test's folder can be taken away even when an assertion fails.
 #[cfg(unix)]
@@ -17,13 +19,6 @@ impl Drop for Shut {
     fn drop(&mut self) {
         let _ = crate::os_fs::set_mode(&self.0, 0o755);
     }
-}
-
-/// The super-user writes where a folder says nobody may, so a refused write cannot be shown by one.
-#[cfg(unix)]
-fn is_super_user() -> bool {
-    // SAFETY: `geteuid` only reads the credentials of this process.
-    unsafe { libc::geteuid() == 0 }
 }
 
 fn active(base: &Path, product: Product) -> Option<String> {

@@ -9,27 +9,13 @@ use super::plus_door_tests::{right_press, top_of};
 use super::popover_kit::{click, drawn, window};
 use super::*;
 use crate::config::{EyeGroup, TabsLayout};
-use crate::wire::{AgentState, PaneStatus};
+use crate::wire::{AgentState};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
+use crate::testkit::small::{status as says};
 
 // Numbers that no other test gives a pane.
 const FIRST: PaneId = 9800;
-
-/// What the server says of a pane with an agent that is in this state.
-fn says(state: AgentState) -> PaneStatus {
-    PaneStatus {
-        state,
-        message: None,
-        serial: 1,
-        task: None,
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
-}
 
 /// The five tabs, in the order of the tabs: at work, finished, asking, at work, failed. The order by need is 2 (asks), 4 (failed), 1 (finished
 /// unseen), 0 and 3 (at work, in the order of the tabs).

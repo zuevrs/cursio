@@ -5,20 +5,7 @@
 use super::notes::{self, Author};
 use super::*;
 use crate::testkit::scratch;
-
-/// A name that is not text: half of a pair of UTF-16 letters where a Windows has one (its names are 16-bit), bytes of no letter where a Unix has.
-fn not_text() -> std::ffi::OsString {
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStringExt as _;
-        std::ffi::OsString::from_wide(&[0x68, 0xD800, 0x69])
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStringExt as _;
-        std::ffi::OsString::from_vec(b"h\xff\xfei".to_vec())
-    }
-}
+use crate::testkit::small::not_text;
 
 /// The folder of a project that is not text, and what a program is told it is.
 fn folder_that_is_not_text() -> (PathBuf, String) {

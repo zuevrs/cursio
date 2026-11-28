@@ -18,6 +18,8 @@ use crate::workspace::popover_kit as kit;
 use gpui_kit::test::TestWindowExt as _;
 #[cfg(unix)]
 use gpui_kit::{AnyWindowHandle, TestAppContext};
+#[cfg(unix)]
+use crate::testkit::steps::clipboard;
 
 /// What the button wears in each state: the ink of a button of a head at rest (the pointer not on the box), lit, and OFF.
 #[cfg(unix)]
@@ -69,11 +71,6 @@ fn wide_page(cx: &mut TestAppContext, base: PaneId, thread: bool) -> Wide {
     // A quarter of this window is the Browser's pane: a head of about a thousand holds the four tools.
     widen(cx, handle, 4000.0);
     (guard, handle, view, rx, peer, base + 2)
-}
-
-#[cfg(unix)]
-fn clipboard(cx: &mut TestAppContext) -> Option<String> {
-    cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
 }
 
 /// OFF is for no page: the ink of a button that cannot be used, the words of the tip that say why, a press that puts the keyboard in the address and says it in the foot.

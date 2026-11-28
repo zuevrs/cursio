@@ -2,6 +2,7 @@ use super::*;
 use crate::gitops::tests::Place;
 use serde_json::Value;
 use std::path::PathBuf;
+use crate::testkit::small::{strings as args};
 
 // ---- a log that is written by hand ----------------------------------------------------
 
@@ -472,10 +473,6 @@ fn a_project_with_no_commit_yet_is_an_error_that_says_so() {
 }
 
 // ---- through the command line --------------------------------------------------------
-
-fn args(words: &[&str]) -> Vec<String> {
-    words.iter().map(|word| word.to_string()).collect()
-}
 
 /// Runs `cursio git` in a project: how it ended, what it said, and what it complained of.
 fn cli(repo: &Path, words: &[&str]) -> (i32, String, String) {

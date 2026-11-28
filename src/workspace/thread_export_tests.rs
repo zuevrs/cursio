@@ -11,6 +11,7 @@ use crate::workspace::menus::{PaneMenuKind, pane_menu_lines};
 use crate::workspace::pane_view::HeaderMenuDo;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, ClipboardItem, TestAppContext};
+use crate::testkit::steps::clipboard;
 
 const LINE: &str = "copy-thread-markdown";
 
@@ -72,10 +73,6 @@ pub(super) fn keys_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pa
         let ws = workspace.read(cx);
         pane_menu_lines(PaneMenuKind::Head, ws.pane_facts(pane, PaneMenuKind::Head, cx)).groups.into_iter().flatten().map(|line| line.key).collect()
     })
-}
-
-fn clipboard(cx: &mut TestAppContext) -> Option<String> {
-    cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
 }
 
 fn put(cx: &mut TestAppContext, text: &str) {

@@ -53,15 +53,6 @@ fn tries(told: &[chat::Event]) -> Vec<(u32, u32, Option<u64>)> {
         .collect()
 }
 
-fn dones(told: &[chat::Event]) -> Vec<(chat::How, String)> {
-    told.iter()
-        .filter_map(|event| match event {
-            chat::Event::Done { how, words, .. } => Some((*how, words.clone())),
-            _ => None,
-        })
-        .collect()
-}
-
 const OVERLOADED: &str = "529 overloaded_error: Overloaded";
 
 #[test]

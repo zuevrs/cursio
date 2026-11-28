@@ -17,6 +17,7 @@ use gpui_kit::{
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
+pub(super) use crate::testkit::steps::{motion, send, settle_clock as settle};
 
 /// The one gutter of a Mac's window (`design::GLASS_GUTTER`): since design34 the window's margins are the window's own and not the style's, so the panes of these windows (every
 /// window of a test is a Mac's) begin the gutter of 8 from the window's edge in the Classic as they did in the Glass, where they used to begin the rim of 12.
@@ -133,14 +134,6 @@ pub(super) fn open_glass(cx: &mut TestAppContext, side: crate::config::TabsSide,
     (guard, handle, view)
 }
 
-/// Time passes for what eases in (the column that comes or goes), and what was asked away from the window comes back.
-pub(super) fn settle(cx: &mut TestAppContext) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-}
-
 /// What the window asks of its shell from now on: the settings that came out of it.
 pub(super) fn listen(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Rc<RefCell<Vec<Pick>>> {
     let picks: Rc<RefCell<Vec<Pick>>> = Rc::default();
@@ -237,36 +230,6 @@ pub(super) fn pass(cx: &mut TestAppContext, handle: AnyWindowHandle, ms: u64) {
     crate::widgets::advance_clock(time);
     cx.run_until_parked();
     draw(cx, handle);
-}
-
-/// What the system says about motion, as the window is told it, and what the widgets then say (`widgets::moves()`). The flag is the process's:
-/// a test that turns it holds the window lock (the `Scene`'s guard), and asks again for as long as another window's test turns it back.
-pub(super) fn motion(cx: &mut TestAppContext, wanted: bool) -> bool {
-    let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(1));
-    loop {
-        cx.update(|cx| {
-            cx.set_reduce_motion(!wanted);
-            crate::widgets::follow_the_system(cx);
-        });
-        if crate::widgets::moves() == wanted {
-            return true;
-        }
-        if std::time::Instant::now() >= until {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-/// One event through the window's real input path, and a frame after it.
-pub(super) fn send(cx: &mut TestAppContext, handle: AnyWindowHandle, events: Vec<PlatformInput>) {
-    cx.update_window(handle, |_, window, cx| {
-        for event in events {
-            window.dispatch_event(event, cx);
-        }
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
 }
 
 pub(super) fn here(x: f32, y: f32) -> gpui_kit::Point<gpui_kit::Pixels> {

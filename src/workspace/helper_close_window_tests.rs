@@ -7,9 +7,10 @@ use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::window;
 use super::*;
 use crate::config::HelpersClose;
-use crate::wire::{AgentState, PaneStatus};
+use crate::wire::{AgentState};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::time::Duration;
+use crate::testkit::small::{status as agent};
 
 // Numbers that no other test gives a pane: what the window knows of what an agent does is kept for each pane number for the whole run.
 const MANAGER: PaneId = 9301;
@@ -17,20 +18,6 @@ const HELPER: PaneId = 9302;
 const OTHER: PaneId = 9303;
 
 type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, crate::widgets::TestStepClockGuard);
-
-fn agent(state: AgentState) -> PaneStatus {
-    PaneStatus {
-        state,
-        message: None,
-        serial: 1,
-        task: None,
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
-}
 
 /// A window with the Manager in tab 0 (in front), then a tab for each of `helpers` (the panes of a tab are all started by the Manager) and one for each of `plain` (agents that no
 /// Manager started); the setting as asked.

@@ -7,6 +7,7 @@ use super::size::*;
 use super::*;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+use crate::testkit::small::{git_of, git_ok};
 
 /// A folder of its own for a test, empty.
 fn folder(name: &str) -> PathBuf {
@@ -231,25 +232,6 @@ fn what_is_cleared_is_a_part_of_what_a_task_is_given_and_leaves_out_the_reinstal
 }
 
 // ---- a Task, and the clearing --------------------------------------------------------------------------------------
-
-/// A git of the test's own: none of the user's settings are read or touched.
-fn git_of(dir: &Path, args: &[&str]) -> std::process::Output {
-    Command::new(disk::git().expect("git"))
-        .arg("-C")
-        .arg(dir)
-        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "init.defaultBranch=main"])
-        .args(args)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_SYSTEM", "/dev/null")
-        .output()
-        .unwrap()
-}
-
-fn git_ok(dir: &Path, args: &[&str]) -> String {
-    let said = git_of(dir, args);
-    assert!(said.status.success(), "{args:?}: {}", String::from_utf8_lossy(&said.stderr));
-    String::from_utf8_lossy(&said.stdout).trim().to_string()
-}
 
 /// A project with one commit (`file.txt` and a `.gitignore` that names `target`, `.next`, `node_modules` and `.venv`) and a Task made from it.
 /// Where there is no git, or it is refused its hooks folder (the sandbox of an agent), the test is told so, as `SKIPPED`, and the answer is `None`.

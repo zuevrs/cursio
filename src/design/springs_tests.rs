@@ -5,10 +5,7 @@ use super::springs::*;
 use crate::widgets;
 use std::f32::consts::PI;
 use std::time::{Duration, Instant};
-
-fn after(start: Instant, millis: u64) -> Instant {
-    start + Duration::from_millis(millis)
-}
+use crate::testkit::small::after;
 
 /// Whether two places are one to a thousandth of a point: a step that is asked for no time at all gives back what it was given, up to what
 /// adding and taking away a big target costs a float.

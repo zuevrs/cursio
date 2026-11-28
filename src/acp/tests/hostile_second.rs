@@ -86,10 +86,6 @@ fn request_of(message: &Value) -> Option<Value> {
     message.get("id").filter(|id| !id.is_null()).cloned()
 }
 
-fn cancels(talk: &Talk) -> usize {
-    talk.sent_methods().iter().filter(|method| *method == "session/cancel").count()
-}
-
 /// A Thread that was asked to load a session, whose agent has said what it can do and has not yet said it is done: the request is the last
 /// thing that was sent.
 fn replaying() -> (Talk, u64) {

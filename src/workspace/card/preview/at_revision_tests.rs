@@ -12,7 +12,7 @@ use crate::workspace::popover_kit::{click, drawn, window};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::process::Command;
-use std::time::Duration;
+pub(super) use crate::testkit::steps::settle;
 
 /// What a person's own git says, with an identity and with nothing of their settings.
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -84,15 +84,6 @@ pub(super) fn open(cx: &mut TestAppContext, root: &Path, changed: &[&str]) -> Op
     });
     settle(cx, handle);
     (guard, handle, view)
-}
-
-/// Time goes by a little, what was asked for out of the way of the window is done, and a frame is drawn.
-pub(super) fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
 }
 
 pub(super) fn with(cx: &mut TestAppContext, opened: &Opened, act: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>)) {

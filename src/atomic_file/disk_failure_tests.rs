@@ -11,22 +11,16 @@ use super::kit::{self, RENAME_FAILS};
 use super::*;
 #[cfg(unix)]
 use std::os::unix::ffi::OsStrExt as _;
+#[cfg(unix)]
+use crate::atomic_file::kit::is_root;
+use crate::testkit::scratch::names_in;
+#[cfg(unix)]
+use crate::testkit::small::mode_of;
 
 /// The whole path of the test that runs again in a child process of its own (`kit::run_child`).
 #[cfg(unix)]
 fn path_of(test: &str) -> String {
     format!("atomic_file::disk_failure_tests::{test}")
-}
-
-fn names_in(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    names
-}
-
-#[cfg(unix)]
-fn mode_of(path: &Path) -> u32 {
-    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
 
 fn why(error: &Error) -> String {
@@ -36,13 +30,6 @@ fn why(error: &Error) -> String {
 /// The words of the failure of a write to `path` as a line that holds the path tells it: Windows has no kind of its own for a name of more than 255 letters, and the path says it.
 fn why_at(path: &Path, error: &Error) -> String {
     crate::io_words::why_at(path, error)
-}
-
-/// Root is stopped by none of the modes below, so a test that needs one to stop a write has nothing to show.
-#[cfg(unix)]
-fn is_root() -> bool {
-    // SAFETY: geteuid takes nothing and cannot fail.
-    unsafe { libc::geteuid() == 0 }
 }
 
 /// The flags of a file on this Mac (`chflags`): `UF_IMMUTABLE` is what `chflags uchg` sets, and what no write and no rename may pass.

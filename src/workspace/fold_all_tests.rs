@@ -9,17 +9,8 @@ use super::*;
 use crate::config::{Config, State};
 use crate::session::Session;
 use crate::theme::Appearance;
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::time::Duration;
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
+use crate::testkit::steps::settle;
 
 /// A window with a tab for each of `projects` (its name; an empty one is a tab in no project), the first in front, with the app's keys.
 fn open(cx: &mut TestAppContext, projects: &[&str]) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {

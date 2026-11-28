@@ -6,6 +6,7 @@
 //! The words are the ones that the window showed. The two long ones were cut by the window's own ellipsis, so their lists here end where it cut them.
 
 use super::*;
+use crate::testkit::small::{said_event as said, user};
 
 const HINDSIGHT: &str = "xd://: mounted mcp__hindsight_capture_initiative, mcp__hindsight_diagnose, mcp__hindsight_ingest_document";
 const NODE_REPL: &str = "xd://: mounted mcp__node_repl_js, mcp__node_repl_js_add_node_module_dir, mcp__node_repl_js_reset";
@@ -25,14 +26,6 @@ fn note(text: &str) -> Event {
 /// A status that the bridge words as a thought of the line, on lines of its own and in brackets (`translate_event_to_acp`).
 fn thought(text: &str) -> Event {
     Event::Thought { text: format!("\n[{text}]\n") }
-}
-
-fn user(text: &str) -> Event {
-    Event::User { text: text.into(), queued: false, files: Vec::new() }
-}
-
-fn said(text: &str) -> Event {
-    Event::Said { text: text.into(), fresh: true }
 }
 
 /// The rows of the log that carry the raw words of a mount, whatever kind of row they are.

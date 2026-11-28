@@ -24,7 +24,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, ElementId, InputEvent as _, TestAppContext};
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::Duration;
+use crate::testkit::steps::{point_at, settle_clock as settle};
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
@@ -78,36 +78,10 @@ fn open(cx: &mut TestAppContext, width: f32, panes: &[PaneId], hidden: &[&str], 
     (guard, handle, view)
 }
 
-/// Time passes for what eases in, and what was asked away from the window comes back.
-fn settle(cx: &mut TestAppContext) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-}
-
 /// Every control that the last frame drew, by name: its left and top edge, its width and its height.
 fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [f32; 4]> {
     settle(cx);
     spots(cx, handle, "")
-}
-
-/// The pointer is at this point of the window, as a hand puts it, and the frames after it are drawn (what a head draws is decided by where the pointer is).
-fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
-    cx.update_window(handle, |_, window, cx| {
-        let _ = window.dispatch_event(
-            gpui_kit::MouseMoveEvent { position: gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y)), pressed_button: None, modifiers: Default::default() }.to_platform_input(),
-            cx,
-        );
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
 }
 
 /// A point of the head's own band, between its ends.

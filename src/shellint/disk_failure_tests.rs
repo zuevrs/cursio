@@ -5,12 +5,7 @@
 
 use super::*;
 use crate::atomic_file::kit;
-
-fn names_in(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    names
-}
+use crate::testkit::scratch::names_in;
 
 #[test]
 fn the_scratch_folder_of_a_program_that_was_cut_off_is_taken_away_at_the_next_install_and_no_other() {

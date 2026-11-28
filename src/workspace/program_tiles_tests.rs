@@ -6,8 +6,8 @@ use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::window;
 use super::*;
 use crate::mark::programs;
-use crate::wire::{AgentState, PaneStatus};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
+use crate::testkit::small::at_work;
 
 const PANE: PaneId = 61;
 const OTHER: PaneId = 62;
@@ -47,20 +47,6 @@ fn strip_pictures(cx: &mut TestAppContext, workspace: &Entity<Workspace>, leaves
         let ws = workspace.read(cx);
         ws.badges_told_by_program(leaves, &ws.agents(cx), cx).iter().map(|badge| picture(&badge.face)).collect()
     })
-}
-
-fn at_work() -> PaneStatus {
-    PaneStatus {
-        state: AgentState::Working,
-        message: None,
-        serial: 1,
-        task: None,
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
 }
 
 #[gpui_kit::test]

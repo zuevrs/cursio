@@ -3,6 +3,7 @@
 //! given the command of an agent whose card says that it comes back (`vendors::wake`), for a command nobody knows is never let go of.
 
 use super::*;
+use crate::testkit::small::log_of;
 
 /// A Claude Code Thread: its card says that it comes back from its session.
 fn claude() -> Options {
@@ -15,11 +16,6 @@ fn comes_back() -> Value {
 
 fn say(talk: &mut Talk, text: &str) {
     talk.says(chat::Input::Say { text: text.into(), files: Vec::new() });
-}
-
-/// The id of the prompt that was sent last: what its end is told by.
-fn last_prompt(talk: &Talk) -> u64 {
-    talk.sent.iter().rev().find(|value| value["method"] == "session/prompt").and_then(|value| value["id"].as_u64()).expect("a prompt was sent")
 }
 
 fn ends_turn(talk: &mut Talk) {
@@ -47,15 +43,6 @@ fn waiting_thread(options: Options, capabilities: Value) -> Talk {
     say(&mut talk, "hi");
     ends_turn(&mut talk);
     talk
-}
-
-/// The events as a window applies them, one log for what was told.
-fn log_of(told: Vec<chat::Event>) -> chat::ChatLog {
-    let mut log = chat::ChatLog::default();
-    for event in told {
-        log.apply(event);
-    }
-    log
 }
 
 fn fell_asleep(told: &[chat::Event]) -> bool {

@@ -11,6 +11,7 @@ use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext, point, px};
 use std::collections::BTreeMap;
+use crate::testkit::steps::wait;
 
 /// The prompt of a run of Cursio's own scripts: eight cells, and where the typing begins.
 const PROMPT: &str = "cursio> ";
@@ -195,13 +196,6 @@ fn point_to(pane: &Pane, cx: &mut TestAppContext, (x, y): (f32, f32)) {
         window.render_frame(cx);
     })
     .expect("the window is open");
-}
-
-/// Time goes by for the window's clock and for the tooltips' (a pointer that rests).
-fn wait(cx: &mut TestAppContext, time: Duration) {
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
 }
 
 #[gpui_kit::test]

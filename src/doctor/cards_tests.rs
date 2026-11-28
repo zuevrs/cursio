@@ -8,6 +8,7 @@ use crate::vendors::wake::Wake;
 use crate::vendors::{ToolsDoor, VendorId};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+use crate::testkit::small::{strings as args};
 
 fn agents() -> Vec<Value> {
     cards::document()["agents"].as_array().cloned().unwrap_or_default()
@@ -15,10 +16,6 @@ fn agents() -> Vec<Value> {
 
 fn keys_of(value: &Value) -> BTreeSet<String> {
     value.as_object().map(|object| object.keys().cloned().collect()).unwrap_or_default()
-}
-
-fn args(words: &[&str]) -> Vec<String> {
-    words.iter().map(|word| word.to_string()).collect()
 }
 
 #[test]

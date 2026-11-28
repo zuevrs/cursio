@@ -3,6 +3,7 @@
 use super::split_motion::{BoxKind, Slide, SplitMemory, asks_for_frame};
 use super::*;
 use crate::layout::{Axis, Node};
+use crate::testkit::small::after;
 
 const TAB: u64 = 7;
 
@@ -18,10 +19,6 @@ fn split(root: &Node, target: PaneId, new: PaneId, axis: Axis) -> Node {
     let mut next = root.clone();
     assert!(next.split(target, new, axis), "the pane {target} is in the tree");
     next
-}
-
-fn after(start: Instant, millis: u64) -> Instant {
-    start + Duration::from_millis(millis)
 }
 
 fn slide_of(memory: &SplitMemory, pane: PaneId) -> Option<Slide> {

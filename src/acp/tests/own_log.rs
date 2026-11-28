@@ -9,6 +9,7 @@ use crate::acp::engine::{failure_in_line, failure_in_text, failure_since, folder
 use crate::testkit::scratch::Scratch;
 use crate::vendors::own_log::OwnLog;
 use std::time::SystemTime;
+pub(super) use super::cancels;
 
 const WORDS: &str = "Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go";
 
@@ -355,19 +356,6 @@ pub(super) fn waiting(folder: &Path, command: Options) -> Talk {
     talk.heard();
     assert_eq!(prompts_sent(&talk), ["say hello"]);
     talk
-}
-
-pub(super) fn dones(told: &[chat::Event]) -> Vec<(chat::How, String)> {
-    told.iter()
-        .filter_map(|event| match event {
-            chat::Event::Done { how, words, .. } => Some((*how, words.clone())),
-            _ => None,
-        })
-        .collect()
-}
-
-pub(super) fn cancels(talk: &Talk) -> usize {
-    talk.sent_methods().iter().filter(|method| *method == "session/cancel").count()
 }
 
 /// Lets `by` pass, and the engine is ticked once.

@@ -10,9 +10,10 @@ use super::tab_gap::PULL_EVERY;
 use super::*;
 use crate::config::TabsLayout;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, Bounds, InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, TestAppContext, point};
+use gpui_kit::{AnyWindowHandle, Bounds, InputEvent as _, MouseButton, MouseUpEvent, Pixels, TestAppContext, point};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
+use crate::testkit::steps::{drag_to as glide, press_at as press};
 
 // Numbers that no other test gives a pane.
 const FIRST: PaneId = 9700;
@@ -66,25 +67,6 @@ fn ends(cx: &mut TestAppContext, view: &Entity<Workspace>) -> (f32, f32, f32) {
 /// How far the list is scrolled from its top, and how far it can be.
 fn scrolled(cx: &mut TestAppContext, view: &Entity<Workspace>) -> (f32, f32) {
     view.read_with(cx, |ws, _| (-f32::from(ws.sidebar.scroll.offset().y), f32::from(ws.sidebar.scroll.max_offset().y)))
-}
-
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
-    cx.update_window(handle, |_, window, cx| {
-        let event = MouseDownEvent { button: MouseButton::Left, position: point(gpui_kit::px(x), gpui_kit::px(y)), modifiers: Default::default(), click_count: 1, first_mouse: false };
-        window.dispatch_event(event.to_platform_input(), cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-}
-
-/// The pointer goes to the place with the button down, and a frame is drawn there.
-fn glide(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
-    cx.update_window(handle, |_, window, cx| {
-        let event = MouseMoveEvent { position: point(gpui_kit::px(x), gpui_kit::px(y)), pressed_button: Some(MouseButton::Left), modifiers: Default::default() };
-        window.dispatch_event(event.to_platform_input(), cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
 }
 
 fn release(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {

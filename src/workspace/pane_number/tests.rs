@@ -10,6 +10,7 @@ use crate::workspace::pane_view::HeaderMenuDo;
 use crate::workspace::popover_kit::window;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, ClipboardItem, TestAppContext};
+use crate::testkit::steps::clipboard;
 
 /// A window with one tab of three panes, side by side: the keyboard is in the first, 41.
 fn three_panes(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
@@ -18,11 +19,6 @@ fn three_panes(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindow
         tab_of(&mut ws, &[41, 42, 43], "numbers", window, cx);
         ws
     })
-}
-
-/// What the clipboard holds as text.
-fn clipboard(cx: &mut TestAppContext) -> Option<String> {
-    cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
 }
 
 /// Something the person copied a moment ago.

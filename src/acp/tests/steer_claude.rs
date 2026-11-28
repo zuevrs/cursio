@@ -9,6 +9,7 @@
 //! are the ones of the session that was recorded with the real adapter (`claude-0.99.0-steer.jsonl`, lines 31, 32, 172 and 173).
 
 use super::*;
+pub(super) use super::cancels;
 
 /// Line 172 of the recorded session: a steer with no turn at work, asking to be given the message back.
 const RECORDED_IDLE_STEER: &str = r#"{"jsonrpc":"2.0","id":6,"method":"_session/steering","params":{"sessionId":"S1","prompt":[{"type":"text","text":"Say NO."}],"_meta":{"steering":{"idleBehavior":"promptRequired"}}}}"#;
@@ -179,10 +180,6 @@ impl Adapter {
         self.settle();
         self.finish(talk);
     }
-}
-
-pub(super) fn cancels(talk: &Talk) -> usize {
-    talk.sent_methods().iter().filter(|method| *method == "session/cancel").count()
 }
 
 pub(super) fn steers(talk: &Talk) -> Vec<Value> {

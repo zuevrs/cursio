@@ -4,10 +4,7 @@
 use crate::control::{check_options, unknown_option};
 use crate::usage_of;
 use std::collections::{BTreeMap, BTreeSet};
-
-fn words(list: &[&str]) -> Vec<String> {
-    list.iter().map(|word| word.to_string()).collect()
-}
+use crate::testkit::small::{strings as words};
 
 /// The source of `control.rs` without its tests.
 fn control_source() -> &'static str {

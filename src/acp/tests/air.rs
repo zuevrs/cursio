@@ -88,15 +88,6 @@ fn suggestion_told(told: &[chat::Event]) -> Option<Option<String>> {
     })
 }
 
-fn notes(told: &[chat::Event]) -> Vec<(String, bool)> {
-    told.iter()
-        .filter_map(|event| match event {
-            chat::Event::Note { text, bad } => Some((text.clone(), *bad)),
-            _ => None,
-        })
-        .collect()
-}
-
 // ---- item 1: what is said in `initialize`
 
 #[test]

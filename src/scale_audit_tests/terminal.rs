@@ -8,23 +8,9 @@ use crate::lines::testing::Quiet;
 use crate::osc::{self, Taps};
 use crate::testkit::mutate::Rng;
 use crate::testkit::scale::{Grown, fixed, once};
-use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
-
-struct Size(usize, usize);
-
-impl Dimensions for Size {
-    fn total_lines(&self) -> usize {
-        self.1
-    }
-    fn screen_lines(&self) -> usize {
-        self.1
-    }
-    fn columns(&self) -> usize {
-        self.0
-    }
-}
+use crate::testkit::term::Size;
 
 /// The scrollback that the setting offers at most, and the one the rows hold their history in.
 const HISTORY: usize = 100_000;

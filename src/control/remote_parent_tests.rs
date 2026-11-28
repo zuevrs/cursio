@@ -8,10 +8,7 @@
 use super::*;
 use crate::server::{IdemEntry, IdemOutcome, check_idem_table};
 use std::collections::HashMap;
-
-fn words(list: &[&str]) -> Vec<String> {
-    list.iter().map(|word| word.to_string()).collect()
-}
+use crate::testkit::small::{strings as words};
 
 fn devbox() -> MachineConfig {
     MachineConfig { name: "devbox".into(), host: "me@devbox".into(), command: None, ssh_args: Vec::new(), watch: false }

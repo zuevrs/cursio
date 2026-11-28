@@ -12,15 +12,7 @@ use crate::tabs::tear;
 use crate::wire::AgentState;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, TestAppContext};
-use std::time::Duration;
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
+use crate::testkit::steps::settle;
 
 fn at(x: f32, y: f32) -> gpui_kit::Point<gpui_kit::Pixels> {
     gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y))

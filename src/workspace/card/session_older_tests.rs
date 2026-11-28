@@ -8,13 +8,7 @@ use super::*;
 use crate::workspace::notice::UNDO_LINE;
 use crate::workspace::popover_kit::{click, drawn, spots};
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
-
-/// Time goes by: the clock of the window's motion and the executor's, where the timers of the window are.
-fn wait(cx: &mut TestAppContext, time: Duration) {
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-}
+use crate::testkit::steps::wait;
 
 /// Five sessions of one agent, newest first. Each test names its own, for the marks file of a test run is one for the whole process.
 pub(super) fn five(prefix: &str) -> Vec<sessions::Past> {

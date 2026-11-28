@@ -10,6 +10,7 @@ use super::*;
 use crate::acp::omp_rpc::OmpRpcBridge;
 #[cfg(unix)]
 use crate::acp::omp_rpc::{resume_flag_of, resumed_command};
+use crate::testkit::small::strings;
 
 const ASKED: &str = "019a4c2e-7a31-7d11-8f41-5d2c0e8b1a77";
 
@@ -32,10 +33,6 @@ fn bad_notes(told: &[chat::Event]) -> Vec<String> {
 fn is_up_in(told: &[chat::Event], session: &str) -> bool {
     told.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, session: known, .. } if known.as_deref() == Some(session)))
         && told.iter().any(|event| matches!(event, chat::Event::Resumed { loaded: true, told: 2 }))
-}
-
-fn strings(words: &[&str]) -> Vec<String> {
-    words.iter().map(|word| word.to_string()).collect()
 }
 
 #[test]

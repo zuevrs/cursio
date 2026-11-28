@@ -4,22 +4,12 @@
 //! in the Thread, and the step that the tab list says the agent is at (`Doing`, `activity::of_items`), over a Thread that stands idle.
 
 use super::*;
-
-fn user(text: &str) -> Event {
-    Event::User { text: text.into(), queued: false, files: Vec::new() }
-}
+use crate::testkit::small::{log_of as told};
+use crate::testkit::small::user;
 
 /// A call as an agent tells it when it begins: the one that was cut had `sleep 300` for its title.
 fn began(id: &str, title: &str) -> Event {
     Event::ToolBegan { id: id.into(), title: title.into(), kind: "execute".into(), parent: None, agent: None, args: None }
-}
-
-fn told(events: Vec<Event>) -> ChatLog {
-    let mut log = ChatLog::default();
-    for event in events {
-        log.apply(event);
-    }
-    log
 }
 
 fn states_of_calls(log: &ChatLog) -> Vec<ToolState> {

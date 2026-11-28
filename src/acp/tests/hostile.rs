@@ -34,10 +34,6 @@ pub(super) fn dones(told: &[chat::Event]) -> usize {
     told.iter().filter(|event| matches!(event, chat::Event::Done { .. })).count()
 }
 
-fn cancels(talk: &Talk) -> usize {
-    talk.sent_methods().iter().filter(|method| *method == "session/cancel").count()
-}
-
 /// How many times the agent was given an answer to its request `id`.
 pub(super) fn answers_to(talk: &Talk, id: &Value) -> usize {
     talk.sent.iter().filter(|sent| sent.get("method").is_none() && sent["id"] == *id).count()

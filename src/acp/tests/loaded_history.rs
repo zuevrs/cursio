@@ -3,6 +3,7 @@
 //! turn. `ChatLog::history` is how many items that told, so that the Thread can read the turns in it as over (`chat_ui::list_slots`).
 
 use super::*;
+use crate::testkit::small::log_of;
 
 /// The Thread that was found open in the window of the owner (`fix28_loaded_runs_fold`): a sentence, three pages, eighteen commands and the
 /// answer, told by an agent that loads its sessions.
@@ -17,15 +18,6 @@ fn his_session(talk: &mut Talk) {
     }
     in_session(talk, "sess-9", said("All of it is done."));
     talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {}}));
-}
-
-/// The events as a window applies them, one log for what was told.
-fn log_of(told: Vec<chat::Event>) -> chat::ChatLog {
-    let mut log = chat::ChatLog::default();
-    for event in told {
-        log.apply(event);
-    }
-    log
 }
 
 #[test]

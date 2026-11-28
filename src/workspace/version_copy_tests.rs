@@ -7,6 +7,7 @@ use super::*;
 use crate::palette::Command;
 use gpui_kit::{ClipboardItem, TestAppContext};
 use std::{cell::RefCell, rc::Rc};
+use crate::testkit::steps::clipboard;
 
 fn told(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (Rc<RefCell<Vec<String>>>, gpui_kit::Subscription) {
     let heard = Rc::new(RefCell::new(Vec::<String>::new()));
@@ -19,10 +20,6 @@ fn told(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (Rc<RefCell<V
         })
     });
     (heard, listening)
-}
-
-fn clipboard(cx: &mut TestAppContext) -> Option<String> {
-    cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
 }
 
 #[gpui_kit::test]

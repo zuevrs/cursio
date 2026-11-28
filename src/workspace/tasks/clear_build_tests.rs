@@ -7,13 +7,13 @@ use super::*;
 use crate::palette::{Choice, Command};
 use std::fs;
 use crate::testkit::scratch::Scratch;
-use crate::wire::{AgentState, PaneStatus};
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::{spots, window};
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 use std::cell::RefCell;
 use std::process::Command as Process;
 use std::rc::Rc;
+use crate::testkit::small::working;
 
 /// The pane that stands in the project, and the one that stands in the task.
 const IN_PROJECT: PaneId = 50;
@@ -108,20 +108,6 @@ fn press(cx: &mut TestAppContext, window: &Opened) {
 
 fn drawn(cx: &mut TestAppContext, window: &Opened) -> Vec<String> {
     spots(cx, window.handle, "worktree-").into_keys().collect()
-}
-
-fn working() -> PaneStatus {
-    PaneStatus {
-        state: AgentState::Working,
-        message: Some("Running tests".to_string()),
-        serial: 1,
-        task: Some("Fix the build".to_string()),
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
 }
 
 #[gpui_kit::test]

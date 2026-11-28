@@ -6,14 +6,6 @@ use super::*;
 use crate::acp::omp_rpc::OmpRpcBridge;
 use crate::acp::wire::Message;
 
-fn omp_thread() -> Talk {
-    let mut talk = Talk::new(Options { omp_rpc: true, ..chatty() });
-    up_with(&mut talk, omp_capabilities());
-    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": omp_session("anthropic/claude-sonnet-4-5", "auto", &["low", "high"], "default")}));
-    talk.heard();
-    talk
-}
-
 /// The `type` of each command that went to omp.
 fn types(lines: &[String]) -> Vec<String> {
     lines.iter().filter_map(|line| serde_json::from_str::<Value>(line).ok()).filter_map(|value| value["type"].as_str().map(str::to_string)).collect()

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::testkit::scratch::Scratch;
+use crate::testkit::small::{strings as words};
 
 /// A plugin folder of the test's own, with these files in it.
 fn plugin(files: &[(&str, &str)]) -> Scratch {
@@ -14,10 +15,6 @@ fn plugin(files: &[(&str, &str)]) -> Scratch {
         std::fs::write(path, text).unwrap();
     }
     dir
-}
-
-fn words(list: &[&str]) -> Vec<String> {
-    list.iter().map(|word| word.to_string()).collect()
 }
 
 /// The pin of the program that `run` names in `dir`: there is one, and no cap was passed.

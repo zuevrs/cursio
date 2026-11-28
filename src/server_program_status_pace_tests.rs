@@ -6,13 +6,10 @@
 use super::program_voice_tests::{b64, hook_asks, print, rail, say, seat, serial, source};
 use super::*;
 use std::time::Duration;
+use crate::testkit::small::ms;
 
 /// A pane's number is the key of stores that every test of the binary shares, so these are unusual ones (the tests of `program_voice_tests` take 4701 up).
 const PANE: u32 = 4751;
-
-fn ms(n: u64) -> Duration {
-    Duration::from_millis(n)
-}
 
 /// The watcher's pass over the pane at `at`: it tells a word that a gap held back, as `watch_panes` does.
 fn watch(server: &Server, pane: &Pane, at: Instant) {

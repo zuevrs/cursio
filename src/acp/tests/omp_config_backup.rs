@@ -6,9 +6,10 @@
 use crate::acp::omp_rpc::{OmpModelConfig, with_test_omp_agent_dir};
 use crate::sessions::Product;
 use crate::vendors::omp::{omp_folder, try_omp_role_slash, with_test_omp_env};
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
+use crate::testkit::scratch::names_in;
+#[cfg(unix)]
+use crate::testkit::small::mode_of;
 
 const COPY: &str = "config.yml.cursio-backup";
 
@@ -25,17 +26,6 @@ fn folder(name: &str) -> PathBuf {
 
 fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|why| panic!("{} cannot be read: {why}", path.display()))
-}
-
-#[cfg(unix)]
-fn mode_of(path: &Path) -> u32 {
-    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
-}
-
-fn names_in(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    names
 }
 
 #[test]

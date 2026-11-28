@@ -11,9 +11,9 @@ use super::restart::{NOT_A_SHELL, OLDER_SERVER};
 use super::*;
 use crate::mark::Mark;
 use crate::palette::{Choice, Command};
-use crate::wire::{AgentState, PaneStatus};
 use gpui_kit::TestAppContext;
 use std::time::Duration;
+use crate::testkit::small::working;
 
 /// What the server tells a window of a shell that it started in the place of the pane `from`.
 fn restarted(id: PaneId, from: PaneId) -> PaneInfo {
@@ -29,20 +29,6 @@ fn quiet(ws: &mut Workspace, id: PaneId) {
 
 fn at() -> gpui_kit::Point<gpui_kit::Pixels> {
     gpui_kit::point(gpui_kit::px(300.0), gpui_kit::px(200.0))
-}
-
-fn working() -> PaneStatus {
-    PaneStatus {
-        state: AgentState::Working,
-        message: Some("Running tests".to_string()),
-        serial: 1,
-        task: Some("Fix the build".to_string()),
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
 }
 
 /// Puts `program` in front of the shell of the pane `id`, as the window learns it from the server.

@@ -16,6 +16,7 @@ use std::process::Child;
 use std::process::{Command, Stdio};
 #[cfg(unix)]
 use std::sync::{Arc, Mutex};
+use crate::testkit::small::{strings as said};
 
 /// The width of a pane that no window has looked at (`server::UNSEEN_SIZE`).
 const COLUMNS: usize = 110;
@@ -619,10 +620,6 @@ fn what_is_typed_is_one_line_that_ends_with_return() {
 }
 
 // ---- the verb ------------------------------------------------------------------------------------------------------------------------------
-
-fn said(words: &[&str]) -> Vec<String> {
-    words.iter().map(|word| word.to_string()).collect()
-}
 
 #[test]
 fn run_is_one_of_the_verbs_that_work_panes() {

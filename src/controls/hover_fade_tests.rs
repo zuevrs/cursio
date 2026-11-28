@@ -5,10 +5,7 @@ use super::hover_fade::Wash;
 use crate::design::springs::{self, Glide};
 use crate::widgets;
 use std::time::{Duration, Instant};
-
-fn after(start: Instant, millis: u64) -> Instant {
-    start + Duration::from_millis(millis)
-}
+use crate::testkit::small::after;
 
 /// How long the move from clear to whole takes to be over.
 fn run() -> Duration {

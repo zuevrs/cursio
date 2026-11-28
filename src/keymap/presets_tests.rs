@@ -7,6 +7,7 @@ use super::presets::{self, ALL, CURSIO, GHOSTTY, KITTY, Plan, PrefixMove, TMUX};
 use super::table::{ROWS, row_of};
 use crate::config::{Config, KeysConfig};
 use crate::config_edit::{self, Pick};
+use crate::testkit::small::{strings as words_of};
 
 fn words(tokens: &[Token]) -> Vec<String> {
     tokens.iter().map(Token::unparse).collect()
@@ -68,10 +69,6 @@ fn ghostty_changes_nothing_because_cursio_has_all_its_keys() {
     let plan = presets::plan(&GHOSTTY, &own);
     assert_eq!(plan.moves.iter().map(|one| one.row.id).collect::<Vec<_>>(), ["close-tab"]);
     assert_eq!(gained(&plan, "close-tab"), ["alt-cmd-w"]);
-}
-
-fn words_of(list: &[&str]) -> Vec<String> {
-    list.iter().map(|word| word.to_string()).collect()
 }
 
 #[test]

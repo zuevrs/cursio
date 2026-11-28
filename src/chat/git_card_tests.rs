@@ -4,6 +4,8 @@
 
 use super::*;
 use crate::gitops::turn::{Made, Turn};
+use crate::testkit::small::log_of;
+use crate::testkit::small::user;
 
 fn made(oid: &str, subject: &str) -> Made {
     Made { oid: oid.repeat(40), short: oid.repeat(7), subject: subject.to_string(), files: 2, added: 4, removed: 1 }
@@ -18,10 +20,6 @@ fn row(root: &str, oid: &str) -> GitRow {
         pushing: false,
         rejected: None,
     })
-}
-
-fn user(text: &str) -> Event {
-    Event::User { text: text.into(), queued: false, files: Vec::new() }
 }
 
 fn done(how: How) -> Event {
@@ -44,14 +42,6 @@ fn kinds(log: &ChatLog) -> Vec<&'static str> {
             _ => "other",
         })
         .collect()
-}
-
-fn log_of(events: Vec<Event>) -> ChatLog {
-    let mut log = ChatLog::default();
-    for event in events {
-        log.apply(event);
-    }
-    log
 }
 
 #[test]

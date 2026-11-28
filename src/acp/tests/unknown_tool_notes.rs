@@ -29,13 +29,6 @@ fn call(talk: &mut Talk, id: &str, name: &str, status: &str, said: &str) {
         "content": [{"type": "content", "content": {"type": "text", "text": said}}]}));
 }
 
-fn thread() -> Talk {
-    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
-    talk.up();
-    talk.heard();
-    talk
-}
-
 #[test]
 fn a_tool_that_the_agent_has_not_got_is_said_in_one_quiet_note_under_its_row_and_the_row_is_left_as_the_agent_made_it() {
     let mut talk = thread();

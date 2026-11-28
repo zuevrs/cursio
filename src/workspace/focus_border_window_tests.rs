@@ -8,6 +8,7 @@ use super::*;
 use crate::config::{FocusBorderAnimation, FocusBorderColor, FocusBorderStrength};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::time::Duration;
+use crate::testkit::steps::{wait as pass};
 
 fn open(
     cx: &mut TestAppContext,
@@ -48,13 +49,6 @@ fn go_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspa
         })
     })
     .expect("the window is open");
-}
-
-/// The line moves on the motion clock, which in a test is pinned: it moves only by this.
-fn pass(cx: &mut TestAppContext, time: Duration) {
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
 }
 
 fn lines(cx: &mut TestAppContext, handle: AnyWindowHandle) -> std::collections::BTreeMap<String, [f32; 4]> {

@@ -21,9 +21,10 @@ use crate::notices::Notice;
 use crate::vendors::VendorId;
 use crate::wire::{AgentState, PaneStatus};
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, ElementId, InputEvent as _, TestAppContext};
+use gpui_kit::{AnyWindowHandle, ElementId, TestAppContext};
 use std::sync::Arc;
 use std::time::Duration;
+use crate::testkit::steps::point_at;
 
 /// A failure that is no limit: a refusal of the agent's provider.
 const REFUSED: &str = "Error: the provider refused the request";
@@ -201,24 +202,6 @@ fn put(cx: &mut TestAppContext, scene: &Scene, card: Card, told: Told) {
         .expect("the window is open");
     }
     settle(cx, scene.handle);
-}
-
-/// The pointer is at this point of the window, as a hand puts it, and the frames after it are drawn (what a head draws is decided by where the pointer is).
-fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
-    cx.update_window(handle, |_, window, cx| {
-        let _ = window.dispatch_event(
-            gpui_kit::MouseMoveEvent { position: gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y)), pressed_button: None, modifiers: Default::default() }.to_platform_input(),
-            cx,
-        );
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
 }
 
 /// A point of the body of the pane, well under its head.

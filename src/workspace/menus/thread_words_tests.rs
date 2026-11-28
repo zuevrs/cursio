@@ -10,6 +10,7 @@ use crate::workspace::popover_kit::{arrived, spots, window};
 use crate::workspace::*;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, ClipboardItem, MouseButton, TestAppContext};
+use crate::testkit::steps::clipboard;
 
 /// What the answer of the first Thread says besides its first words, and what a test looks for in what was selected.
 const ASKED_ABOUT: &str = "calls it twice";
@@ -164,10 +165,6 @@ fn line_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId)
 fn sent_to(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) -> String {
     let sent = cx.update(|cx| workspace.read(cx).panes[&pane].terminal.read(cx).written_bytes());
     String::from_utf8_lossy(&sent.concat()).into_owned()
-}
-
-fn clipboard(cx: &mut TestAppContext) -> Option<String> {
-    cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
 }
 
 const BEFORE: &str = "what was copied before";

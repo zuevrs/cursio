@@ -5,9 +5,8 @@
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::window;
 use super::*;
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::time::Duration;
+use crate::testkit::steps::settle;
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
@@ -28,14 +27,6 @@ fn open(cx: &mut TestAppContext) -> Scene {
     .expect("the window is open");
     settle(cx, handle);
     (guard, handle, view)
-}
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
 }
 
 /// What the server says when a program names pane 1 (`cursio name 1 NAME`), or takes its name away.

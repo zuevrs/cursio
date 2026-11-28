@@ -9,20 +9,11 @@ use super::popover_kit::window;
 use super::*;
 use crate::chat::{Event, How};
 use crate::sessions::Product;
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::time::Duration;
+use crate::testkit::steps::settle;
 
 /// The pane that shows the Thread.
 const PANE: PaneId = 94;
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
 
 /// A window with one tab whose pane runs a Thread of Claude Code that ended a turn in a rate limit, on this computer or on another one
 /// (the window says which before the Thread is made, as the window of a Computer is made on it). Nothing is started.

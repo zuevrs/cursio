@@ -11,7 +11,7 @@ use crate::atomic_file::kit;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 #[cfg(unix)]
-use std::path::Path;
+use crate::testkit::scratch::names_in;
 
 /// A log that has grown past its bound, a line of its own for each thing that was done.
 #[cfg(unix)]
@@ -23,13 +23,6 @@ fn a_long_log() -> String {
         n += 1;
     }
     text
-}
-
-#[cfg(unix)]
-fn names_in(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    names
 }
 
 #[cfg(unix)]

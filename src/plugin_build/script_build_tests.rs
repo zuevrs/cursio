@@ -3,10 +3,7 @@
 
 use super::*;
 use crate::testkit::scratch::Scratch;
-
-fn argv(words: &[&str]) -> Vec<String> {
-    words.iter().map(|word| word.to_string()).collect()
-}
+use crate::testkit::small::{strings as argv};
 
 #[test]
 fn a_plugin_with_no_build_line_and_no_cargo_toml_has_nothing_to_build_and_nothing_is_written() {

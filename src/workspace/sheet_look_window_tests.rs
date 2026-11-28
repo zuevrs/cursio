@@ -10,7 +10,8 @@ use crate::config::{PaneSurface, SheetLines};
 use crate::design::continuous::Radii;
 use crate::layout::Rect;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, TestAppContext, point};
+use gpui_kit::{AnyWindowHandle, TestAppContext};
+use crate::testkit::steps::{drag_to, press_at as press, release_at as release};
 
 /// The panes of the tests. Their numbers are far from the small ones that a new pane is given by the test server, which a stand-in pane must not share.
 const A: PaneId = 101;
@@ -142,33 +143,6 @@ fn the_lines_run_on_through_the_ground_to_the_edge_only_when_asked_to(cx: &mut T
     choose(cx, handle, &view, |config| config.sheet_lines = SheetLines::BetweenPanes);
     let back = spots(cx, handle, "sheet-line-")["sheet-line-0"];
     assert!(near(back[1], between[1]) && near(back[3], between[3]), "and the choice goes back: {back:?} against {between:?}");
-}
-
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
-    cx.update_window(handle, |_, window, cx| {
-        let event = MouseDownEvent { button: MouseButton::Left, position: point(gpui_kit::px(x), gpui_kit::px(y)), modifiers: Default::default(), click_count: 1, first_mouse: false };
-        window.dispatch_event(event.to_platform_input(), cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-}
-
-fn drag_to(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
-    cx.update_window(handle, |_, window, cx| {
-        let event = MouseMoveEvent { position: point(gpui_kit::px(x), gpui_kit::px(y)), pressed_button: Some(MouseButton::Left), modifiers: Default::default() };
-        window.dispatch_event(event.to_platform_input(), cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-}
-
-fn release(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
-    cx.update_window(handle, |_, window, cx| {
-        let event = MouseUpEvent { button: MouseButton::Left, position: point(gpui_kit::px(x), gpui_kit::px(y)), modifiers: Default::default(), click_count: 1 };
-        window.dispatch_event(event.to_platform_input(), cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
 }
 
 #[gpui_kit::test]

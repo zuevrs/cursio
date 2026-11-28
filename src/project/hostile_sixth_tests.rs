@@ -5,20 +5,7 @@
 
 use super::*;
 use crate::testkit::scratch::Scratch;
-
-/// A name that is not text: half of a pair of UTF-16 letters where a Windows has one (its names are 16-bit), bytes of no letter where a Unix has.
-fn not_text() -> std::ffi::OsString {
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStringExt as _;
-        std::ffi::OsString::from_wide(&[0x68, 0xD800, 0x69])
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStringExt as _;
-        std::ffi::OsString::from_vec(b"h\xff\xfei".to_vec())
-    }
-}
+use crate::testkit::small::not_text;
 
 #[test]
 fn a_file_in_a_folder_whose_name_is_not_text_is_listed_under_that_folder_and_not_as_a_file_of_the_folder_above() {

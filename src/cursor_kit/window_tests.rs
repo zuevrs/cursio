@@ -11,6 +11,7 @@ use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px};
 use std::time::Duration;
+use crate::testkit::small::ms;
 
 /// One quad that the window was given inside the cell of the cursor, in points.
 #[derive(Clone, Debug, PartialEq)]
@@ -306,10 +307,6 @@ fn a_program_that_hides_the_cursor_is_believed_whatever_shape_is_set(cx: &mut Te
         let seen = pane.cursor_quads(cx);
         assert!(seen.is_empty(), "{shape:?}: the program hid the cursor: {seen:?}");
     }
-}
-
-fn ms(n: u64) -> Duration {
-    Duration::from_millis(n)
 }
 
 /// Time goes by: the executor's clock (the blink's own) and the motion clock, and what was due is run.

@@ -5,6 +5,7 @@ use super::*;
 use crate::config::{Config, ThemeChoice};
 use crate::config_edit::Pick;
 use std::path::PathBuf;
+use crate::testkit::small::{strings as words};
 
 fn said(args: &[&str], file: &Path) -> (i32, String, String) {
     let args: Vec<String> = args.iter().map(|word| word.to_string()).collect();
@@ -21,10 +22,6 @@ fn file_in(name: &str) -> PathBuf {
 
 fn entry(id: &str) -> Entry {
     lookup(id).unwrap_or_else(|| panic!("no setting {id}"))
-}
-
-fn words(list: &[&str]) -> Vec<String> {
-    list.iter().map(|word| word.to_string()).collect()
 }
 
 /// The value a template line shows, as a person would type it after `set ID`.

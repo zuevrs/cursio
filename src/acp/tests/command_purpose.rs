@@ -7,14 +7,6 @@
 use super::*;
 use crate::chat::{ChatLog, Item};
 
-/// A conversation of a Thread, begun, with what the window was told so far taken away.
-fn thread() -> Talk {
-    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
-    talk.up();
-    talk.heard();
-    talk
-}
-
 /// The Thread that the window keeps of what it was told.
 fn log_of(told: Vec<chat::Event>) -> ChatLog {
     let mut log = ChatLog::default();

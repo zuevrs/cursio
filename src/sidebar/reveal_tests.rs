@@ -4,11 +4,8 @@
 //! `zone_rex_tests`.
 
 use super::reveal::*;
-use std::time::{Duration, Instant};
-
-fn ms(n: u64) -> Duration {
-    Duration::from_millis(n)
-}
+use std::time::{Instant};
+use crate::testkit::small::ms;
 
 /// The capsule of the window's own buttons for the size that a window which cannot be asked takes (12 across on a pitch of 20), in real points.
 fn usual() -> Option<f32> {

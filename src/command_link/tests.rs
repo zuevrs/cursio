@@ -9,6 +9,8 @@ use crate::testkit::stage;
 use std::os::unix::fs::PermissionsExt;
 #[cfg(unix)]
 use crate::os_fs::symlink;
+#[cfg(unix)]
+use crate::atomic_file::kit::is_root;
 
 /// A scratch home with Cursio in its `Applications` folder, and folders to put the link in (a Windows has the same things to put in its home, and the same program to link, as a file).
 struct Mac {
@@ -46,13 +48,6 @@ impl Mac {
     fn target(dir: &Path) -> Option<PathBuf> {
         std::fs::read_link(dir.join(COMMAND)).ok()
     }
-}
-
-// Stays on Unix: the account that a folder's mode bits do not shut out is the superuser, which a Windows account is not.
-#[cfg(unix)]
-fn is_root() -> bool {
-    // SAFETY: `geteuid` cannot fail.
-    unsafe { libc::geteuid() == 0 }
 }
 
 // Stays on Unix: a symbolic link is made, which Windows allows only with Developer Mode or to an administrator (the twin `a_link_that_a_windows_may_not_make_is_said_with_its_reason_and_the_line_to_run_it_by_hand` says what a Windows does).

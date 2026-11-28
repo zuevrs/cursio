@@ -12,6 +12,7 @@ use crate::testkit::scratch::Scratch;
 use std::os::unix::fs::PermissionsExt as _;
 #[cfg(unix)]
 use crate::os_fs::symlink;
+use crate::testkit::small::{places, put_at};
 
 const AGENT: &str = "Cursor Agent";
 
@@ -124,43 +125,6 @@ fn what_an_agent_said_it_has_is_read_whatever_the_file_that_keeps_it_has_become(
         });
     }
     matrix.end();
-}
-
-/// Every place in a value, as the way to it.
-fn places(value: &Value, here: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
-    out.push(here.clone());
-    match value {
-        Value::Object(map) => {
-            for (key, inner) in map {
-                here.push(key.clone());
-                places(inner, here, out);
-                here.pop();
-            }
-        }
-        Value::Array(items) => {
-            for (index, inner) in items.iter().enumerate() {
-                here.push(index.to_string());
-                places(inner, here, out);
-                here.pop();
-            }
-        }
-        _ => {}
-    }
-}
-
-fn put_at(value: &mut Value, way: &[String], new: Value) {
-    let Some((first, rest)) = way.split_first() else {
-        *value = new;
-        return;
-    };
-    let inner = match value {
-        Value::Object(map) => map.get_mut(first),
-        Value::Array(items) => first.parse::<usize>().ok().and_then(|index| items.get_mut(index)),
-        _ => None,
-    };
-    if let Some(inner) = inner {
-        put_at(inner, rest, new);
-    }
 }
 
 #[test]

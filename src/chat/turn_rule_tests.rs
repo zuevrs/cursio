@@ -7,17 +7,11 @@
 use super::*;
 use crate::acp::StepStatus::{Doing, Done, Pending};
 use crate::chat_tools;
-
-fn user(text: &str) -> Event {
-    Event::User { text: text.into(), queued: false, files: Vec::new() }
-}
+use crate::testkit::small::{log_of as told};
+use crate::testkit::small::{said_event as said, user};
 
 fn waits(text: &str) -> Event {
     Event::User { text: text.into(), queued: true, files: Vec::new() }
-}
-
-fn said(text: &str) -> Event {
-    Event::Said { text: text.into(), fresh: true }
 }
 
 fn plan(steps: &[(&str, crate::acp::StepStatus)]) -> Event {
@@ -26,14 +20,6 @@ fn plan(steps: &[(&str, crate::acp::StepStatus)]) -> Event {
 
 fn ends(how: How) -> Event {
     Event::Done { how, words: "ended".into(), secs: 1 }
-}
-
-fn told(events: Vec<Event>) -> ChatLog {
-    let mut log = ChatLog::default();
-    for event in events {
-        log.apply(event);
-    }
-    log
 }
 
 /// The cards of plans that the conversation has: the row of each and the marks of its steps.

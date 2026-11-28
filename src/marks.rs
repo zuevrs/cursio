@@ -392,22 +392,10 @@ mod tests {
     use alacritty_terminal::grid::Dimensions;
     use alacritty_terminal::term::Osc52;
     use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+    use crate::testkit::term::Size;
 
     struct Quiet;
     impl EventListener for Quiet {}
-
-    struct Size(usize, usize);
-    impl Dimensions for Size {
-        fn total_lines(&self) -> usize {
-            self.1
-        }
-        fn screen_lines(&self) -> usize {
-            self.1
-        }
-        fn columns(&self) -> usize {
-            self.0
-        }
-    }
 
     /// A terminal as the window has it, and what feeds it.
     struct Shell {

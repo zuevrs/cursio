@@ -6,6 +6,7 @@ use super::*;
 use crate::copy_mode::badge::NAME;
 use crate::copy_mode::Note;
 use gpui_kit::{Action as _, InputEvent as _, Keystroke, Modifiers, MouseButton, MouseDownEvent, PlatformInput, TestAppContext, point, px};
+use crate::testkit::steps::clipboard;
 
 /// A key as the window hands it to the pane. Whether the pane took it: a press that nobody took goes on to the text.
 fn press(pane: &Pane, cx: &mut TestAppContext, key: &str, modifiers: Modifiers, key_char: Option<&str>) -> bool {
@@ -82,10 +83,6 @@ fn sent(pane: &Pane, cx: &mut TestAppContext) -> Vec<Vec<u8>> {
 
 fn offset(pane: &Pane, cx: &mut TestAppContext) -> usize {
     cx.update(|cx| pane.terminal.read(cx).term.lock().grid().display_offset())
-}
-
-fn clipboard(cx: &mut TestAppContext) -> Option<String> {
-    cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
 }
 
 fn selected(pane: &Pane, cx: &mut TestAppContext) -> bool {

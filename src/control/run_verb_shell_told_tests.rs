@@ -6,6 +6,7 @@
 //! A stand-in for the session that says what the program of the pane is; no session server, no pane and no agent, and nothing here depends on the system.
 
 use super::*;
+use crate::testkit::small::{strings as said};
 
 /// A session that records what it is asked to start and to close, and says what the program of every pane is.
 struct Told {
@@ -47,10 +48,6 @@ impl Panes for Told {
 
 fn marks() -> Marks {
     Marks::new("c0ffee1")
-}
-
-fn said(words: &[&str]) -> Vec<String> {
-    words.iter().map(|word| word.to_string()).collect()
 }
 
 /// The request of a run of `words` that was typed for `guessed`, as `run_command` makes it.

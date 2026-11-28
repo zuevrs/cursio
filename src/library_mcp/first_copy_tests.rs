@@ -5,6 +5,9 @@
 
 use super::*;
 use crate::atomic_file::kit;
+use crate::testkit::scratch::names_in;
+#[cfg(unix)]
+use crate::testkit::small::mode_of;
 
 fn home(name: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!("cursio-library-first-copy-{name}-{}", std::process::id()));
@@ -22,17 +25,6 @@ fn fixture(name: &str) -> (PathBuf, Folders, Library) {
     library.add_server(Server::stdio("docs", "npx", &["-y", "docs-server"]), false).unwrap();
     library.add_server(Server::remote("wiki", "https://wiki.example.com/mcp"), false).unwrap();
     (home.clone(), Folders::under(&home), library)
-}
-
-fn names_in(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    names
-}
-
-#[cfg(unix)]
-fn mode_of(path: &Path) -> u32 {
-    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
 
 /// Gives the server to Cursor, and how many times the disk was waited for while that ran.

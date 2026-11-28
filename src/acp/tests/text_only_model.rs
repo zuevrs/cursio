@@ -56,16 +56,6 @@ fn fails_with(talk: &mut Talk, words: &str) -> Vec<chat::Event> {
     talk.heard()
 }
 
-/// What the footer was told, as the window gets it: how a turn ended, and with which words.
-fn dones(told: &[chat::Event]) -> Vec<(chat::How, String)> {
-    told.iter()
-        .filter_map(|event| match event {
-            chat::Event::Done { how, words, .. } => Some((*how, words.clone())),
-            _ => None,
-        })
-        .collect()
-}
-
 /// What the pane's status was last given for a failure, which is what the rail and the cards of a pane keep.
 fn failure_message(talk: &Talk) -> Option<String> {
     talk.told.iter().rev().find(|told| told.state == Some(crate::wire::AgentState::Error)).and_then(|told| told.message.clone())

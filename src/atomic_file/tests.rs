@@ -7,17 +7,9 @@ use super::kit::links_stay_links;
 use super::*;
 #[cfg(unix)]
 use crate::os_fs::symlink;
-
+use crate::testkit::scratch::names_in;
 #[cfg(unix)]
-fn mode_of(path: &Path) -> u32 {
-    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
-}
-
-fn names_in(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    names
-}
+use crate::testkit::small::mode_of;
 
 #[test]
 fn a_file_is_made_and_then_replaced_whole_and_nothing_is_left_beside_it() {

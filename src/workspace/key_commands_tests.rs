@@ -4,9 +4,8 @@
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::window;
 use super::*;
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::time::Duration;
+use crate::testkit::steps::settle;
 
 /// Two entries with the same two commands in the other order, on two keys that nothing else has.
 const FILE: &str = "[[key_commands]]\nkeys = \"alt-cmd-y\"\ncommands = [\"previous-tab\", \"move-tab-right\"]\n\n\
@@ -31,14 +30,6 @@ fn open(cx: &mut TestAppContext, file: &str, panes: &[PaneId], front: usize) -> 
     .expect("the window is open");
     settle(cx, handle);
     (guard, handle, view)
-}
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
 }
 
 /// The frames of the window while the commands of an entry go out, as the platform's loop makes them: what was asked for the next frame is done first, and then the

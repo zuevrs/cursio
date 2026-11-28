@@ -16,6 +16,7 @@ use std::rc::Rc;
 
 /// The controls of a window are known to one registry for the whole process: one window at a time reads it.
 use crate::probe::{WindowGuard, lock_window};
+pub(super) use crate::testkit::small::{user as said};
 
 /// A folder of this run's own where a repository is on `branch`: its HEAD file is all that is read of it.
 fn repository(branch: &str) -> PathBuf {
@@ -37,10 +38,6 @@ fn model(name: &str) -> Event {
             note: String::new(),
         }],
     }
-}
-
-pub(super) fn said(text: &str) -> Event {
-    Event::User { text: text.into(), queued: false, files: Vec::new() }
 }
 
 /// A box of a size, at the top left of the window, that the room is in: as wide and as high as the pane that has it.

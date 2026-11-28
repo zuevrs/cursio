@@ -9,7 +9,7 @@ use super::*;
 use crate::sidebar as model;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::time::Duration;
+use crate::testkit::steps::settle;
 
 // Numbers that no other test gives a pane.
 const ONE: PaneId = 9661;
@@ -39,15 +39,6 @@ fn opened(cx: &mut TestAppContext, eye: bool) -> Opened {
     })
     .expect("the window is open");
     (guard, handle, view, clock)
-}
-
-/// Where a press and a key have settled: the list moves things with a clock of its own, stepped by hand.
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
 }
 
 /// The names of the controls of a frame drawn now that begin with `prefix`.

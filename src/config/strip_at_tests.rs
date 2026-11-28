@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::config_edit::{Pick, apply};
+use crate::testkit::small::{lines_of as keys};
 
 const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
 
@@ -36,11 +37,6 @@ fn a_word_that_is_not_one_of_the_two_is_a_mistake_of_the_file_and_the_key_reads_
     assert_eq!(left_out.len(), 1, "{left_out:?}");
     assert_eq!(left_out[0].line, 2, "the line of the key that is left out: {left_out:?}");
     assert!(left_out[0].key.contains("strip_at"), "{left_out:?}");
-}
-
-/// How many lines of the file are the key itself (a line of the template that is commented out is not).
-fn keys(text: &str, key: &str) -> usize {
-    text.lines().filter(|line| line.trim_start().starts_with(key)).count()
 }
 
 #[test]

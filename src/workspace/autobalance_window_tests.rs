@@ -7,8 +7,9 @@
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{click_at, spots, window};
 use super::*;
-use gpui_kit::{AnyWindowHandle, InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, TestAppContext, point};
+use gpui_kit::{AnyWindowHandle, TestAppContext};
 use gpui_kit::test::TestWindowExt as _;
+use crate::testkit::steps::{drag_to, press_at as press, release_at as release};
 
 /// The panes of the tests. Their numbers are far from the small ones that a new pane is given by the test server, which a stand-in pane must not share.
 const A: PaneId = 101;
@@ -74,34 +75,6 @@ fn divider(cx: &mut TestAppContext, view: &Entity<Workspace>) -> (f32, f32) {
         let rect = view.read(cx).layout.dividers.first().expect("the tab has a divider").rect;
         (f32::from(crate::scale::px(rect.x + rect.w / 2.0)), f32::from(crate::scale::px(rect.y + rect.h / 2.0)))
     })
-}
-
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
-    cx.update_window(handle, |_, window, cx| {
-        let event = MouseDownEvent { button: MouseButton::Left, position: point(gpui_kit::px(x), gpui_kit::px(y)), modifiers: Default::default(), click_count: 1, first_mouse: false };
-        window.dispatch_event(event.to_platform_input(), cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-}
-
-/// The pointer goes to the place with the button down, and a frame is drawn there.
-fn drag_to(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
-    cx.update_window(handle, |_, window, cx| {
-        let event = MouseMoveEvent { position: point(gpui_kit::px(x), gpui_kit::px(y)), pressed_button: Some(MouseButton::Left), modifiers: Default::default() };
-        window.dispatch_event(event.to_platform_input(), cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-}
-
-fn release(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
-    cx.update_window(handle, |_, window, cx| {
-        let event = MouseUpEvent { button: MouseButton::Left, position: point(gpui_kit::px(x), gpui_kit::px(y)), modifiers: Default::default(), click_count: 1 };
-        window.dispatch_event(event.to_platform_input(), cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
 }
 
 /// A click on the head of the pane `id`, which is where a person gives a pane the keyboard with the pointer (a stand-in pane has no terminal to take a

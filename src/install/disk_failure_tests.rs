@@ -7,12 +7,7 @@
 use super::*;
 use crate::atomic_file::kit;
 use crate::config_edit::{Change, save_in};
-
-fn names_in(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    names
-}
+use crate::testkit::scratch::names_in;
 
 const OLD: &str = "{\n  \"model\": \"opus\",\n  \"theirs\": [1, 2, 3]\n}\n";
 

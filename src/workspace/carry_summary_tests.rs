@@ -9,6 +9,7 @@ use super::*;
 use crate::chat::{Event, How, Item};
 use crate::palette::{Choice, Command};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
+use crate::testkit::steps::with;
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
@@ -42,15 +43,6 @@ fn scene(cx: &mut TestAppContext, pane: PaneId, told: Vec<Event>) -> Scene {
         ws.chat_changed(pane, window, cx);
         ws
     })
-}
-
-fn with<R>(
-    cx: &mut TestAppContext,
-    handle: AnyWindowHandle,
-    workspace: &Entity<Workspace>,
-    run: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R,
-) -> R {
-    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| run(ws, window, cx))).expect("the window is open")
 }
 
 /// Whether the palette lists the command.

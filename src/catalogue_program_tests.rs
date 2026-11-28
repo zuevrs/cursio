@@ -2,6 +2,7 @@
 //! that is not a program and its words is told and not used. An agent with no line, an agent of the person's own and a key that is no card are as they were.
 
 use super::*;
+use crate::testkit::small::strings;
 
 /// A program that every machine has: `sh` on a Unix, `cmd` on Windows. `testkit::PROGRAM_HERE` is the window build's only and this file is compiled in the headless one too.
 const PROGRAM_HERE: &str = if cfg!(windows) { "cmd" } else { "sh" };
@@ -13,10 +14,6 @@ fn table(lines: &[(&str, &str)]) -> Config {
 /// The built-in entry of the agent whose card has this key.
 fn entry_of<'a>(merged: &'a Merged, key: &str) -> &'a Entry {
     merged.entries.iter().find(|entry| crate::vendors::by_name(&entry.name).is_some_and(|card| card.spec().key == key)).unwrap_or_else(|| panic!("no entry for {key}"))
-}
-
-fn strings(words: &[&str]) -> Vec<String> {
-    words.iter().map(|word| word.to_string()).collect()
 }
 
 #[test]

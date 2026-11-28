@@ -7,9 +7,8 @@ use super::popover_kit::{click, spots};
 use super::tab_list_rows_tests::{agent, middle_of, open, point_at, set, Opened};
 use super::*;
 use crate::wire::AgentState;
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::time::Duration;
+use crate::testkit::steps::settle;
 
 // Numbers that no other test gives a pane: what the window knows of what an agent does is kept for each pane number for the whole run.
 const FRONT: PaneId = 9301;
@@ -37,15 +36,6 @@ fn six(cx: &mut TestAppContext) -> Opened {
     set(cx, &view, AT_WORK, agent(AgentState::Working, Some("Reading src/lib.rs")));
     set(cx, &view, ASKS, agent(AgentState::Waiting, Some("Run `ls`?")));
     opened
-}
-
-/// Where a press on a heading has settled: the rows that it puts away or brings back go and come over a time of the list's own, on a clock that the test steps by hand (`list_motion.rs`).
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
 }
 
 /// The places of the tabs that a frame draws a row for.

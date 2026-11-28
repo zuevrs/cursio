@@ -9,20 +9,11 @@ use super::look::theme_rows;
 use super::popover_kit::window;
 use super::*;
 use crate::theme::custom::{self, OwnList};
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, WindowOptions};
 use std::path::PathBuf;
-use std::time::Duration;
+use crate::testkit::steps::{press_keys as press, settle};
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
 
 /// A window with the app's own keys and one tab of one stand-in pane.
 fn open(cx: &mut TestAppContext) -> Scene {
@@ -53,11 +44,6 @@ fn open_also(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Workspace>) {
     });
     settle(cx, handle);
     (handle, view)
-}
-
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
-    cx.simulate_keystrokes(handle, keys);
-    settle(cx, handle);
 }
 
 /// The folder of a test's looks, with these files in it.

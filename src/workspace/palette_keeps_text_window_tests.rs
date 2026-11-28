@@ -5,17 +5,8 @@
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::window;
 use super::*;
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::time::Duration;
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
+use crate::testkit::steps::{press_keys as press, settle};
 
 fn open(cx: &mut TestAppContext, config: &str) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let config = Config::parse(config).expect("a config");
@@ -30,11 +21,6 @@ fn open(cx: &mut TestAppContext, config: &str) -> (crate::probe::WindowGuard, An
     cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.focus_current(window, cx))).expect("the window is open");
     settle(cx, handle);
     (guard, handle, view)
-}
-
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
-    cx.simulate_keystrokes(handle, keys);
-    settle(cx, handle);
 }
 
 fn palette_says(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {

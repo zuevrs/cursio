@@ -7,17 +7,10 @@ use super::*;
 use crate::acp::omp_rpc::OmpRpcBridge;
 use crate::acp::wire::Message;
 use crate::chat::btw::Status;
+use crate::testkit::small::log_of;
 
 const OLD_OMP: &str = "This omp has no side questions. They came with omp 18.13.";
 const NOT_OMP: &str = "omp's side questions are not available in this Thread.";
-
-fn omp_thread() -> Talk {
-    let mut talk = Talk::new(Options { omp_rpc: true, ..chatty() });
-    up_with(&mut talk, omp_capabilities());
-    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": omp_session("anthropic/claude-sonnet-4-5", "auto", &["low", "high"], "default")}));
-    talk.heard();
-    talk
-}
 
 fn command(line: &str) -> Value {
     serde_json::from_str(line).expect("a line of JSON")
@@ -289,15 +282,6 @@ fn a_question_that_omp_did_not_take_is_worded_for_a_person() {
 }
 
 // ---- the whole way: engine, bridge, a stand-in omp, bridge, engine ----
-
-/// What the window's log makes of what it was told.
-fn log_of(told: Vec<chat::Event>) -> chat::ChatLog {
-    let mut log = chat::ChatLog::default();
-    for event in told {
-        log.apply(event);
-    }
-    log
-}
 
 fn no_thread_row(told: &[chat::Event]) -> bool {
     told.iter().all(|event| matches!(event, chat::Event::BtwTurn { .. } | chat::Event::BtwDelta { .. } | chat::Event::BtwHistory { .. } | chat::Event::BtwRefused { .. }))

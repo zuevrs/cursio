@@ -14,19 +14,11 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, WindowOptions};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::Duration;
+use crate::testkit::steps::{press_keys as press, settle};
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 const MIDNIGHT: &str = "name = \"Midnight Test\"\nextends = \"nord\"\nbackground = \"#0b1020\"\naccent = \"#7aa2f7\"\n";
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
 
 fn open(cx: &mut TestAppContext) -> Scene {
     let (guard, handle, view) = window(cx, |window, cx| {
@@ -56,11 +48,6 @@ fn open_also(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Workspace>) {
     });
     settle(cx, handle);
     (handle, view)
-}
-
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
-    cx.simulate_keystrokes(handle, keys);
-    settle(cx, handle);
 }
 
 /// A folder of a test's looks with these files in it, and an empty bin beside it.

@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::handoff::{self, Where};
+use crate::testkit::small::{said_event as said};
 
 fn pointer(from: &str, file: &str) -> String {
     handoff::first_prompt(from, "/work/app", Where::File(std::path::Path::new(file)))
@@ -25,10 +26,6 @@ fn up() -> Event {
 
 fn note(text: &str) -> Event {
     Event::Note { text: text.into(), bad: false }
-}
-
-fn said(text: &str) -> Event {
-    Event::Said { text: text.into(), fresh: true }
 }
 
 fn told(log: &mut ChatLog, events: Vec<Event>) {

@@ -5,25 +5,11 @@
 
 use super::chrome_window_tests::scene;
 use crate::config::PaneHeadShows;
-use crate::wire::{AgentState, PaneStatus};
 use crate::workspace::*;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext};
-
-/// A pane whose agent has stopped to ask the person something.
-fn waits() -> PaneStatus {
-    PaneStatus {
-        state: AgentState::Waiting,
-        message: Some("May I run the tests?".to_string()),
-        serial: 1,
-        task: Some("Fix the build".to_string()),
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
-}
+use gpui_kit::{AnyWindowHandle, TestAppContext};
+use crate::testkit::small::{asks as waits};
+use crate::testkit::steps::point_at;
 
 /// The setting as the file would say it, and a frame drawn with it.
 fn set(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, mode: PaneHeadShows) {
@@ -34,24 +20,6 @@ fn set(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Work
         })
     });
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
-
-/// The pointer is at this point of the window, as a hand puts it, and the frames after it are drawn (what a head draws is decided by where the pointer is).
-fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
-    cx.update_window(handle, |_, window, cx| {
-        let _ = window.dispatch_event(
-            gpui_kit::MouseMoveEvent { position: gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y)), pressed_button: None, modifiers: Default::default() }.to_platform_input(),
-            cx,
-        );
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
 }
 
 /// A point of the body of the pane, well under its head.

@@ -9,19 +9,10 @@ use crate::config::AcpAgentConfig;
 use crate::deeplink::{Handed, Link, Refusal};
 use crate::open_door::Said;
 use crate::sessions::Product;
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::time::Duration;
+use crate::testkit::steps::settle;
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
 
 /// The key of the agent that the links of these tests name: the first of those that keep sessions.
 fn named() -> &'static str {

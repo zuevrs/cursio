@@ -7,10 +7,11 @@ use super::close_ask::{Stand, Target};
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{click, click_at, drawn, spots, window};
 use super::*;
-use crate::wire::{AgentState, PaneStatus};
+use crate::wire::{AgentState};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::time::Duration;
+use crate::testkit::small::status;
 
 // A pane that the card asks about ends by itself while the card is up.
 mod pane_gone;
@@ -57,20 +58,6 @@ fn settle(cx: &mut TestAppContext, scene: &Scene) {
         window.render_frame(cx);
     })
     .expect("the window is open");
-}
-
-fn status(state: AgentState) -> PaneStatus {
-    PaneStatus {
-        state,
-        message: None,
-        serial: 1,
-        task: None,
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
 }
 
 /// The agent in `pane` stands in `state`; `unseen` says whether its end was looked at (a pane that ended while nobody looked has the flag).

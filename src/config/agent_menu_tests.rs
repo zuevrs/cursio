@@ -4,12 +4,9 @@
 
 use super::*;
 use crate::config_edit::{Pick, apply};
+use crate::testkit::small::{lines_of, strings as ids};
 
 const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
-fn ids(words: &[&str]) -> Vec<String> {
-    words.iter().map(|word| word.to_string()).collect()
-}
 
 #[test]
 fn a_file_with_no_table_says_nothing_of_the_menu() {
@@ -76,11 +73,6 @@ fn an_agent_is_hidden_and_shown_again_without_touching_the_others() {
     assert_eq!(menu.with_hidden("codex", true), ["codex"], "hidden twice is hidden once");
     assert_eq!(menu.with_hidden("codex", false), Vec::<String>::new());
     assert_eq!(menu.with_hidden("omp", false), ["codex"], "showing one that is not hidden changes nothing");
-}
-
-/// How many lines of a file hold the key (a line of the template that is commented out is not one).
-fn lines_of(text: &str, key: &str) -> usize {
-    text.lines().filter(|line| line.trim_start().starts_with(key)).count()
 }
 
 #[test]

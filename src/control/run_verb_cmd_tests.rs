@@ -8,13 +8,10 @@
 //! `run_verb_tests.rs` does for `sh`. No session server, no pane and no agent.
 
 use super::*;
+use crate::testkit::small::{strings as said};
 
 fn marks() -> Marks {
     Marks::new("c0ffee1")
-}
-
-fn said(words: &[&str]) -> Vec<String> {
-    words.iter().map(|word| word.to_string()).collect()
 }
 
 /// What `cursio run -- WORDS` types into a pane of `cmd`.

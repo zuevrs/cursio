@@ -2,29 +2,10 @@
 //! alone) and is kept as that; the file's word is read and trimmed, a word that is no text costs the key and not the file, the line of the template where a person finds it, the row of
 //! `docs/REFERENCE.md` that tells it, and what the settings write for it. What the prefix does to a plan is in `worktree::prefix_tests`, and the block that sets it is in `settings_ui`.
 use super::*;
-use crate::atomic_file::kit;
 use crate::config_edit::{Change, Pick, Setting, apply};
+use crate::testkit::small::{load_config as load, template_line};
 
 const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
-/// `text` as the config file of a folder of its own, read the way the window reads it.
-fn load(name: &str, text: &str) -> (Config, Option<String>) {
-    let dir = kit::folder(name);
-    let path = dir.join("config.toml");
-    std::fs::write(&path, text).unwrap();
-    let read = Config::load_from(&path);
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "the file is not touched by being read");
-    let _ = std::fs::remove_dir_all(&dir);
-    read
-}
-
-/// The template's own line for the key with its `# ` taken off, as a person uncomments it: it must be one line and parse.
-fn template_line(key: &str) -> String {
-    let lines: Vec<String> =
-        TEMPLATE.lines().filter(|line| line.starts_with(&format!("# {key} = "))).map(|line| format!("{}\n", &line[2..])).collect();
-    assert_eq!(lines.len(), 1, "the template has one line for {key}");
-    lines.concat()
-}
 
 #[test]
 fn the_prefix_is_cursio_until_the_file_says_another_and_an_empty_one_is_kept_as_no_prefix() {

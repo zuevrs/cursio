@@ -464,6 +464,53 @@ pub(super) fn chatty() -> Options {
     Options { chat: true, ..options(true) }
 }
 
+/// A Thread of a chatty agent that has been told to go and has answered.
+pub(super) fn thread() -> Talk {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.up();
+    talk.heard();
+    talk
+}
+
+/// A Thread of omp that has started a session and been told its model.
+pub(super) fn omp_thread() -> Talk {
+    let mut talk = Talk::new(Options { omp_rpc: true, ..chatty() });
+    up_with(&mut talk, omp_capabilities());
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": omp_session("anthropic/claude-sonnet-4-5", "auto", &["low", "high"], "default")}));
+    talk.heard();
+    talk
+}
+
+/// How each turn that the Thread was told about ended, and the words that went with it.
+pub(super) fn dones(told: &[chat::Event]) -> Vec<(chat::How, String)> {
+    told.iter()
+        .filter_map(|event| match event {
+            chat::Event::Done { how, words, .. } => Some((*how, words.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The notes that the Thread was told, with whether each is a bad one.
+pub(super) fn notes(told: &[chat::Event]) -> Vec<(String, bool)> {
+    told.iter()
+        .filter_map(|event| match event {
+            chat::Event::Note { text, bad } => Some((text.clone(), *bad)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// How many times the agent was sent `session/cancel`.
+pub(super) fn cancels(talk: &Talk) -> usize {
+    talk.sent_methods().iter().filter(|method| *method == "session/cancel").count()
+}
+
+/// The id of the last `session/prompt` that was sent.
+pub(super) fn last_prompt(talk: &Talk) -> u64 {
+    talk.sent.iter().rev().find(|value| value["method"] == "session/prompt").and_then(|value| value["id"].as_u64()).expect("a prompt was sent")
+}
+
 /// The key of a chat pane, as a server makes one: the frames that the tests measure are written with it, as `cursio acp` writes
 /// them in a pane, and the key is part of what a window takes.
 pub(super) fn key() -> chat::Token {

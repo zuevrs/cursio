@@ -27,13 +27,6 @@ const REQUIRED_THEN_TEXT: &str = "<form><label>Your name <input name=\"who\" req
 /// Two lines, neither of which the page requires.
 const NOTHING_REQUIRED: &str = "<form><label>Your name <input name=\"who\"></label><label>Your team <input name=\"team\"></label></form>";
 
-fn thread() -> Talk {
-    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
-    talk.up();
-    talk.heard();
-    talk
-}
-
 /// What the engine asks of the person for the form that the bridge made of `html`: the bridge, which holds the form for omp, and the id of the request that asks it.
 fn asked(talk: &mut Talk, html: &str) -> (OmpRpcBridge, Value) {
     let mut bridge = OmpRpcBridge::new();

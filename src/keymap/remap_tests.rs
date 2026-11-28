@@ -5,6 +5,7 @@ use super::chord::Chord;
 use super::remap::{self, Lines, Outcome};
 use super::table::row_of;
 use crate::config::KeysConfig;
+use crate::testkit::small::{strings as words};
 
 fn keys(rows: &[(&str, &[&str])]) -> KeysConfig {
     KeysConfig { rows: rows.iter().map(|(id, words)| (id.to_string(), words.iter().map(|word| word.to_string()).collect())).collect(), ..KeysConfig::default() }
@@ -12,10 +13,6 @@ fn keys(rows: &[(&str, &[&str])]) -> KeysConfig {
 
 fn chord(text: &str) -> Chord {
     Chord::parse(text).unwrap_or_else(|| panic!("{text} is not a chord"))
-}
-
-fn words(list: &[&str]) -> Vec<String> {
-    list.iter().map(|word| word.to_string()).collect()
 }
 
 /// What a file that is written `lines` says, after the lines are put into it: a line with words sets that command, none takes its line out.
