@@ -243,7 +243,8 @@ pub fn preview() -> Option<ThreadBackground> {
 }
 
 /// What a Thread wears now, where it is in no project that says a background of its own: what the card is trying where it is trying one, else what the setting says. Every Thread asks it in every
-/// frame, so it reads two slots and no file.
+/// frame, so it reads two slots and no file. The Threads ask `worn_in` with their folder; this is the question with no project in it, which the tests of the card and of the shell ask.
+#[cfg(test)]
 pub fn worn() -> ThreadBackground {
     worn_in(|| None)
 }
@@ -803,6 +804,7 @@ fn layer(frame: Frame, heard: Rc<Heard>, view: WeakEntity<ChatView>) -> AnyEleme
 /// `on` is whether this frame is a room that has the background (`calm_of` said so: the empty room, or a conversation that no state or sheet covers) and `calm` how calm it stands, 0 to 1 (none:
 /// the background is on its way out and keeps the calm it had); `keyed` whether the pane may move (`paint::room`). Where `on` is not so, no layer is made (but for the 400 ms in which a
 /// background that was on dissolves).
+#[allow(clippy::too_many_arguments)]
 pub fn layers(view: &mut ChatView, plan: fn(&Scene) -> Plan, follows: bool, on: bool, calm: Option<f32>, keyed: bool, shown: Option<Shown>, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
     let Some((fade, moment)) = clock_of(view, on, keyed, shown) else { return Vec::new() };
     let now = rhythm::clock(cx);

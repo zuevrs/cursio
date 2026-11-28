@@ -89,12 +89,14 @@ impl Shell {
         })
     }
 
-    /// The card, while it is open, for a script and for tests.
+    /// The card, while it is open, for the tests.
+    #[cfg(test)]
     pub fn scene_card_view(&self) -> Option<Entity<SceneCard>> {
         self.scene_card.as_ref().map(|open| open.view.clone())
     }
 
     /// Whether the settings are open and stepped aside for the card: what a test asks to tell a sheet that is hidden from one that is closed.
+    #[cfg(test)]
     pub fn settings_stepped_aside(&self) -> bool {
         self.settings.is_some() && self.scene_card.is_some()
     }
