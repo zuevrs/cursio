@@ -36,12 +36,12 @@ pub(super) fn capsule(theme: &Theme, height: f32) -> gpui_kit::Div {
 /// The capsule of the row of the tabs: the same, tinted by a twentieth of the text's colour over the ground (`ROW_TINT`) so that it reads as a place the tabs lie in and not as a
 /// button, and made to give way when the room is short, as the strip inside it does.
 pub(super) fn tabs_capsule(theme: &Theme, height: f32) -> gpui_kit::Div {
-    capsule(theme, height).min_w_0().bg(tabs_fill(theme))
+    capsule(theme, height).min_w_0().bg(tabs_capsule_fill(theme))
 }
 
 /// What the capsule of the tabs is filled with: a twentieth of the text's colour over the ground. The fade at an end of the strip that goes on beyond it ends in THIS colour, and in the
 /// ground's own it showed as a band of another tone at that end of the capsule (paler on a Light look, darker on a Dark one).
-pub(super) fn tabs_fill(theme: &Theme) -> Hsla {
+pub(super) fn tabs_capsule_fill(theme: &Theme) -> Hsla {
     let ground = Hsla { a: 1.0, ..design::fill(theme, Tone::Ground) };
     crate::theme::over(theme.text.opacity(ROW_TINT), ground)
 }

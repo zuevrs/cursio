@@ -1243,7 +1243,7 @@ impl Workspace {
         let fades = ground.a >= 0.999;
         // What the fade ends in is what lies behind that end of the strip: the bar's ground, or, where the tabs stand in a capsule, the capsule's own fill (a band of the ground's tone at each end of it was
         // paler than the capsule on a Light look and darker on a Dark one).
-        let fade_into = if capsules { strip_capsules::tabs_fill(&theme) } else { ground };
+        let fade_into = if capsules { strip_capsules::tabs_capsule_fill(&theme) } else { ground };
 
         let pad_left = if left > 0.0 {
             controls::LG
