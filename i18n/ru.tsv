@@ -7223,7 +7223,6 @@ Plugin · {}	Плагин · {}
 Needs a sign-in before it can answer	Нужно войти в аккаунт, чтобы он мог отвечать
 The last check of it failed	Последняя проверка не удалась
 It is not installed any more	Он больше не установлен
-Browser	Браузер
 choose	выбрать
 starts	запускает
 Choose what runs in it	Выберите, что в нём запускается
@@ -7308,7 +7307,6 @@ Add the path of {name}	Добавить путь к {name}
 Stopped subagent {agent}#{id}	Остановлен субагент {agent}#{id}
 Waiting for a Thread to stop · {working} of {limit} are working	Ждём, пока остановится Тред · работают {working} из {limit}
 {n} Queued	В очереди: {n}
-Disconnected	Нет связи
 Reconnecting…	Переподключение…
 # src/chat_ui/view_swap.rs
 Back to Terminal	Назад в Терминал
@@ -7368,7 +7366,6 @@ Stopped: {why}	Остановлено: {why}
 No network here: {n} request refused	Сети здесь нет: отклонён {n} запрос	Сети здесь нет: отклонено {n} запроса	Сети здесь нет: отклонено {n} запросов
 # src/chat_ui/visual/inline.rs
 This window cannot show a web view	Это окно не может показать веб-просмотр
-Last	Последний
 # src/chat_ui/well.rs
 1 more line	Ещё 1 строка
 {n} more lines	Ещё строк: {n}
@@ -7938,9 +7935,6 @@ Kanagawa Lotus	Kanagawa Lotus
 Ayu Light	Ayu Light
 Monokai	Monokai
 GitHub Dark	GitHub Dark
-Slate	Slate
-Ember	Ember
-Moss	Moss
 Graphite	Graphite
 Amethyst	Amethyst
 Rosewood	Rosewood
