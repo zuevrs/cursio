@@ -1,0 +1,427 @@
+//! Tests only: `cursio uninstall` as a person meets it: the plan, the one question, the order of the steps, a step that cannot be done, and what each of the steps that are
+//! not a verb of its own (the link of the command, the login item, the session server) says and does. Everything that reaches beyond the files of the test's home is a
+//! stand-in (`Stand`) that records what it was asked, so no test ends a real server, turns a real login item off or edits a real agent's file; the verbs that edit the agents'
+//! files are run for real against a home of their own by `agent_files_tests::removal_leaves_tests`. The step of the completions reads the environment (where `XDG_DATA_HOME`
+//! says the scripts are), so it is left out here and run there, in a child process that has a home of its own.
+
+use super::*;
+use crate::testkit::scratch::Scratch;
+use std::cell::{Cell, RefCell};
+use std::io;
+
+/// A disk that is the real one for the folders of the test's home and has nothing else: `command_link::remove` looks in four places, and two of them are the machine's
+/// (`/usr/local/bin`, `/opt/homebrew/bin`), where a person's own link may stand.
+pub(super) struct Inside(pub PathBuf);
+
+impl Inside {
+    fn inside(&self, path: &Path) -> bool {
+        path.starts_with(&self.0)
+    }
+}
+
+impl Disk for Inside {
+    fn entry(&self, dir: &Path) -> Entry {
+        if self.inside(dir) { RealDisk.entry(dir) } else { Entry::Nothing }
+    }
+
+    fn writable(&self, dir: &Path) -> bool {
+        self.inside(dir) && RealDisk.writable(dir)
+    }
+
+    fn link(&self, to: &Path, at: &Path) -> io::Result<()> {
+        if self.inside(at) { RealDisk.link(to, at) } else { Err(io::ErrorKind::PermissionDenied.into()) }
+    }
+
+    fn unlink(&self, at: &Path) -> io::Result<()> {
+        if self.inside(at) { RealDisk.unlink(at) } else { Err(io::ErrorKind::PermissionDenied.into()) }
+    }
+
+    fn make_dir(&self, dir: &Path) -> io::Result<()> {
+        if self.inside(dir) { RealDisk.make_dir(dir) } else { Err(io::ErrorKind::PermissionDenied.into()) }
+    }
+
+    fn mine(&self, dir: &Path) -> bool {
+        self.inside(dir) && RealDisk.mine(dir)
+    }
+}
+
+/// What the stand-in of the machine was asked, and what it answers.
+pub(super) struct Stand {
+    /// What happened, in order, each with whether the link of the command was there at that moment: the order of the steps is then told by what they saw.
+    pub events: RefCell<Vec<String>>,
+    link: PathBuf,
+    /// The verbs (their words without `--dry-run`, joined by a space) that end with a code that is not 0.
+    pub fails: Vec<(&'static str, i32)>,
+    pub server: Server,
+    pub in_a_pane: bool,
+    pub login: Cell<Login>,
+    /// How the login item stands after it was switched off.
+    pub login_then: Login,
+    pub end_fails: Option<&'static str>,
+}
+
+impl Stand {
+    pub fn new(link: &Path) -> Stand {
+        Stand {
+            events: RefCell::new(Vec::new()),
+            link: link.to_path_buf(),
+            fails: Vec::new(),
+            server: Server::Running { panes: 3 },
+            in_a_pane: false,
+            login: Cell::new(Login::On),
+            login_then: Login::Off,
+            end_fails: None,
+        }
+    }
+
+    fn note(&self, what: &str) {
+        let there = std::fs::symlink_metadata(&self.link).is_ok();
+        self.events.borrow_mut().push(format!("{what} [link {}]", if there { "there" } else { "gone" }));
+    }
+
+    /// The verbs that were asked, as they were typed, in order.
+    pub fn verbs(&self) -> Vec<String> {
+        self.events.borrow().iter().filter_map(|event| event.strip_prefix("verb ")).map(|rest| rest.split(" [link").next().unwrap_or(rest).to_string()).collect()
+    }
+}
+
+impl Outside for Stand {
+    fn zsh_folders(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
+    fn verb(&self, words: &[String]) -> i32 {
+        self.note(&format!("verb {}", words.join(" ")));
+        let bare: Vec<&str> = words.iter().map(String::as_str).filter(|word| *word != "--dry-run").collect();
+        let line = bare.join(" ");
+        self.fails.iter().find(|(verb, _)| *verb == line).map_or(0, |(_, code)| *code)
+    }
+
+    fn server(&self) -> Server {
+        self.server.clone()
+    }
+
+    fn end_server(&self) -> Result<(), String> {
+        self.note("end server");
+        match self.end_fails {
+            Some(why) => Err(why.to_string()),
+            None => Ok(()),
+        }
+    }
+
+    fn in_a_pane(&self) -> bool {
+        self.in_a_pane
+    }
+
+    fn login_item(&self) -> Login {
+        self.login.get()
+    }
+
+    fn login_item_off(&self) -> Result<Login, String> {
+        self.note("login item off");
+        self.login.set(self.login_then);
+        Ok(self.login_then)
+    }
+}
+
+/// A folder of the test with a home in it, the program of an app in `Applications` (a file that is never run), the link of the command in `~/.local/bin` that points to it, and
+/// the host that looks at these alone. Returns the folder (it is taken away when it is dropped), the host and the link.
+pub(super) fn world(name: &str) -> (Scratch, Host, PathBuf) {
+    let scratch = Scratch::new(name);
+    let folder = scratch.create().to_path_buf();
+    let home = folder.join("home");
+    let bin = home.join(".local").join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(folder.join("data")).unwrap();
+    let app = folder.join("Applications").join("Cursio.app");
+    let program = app.join("Contents").join("MacOS").join("cursio");
+    std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+    crate::testkit::stage::executable(&program, "#!/bin/sh\nexit 0\n");
+    let link = bin.join("cursio");
+    crate::os_fs::symlink(&program, &link).unwrap();
+    let host = Host {
+        gathered: Gathered { binary: Some(program), path: Some(vec![bin]), home: home.clone() },
+        disk: Box::new(Inside(home.clone())),
+        data: folder.join("data"),
+        settings: home.join(".config").join("cursio"),
+        pane_bin: Some(home.join(".cursio").join("bin")),
+        pictures: Some(home.join("pictures")),
+        app: Some(app),
+    };
+    (scratch, host, link)
+}
+
+/// The steps without the completions, which read the environment.
+fn steps() -> Vec<Step> {
+    STEPS.iter().copied().filter(|step| step.how != "cursio completions uninstall").collect()
+}
+
+fn go(host: &Host, stand: &Stand, options: Options, input: &str) -> (i32, String) {
+    let mut out = Vec::new();
+    let code = run_steps(&steps(), host, stand, options, &mut input.as_bytes(), &mut out);
+    (code, String::from_utf8(out).unwrap())
+}
+
+const DRY: Options = Options { dry: true, yes: false };
+const ASK: Options = Options { dry: false, yes: false };
+const YES: Options = Options { dry: false, yes: true };
+
+fn still_there(link: &Path) -> bool {
+    std::fs::symlink_metadata(link).is_ok()
+}
+
+// ---- the plan, the question and the order -------------------------------------------------------------------------------------------
+
+#[test]
+fn the_plan_has_every_step_in_the_order_of_the_page_and_changes_nothing() {
+    let (_scratch, host, link) = world("uninstall-plan");
+    let stand = Stand::new(&link);
+    let (code, said) = go(&host, &stand, DRY, "");
+    assert_eq!(code, 0, "{said}");
+    let mut from = 0;
+    for title in [
+        "Take Cursio's hooks out of your agents",
+        "Take the cursio skill link out of your agents",
+        "Take Cursio's tools off your agents' lists",
+        "Give Claude Code its own status line back",
+        "Take away the cursio command link",
+        "Switch Open Cursio at login off",
+        "End the session server and the programs in its panes",
+    ] {
+        let at = said[from..].find(title).unwrap_or_else(|| panic!("`{title}` is not there, or not after the step before it:\n{said}"));
+        from += at + title.len();
+    }
+    // The verbs are asked for their plans only, in the order of section 8, and nothing happened.
+    assert_eq!(
+        stand.verbs(),
+        ["hooks uninstall --dry-run", "library uninstall cursio --dry-run", "mcp uninstall --dry-run", "hooks uninstall claude --usage --dry-run"]
+    );
+    assert!(still_there(&link), "the plan took the link away");
+    assert!(!stand.events.borrow().iter().any(|event| event.starts_with("end server") || event.starts_with("login item off")), "{:?}", stand.events);
+    assert_eq!(stand.login.get(), Login::On);
+    for line in ["Would take away the link ~/.local/bin/cursio", "Open Cursio at login is on: it would be switched off.", "The session server runs with 3 panes: it would be told to end"] {
+        assert!(said.contains(line), "`{line}` is not in\n{said}");
+    }
+    assert!(said.find("What stays.").unwrap() < said.find("Nothing was changed: this was a dry run.").unwrap(), "{said}");
+    assert_eq!(first_run::read(&host.data), None, "a plan writes no mark");
+}
+
+#[test]
+fn without_yes_it_asks_once_and_anything_but_a_yes_changes_nothing() {
+    for answer in ["n\n", "\n", "", "no\n", "maybe\n"] {
+        let (_scratch, host, link) = world("uninstall-no");
+        let stand = Stand::new(&link);
+        let (code, said) = go(&host, &stand, ASK, answer);
+        assert_eq!(code, 2, "{answer:?}: {said}");
+        assert_eq!(said.matches("Go on? [y/N]").count(), 1, "{said}");
+        assert!(said.ends_with("Nothing was changed.\n"), "{said}");
+        assert!(stand.verbs().iter().all(|verb| verb.ends_with("--dry-run")), "{:?}", stand.verbs());
+        assert!(still_there(&link) && stand.login.get() == Login::On, "{answer:?} changed something");
+    }
+}
+
+#[test]
+fn a_plain_yes_goes_on_and_a_capital_one_too() {
+    for answer in ["y\n", "yes\n", "Y\n", "YES\n"] {
+        let (_scratch, host, link) = world("uninstall-yes-typed");
+        let stand = Stand::new(&link);
+        let (code, said) = go(&host, &stand, ASK, answer);
+        assert_eq!(code, 0, "{answer:?}: {said}");
+        assert_eq!(said.matches("Go on? [y/N]").count(), 1, "{said}");
+        assert!(!still_there(&link), "{answer:?}: {said}");
+    }
+}
+
+#[test]
+fn a_yes_runs_the_steps_for_real_and_the_agents_come_before_the_link_the_login_item_and_the_server() {
+    let (_scratch, host, link) = world("uninstall-order");
+    let stand = Stand::new(&link);
+    let (code, said) = go(&host, &stand, ASK, "yes\n");
+    assert_eq!(code, 0, "{said}");
+    let events = stand.events.borrow().clone();
+    // The plan asked first (every verb with --dry-run), then the steps ran: each verb saw the link still there, and the login item and the server saw it gone.
+    let real: Vec<&String> = events.iter().filter(|event| !event.contains("--dry-run")).collect();
+    assert_eq!(
+        real,
+        [
+            "verb hooks uninstall [link there]",
+            "verb library uninstall cursio [link there]",
+            "verb mcp uninstall [link there]",
+            "verb hooks uninstall claude --usage [link there]",
+            "login item off [link gone]",
+            "end server [link gone]",
+        ]
+    );
+    assert!(said.contains("Every step is done."), "{said}");
+    assert!(said.find("Taking Cursio out, in this order:").unwrap() < said.find("Every step is done.").unwrap());
+    assert!(said.find("Every step is done.").unwrap() < said.rfind("What stays.").unwrap(), "what stays is the end: {said}");
+    // What Settings does when Remove is pressed: Cursio does not make the link again by itself.
+    assert_eq!(first_run::read(&host.data), Some(Marker::Removed));
+}
+
+/// A reader that is never to be read: a script that says `--yes` is never asked a thing.
+struct Never;
+
+impl io::Read for Never {
+    fn read(&mut self, _into: &mut [u8]) -> io::Result<usize> {
+        panic!("`--yes` was asked a question");
+    }
+}
+
+#[test]
+fn yes_asks_nothing_and_shows_no_plan() {
+    let (_scratch, host, link) = world("uninstall-script");
+    let stand = Stand::new(&link);
+    let mut out = Vec::new();
+    let code = run_steps(&steps(), &host, &stand, YES, &mut io::BufReader::new(Never), &mut out);
+    let said = String::from_utf8(out).unwrap();
+    assert_eq!(code, 0, "{said}");
+    assert!(!said.contains("Go on?") && !said.contains("would take Cursio out in this order"), "{said}");
+    assert!(stand.verbs().iter().all(|verb| !verb.contains("--dry-run")), "{:?}", stand.verbs());
+    assert!(!still_there(&link));
+}
+
+#[test]
+fn dry_run_wins_over_yes() {
+    let (_scratch, host, link) = world("uninstall-dry-yes");
+    let stand = Stand::new(&link);
+    let (code, said) = go(&host, &stand, Options { dry: true, yes: true }, "");
+    assert_eq!(code, 0, "{said}");
+    assert!(still_there(&link) && stand.verbs().iter().all(|verb| verb.ends_with("--dry-run")));
+}
+
+// ---- a step that cannot be done ---------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_step_that_fails_says_why_and_every_other_step_still_runs() {
+    let (_scratch, host, link) = world("uninstall-failed");
+    let mut stand = Stand::new(&link);
+    stand.fails = vec![("hooks uninstall", 1)];
+    stand.end_fails = Some("the session server did not answer");
+    let (code, said) = go(&host, &stand, YES, "");
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("   not done: it ended with 1; what it said is above"), "{said}");
+    assert!(said.contains("   not done: the session server did not answer"), "{said}");
+    assert!(said.contains("2 of 7 steps could not be done; each says why above, and the others were done."), "{said}");
+    // The steps after the one that failed were run, and what stays is still said.
+    assert_eq!(stand.verbs(), ["hooks uninstall", "library uninstall cursio", "mcp uninstall", "hooks uninstall claude --usage"]);
+    assert!(!still_there(&link) && stand.login.get() == Login::Off);
+    assert!(said.contains("What stays."), "{said}");
+}
+
+#[test]
+fn a_link_that_goes_to_another_program_is_not_cursios_and_stays() {
+    let (_scratch, host, link) = world("uninstall-stranger");
+    std::fs::remove_file(&link).unwrap();
+    let stranger = host.home().join("stranger");
+    crate::testkit::stage::executable(&stranger, "#!/bin/sh\nexit 0\n");
+    crate::os_fs::symlink(&stranger, &link).unwrap();
+    let stand = Stand::new(&link);
+    let (code, said) = go(&host, &stand, YES, "");
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("There is no link of Cursio's to take away."), "{said}");
+    assert!(still_there(&link), "a link that is not Cursio's was taken away");
+    assert_eq!(first_run::read(&host.data), None, "nothing was removed, so no mark of a removal");
+}
+
+// ---- the login item and the server -------------------------------------------------------------------------------------------------
+
+#[test]
+fn nothing_to_do_is_said_for_a_server_that_is_not_there_and_a_login_item_that_is_off() {
+    let (_scratch, host, link) = world("uninstall-nothing");
+    std::fs::remove_file(&link).unwrap();
+    let mut stand = Stand::new(&link);
+    stand.server = Server::NotRunning;
+    stand.login.set(Login::Off);
+    let (code, said) = go(&host, &stand, YES, "");
+    assert_eq!(code, 0, "{said}");
+    for line in ["No session server runs here.", "Open Cursio at login is off already.", "There is no link of Cursio's to take away."] {
+        assert!(said.contains(line), "`{line}` is not in\n{said}");
+    }
+    assert_eq!(said.matches("   nothing to do").count(), 3, "{said}");
+    assert!(!stand.events.borrow().iter().any(|event| event.starts_with("end server") || event.starts_with("login item off")));
+}
+
+#[test]
+fn a_login_item_that_macos_does_not_tell_of_is_left_to_the_person_with_the_place_to_look() {
+    let (_scratch, host, link) = world("uninstall-login-unknown");
+    let stand = Stand::new(&link);
+    stand.login.set(Login::CannotTell);
+    let (code, said) = go(&host, &stand, YES, "");
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains(&format!("{}.", super::SWITCH_OFF_BY_HAND)), "{said}");
+    assert!(said.contains("   left to you, as said above"), "{said}");
+    assert!(!stand.events.borrow().iter().any(|event| event.starts_with("login item off")), "a login item that cannot be told of is not asked to change");
+}
+
+#[test]
+fn a_login_item_that_is_waiting_for_approval_is_switched_off_like_one_that_is_on() {
+    let (_scratch, host, link) = world("uninstall-login-approval");
+    let stand = Stand::new(&link);
+    stand.login.set(Login::WaitingForApproval);
+    let (code, said) = go(&host, &stand, YES, "");
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("Switched Open Cursio at login off."), "{said}");
+    assert_eq!(stand.login.get(), Login::Off);
+}
+
+#[test]
+fn a_login_item_that_stays_on_is_not_done_and_says_where_to_switch_it_off() {
+    let (_scratch, host, link) = world("uninstall-login-stays");
+    let mut stand = Stand::new(&link);
+    stand.login_then = Login::On;
+    let (code, said) = go(&host, &stand, YES, "");
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains(&format!("   not done: it is still on; {}", super::SWITCH_OFF_BY_HAND)), "{said}");
+    // The server step after it still ran.
+    assert!(stand.events.borrow().iter().any(|event| event.starts_with("end server")));
+}
+
+#[test]
+fn in_a_pane_of_the_server_the_server_is_left_and_the_person_is_told_how_to_end_it() {
+    let (_scratch, host, link) = world("uninstall-in-a-pane");
+    let mut stand = Stand::new(&link);
+    stand.in_a_pane = true;
+    let (code, said) = go(&host, &stand, YES, "");
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("this command runs in one of them: ending it here would cut this command off."), "{said}");
+    assert!(said.contains("Quit and End All Panes, or run `cursio --kill-server` in a terminal that is not one of its panes."), "{said}");
+    assert!(!stand.events.borrow().iter().any(|event| event.starts_with("end server")), "the server was ended from inside one of its panes");
+    // The plan says the same, and ends nothing either.
+    let (code, said) = go(&host, &stand, DRY, "");
+    assert_eq!(code, 0);
+    assert!(said.contains("would cut this command off"), "{said}");
+}
+
+#[test]
+fn a_server_that_does_not_answer_as_the_server_is_not_done_and_is_not_ended() {
+    let (_scratch, host, link) = world("uninstall-troubled");
+    let mut stand = Stand::new(&link);
+    stand.server = Server::Troubled("something answers at its socket that is not the server".to_string());
+    let (code, said) = go(&host, &stand, YES, "");
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("   not done: the session server: something answers at its socket that is not the server"), "{said}");
+    assert!(!stand.events.borrow().iter().any(|event| event.starts_with("end server")));
+}
+
+// ---- the words ----------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn the_words_that_ask_for_help_or_are_wrong_end_before_anything_is_looked_at() {
+    let args = |words: &[&str]| words.iter().map(|word| word.to_string()).collect::<Vec<_>>();
+    // `--help` wins over every other word, as it does for every verb: a person who types it to read what the command does must never start it.
+    for words in [&["--help"][..], &["-h"], &["--yes", "--help"], &["--dry-run", "-h"]] {
+        assert_eq!(command(&args(words)), 0, "{words:?}");
+    }
+    for words in [&["--bogus"][..], &["now"], &["--dry-run", "extra"], &["-x"]] {
+        assert_eq!(command(&args(words)), 2, "{words:?}");
+    }
+}
+
+#[test]
+fn the_usage_names_every_step_and_what_it_does_not_do() {
+    let flat = USAGE.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_lowercase();
+    for piece in ["--dry-run", "--yes", "asks once", "open at login", "session server", "projects", "by hand", "completions", "command link", "status line"] {
+        assert!(flat.contains(piece), "the usage does not say `{piece}`:\n{USAGE}");
+    }
+}

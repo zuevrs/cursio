@@ -327,6 +327,16 @@ pub(super) fn current_status() -> LoginItemStatus {
     (active_seam().status)()
 }
 
+/// How the login item stands, for `cursio uninstall`: what the row of Settings reads, through the same seam (so a test or an offscreen run reads the fake).
+pub(crate) fn status_now() -> LoginItemStatus {
+    current_status()
+}
+
+/// Switches the login item off for `cursio uninstall`, as the switch of the row does, and says how it stands afterwards; an error is the words of the refusal.
+pub(crate) fn switch_off() -> Result<LoginItemStatus, String> {
+    (active_seam().set_enabled)(false)
+}
+
 pub(super) fn apply_login_item(enable: bool, seam: LoginItemSeam) -> LoginItemStatus {
     match (seam.set_enabled)(enable) {
         Ok(status) => status,

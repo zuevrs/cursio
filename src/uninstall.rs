@@ -1,0 +1,779 @@
+//! `cursio uninstall`: the way back, in one command. It does what `docs/INSTALL.md` section 8 asks a person to do by hand, in the order the page gives, and says
+//! what it leaves, with the size of each folder and the line that takes it away.
+//!
+//! The order is the page's: the agents come first (the link that gives an agent the `cursio` skill points into the state folder, so a link is left dangling if
+//! that goes before it), then what Cursio put in a shell, the link of the command, Open at login, and last the session server, because ending it ends the panes,
+//! and a command that was typed in one of them would be cut off before it had done the rest. Each step is a verb that exists (`hooks uninstall`, `library uninstall
+//! cursio`, `mcp uninstall`, `completions uninstall`) or the same code that a button of Settings runs, so there is one way back for each thing and this only puts them
+//! in a row. A step that cannot be done says why (`io_words` words) and the next still runs.
+//!
+//! It never deletes the app, the folders of Cursio's settings and state, or a person's projects. What stays is `PLACES`, ONE table: this command prints its rows
+//! that stay, section 8 of `docs/INSTALL.md` is held to its `says` and `way_words`, and `agent_files_tests::removal_leaves_tests` reads it to see that every place a
+//! home really has left over is a row, and that the page says the row. A new place that Cursio writes to is a row here, and then the page says it.
+//!
+//! Everything that reaches beyond the files of the home (the session server, the login item, zsh, the verbs that edit the agents' files) goes through `Outside`, so a
+//! test gives a stand-in that records what it was asked and no test ends a real server, turns a real login item off or edits a real agent's file.
+
+use crate::command_link::first_run::{self, Marker};
+use crate::command_link::{self, Disk, Entry, Gathered, RealDisk};
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+
+#[cfg(test)]
+mod stays_tests;
+#[cfg(test)]
+mod steps_tests;
+
+pub const USAGE: &str = "usage: cursio uninstall [--dry-run] [--yes]
+       the way back, in one command: takes Cursio out of your agents (its hooks, the
+       cursio skill link, its tools on their lists, Claude Code's status line), takes
+       out the completions that `completions install` wrote, removes the cursio
+       command link, turns Open at login off and ends the session server and the
+       programs in its panes; then says what stays, with the size of each folder and
+       the line that takes it away. It asks once before it begins
+       --dry-run says what each step would do and what stays, and changes nothing
+       --yes does not ask (for a script)
+       It does not delete the app, the folders of Cursio's settings and state, or your
+       projects: you take the app out by hand. A step that cannot be done says why
+       and the next one still runs
+";
+
+// ---- the table: what Cursio writes to, and what happens to it ------------------------------------------------------------------------
+
+/// What is left of a place once this command has run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum After {
+    /// The command takes it away, or turns it off. It is a row so that the page says that it does, and the command that does.
+    Taken,
+    /// The command names it, and leaves it.
+    Stays,
+}
+
+/// Where a thing that stays can be measured.
+#[derive(Clone, Copy)]
+pub enum Place {
+    /// In many places, on another computer, or kept by the system: named and never measured.
+    Spread,
+    /// A folder of Cursio's own that the command can measure, found from the host's folders. None where there is no such folder here, and a folder that is not
+    /// there is not listed.
+    Folder(fn(&Host) -> Option<PathBuf>),
+    /// The app that runs this command, measured as a folder.
+    App,
+}
+
+/// One place that Cursio writes to.
+pub struct Row {
+    /// A short name. The test that holds the page to this table names its leftovers by it.
+    pub key: &'static str,
+    /// Pieces of text that section 8 of `docs/INSTALL.md` must hold to say this row (a path, a name, a sentence), compared without regard to case.
+    pub says: &'static [&'static str],
+    /// What it is, for the line that names it.
+    pub what: &'static str,
+    /// Pieces of text that the page must hold to give the way that takes the place away: the command that does, or the flags that make it take everything.
+    /// None where there is no command.
+    pub way_words: &'static [&'static str],
+    /// What is printed under a thing that stays, after `To take it away:`. A folder that is measured gets the line that removes it instead, and the app the one
+    /// of `app_away`.
+    pub how: &'static str,
+    pub after: After,
+    pub place: Place,
+    /// Whether the row is a Mac's only (the system keeps it, or the page that says it is the Mac's).
+    pub on_a_mac_only: bool,
+}
+
+const fn row(key: &'static str, after: After, place: Place, what: &'static str, says: &'static [&'static str]) -> Row {
+    Row { key, says, what, way_words: &[], how: "", after, place, on_a_mac_only: false }
+}
+
+fn settings_folder(host: &Host) -> Option<PathBuf> {
+    Some(host.settings.clone())
+}
+
+fn state_folder(host: &Host) -> Option<PathBuf> {
+    Some(host.data.clone())
+}
+
+fn panes_folder(host: &Host) -> Option<PathBuf> {
+    host.pane_bin.clone()
+}
+
+fn pictures_folder(host: &Host) -> Option<PathBuf> {
+    host.pictures.clone()
+}
+
+/// Every place that Cursio writes to outside the folder of the app, in the order that the page and the command say them. The first three are Cursio's own folders; the
+/// rest were written because a person let Cursio set up an agent, install completions, draw on the screen or run a Task.
+pub const PLACES: &[Row] = &[
+    row("settings", After::Stays, Place::Folder(settings_folder), "Your settings and plugins", &["~/.config/cursio"]),
+    row(
+        "state",
+        After::Stays,
+        Place::Folder(state_folder),
+        "Cursio's state and logs (the adapters, and the scratch folder of each Thread that began with no project)",
+        &["~/Library/Application Support/Cursio"],
+    ),
+    row("panes", After::Stays, Place::Folder(panes_folder), "The link that Cursio's own panes use for the cursio command", &["~/.cursio/bin"]),
+    Row {
+        how: "delete the ones you do not want; the one that `hooks uninstall` leaves still has Cursio's hooks in it",
+        ..row(
+            "backups",
+            After::Stays,
+            Place::Spread,
+            "Copies of agent files: beside each agent file that Cursio changed, NAME.cursio-backup keeps it as it was before the last change",
+            &[".cursio-backup"],
+        )
+    },
+    Row {
+        way_words: &["cursio completions uninstall"],
+        ..row(
+            "completions",
+            After::Taken,
+            Place::Spread,
+            "The completions that `cursio completions install` wrote",
+            &[
+                "~/.zsh/completions",
+                "~/.local/share/bash-completion/completions/cursio",
+                "~/.config/fish/completions/cursio.fish",
+                "~/.zshrc",
+                "~/.bash_profile",
+            ],
+        )
+    },
+    Row {
+        way_words: &["cursio mcp uninstall"],
+        ..row("tools", After::Taken, Place::Spread, "Cursio's tools on an agent's list", &["Cursio's tools on an agent's list"])
+    },
+    Row {
+        way_words: &["cursio hooks uninstall claude --usage"],
+        ..row("status-line", After::Taken, Place::Spread, "Claude Code's status line", &["Claude Code's status line"])
+    },
+    Row {
+        how: "omp and Codex go on reading what is there, so edit those by hand to what you want",
+        ..row(
+            "agent-keys",
+            After::Stays,
+            Place::Spread,
+            "Keys in agents' own settings that you set through Cursio: the model roles of omp (config.yml in ~/.omp/agent) and four keys of Codex's ~/.codex/config.toml",
+            &["omp's `config.yml`", "~/.codex/config.toml"],
+        )
+    },
+    Row {
+        way_words: &["--keep 0 --days 0"],
+        how: "in each project, run: cursio checkpoint prune --keep 0 --days 0",
+        ..row(
+            "checkpoints",
+            After::Stays,
+            Place::Spread,
+            "Checkpoints in your projects: commits under refs/cursio/checkpoints/ in each project's own .git",
+            &["refs/cursio/checkpoints/"],
+        )
+    },
+    Row {
+        way_words: &["cursio worktree archive"],
+        how: "in each project, run: cursio worktree archive TASK",
+        ..row(
+            "worktrees",
+            After::Stays,
+            Place::Spread,
+            "The Worktrees of your Tasks (the folder PROJECT-worktrees/TASK next to a project) and their cursio/TASK branches",
+            &["<project>-worktrees/<task>", "`cursio/<task>`"],
+        )
+    },
+    Row {
+        how: "delete ~/.cursio/bin on that computer (a Windows PC keeps its builds in %LOCALAPPDATA%\\Programs\\Cursio)",
+        ..row(
+            "far-builds",
+            After::Stays,
+            Place::Spread,
+            "Builds on each Computer that you gave one with Install there (Settings, Computers)",
+            &["**Install there**"],
+        )
+    },
+    row("pictures", After::Stays, Place::Folder(pictures_folder), "Pictures from Point at the screen", &["~/Library/Caches/Cursio/points"]),
+    Row {
+        on_a_mac_only: true,
+        ..row("login-item", After::Taken, Place::Spread, "Open Cursio at login", &["Open Cursio at login"])
+    },
+    Row {
+        on_a_mac_only: true,
+        how: "they go by themselves after ninety days; nothing takes them out sooner",
+        ..row(
+            "spotlight",
+            After::Stays,
+            Place::Spread,
+            "Spotlight's names of your newest Threads (up to 300, with the agent and the project)",
+            &["Spotlight"],
+        )
+    },
+    Row {
+        on_a_mac_only: true,
+        way_words: &["tccutil reset All dev.cursio.terminal"],
+        how: "run `tccutil reset All dev.cursio.terminal` in Terminal, or take each one out in System Settings, Privacy & Security",
+        ..row("privacy", After::Stays, Place::Spread, "What macOS keeps of your Privacy answers, under the name of the app", &["Privacy & Security"])
+    },
+    // Its line is `app_away()`: a Mac drags the app to the Trash and a PC deletes the folder of the program, so the words are not in the table.
+    row("app", After::Stays, Place::App, "The app", &["drag Cursio from Applications"]),
+];
+
+/// How the app is taken away by hand. The command never does it: the app is what runs the command.
+#[cfg(target_os = "macos")]
+fn app_away() -> &'static str {
+    "quit Cursio with Quit and End All Panes and drag it from Applications to the Trash by hand"
+}
+
+#[cfg(not(target_os = "macos"))]
+fn app_away() -> &'static str {
+    "quit Cursio with Quit and End All Panes and delete the folder of the program by hand"
+}
+
+// ---- where it is run -----------------------------------------------------------------------------------------------------------------
+
+/// The folders and the disk that a run looks at. `Host::real` is this computer; a test gives a home of its own and a disk that looks nowhere else.
+pub struct Host {
+    /// The program of this app (when a link to it can last), the folders of the PATH, and the home folder.
+    pub gathered: Gathered,
+    /// The disk that the link of the command is looked for on and taken from.
+    pub disk: Box<dyn Disk>,
+    /// Cursio's state folder.
+    pub data: PathBuf,
+    /// Cursio's settings folder: where the standard place is, whatever `CURSIO_CONFIG` says of the one file.
+    pub settings: PathBuf,
+    /// The folder of the link that Cursio's own panes use for the command.
+    pub pane_bin: Option<PathBuf>,
+    /// The folder of the pictures from Point at the screen.
+    pub pictures: Option<PathBuf>,
+    /// The `.app` folder that this program runs from, on a Mac.
+    pub app: Option<PathBuf>,
+}
+
+impl Host {
+    pub fn home(&self) -> &Path {
+        &self.gathered.home
+    }
+
+    /// This computer.
+    pub fn real() -> Host {
+        let gathered = Gathered::of_this_app().with_own_path();
+        let home = gathered.home.clone();
+        let app = std::env::current_exe().ok().and_then(|exe| exe.ancestors().find(|folder| folder.extension().is_some_and(|ext| ext == "app")).map(Path::to_path_buf));
+        Host {
+            gathered,
+            disk: Box::new(RealDisk),
+            data: crate::config::data_dir(),
+            settings: crate::os_paths::config_dir().join("cursio"),
+            pane_bin: command_link::panes::bin_in(std::env::var_os("CURSIO_HOME").as_deref(), Some(&home)),
+            pictures: Self::pictures_here(),
+            app,
+        }
+    }
+
+    #[cfg(feature = "gui")]
+    fn pictures_here() -> Option<PathBuf> {
+        Some(crate::region::directory())
+    }
+
+    /// The headless build draws nothing on a screen, so it has no pictures.
+    #[cfg(not(feature = "gui"))]
+    fn pictures_here() -> Option<PathBuf> {
+        None
+    }
+}
+
+/// How the session server stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Server {
+    NotRunning,
+    /// Something is at its socket that does not answer as the server does: what it is.
+    Troubled(String),
+    Running { panes: usize },
+}
+
+/// How the login item (Open Cursio at login) stands. A build with no window (a computer that only serves sessions) has none and can only say so; the other
+/// words are read from the Settings switch's own code, which that build does not have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Login {
+    #[cfg(any(feature = "gui", test))]
+    On,
+    #[cfg(any(feature = "gui", test))]
+    Off,
+    /// Registered, and macOS waits for the person to allow it in System Settings.
+    #[cfg(any(feature = "gui", test))]
+    WaitingForApproval,
+    /// The system does not say (Cursio is not run from an app in Applications).
+    #[cfg(any(feature = "gui", test))]
+    CannotTell,
+    /// This build or this system has no login item.
+    NotHere,
+}
+
+/// What a run needs beyond the files of the home. `Real` is this computer.
+pub trait Outside {
+    /// The folders of zsh's `fpath`, where the script of zsh's completions may be (slow: zsh is asked, as `completions install` asks it).
+    fn zsh_folders(&self) -> Vec<PathBuf>;
+    /// A verb of the command line that has its own way back, with the words after `cursio`: `["hooks", "uninstall", "--dry-run"]`. The exit code.
+    fn verb(&self, words: &[String]) -> i32;
+    fn server(&self) -> Server;
+    /// Tells the server to end, and so the programs in its panes.
+    fn end_server(&self) -> Result<(), String>;
+    /// Whether this program runs in a pane of the server, which an end of the server would end with it.
+    fn in_a_pane(&self) -> bool;
+    fn login_item(&self) -> Login;
+    /// Switches the login item off, and says how it stands then.
+    fn login_item_off(&self) -> Result<Login, String>;
+}
+
+/// Runs the verb that `words` name, in this process: what `Real::verb` does, and what a test's stand-in does when it is to change the files of its own home.
+pub fn run_verb(words: &[String]) -> i32 {
+    let Some((verb, rest)) = words.split_first() else {
+        return 2;
+    };
+    match (verb.as_str(), rest.split_first()) {
+        ("hooks", Some((word, args))) if word == "uninstall" => crate::install::command("uninstall", args),
+        ("library", Some(_)) => crate::library_cmd::command(rest),
+        ("mcp", Some((word, args))) if word == "uninstall" => crate::mcp_setup::change(true, args),
+        _ => 2,
+    }
+}
+
+/// This computer.
+pub struct Real;
+
+impl Outside for Real {
+    fn zsh_folders(&self) -> Vec<PathBuf> {
+        crate::completions::ask_zsh_fpath()
+    }
+
+    fn verb(&self, words: &[String]) -> i32 {
+        run_verb(words)
+    }
+
+    fn server(&self) -> Server {
+        use crate::server_cmd::{Standing, standing};
+        match standing() {
+            Standing::NotRunning => Server::NotRunning,
+            Standing::Troubled(why) => Server::Troubled(why),
+            Standing::Running(facts) => Server::Running { panes: facts.panes },
+        }
+    }
+
+    fn end_server(&self) -> Result<(), String> {
+        crate::server::ask(crate::wire::Request::Shutdown).map(|_| ()).map_err(|error| crate::control::server_words(&error))
+    }
+
+    fn in_a_pane(&self) -> bool {
+        ["CURSIO_PANE", "CURSIO_SOCK"].iter().any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+    }
+
+    #[cfg(feature = "gui")]
+    fn login_item(&self) -> Login {
+        // Only a Mac and a PC have the entry that the switch in Settings writes.
+        if !cfg!(any(target_os = "macos", windows)) {
+            return Login::NotHere;
+        }
+        login_of(crate::settings_ui::login_item::status_now())
+    }
+
+    #[cfg(not(feature = "gui"))]
+    fn login_item(&self) -> Login {
+        Login::NotHere
+    }
+
+    #[cfg(feature = "gui")]
+    fn login_item_off(&self) -> Result<Login, String> {
+        if !cfg!(any(target_os = "macos", windows)) {
+            return Ok(Login::NotHere);
+        }
+        crate::settings_ui::login_item::switch_off().map(login_of)
+    }
+
+    #[cfg(not(feature = "gui"))]
+    fn login_item_off(&self) -> Result<Login, String> {
+        Ok(Login::NotHere)
+    }
+}
+
+#[cfg(feature = "gui")]
+fn login_of(status: crate::settings_ui::login_item::LoginItemStatus) -> Login {
+    use crate::settings_ui::login_item::LoginItemStatus as Status;
+    match status {
+        Status::Enabled => Login::On,
+        Status::NotRegistered => Login::Off,
+        Status::RequiresApproval => Login::WaitingForApproval,
+        Status::NotFound | Status::Failed => Login::CannotTell,
+    }
+}
+
+// ---- the steps -----------------------------------------------------------------------------------------------------------------------
+
+/// What a step came to when it did not fail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Told {
+    Done,
+    /// There was nothing of Cursio's to take out.
+    Nothing,
+    /// Left for the person to do, said in the lines of the step.
+    Skipped,
+}
+
+type Go = fn(&Ctx, bool, &mut dyn Write) -> Result<Told, String>;
+
+#[derive(Clone, Copy)]
+struct Step {
+    title: &'static str,
+    /// What runs, said beside the title.
+    how: &'static str,
+    go: Go,
+}
+
+/// What the steps look at.
+struct Ctx<'a> {
+    host: &'a Host,
+    outside: &'a dyn Outside,
+    /// The folders of zsh's `fpath`, asked once.
+    fpath: &'a [PathBuf],
+}
+
+fn words(line: &[&str], dry: bool) -> Vec<String> {
+    line.iter().map(|word| word.to_string()).chain(dry.then(|| "--dry-run".to_string())).collect()
+}
+
+/// A step that is a verb: what it says is printed by the verb, and its exit code is whether it was done.
+fn by_verb(ctx: &Ctx, line: &[&str], dry: bool) -> Result<Told, String> {
+    match ctx.outside.verb(&words(line, dry)) {
+        0 => Ok(Told::Done),
+        code => Err(format!("it ended with {code}; what it said is above")),
+    }
+}
+
+fn the_hooks(ctx: &Ctx, dry: bool, _out: &mut dyn Write) -> Result<Told, String> {
+    by_verb(ctx, &["hooks", "uninstall"], dry)
+}
+
+fn the_skill_link(ctx: &Ctx, dry: bool, _out: &mut dyn Write) -> Result<Told, String> {
+    by_verb(ctx, &["library", "uninstall", "cursio"], dry)
+}
+
+fn the_tools(ctx: &Ctx, dry: bool, _out: &mut dyn Write) -> Result<Told, String> {
+    by_verb(ctx, &["mcp", "uninstall"], dry)
+}
+
+fn the_status_line(ctx: &Ctx, dry: bool, _out: &mut dyn Write) -> Result<Told, String> {
+    by_verb(ctx, &["hooks", "uninstall", "claude", "--usage"], dry)
+}
+
+fn the_completions(ctx: &Ctx, dry: bool, out: &mut dyn Write) -> Result<Told, String> {
+    use crate::completions::uninstall::{Ask, SHELLS, run};
+    let outcome = run(&Ask { shells: &SHELLS, named: false, folder: None, dry, summary: false }, ctx.host.home(), ctx.fpath, out);
+    if !outcome.failed.is_empty() {
+        return Err(outcome.failed.join("; "));
+    }
+    Ok(if outcome.taken == 0 { Told::Nothing } else { Told::Done })
+}
+
+/// A disk that looks at the real one and changes nothing, for the plan: the link is found as it is and `remove` says which it would take.
+struct Looking<'a>(&'a dyn Disk);
+
+impl Disk for Looking<'_> {
+    fn entry(&self, dir: &Path) -> Entry {
+        self.0.entry(dir)
+    }
+
+    fn writable(&self, dir: &Path) -> bool {
+        self.0.writable(dir)
+    }
+
+    fn link(&self, _to: &Path, _at: &Path) -> std::io::Result<()> {
+        Err(std::io::ErrorKind::PermissionDenied.into())
+    }
+
+    fn unlink(&self, _at: &Path) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn make_dir(&self, _dir: &Path) -> std::io::Result<()> {
+        Err(std::io::ErrorKind::PermissionDenied.into())
+    }
+
+    fn mine(&self, dir: &Path) -> bool {
+        self.0.mine(dir)
+    }
+}
+
+fn the_command_link(ctx: &Ctx, dry: bool, out: &mut dyn Write) -> Result<Told, String> {
+    if cfg!(windows) {
+        let _ = writeln!(out, "Windows has no link of Cursio's: the launcher cursio.cmd is in the folder of the program, which is deleted by hand.");
+        return Ok(Told::Nothing);
+    }
+    let know = ctx.host.gathered.know();
+    let gone = if dry { command_link::remove(&know, &Looking(&*ctx.host.disk))? } else { command_link::remove(&know, &*ctx.host.disk)? };
+    if gone.is_empty() {
+        let _ = writeln!(out, "There is no link of Cursio's to take away.");
+        return Ok(Told::Nothing);
+    }
+    for link in &gone {
+        let _ = writeln!(out, "{} the link {}", if dry { "Would take away" } else { "Took away" }, command_link::shown(link, Some(ctx.host.home())));
+    }
+    if !dry {
+        // What Settings does when Remove is pressed: Cursio does not make the link again by itself at its next start.
+        first_run::write(&ctx.host.data, Marker::Removed);
+    }
+    Ok(Told::Done)
+}
+
+/// Where a person switches Open Cursio at login off when the command could not.
+#[cfg(any(feature = "gui", test))]
+const SWITCH_OFF_BY_HAND: &str = if cfg!(windows) { "switch it off in Cursio's Settings, General" } else { "switch it off in System Settings, General, Login Items" };
+
+fn the_login_item(ctx: &Ctx, dry: bool, out: &mut dyn Write) -> Result<Told, String> {
+    #[cfg(not(any(feature = "gui", test)))]
+    let _ = dry;
+    match ctx.outside.login_item() {
+        Login::NotHere => {
+            let _ = writeln!(out, "This build has no login item.");
+            Ok(Told::Nothing)
+        }
+        #[cfg(any(feature = "gui", test))]
+        Login::Off => {
+            let _ = writeln!(out, "Open Cursio at login is off already.");
+            Ok(Told::Nothing)
+        }
+        #[cfg(any(feature = "gui", test))]
+        Login::CannotTell => {
+            let _ = writeln!(out, "Cursio cannot tell whether Open Cursio at login is on here (a Mac says nothing of a Cursio that does not run from an app in Applications). If it is, {SWITCH_OFF_BY_HAND}.");
+            Ok(Told::Skipped)
+        }
+        #[cfg(any(feature = "gui", test))]
+        Login::On | Login::WaitingForApproval if dry => {
+            let _ = writeln!(out, "Open Cursio at login is on: it would be switched off.");
+            Ok(Told::Done)
+        }
+        #[cfg(any(feature = "gui", test))]
+        Login::On | Login::WaitingForApproval => match ctx.outside.login_item_off()? {
+            Login::Off => {
+                let _ = writeln!(out, "Switched Open Cursio at login off.");
+                Ok(Told::Done)
+            }
+            _ => Err(format!("it is still on; {SWITCH_OFF_BY_HAND}")),
+        },
+    }
+}
+
+fn the_server(ctx: &Ctx, dry: bool, out: &mut dyn Write) -> Result<Told, String> {
+    match ctx.outside.server() {
+        Server::NotRunning => {
+            let _ = writeln!(out, "No session server runs here.");
+            Ok(Told::Nothing)
+        }
+        Server::Troubled(why) => Err(crate::server_cmd::troubled_words(&why)),
+        Server::Running { panes } if ctx.outside.in_a_pane() => {
+            let _ = writeln!(
+                out,
+                "The session server runs with {panes} panes and this command runs in one of them: ending it here would cut this command off. \
+                 Quit Cursio with Quit and End All Panes, or run `cursio --kill-server` in a terminal that is not one of its panes."
+            );
+            Ok(Told::Skipped)
+        }
+        Server::Running { panes } if dry => {
+            let _ = writeln!(out, "The session server runs with {panes} panes: it would be told to end, and so would the programs in them.");
+            Ok(Told::Done)
+        }
+        Server::Running { .. } => {
+            ctx.outside.end_server()?;
+            let _ = writeln!(out, "The session server was told to end, and the programs in its panes with it.");
+            Ok(Told::Done)
+        }
+    }
+}
+
+/// The steps, in the order of section 8 of `docs/INSTALL.md`.
+const STEPS: &[Step] = &[
+    Step { title: "Take Cursio's hooks out of your agents", how: "cursio hooks uninstall", go: the_hooks },
+    Step { title: "Take the cursio skill link out of your agents", how: "cursio library uninstall cursio", go: the_skill_link },
+    Step { title: "Take Cursio's tools off your agents' lists", how: "cursio mcp uninstall", go: the_tools },
+    Step { title: "Give Claude Code its own status line back", how: "cursio hooks uninstall claude --usage", go: the_status_line },
+    Step { title: "Take out the completions that `completions install` wrote", how: "cursio completions uninstall", go: the_completions },
+    Step { title: "Take away the cursio command link", how: "the link that Settings, Terminal, Command line, Remove takes away", go: the_command_link },
+    Step { title: "Switch Open Cursio at login off", how: "Settings, General", go: the_login_item },
+    Step { title: "End the session server and the programs in its panes", how: "cursio --kill-server", go: the_server },
+];
+
+/// Goes through `steps`, each as a plan (`dry`: what it would do) or for real. The next step runs whatever the one before it did. How many could not be done.
+fn go_through(ctx: &Ctx, steps: &[Step], dry: bool, out: &mut dyn Write) -> usize {
+    let mut failed = 0;
+    for (at, step) in steps.iter().enumerate() {
+        let _ = writeln!(out, "{}. {} ({})", at + 1, step.title, step.how);
+        match (step.go)(ctx, dry, out) {
+            Ok(Told::Done) if !dry => {
+                let _ = writeln!(out, "   done");
+            }
+            Ok(Told::Nothing) => {
+                let _ = writeln!(out, "   nothing to do");
+            }
+            Ok(Told::Skipped) => {
+                let _ = writeln!(out, "   left to you, as said above");
+            }
+            Ok(Told::Done) => {}
+            Err(why) => {
+                let _ = writeln!(out, "   not done: {why}");
+                failed += 1;
+            }
+        }
+    }
+    failed
+}
+
+// ---- what stays ----------------------------------------------------------------------------------------------------------------------
+
+/// How much a folder holds. A walk stops after this many entries, so that a folder of a million small files does not hold the command for minutes.
+const MOST_ENTRIES: usize = 250_000;
+
+/// The size of a folder: the bytes of its files, links not followed, and whether that is all of it (false where the walk stopped after `most` entries and there was more).
+fn measure(folder: &Path, most: usize) -> (u64, bool) {
+    let (mut bytes, mut seen) = (0u64, 0usize);
+    let mut todo = vec![folder.to_path_buf()];
+    while let Some(dir) = todo.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            seen += 1;
+            if seen > most {
+                return (bytes, false);
+            }
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.is_dir() {
+                todo.push(entry.path());
+            } else {
+                bytes += meta.len();
+            }
+        }
+    }
+    (bytes, true)
+}
+
+/// `812 B`, `3.2 KB`, `212 MB`, `1.4 GB`: the units of Finder, thousands.
+pub fn size_words(bytes: u64) -> String {
+    if bytes < 1000 {
+        return format!("{bytes} B");
+    }
+    let mut value = bytes as f64 / 1000.0;
+    let mut unit = 0;
+    while value >= 1000.0 && unit < 3 {
+        value /= 1000.0;
+        unit += 1;
+    }
+    let name = ["KB", "MB", "GB", "TB"][unit];
+    if value >= 100.0 { format!("{value:.0} {name}") } else { format!("{value:.1} {name}") }
+}
+
+/// The size of a folder as it is said beside its name.
+fn folder_size_words(folder: &Path) -> String {
+    size_said(measure(folder, MOST_ENTRIES))
+}
+
+/// What `measure` found, in words: a walk that stopped did not see all of it, and says `more than`.
+fn size_said(measured: (u64, bool)) -> String {
+    match measured {
+        (bytes, true) => size_words(bytes),
+        (bytes, false) => format!("more than {}", size_words(bytes)),
+    }
+}
+
+/// The line that takes a folder away, for the shell of this system.
+fn take_folder_away(folder: &Path) -> String {
+    let path = folder.display().to_string();
+    if cfg!(windows) {
+        format!("Remove-Item -Recurse -Force {}", crate::completions::powershell_quoted(&path))
+    } else {
+        format!("rm -r {}", crate::completions::single_quoted(&path))
+    }
+}
+
+/// Says what stays: each row of `PLACES` that stays, a folder with its size and the line that removes it, and the rest with how to take it away by hand.
+fn say_what_stays(host: &Host, out: &mut dyn Write) {
+    let _ = writeln!(out, "\nWhat stays. This command touches none of it:");
+    for row in PLACES.iter().filter(|row| row.after == After::Stays && (!row.on_a_mac_only || cfg!(target_os = "macos"))) {
+        let shown = |folder: &Path| command_link::shown(folder, Some(host.home()));
+        let (title, how) = match row.place {
+            Place::Spread => (row.what.to_string(), row.how.to_string()),
+            Place::Folder(of) => {
+                let Some(folder) = of(host).filter(|folder| folder.is_dir()) else { continue };
+                (format!("{}: {} ({})", row.what, shown(&folder), folder_size_words(&folder)), take_folder_away(&folder))
+            }
+            Place::App => match host.app.as_deref().filter(|app| app.is_dir()) {
+                Some(app) => (format!("{}: {} ({})", row.what, shown(app), folder_size_words(app)), app_away().to_string()),
+                None => (row.what.to_string(), app_away().to_string()),
+            },
+        };
+        let _ = writeln!(out, "  {title}");
+        let _ = writeln!(out, "      To take it away: {how}");
+    }
+}
+
+// ---- the command ---------------------------------------------------------------------------------------------------------------------
+
+/// What was asked for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    pub dry: bool,
+    pub yes: bool,
+}
+
+/// `cursio uninstall [--dry-run] [--yes]`.
+pub fn command(args: &[String]) -> i32 {
+    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        print!("{USAGE}");
+        return 0;
+    }
+    let mut options = Options::default();
+    for arg in args {
+        match arg.as_str() {
+            "--dry-run" => options.dry = true,
+            "--yes" | "-y" => options.yes = true,
+            other => {
+                eprintln!("cursio: uninstall: {other}?\n{USAGE}");
+                return 2;
+            }
+        }
+    }
+    let stdin = std::io::stdin();
+    run(&Host::real(), &Real, options, &mut stdin.lock(), &mut std::io::stdout())
+}
+
+/// Does it, or says it: the plan (unless `--yes`), the one question, the steps, and what stays. 0 when every step was done or had nothing to do, 1 when one could not
+/// be done (the others were), 2 for no.
+pub fn run(host: &Host, outside: &dyn Outside, options: Options, input: &mut dyn BufRead, out: &mut dyn Write) -> i32 {
+    run_steps(STEPS, host, outside, options, input, out)
+}
+
+/// `run` for the steps that are given: a test that does not want a step that reads the environment (the completions look where `XDG_DATA_HOME` says) leaves it out.
+fn run_steps(steps: &[Step], host: &Host, outside: &dyn Outside, options: Options, input: &mut dyn BufRead, out: &mut dyn Write) -> i32 {
+    let fpath = outside.zsh_folders();
+    let ctx = Ctx { host, outside, fpath: &fpath };
+    if options.dry || !options.yes {
+        let _ = writeln!(out, "cursio uninstall would take Cursio out in this order, and change nothing now:");
+        go_through(&ctx, steps, true, out);
+    }
+    if options.dry {
+        say_what_stays(host, out);
+        let _ = writeln!(out, "\nNothing was changed: this was a dry run.");
+        return 0;
+    }
+    if !options.yes {
+        let _ = write!(out, "\nGo on? [y/N] ");
+        let _ = out.flush();
+        let said = crate::os_fs::read_piped_line(input).unwrap_or_default();
+        if !matches!(said.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+            let _ = writeln!(out, "Nothing was changed.");
+            return 2;
+        }
+        let _ = writeln!(out);
+    }
+    let _ = writeln!(out, "Taking Cursio out, in this order:");
+    let failed = go_through(&ctx, steps, false, out);
+    if failed == 0 {
+        let _ = writeln!(out, "\nEvery step is done.");
+    } else {
+        let _ = writeln!(out, "\n{failed} of {} steps could not be done; each says why above, and the others were done.", steps.len());
+    }
+    say_what_stays(host, out);
+    i32::from(failed > 0)
+}
