@@ -57,11 +57,12 @@ pub(super) fn close_at_rest(front: bool) -> bool {
     front
 }
 
-/// Whether the pin of a pinned tab is drawn while the pointer is not on its chip (`build133`, t2): never. A pinned tab is the compact chip, its mark and
+/// Whether the pin of a pinned tab is drawn while the pointer is not on its chip (`build133`, t2): on the tab in front only. A pinned tab is the compact chip, its mark and
 /// nothing else, and its pin (the way to unpin it, where the close of another tab stands) comes with the pointer, as the close of a tab that is not in front
-/// does. A pin drawn all the time stood between the tabs as a bare sign (his picture 01 of 2026-11-04).
-pub(super) fn pin_at_rest() -> bool {
-    false
+/// does. A pin drawn all the time stood between the tabs as a bare sign (his picture 01 of 2026-11-04). The tab in front is a fill, and a fill that held the mark and a blank place
+/// for a pin that was not drawn looked like a pill with half of it empty (the bar pack, his A1146): there the pin stands inside the fill as the x of a tab in front does (`close_at_rest`).
+pub(super) fn pin_at_rest(front: bool) -> bool {
+    front
 }
 
 /// Whether the rows of the vertical sidebar are built and drawn: only when the sidebar is on screen and no full-screen
@@ -621,9 +622,16 @@ impl Workspace {
             // the run and the chips beside it.
             let runs = tabs::family_runs(&items);
             let run_of = |at: usize| runs.iter().position(|(first, last)| (*first..=*last).contains(&at));
+            // A run stands off the chip before it and the one after it by what its hairline takes past its own chips (`PLATE_ROOM`), so that the line is as far from a neighbour as the chips are from each
+            // other and not a point or two from the edge of a fill. Not at the end of the row, where the hairline lies on the edge of the capsule that holds the strip.
+            let stand_off = |at: usize| -> (bool, bool) {
+                let run = run_of(at);
+                (run.is_some() && at > 0 && run_of(at - 1) != run, run.is_some() && at + 1 < items.len() && run_of(at + 1) != run)
+            };
+            let off_room = (0..items.len()).map(&stand_off).map(|(before, after)| f32::from(u8::from(before) + u8::from(after))).sum::<f32>() * design::rhythm::PLATE_ROOM;
             // The chips of a Manager's helpers are small and take room of their own and no cell of a tab: the tabs share what is left.
             let helper_chips = items.iter().filter(|item| matches!(item, tabs::Item::Helpers { .. })).count();
-            let room = (room - self.helper_chips_room(&items)).max(0.0);
+            let room = (room - self.helper_chips_room(&items) - off_room).max(0.0);
             // The pinned tabs are small and stand before the strip that moves: its room is for the others.
             let pinned_items = items.iter().filter(|item| matches!(item, tabs::Item::Tab(ix) if self.tabs[*ix].pinned)).count();
             // A tab that was just closed still has its room while it narrows: the others keep their width until it is gone, and
@@ -691,7 +699,7 @@ impl Workspace {
                         return self.folded_chip(root, members, cell, divider_at(at), cx);
                     }
                     tabs::Item::Helpers { head, .. } => {
-                        return self.helpers_chip(*head, chip_h, run_of(at), divider_at(at), cx);
+                        return self.helpers_chip(*head, chip_h, run_of(at), divider_at(at), stand_off(at), cx);
                     }
                 };
                 let tab = &self.tabs[ix];
@@ -843,8 +851,12 @@ impl Workspace {
                     cx,
                 );
                 // It says where it stands while the frame is laid out, for the plate to lie there, and for the hairline round the family that it stands in.
+                let (off_before, off_after) = stand_off(at);
+                let off = px(design::rhythm::PLATE_ROOM);
                 let chip = chip
                     .when(plated, |this| this.child(self.measure_picked()))
+                    .when(off_before, |this| this.ml(off))
+                    .when(off_after, |this| this.mr(off))
                     .when_some(run_of(at), |this, run| this.child(self.measure_member(run)));
                 // What the tab says of itself is on a card that comes when the chip is rested on, and stays for a link to be clicked (never
                 // while a menu of the tabs is open: the menu and the card are never up together).
@@ -932,7 +944,7 @@ impl Workspace {
                         let id = tab.id;
                         let on = if active || selected { Tone::Floating } else { Tone::Ground };
                         let pin = controls::small_button(("tab-unpin", tab.id), assets::PIN, theme).disc_face().on(on).lifted();
-                        let pin = if pin_at_rest() { pin } else { pin.shown_with(group.clone()) };
+                        let pin = if pin_at_rest(active) { pin } else { pin.shown_with(group.clone()) };
                         this.child(probe::named(
                             pin.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                 cx.stop_propagation();

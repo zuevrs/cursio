@@ -773,7 +773,7 @@ pub fn pane_drop(pointer: f32, spans: &[(f32, f32)]) -> PaneDrop {
 
 /// How wide a pinned tab is in the strip: the tile of its agent and the place of its pin, and no name (the name is in its tooltip). 8 before the tile
 /// (20), 4 after it, the pin's face (16) and 4 after that (all of the ladder in `design.rs`): 52, so that the middle of the chip is on the tile and the
-/// pin's box, which is found in 24 points, begins where the tile ends and ends at the chip's edge. The pin itself is drawn under the pointer only
+/// pin's box, which is found in 24 points, begins where the tile ends and ends at the chip's edge. The pin itself is drawn under the pointer only, and at rest on the tab in front
 /// (`bar::pin_at_rest`), so at rest the chip is the tile (`build133`, t2; it was 44, with the pin always drawn and a fan that did not fit).
 pub const PINNED_WIDTH: f32 = 52.0;
 

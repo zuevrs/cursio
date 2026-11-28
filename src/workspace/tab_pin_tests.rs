@@ -48,9 +48,12 @@ fn a_press_on_the_pin_unpins_the_tab_and_a_press_on_the_tile_does_not(cx: &mut T
 }
 
 #[test]
-fn a_pin_is_never_drawn_at_rest() {
-    // The owner's picture 01: the pin stood between the tabs all the time. The rule is the close's own (`close_at_rest`): the pin's picture waits for the pointer on its chip.
-    assert!(!super::bar::pin_at_rest());
+fn a_pin_is_never_drawn_at_rest_between_the_tabs() {
+    // The owner's picture 01: the pin stood between the tabs all the time. The rule is the close's own (`close_at_rest`): the pin's picture waits for the pointer on its chip. Mended to the
+    // NEW fact (the bar pack, his A1146): the pinned tab in front is a fill, and a fill with a blank place where the pin waits was a pill with half of it empty, so there the pin stands
+    // inside the fill, as the x of the tab in front does; the fault of the picture, a bare pin between the tabs, stays out.
+    assert!(!super::bar::pin_at_rest(false));
+    assert!(super::bar::pin_at_rest(true));
 }
 
 #[gpui_kit::test]

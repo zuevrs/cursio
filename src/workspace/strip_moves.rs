@@ -22,6 +22,10 @@ pub(super) struct StripMoves {
     /// Where each family of chips stands in this frame (`tabs::family_runs`, by the run's number): the box that holds the chips that said they are in it, found while the frame is laid out and
     /// forgotten with the plate's last chip.
     runs: RefCell<Vec<Option<Bounds<Pixels>>>>,
+    /// How wide each chip of helpers came out when a frame drew it, by the number of its Manager's tab: the words it said, in a key, and its width in the window's own points. The strip shares
+    /// its room out once the chips have theirs, and what a chip's words come to is for the person's language to say, so a chip that was drawn is told by its width and not by a guess
+    /// (`strip_helpers::chip_room` is the guess for one that was not, or whose words have changed since).
+    chips: RefCell<std::collections::HashMap<u64, (String, f32)>>,
     /// The plate as the frames before left it.
     plate: super::sidebar::PlateMemory,
 }
@@ -54,6 +58,19 @@ impl StripMoves {
             runs.resize(run + 1, None);
         }
         runs[run] = Some(runs[run].map_or(bounds, |held| held.union(&bounds)));
+    }
+
+    /// The chip of helpers of the Manager whose tab is `head` came out `width` wide (in the window's own points) with what `key` says it held.
+    pub(super) fn chip_drawn(&self, head: u64, key: &str, width: f32) {
+        let mut chips = self.chips.borrow_mut();
+        if chips.get(&head).is_none_or(|(held, was)| held != key || *was != width) {
+            chips.insert(head, (key.to_string(), width));
+        }
+    }
+
+    /// How wide that chip was when it was drawn with what `key` says it holds now: none if it was not drawn, or held something else.
+    pub(super) fn chip_width(&self, head: u64, key: &str) -> Option<f32> {
+        self.chips.borrow().get(&head).filter(|(held, _)| held == key).map(|(_, width)| *width)
     }
 
     /// Whether the plate is still on its way to the chip that it will wear.
@@ -133,7 +150,8 @@ impl Workspace {
 impl StripMoves {
     /// The hairline round each family of chips: a capsule as tall as the capsule of a row (`strip_capsules::height`, the chips with the room of a plate on each side) in the one rim of what floats
     /// (`design::edge`), and no fill, no shadow and no second line. A Manager's tab, its chip and the helpers that stay with them are inside it as one thing; where the strip floats in a capsule
-    /// of its own the run's top and bottom lie on that capsule's rim and only its two ends are seen. It is painted under the chips and the plate, from where this frame put the chips.
+    /// of its own the run's top and bottom lie on that capsule's rim, the same one opaque colour over itself, so only its two ends are seen where the rim is. It is painted under the chips and the plate,
+    /// from where this frame put the chips.
     fn paint_families(&self, scroll: &ScrollHandle, theme: &Theme, window: &mut Window) {
         let runs = self.runs.borrow();
         if runs.iter().all(Option::is_none) {
@@ -141,7 +159,11 @@ impl StripMoves {
         }
         let room = gpui_kit::px(crate::scale::lens(design::rhythm::PLATE_ROOM));
         let ink = design::edge(theme, design::Tone::Floating);
-        window.with_content_mask(Some(ContentMask { bounds: scroll.bounds() }), |window| {
+        // The run is `room` taller than the strip's own view on each side, and a mask that is the view alone cut the ends of its arcs short of the rim (seen on the Light Glass, whose capsule has
+        // no rim to meet them).
+        let view = scroll.bounds();
+        let mask = Bounds::new(point(view.origin.x, view.origin.y - room), size(view.size.width, view.size.height + room * 2.0));
+        window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
             for run in runs.iter().flatten() {
                 let bounds = Bounds::new(point(run.origin.x - room, run.origin.y - room), size(run.size.width + room * 2.0, run.size.height + room * 2.0));
                 let corner = gpui_kit::px(crate::scale::lens(design::capsule_corner(crate::scale::design(f32::from(bounds.size.height)))));
