@@ -216,6 +216,7 @@ mod spend_read;
 mod tsp;
 mod tsp_cards;
 mod ttyio;
+mod uninstall;
 mod vendors;
 mod waiting;
 mod welcome;
@@ -745,6 +746,20 @@ usage: cursio                 open the window
                               shell, printed, or put where the shell looks (a line
                               for ~/.zshrc is shown first and added only if you say
                               yes; cursio completions --help)
+       cursio completions uninstall [zsh|bash|fish|powershell] [--dry-run] [--dir DIR]
+                              takes out what install put in place and nothing else: the
+                              script, and the comment with its lines at the end of
+                              ~/.zshrc or ~/.bash_profile; --dry-run says what it would
+                              take out and takes nothing
+       cursio uninstall [--dry-run] [--yes]
+                              the way back, in one command: takes Cursio out of your
+                              agents (hooks, the skill link, its tools, Claude Code's
+                              status line), takes out the completions, removes the
+                              cursio command link, turns Open at login off and ends the
+                              session server; then says what stays, with sizes and how
+                              to take it away. --dry-run changes nothing and --yes does
+                              not ask; the app itself you take out by hand
+                              (cursio uninstall --help)
        cursio report [--out DIR]
                               a file to read, and to send yourself if you want: the
                               version, your config without its keys and passwords,
@@ -948,6 +963,7 @@ fn main() {
         Some("rail") => std::process::exit(railstatus::run(&rest())),
         Some("library") => std::process::exit(library_cmd::command(&rest())),
         Some("completions") => std::process::exit(completions::command(&rest())),
+        Some("uninstall") => std::process::exit(uninstall::command(&rest())),
         Some("report") => std::process::exit(report::command(&rest())),
         Some("actions") => std::process::exit(action_list::command(&rest())),
         Some("setting") => std::process::exit(setting_cli::command(&rest())),

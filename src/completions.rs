@@ -272,9 +272,16 @@ pub const VERBS: &[Verb] = &[
     ),
     verb(
         "completions",
-        "a completion script for zsh, bash, fish or PowerShell, or put in place",
-        &["zsh", "bash", "fish", "powershell", "install"],
-        &["--yes", "--dir", "--help"],
+        "a completion script for zsh, bash, fish or PowerShell, or put in place, or taken out again",
+        &["zsh", "bash", "fish", "powershell", "install", "uninstall"],
+        &["--yes", "--dir", "--dry-run", "--help"],
+        More::Nothing,
+    ),
+    verb(
+        "uninstall",
+        "take Cursio out of your agents, shells and login items, and say what stays",
+        &[],
+        &["--dry-run", "--yes", "--help"],
         More::Nothing,
     ),
     verb(
@@ -340,7 +347,7 @@ fn words(list: &[&str]) -> String {
 }
 
 /// A word in single quotes, for a shell that takes the quotes of `sh`.
-fn single_quoted(text: &str) -> String {
+pub(crate) fn single_quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
@@ -351,7 +358,7 @@ fn fish_quoted(text: &str) -> String {
 
 /// A word in single quotes for PowerShell, where a quote is written twice. PowerShell takes the four typographic single quotes (the two that curl, the
 /// low one and the reversed one) for quotes as well, so each of those is written twice too.
-fn powershell_quoted(text: &str) -> String {
+pub(crate) fn powershell_quoted(text: &str) -> String {
     let mut quoted = String::from("'");
     for letter in text.chars() {
         quoted.push(letter);
@@ -877,7 +884,7 @@ fn can_write(dir: &Path) -> bool {
 
 /// The folders of zsh's `fpath` as this person's zsh has them (its rc files are read: that is where they add to it).
 /// Slow, as any shell that is started for its rc files is; anything that is not a folder is left out.
-fn ask_zsh_fpath() -> Vec<PathBuf> {
+pub(crate) fn ask_zsh_fpath() -> Vec<PathBuf> {
     let Some(shell) = crate::os_paths::login_shell_path().filter(|shell| shell.ends_with("zsh")) else {
         return Vec::new();
     };
@@ -908,6 +915,9 @@ fn append_whole(
         let _ = file.set_len(before);
     })
 }
+
+/// The comment that `install` writes above the lines it adds to a person's own rc file, so that `uninstall` can tell its own block from the person's lines.
+pub const MARKER: &str = "# Added by `cursio completions install`";
 
 /// What is said and done to put the script in place: the file is written, and if the shell has to be told where to look,
 /// the lines are said first and added to its rc file only after a yes (or `yes`). Says what it did.
@@ -979,7 +989,9 @@ pub fn put_in_place(
     if !old.is_empty() && !old.ends_with(b"\n") {
         added.push('\n');
     }
-    added.push_str("\n# Added by `cursio completions install`\n");
+    added.push('\n');
+    added.push_str(MARKER);
+    added.push('\n');
     for line in &rc.lines {
         added.push_str(line);
         added.push('\n');
@@ -1001,6 +1013,13 @@ pub const USAGE: &str = "usage: cursio completions zsh|bash|fish|powershell
        settings of Cursio, and the line for your profile ($PROFILE) that loads it is
        only said, never written
        --dir puts the file in that folder and leaves the rc files alone
+       cursio completions uninstall [zsh|bash|fish|powershell] [--dry-run] [--dir DIR]
+       the way back of install, and of nothing else: takes out the script that install
+       wrote, and the comment with the lines under it that it added to ~/.zshrc or
+       ~/.bash_profile (every other line of yours stays as it is); with no shell named
+       it looks at all four. --dry-run says what it would take out and takes nothing;
+       --dir looks in that folder only and leaves the rc files alone. A second run
+       says that there is nothing to take out
        The scripts complete the numbers of panes and tabs and the names of machines
        (after --machine, and where a verb takes one) by asking, while you type,
        cursio completions names panes|tabs|machines [--described]
@@ -1012,7 +1031,7 @@ pub const USAGE: &str = "usage: cursio completions zsh|bash|fish|powershell
 /// `cursio completions ...`.
 pub fn command(args: &[String]) -> i32 {
     let mut free: Vec<&str> = Vec::new();
-    let (mut yes, mut folder, mut described) = (false, None, false);
+    let (mut yes, mut folder, mut described, mut dry) = (false, None, false, false);
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
@@ -1021,6 +1040,7 @@ pub fn command(args: &[String]) -> i32 {
                 return 0;
             }
             "--yes" | "-y" => yes = true,
+            "--dry-run" => dry = true,
             "--described" => described = true,
             "--dir" => match rest.next() {
                 Some(dir) => folder = Some(PathBuf::from(dir)),
@@ -1037,7 +1057,7 @@ pub fn command(args: &[String]) -> i32 {
         }
     }
     match free.as_slice() {
-        [word] if Shell::of_word(word).is_some() && folder.is_none() && !yes => {
+        [word] if Shell::of_word(word).is_some() && folder.is_none() && !yes && !dry => {
             print!("{}", script(Shell::of_word(word).unwrap_or(Shell::Zsh)));
             0
         }
@@ -1048,6 +1068,11 @@ pub fn command(args: &[String]) -> i32 {
                 2
             }
         },
+        ["install", ..] if dry => {
+            eprintln!("cursio: completions: --dry-run is for `uninstall`; `install` shows the lines it would add to your rc file and asks first\n{USAGE}");
+            2
+        }
+        ["uninstall", rest @ ..] if rest.len() <= 1 => uninstall_verb(rest.first().copied(), folder.as_deref(), dry),
         ["install", rest @ ..] if rest.len() <= 1 => {
             let shell = match rest.first() {
                 Some(word) => Shell::of_word(word),
@@ -1076,6 +1101,33 @@ pub fn command(args: &[String]) -> i32 {
         }
     }
 }
+
+/// `cursio completions uninstall [SHELL] [--dry-run] [--dir DIR]`: the way back of `install`, for the shell named or for all four.
+fn uninstall_verb(named: Option<&str>, folder: Option<&Path>, dry: bool) -> i32 {
+    let shells: Vec<Shell> = match named {
+        Some(word) => match Shell::of_word(word) {
+            Some(shell) => vec![shell],
+            None => {
+                eprintln!("cursio: completions: which shell? zsh, bash, fish or powershell\n{USAGE}");
+                return 2;
+            }
+        },
+        None => uninstall::SHELLS.to_vec(),
+    };
+    let home = crate::procinfo::home().unwrap_or_else(|| PathBuf::from("/"));
+    // Only zsh has a folder of its own to ask for (its `fpath`), as `install` asks, and only when no folder was named.
+    let fpath = if shells.contains(&Shell::Zsh) && folder.is_none() { ask_zsh_fpath() } else { Vec::new() };
+    let ask = uninstall::Ask { shells: &shells, named: named.is_some(), folder, dry, summary: true };
+    let outcome = uninstall::run(&ask, &home, &fpath, &mut std::io::stdout());
+    if outcome.failed.is_empty() {
+        0
+    } else {
+        eprintln!("cursio: completions: not everything was taken out; the lines above say what, and why");
+        1
+    }
+}
+
+pub mod uninstall;
 
 #[cfg(test)]
 mod new_verbs_tests;
@@ -1314,7 +1366,8 @@ mod tests {
         assert_eq!(bash_offers(&["cursio", "hooks", "install", "c"]).unwrap(), ["claude", "codex", "cursor"]);
         assert_eq!(bash_offers(&["cursio", "hooks", "install", "claude", "--d"]).unwrap(), ["--dry-run"]);
         assert_eq!(bash_offers(&["cursio", "worktree", "n"]).unwrap(), ["new"]);
-        assert_eq!(bash_offers(&["cursio", "completions", ""]).unwrap(), ["zsh", "bash", "fish", "powershell", "install"]);
+        // `uninstall` is offered after `install` (the way back of it); the line was `...install"]` before it was added.
+        assert_eq!(bash_offers(&["cursio", "completions", ""]).unwrap(), ["zsh", "bash", "fish", "powershell", "install", "uninstall"]);
         // Where there is nothing to offer, nothing is: the shell then offers files.
         assert!(bash_offers(&["cursio", "ps", ""]).unwrap().is_empty());
     }

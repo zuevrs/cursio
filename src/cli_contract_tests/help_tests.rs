@@ -12,7 +12,7 @@ fn words(list: &[&str]) -> Vec<String> {
 /// The verbs whose module answers `--help` as its first word with words of its own (what each of them says is read by the audit's
 /// matrix on a real binary, one `--help` for each leaf). A new verb has to be put in this list or in `HELP_FROM_USAGE`.
 const OWN_HELP: &[&str] = &[
-    "open", "-e", "completions", "doctor", "report", "import", "adapters", "acp", "browser", "mcp", "screen", "git", "project", "checkpoint",
+    "open", "-e", "completions", "uninstall", "doctor", "report", "import", "adapters", "acp", "browser", "mcp", "screen", "git", "project", "checkpoint",
     "schedule", "library", "worktree", "sessions", "account", "rail", "plugin", "omp-config",
 ];
 

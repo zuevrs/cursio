@@ -16,6 +16,8 @@ pub(crate) mod states;
 
 mod codex_config_tests;
 mod completions_rc_tests;
+#[cfg(unix)]
+mod completions_uninstall_tests;
 mod concurrent_tests;
 mod dry_run_tests;
 mod dsh_patch_tests;

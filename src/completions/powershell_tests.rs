@@ -149,7 +149,7 @@ fn a_powershell_that_runs_the_script_offers_what_bash_does() {
         ("cursio hooks install c", &["claude", "codex", "cursor"]),
         ("cursio hooks install claude --d", &["--dry-run"]),
         ("cursio worktree n", &["new"]),
-        ("cursio completions ", &["zsh", "bash", "fish", "powershell", "install"]),
+        ("cursio completions ", &["zsh", "bash", "fish", "powershell", "install", "uninstall"]),
         // The names come from `cursio completions names`, as they do for the other shells; a name with a quote and a space is quoted whole.
         ("cursio read ", &["3", "4"]),
         ("cursio tab go ", &["1", "2"]),
