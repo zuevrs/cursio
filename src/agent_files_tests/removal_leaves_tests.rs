@@ -520,8 +520,8 @@ fn the_steps(flow: Flow) {
         assert!(!said.contains("not done"), "{said}");
     }
     // Every row is needed: with any one of them taken out, a leftover that nothing else names is a fault. (A row whose place is gone after this run has nothing left to name.)
-    for at in 0..table.len() {
-        if table[at].hints.is_empty() || !table[at].is_left_in(flow) {
+    for (at, seen) in table.iter().enumerate() {
+        if seen.hints.is_empty() || !seen.is_left_in(flow) {
             continue;
         }
         let mut fewer = rows();
