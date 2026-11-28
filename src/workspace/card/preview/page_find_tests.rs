@@ -72,6 +72,27 @@ fn command_f_on_a_page_opens_a_bar_with_the_keyboard_in_its_field_and_counts_the
     assert_eq!(said(cx, &opened).as_deref(), Some("open"), "{}", described(cx, &opened));
 }
 
+/// A page that writes a letter and its mark apart (a file saved on a Mac, or copied from a web page, often does) says the words that the bar asks with the letter as one: the words are on the page, and the
+/// line that says them is the place, lit whole, as the find of a file lights a line whose letter it cannot tell by itself (`find::look`).
+#[gpui_kit::test]
+fn a_page_that_writes_a_letter_and_its_mark_apart_is_found_by_the_letter_as_one_and_the_line_is_the_place(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("page-find-folded");
+    let root = scratch.create().to_path_buf();
+    std::fs::write(root.join("page.md"), "# Notes\n\nA cafe\u{301} by the river.\n\nNothing else here.\n").unwrap();
+    let opened = open(cx, &root, &[]);
+    let (_, handle, _) = &opened;
+    page_of(cx, &opened, &root);
+
+    cx.simulate_keystrokes(*handle, "cmd-f");
+    settle(cx, *handle);
+    cx.simulate_input(*handle, "caf\u{e9}");
+    settle(cx, *handle);
+    assert_eq!(said(cx, &opened).as_deref(), Some("1/1"), "the words are on the page, with the letter written the other way: {}", described(cx, &opened));
+    cx.simulate_input(*handle, "x");
+    settle(cx, *handle);
+    assert_eq!(said(cx, &opened).as_deref(), Some("none"), "a line that does not say them is no place");
+}
+
 #[gpui_kit::test]
 fn enter_goes_to_the_next_place_and_shift_enter_to_the_one_before_it_and_an_end_goes_round_to_the_other(cx: &mut TestAppContext) {
     let (_keep, root) = folder("page-find-steps");
