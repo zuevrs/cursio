@@ -51,7 +51,15 @@ pub(super) fn advertised(capabilities: &Value) -> bool {
 /// each request that begins a session or goes back to one, so a switch of the settings reaches the next start and never a session that runs.
 pub(super) fn tells_where_by_config() -> bool {
     let (config, _) = crate::config::Config::load();
-    config.client_prompt.is_on()
+    tells_where_with(config.client_prompt.is_on(), std::env::var("CURSIO_CLIENT_PROMPT").ok().as_deref())
+}
+
+/// What the config says (`client_prompt`), held down by the environment: `CURSIO_CLIENT_PROMPT=off` makes a Thread tell nothing whatever the file says, and any other value, or none, leaves
+/// the file's word as it is. It is the knob of the lanes of the end-to-end suite, which put it for every script (as they do `CURSIO_RETRY_WAIT_MS`): the stand-in agents choose what to do by the
+/// WORDS of the first prompt, and the words of the briefing (ask, plan, read, edit) are words they take for a request, so a briefing that rides before the first message made fourteen scripts of the
+/// whole suite red at once (f885, 2026-11-28). The unit tests of the engine name the answer themselves (`tells_where_by`) and do not read it.
+fn tells_where_with(config_on: bool, environment: Option<&str>) -> bool {
+    config_on && environment != Some("off")
 }
 
 /// Whether the config says that a reply draws visuals (`draw_visuals`: off unless the file says on), as it is now: asked with the one above at each request that begins a session or goes back to one.
@@ -115,4 +123,21 @@ pub(super) fn first_turn_note(text: &str) -> String {
 pub(crate) fn begins_with_the_note(text: &str) -> bool {
     let text = text.trim_start();
     [BRIEFING_HEAD, CUSTOM_HEAD].iter().any(|head| text.starts_with(head))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tells_where_with;
+
+    /// The file's word is the answer, and the environment can only hold a briefing DOWN: nothing in it turns on what the file turned off, and `off` is the one word that does anything.
+    #[test]
+    fn the_environment_can_only_hold_the_briefing_down() {
+        assert!(tells_where_with(true, None));
+        assert!(!tells_where_with(false, None));
+        assert!(!tells_where_with(false, Some("on")));
+        assert!(tells_where_with(true, Some("on")));
+        assert!(tells_where_with(true, Some("no")));
+        assert!(!tells_where_with(true, Some("off")));
+        assert!(!tells_where_with(false, Some("off")));
+    }
 }
