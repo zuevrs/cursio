@@ -60,6 +60,9 @@ enum Ink {
     Danger,
 }
 
+/// What a way does when it is pressed.
+type Press = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+
 /// One of a card's ways on: a quiet word that does something. The main one stands in the text's ink (and is the last of the ways, but for the card that offers a press of its own first); the others are dim.
 pub(super) struct Way {
     probe: &'static str,
@@ -68,7 +71,7 @@ pub(super) struct Way {
     icon: Option<(&'static str, &'static str)>,
     ink: Ink,
     waiting: bool,
-    press: Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
+    press: Press,
 }
 
 impl Way {
@@ -409,8 +412,11 @@ mod tests {
         labels.iter().map(|label| word_width(label)).collect()
     }
 
-    /// What the cards say, the longest of each: the letters of its sentence, of its quiet note and of its code, and its ways. A card has a note or a code, never both.
-    fn cards() -> Vec<(&'static str, usize, usize, usize, Vec<f32>)> {
+    /// A card as the shape sees it: its name, the letters of its sentence, of its quiet note and of its code, and the width of each way.
+    type Said = (&'static str, usize, usize, usize, Vec<f32>);
+
+    /// What the cards say, the longest of each. A card has a note or a code, never both.
+    fn cards() -> Vec<Said> {
         vec![
             ("leaving", letters("Switching to Codex ends what Claude Code left running"), 0, 0, words(&["Keep Claude Code", "Switch anyway"])),
             ("budget", letters("This Task has used its budget"), 0, 0, words(&["Add $5"])),
