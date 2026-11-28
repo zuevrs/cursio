@@ -17,8 +17,9 @@
 
 use serde_json::{Value, json};
 
-use crate::briefing::thread_briefing;
+use crate::briefing::{Ask, Surface, thread_briefing, thread_inputs};
 use crate::config::ChatTools;
+use crate::hint::{Kept, Line};
 use crate::vendors::VendorId;
 
 /// The briefing for `agent`, whose Thread has Cursio's tools at the level `tools`: the words of the agent whose card says that its Thread takes them as the system prompt (`takes_field`), none for every other
@@ -135,15 +136,69 @@ pub(crate) fn begins_with_the_note(text: &str) -> bool {
 }
 
 /// What a text that begins with the note says after the note's last line (`NOTE_END`): the person's own words, as an agent's replay tells them when it joined the two blocks of the first prompt into one
-/// chunk. The white space that parts them from the line is taken off, and the words are otherwise as they were. None where the text does not begin with the note, and where it has no last line: a note
-/// that was sent before the line was added is left out whole, as a replay always did, and the words that were glued to it with it.
+/// chunk. The white space that parts them from the line is taken off, and the words are otherwise as they were. A note that was sent before the line was added has none: it is cut where its briefing ends
+/// when it is one that a Thread was given then (`old_note_length`), and every other is left out whole, as a replay always did, and the words that were glued to it with it. None where the text does not
+/// begin with the note, and where it is a note that cannot be cut.
 pub(crate) fn after_the_note(text: &str) -> Option<&str> {
     let text = text.trim_start();
     if !begins_with_the_note(text) {
         return None;
     }
-    let at = text.find(NOTE_END)? + NOTE_END.len();
+    let at = match text.find(NOTE_END) {
+        Some(at) => at + NOTE_END.len(),
+        None => old_note_length(text)?,
+    };
     Some(text[at..].trim_start())
+}
+
+/// How many bytes at the front of `text`, which begins with the first line of the briefing's note, are a note that was sent before the note had a last line: that line, and the briefing of the Thread, and
+/// nothing after it, with the person's words glued on by an agent that tells the two blocks of the first prompt as one chunk. Such a note does not say where it ends, so it is known only whole: the briefings
+/// that a Thread could have been given are built again (`old_briefings`) and the longest that the text begins with is the note. A text that begins like a note and is none of them has no length, so the
+/// person's own text is never cut on a guess; nor has a note that went with the person's instructions after the briefing, whose end is the person's.
+fn old_note_length(text: &str) -> Option<usize> {
+    let body = text.strip_prefix(BRIEFING_HEAD)?.strip_prefix('\n')?;
+    let said = old_briefings().iter().filter(|old| !old.is_empty() && body.starts_with(old.as_str())).map(String::len).max()?;
+    if body[said..].trim_start().starts_with(CUSTOM_HEAD) {
+        return None;
+    }
+    Some(BRIEFING_HEAD.len() + 1 + said)
+}
+
+/// The briefings that a Thread could have been given before the note had a last line, each as the text that the note carried: for every set of lines that the person's switches keep, every level of the tools,
+/// every way to ask the user that a card has, and the visuals on and off. The words are the briefing's own (`briefing::briefing`), the same that a note carries today, so they are known as long as they are those
+/// words: a note that was made in older words is cut where today's words stop matching it, or is left out whole where none of them matches its front. They are built on the first time one is asked for
+/// and kept.
+fn old_briefings() -> &'static [String] {
+    static TEXTS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    TEXTS.get_or_init(|| {
+        let mut asks = vec![Ask::No];
+        for agent in VendorId::ALL {
+            let ask = thread_inputs(Some(agent.spec()), ChatTools::Read, true, false, Kept::TODAY).ask;
+            if !asks.contains(&ask) {
+                asks.push(ask);
+            }
+        }
+        let mut texts = Vec::new();
+        for bits in 0..(1u8 << Line::IN_ORDER.len()) {
+            let kept = Line::IN_ORDER.iter().enumerate().fold(Kept::NONE, |kept, (at, line)| kept.with(*line, (bits >> at) & 1 == 1));
+            for tools in [ChatTools::None, ChatTools::Read, ChatTools::Panes, ChatTools::All] {
+                for visuals in [false, true] {
+                    for ask in &asks {
+                        // Cursio's tool that asks is among the tools only where there are some.
+                        if tools == ChatTools::None && *ask != Ask::No {
+                            continue;
+                        }
+                        let mut inputs = thread_inputs(None, tools, false, visuals, kept);
+                        inputs.ask = ask.clone();
+                        texts.push(crate::briefing::briefing(Surface::Thread, &inputs).text());
+                    }
+                }
+            }
+        }
+        texts.sort();
+        texts.dedup();
+        texts
+    })
 }
 
 #[cfg(test)]
