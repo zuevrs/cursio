@@ -1453,7 +1453,7 @@ impl Workspace {
             };
             // The capsule of the tabs holds what the strip has but its free end, which stays outside it: the place to take the window by, and where a tab carried past the last goes.
             let this = if capsules && build_strip {
-                let tabs = tabs_part(strip_capsules::tabs_capsule(&theme, capsule_h).gap(px(design::rhythm::BETWEEN_THINGS)), cx);
+                let tabs = tabs_part(strip_capsules::tabs_capsule(&theme, capsule_h).gap(px(design::rhythm::BETWEEN_THINGS)).child(self.measure_capsule()), cx);
                 this.child(probe::named(tabs, || "strip-capsule-tabs".to_string()))
             } else {
                 tabs_part(this, cx)
