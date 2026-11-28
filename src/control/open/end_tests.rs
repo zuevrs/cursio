@@ -7,10 +7,7 @@
 
 use super::*;
 use crate::os_shell::Dialect;
-
-fn said(words: &[&str]) -> Vec<String> {
-    words.iter().map(|word| word.to_string()).collect()
-}
+use crate::testkit::small::{strings as said};
 
 const POWERSHELL_CODE_LINE: &str = "$code = if ($?) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 }";
 

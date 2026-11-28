@@ -9,17 +9,11 @@ use super::popover_kit::{spots, window};
 use super::*;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, InputEvent as _, MouseMoveEvent, TestAppContext};
+use crate::testkit::steps::wait;
 
 /// The button of the line: what it does is not pressed here.
 fn undo() -> Action {
     Action::UndoBranches { machine: None, root: PathBuf::from("/tmp/notice-ebb"), batch: "ebb-1".to_string() }
-}
-
-/// Time goes by: the clock of the window's motion and the executor's, where the timers of the window are.
-fn wait(cx: &mut TestAppContext, time: Duration) {
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
 }
 
 /// The pointer on a place, and the frame after that.

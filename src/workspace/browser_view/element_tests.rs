@@ -8,6 +8,7 @@ use crate::chat_ui::ChatView;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit as kit;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
+use crate::testkit::steps::{clipboard as on_clipboard};
 
 /// What the browser tells of the element, as the viewer words it.
 const WORDS: &str = "Inspected element at (957, 421) on https://ya.ru/:\nElement: <textarea id=\"text\">\nSelector: html > body > textarea#text\nBounds: (24, 96) 120x36px";
@@ -60,10 +61,6 @@ fn foot(ws: &Workspace) -> Option<String> {
 
 fn note_of(ws: &Workspace, pane: PaneId) -> Option<String> {
     ws.panes[&pane].note.as_ref().map(|note| note.text.clone())
-}
-
-fn on_clipboard(cx: &mut TestAppContext) -> Option<String> {
-    cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
 }
 
 /// The program in the pane asks for bracketed paste, as the agents' own screens do when they start: what is put in is then one piece,

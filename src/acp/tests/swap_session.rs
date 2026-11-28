@@ -3,6 +3,7 @@
 //! cannot open it, the Thread is as it was and says why.
 
 use super::*;
+use crate::testkit::small::log_of;
 
 const FILE: &str = "/home/p/.omp/agent/sessions/--work-project--/2026-10-27T01-00-00_beef.jsonl";
 
@@ -24,14 +25,6 @@ fn omp_thread() -> Talk {
 /// The id of the last request that went to the agent.
 fn asked_id(talk: &Talk) -> Value {
     talk.sent.last().expect("a request")["id"].clone()
-}
-
-fn log_of(told: Vec<chat::Event>) -> chat::ChatLog {
-    let mut log = chat::ChatLog::default();
-    for event in told {
-        log.apply(event);
-    }
-    log
 }
 
 fn load_answer(talk: &Talk, session: &str) -> Value {

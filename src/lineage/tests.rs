@@ -3,6 +3,7 @@
 use super::*;
 use crate::testkit::{hostile, scratch};
 use std::path::PathBuf;
+use crate::testkit::scratch::names_in;
 
 const NOW: u64 = 1_800_000_000;
 const DAY: u64 = 24 * 60 * 60;
@@ -32,12 +33,6 @@ fn mode_of(path: &Path) -> u32 {
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
-}
-
-fn names_in(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    names
 }
 
 // ---- add and end ---------------------------------------------------------------------------------------------------------

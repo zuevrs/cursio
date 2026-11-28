@@ -8,9 +8,10 @@ use super::popover_kit::{drawn, spots, window};
 use super::*;
 use crate::config::TabsLayout;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, TestAppContext, point};
+use gpui_kit::{AnyWindowHandle, InputEvent as _, MouseButton, MouseUpEvent, TestAppContext, point};
 use std::collections::BTreeMap;
 use std::time::Duration;
+use crate::testkit::steps::{drag_to as glide, press_at as press};
 
 // Numbers that no other test gives a pane: the first tab has `ONE` (which stays) and `TWO` (which is carried); the others have one each.
 const ONE: PaneId = 9710;
@@ -80,25 +81,6 @@ fn pass(cx: &mut TestAppContext, handle: AnyWindowHandle, ms: u64) {
     crate::widgets::advance_clock(time);
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
-
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
-    cx.update_window(handle, |_, window, cx| {
-        let event = MouseDownEvent { button: MouseButton::Left, position: point(gpui_kit::px(x), gpui_kit::px(y)), modifiers: Default::default(), click_count: 1, first_mouse: false };
-        window.dispatch_event(event.to_platform_input(), cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-}
-
-/// The pointer goes to the place with the button down, and a frame is drawn there.
-fn glide(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
-    cx.update_window(handle, |_, window, cx| {
-        let event = MouseMoveEvent { position: point(gpui_kit::px(x), gpui_kit::px(y)), pressed_button: Some(MouseButton::Left), modifiers: Default::default() };
-        window.dispatch_event(event.to_platform_input(), cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
 }
 
 fn release(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {

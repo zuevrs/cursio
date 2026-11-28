@@ -6,10 +6,8 @@
 
 use super::*;
 use crate::acp::plan::{AgentStatus, Subagent};
-
-fn user(text: &str) -> Event {
-    Event::User { text: text.into(), queued: false, files: Vec::new() }
-}
+use crate::testkit::small::{log_of as told};
+use crate::testkit::small::user;
 
 fn began(id: &str) -> Event {
     Event::ToolBegan { id: id.into(), title: format!("Run {id}"), kind: "execute".into(), parent: None, agent: None, args: None }
@@ -25,14 +23,6 @@ fn ended(id: &str, ok: bool, stopped: bool) -> Event {
 
 fn done(how: How) -> Event {
     Event::Done { how, words: "ended".into(), secs: 1 }
-}
-
-fn told(events: Vec<Event>) -> ChatLog {
-    let mut log = ChatLog::default();
-    for event in events {
-        log.apply(event);
-    }
-    log
 }
 
 fn states(log: &ChatLog) -> Vec<(&str, ToolState)> {

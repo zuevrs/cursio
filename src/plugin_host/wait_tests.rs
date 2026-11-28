@@ -7,10 +7,7 @@
 use super::*;
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
-
-fn ms(n: u64) -> Duration {
-    Duration::from_millis(n)
-}
+use crate::testkit::small::ms;
 
 // ---- the arithmetic of the wait --------------------------------------------------------------------------
 

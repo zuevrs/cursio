@@ -4,26 +4,12 @@
 
 use super::*;
 use crate::config::{Config, DockCounts};
-use crate::wire::{AgentState, PaneStatus};
+use crate::wire::{AgentState};
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::float_window_tests::run;
 use crate::workspace::popover_kit::window;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-
-/// How an agent that said its state stands.
-fn stands(state: AgentState) -> PaneStatus {
-    PaneStatus {
-        state,
-        message: None,
-        serial: 1,
-        task: None,
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
-}
+use crate::testkit::small::{status as stands};
 
 /// Three tabs: one pane (61) at the front, one tab of two panes (62 and 63), and one of a pane (64).
 fn three_tabs(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {

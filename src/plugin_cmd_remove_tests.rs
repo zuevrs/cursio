@@ -5,10 +5,7 @@ use super::*;
 use crate::plugin_host::remove::Kept;
 use crate::testkit::scratch::Scratch;
 use std::path::Path;
-
-fn words(list: &[&str]) -> Vec<String> {
-    list.iter().map(|word| word.to_string()).collect()
-}
+use crate::testkit::small::{strings as words};
 
 #[test]
 fn a_removal_is_refused_from_an_agent_pane_and_with_a_yes_that_would_answer_for_the_person() {

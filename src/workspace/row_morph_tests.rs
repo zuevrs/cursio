@@ -9,11 +9,13 @@
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{spots, window};
 use super::*;
-use crate::wire::{AgentState, PaneStatus};
+use crate::wire::{AgentState};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::collections::BTreeMap;
 use std::time::Duration;
+use crate::testkit::small::{status as agent};
+use crate::testkit::steps::motion;
 
 // Numbers that no other test gives a pane: what the window knows of what an agent does is kept for each pane number for the whole run.
 const A: PaneId = 8970;
@@ -65,38 +67,6 @@ fn open(cx: &mut TestAppContext, eye: bool, tabs: &[&[PaneId]]) -> Scene {
     let scene = (Held { _lock: lock, _clock: clock }, handle, view);
     assert!(motion(cx, true), "the process says that motion is wanted");
     scene
-}
-
-/// What the system says about motion, as the window is told it, and what the widgets then say (`widgets::moves()`). It asks again for as long as another window's test turns it back.
-fn motion(cx: &mut TestAppContext, wanted: bool) -> bool {
-    let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(1));
-    loop {
-        cx.update(|cx| {
-            cx.set_reduce_motion(!wanted);
-            crate::widgets::follow_the_system(cx);
-        });
-        if crate::widgets::moves() == wanted {
-            return true;
-        }
-        if std::time::Instant::now() >= until {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-fn agent(state: AgentState) -> PaneStatus {
-    PaneStatus {
-        state,
-        message: None,
-        serial: 1,
-        task: None,
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
 }
 
 /// What the server says of a pane: an agent in it that is at this, or none.

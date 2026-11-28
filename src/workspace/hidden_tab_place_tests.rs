@@ -16,6 +16,7 @@ use super::*;
 use crate::chat::{Event, How};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
+use crate::testkit::steps::with;
 
 /// Unusual numbers: a pane's number is the key of stores that every test of the binary shares.
 const THREAD: PaneId = 6210;
@@ -65,16 +66,6 @@ fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
         cx.update_window(handle, |_, window, cx| window.render_frame(cx)).unwrap();
         cx.run_until_parked();
     }
-}
-
-/// Runs `run` on the workspace of the scene, in its window.
-fn with<R>(
-    cx: &mut TestAppContext,
-    handle: AnyWindowHandle,
-    workspace: &Entity<Workspace>,
-    run: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R,
-) -> R {
-    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| run(ws, window, cx))).expect("the window is open")
 }
 
 /// A turn of the wheel over the Thread's list: `up` points towards the start of the conversation.

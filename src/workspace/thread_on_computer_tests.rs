@@ -8,24 +8,15 @@ use crate::chat_ui::agent_list;
 use crate::config::AcpAgentConfig;
 use crate::machines::{Chip, Known, Status};
 use crate::palette::{Choice, Command, PaletteEvent};
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
+use crate::testkit::steps::{press_keys as press, settle};
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// What the window asked its shell to start, as words: the computer, the cell, the folder and the words typed.
 type Starts = Rc<RefCell<Vec<String>>>;
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
 
 /// What a window is given: the person's own order, which may name none, and the chip that is in front. The config knows three computers in the order of the file, `alpha`, `beta` and
 /// `gamma`, and `gamma` is open (the chip after this Mac's).
@@ -107,11 +98,6 @@ fn pick(cx: &mut TestAppContext, workspace: &Entity<Workspace>, computer: &str) 
     let palette = workspace.read_with(cx, |ws, _| ws.palette.clone()).expect("a list is open");
     palette.update(cx, |_, cx| cx.emit(PaletteEvent::Run { choice: Choice::ThreadOn(computer.to_string()), alternate: false, other: false }));
     cx.run_until_parked();
-}
-
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
-    cx.simulate_keystrokes(handle, keys);
-    settle(cx, handle);
 }
 
 fn tabs(cx: &mut TestAppContext, view: &Entity<Workspace>) -> usize {

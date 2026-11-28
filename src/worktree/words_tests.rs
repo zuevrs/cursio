@@ -2,6 +2,8 @@
 //! thing to do where there is one. A folder of the test's own holds everything.
 
 use super::*;
+#[cfg(unix)]
+use crate::atomic_file::kit::{is_root as is_super_user};
 
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-task-words-{name}-{}", std::process::id()));
@@ -9,13 +11,6 @@ fn folder(name: &str) -> PathBuf {
     fs::create_dir_all(&dir).unwrap();
     // The way a task's own folder is named: by what the system calls it, so that a link on the way is not mistaken for a way out.
     crate::os_fs::canonical(&dir).unwrap()
-}
-
-/// The super-user opens what a mode says nobody may, so a test of a refused open cannot be shown by one.
-#[cfg(unix)]
-fn is_super_user() -> bool {
-    // SAFETY: `geteuid` only reads the credentials of this process.
-    unsafe { libc::geteuid() == 0 }
 }
 
 #[test]

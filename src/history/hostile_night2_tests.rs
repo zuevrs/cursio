@@ -5,6 +5,7 @@
 use super::*;
 use crate::testkit::matrix::Matrix;
 use crate::testkit::scratch::Scratch;
+use crate::testkit::small::not_text;
 
 const COMMANDS: [&str; 3] = ["ls -la", "git status", "cargo test"];
 
@@ -17,20 +18,6 @@ fn told(kind: Kind, path: &Path) -> Result<String, String> {
     match load(kind, path) {
         Ok(commands) => Err(format!("{} commands are read where there is no history", commands.len())),
         Err(error) => Ok(crate::io_words::why(&error)),
-    }
-}
-
-/// A name that is not text: a half of a pair of UTF-16 letters where a Windows has one (its names are 16-bit), bytes of no letter where a Unix has.
-fn not_text() -> std::ffi::OsString {
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStringExt as _;
-        std::ffi::OsString::from_wide(&[0x68, 0xD800, 0x69])
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStringExt as _;
-        std::ffi::OsString::from_vec(b"h\xff\xfei".to_vec())
     }
 }
 

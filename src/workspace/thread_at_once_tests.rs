@@ -10,6 +10,7 @@ use crate::chat;
 use crate::sessions::Product;
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
+pub(super) use crate::testkit::steps::with;
 
 const PRODUCT: Product = Product::Omp;
 
@@ -31,16 +32,6 @@ pub(super) fn folder(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
-}
-
-/// Runs `run` on the workspace of the scene, in its window.
-pub(super) fn with<R>(
-    cx: &mut TestAppContext,
-    handle: AnyWindowHandle,
-    workspace: &Entity<Workspace>,
-    run: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R,
-) -> R {
-    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| run(ws, window, cx))).expect("the window is open")
 }
 
 /// The program `program` is in front in the pane and has taken the whole screen, as an agent's own screen does, in the folder it was in.

@@ -7,12 +7,7 @@ use super::*;
 use crate::atomic_file::kit;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
-
-fn names_in(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    names
-}
+use crate::testkit::scratch::names_in;
 
 #[test]
 fn an_agent_with_a_very_long_name_or_none_that_a_file_can_hold_still_gets_its_brief_whole_and_for_the_person_alone() {

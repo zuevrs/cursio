@@ -42,10 +42,6 @@ fn send_now(talk: &mut Talk, words: &str) {
     talk.says(chat::Input::SendNow { at: 0, text: words.into() });
 }
 
-fn cancels(talk: &Talk) -> usize {
-    talk.sent_methods().iter().filter(|method| *method == "session/cancel").count()
-}
-
 /// The requests of this method that the engine sent.
 fn sent_of(talk: &Talk, method: &str) -> Vec<Value> {
     talk.sent.iter().filter(|line| line["method"] == method).cloned().collect()

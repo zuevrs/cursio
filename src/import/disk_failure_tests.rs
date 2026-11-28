@@ -5,19 +5,13 @@
 
 use super::*;
 use crate::atomic_file::kit;
-use std::path::Path;
+use crate::testkit::scratch::names_in;
 
 fn palette(bg: [u8; 3]) -> Imported {
     let mut imported = Imported::new(Source::Terminal);
     imported.palette_name = Some("Night".into());
     imported.set_colours(Colours { fg: Some([0xd8, 0xde, 0xe9]), bg: Some(bg), ..Colours::default() });
     imported.finish()
-}
-
-fn names_in(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    names
 }
 
 #[test]

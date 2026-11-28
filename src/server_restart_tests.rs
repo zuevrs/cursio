@@ -11,20 +11,7 @@ use super::light_tests::window;
 use super::*;
 #[cfg(unix)]
 use crate::testkit::{scratch, stage};
-
-/// What a window was told since it was last asked.
-fn heard(queue: &mpsc::Receiver<Frame>) -> Vec<Reply> {
-    queue
-        .try_iter()
-        .filter_map(|frame| {
-            let mut bytes = &frame[..];
-            match wire::read_raw(&mut bytes).ok()?.into_outgoing().ok()? {
-                wire::Outgoing::Reply(reply) => Some(reply),
-                _ => None,
-            }
-        })
-        .collect()
-}
+use super::light_tests::heard;
 
 /// A Manager that no real pane stands for, with an unusual number, since a pane's number is the key of stores that every test of the binary shares.
 #[cfg(unix)]

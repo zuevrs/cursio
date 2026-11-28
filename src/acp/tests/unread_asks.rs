@@ -28,13 +28,6 @@ fn note_of(told: &[chat::Event]) -> String {
     notes[0].clone()
 }
 
-fn thread() -> Talk {
-    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
-    talk.up();
-    talk.heard();
-    talk
-}
-
 #[test]
 fn a_form_that_cannot_be_read_is_declined_and_the_thread_says_what_it_began_with() {
     let mut talk = thread();

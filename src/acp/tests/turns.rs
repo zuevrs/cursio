@@ -800,10 +800,6 @@ fn at_work_with(waiting: &[&str]) -> Talk {
     talk
 }
 
-fn cancels(talk: &Talk) -> usize {
-    talk.sent_methods().iter().filter(|method| *method == "session/cancel").count()
-}
-
 #[test]
 fn send_now_stops_the_turn_and_says_the_message_first_and_the_others_stay_in_order() {
     let mut talk = at_work_with(&["second", "third", "fourth"]);

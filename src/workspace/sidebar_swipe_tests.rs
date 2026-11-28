@@ -15,7 +15,6 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, InputEvent as _, Modifiers, PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchPhase};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
@@ -50,14 +49,6 @@ fn open(cx: &mut TestAppContext, width: f32, layout: TabsLayout, swipe: SidebarS
     scene
 }
 
-/// Time passes for what eases in (the column that comes or goes), and what was asked away from the window comes back.
-fn settle(cx: &mut TestAppContext) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-}
-
 /// The window drawn once.
 fn draw(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
@@ -72,25 +63,6 @@ fn resize_to(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) {
     })
     .expect("the window is open");
     settle(cx);
-}
-
-/// What the system says about motion, as the window is told it, and what the widgets then say (`widgets::moves()`). The flag is the
-/// process's: a test that turns it holds the window lock (the `Scene`'s guard), and asks again for as long as another window's test turns it back.
-fn motion(cx: &mut TestAppContext, wanted: bool) -> bool {
-    let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(1));
-    loop {
-        cx.update(|cx| {
-            cx.set_reduce_motion(!wanted);
-            crate::widgets::follow_the_system(cx);
-        });
-        if crate::widgets::moves() == wanted {
-            return true;
-        }
-        if std::time::Instant::now() >= until {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
 }
 
 /// One event of a hand on the trackpad (points across and up or down) at `at`, with ⌥ held or not.
@@ -550,6 +522,7 @@ fn the_gesture_is_never_written_to_the_file_by_the_window(cx: &mut TestAppContex
 // (`scroll_direction::pretend`), never the Mac's that runs it; the guard is taken AFTER the window lock and is let go before it, so no other window test meets it.
 
 use super::sidebar_swipe::{Verdict, forget_heard, last_heard};
+use crate::testkit::steps::{motion, settle_clock as settle};
 
 /// What the record says of the last gesture: the verdict, the points along (to the right is positive) and the points from the edge, whole.
 fn told() -> Option<(Verdict, i32, i32)> {

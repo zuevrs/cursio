@@ -7,27 +7,12 @@ use super::menus::{PaneMenuKind, pane_menu_lines};
 use super::popover_kit::click;
 use super::*;
 use crate::palette::{Choice, Command};
-use crate::wire::{AgentState, PaneStatus};
 use gpui_kit::TestAppContext;
 use std::time::Duration;
+use crate::testkit::small::working;
 
 fn at() -> gpui_kit::Point<gpui_kit::Pixels> {
     gpui_kit::point(gpui_kit::px(300.0), gpui_kit::px(200.0))
-}
-
-/// What an agent that is at work says of itself, as a pane's terminal keeps it.
-fn working() -> PaneStatus {
-    PaneStatus {
-        state: AgentState::Working,
-        message: Some("Running tests".to_string()),
-        serial: 1,
-        task: Some("Fix the build".to_string()),
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
 }
 
 /// The panes of the tab in front, tiled and floating, in the order the window keeps them.

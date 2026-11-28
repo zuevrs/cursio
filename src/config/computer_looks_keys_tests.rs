@@ -4,13 +4,9 @@
 
 use super::*;
 use crate::config_edit::{Pick, apply};
+use crate::testkit::small::lines_of;
 
 const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
-/// How many lines of the file are the key itself (a line of the template that is commented out is not).
-fn lines_of(text: &str, key: &str) -> usize {
-    text.lines().filter(|line| line.trim_start().starts_with(key)).count()
-}
 
 #[test]
 fn the_lists_are_empty_unless_the_file_names_entries() {

@@ -5,14 +5,6 @@
 use super::*;
 use crate::acp::Detail;
 
-/// A Thread begun, with what the window was told so far taken away.
-fn thread() -> Talk {
-    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
-    talk.up();
-    talk.heard();
-    talk
-}
-
 /// An update of a call that says, as it goes, a piece of what it prints (`_meta.terminal_output`).
 fn streamed(id: &str, piece: &str) -> Value {
     json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "_meta": {"terminal_output": {"terminal_id": "t1", "data": piece}}})

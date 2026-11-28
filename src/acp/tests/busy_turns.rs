@@ -49,15 +49,6 @@ fn pass(talk: &mut Talk, by: Duration) {
     talk.ev(Ev::Tick);
 }
 
-fn dones(told: &[chat::Event]) -> Vec<(chat::How, String)> {
-    told.iter()
-        .filter_map(|event| match event {
-            chat::Event::Done { how, words, .. } => Some((*how, words.clone())),
-            _ => None,
-        })
-        .collect()
-}
-
 /// What a window would show of the wait: the tries, the notes and anything that starts or says a message.
 fn is_quiet(told: &[chat::Event]) -> bool {
     !told.iter().any(|event| matches!(event, chat::Event::Retrying { .. } | chat::Event::Note { .. } | chat::Event::Started | chat::Event::User { .. } | chat::Event::Done { .. }))

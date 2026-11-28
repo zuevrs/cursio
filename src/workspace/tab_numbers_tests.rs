@@ -9,11 +9,11 @@ use super::*;
 use crate::actions::SelectTab;
 use crate::config::TabsLayout;
 use crate::tabs;
-use crate::wire::{AgentState, PaneStatus};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Capslock, Modifiers, ModifiersChangedEvent, PlatformInput, TestAppContext};
 use std::collections::BTreeMap;
 use std::time::Duration;
+use crate::testkit::small::{at_work as working};
 
 // Numbers that no other test gives a pane.
 const FIRST: PaneId = 9700;
@@ -76,21 +76,6 @@ fn mods(cx: &mut TestAppContext, scene: &Scene, modifiers: Modifiers) {
     })
     .expect("the window is open");
     pass(cx, scene, 0);
-}
-
-/// What the server says of a pane with an agent that is at work.
-fn working() -> PaneStatus {
-    PaneStatus {
-        state: AgentState::Working,
-        message: None,
-        serial: 1,
-        task: None,
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
 }
 
 fn cmd() -> Modifiers {

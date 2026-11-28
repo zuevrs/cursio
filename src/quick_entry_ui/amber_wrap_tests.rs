@@ -8,6 +8,7 @@ use crate::theme::Appearance;
 use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
 use std::collections::BTreeSet;
+use crate::testkit::small::{strings as said};
 
 /// The left, top, width and height of a box that was laid out.
 type Spot = [f32; 4];
@@ -49,10 +50,6 @@ fn bar_asking(cx: &mut TestAppContext, question: &str, choices: &[String]) -> (S
         })
         .collect();
     (card, head, made)
-}
-
-fn said(words: &[&str]) -> Vec<String> {
-    words.iter().map(|word| word.to_string()).collect()
 }
 
 /// The most that an agent offers as choices of one ask is nine (`asking` takes nine): long ones, as the permission of a program words them.

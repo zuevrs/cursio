@@ -9,17 +9,9 @@ use super::popover_kit as kit;
 use super::*;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, TestAppContext};
-use std::time::Duration;
+use crate::testkit::steps::{press_keys, settle};
 
 type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, crate::widgets::TestStepClockGuard);
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
 
 /// A window with a tab for each of `projects` (the number of the project the tab is kept with), `front` in front, the tabs in the list at
 /// the side or in the strip, with the app's keys.
@@ -78,11 +70,6 @@ fn run(cx: &mut TestAppContext, handle: AnyWindowHandle, words: &str) {
     cx.simulate_keystrokes(handle, &typed.join(" "));
     settle(cx, handle);
     cx.simulate_keystrokes(handle, "enter");
-    settle(cx, handle);
-}
-
-fn press_keys(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
-    cx.simulate_keystrokes(handle, keys);
     settle(cx, handle);
 }
 

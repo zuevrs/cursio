@@ -10,7 +10,7 @@ use super::*;
 use crate::config::TabsLayout;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::time::Duration;
+pub(super) use crate::testkit::steps::{settle_clock as settle};
 
 pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
@@ -50,14 +50,6 @@ pub(super) fn open(cx: &mut TestAppContext, width: f32, height: f32, panes: &[Pa
     });
     settle(cx);
     (guard, handle, view)
-}
-
-/// Time passes for what eases in, and what was asked away from the window comes back.
-pub(super) fn settle(cx: &mut TestAppContext) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
 }
 
 fn resize_to(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32, height: f32) {

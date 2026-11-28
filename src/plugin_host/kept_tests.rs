@@ -3,18 +3,13 @@
 //! `accounts.json`, `thread-usage.json` and `state.json` are). Every file is in a folder of the test's own.
 
 use super::*;
+use crate::testkit::scratch::{names_in as entries};
 
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-plugin-kept-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
-}
-
-fn entries(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    names
 }
 
 fn one(key: &str, value: i64) -> BTreeMap<String, Value> {

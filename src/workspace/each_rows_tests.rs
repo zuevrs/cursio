@@ -8,10 +8,12 @@ use super::popover_kit::{click, spots, window};
 use super::sidebar::row_height;
 use super::*;
 use crate::sidebar as model;
-use crate::wire::{AgentState, PaneStatus};
+use crate::wire::{AgentState};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::time::Duration;
+use crate::testkit::small::{status as agent};
+use crate::testkit::steps::settle;
 
 // Numbers that no other test gives a pane: what the window knows of what an agent does is kept for each pane number for the whole run.
 const A: PaneId = 9101;
@@ -43,20 +45,6 @@ fn open(cx: &mut TestAppContext, each: bool, tabs: Vec<Vec<PaneId>>) -> Opened {
     })
     .expect("the window is open");
     (guard, handle, view, clock)
-}
-
-fn agent(state: AgentState) -> PaneStatus {
-    PaneStatus {
-        state,
-        message: None,
-        serial: 1,
-        task: None,
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
 }
 
 /// What the server says of a pane: an agent in it that is at this, or none.
@@ -93,15 +81,6 @@ fn lines_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Vec<PaneI
 
 fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 0.6
-}
-
-/// Where a click and a key have settled: the list moves things with a clock of its own, stepped by hand.
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
 }
 
 #[gpui_kit::test]

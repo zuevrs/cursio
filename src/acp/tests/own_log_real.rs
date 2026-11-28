@@ -7,7 +7,8 @@
 //! are the ratchet: whatever a later change does to the reader or to the card, these lines are read as they were written, and a stand-in
 //! file is made from them and never from the card.
 
-use super::own_log::{cancels, dones, facts, line_at, now, opencode, pass, scratch, utc, waiting, write};
+use super::dones;
+use super::own_log::{cancels, facts, line_at, now, opencode, pass, scratch, utc, waiting, write};
 use super::*;
 use crate::acp::engine::{failure_in_line, failure_in_text, failure_since};
 use crate::limits::rfc3339;

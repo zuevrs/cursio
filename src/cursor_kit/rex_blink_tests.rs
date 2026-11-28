@@ -3,10 +3,7 @@
 use super::*;
 use crate::config::{BLINK_INTERVALS, CursorBlinkSpeed};
 use std::time::Duration;
-
-fn ms(n: u64) -> Duration {
-    Duration::from_millis(n)
-}
+use crate::testkit::small::ms;
 
 // The arithmetic as it stood before the speed was a setting, copied word for word, so that the usual half is held to it and not to itself.
 fn old_is_lit(since: Duration) -> bool {

@@ -8,19 +8,10 @@ use super::*;
 use crate::config::TabsLayout;
 use crate::palette::{Choice, Entry};
 use crate::settings_ui::{Page, rows};
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Subscription, TestAppContext};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
+use crate::testkit::steps::settle;
 
 type Gone = (Page, &'static str, Option<&'static str>);
 

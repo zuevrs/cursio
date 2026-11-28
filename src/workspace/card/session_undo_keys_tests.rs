@@ -9,13 +9,7 @@ use crate::workspace::notice::UNDO_LINE;
 use crate::workspace::popover_kit::{click, spots};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
-
-/// Time goes by: the clock of the window's motion and the executor's, where the timers of the window are.
-pub(super) fn wait(cx: &mut TestAppContext, time: Duration) {
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-}
+pub(super) use crate::testkit::steps::wait;
 
 /// Four sessions of one agent, newest first.
 pub(super) fn four(prefix: &str) -> Vec<sessions::Past> {

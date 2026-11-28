@@ -118,6 +118,20 @@ pub(super) fn window(id: u64) -> (Arc<Client>, mpsc::Receiver<Frame>) {
     (Arc::new(client), queue)
 }
 
+/// What a window was told since it was last asked.
+pub(super) fn heard(queue: &mpsc::Receiver<Frame>) -> Vec<Reply> {
+    queue
+        .try_iter()
+        .filter_map(|frame| {
+            let mut bytes = &frame[..];
+            match wire::read_raw(&mut bytes).ok()?.into_outgoing().ok()? {
+                wire::Outgoing::Reply(reply) => Some(reply),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
 /// Every cell of the history and the screen of a pane, and where its cursor and its modes are: what a pane is, copied out of it.
 pub(super) struct Image {
     columns: usize,

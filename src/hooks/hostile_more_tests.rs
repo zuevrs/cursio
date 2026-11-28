@@ -8,6 +8,7 @@ use super::*;
 use crate::testkit::matrix::Matrix;
 use serde_json::json;
 use std::io::Cursor;
+use crate::testkit::small::{places, put_at};
 
 /// The reading of every agent of a report, as the hook does it (the same calls as `hostile_tests`: this is the grid's body).
 fn read_every_way(report: &Value) {
@@ -131,42 +132,6 @@ fn reports() -> Vec<Value> {
         json!({"v": 1, "agent": "omp", "event": "permission_request", "tool_name": "bash", "summary": "omp wants to run bash"}),
         json!({"event": "subagent_step", "session_id": "ses_child", "tool_name": "read"}),
     ]
-}
-
-fn places(value: &Value, here: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
-    out.push(here.clone());
-    match value {
-        Value::Object(map) => {
-            for (key, inner) in map {
-                here.push(key.clone());
-                places(inner, here, out);
-                here.pop();
-            }
-        }
-        Value::Array(items) => {
-            for (index, inner) in items.iter().enumerate() {
-                here.push(index.to_string());
-                places(inner, here, out);
-                here.pop();
-            }
-        }
-        _ => {}
-    }
-}
-
-fn put_at(value: &mut Value, way: &[String], new: Value) {
-    let Some((first, rest)) = way.split_first() else {
-        *value = new;
-        return;
-    };
-    let inner = match value {
-        Value::Object(map) => map.get_mut(first),
-        Value::Array(items) => first.parse::<usize>().ok().and_then(|index| items.get_mut(index)),
-        _ => None,
-    };
-    if let Some(inner) = inner {
-        put_at(inner, rest, new);
-    }
 }
 
 #[test]

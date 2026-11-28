@@ -4,16 +4,13 @@
 
 use super::hide::*;
 use std::time::{Duration, Instant};
+use crate::testkit::small::ms;
 
 /// The row of the strip along the top in the comfortable look, and the twelve points past it that keep it.
 const ROW: f32 = 46.0;
 const MARGIN: f32 = 12.0;
 /// A place along the edge, well inside it.
 const ALONG: f32 = 500.0;
-
-fn ms(n: u64) -> Duration {
-    Duration::from_millis(n)
-}
 
 /// What the strip asks: its row is its width, the band that brings it is as deep as the row, twelve points more keep it, and it waits for nothing.
 fn strip() -> Moment {

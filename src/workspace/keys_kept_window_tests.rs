@@ -12,9 +12,8 @@ use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::window;
 use super::*;
 use crate::chat::{Event, How};
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::time::Duration;
+use crate::testkit::steps::settle;
 
 /// The pane that shows the Thread.
 const PANE: PaneId = 93;
@@ -36,14 +35,6 @@ impl Drop for Front {
     fn drop(&mut self) {
         crate::notify::pretend_active(None);
     }
-}
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
 }
 
 /// Tells the Thread of the pane what happened, the way its program would, and draws the window after it.

@@ -15,9 +15,8 @@ use crate::chat::{Event, How, Item};
 use crate::config::AcpAgentConfig;
 use crate::limits;
 use crate::sessions::Product;
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::time::Duration;
+pub(super) use crate::testkit::steps::settle;
 
 /// The pane that shows the Thread.
 pub(super) const PANE: PaneId = 96;
@@ -50,14 +49,6 @@ pub(super) fn no_accounts(name: &str) -> impl Drop {
     // function owns: the guard of `accounts_dir_for_test` is typed as borrowing its argument.
     let store: &'static std::path::Path = Box::leak(crate::testkit::scratch::fresh(name).into_boxed_path());
     crate::accounts::accounts_dir_for_test(store)
-}
-
-pub(super) fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
 }
 
 /// A window with one tab whose pane is a Thread of `who` in the project folder of a made home. It has said something (`asked`) or nothing, and

@@ -8,19 +8,10 @@ use super::*;
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use crate::palette::goto::Narrow;
 use crate::palette::Command;
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, OwnedMenuItem, TestAppContext};
-use std::time::Duration;
+use crate::testkit::steps::{press_keys as press, settle};
 
 type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
 
 /// A window with one tab of one stand-in pane that has the keyboard (a key is heard from where the keyboard is), with the app's own keys and menus.
 fn open(cx: &mut TestAppContext) -> Opened {
@@ -36,11 +27,6 @@ fn open(cx: &mut TestAppContext) -> Opened {
     handle.update(cx, |_, window, cx| view.update(cx, |ws, cx| ws.focus_pane(1, window, cx))).expect("the window is open");
     settle(cx, handle);
     (guard, handle, view)
-}
-
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
-    cx.simulate_keystrokes(handle, keys);
-    settle(cx, handle);
 }
 
 /// Whether the one search is open and what it is narrowed to; None while no palette is open.

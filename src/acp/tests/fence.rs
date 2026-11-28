@@ -2,10 +2,7 @@
 
 use super::*;
 use std::ffi::OsStr;
-
-fn words(words: &[&str]) -> Vec<String> {
-    words.iter().map(|word| word.to_string()).collect()
-}
+use crate::testkit::small::{strings as words};
 
 /// What `agent_command` builds for `command` in `cwd`, with no account and nothing set by the person.
 fn built(command: &[String], omp_rpc: bool, cwd: &Path) -> std::process::Command {

@@ -8,6 +8,7 @@ use crate::catalogue::{self, Entry, Kind};
 use crate::config_edit::{Pick, apply};
 use crate::vendors::{self, VendorId, power};
 use std::path::{Path, PathBuf};
+use crate::testkit::small::lines_of;
 
 /// A folder of the test's own, spelled as the disk has it (the temp folder of a Mac is behind a link: `/var` is `/private/var`).
 fn place(name: &str) -> PathBuf {
@@ -97,10 +98,6 @@ fn a_hand_made_file_is_held_to_what_a_word_can_be() {
     assert_eq!(codex.chars().count(), profile::MOST_PROFILE_WORD, "a model's word that is too long is cut where a profile's word is cut, and the table keeps what is left");
     assert!(!config.agent_start.contains_key("nobody"), "a table that no card has is dropped");
     assert!(!config.agent_start.contains_key("omp"), "and so is one with nothing left in it");
-}
-
-fn lines_of(text: &str, key: &str) -> usize {
-    text.lines().filter(|line| line.trim_start().starts_with(key)).count()
 }
 
 #[test]

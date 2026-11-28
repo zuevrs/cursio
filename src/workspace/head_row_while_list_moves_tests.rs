@@ -25,6 +25,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, TestAppContext};
 use std::collections::BTreeMap;
 use std::time::Duration;
+use crate::testkit::steps::{motion, send, settle_clock as settle};
 
 /// The pane of the first tab: its head is the one at the top left of the window, wherever the list is.
 const FIRST: PaneId = 100;
@@ -105,14 +106,6 @@ fn open(cx: &mut TestAppContext, width: f32, way: ChromeWhenListAway, panel: boo
     (guard, handle, view)
 }
 
-/// Time passes for what eases in, and what was asked away from the window comes back.
-fn settle(cx: &mut TestAppContext) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-}
-
 /// The window drawn once.
 fn draw(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
@@ -125,35 +118,6 @@ fn pass(cx: &mut TestAppContext, handle: AnyWindowHandle, ms: u64) {
     crate::widgets::advance_clock(time);
     cx.run_until_parked();
     draw(cx, handle);
-}
-
-/// What the system says about motion, as the window is told it (the flag is the process's: a test that turns it holds the window lock).
-fn motion(cx: &mut TestAppContext, wanted: bool) -> bool {
-    let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(1));
-    loop {
-        cx.update(|cx| {
-            cx.set_reduce_motion(!wanted);
-            crate::widgets::follow_the_system(cx);
-        });
-        if crate::widgets::moves() == wanted {
-            return true;
-        }
-        if std::time::Instant::now() >= until {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-/// Events through the window's real input path, and a frame after them.
-fn send(cx: &mut TestAppContext, handle: AnyWindowHandle, events: Vec<PlatformInput>) {
-    cx.update_window(handle, |_, window, cx| {
-        for event in events {
-            window.dispatch_event(event, cx);
-        }
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
 }
 
 fn here(x: f32, y: f32) -> gpui_kit::Point<gpui_kit::Pixels> {

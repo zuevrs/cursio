@@ -4,10 +4,7 @@ use super::glow::{self, FLASH};
 use super::{FRAME, Keys};
 use crate::config::TerminalConfig;
 use std::time::Duration;
-
-fn ms(n: u64) -> Duration {
-    Duration::from_millis(n)
-}
+use crate::testkit::small::ms;
 
 #[test]
 fn the_keys_of_a_pane_carry_the_setting_and_say_none_where_the_file_says_nothing() {

@@ -7,14 +7,6 @@ use crate::escapes::{Fg, Inked, Style};
 
 const ESC: &str = "\u{1b}";
 
-/// A Thread begun, with what the window was told so far taken away.
-fn thread() -> Talk {
-    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
-    talk.up();
-    talk.heard();
-    talk
-}
-
 /// The last word of a command that printed `output`.
 fn printed(id: &str, output: &str) -> Value {
     json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed", "content": [{"type": "content", "content": {"type": "text", "text": output}}]})

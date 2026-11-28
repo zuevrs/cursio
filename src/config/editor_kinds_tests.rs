@@ -2,21 +2,10 @@
 //! is no word costs that key and not the file, the lines of the template and the row of `docs/REFERENCE.md` that tell it, and what the settings write for it. What it does to a door is in
 //! `workspace::editor_kinds_tests`, and what the fold of the Projects page shows is in `settings_ui::window_tests::editor_kinds_row`.
 use super::*;
-use crate::atomic_file::kit;
 use crate::config_edit::{Change, Pick, Setting, apply};
+use crate::testkit::small::{load_config as load};
 
 const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
-/// `text` as the config file of a folder of its own, read the way the window reads it.
-fn load(name: &str, text: &str) -> (Config, Option<String>) {
-    let dir = kit::folder(name);
-    let path = dir.join("config.toml");
-    std::fs::write(&path, text).unwrap();
-    let read = Config::load_from(&path);
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "the file is not touched by being read");
-    let _ = std::fs::remove_dir_all(&dir);
-    read
-}
 
 #[test]
 fn no_kind_of_file_has_an_editor_of_its_own_until_the_file_names_one() {

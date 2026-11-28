@@ -7,17 +7,8 @@ use super::branch_picker_key_tests::{Opened, open, picker, press};
 use super::*;
 use crate::palette::Command;
 use crate::testkit::scratch::Scratch;
-use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::time::Duration;
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
+use gpui_kit::{TestAppContext};
+use crate::testkit::steps::settle;
 
 /// Whether the keyboard is in the pane that has it: what a key that is not the list's own, Escape among them, goes to.
 fn keyboard_in_the_pane(cx: &mut TestAppContext, opened: &Opened) -> bool {

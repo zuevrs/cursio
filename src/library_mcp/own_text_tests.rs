@@ -6,6 +6,7 @@
 //! beside a file that was gone. Every file is in a folder of the test's own.
 
 use super::*;
+use crate::testkit::scratch::names_in;
 
 const TOKEN: &str = "sk-live-own-text-0123456789";
 
@@ -22,12 +23,6 @@ fn fixture(name: &str) -> (PathBuf, Folders, Library) {
     wiki.headers.insert("Authorization".to_string(), format!("Bearer {TOKEN}"));
     library.add_server(wiki, false).unwrap();
     (home.clone(), Folders::under(&home), library)
-}
-
-fn names_in(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    names
 }
 
 fn read(path: &Path) -> String {

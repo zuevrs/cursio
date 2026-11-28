@@ -5,9 +5,8 @@
 use super::door_tests::{quiet_workspace, tab_of};
 use super::*;
 use crate::palette::{Choice, Command};
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, WindowOptions};
-use std::time::Duration;
+use crate::testkit::steps::{press_keys as press, settle};
 
 /// A window with one tab for each of `panes` (ids), the one at `front` in front, drawn once; the lock of the registry of controls comes with it.
 fn open(cx: &mut TestAppContext, panes: &[PaneId], front: usize) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
@@ -44,20 +43,6 @@ fn open_in_app(cx: &mut TestAppContext, panes: &[PaneId], front: usize, first: b
     .expect("the window is open");
     settle(cx, handle);
     (handle, view)
-}
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
-
-/// One key (or several, with spaces) through the real input path, and the window drawn.
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
-    cx.simulate_keystrokes(handle, keys);
-    settle(cx, handle);
 }
 
 /// The pane that has the keyboard in the tab in front: which tab a person is in.

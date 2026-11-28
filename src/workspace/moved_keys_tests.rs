@@ -10,10 +10,10 @@ use crate::config::KeysConfig;
 use crate::config_edit::Pick;
 use crate::keymap::moved::{self, Asked, Keyboard, MOVED_DEFAULTS, Moved};
 use crate::update_check::Record;
-use crate::wire::{AgentState, PaneStatus};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::collections::BTreeMap;
-use std::time::Duration;
+use crate::testkit::small::asks;
+use crate::testkit::steps::{settle_clock as settle};
 
 const REPO: &str = "cursio-dev/cursio";
 /// The version that moved the keys, and the release before it.
@@ -92,14 +92,6 @@ fn open(cx: &mut TestAppContext, name: &str, last_run: Option<&str>, keys: KeysC
     scene
 }
 
-/// Time passes for what eases in, and what was deferred from the frame is done.
-fn settle(cx: &mut TestAppContext) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-}
-
 /// The names that the window draws.
 fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [f32; 4]> {
     settle(cx);
@@ -110,20 +102,6 @@ fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [
 fn card_is_up(cx: &mut TestAppContext, handle: AnyWindowHandle) -> bool {
     let all = drawn(cx, handle);
     ["moved-keys-card", "moved-keys-keep", "moved-keys-use"].iter().all(|name| all.contains_key(*name))
-}
-
-fn asks() -> PaneStatus {
-    PaneStatus {
-        state: AgentState::Waiting,
-        message: Some("May I run the tests?".to_string()),
-        serial: 1,
-        task: Some("Fix the build".to_string()),
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
 }
 
 /// What the window says to the shell as the person presses: the picks of the settings, in order.

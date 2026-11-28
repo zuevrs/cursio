@@ -3,6 +3,7 @@
 use super::*;
 use crate::atomic_file::kit;
 use crate::config_edit::{Change, Pick, Setting, apply};
+use crate::testkit::small::template_line;
 
 const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
 
@@ -14,14 +15,6 @@ fn load(name: &str, text: &str) -> (Config, Option<String>) {
     let read = Config::load_from(&path);
     let _ = std::fs::remove_dir_all(&dir);
     read
-}
-
-/// The template's own line for the key with its `# ` taken off, as a person uncomments it: it must be one line and parse.
-fn template_line(key: &str) -> String {
-    let lines: Vec<String> =
-        TEMPLATE.lines().filter(|line| line.starts_with(&format!("# {key} = "))).map(|line| format!("{}\n", &line[2..])).collect();
-    assert_eq!(lines.len(), 1, "the template has one line for {key}");
-    lines.concat()
 }
 
 /// The five words, in the order of the list that the row of Settings is made from (`chat_ui::backdrops::LIST`, whose own test holds it to this).

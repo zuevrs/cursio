@@ -4,6 +4,7 @@
 //! `a_pane_whose_threads_cannot_all_be_made_is_taken_back_and_the_start_says_so` starts a real shell (`start_carrying`): the other panes here are the test panes of the server, which have no terminal.
 
 use super::*;
+use super::light_tests::heard;
 
 /// A pane number for the tests of this file that no other test has (a pane's number is the key of stores that every test of the binary shares).
 const SHELL: u32 = 4811;
@@ -20,20 +21,6 @@ fn until(ready: impl Fn() -> bool) -> bool {
         std::thread::sleep(Duration::from_millis(5));
     }
     ready()
-}
-
-/// What a window has been told since it was last asked.
-fn heard(queue: &mpsc::Receiver<Frame>) -> Vec<Reply> {
-    queue
-        .try_iter()
-        .filter_map(|frame| {
-            let mut bytes = &frame[..];
-            match wire::read_raw(&mut bytes).ok()?.into_outgoing().ok()? {
-                wire::Outgoing::Reply(reply) => Some(reply),
-                _ => None,
-            }
-        })
-        .collect()
 }
 
 /// Reads what the server sends until a reply that `wanted` takes; false where the line ends or takes too long first.

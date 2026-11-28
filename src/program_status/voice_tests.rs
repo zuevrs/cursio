@@ -4,13 +4,10 @@
 use super::voice::*;
 use super::{Event, Parsed, parse};
 use std::time::{Duration, Instant};
+use crate::testkit::small::ms;
 
 fn b64(text: &str) -> String {
     crate::mcp::base64(text.as_bytes())
-}
-
-fn ms(n: u64) -> Duration {
-    Duration::from_millis(n)
 }
 
 fn said(voice: &mut Voice, body: &str) {

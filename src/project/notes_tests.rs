@@ -5,10 +5,7 @@ use super::notes::{self, Author};
 use super::*;
 use crate::testkit::scratch;
 use crate::wire::{PaneInfo, pane_info_for_test};
-
-fn words(list: &[&str]) -> Vec<String> {
-    list.iter().map(|word| word.to_string()).collect()
-}
+use crate::testkit::small::{strings as words};
 
 fn data() -> PathBuf {
     scratch::fresh("project-notes")

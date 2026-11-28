@@ -4,6 +4,7 @@
 use super::*;
 use crate::config::Config;
 use std::time::Duration;
+use crate::testkit::small::ms;
 
 /// Every shape a program may ask for (`Hidden` is what it asks when it hides the cursor).
 const ASKED: [CursorShape; 5] = [CursorShape::Block, CursorShape::Underline, CursorShape::Beam, CursorShape::HollowBlock, CursorShape::Hidden];
@@ -154,10 +155,6 @@ fn the_keys_of_the_kit_are_what_the_config_says() {
     assert!(Keys::of(&trailing.terminal).trail && !Keys::default().trail);
     let glowing = Config::parse("[terminal]\ncursor_glow = true").unwrap();
     assert!(Keys::of(&glowing.terminal).glow && !Keys::default().glow);
-}
-
-fn ms(n: u64) -> Duration {
-    Duration::from_millis(n)
 }
 
 #[test]

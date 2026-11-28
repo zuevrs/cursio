@@ -7,6 +7,7 @@ use crate::switch_timeline::{Clock, Stage, Way};
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::window;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
+use crate::testkit::steps::with;
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
@@ -18,16 +19,6 @@ fn scene(cx: &mut TestAppContext, pane: PaneId) -> Scene {
         ws.active = 0;
         ws
     })
-}
-
-/// Runs `run` on the workspace of the scene, in its window.
-fn with<R>(
-    cx: &mut TestAppContext,
-    handle: AnyWindowHandle,
-    workspace: &Entity<Workspace>,
-    run: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R,
-) -> R {
-    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| run(ws, window, cx))).expect("the window is open")
 }
 
 #[test]

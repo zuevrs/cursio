@@ -3,14 +3,7 @@
 //! The order of a replay is that of `Engine::window_resend`: `Reset`, `Hello`, the rows.
 
 use super::*;
-
-fn user(text: &str) -> Event {
-    Event::User { text: text.into(), queued: false, files: Vec::new() }
-}
-
-fn said(text: &str) -> Event {
-    Event::Said { text: text.into(), fresh: true }
-}
+use crate::testkit::small::{said_event as said, user};
 
 fn done() -> Event {
     Event::Done { how: How::Fine, words: "done".into(), secs: 1 }

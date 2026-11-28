@@ -16,6 +16,7 @@
 use super::power_cap::set_test_words;
 use super::*;
 use crate::plugin_proto::{ERR_REFUSED, HostCall};
+use super::light_tests::heard;
 
 /// The Manager (an agent's pane), the plain shell where a person is, and an agent's pane that a prompt is typed at. The numbers are unusual: a pane's
 /// number is the key of stores that every test of the binary shares.
@@ -66,20 +67,6 @@ fn refusal(asked: &str) -> String {
 /// What a plugin that names no agent as its Manager is told when it asks for `asked`.
 fn plugin_refusal(asked: &str) -> String {
     format!("refused: a plugin that names no agent as its Manager starts only agents that ask before they act: plugin demo asked {asked}; ask the user to start it")
-}
-
-/// Everything the window has been told since it was last asked.
-fn heard(queue: &mpsc::Receiver<Frame>) -> Vec<Reply> {
-    queue
-        .try_iter()
-        .filter_map(|frame| {
-            let mut bytes = &frame[..];
-            match wire::read_raw(&mut bytes).ok()?.into_outgoing().ok()? {
-                wire::Outgoing::Reply(reply) => Some(reply),
-                _ => None,
-            }
-        })
-        .collect()
 }
 
 /// What `handle` is asked when an agent in `from` (none: a command line that no pane runs) sends `text` to `pane` (`cursio send`, the MCP tool `pane_send`),

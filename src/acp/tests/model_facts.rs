@@ -5,14 +5,6 @@
 use super::*;
 use crate::acp::omp_rpc::OmpRpcBridge;
 
-fn omp_thread() -> Talk {
-    let mut talk = Talk::new(Options { omp_rpc: true, ..chatty() });
-    up_with(&mut talk, omp_capabilities());
-    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": omp_session("anthropic/claude-sonnet-4-5", "auto", &["low", "high"], "default")}));
-    talk.heard();
-    talk
-}
-
 fn fact(value: &str, int: f64) -> chat::ModelFact {
     let (provider, id) = value.split_once('/').unwrap_or(("", value));
     chat::ModelFact { value: value.into(), provider: provider.into(), id: id.into(), name: id.into(), intelligence: Some(int), ..chat::ModelFact::default() }

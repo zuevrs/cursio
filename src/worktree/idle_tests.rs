@@ -5,8 +5,8 @@ use super::*;
 use crate::disk;
 use crate::worktree::clean::History;
 use std::fs;
-use std::process::Command;
 use std::time::{Duration, UNIX_EPOCH};
+use crate::testkit::small::{git_of, git_ok};
 
 /// The time of the passes: long after everything below was last used.
 const NOW: i64 = 1_800_000_000;
@@ -126,25 +126,6 @@ fn the_line_says_which_worktree_and_how_long_and_what_became_of_the_branch() {
 }
 
 // ---- against real repositories -------------------------------------------------------------------------------------------
-
-/// A git of the test's own: none of the user's settings are read or touched.
-fn git_of(dir: &Path, args: &[&str]) -> std::process::Output {
-    Command::new(disk::git().expect("git"))
-        .arg("-C")
-        .arg(dir)
-        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "init.defaultBranch=main"])
-        .args(args)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_SYSTEM", "/dev/null")
-        .output()
-        .unwrap()
-}
-
-fn git_ok(dir: &Path, args: &[&str]) -> String {
-    let said = git_of(dir, args);
-    assert!(said.status.success(), "{args:?}: {}", String::from_utf8_lossy(&said.stderr));
-    String::from_utf8_lossy(&said.stdout).trim().to_string()
-}
 
 /// A project `app` with `main` at one commit, in a folder of its own: the folder of the test and the project's path as the system tells it. Where there is no git, or it is refused its
 /// hooks folder (the sandbox of an agent), the test is told so, as `SKIPPED`.

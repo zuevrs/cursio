@@ -4,12 +4,9 @@
 
 use super::*;
 use crate::config_edit::{Pick, apply};
+use crate::testkit::small::{lines_of, strings};
 
 const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
-fn strings(words: &[&str]) -> Vec<String> {
-    words.iter().map(|word| word.to_string()).collect()
-}
 
 #[test]
 fn a_file_with_no_table_leaves_no_model_out_of_any_list() {
@@ -48,11 +45,6 @@ fn a_hand_made_file_is_held_to_what_a_list_can_hold() {
     assert_eq!(config.hidden_of("claude")[0], "model-0");
     assert_eq!(config.hidden_of("codex"), ["gpt-5"], "trimmed, kept once, and what cannot be a model's value is left out");
     assert!(!config.model_hidden.contains_key("omp"), "an agent with none left has no key");
-}
-
-/// How many lines of a file hold the key (a line of the template that is commented out is not one).
-fn lines_of(text: &str, key: &str) -> usize {
-    text.lines().filter(|line| line.trim_start().starts_with(key)).count()
 }
 
 #[test]

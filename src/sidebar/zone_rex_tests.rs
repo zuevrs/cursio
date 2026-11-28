@@ -6,11 +6,8 @@
 use super::reveal::{COME, GO, Glide};
 use super::swipe::{Ask, Hand, MOSTLY, Phase, Rules, Swipe, TRAVEL};
 use crate::design::motion::{Curve, SIDEBAR};
-use std::time::{Duration, Instant};
-
-fn ms(n: u64) -> Duration {
-    Duration::from_millis(n)
-}
+use std::time::{Instant};
+use crate::testkit::small::ms;
 
 // ---- the list: one curve, one time -------------------------------------------------------------------------------------------------------------
 

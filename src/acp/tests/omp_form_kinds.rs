@@ -13,13 +13,6 @@ fn elicits(id: u64, message: &str, properties: Value) -> Value {
     }})
 }
 
-fn thread() -> Talk {
-    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
-    talk.up();
-    talk.heard();
-    talk
-}
-
 /// The question that the window was told of last, among `told`, with what it offers and how it is shaped.
 fn ask_in(told: &[chat::Event]) -> Option<(u64, String, Vec<String>, chat::Shape)> {
     told.iter().rev().find_map(|event| match event {

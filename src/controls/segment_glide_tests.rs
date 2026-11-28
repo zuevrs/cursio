@@ -5,14 +5,11 @@ use super::segment_glide::{Box4, Pill};
 use crate::design::springs::{self, Glide};
 use crate::widgets;
 use std::time::{Duration, Instant};
+use crate::testkit::small::after;
 
 /// The first of two choices and the second, which is wider (`Chat` and `Terminal`), in points from the corner of the track.
 const ONE: Box4 = [2.0, 2.0, 60.0, 24.0];
 const TWO: Box4 = [64.0, 2.0, 90.0, 24.0];
-
-fn after(start: Instant, millis: u64) -> Instant {
-    start + Duration::from_millis(millis)
-}
 
 /// How long the move from one choice to the other takes to be over.
 fn run() -> Duration {

@@ -7,6 +7,7 @@ use super::*;
 use crate::testkit::matrix::Matrix;
 use serde_json::json;
 use std::io::Read as _;
+use crate::testkit::small::{places, put_at};
 
 /// The agents that were added last and send their reports to `cursio hook <agent>`.
 const AGENTS: [&str; 4] = ["devin", "droid", "antigravity", "hermes"];
@@ -52,43 +53,6 @@ fn reports() -> Vec<Value> {
         json!({"hook_event_name": "post_llm_call", "session_id": "local-09d64e5e5e5e", "extra": {"assistant_response": "Done"}}),
         json!({"hook_event_name": "on_session_end", "session_id": "local-09d64e5e5e5e", "extra": {"completed": true, "failed": false, "interrupted": false, "turn_exit_reason": "ok"}}),
     ]
-}
-
-/// Every place in a value, as the way to it.
-fn places(value: &Value, here: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
-    out.push(here.clone());
-    match value {
-        Value::Object(map) => {
-            for (key, inner) in map {
-                here.push(key.clone());
-                places(inner, here, out);
-                here.pop();
-            }
-        }
-        Value::Array(items) => {
-            for (index, inner) in items.iter().enumerate() {
-                here.push(index.to_string());
-                places(inner, here, out);
-                here.pop();
-            }
-        }
-        _ => {}
-    }
-}
-
-fn put_at(value: &mut Value, way: &[String], new: Value) {
-    let Some((first, rest)) = way.split_first() else {
-        *value = new;
-        return;
-    };
-    let inner = match value {
-        Value::Object(map) => map.get_mut(first),
-        Value::Array(items) => first.parse::<usize>().ok().and_then(|index| items.get_mut(index)),
-        _ => None,
-    };
-    if let Some(inner) = inner {
-        put_at(inner, rest, new);
-    }
 }
 
 #[test]

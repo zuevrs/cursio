@@ -6,10 +6,9 @@ use super::door_tests::{quiet_workspace, tab_of};
 use super::float::{Corner, Hand};
 use super::popover_kit::window;
 use super::*;
-use crate::wire::{AgentState, PaneStatus};
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::time::Duration;
+use crate::testkit::small::working;
+pub(super) use crate::testkit::steps::settle;
 
 pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
@@ -29,33 +28,11 @@ pub(super) fn open(cx: &mut TestAppContext, tabs: &[&[PaneId]]) -> Scene {
     (guard, handle, view)
 }
 
-pub(super) fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
-
 /// Runs `f` on the workspace with its window, as a command of the window does.
 pub(super) fn run<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R) -> R {
     let out = cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| f(ws, window, cx))).expect("the window is open");
     settle(cx, handle);
     out
-}
-
-fn working() -> PaneStatus {
-    PaneStatus {
-        state: AgentState::Working,
-        message: Some("Running tests".to_string()),
-        serial: 1,
-        task: Some("Fix the build".to_string()),
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
 }
 
 /// Pane 2 of the tab `[1, 2, 3]` popped out, with the keyboard in it.

@@ -15,6 +15,8 @@ use crate::testkit::stage;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 #[cfg(unix)]
 use crate::os_fs::symlink;
+#[cfg(unix)]
+use crate::atomic_file::kit::is_root;
 
 /// A scratch home with, in it, a program of Cursio's: a script that says who it is, under a name with spaces and an emoji in it.
 #[cfg(unix)]
@@ -48,12 +50,6 @@ impl Home {
         stage::executable(&program, "#!/bin/sh\nprintf 'another\\n'\n");
         program
     }
-}
-
-#[cfg(unix)]
-fn is_root() -> bool {
-    // SAFETY: `geteuid` cannot fail.
-    unsafe { libc::geteuid() == 0 }
 }
 
 #[cfg(unix)]

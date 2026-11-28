@@ -5,15 +5,10 @@
 
 use super::*;
 use crate::atomic_file::kit;
+use crate::testkit::scratch::{names_in as entries};
 
 fn record(rev: &str) -> PluginSource {
     PluginSource { url: "https://example.com/notes.git".to_string(), rev: rev.to_string(), installed_at: 1_760_000_000, ..PluginSource::default() }
-}
-
-fn entries(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    names
 }
 
 /// The data folder of the test, with `text` as the record of the plugin `notes`.

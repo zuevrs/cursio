@@ -19,6 +19,7 @@ use crate::config::MachineConfig;
 use crate::control::{check_helper_power, check_machine_typing, editing_key_among};
 use crate::vendors::power::{self, Level};
 use crate::wire::{PaneInfo, TabSpec, pane_info_for_test};
+use super::light_tests::heard;
 
 /// The Manager (an agent's pane) and a person's plain shell. The numbers are unusual: a pane's number is the key of stores that every test of the binary shares.
 const MANAGER: u32 = 3710;
@@ -60,20 +61,6 @@ fn server_with(words: &[&str]) -> Arc<Server> {
 /// What a start sends: a line, the Return that runs it, and the pane that the command runs in.
 fn start(line: &str, parent: Option<u32>) -> Launch {
     Launch { cwd: None, name: None, input: Some(format!("{line}\r")), parent_pane: parent, idem: None }
-}
-
-/// Everything that the window has been told since it was last asked.
-fn heard(queue: &mpsc::Receiver<Frame>) -> Vec<Reply> {
-    queue
-        .try_iter()
-        .filter_map(|frame| {
-            let mut bytes = &frame[..];
-            match wire::read_raw(&mut bytes).ok()?.into_outgoing().ok()? {
-                wire::Outgoing::Reply(reply) => Some(reply),
-                _ => None,
-            }
-        })
-        .collect()
 }
 
 /// The keys that spell `text` one character at a time, as `cursio keys` is given them: a space is `space`, any other character is itself.

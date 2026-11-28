@@ -6,24 +6,10 @@
 
 use super::*;
 use alacritty_terminal::event::VoidListener;
-use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::term::{Osc52, Term};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
-
-struct Size(usize, usize);
-
-impl Dimensions for Size {
-    fn total_lines(&self) -> usize {
-        self.1
-    }
-    fn screen_lines(&self) -> usize {
-        self.1
-    }
-    fn columns(&self) -> usize {
-        self.0
-    }
-}
+use crate::testkit::term::Size;
 
 /// A pane whose window has said that a cell is 8 by 16 points: the emulator, and the parser of the program's pictures in front of it.
 struct Pane {

@@ -7,25 +7,11 @@ use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{spots, window};
 use super::*;
 use crate::progress::{self, Progress, State};
-use crate::wire::{AgentState, PaneStatus};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::time::Duration;
+use crate::testkit::small::at_work;
 
 const PANE: PaneId = 43;
-
-fn at_work() -> PaneStatus {
-    PaneStatus {
-        state: AgentState::Working,
-        message: None,
-        serial: 1,
-        task: None,
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
-}
 
 /// A window with one tab of one stand-in pane.
 fn one_pane(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {

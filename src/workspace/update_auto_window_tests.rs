@@ -11,9 +11,8 @@ use crate::update_check::download::Standing;
 use crate::update_check::{self, Record};
 use crate::win_install::Install;
 use crate::win_install::says::Language;
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext, WindowVisibility};
-use std::time::Duration;
+pub(super) use crate::testkit::steps::settle;
 
 const REPO: &str = "cursio-dev/cursio";
 const INSTALLED: &str = "0.1.0-alpha.1";
@@ -44,14 +43,6 @@ pub(super) fn open(cx: &mut TestAppContext, name: &str, config: &str, phase: Opt
     });
     settle(cx, handle);
     (guard, handle, view)
-}
-
-pub(super) fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
 }
 
 pub(super) fn phase(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Option<Phase> {

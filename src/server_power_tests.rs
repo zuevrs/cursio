@@ -15,6 +15,7 @@
 
 use super::power_cap::set_test_words;
 use super::*;
+use super::light_tests::heard;
 
 /// The Manager (an agent's pane) and the plain shell where a person typed. The numbers are unusual: a pane's number is the key of stores that
 /// every test of the binary shares.
@@ -80,20 +81,6 @@ fn crowded(panes: &[(&str, Option<u32>)]) -> Option<Request> {
     let plain = (0..(most + 1).saturating_sub(panes.len())).map(|_| pane_of("claude --permission-mode plan", Some(MANAGER)));
     let all = plain.chain(panes.iter().map(|(line, parent)| pane_of(line, *parent))).collect();
     Some(Request::OpenTab(wire::TabSpec { panes: all, ..wire::TabSpec::default() }))
-}
-
-/// Everything the window has been told since it was last asked.
-fn heard(queue: &mpsc::Receiver<Frame>) -> Vec<Reply> {
-    queue
-        .try_iter()
-        .filter_map(|frame| {
-            let mut bytes = &frame[..];
-            match wire::read_raw(&mut bytes).ok()?.into_outgoing().ok()? {
-                wire::Outgoing::Reply(reply) => Some(reply),
-                _ => None,
-            }
-        })
-        .collect()
 }
 
 /// Whether a request ends before a terminal is opened for it, whatever the cap says: the name it asks for is a pane's that is there, or the

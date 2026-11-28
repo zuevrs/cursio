@@ -7,25 +7,11 @@
 use super::*;
 use crate::lines::testing::Quiet;
 use crate::testkit::mutate::thread_cpu_time;
-use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::Column;
 use alacritty_terminal::term::Config;
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use std::time::Duration;
-
-struct Size(usize, usize);
-
-impl Dimensions for Size {
-    fn total_lines(&self) -> usize {
-        self.1
-    }
-    fn screen_lines(&self) -> usize {
-        self.1
-    }
-    fn columns(&self) -> usize {
-        self.0
-    }
-}
+use crate::testkit::term::Size;
 
 /// A terminal that has taken `line` in one piece, with no line feed in it: the grid breaks it at the right edge and marks the rows, and
 /// the history is long enough to keep all of them.

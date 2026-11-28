@@ -2,10 +2,7 @@
 //! usage is asked for by the words before the `--` only, as it is for every other verb (`asks_for_help`).
 
 use super::*;
-
-fn line(words: &[&str]) -> Vec<String> {
-    words.iter().map(|word| word.to_string()).collect()
-}
+use crate::testkit::small::{strings as line};
 
 #[test]
 fn a_help_after_the_double_dash_is_a_word_of_the_line_and_asks_for_nothing() {

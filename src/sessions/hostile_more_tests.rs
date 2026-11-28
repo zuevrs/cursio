@@ -30,6 +30,8 @@ use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::PermissionsExt as _;
 #[cfg(unix)]
 use crate::os_fs::symlink;
+#[cfg(unix)]
+use crate::testkit::small::{places, put_at};
 
 #[cfg(unix)]
 const ROOT: &str = "/w/app";
@@ -541,45 +543,6 @@ fn wrong_values() -> Vec<(&'static str, Value)> {
         ("an object of the same keys", serde_json::json!({"type": "user", "message": {"content": 1}, "cwd": 1, "usage": {"input": "x"}})),
         ("a string of 1 MiB", Value::String("é".repeat(512 << 10))),
     ]
-}
-
-/// Every place in `value` where something stands (the whole, each key's value, each item), as the way to it.
-#[cfg(unix)]
-fn places(value: &Value, here: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
-    out.push(here.clone());
-    match value {
-        Value::Object(map) => {
-            for (key, inner) in map {
-                here.push(key.clone());
-                places(inner, here, out);
-                here.pop();
-            }
-        }
-        Value::Array(items) => {
-            for (index, inner) in items.iter().enumerate() {
-                here.push(index.to_string());
-                places(inner, here, out);
-                here.pop();
-            }
-        }
-        _ => {}
-    }
-}
-
-#[cfg(unix)]
-fn put_at(value: &mut Value, way: &[String], new: Value) {
-    let Some((first, rest)) = way.split_first() else {
-        *value = new;
-        return;
-    };
-    let inner = match value {
-        Value::Object(map) => map.get_mut(first),
-        Value::Array(items) => first.parse::<usize>().ok().and_then(|index| items.get_mut(index)),
-        _ => None,
-    };
-    if let Some(inner) = inner {
-        put_at(inner, rest, new);
-    }
 }
 
 #[cfg(unix)]

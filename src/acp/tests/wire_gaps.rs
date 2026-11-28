@@ -37,15 +37,6 @@ fn fail(talk: &mut Talk, code: i64, message: &str) -> Vec<chat::Event> {
     talk.heard()
 }
 
-fn dones(told: &[chat::Event]) -> Vec<(chat::How, String)> {
-    told.iter()
-        .filter_map(|event| match event {
-            chat::Event::Done { how, words, .. } => Some((*how, words.clone())),
-            _ => None,
-        })
-        .collect()
-}
-
 fn asks(told: &[chat::Event]) -> usize {
     told.iter().filter(|event| matches!(event, chat::Event::Ask { .. })).count()
 }

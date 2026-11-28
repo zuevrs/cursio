@@ -5,17 +5,10 @@
 use super::kept_notes::*;
 use super::*;
 use crate::testkit::scratch::Scratch;
+use crate::testkit::small::{said_event as said, user};
 
 /// The clock of the tests, in seconds since 1970.
 const NOW: u64 = 1_793_900_000;
-
-fn user(text: &str) -> Event {
-    Event::User { text: text.into(), queued: false, files: Vec::new() }
-}
-
-fn said(text: &str) -> Event {
-    Event::Said { text: text.into(), fresh: true }
-}
 
 fn done() -> Event {
     Event::Done { how: How::Fine, words: "done".into(), secs: 1 }

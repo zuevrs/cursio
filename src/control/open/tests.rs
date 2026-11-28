@@ -12,16 +12,9 @@ use std::collections::VecDeque;
 use std::os::unix::fs::PermissionsExt;
 #[cfg(unix)]
 use crate::os_fs::symlink;
-
-fn words(list: &[&str]) -> Vec<String> {
-    list.iter().map(|word| word.to_string()).collect()
-}
-
 #[cfg(unix)]
-fn is_root() -> bool {
-    // SAFETY: `geteuid` cannot fail.
-    unsafe { libc::geteuid() == 0 }
-}
+use crate::atomic_file::kit::is_root;
+use crate::testkit::small::{strings as words};
 
 // ---- the words of the path ------------------------------------------------------------------------------------------------------------
 

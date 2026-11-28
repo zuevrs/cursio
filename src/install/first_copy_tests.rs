@@ -5,19 +5,9 @@
 
 use super::*;
 use crate::atomic_file::kit;
+use crate::testkit::scratch::names_in;
 #[cfg(unix)]
-use std::os::unix::fs::PermissionsExt as _;
-
-#[cfg(unix)]
-fn mode_of(path: &Path) -> u32 {
-    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
-}
-
-fn names_in(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    names
-}
+use crate::testkit::small::mode_of;
 
 fn say(text: &str) -> impl FnOnce(Option<&str>) -> Result<Option<String>, String> + '_ {
     move |_| Ok(Some(text.to_string()))

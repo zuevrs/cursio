@@ -4,19 +4,14 @@
 
 use super::*;
 use crate::mcp_setup::{Agent, Listed, listed_in};
+#[cfg(unix)]
+use crate::atomic_file::kit::{is_root as is_super_user};
 
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-words-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
-}
-
-/// The super-user writes where a folder says nobody may, so a test of a refused write cannot be shown by one.
-#[cfg(unix)]
-fn is_super_user() -> bool {
-    // SAFETY: `geteuid` only reads the credentials of this process.
-    unsafe { libc::geteuid() == 0 }
 }
 
 #[test]

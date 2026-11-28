@@ -6,9 +6,9 @@
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{click, drawn, window};
 use super::*;
-use crate::wire::{AgentState, PaneStatus};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Capslock, Modifiers, ModifiersChangedEvent, PlatformInput, TestAppContext};
+use crate::testkit::small::{at_work as working};
 
 // Numbers that no other test gives a pane.
 const FIRST: PaneId = 9810;
@@ -34,21 +34,6 @@ struct Scene {
     _guard: crate::probe::WindowGuard,
     handle: AnyWindowHandle,
     view: Entity<Workspace>,
-}
-
-/// What the server says of a pane with an agent that is at work.
-fn working() -> PaneStatus {
-    PaneStatus {
-        state: AgentState::Working,
-        message: None,
-        serial: 1,
-        task: None,
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
 }
 
 /// A window with `agents` tabs that each have an agent in their one pane, then `plain` tabs that each have a shell. The first tab is in front.

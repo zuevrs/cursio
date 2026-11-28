@@ -12,6 +12,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::collections::BTreeMap;
 use std::time::Duration;
+use crate::testkit::steps::motion;
 
 /// How far a place that a probe read may be from the one worked out, in points.
 const WITHIN: f32 = 1.5;
@@ -67,25 +68,6 @@ fn open(cx: &mut TestAppContext, tabs: u32) -> Scene {
     motion(cx, false);
     settle(cx, handle);
     scene
-}
-
-/// What the system says about motion, as the window is told it, and what the widgets then say (`widgets::moves()`): the flag is the process's, and a test that turns it holds the
-/// window lock. It asks again for as long as another window's test turns it back.
-fn motion(cx: &mut TestAppContext, wanted: bool) -> bool {
-    let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(1));
-    loop {
-        cx.update(|cx| {
-            cx.set_reduce_motion(!wanted);
-            crate::widgets::follow_the_system(cx);
-        });
-        if crate::widgets::moves() == wanted {
-            return true;
-        }
-        if std::time::Instant::now() >= until {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
 }
 
 /// The window drawn once.

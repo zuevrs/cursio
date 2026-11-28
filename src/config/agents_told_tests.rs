@@ -2,20 +2,13 @@
 //! template where a person finds the key, and the row of `docs/REFERENCE.md` that tells it. A key of this pack is added here with its tests.
 use super::*;
 use crate::config_edit::{Change, Pick, Setting, apply};
+use crate::testkit::small::template_line;
 
 const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
 
 /// The words of the line that asks for a name, as the briefing says them on an agent's own screen (they were `hint::NAME_LINE`).
 fn name_words() -> String {
     crate::briefing::fact_words(crate::briefing::Fact::Name, crate::briefing::Surface::Terminal)
-}
-
-/// The template's own line for a flat key with its `# ` taken off, as a person uncomments it: it must be one line and parse.
-fn template_line(key: &str) -> String {
-    let lines: Vec<String> =
-        TEMPLATE.lines().filter(|line| line.starts_with(&format!("# {key} = "))).map(|line| format!("{}\n", &line[2..])).collect();
-    assert_eq!(lines.len(), 1, "the template has one line for {key}");
-    lines.concat()
 }
 
 /// A flat key stands among the keys before the first table of the template, where a line that is uncommented is a key of the file and

@@ -7,14 +7,15 @@ use super::{Asks, AtRest, Stand};
 use crate::config::InterfaceStyle;
 use crate::mark::Status;
 use crate::notices::Notice;
-use crate::wire::{AgentState, PaneStatus};
 use crate::workspace::chrome_window_tests::scene;
 use crate::workspace::glass_edges_window_tests::{open_scene, LOOKS, SCENES};
 use crate::workspace::popover_kit::spots;
 use crate::workspace::*;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, ElementId, InputEvent as _, TestAppContext};
+use gpui_kit::{AnyWindowHandle, ElementId, TestAppContext};
 use std::sync::Arc;
+use crate::testkit::small::{asks as waits};
+use crate::testkit::steps::point_at;
 
 /// The buttons of a head that a plain pane has and that the head of a pane in a tab of three shows with the head.
 const BUTTONS: [&str; 3] = ["pane-move", "pane-close", "pane-split-right"];
@@ -75,39 +76,6 @@ fn at_a_limit_only_the_chip_stays_drawn_at_rest_and_the_tile_and_the_name_are_th
     // What else asks keeps its own parts: a limit with a problem in the notices still has the tile and the name.
     let both = AtRest::of(Asks { chip: Some(Stand::Limit), notices: 1, ..Default::default() });
     assert!(both.state && both.who, "a limit with a problem in the notices keeps the tile as well: {both:?}");
-}
-
-/// A pane whose agent has stopped to ask the person something.
-fn waits() -> PaneStatus {
-    PaneStatus {
-        state: AgentState::Waiting,
-        message: Some("May I run the tests?".to_string()),
-        serial: 1,
-        task: Some("Fix the build".to_string()),
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
-}
-
-/// The pointer is at this point of the window, as a hand puts it, and the frames after it are drawn (what a head draws is decided by where the pointer is).
-fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
-    cx.update_window(handle, |_, window, cx| {
-        let _ = window.dispatch_event(
-            gpui_kit::MouseMoveEvent { position: gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y)), pressed_button: None, modifiers: Default::default() }.to_platform_input(),
-            cx,
-        );
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
 }
 
 /// A point of the body of the pane, well under its head.

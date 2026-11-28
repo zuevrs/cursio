@@ -7,11 +7,8 @@ use super::one_row::{Room, RoomEase};
 use super::sidebar::{sidebar_look, sway_offset};
 use super::tabs_side::crossing_x;
 use crate::design::motion::SIDEBAR;
-use std::time::{Duration, Instant};
-
-fn ms(n: u64) -> Duration {
-    Duration::from_millis(n)
-}
+use std::time::{Instant};
+use crate::testkit::small::ms;
 
 /// The share of its way that the list's move has done when `done` of its time is gone: the table's.
 fn way(done: f32) -> f32 {

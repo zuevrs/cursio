@@ -7,13 +7,10 @@
 
 use super::*;
 use crate::acp::plan::{AgentStatus, Subagent};
+use crate::testkit::small::{said_event as said};
 
 fn user(text: &str, queued: bool) -> Event {
     Event::User { text: text.into(), queued, files: Vec::new() }
-}
-
-fn said(text: &str) -> Event {
-    Event::Said { text: text.into(), fresh: true }
 }
 
 fn began(id: &str) -> Event {

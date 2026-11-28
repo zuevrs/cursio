@@ -5,15 +5,6 @@
 use super::hostile::{at_work, dones, ends_turn};
 use super::*;
 
-fn notes(told: &[chat::Event]) -> Vec<(String, bool)> {
-    told.iter()
-        .filter_map(|event| match event {
-            chat::Event::Note { text, bad } => Some((text.clone(), *bad)),
-            _ => None,
-        })
-        .collect()
-}
-
 fn compaction(fields: Value) -> Value {
     let mut update = json!({"sessionUpdate": "compaction_update"});
     for (key, value) in fields.as_object().into_iter().flatten() {

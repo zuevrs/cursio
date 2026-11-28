@@ -652,11 +652,6 @@ fn stop_in_the_middle_of_any_ask_tells_the_agent_and_takes_the_card_away() {
     }
 }
 
-/// The id of the prompt that was sent last: what its end is told by.
-fn last_prompt(talk: &Talk) -> u64 {
-    talk.sent.iter().rev().find(|value| value["method"] == "session/prompt").and_then(|value| value["id"].as_u64()).expect("a prompt was sent")
-}
-
 #[test]
 fn esc_in_the_middle_of_a_set_leaves_the_whole_of_it_and_goes_to_the_agent_as_the_word_that_it_knows() {
     // A Claude Code set: Esc after the first answer leaves the form, and the agent gets the one answer that it takes for it.

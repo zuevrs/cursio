@@ -4,17 +4,10 @@
 //! that many took 166 ms in the gate of r120 and 322 to 464 ms alone on a Mac that swaps).
 
 use super::events::{many_turns, one_turn, session_back};
-use crate::chat::{ChatLog, Event};
+use crate::chat::{ChatLog};
 use crate::testkit::mutate::Rng;
 use crate::testkit::scale::{Grown, fixed, once};
-
-fn told(events: Vec<Event>) -> ChatLog {
-    let mut log = ChatLog::default();
-    for event in events {
-        log.apply(event);
-    }
-    log
-}
+use crate::testkit::small::{log_of as told};
 
 /// The log takes the events of one long turn: every result finds its call, every call looks back to where its turn began. Real: 6,000 calls
 /// in one turn, which is 19,500 updates.

@@ -24,16 +24,6 @@ fn notes_in(told: &[chat::Event]) -> Vec<(String, bool)> {
         .collect()
 }
 
-/// How each turn that ended says it ended.
-fn dones(told: &[chat::Event]) -> Vec<(chat::How, String)> {
-    told.iter()
-        .filter_map(|event| match event {
-            chat::Event::Done { how, words, .. } => Some((*how, words.clone())),
-            _ => None,
-        })
-        .collect()
-}
-
 /// What the agent says when the shell that it runs a command in cannot start, as Node says it: with the name of the shell.
 fn the_shell_that_could_not_start() -> Value {
     json!({"code": -32603, "message": "Internal error", "data": {"details": "spawn /bin/zsh ENOENT"}})

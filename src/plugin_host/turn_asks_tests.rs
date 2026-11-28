@@ -5,10 +5,7 @@
 use super::*;
 use crate::turn_check::{ASK_WAIT, HOLDS_IN_A_ROW, Outcome, Verdict};
 use serde_json::json;
-
-fn ms(n: u64) -> Duration {
-    Duration::from_millis(n)
-}
+use crate::testkit::small::ms;
 
 fn manifest_text(id: &str, extra: &str) -> String {
     format!("id = \"{id}\"\nname = \"Plugin {id}\"\nversion = \"0.1.0\"\nrun = [\"sh\", \"-c\", \"true\"]\n{extra}")

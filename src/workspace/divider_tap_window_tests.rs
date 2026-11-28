@@ -8,7 +8,8 @@ use super::pane_divider::{CAPTURE, STAY, takes_the_middle};
 use super::popover_kit::window;
 use super::*;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, TestAppContext, point};
+use gpui_kit::{AnyWindowHandle, TestAppContext};
+use crate::testkit::steps::{drag_to, press_at as press, release_at as release};
 
 const A: PaneId = 311;
 const B: PaneId = 312;
@@ -43,33 +44,6 @@ fn middle(cx: &mut TestAppContext, view: &Entity<Workspace>) -> (f32, f32) {
         let rect = view.read(cx).layout.dividers.first().expect("the tab has a divider").rect;
         (f32::from(crate::scale::px(rect.x + rect.w / 2.0)), f32::from(crate::scale::px(rect.y + rect.h / 2.0)))
     })
-}
-
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
-    cx.update_window(handle, |_, window, cx| {
-        let event = MouseDownEvent { button: MouseButton::Left, position: point(gpui_kit::px(x), gpui_kit::px(y)), modifiers: Default::default(), click_count: 1, first_mouse: false };
-        window.dispatch_event(event.to_platform_input(), cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-}
-
-fn drag_to(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
-    cx.update_window(handle, |_, window, cx| {
-        let event = MouseMoveEvent { position: point(gpui_kit::px(x), gpui_kit::px(y)), pressed_button: Some(MouseButton::Left), modifiers: Default::default() };
-        window.dispatch_event(event.to_platform_input(), cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-}
-
-fn release(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
-    cx.update_window(handle, |_, window, cx| {
-        let event = MouseUpEvent { button: MouseButton::Left, position: point(gpui_kit::px(x), gpui_kit::px(y)), modifiers: Default::default(), click_count: 1 };
-        window.dispatch_event(event.to_platform_input(), cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
 }
 
 /// How many taps the drag that is held has asked for.

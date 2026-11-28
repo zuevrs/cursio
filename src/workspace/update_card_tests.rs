@@ -9,11 +9,11 @@ use super::*;
 use crate::config::Config;
 use crate::design;
 use crate::update_check::{self, Record};
-use crate::wire::{AgentState, PaneStatus};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::collections::BTreeMap;
-use std::time::Duration;
+use crate::testkit::small::asks;
+use crate::testkit::steps::{settle_clock as settle};
 
 const REPO: &str = "cursio-dev/cursio";
 const INSTALLED: &str = "0.1.0-alpha.1";
@@ -76,14 +76,6 @@ fn open_full(cx: &mut TestAppContext, width: f32, name: &str, quiet: bool, askin
     scene
 }
 
-/// Time passes for what eases in (a card that mounts, a tooltip), and what was deferred from the frame is done.
-fn settle(cx: &mut TestAppContext) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-}
-
 /// Every control that the last frame drew, by name: its left and top edge, its width and its height.
 pub(super) fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [f32; 4]> {
     settle(cx);
@@ -100,21 +92,6 @@ pub(super) fn near(a: f32, b: f32) -> bool {
 
 fn row() -> Newer {
     Newer { name: "Cursio".to_string(), installed: INSTALLED.to_string(), newest: NEWEST.to_string(), action: Action::OpenPage(LATEST.to_string()) }
-}
-
-/// A pane that has stopped to ask the person something.
-fn asks() -> PaneStatus {
-    PaneStatus {
-        state: AgentState::Waiting,
-        message: Some("May I run the tests?".to_string()),
-        serial: 1,
-        task: Some("Fix the build".to_string()),
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
 }
 
 #[test]

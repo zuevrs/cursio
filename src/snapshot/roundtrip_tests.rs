@@ -2,22 +2,10 @@
 
 use super::*;
 use alacritty_terminal::term::Config;
+use crate::testkit::term::Size;
 
 struct Quiet;
 impl EventListener for Quiet {}
-
-struct Size(usize, usize);
-impl Dimensions for Size {
-    fn total_lines(&self) -> usize {
-        self.1
-    }
-    fn screen_lines(&self) -> usize {
-        self.1
-    }
-    fn columns(&self) -> usize {
-        self.0
-    }
-}
 
 fn terminal(columns: usize, rows: usize) -> Term<Quiet> {
     let config = Config { scrolling_history: 1000, kitty_keyboard: true, ..Config::default() };

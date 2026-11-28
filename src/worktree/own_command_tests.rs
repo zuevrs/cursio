@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::testkit::scratch::Scratch;
+use crate::testkit::small::{strings as words};
 
 /// A git of the test's own: none of the settings of whoever runs the tests are read.
 fn git_of(dir: &Path, args: &[&str]) -> std::process::Output {
@@ -67,10 +68,6 @@ fn writes(file: &Path) -> String {
 /// What a file says as its letters and digits alone: a shell may write it as UTF-16 with a mark in front and the end of line of its system.
 fn letters(file: &Path) -> String {
     fs::read(file).map(|bytes| bytes.iter().filter(|byte| byte.is_ascii_alphanumeric()).map(|byte| char::from(*byte)).collect()).unwrap_or_default()
-}
-
-fn words(list: &[&str]) -> Vec<String> {
-    list.iter().map(|word| word.to_string()).collect()
 }
 
 #[test]

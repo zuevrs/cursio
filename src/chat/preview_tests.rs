@@ -6,14 +6,8 @@
 //! stand (an agent that is up already, rows that were told already, a failure, a session that holds less than the preview shows, an empty list).
 
 use super::*;
-
-fn user(text: &str) -> Event {
-    Event::User { text: text.into(), queued: false, files: Vec::new() }
-}
-
-fn said(text: &str) -> Event {
-    Event::Said { text: text.into(), fresh: true }
-}
+use crate::testkit::small::log_of;
+use crate::testkit::small::{said_event as said, user};
 
 fn row(user: bool, text: &str) -> PreviewRow {
     PreviewRow { user, text: text.into(), at: None }
@@ -39,14 +33,6 @@ fn said_by(log: &ChatLog) -> Vec<String> {
             _ => "other".to_string(),
         })
         .collect()
-}
-
-fn log_of(events: Vec<Event>) -> ChatLog {
-    let mut log = ChatLog::default();
-    for event in events {
-        log.apply(event);
-    }
-    log
 }
 
 #[test]

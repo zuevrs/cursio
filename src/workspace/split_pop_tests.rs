@@ -7,6 +7,7 @@ use super::zoom::{quad, rect_of};
 use super::*;
 use crate::design::springs::{self, Glide};
 use crate::layout::{Axis, Direction, Node};
+use crate::testkit::small::after;
 
 const TAB: u64 = 7;
 
@@ -22,10 +23,6 @@ fn split(root: &Node, target: PaneId, new: PaneId, axis: Axis) -> Node {
     let mut next = root.clone();
     assert!(next.split(target, new, axis), "the pane {target} is in the tree");
     next
-}
-
-fn after(start: Instant, millis: u64) -> Instant {
-    start + Duration::from_millis(millis)
 }
 
 /// Whether two rectangles are one, to a hundredth of a point (a time divided by a time is not exact in an f32).

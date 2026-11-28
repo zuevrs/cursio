@@ -10,12 +10,11 @@ use super::popover_kit::{spots, window};
 use super::*;
 use crate::config::{BrowserView, TabsHide, TabsLayout};
 use crate::tabs::tear;
-use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, TestAppContext, point};
+use gpui_kit::{AnyWindowHandle, InputEvent as _, MouseButton, MouseUpEvent, TestAppContext, point};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::time::Duration;
+use crate::testkit::steps::{drag_to as glide, press_at as press, settle};
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
@@ -64,32 +63,6 @@ fn open(cx: &mut TestAppContext, base: PaneId, kinds: &[Kind], front: usize, lay
     .expect("the window is open");
     settle(cx, handle);
     (guard, handle, view)
-}
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
-
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
-    cx.update_window(handle, |_, window, cx| {
-        let event = MouseDownEvent { button: MouseButton::Left, position: point(gpui_kit::px(x), gpui_kit::px(y)), modifiers: Default::default(), click_count: 1, first_mouse: false };
-        window.dispatch_event(event.to_platform_input(), cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-}
-
-fn glide(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
-    cx.update_window(handle, |_, window, cx| {
-        let event = MouseMoveEvent { position: point(gpui_kit::px(x), gpui_kit::px(y)), pressed_button: Some(MouseButton::Left), modifiers: Default::default() };
-        window.dispatch_event(event.to_platform_input(), cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
 }
 
 /// The button is let go, and the frames after it are drawn.

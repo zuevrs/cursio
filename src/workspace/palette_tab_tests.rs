@@ -5,17 +5,8 @@
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::window;
 use super::*;
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::time::Duration;
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
+use crate::testkit::steps::{press_keys as press, settle};
 
 /// A window of three tabs (`NAME 1`, `NAME 2`, `NAME 3`), the first in front, with the app's keys.
 fn open(cx: &mut TestAppContext, name: &str) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
@@ -32,11 +23,6 @@ fn open(cx: &mut TestAppContext, name: &str) -> (crate::probe::WindowGuard, AnyW
     cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.focus_current(window, cx))).expect("the window is open");
     settle(cx, handle);
     (guard, handle, view)
-}
-
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
-    cx.simulate_keystrokes(handle, keys);
-    settle(cx, handle);
 }
 
 /// The words are typed a letter at a time, as a hand does.

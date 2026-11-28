@@ -11,6 +11,7 @@ use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 use std::cell::RefCell;
 use std::fs;
 use std::rc::Rc;
+use crate::testkit::steps::clipboard;
 
 /// The pull requests that the stand-in `gh` lists: the one of `feat-open` and the newest of the name that was used twice have links, the one of `feat-no-link` has none.
 const PRINTED: &str = r#"[
@@ -108,10 +109,6 @@ fn listen(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Rc<RefCell<Vec<S
         .detach();
     });
     told
-}
-
-fn clipboard(cx: &mut TestAppContext) -> Option<String> {
-    cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
 }
 
 const BRANCH: &str = "session-menu-copy-branch";

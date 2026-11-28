@@ -2,10 +2,7 @@
 //! back, and that no other button's way of being hidden changed.
 
 use super::*;
-
-fn strings(list: &[&str]) -> Vec<String> {
-    list.iter().map(|word| word.to_string()).collect()
-}
+use crate::testkit::small::strings;
 
 #[test]
 fn a_tool_that_is_off_until_turned_on_is_off_in_every_list_that_does_not_say_plus_its_name() {

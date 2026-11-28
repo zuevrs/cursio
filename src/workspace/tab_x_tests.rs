@@ -8,19 +8,9 @@ use super::popover_kit::{click, spots, window};
 use super::*;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::time::Duration;
+use crate::testkit::steps::settle;
 
 type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, crate::widgets::TestStepClockGuard);
-
-/// Where a tab goes when another closes is motion, and the motion has a clock of its own that a test steps by hand: what a click leaves is read
-/// after the clock has been moved on, never after however long the wall took.
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
 
 /// A window of 1000 x 700 with one tab for each of `panes`, the first in front, the tabs in the list when `vertical`.
 fn open(cx: &mut TestAppContext, panes: &[PaneId], vertical: bool) -> Opened {

@@ -9,6 +9,7 @@ use super::motion::ARRIVE;
 use super::*;
 use crate::gitops::{Check, CheckState, Checks, Mergeable, Pr, PrState};
 use crate::rail::Look;
+use crate::testkit::small::{after as at};
 
 fn pull_request(state: PrState, checks: &[(&str, CheckState)]) -> PrView {
     let items = checks.iter().map(|(name, state)| Check { name: name.to_string(), state: *state, workflow: None, url: None }).collect();
@@ -25,10 +26,6 @@ fn pull_request(state: PrState, checks: &[(&str, CheckState)]) -> PrView {
         checks: Checks::of(items),
         head_sha: String::new(),
     })
-}
-
-fn at(start: Instant, millis: u64) -> Instant {
-    start + Duration::from_millis(millis)
 }
 
 /// A tab as `board_layout` hands it to `lay_out`: where its agents and its pull request put it.

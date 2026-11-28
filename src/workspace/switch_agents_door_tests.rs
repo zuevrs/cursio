@@ -13,6 +13,7 @@ use crate::chat;
 use crate::config::{AgentConfig, SavedAgent, TabsLayout};
 use crate::sessions::Product;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
+use crate::testkit::steps::with;
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
@@ -125,16 +126,6 @@ fn scene(cx: &mut TestAppContext, pane: PaneId, door: &'static Door, is: Is) -> 
         });
         ws
     })
-}
-
-/// Runs `run` on the workspace of the scene, in its window.
-fn with<R>(
-    cx: &mut TestAppContext,
-    handle: AnyWindowHandle,
-    workspace: &Entity<Workspace>,
-    run: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R,
-) -> R {
-    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| run(ws, window, cx))).expect("the window is open")
 }
 
 /// The form that the switch of the pane goes to, as the head, the pane's menu and the palette are told.

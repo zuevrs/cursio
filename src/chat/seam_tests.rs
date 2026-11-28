@@ -5,15 +5,12 @@
 
 use super::*;
 use crate::handoff::{self, CONTINUED, Where};
+use crate::testkit::small::user;
 
 const SEAM: &str = "Continued with Beta \u{b7} Summary";
 
 fn pointer() -> String {
     handoff::first_prompt("Alpha", "/work/app", Where::File(std::path::Path::new("/data/handoffs/alpha-to-beta.md")))
-}
-
-fn user(text: &str) -> Event {
-    Event::User { text: text.into(), queued: false, files: Vec::new() }
 }
 
 fn told(log: &mut ChatLog, events: Vec<Event>) {

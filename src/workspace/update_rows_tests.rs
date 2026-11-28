@@ -11,7 +11,7 @@ use crate::update_check::agents::AgentLook;
 use crate::update_check::{self, Record};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::collections::BTreeMap;
-use std::time::Duration;
+use crate::testkit::steps::{settle_clock as settle};
 
 const REPO: &str = "cursio-dev/cursio";
 const INSTALLED: &str = "0.1.0-alpha.1";
@@ -233,13 +233,6 @@ pub(super) fn open(cx: &mut TestAppContext, width: f32, name: &str, record: Reco
     let scene = (guard, handle, view, path);
     settle(cx);
     scene
-}
-
-fn settle(cx: &mut TestAppContext) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
 }
 
 pub(super) fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [f32; 4]> {

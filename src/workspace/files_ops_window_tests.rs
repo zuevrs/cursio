@@ -6,10 +6,10 @@ use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{click, drawn, window};
 use super::*;
 use crate::testkit::scratch::Scratch;
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::process::Command;
-use std::time::Duration;
+use crate::testkit::steps::settle;
+use crate::testkit::steps::clipboard;
 
 type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
@@ -30,15 +30,6 @@ fn open(cx: &mut TestAppContext, root: &Path) -> Opened {
     });
     settle(cx, handle);
     (guard, handle, view)
-}
-
-/// Time goes by a little, what was asked for out of the way of the window is done, and a frame is drawn.
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
 }
 
 fn with(cx: &mut TestAppContext, opened: &Opened, act: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>)) {
@@ -67,10 +58,6 @@ fn note(cx: &mut TestAppContext, opened: &Opened) -> Option<(String, bool)> {
 
 fn has(lines: &[String], key: &str) -> bool {
     lines.contains(&format!("files-menu-{key}"))
-}
-
-fn clipboard(cx: &mut TestAppContext) -> Option<String> {
-    cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
 }
 
 fn on_the_list(cx: &mut TestAppContext, opened: &Opened, path: &Path) -> bool {

@@ -15,6 +15,7 @@ use alacritty_terminal::index::Column;
 use alacritty_terminal::term::Config;
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+use crate::testkit::term::Size;
 
 /// The text that the cells of the first row keep, and for each column the byte where the character that covers it begins and ends.
 fn first_row(term: &Term<Quiet>) -> (String, Vec<(usize, usize)>) {
@@ -98,20 +99,6 @@ fn the_find_of_a_terminal_reads_a_final_sigma_as_a_sigma_and_the_dotted_capital_
     let wanted = ["tr_dotted_capital_for_i", "tr_i_for_dotted_capital", "el_final_sigma_for_capital", "el_capital_for_final_sigma", "el_medial_and_final_sigma"];
     let missed: Vec<&str> = wanted.into_iter().filter(|name| !on_screen(pairs::PAIRS.iter().find(|pair| pair.name == *name).expect("a pair of the table")).0.found).collect();
     assert!(missed.is_empty(), "not found on the screen: {missed:?}");
-}
-
-struct Size(usize, usize);
-
-impl Dimensions for Size {
-    fn total_lines(&self) -> usize {
-        self.1
-    }
-    fn screen_lines(&self) -> usize {
-        self.1
-    }
-    fn columns(&self) -> usize {
-        self.0
-    }
 }
 
 #[test]

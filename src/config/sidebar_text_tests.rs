@@ -4,16 +4,9 @@
 //! `settings_ui`.
 use super::*;
 use crate::config_edit::{Change, Pick, apply};
+use crate::testkit::small::template_line;
 
 const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
-/// The template's own line for the key with its `# ` taken off, as a person uncomments it: it must be one line and parse.
-fn template_line(key: &str) -> String {
-    let lines: Vec<String> =
-        TEMPLATE.lines().filter(|line| line.starts_with(&format!("# {key} = "))).map(|line| format!("{}\n", &line[2..])).collect();
-    assert_eq!(lines.len(), 1, "the template has one line for {key}");
-    lines.concat()
-}
 
 #[test]
 fn there_is_no_size_until_the_file_says_one() {

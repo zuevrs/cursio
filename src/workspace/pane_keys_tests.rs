@@ -7,7 +7,7 @@ use super::popover_kit::window;
 use super::*;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::time::Duration;
+use crate::testkit::steps::{press_keys as press, settle};
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
@@ -28,19 +28,6 @@ fn open(cx: &mut TestAppContext, ids: &[PaneId], focused: PaneId) -> Scene {
     .expect("the window is open");
     settle(cx, handle);
     (guard, handle, view)
-}
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
-
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
-    cx.simulate_keystrokes(handle, keys);
-    settle(cx, handle);
 }
 
 /// The room of the first divider of the tab in front, as the last frame drew it: where it is along its axis.

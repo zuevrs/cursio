@@ -7,22 +7,8 @@
 //! A child module of the tests of the drop (`tab_hook_tests.rs`): it takes the window of that file, its `world` of four tabs and its helpers.
 
 use super::*;
-use crate::wire::{AgentState, PaneStatus};
-
-/// What an agent that says `state` has told the window.
-fn said(state: AgentState) -> PaneStatus {
-    PaneStatus {
-        state,
-        message: None,
-        serial: 1,
-        task: None,
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
-}
+use crate::wire::{AgentState};
+use crate::testkit::small::{status as said};
 
 /// `pane` is a helper of `manager` that says `state` (`None`: it has said nothing yet, an agent that is still starting).
 fn helper_of(cx: &mut TestAppContext, opened: &Opened, pane: PaneId, manager: PaneId, state: Option<AgentState>) {

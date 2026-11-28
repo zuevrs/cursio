@@ -8,10 +8,10 @@ use super::popover_kit::{click, spots};
 use super::*;
 use crate::design;
 use crate::update_check::Record;
-use crate::wire::{AgentState, PaneStatus};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::collections::BTreeMap;
-use std::time::Duration;
+use crate::testkit::small::asks;
+use crate::testkit::steps::{settle_clock as settle};
 
 const REPO: &str = "cursio-dev/cursio";
 const RUNNING: &str = "0.1.0-alpha.2";
@@ -79,14 +79,6 @@ fn open(cx: &mut TestAppContext, width: f32, name: &str, file: File, way: Way) -
     scene
 }
 
-/// Time passes for what eases in, and what was deferred from the frame is done.
-fn settle(cx: &mut TestAppContext) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-}
-
 fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [f32; 4]> {
     settle(cx);
     spots(cx, handle, "")
@@ -94,20 +86,6 @@ fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [
 
 fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 0.5
-}
-
-fn asks() -> PaneStatus {
-    PaneStatus {
-        state: AgentState::Waiting,
-        message: Some("May I run the tests?".to_string()),
-        serial: 1,
-        task: Some("Fix the build".to_string()),
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
 }
 
 #[gpui_kit::test]

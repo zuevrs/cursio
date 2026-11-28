@@ -5,6 +5,7 @@ use super::*;
 use crate::testkit::scratch;
 use std::path::PathBuf;
 use std::time::Duration;
+use crate::testkit::scratch::names_in;
 
 const NOW: u64 = 1_800_000_000;
 
@@ -14,12 +15,6 @@ fn lead() -> Lead {
 
 fn who(name: &str) -> Who<'_> {
     Who { name, agent: Some("Claude Code"), session: Some("11111111-aaaa"), folder: Some("/work/app/wt"), thread: false }
-}
-
-fn names_in(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    names
 }
 
 /// A file with two helpers in it, as a server that ran before left it.

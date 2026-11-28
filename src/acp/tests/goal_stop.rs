@@ -43,10 +43,6 @@ fn goal_ops(talk: &Talk) -> Vec<String> {
     talk.sent.iter().filter(|sent| sent["method"] == "omp/goal").map(|sent| sent["params"]["op"].as_str().unwrap_or_default().to_string()).collect()
 }
 
-fn cancels(talk: &Talk) -> usize {
-    talk.sent_methods().iter().filter(|method| *method == "session/cancel").count()
-}
-
 #[test]
 fn stop_pauses_a_goal_that_goes_on_between_turns_so_the_next_load_starts_no_turn() {
     let (mut talk, mut log) = at_work_on_a_goal();

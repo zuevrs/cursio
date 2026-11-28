@@ -4,9 +4,9 @@
 use super::*;
 use crate::acp::traffic::{Traffic, Way};
 #[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
-#[cfg(unix)]
 use std::sync::Arc;
+#[cfg(unix)]
+use crate::testkit::small::mode_of;
 
 /// A file of this run's own for a record.
 fn record_path(name: &str) -> PathBuf {
@@ -16,11 +16,6 @@ fn record_path(name: &str) -> PathBuf {
 /// The lines of a record, each as the JSON that it is.
 fn lines_of(path: &Path) -> Vec<Value> {
     std::fs::read_to_string(path).unwrap().lines().map(|line| serde_json::from_str(line).expect("a line of JSON")).collect()
-}
-
-#[cfg(unix)]
-fn mode_of(path: &Path) -> u32 {
-    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
 
 #[test]

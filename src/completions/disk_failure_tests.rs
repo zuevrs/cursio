@@ -7,13 +7,8 @@ use super::*;
 use crate::atomic_file::kit;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
-
 #[cfg(unix)]
-fn names_in(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    names
-}
+use crate::testkit::scratch::names_in;
 
 /// What the person typed and the command said, for a run that is told yes (`--yes`).
 fn install(plan: &Plan) -> (Result<(), String>, String) {

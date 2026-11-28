@@ -17,6 +17,7 @@ use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::fs;
 use std::path::{Path, PathBuf};
+use crate::testkit::steps::with;
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
@@ -114,15 +115,6 @@ fn scene(cx: &mut TestAppContext, pane: PaneId, place: &Place, from: Form) -> Sc
         });
         ws
     })
-}
-
-fn with<R>(
-    cx: &mut TestAppContext,
-    handle: AnyWindowHandle,
-    workspace: &Entity<Workspace>,
-    run: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R,
-) -> R {
-    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| run(ws, window, cx))).expect("the window is open")
 }
 
 /// The press of the switch on `pane`: the pane that takes its place.

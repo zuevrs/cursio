@@ -8,14 +8,6 @@ use crate::escapes::{Fg, Inked, Style};
 
 const ESC: &str = "\u{1b}";
 
-/// A Thread begun, with what the window was told so far taken away.
-fn thread() -> Talk {
-    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
-    talk.up();
-    talk.heard();
-    talk
-}
-
 /// An update of a session as the reader makes it of the line that the agent sent.
 fn read(update: Value) -> Value {
     let line = json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s1", "update": update}}).to_string();

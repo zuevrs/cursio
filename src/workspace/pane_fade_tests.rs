@@ -2,7 +2,8 @@
 
 use super::pane_fade::{AWAY_LINE, FADE_TIME, Facts, Fade, Looks, Rule, driven, wanted};
 use crate::config::FadeInactive;
-use std::time::{Duration, Instant};
+use std::time::{Instant};
+use crate::testkit::small::after;
 
 const AMOUNT: f32 = 0.4;
 
@@ -91,10 +92,6 @@ fn a_window_that_is_away_fades_every_pane_when_the_switch_is_on_and_none_when_it
 
 fn t0() -> Instant {
     Instant::now()
-}
-
-fn after(start: Instant, millis: u64) -> Instant {
-    start + Duration::from_millis(millis)
 }
 
 #[test]

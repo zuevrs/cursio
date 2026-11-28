@@ -18,6 +18,7 @@ use crate::sessions::{self, Homes, Product};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::path::{Path, PathBuf};
+pub(super) use crate::testkit::steps::with;
 
 pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
@@ -154,16 +155,6 @@ pub(super) fn scene(cx: &mut TestAppContext, pane: PaneId, product: Product, ses
         });
         ws
     })
-}
-
-/// Runs `run` on the workspace of the scene, in its window.
-pub(super) fn with<R>(
-    cx: &mut TestAppContext,
-    handle: AnyWindowHandle,
-    workspace: &Entity<Workspace>,
-    run: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R,
-) -> R {
-    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| run(ws, window, cx))).expect("the window is open")
 }
 
 fn focused(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> PaneId {

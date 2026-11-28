@@ -9,9 +9,10 @@ use super::tab_stack::promote;
 use super::*;
 use crate::config::TabsLayout;
 use crate::rail::Look;
-use crate::wire::{AgentState, PaneStatus};
+use crate::wire::{AgentState};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
+use crate::testkit::small::status;
 
 fn badge(pane: PaneId, look: Look, unseen: bool, limit: bool) -> Badge {
     Badge { pane, face: widgets::Face::Initials("ab".to_string()), tint: widgets::Tint::from(0x336699), look, unseen, limit, said: String::new() }
@@ -103,20 +104,6 @@ fn open(cx: &mut TestAppContext) -> Scene {
     })
     .expect("the window is open");
     Scene { _guard: guard, handle, view }
-}
-
-fn status(state: AgentState) -> PaneStatus {
-    PaneStatus {
-        state,
-        message: None,
-        serial: 1,
-        task: None,
-        activity: None,
-        agent: Some("claude".to_string()),
-        subagents: Vec::new(),
-        session: None,
-        doing: None,
-    }
 }
 
 /// The agent in `pane` stands in `state`, its end not looked at where `unseen`; the keyboard goes back to the first pane of the second tab and the first tab is in front.

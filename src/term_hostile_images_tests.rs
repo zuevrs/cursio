@@ -18,20 +18,7 @@ use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::term::{Osc52, Term};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use std::collections::HashSet;
-
-struct Size(usize, usize);
-
-impl Dimensions for Size {
-    fn total_lines(&self) -> usize {
-        self.1
-    }
-    fn screen_lines(&self) -> usize {
-        self.1
-    }
-    fn columns(&self) -> usize {
-        self.0
-    }
-}
+use crate::testkit::term::Size;
 
 /// Nobody listens: what a test asks of a screen is its rows and what the parser kept.
 #[derive(Clone)]

@@ -8,7 +8,8 @@ use super::popover_kit::spots;
 use crate::config::PaneHeadShows;
 use crate::workspace::*;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext};
+use gpui_kit::{AnyWindowHandle, TestAppContext};
+use crate::testkit::steps::point_at;
 
 #[test]
 fn the_tools_rest_in_sight_only_where_they_were_asked_for_and_the_head_is_not_held_whole_or_gone_already() {
@@ -28,24 +29,6 @@ fn set(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Work
         })
     });
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
-
-/// The pointer is at this point of the window, as a hand puts it, and the frames after it are drawn.
-fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
-    cx.update_window(handle, |_, window, cx| {
-        let _ = window.dispatch_event(
-            gpui_kit::MouseMoveEvent { position: gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y)), pressed_button: None, modifiers: Default::default() }.to_platform_input(),
-            cx,
-        );
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
 }
 
 /// A point of the body of the pane, well under its head.

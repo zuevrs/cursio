@@ -11,6 +11,7 @@ use super::*;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::cell::RefCell;
 use std::rc::Rc;
+use crate::testkit::steps::with;
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
@@ -56,16 +57,6 @@ fn scene(cx: &mut TestAppContext, roots: &Path) -> (Scene, Told) {
         .detach();
     });
     (scene, told)
-}
-
-/// Runs `run` on the workspace of the scene, in its window.
-fn with<R>(
-    cx: &mut TestAppContext,
-    handle: AnyWindowHandle,
-    workspace: &Entity<Workspace>,
-    run: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R,
-) -> R {
-    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| run(ws, window, cx))).expect("the window is open")
 }
 
 /// The folder and the project of the pane in front.

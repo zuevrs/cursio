@@ -6,9 +6,8 @@
 use super::*;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit as kit;
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::time::Duration;
+pub(super) use crate::testkit::steps::settle;
 
 type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, mpsc::Receiver<Cmd>, crate::os_socket::Stream);
 
@@ -34,14 +33,6 @@ pub(super) fn open_page(cx: &mut TestAppContext) -> Opened {
         ws
     });
     (guard, handle, view, rx, in_stream)
-}
-
-pub(super) fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
 }
 
 /// What came out of the receiver since it was last looked at, of the two commands that are about the page's history.

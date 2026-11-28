@@ -2,19 +2,12 @@
 //! one that says only the role, the file keeps its mode, and a link to it (a dotfiles repository) is written where it points.
 
 use crate::acp::omp_rpc::OmpModelConfig;
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 #[cfg(unix)]
-use std::path::Path;
+use crate::testkit::small::mode_of;
 
 fn folder(name: &str) -> PathBuf {
     crate::testkit::scratch::fresh(&format!("omp-config-{name}"))
-}
-
-#[cfg(unix)]
-fn mode_of(path: &Path) -> u32 {
-    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
 
 #[test]

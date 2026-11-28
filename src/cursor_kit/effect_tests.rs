@@ -7,6 +7,7 @@ use crate::config::TrailStyle;
 use crate::theme::{Appearance, Theme, to_hsla};
 use gpui_kit::Hsla;
 use std::time::Duration;
+use crate::testkit::small::ms;
 
 const CELL: (f32, f32) = (8.0, 17.0);
 
@@ -17,10 +18,6 @@ fn cell(column: usize, row: usize) -> Rect {
 
 fn inks() -> Inks {
     Inks::of(&Theme::new(Appearance::Dark).term)
-}
-
-fn ms(n: u64) -> Duration {
-    Duration::from_millis(n)
 }
 
 /// The styles that are effects, and not the cells.

@@ -2,10 +2,7 @@
 
 use super::pace::*;
 use std::time::{Duration, Instant};
-
-fn ms(n: u64) -> Duration {
-    Duration::from_millis(n)
-}
+use crate::testkit::small::ms;
 
 #[test]
 fn a_pane_answers_four_probes_at_once_and_then_four_in_a_second() {

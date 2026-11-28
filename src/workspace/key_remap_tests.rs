@@ -6,19 +6,10 @@ use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{click, drawn, window};
 use super::*;
 use crate::palette::Command;
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
+use crate::testkit::steps::{press_keys as press, settle};
 
 /// What the window asked the shell to write, in order: the `[keys]` lines of each pick of keys.
 type Writes = Rc<RefCell<Vec<crate::keymap::remap::Lines>>>;
@@ -45,11 +36,6 @@ fn open(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle,
     });
     settle(cx, handle);
     (guard, handle, view, writes)
-}
-
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
-    cx.simulate_keystrokes(handle, keys);
-    settle(cx, handle);
 }
 
 fn palette_says(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {

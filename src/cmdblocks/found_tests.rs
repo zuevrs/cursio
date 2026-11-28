@@ -4,26 +4,14 @@
 
 use super::*;
 use crate::osc::{self, Taps};
-use alacritty_terminal::grid::{Dimensions, Scroll};
+use alacritty_terminal::grid::{Scroll};
 use alacritty_terminal::term::Osc52;
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use std::sync::Arc;
+use crate::testkit::term::Size;
 
 struct Quiet;
 impl EventListener for Quiet {}
-
-struct Size(usize, usize);
-impl Dimensions for Size {
-    fn total_lines(&self) -> usize {
-        self.1
-    }
-    fn screen_lines(&self) -> usize {
-        self.1
-    }
-    fn columns(&self) -> usize {
-        self.0
-    }
-}
 
 /// A screen with a shell that says where its commands are.
 struct Shell {

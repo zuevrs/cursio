@@ -5,20 +5,14 @@
 
 use super::*;
 use std::time::UNIX_EPOCH;
+use crate::testkit::small::log_of;
+use crate::testkit::small::{said_event as said, user};
 
 /// 2026-03-01 10:00:00 UTC in milliseconds: the moment of the first row of a file in these tests, a minute for each one after it.
 const FILE_START: u64 = 1_772_359_200_000;
 
 fn at(minute: u64) -> u64 {
     FILE_START + minute * 60_000
-}
-
-fn user(text: &str) -> Event {
-    Event::User { text: text.into(), queued: false, files: Vec::new() }
-}
-
-fn said(text: &str) -> Event {
-    Event::Said { text: text.into(), fresh: true }
 }
 
 fn row(user: bool, text: &str, minute: Option<u64>) -> PreviewRow {
@@ -31,14 +25,6 @@ fn hello(ready: bool) -> Event {
 
 fn up() -> Vec<Event> {
     vec![hello(true), Event::Resumed { loaded: true, told: 0 }]
-}
-
-fn log_of(events: Vec<Event>) -> ChatLog {
-    let mut log = ChatLog::default();
-    for event in events {
-        log.apply(event);
-    }
-    log
 }
 
 #[test]

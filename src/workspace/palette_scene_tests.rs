@@ -5,19 +5,10 @@
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::window;
 use super::*;
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Subscription, TestAppContext};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
-
-pub(super) fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
+pub(super) use crate::testkit::steps::settle;
 
 pub(super) struct Opened {
     pub(super) _guard: crate::probe::WindowGuard,

@@ -8,19 +8,11 @@ use super::popover_kit::window;
 use super::*;
 use crate::palette::Command;
 use crate::testkit::scratch::Scratch;
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::time::Duration;
+use crate::testkit::steps::settle;
+pub(super) use crate::testkit::steps::{press_keys as press};
 
 pub(super) type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
-
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_millis(600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-}
 
 /// Makes the folder a git repository with nothing in it: the list of branches is drawn in the foot of the Changes panel, and the panel of a folder that is no repository (the button that starts one,
 /// b3402) has no foot, so a picker opened there would stand unseen and Escape would not reach it.
@@ -47,11 +39,6 @@ pub(super) fn open(cx: &mut TestAppContext, root: Option<&Path>) -> Opened {
     handle.update(cx, |_, window, cx| view.update(cx, |ws, cx| ws.focus_pane(1, window, cx))).expect("the window is open");
     settle(cx, handle);
     (guard, handle, view)
-}
-
-pub(super) fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
-    cx.simulate_keystrokes(handle, keys);
-    settle(cx, handle);
 }
 
 /// Whether the list is open, and whether the keyboard is in the field that finds a branch.

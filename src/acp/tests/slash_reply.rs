@@ -22,14 +22,6 @@ fn lines_of_table() -> Vec<Detail> {
     TABLE.lines().map(|line| Detail::Output(line.to_string())).collect()
 }
 
-/// A Thread begun, with what the window was told so far taken away.
-fn thread() -> Talk {
-    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
-    talk.up();
-    talk.heard();
-    talk
-}
-
 #[test]
 fn on_the_acp_path_the_reply_is_a_finished_call_titled_with_the_command_and_no_message() {
     let told = translate_event_to_acp("s1", &reply(Some("context"), TABLE), 0);

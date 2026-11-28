@@ -4,10 +4,7 @@
 
 use crate::{HELP_FROM_USAGE, asks_for_help, completions, help, usage_of, verb_help};
 use std::collections::BTreeSet;
-
-fn words(list: &[&str]) -> Vec<String> {
-    list.iter().map(|word| word.to_string()).collect()
-}
+use crate::testkit::small::{strings as words};
 
 /// The verbs whose module answers `--help` as its first word with words of its own (what each of them says is read by the audit's
 /// matrix on a real binary, one `--help` for each leaf). A new verb has to be put in this list or in `HELP_FROM_USAGE`.

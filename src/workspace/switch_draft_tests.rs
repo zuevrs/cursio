@@ -18,6 +18,7 @@ use crate::sessions::{self, Homes, Product};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::path::{Path, PathBuf};
+use crate::testkit::steps::with;
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
@@ -93,16 +94,6 @@ fn scene(cx: &mut TestAppContext, product: Product, root: &Path, threads: &[(Pan
         }
         ws
     })
-}
-
-/// Runs `run` on the workspace of the scene, in its window.
-fn with<R>(
-    cx: &mut TestAppContext,
-    handle: AnyWindowHandle,
-    workspace: &Entity<Workspace>,
-    run: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R,
-) -> R {
-    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| run(ws, window, cx))).expect("the window is open")
 }
 
 /// The card of the pane `pane` has been up for `by`: the press that began its switch moves into the past.

@@ -5,12 +5,9 @@
 
 use super::*;
 use crate::config_edit::{Pick, apply};
+use crate::testkit::small::{lines_of, strings};
 
 const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
-fn strings(words: &[&str]) -> Vec<String> {
-    words.iter().map(|word| word.to_string()).collect()
-}
 
 #[test]
 fn a_file_with_neither_table_has_no_star_and_no_model_for_small_jobs() {
@@ -65,11 +62,6 @@ fn a_hand_made_file_is_held_to_what_a_list_can_hold() {
     assert_eq!(config.small_job_model_of("claude"), Some("haiku"), "trimmed");
     assert_eq!(config.small_job_model_of("codex"), None, "an empty word is no model");
     assert_eq!(config.small_job_model_of("omp"), None, "nor one that is too long to be one");
-}
-
-/// How many lines of a file hold the key (a line of the template that is commented out is not one).
-fn lines_of(text: &str, key: &str) -> usize {
-    text.lines().filter(|line| line.trim_start().starts_with(key)).count()
 }
 
 #[test]

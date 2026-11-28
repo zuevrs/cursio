@@ -3,10 +3,7 @@
 //! --list --help` listed them, `cursio --daemon --help` ran a server in the terminal, and `cursio machine --help` said `--help is not an option`.
 
 use crate::{HELP_FROM_USAGE, asks_for_help, help, usage_of, verb_help, verb_of};
-
-fn words(list: &[&str]) -> Vec<String> {
-    list.iter().map(|word| word.to_string()).collect()
-}
+use crate::testkit::small::{strings as words};
 
 /// The flags that are commands: what `main` runs when one of them comes first.
 const FLAG_COMMANDS: &[&str] = &["--list", "--kill-server", "--daemon", "--stdio", "--far", "--voice"];

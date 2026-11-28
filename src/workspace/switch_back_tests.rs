@@ -11,6 +11,7 @@ use crate::chat;
 use crate::sessions::Product;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext};
+pub(super) use crate::testkit::steps::with;
 
 /// What the Thread of Claude Code is configured to be in these tests: a stand-in, never `npx`, never the real agent.
 const STAND_IN: &str = "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- /tmp/standin-claude-acp";
@@ -74,16 +75,6 @@ pub(super) fn scene(cx: &mut TestAppContext, pane: PaneId, form: Form, session: 
         });
         ws
     })
-}
-
-/// Runs `run` on the workspace of the scene, in its window.
-pub(super) fn with<R>(
-    cx: &mut TestAppContext,
-    handle: AnyWindowHandle,
-    workspace: &Entity<Workspace>,
-    run: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R,
-) -> R {
-    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| run(ws, window, cx))).expect("the window is open")
 }
 
 pub(super) fn focused(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> PaneId {

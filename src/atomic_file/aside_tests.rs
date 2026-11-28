@@ -8,17 +8,9 @@ use super::*;
 use std::collections::BTreeMap;
 #[cfg(unix)]
 use crate::os_fs::symlink;
-
+use crate::testkit::scratch::names_in;
 #[cfg(unix)]
-fn mode_of(path: &Path) -> u32 {
-    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
-}
-
-fn names_in(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    names
-}
+use crate::testkit::small::mode_of;
 
 fn text(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap()

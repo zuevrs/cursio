@@ -743,13 +743,6 @@ fn a_hostile_id_comes_back_as_one_line() {
 
 // ---- through the engine
 
-fn thread() -> Talk {
-    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
-    talk.up();
-    talk.heard();
-    talk
-}
-
 fn card_in(told: &[chat::Event]) -> Option<(u64, String, Vec<String>)> {
     told.iter().rev().find_map(|event| match event {
         chat::Event::Ask { id, title, offers, .. } => Some((*id, title.clone(), offers.clone())),

@@ -13,14 +13,6 @@ fn long_line() -> String {
     format!("{}{}", "a".repeat(100), "b".repeat(300))
 }
 
-/// A Thread begun, with what the window was told so far taken away.
-fn thread() -> Talk {
-    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
-    talk.up();
-    talk.heard();
-    talk
-}
-
 /// The lines that the call which ended was held with.
 fn held(told: &[chat::Event]) -> Vec<Detail> {
     told.iter()

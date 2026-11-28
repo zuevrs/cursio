@@ -5,16 +5,10 @@
 
 use super::*;
 use crate::testkit::odd::{AWKWARD, Odd};
+use crate::testkit::scratch::names_in;
 
 fn why(error: &Error) -> String {
     crate::io_words::why(error)
-}
-
-/// The names in `dir`, sorted: the file and nothing of the write.
-fn names_in(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    names
 }
 
 /// What each of the two writes says of the same bytes.

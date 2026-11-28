@@ -6,6 +6,7 @@
 use super::*;
 use crate::testkit::matrix::Matrix;
 use crate::testkit::scratch::Scratch;
+use crate::testkit::small::not_text;
 
 const AGENT: &str = "Cursor Agent";
 
@@ -40,20 +41,6 @@ fn no_answer_and_the_rest_read(dir: &Path) -> Result<(), String> {
     match load(dir, None, AGENT, Path::new("/w/other")) {
         Some(beside) if beside.sessions.len() == 2 && beside.sessions.iter().all(|said| said.agent == AGENT) => Ok(()),
         other => Err(format!("the file beside it reads as {other:?}")),
-    }
-}
-
-/// A name that is not text: half of a pair of UTF-16 letters where a Windows has one (its names are 16-bit), bytes of no letter where a Unix has.
-fn not_text() -> std::ffi::OsString {
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStringExt as _;
-        std::ffi::OsString::from_wide(&[0x68, 0xD800, 0x69])
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStringExt as _;
-        std::ffi::OsString::from_vec(b"h\xff\xfei".to_vec())
     }
 }
 

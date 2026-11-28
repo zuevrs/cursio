@@ -7,6 +7,7 @@
 use super::*;
 use crate::acp::omp_rpc::{OmpRpcBridge, RpcCommand, parse_command};
 use crate::acp::wire::{Failure, Message};
+use crate::testkit::small::log_of;
 
 /// An omp Thread that is up, with one turn done in it ("hello", "Hi there."): the session is `s1`, in a folder of its own. What an engine saves of the messages that wait is
 /// keyed by folder and session and read again when a session is gone back to, so the folder that the other tests share would hand this Thread whatever one of them left waiting.
@@ -31,14 +32,6 @@ fn load_answer(talk: &Talk, session: &str) -> Value {
     let mut result = omp_session("anthropic/claude-sonnet-4-5", "auto", &["low", "high"], "default");
     result["sessionId"] = json!(session);
     json!({"jsonrpc": "2.0", "id": asked_id(talk), "result": result})
-}
-
-fn log_of(told: Vec<chat::Event>) -> chat::ChatLog {
-    let mut log = chat::ChatLog::default();
-    for event in told {
-        log.apply(event);
-    }
-    log
 }
 
 /// The `type` of each command that went to omp.

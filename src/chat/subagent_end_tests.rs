@@ -6,10 +6,8 @@
 use super::*;
 use crate::acp::plan::{AgentStatus, Subagent};
 use crate::chat_tools::Tree;
-
-fn user(text: &str) -> Event {
-    Event::User { text: text.into(), queued: false, files: Vec::new() }
-}
+use crate::testkit::small::{log_of as told};
+use crate::testkit::small::user;
 
 fn sub(id: &str, status: AgentStatus) -> Subagent {
     Subagent { id: id.into(), agent: "explore".into(), description: format!("Look at {id}"), task: format!("Look at {id}"), status, ..Subagent::default() }
@@ -30,14 +28,6 @@ fn roster(items: Vec<Subagent>) -> Event {
 
 fn ends(how: How) -> Event {
     Event::Done { how, words: "ended".into(), secs: 2 }
-}
-
-fn told(events: Vec<Event>) -> ChatLog {
-    let mut log = ChatLog::default();
-    for event in events {
-        log.apply(event);
-    }
-    log
 }
 
 fn marks(log: &ChatLog) -> Vec<AgentStatus> {

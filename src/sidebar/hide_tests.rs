@@ -3,13 +3,10 @@
 
 use super::hide::*;
 use std::time::{Duration, Instant};
+use crate::testkit::small::ms;
 
 const WIDTH: f32 = 280.0;
 const TOP: f32 = 44.0;
-
-fn ms(n: u64) -> Duration {
-    Duration::from_millis(n)
-}
 
 /// A moment in which nothing special holds: the window is in front, no button is down, nothing of the drawer's is open, nothing covers it.
 fn plain() -> Moment {

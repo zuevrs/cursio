@@ -6,12 +6,9 @@ use super::*;
 #[cfg(feature = "gui")]
 use crate::wire::{PaneStatus, pane_info_for_test};
 use std::collections::VecDeque;
+use crate::testkit::small::{strings as words};
 
 const LINK: &str = "cursio://prompt?text=fix%20the%20build&x=%26";
-
-fn words(list: &[&str]) -> Vec<String> {
-    list.iter().map(|word| word.to_string()).collect()
-}
 
 /// The window and the app as this test says them: the answers that the door gives in turn (none left: no window), the questions it was given, and how often the app was started.
 struct FakeWindow {

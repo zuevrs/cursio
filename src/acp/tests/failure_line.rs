@@ -30,15 +30,6 @@ fn fail(talk: &mut Talk, message: &str) -> Vec<chat::Event> {
     talk.heard()
 }
 
-fn dones(told: &[chat::Event]) -> Vec<(chat::How, String)> {
-    told.iter()
-        .filter_map(|event| match event {
-            chat::Event::Done { how, words, .. } => Some((*how, words.clone())),
-            _ => None,
-        })
-        .collect()
-}
-
 /// What the pane's status was last given for a failure: the message of the last status that says `Error`.
 fn failure_message(talk: &Talk) -> Option<String> {
     talk.told.iter().rev().find(|told| told.state == Some(crate::wire::AgentState::Error)).and_then(|told| told.message.clone())

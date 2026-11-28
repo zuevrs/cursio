@@ -10,6 +10,7 @@ use crate::workspace::popover_kit::{click, drawn, spots};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, InputEvent as _, MouseMoveEvent, TestAppContext};
 use std::time::UNIX_EPOCH;
+use crate::testkit::steps::wait;
 
 /// The time (ms) the marks below are made at: later than every session of `sessions()`, so that an archived one stays archived until a
 /// test says its agent worked on it.
@@ -117,13 +118,6 @@ fn what_was_done_to_the_pin_and_the_name_since_the_archive_is_left_alone_by_the_
 /// What the window says of the line at its foot (`notice_report`): nothing when none is up.
 fn line_at_the_foot(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
     cx.update(|cx| view.read(cx).notice_report())
-}
-
-/// Time goes by: the clock of the window's motion and the executor's, where the timers of the window are.
-fn wait(cx: &mut TestAppContext, time: Duration) {
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
-    cx.run_until_parked();
 }
 
 /// The pointer on a place, and the frame after that.
