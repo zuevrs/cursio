@@ -76,8 +76,8 @@ fn alike(a: gpui_kit::Rgba, b: gpui_kit::Rgba) -> bool {
     (a.r - b.r).abs() <= 0.01 && (a.g - b.g).abs() <= 0.01 && (a.b - b.b).abs() <= 0.01 && (a.a - b.a).abs() <= 0.01
 }
 
-/// The pointer goes to the middle of `at` and the window is drawn twice, as GPUI needs to take a hover into the next frame, and once more after the motion clock has gone past the time that the
-/// wash of the chip takes to come up (`controls::fade_hover`; the way up is read in `foot_chip_fade`): what is read is the wash that has come.
+/// The pointer goes to the middle of `at` and the window is drawn twice, as GPUI needs to take a hover into the next frame, and once more after the motion clock has moved on: the wash of a chip
+/// is laid at once (Cursor's pill has no transition of its background), so what is read is the wash that the hover gives.
 fn point_at(window: &mut Window, cx: &mut App, at: (f32, f32, f32, f32)) {
     let position = gpui_kit::point(px(at.0 + at.2 / 2.0), px(at.1 + at.3 / 2.0));
     window.dispatch_event(gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position, pressed_button: None, modifiers: gpui_kit::Modifiers::none() }), cx);
@@ -88,7 +88,7 @@ fn point_at(window: &mut Window, cx: &mut App, at: (f32, f32, f32, f32)) {
     window.render_frame(cx);
 }
 
-/// The pointer goes far from the chip, into the top left corner of the window, and the window is drawn twice and once more after the wash of the chip has had its time to go down.
+/// The pointer goes far from the chip, into the top left corner of the window, and the window is drawn twice and once more after the motion clock has moved on.
 fn point_away(window: &mut Window, cx: &mut App) {
     let position = gpui_kit::point(px(2.0), px(2.0));
     window.dispatch_event(gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position, pressed_button: None, modifiers: gpui_kit::Modifiers::none() }), cx);
@@ -145,7 +145,7 @@ fn the_files_chip_is_a_word_in_the_second_grey_at_rest_and_the_first_under_the_p
             }
             // Under the pointer: the box of the hover's wash, in the chip's own box, and nothing else.
             point_at(window, cx, chip);
-            let wash = chip_wash(&theme, false).to_rgb();
+            let wash = chip_wash(&theme).to_rgb();
             let washed = painted(window).into_iter().filter(|quad| same(quad.at, chip) && quad.fill.is_some_and(|fill| alike(fill, wash))).count();
             if washed == 0 {
                 faults.push(format!("{look}: under the pointer the chip paints no box of the hover's wash at {chip:?}"));
