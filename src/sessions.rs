@@ -2209,12 +2209,15 @@ pub fn title_of(text: &str) -> Option<String> {
     // An escape sequence is taken out whole, with what it carries (a colour, a title of the window): its tail is no word of a title, and what a colour stood in front of is where the line begins.
     let text = crate::escapes::without_escapes(text);
     let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+    // The note and the words of one message that an agent tells as ONE text are titled by the words after the note's last line (`acp::after_the_note`); a note with no words after it has no title.
+    if crate::acp::begins_with_the_note(line) {
+        return crate::acp::after_the_note(&text).and_then(title_of);
+    }
     let machine_made = line.starts_with('<')
         || line.starts_with("Caveat:")
         || line.starts_with("[Request interrupted")
         || line.starts_with("# AGENTS.md")
-        || line.starts_with("AGENTS.md instructions")
-        || crate::acp::begins_with_the_note(line);
+        || line.starts_with("AGENTS.md instructions");
     if machine_made {
         return None;
     }

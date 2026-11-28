@@ -1396,9 +1396,15 @@ impl Transcript {
             draws.extend(self.whole_asked());
         }
         // The standing instructions that went before the person's words, as a block of their own (`system_paragraph::first_turn_note`), are no message of the person: the block that
-        // begins a message and begins with the note is left out, and the words that follow it are the message. A later block that says the same words is part of what was said.
+        // begins a message and begins with the note is left out, and the words that follow it are the message. A later block that says the same words is part of what was said. An agent that tells the two
+        // blocks of the first prompt as ONE chunk (pi's adapter, with no separator at all: b4360) is cut at the last line of the note, and what follows that line is the message.
+        let mut piece = piece;
         if words && super::system_paragraph::begins_with_the_note(&piece) && self.asked.as_ref().is_none_or(|(_, said, files)| said.is_empty() && files.is_empty()) {
-            return draws;
+            let after = super::system_paragraph::after_the_note(&piece).filter(|rest| !rest.trim().is_empty()).map(str::to_string);
+            match after {
+                Some(rest) => piece = rest,
+                None => return draws,
+            }
         }
         let (_, said, _) = self.asked.get_or_insert((id, String::new(), Vec::new()));
         // What is not words (a picture, a file) is on a line of its own.

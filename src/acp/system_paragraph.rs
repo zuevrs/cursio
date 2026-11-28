@@ -97,8 +97,13 @@ const BRIEFING_HEAD: &str = "Cursio, the app this Thread runs in, tells you the 
 /// The line that says whose the person's instructions in the note are and where they were set.
 const CUSTOM_HEAD: &str = "Standing instructions from the user, set in Cursio's Settings for every agent:";
 
+/// The last line of the note, so that the note has an end that can be found again. An agent whose replay tells a prompt of two blocks as ONE chunk leaves no other place to cut: pi's adapter does
+/// (checked with the real one, b4360), with no separator at all, the last word of the note followed at once by the first of the person's, and the replay then lost the person's first message
+/// with the note (`after_the_note`).
+const NOTE_END: &str = "End of Cursio's note. The user's own first message follows.";
+
 /// What an agent that is not told in its system prompt is told with its first message: the briefing of its Thread, when the Thread tells (`client_prompt`), and the person's instructions, when there
-/// are any, each under a line that says whose it is and in a block of its own before the person's words. Nothing when there is neither.
+/// are any, each under a line that says whose it is and in a block of its own before the person's words, and then the line that ends the note. Nothing when there is neither.
 pub(super) fn first_turn_note_with(briefing: Option<&str>, custom: &str) -> String {
     let mut parts = Vec::new();
     if let Some(text) = briefing.filter(|text| !text.is_empty()) {
@@ -107,6 +112,10 @@ pub(super) fn first_turn_note_with(briefing: Option<&str>, custom: &str) -> Stri
     if !custom.is_empty() {
         parts.push(format!("{CUSTOM_HEAD}\n\n{custom}"));
     }
+    if parts.is_empty() {
+        return String::new();
+    }
+    parts.push(NOTE_END.to_string());
     parts.join("\n\n")
 }
 
@@ -123,6 +132,18 @@ pub(super) fn first_turn_note(text: &str) -> String {
 pub(crate) fn begins_with_the_note(text: &str) -> bool {
     let text = text.trim_start();
     [BRIEFING_HEAD, CUSTOM_HEAD].iter().any(|head| text.starts_with(head))
+}
+
+/// What a text that begins with the note says after the note's last line (`NOTE_END`): the person's own words, as an agent's replay tells them when it joined the two blocks of the first prompt into one
+/// chunk. The white space that parts them from the line is taken off, and the words are otherwise as they were. None where the text does not begin with the note, and where it has no last line: a note
+/// that was sent before the line was added is left out whole, as a replay always did, and the words that were glued to it with it.
+pub(crate) fn after_the_note(text: &str) -> Option<&str> {
+    let text = text.trim_start();
+    if !begins_with_the_note(text) {
+        return None;
+    }
+    let at = text.find(NOTE_END)? + NOTE_END.len();
+    Some(text[at..].trim_start())
 }
 
 #[cfg(test)]

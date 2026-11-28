@@ -20,13 +20,22 @@ const TEXT: &str = "Answer in French. Keep replies short.\n\nNever use the word 
 // briefing first (it was the text alone: the Thread told the eleven agents that take no field nothing of where they are). The two lines that say whose each part is are written out here and not made by
 // the engine, so a change of one word of what a model is given shows; the briefing is asked of the one source for the agent and its tools, as the engine asks it.
 
+// Mended to the new fact (b4360, rule 8): the note now ends with a line of its own, so that a replay that joined the note and the person's words into one chunk can be cut there. The line is written out here as the
+// other two are, so that a change of one word of what a model is given shows.
+const NOTE_ENDS: &str = "End of Cursio's note. The user's own first message follows.";
+
 /// What a Thread of `agent` that has `tools` is told in the note of its first turn, with the person's `text` after the briefing.
 fn note_of(agent: VendorId, tools: ChatTools, text: &str) -> String {
-    format!("{}\n\nStanding instructions from the user, set in Cursio's Settings for every agent:\n\n{text}", briefing_note_of(agent, tools))
+    format!("{}\n\nStanding instructions from the user, set in Cursio's Settings for every agent:\n\n{text}\n\n{NOTE_ENDS}", briefing_part_of(agent, tools))
 }
 
-/// The same where the person has written nothing: the briefing alone, with no line after it and no blank one.
+/// The same where the person has written nothing: the briefing alone, and the line that ends the note.
 fn briefing_note_of(agent: VendorId, tools: ChatTools) -> String {
+    format!("{}\n\n{NOTE_ENDS}", briefing_part_of(agent, tools))
+}
+
+/// The head line and the briefing, which both notes begin with.
+fn briefing_part_of(agent: VendorId, tools: ChatTools) -> String {
     let said = thread_briefing(Some(agent.spec()), tools, false, false, Kept::TODAY).text();
     format!("Cursio, the app this Thread runs in, tells you the following before the user's first message. It is not a message from the user:\n{said}")
 }
