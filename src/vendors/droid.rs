@@ -558,7 +558,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,
     delivery: super::delivery::Delivery::first_turn_and_nothing(
-        "no start event of its hooks has been seen to take a note, and no page of it names a folder of skills that Cursio may link into; its pages list `--append-system-prompt` for the launch line, which Cursio does not pass",
+        "no start event of its hooks has been seen to take a note, and no page of it names a folder of skills that Cursio may link into",
+    )
+    .flag_unknown(
+        "its saved page lists `--append-system-prompt` and `--append-system-prompt-file` for `droid exec` and no page lists them for the interactive `droid`, which only its own `droid --help` can settle",
     ),
 };
 

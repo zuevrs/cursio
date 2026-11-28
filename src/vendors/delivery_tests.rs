@@ -3,7 +3,7 @@
 //! whose adapter was tried with the field. The slice is the one place that says how each agent is reached, so a card that gains a way and forgets the slice fails here, and a slice that
 //! promises a way the card does not have fails here too.
 
-use super::delivery::{ScreenWay, ThreadWay};
+use super::delivery::{ExtensionWay, FlagWay, ScreenWay, ThreadWay};
 use super::{VendorId, VendorSpec};
 use serde_json::{Value, json};
 
@@ -84,6 +84,39 @@ fn a_card_names_the_system_prompt_of_a_thread_only_for_the_two_adapters_that_wer
         // Every agent is told in a Thread one way or the other: there is no cell with nothing in it on that surface.
         assert!(matches!(card.delivery.thread, ThreadWay::SystemPrompt | ThreadWay::FirstTurn), "{}", card.key);
     }
+}
+
+/// Whether `sentence` is one short line that says what was seen, as the reasons of the slice are.
+fn is_a_sentence(sentence: &str) -> bool {
+    sentence.split_whitespace().count() >= 8 && sentence.ends_with(|last: char| last.is_alphanumeric() || last == ')') && !sentence.contains('\n') && sentence.len() < 400
+}
+
+#[test]
+fn a_card_that_names_a_flag_has_a_program_to_put_it_after_and_says_what_a_start_by_hand_has_instead() {
+    let mut flagged = Vec::new();
+    let mut unknown = Vec::new();
+    for agent in VendorId::ALL {
+        let card = agent.spec();
+        match card.delivery.flag {
+            FlagWay::AppendsFile { flag, by_hand } => {
+                flagged.push(card.key);
+                assert!(flag.starts_with("--") && !flag.contains(char::is_whitespace) && !flag.contains('='), "{}: one flag word, as the line writes it: {flag}", card.key);
+                assert!(!card.tui_binary.is_empty(), "{}: the flag goes after the program of the agent's screen, and the card has none", card.key);
+                assert!(is_a_sentence(by_hand) && by_hand.starts_with("A start typed by hand has no flag"), "{}: the sentence says what a start by hand has: {by_hand}", card.key);
+                // What it has is what the card says it has: the skill where the screen is reached by it, the extension where the extension carries words, and nothing else is promised.
+                assert_eq!(by_hand.contains("skill"), card.delivery.screen == ScreenWay::Skill, "{}: {by_hand}", card.key);
+                assert_eq!(by_hand.contains("extension"), card.delivery.extension == ExtensionWay::Appends, "{}: {by_hand}", card.key);
+                assert!(!card.can_take_session_start_hint, "{}: an agent with a start hook has no use for the flag: the hook is how its screen is told", card.key);
+            }
+            FlagWay::Unknown(seen) => {
+                unknown.push(card.key);
+                assert!(is_a_sentence(seen), "{}: the sentence says what was seen: {seen}", card.key);
+            }
+            FlagWay::None => {}
+        }
+    }
+    assert_eq!(flagged, ["omp", "pi"], "a third agent has to show a flag on a page of its own first, and this test says where");
+    assert_eq!(unknown, ["opencode", "droid"], "an agent that was looked at and has no flag says so in its card, and this test says where");
 }
 
 #[test]

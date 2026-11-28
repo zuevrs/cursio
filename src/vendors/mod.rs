@@ -39,9 +39,13 @@ pub mod customize;
 pub mod terminal_picks;
 pub mod forced_effort;
 pub mod auto_nudge;
+// The briefing as a flag on the start line that Cursio makes, for the agents whose card names one (`delivery.flag`).
+pub mod briefing_flag;
 pub mod windows;
 #[cfg(test)]
 mod delivery_tests;
+#[cfg(test)]
+mod briefing_flag_tests;
 #[cfg(test)]
 mod auto_nudge_tests;
 #[cfg(test)]

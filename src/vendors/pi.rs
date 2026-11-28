@@ -202,7 +202,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its way to sign in is a terminal way that a Thread already runs at the pane's terminal; no page of it is known to end in a code that a Thread has no place for.
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,
-    delivery: super::delivery::Delivery::FIRST_TURN_AND_SKILL,
+    // The start line that Cursio makes takes the briefing as a file on the flag that `pi --help` lists as adding "text or file contents to the system prompt"; a start typed by hand has the skill alone.
+    delivery: super::delivery::Delivery::FIRST_TURN_AND_SKILL
+        .with_flag("--append-system-prompt", "A start typed by hand has no flag, so pi has only the skill that Set up links into its folder of skills"),
 };
 
 /// pi's reader of what runs now: the clock of its session files (`sessions::write_clock`).
