@@ -94,15 +94,17 @@ impl Workspace {
         self.strip_nests.iter().find(|nest| nest.head == head)
     }
 
-    /// The chips of helpers as `tabs::with_helper_chips` takes them: for each nest the place of the Manager's tab and the places of the tabs behind its chip. The tab in front is never
-    /// behind one, whatever the last frame found.
-    pub(super) fn helper_chips(&self) -> Vec<(usize, Vec<usize>)> {
+    /// The chips of helpers as `tabs::with_helper_chips` takes them: for each nest the place of the Manager's tab, the places of the tabs behind its chip and the places of all its helpers'
+    /// tabs. The tab in front is never behind a chip, whatever the last frame found.
+    pub(super) fn helper_chips(&self) -> Vec<tabs::HelperChip> {
+        let place = |id: u64| self.tabs.iter().position(|tab| tab.id == id);
         self.strip_nests
             .iter()
             .filter_map(|nest| {
-                let head = self.tabs.iter().position(|tab| tab.id == nest.head)?;
-                let behind = nest.away.iter().filter_map(|id| self.tabs.iter().position(|tab| tab.id == *id)).filter(|ix| *ix != self.active).collect();
-                Some((head, behind))
+                let head = place(nest.head)?;
+                let behind = nest.away.iter().filter_map(|id| place(*id)).filter(|ix| *ix != self.active).collect();
+                let kids = nest.kids.iter().filter_map(|id| place(*id)).collect();
+                Some(tabs::HelperChip { head, behind, kids })
             })
             .collect()
     }
