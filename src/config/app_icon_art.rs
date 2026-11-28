@@ -37,8 +37,8 @@ impl AppIconArt {
     }
 
     /// The colours of a colourway's plate, its top and its foot as red, green and blue; none for the three artworks that are the Mac's own look. They are the table of
-    /// `tools/make_app_icons.py` (a test reads both), and the cards of Settings draw the colourway from them.
-    #[cfg(any(feature = "gui", test))]
+    /// `tools/make_app_icons.py` (a test reads both). The cards of Settings no longer draw a colourway from them: a card shows the colourway's own picture (`dock_icon::tile_pictures`).
+    #[cfg(test)]
     pub fn plate(self) -> Option<([u8; 3], [u8; 3])> {
         match self {
             AppIconArt::Auto | AppIconArt::Light | AppIconArt::Dark => None,
