@@ -818,7 +818,7 @@ mod tests {
         assert_eq!(answer_of("Quota is unlimited for this plan\n", None, NOW), Err(unlimited), "an exit that is not known is not an error");
     }
 
-    /// What the owner met: Antigravity answered, the report could not be read, and the card said it told no quotas, which showed what the CLI had said as little as possible. The first line it said is
+    /// What a person met: Antigravity answered, the report could not be read, and the card said only that it told no quotas, which shows next to nothing of what the CLI said. The first line it said is
     /// the evidence, and it is kept as one line with nothing of an account or a secret in it.
     #[test]
     fn when_no_quota_can_be_read_the_first_line_it_said_is_kept_as_one_masked_line() {
