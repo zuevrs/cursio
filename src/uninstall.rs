@@ -61,16 +61,19 @@ pub enum Place {
     App,
 }
 
-/// One place that Cursio writes to.
+/// One place that Cursio writes to. `key`, `says` and `way_words` are what the test that holds the page to this table reads, so the program does not carry them.
 pub struct Row {
     /// A short name. The test that holds the page to this table names its leftovers by it.
+    #[cfg(test)]
     pub key: &'static str,
     /// Pieces of text that section 8 of `docs/INSTALL.md` must hold to say this row (a path, a name, a sentence), compared without regard to case.
+    #[cfg(test)]
     pub says: &'static [&'static str],
     /// What it is, for the line that names it.
     pub what: &'static str,
     /// Pieces of text that the page must hold to give the way that takes the place away: the command that does, or the flags that make it take everything.
     /// None where there is no command.
+    #[cfg(test)]
     pub way_words: &'static [&'static str],
     /// What is printed under a thing that stays, after `To take it away:`. A folder that is measured gets the line that removes it instead, and the app the one
     /// of `app_away`.
@@ -82,7 +85,21 @@ pub struct Row {
 }
 
 const fn row(key: &'static str, after: After, place: Place, what: &'static str, says: &'static [&'static str]) -> Row {
-    Row { key, says, what, way_words: &[], how: "", after, place, on_a_mac_only: false }
+    #[cfg(not(test))]
+    let _ = (key, says);
+    Row {
+        #[cfg(test)]
+        key,
+        #[cfg(test)]
+        says,
+        what,
+        #[cfg(test)]
+        way_words: &[],
+        how: "",
+        after,
+        place,
+        on_a_mac_only: false,
+    }
 }
 
 fn settings_folder(host: &Host) -> Option<PathBuf> {
@@ -124,6 +141,7 @@ pub const PLACES: &[Row] = &[
         )
     },
     Row {
+        #[cfg(test)]
         way_words: &["cursio completions uninstall"],
         ..row(
             "completions",
@@ -140,10 +158,12 @@ pub const PLACES: &[Row] = &[
         )
     },
     Row {
+        #[cfg(test)]
         way_words: &["cursio mcp uninstall"],
         ..row("tools", After::Taken, Place::Spread, "Cursio's tools on an agent's list", &["Cursio's tools on an agent's list"])
     },
     Row {
+        #[cfg(test)]
         way_words: &["cursio hooks uninstall claude --usage"],
         ..row("status-line", After::Taken, Place::Spread, "Claude Code's status line", &["Claude Code's status line"])
     },
@@ -158,6 +178,7 @@ pub const PLACES: &[Row] = &[
         )
     },
     Row {
+        #[cfg(test)]
         way_words: &["--keep 0 --days 0"],
         how: "in each project, run: cursio checkpoint prune --keep 0 --days 0",
         ..row(
@@ -169,6 +190,7 @@ pub const PLACES: &[Row] = &[
         )
     },
     Row {
+        #[cfg(test)]
         way_words: &["cursio worktree archive"],
         how: "in each project, run: cursio worktree archive TASK",
         ..row(
@@ -207,6 +229,7 @@ pub const PLACES: &[Row] = &[
     },
     Row {
         on_a_mac_only: true,
+        #[cfg(test)]
         way_words: &["tccutil reset All dev.cursio.terminal"],
         how: "run `tccutil reset All dev.cursio.terminal` in Terminal, or take each one out in System Settings, Privacy & Security",
         ..row("privacy", After::Stays, Place::Spread, "What macOS keeps of your Privacy answers, under the name of the app", &["Privacy & Security"])
