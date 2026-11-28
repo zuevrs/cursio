@@ -1,8 +1,11 @@
-// cursio-extension: 3
+// cursio-extension: 4
 //
 // Tells Cursio how pi is: at work, waiting for you, done, and registers Cursio's
-// own tools for the active chat_tools level. `cursio hooks install pi` put this
-// file here, and `cursio hooks uninstall pi` takes it out again.
+// own tools for the active chat_tools level. In a pane of Cursio it also adds the
+// words that Cursio tells an agent about where it is to what pi says of itself,
+// so that a pi started by hand there is told as well as one that Cursio started.
+// `cursio hooks install pi` put this file here, and `cursio hooks uninstall pi`
+// takes it out again.
 //
 // It says nothing anywhere but in a pane or Thread of Cursio. What is said for
 // status is what Warp made up for agents to tell a terminal: one escape sequence
@@ -331,10 +334,35 @@ export default function (pi: any) {
     say("session_start");
   });
 
-  // The user has sent a prompt: the work begins.
+  // What Cursio tells a session that starts in this pane, asked once of the one command that prints it (`cursio hint --start`: the words of the start hook of other agents and of the
+  // file that Cursio's own start line names). It prints nothing until the person lets agents be told, and then pi is told nothing more.
+  let told: string | null = null;
+  const briefing = (): string => {
+    if (told !== null) return told;
+    told = "";
+    try {
+      const res = spawnSync(process.env.CURSIO_BIN || "cursio", ["hint", "--start"], {
+        encoding: "utf8",
+        timeout: 3000,
+        stdio: ["ignore", "pipe", "ignore"],
+        windowsHide: true,
+      });
+      if (res.status === 0 && typeof res.stdout === "string") told = res.stdout.trim();
+    } catch {
+      // No cursio to ask: pi starts as it always did.
+    }
+    return told;
+  };
+
+  // The user has sent a prompt: the work begins. The words are added to what pi says of itself for this run, unless it holds them already: a start that Cursio made carries them from
+  // a file on its line (`--append-system-prompt`).
   pi.on("before_agent_start", (event: any) => {
     asked = short(event.prompt);
     say("prompt_submit", { query: asked });
+    const words = briefing();
+    const prompt = typeof event.systemPrompt === "string" ? event.systemPrompt : "";
+    if (!words || !prompt || prompt.includes(words)) return undefined;
+    return { systemPrompt: prompt + "\n\n" + words };
   });
 
   pi.on("tool_execution_end", (event: any) => {
