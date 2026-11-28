@@ -99,11 +99,11 @@ impl KeyModes {
         read
     }
 
-    /// The mode with this name, as the id `key-mode:NAME` says it (the case of the letters does not matter, for any letter: the way the twice-check of `read_one` lowers them, so
-    /// that two names it takes for one are one here too, and `Работа` is found by `работа`).
+    /// The mode with this name, as the id `key-mode:NAME` says it (the case of the letters does not matter, for any letter: the way the twice-check of `read_one` lowers them, `fold::lower`
+    /// for both, so that two names it takes for one are one here too, and `Работа` is found by `работа` and `İstanbul` by `istanbul`).
     pub fn named(&self, name: &str) -> Option<&KeyMode> {
-        let wanted = name.to_lowercase();
-        self.modes.iter().find(|mode| mode.name.to_lowercase() == wanted)
+        let wanted = crate::fold::lower(name);
+        self.modes.iter().find(|mode| crate::fold::lower(&mode.name) == wanted)
     }
 }
 
@@ -132,7 +132,7 @@ fn read_one(at: usize, table: &toml::Table, named: &mut BTreeSet<String>, proble
             return None;
         }
     };
-    if !named.insert(name.to_lowercase()) {
+    if !named.insert(crate::fold::lower(&name)) {
         problems.push(format!("key_mode \"{name}\" is defined twice: the second is left out"));
         return None;
     }

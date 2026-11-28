@@ -25,6 +25,15 @@ fn a_name_is_one_line() {
     assert_eq!(this_mac_label("\n\n"), this_mac(), "a name of nothing else is no name");
 }
 
+/// The marks that set a stretch of text to run the other way round (`wire::is_turning`) are no control characters, and a name that another program gave this Mac may carry them: a heading that kept
+/// them would be set the other way, and with it what stands beside it.
+#[test]
+fn a_name_has_none_of_the_marks_that_turn_a_line_round() {
+    assert_eq!(this_mac_label("Studio\u{202e}upstairs\u{2069}"), "Studioupstairs");
+    assert_eq!(this_mac_label("\u{2066}\u{202a} Mac mini \u{202c}"), "Mac mini", "the blanks that they leave at the ends are not shown either");
+    assert_eq!(this_mac_label("\u{202e}\u{2069}"), this_mac(), "a name of nothing else is no name");
+}
+
 #[test]
 fn a_long_name_is_cut_at_a_whole_cluster() {
     let long = "x".repeat(500);

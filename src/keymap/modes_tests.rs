@@ -51,6 +51,16 @@ fn a_mode_is_read_as_it_is_written() {
     assert!(keys.modes.named("PANES").is_some(), "the case of a name does not matter to the command that says it");
 }
 
+/// A name is told by `fold::lower`, the one fold of every place that looks for a person's words: a capital that is made small as a letter and a mark (`İ`) is the letter, so `İstanbul` and `istanbul`
+/// are one name to the twice-check of the file and to the command that says the name alike.
+#[test]
+fn a_name_is_the_same_name_in_either_spelling_of_a_letter_for_the_twice_check_and_the_command_alike() {
+    let keys = file("[[key_mode]]\nname = \"İstanbul\"\n[[key_mode]]\nname = \"istanbul\"\n");
+    assert_eq!(keys.modes.problems, ["key_mode \"istanbul\" is defined twice: the second is left out"]);
+    assert_eq!(keys.modes.modes.len(), 1, "{:?}", keys.modes.modes);
+    assert_eq!(keys.modes.named("ISTANBUL").map(|mode| mode.name.as_str()), Some("İstanbul"));
+}
+
 #[test]
 fn no_table_is_no_modes_and_ships_none() {
     assert_eq!(file("").modes, KeyModes::default());

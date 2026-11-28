@@ -62,6 +62,17 @@ fn a_name_that_another_computer_has_is_refused_in_any_case_and_a_computer_that_i
     assert!(missing.contains("nothing"), "{missing}");
 }
 
+/// A name is compared in the one form of the letters (`fold::lower`): a computer that the file calls by a letter and its mark apart is found by the same letter written as one, and a name that is
+/// the same letter the other way is taken.
+#[test]
+fn a_computer_is_found_and_a_name_is_taken_in_either_spelling_of_a_letter() {
+    let file = "[[machine]]\nname = \"cafe\\u0301\"\nhost = \"me@box.example\"\n\n[[machine]]\nname = \"studio\"\nhost = \"me@studio.local\"\n";
+    let after = apply(file, &Pick::RenameMachine { from: "caf\u{e9}".into(), to: "tower".into() }.changes()).expect("the computer is found by its name written the other way");
+    assert!(after.contains("name = \"tower\"") && !after.contains("cafe"), "{after}");
+    let refused = apply(file, &Pick::RenameMachine { from: "studio".into(), to: "caf\u{e9}".into() }.changes()).expect_err("the name that the other computer has, written the other way, is taken");
+    assert!(refused.contains("in the config already"), "{refused}");
+}
+
 #[test]
 fn the_same_name_changes_nothing_and_a_change_of_case_is_a_rename() {
     assert_eq!(renamed("box", "box").expect("the same name is no change"), FILE);

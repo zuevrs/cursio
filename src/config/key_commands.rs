@@ -74,9 +74,11 @@ impl KeyCommands {
     }
 }
 
-/// A word of the file as one short line of plain text: no control letter, cut on a whole cluster.
+/// A word of the file as one short line of plain text: no control letter, none of the marks that turn a line round (`wire::is_turning`, which a name in a file that was
+/// copied from somewhere may carry, and which would set the line that tells of it the other way), cut on a whole cluster.
 fn short(text: &str, most: usize) -> String {
     let shown: String = text.trim().chars().filter(|letter| !letter.is_control()).collect();
+    let shown = crate::wire::without_turning(&shown);
     crate::graphemes::head(&shown, most).to_string()
 }
 

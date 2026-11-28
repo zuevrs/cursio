@@ -418,12 +418,13 @@ pub fn machine_name(machine: Option<&str>) -> String {
 /// words, and the narrowest list is 200 pt wide.
 pub const THIS_MAC_NAME_MOST: usize = 40;
 
-/// What the heading of this Mac says (`build132_rex_small_parity` t2, b649): the name that the person gave it, as one line (no control character and no
-/// space at either end) cut at `THIS_MAC_NAME_MOST` letters by whole clusters; `This Mac` when they gave none, only blanks, or a first cluster too long to
-/// keep. Only the start of the text is read (four times what is shown), because the list asks each time it is drawn: a name of 20 MB costs a frame
-/// what a short one does.
+/// What the heading of this Mac says (`build132_rex_small_parity` t2, b649): the name that the person gave it, as one line (no control character, none of the
+/// marks that turn a line round (`wire::is_turning`), which a name from another program may carry, and no space at either end) cut at `THIS_MAC_NAME_MOST`
+/// letters by whole clusters; `This Mac` when they gave none, only blanks, or a first cluster too long to keep. Only the start of the text is read (four times
+/// what is shown), because the list asks each time it is drawn: a name of 20 MB costs a frame what a short one does.
 pub fn this_mac_label(named: &str) -> String {
     let line: String = crate::graphemes::head(named, 4 * THIS_MAC_NAME_MOST).chars().filter(|letter| !letter.is_control()).collect();
+    let line = crate::wire::without_turning(&line);
     let cut = crate::graphemes::head(line.trim(), THIS_MAC_NAME_MOST).trim_end();
     if cut.is_empty() { this_mac().to_string() } else { cut.to_string() }
 }

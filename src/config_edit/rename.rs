@@ -3,9 +3,10 @@
 
 use super::*;
 
-/// A name as the file reads it: its words joined by a dash, in lower case.
+/// A name as the file reads it: its words joined by a dash, in lower case and in the one form of the letters (`fold::lower`, which a letter written as itself and as a letter and its mark apart,
+/// and `İ` and `i`, are one letter to). Only what is compared: the name that the file keeps is the one that was typed.
 fn word(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join("-").to_lowercase()
+    crate::fold::lower(&text.split_whitespace().collect::<Vec<_>>().join("-"))
 }
 
 /// Renames the computer `from` to `to` in `doc`: its `[[machine]]` entry, the `machine` and the name (`box:3000`) of its `[[forward]]`s, the `machine` of the `[[schedule]]`s that run on it and its
