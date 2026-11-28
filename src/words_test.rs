@@ -2324,6 +2324,8 @@ mod tests { fn t() { let _ = "A text in a test."; } }
     mod ru_script_tests;
     // The last mark of a row: a Russian row ends with the mark that its English text ends with.
     mod ru_row_end_tests;
+    // The words that the Russian window dropped (a chat, a working copy, a schedule, a workspace) and the spelling of the glossary's names.
+    mod ru_ban_tests;
 }
 
 // The rule that an `io::Error` is not put bare into a line, and the scanner that holds it.
