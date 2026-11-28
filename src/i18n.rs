@@ -435,6 +435,9 @@ pub(crate) mod forced {
 #[cfg(test)]
 mod fold_words_tests;
 
+#[cfg(all(test, feature = "gui"))]
+mod kit_strings_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
