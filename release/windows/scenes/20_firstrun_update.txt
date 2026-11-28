@@ -57,14 +57,14 @@ frame
 frame
 controls {{OUT}}\controls_about.txt
 describe {{OUT}}\describe_about.txt
-render {{OUT}}\a01_about.png 202020
+settingsshot {{OUT}}\a01_about.png 202020
 ctl page-general
 wait 800
 frame
 frame
 ctlhover about-update
 wait 500
-render {{OUT}}\a02_about_update_hover.png 202020
+settingsshot {{OUT}}\a02_about_update_hover.png 202020
 ctl page-about
 wait 800
 frame
@@ -72,6 +72,6 @@ frame
 ctlscroll settings-body -400
 wait 400
 frame
-render {{OUT}}\a03_about_foot.png 202020
+settingsshot {{OUT}}\a03_about_foot.png 202020
 scale {{OUT}}\scale.txt
 quit

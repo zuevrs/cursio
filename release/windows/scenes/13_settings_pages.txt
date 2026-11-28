@@ -1,96 +1,97 @@
-# Scene 13: Settings, every page of its list (Appearance, Notifications, Keyboard, Dictation, Projects, Terminal, Agents, Rail, Tools, Computers, Automations, Cursio plugins, About) and the Customize sheet: a picture of each at its top and, for a page that goes on below the window, pictures further down and at its foot (Keyboard and Terminal are long: every 50th notch of the wheel). The pictures stand on a dark ground (202020), as the window of Windows 11 does.
+# Scene 13: Settings (a window of their own: `settingsshot` takes their pictures, `render` the first window beside them), every page of its list (Appearance, Notifications, Keyboard, Dictation, Projects, Terminal, Agents, Rail, Tools, Computers, Automations, Cursio plugins, About) and the Customize sheet: a picture of each at its top and, for a page that goes on below the window, pictures further down and at its foot (Keyboard and Terminal are long: every 50th notch of the wheel). The pictures stand on a dark ground (202020), as the window of Windows 11 does.
 #@ size 1180 760
 #@ config theme = "dark"
 wait 1500
 wait_for dump 20000 project>
 key ctrl-,
 wait 1500
+render {{OUT}}\first_beside_settings.png
 describe {{OUT}}\describe_first.txt
 controls {{OUT}}\controls_list.txt
 dump {{OUT}}\dump.txt
 wait 500
-render {{OUT}}\p01_appearance.png 202020
+settingsshot {{OUT}}\p01_appearance.png 202020
 ctlscroll settings-body -25
 wait 300
-render {{OUT}}\p01_appearance_1.png 202020
+settingsshot {{OUT}}\p01_appearance_1.png 202020
 ctlscroll settings-body -400
 wait 300
-render {{OUT}}\p01_appearance_foot.png 202020
+settingsshot {{OUT}}\p01_appearance_foot.png 202020
 ctl page-notifications
 wait 500
-render {{OUT}}\p02_notifications.png 202020
+settingsshot {{OUT}}\p02_notifications.png 202020
 ctlscroll settings-body -400
 wait 300
-render {{OUT}}\p02_notifications_foot.png 202020
+settingsshot {{OUT}}\p02_notifications_foot.png 202020
 ctl page-shortcuts
 wait 500
-render {{OUT}}\p03_keyboard.png 202020
+settingsshot {{OUT}}\p03_keyboard.png 202020
 ctlscroll settings-body -50
 wait 300
-render {{OUT}}\p03_keyboard_1.png 202020
+settingsshot {{OUT}}\p03_keyboard_1.png 202020
 ctlscroll settings-body -50
 wait 300
-render {{OUT}}\p03_keyboard_2.png 202020
+settingsshot {{OUT}}\p03_keyboard_2.png 202020
 ctlscroll settings-body -50
 wait 300
-render {{OUT}}\p03_keyboard_3.png 202020
+settingsshot {{OUT}}\p03_keyboard_3.png 202020
 ctlscroll settings-body -50
 wait 300
-render {{OUT}}\p03_keyboard_4.png 202020
+settingsshot {{OUT}}\p03_keyboard_4.png 202020
 ctlscroll settings-body -400
 wait 300
-render {{OUT}}\p03_keyboard_foot.png 202020
+settingsshot {{OUT}}\p03_keyboard_foot.png 202020
 ctl page-dictation
 wait 500
-render {{OUT}}\p04_dictation.png 202020
+settingsshot {{OUT}}\p04_dictation.png 202020
 ctl page-projects
 wait 500
-render {{OUT}}\p05_projects.png 202020
+settingsshot {{OUT}}\p05_projects.png 202020
 ctl page-terminal
 wait 500
-render {{OUT}}\p06_terminal.png 202020
+settingsshot {{OUT}}\p06_terminal.png 202020
 ctlscroll settings-body -50
 wait 300
-render {{OUT}}\p06_terminal_1.png 202020
+settingsshot {{OUT}}\p06_terminal_1.png 202020
 ctlscroll settings-body -50
 wait 300
-render {{OUT}}\p06_terminal_2.png 202020
+settingsshot {{OUT}}\p06_terminal_2.png 202020
 ctlscroll settings-body -50
 wait 300
-render {{OUT}}\p06_terminal_3.png 202020
+settingsshot {{OUT}}\p06_terminal_3.png 202020
 ctlscroll settings-body -400
 wait 300
-render {{OUT}}\p06_terminal_foot.png 202020
+settingsshot {{OUT}}\p06_terminal_foot.png 202020
 ctl page-agents
 wait 500
-render {{OUT}}\p07_agents.png 202020
+settingsshot {{OUT}}\p07_agents.png 202020
 ctl page-rail
 wait 500
-render {{OUT}}\p08_rail.png 202020
+settingsshot {{OUT}}\p08_rail.png 202020
 ctlscroll settings-body -400
 wait 300
-render {{OUT}}\p08_rail_foot.png 202020
+settingsshot {{OUT}}\p08_rail_foot.png 202020
 ctl page-tools
 wait 500
-render {{OUT}}\p09_tools.png 202020
+settingsshot {{OUT}}\p09_tools.png 202020
 ctlscroll settings-body -400
 wait 300
-render {{OUT}}\p09_tools_foot.png 202020
+settingsshot {{OUT}}\p09_tools_foot.png 202020
 ctl page-computers
 wait 500
-render {{OUT}}\p10_computers.png 202020
+settingsshot {{OUT}}\p10_computers.png 202020
 ctl page-schedules
 wait 500
-render {{OUT}}\p11_automations.png 202020
+settingsshot {{OUT}}\p11_automations.png 202020
 ctl page-plugins
 wait 500
-render {{OUT}}\p12_plugins.png 202020
+settingsshot {{OUT}}\p12_plugins.png 202020
 ctl page-about
 wait 500
-render {{OUT}}\p13_about.png 202020
+settingsshot {{OUT}}\p13_about.png 202020
 ctl page-library
 wait 800
 controls {{OUT}}\controls_customize.txt
-render {{OUT}}\p14_customize.png 202020
+settingsshot {{OUT}}\p14_customize.png 202020
 scale {{OUT}}\scale.txt
 quit
