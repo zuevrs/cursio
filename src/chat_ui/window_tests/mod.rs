@@ -558,6 +558,7 @@ mod new_room_low;
 mod page_pickers;
 mod thought_words_under_labels;
 mod at_menu_eight;
+mod offers_inside_pane;
 mod live_line_stream;
 mod git_chip_ground;
 mod list_soft_edges;
