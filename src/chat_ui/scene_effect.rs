@@ -90,22 +90,28 @@ fn lift(c: [f32; 3]) -> [f32; 3] {
     [c[0] * 0.55 + 0.45, c[1] * 0.55 + 0.45, c[2] * 0.55 + 0.45]
 }
 
+/// The dark ink of a light scene is its own colour a little darker, not nearly black: the scene stays one scene under it (the first try, at a quarter of the colour, was a grey dirt over a cream sky).
 fn shade(c: [f32; 3]) -> [f32; 3] {
-    [c[0] * 0.28, c[1] * 0.28, c[2] * 0.28]
+    [c[0] * 0.72, c[1] * 0.72, c[2] * 0.72]
 }
 
 fn byte(value: f32) -> u8 {
     (value.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
 }
 
-/// What share of the picture's own colour the effect mixes in, for each step of its strength.
+/// What share of the picture's own colour the effect mixes in, for each step of its strength. The least step is one that can be seen at all on a dark scene, which the veil already dims (a step of a fifth
+/// of it, tried first, showed nothing on the dark ones).
 fn share(strength: Strength) -> f32 {
     match strength {
-        Strength::Subtle => 0.22,
-        Strength::Medium => 0.45,
-        Strength::Strong => 0.78,
+        Strength::Subtle => 0.30,
+        Strength::Medium => 0.52,
+        Strength::Strong => 0.80,
     }
 }
+
+/// How much of its step a look keeps over a light scene. Dark ink on a light scene is the more seen of the two for the same alpha (the scene is nearly white, the lines nearly black), so the lines of a
+/// light scene are drawn at a third of it; the letters, dots and cells are not (their ink is already a tone of the scene's own colour, `shade`).
+const LIGHT_SCENE_LINES: f32 = 0.35;
 
 /// How many pixels of the picture there are to a point of the card: the scanlines are made at a pixel to a point, the letters at the size their number says, everything else at half that.
 fn per_point(look: Look) -> f32 {
@@ -156,8 +162,8 @@ pub fn composed(sources: &[Source<'_>], x: f32, y: f32) -> [f32; 4] {
     if alpha <= 1e-4 { [0.0; 4] } else { [red / alpha, green / alpha, blue / alpha, alpha] }
 }
 
-/// Which ink the scene takes: the one that shows on it, by how light the scene is over the card (a few dozen places of it).
-fn ink_of(sources: &[Source<'_>], card: Rect) -> Ink {
+/// How light the scene is over the card, 0 to 1, taken at a few dozen places of it and weighted by how much of the picture is there; none where the layers draw nothing over the card.
+fn mean_luma(sources: &[Source<'_>], card: Rect) -> Option<f32> {
     let (mut sum, mut weight) = (0.0f32, 0.0f32);
     for row in 0..8 {
         for column in 0..12 {
@@ -167,7 +173,12 @@ fn ink_of(sources: &[Source<'_>], card: Rect) -> Ink {
             weight += a;
         }
     }
-    if weight > 0.0 && sum / weight >= 0.5 { Ink::Dark } else { Ink::Light }
+    (weight > 0.0).then(|| sum / weight)
+}
+
+/// Which ink the scene takes: the one that shows on it, by how light the scene is over the card (a card with nothing in it takes the light ink).
+fn ink_for(mean: Option<f32>) -> Ink {
+    if mean.is_some_and(|mean| mean >= 0.5) { Ink::Dark } else { Ink::Light }
 }
 
 /// The pixels of a picture being made.
@@ -195,7 +206,7 @@ impl Canvas {
     }
 }
 
-/// What a look is made from: the layers, the card and the room, how many pixels there are to a point each way, the strength, the ink and the tick.
+/// What a look is made from: the layers, the card and the room, how many pixels there are to a point each way, the strength, the ink, how light the scene is on the whole and the tick.
 struct Made<'a> {
     sources: &'a [Source<'a>],
     room: Room,
@@ -203,10 +214,35 @@ struct Made<'a> {
     scale: (f32, f32),
     share: f32,
     ink: Ink,
+    mean: f32,
     tick: u32,
 }
 
 impl Made<'_> {
+    /// How much of its ink a colour of the scene asks for, 0 to 1: the lighter the colour the more of the light ink on a dark scene, the darker the more of the dark ink on a light one.
+    fn want(&self, colour: [f32; 3]) -> f32 {
+        match self.ink {
+            Ink::Light => luma(colour),
+            Ink::Dark => 1.0 - luma(colour),
+        }
+    }
+
+    /// What the whole scene asks for on the average (`want` of its mean lightness): the middle that a dither measures each cell against, so that a flat scene is dithered whatever its lightness.
+    fn want_on_the_whole(&self) -> f32 {
+        match self.ink {
+            Ink::Light => self.mean,
+            Ink::Dark => 1.0 - self.mean,
+        }
+    }
+
+    /// The tone the ink is drawn in over a colour of the scene.
+    fn ink_tone(&self, colour: [f32; 3]) -> [f32; 3] {
+        match self.ink {
+            Ink::Light => lift(colour),
+            Ink::Dark => shade(colour),
+        }
+    }
+
     /// The colour of the scene at the pixel `px`, `py` (the middle of it, in pixels from the picture's corner) and how much of the effect stands there: none where no layer covers the card or the effect has
     /// given way.
     fn read(&self, px: f32, py: f32) -> Option<([f32; 3], f32)> {
@@ -229,7 +265,8 @@ pub fn overlay(look: Look, room: Room, card: Rect, sources: &[Source<'_>], tick:
     let per = per_point(look);
     let width = if look.effect == Effect::Scanlines { 1 } else { ((card.w * per).ceil() as usize).clamp(1, MOST_SIDE) };
     let height = ((card.h * per).ceil() as usize).clamp(1, MOST_SIDE);
-    let made = Made { sources, room, card, scale: (width as f32 / card.w, height as f32 / card.h), share: share(look.strength), ink: ink_of(sources, card), tick };
+    let mean = mean_luma(sources, card);
+    let made = Made { sources, room, card, scale: (width as f32 / card.w, height as f32 / card.h), share: share(look.strength), ink: ink_for(mean), mean: mean.unwrap_or(0.5), tick };
     let mut canvas = Canvas { width, height, bgra: vec![0; width * height * 4] };
     match look.effect {
         Effect::None => return None,
@@ -243,12 +280,14 @@ pub fn overlay(look: Look, room: Room, card: Rect, sources: &[Source<'_>], tick:
 
 // ---- the four looks --------------------------------------------------------------------------------------------
 
-/// Dark lines across the card, one pixel of every three; the picture is one pixel wide and the window stretches it across the card, and the lines give way from the top as the rest do.
+/// Dark lines across the card, one pixel of every three (`LIGHT_SCENE_LINES` of their step over a light scene); the picture is one pixel wide and the window stretches it across the card, and the lines give way
+/// from the top as the rest do.
 fn scanlines(canvas: &mut Canvas, made: &Made<'_>) {
     let across = made.room.size.0 / 2.0;
+    let kept = if made.ink == Ink::Dark { LIGHT_SCENE_LINES } else { 1.0 };
     for row in (0..canvas.height).step_by(3) {
         let y = made.card.y + (row as f32 + 0.5) / made.scale.1;
-        canvas.put(0, row, [0.0; 3], made.share * clearing(made.room, across, y));
+        canvas.put(0, row, [0.0; 3], made.share * kept * clearing(made.room, across, y));
     }
 }
 
@@ -258,14 +297,19 @@ fn bayer(column: usize, row: usize) -> f32 {
     (f32::from(MATRIX[row % 4][column % 4]) + 0.5) / 16.0
 }
 
-/// An ordered dither: the card in cells of two pixels, each one of two tones of the scene's own colour, the light one where the picture is lighter than the cell's threshold and the dark one where it is not.
+/// An ordered dither: the card in cells of two pixels, a cell drawn in the scene's ink where the picture asks more of it than the cell's threshold, measured from what the scene asks on the whole, so that a flat
+/// sky is a pattern of half its cells (a threshold at one half of the range drew nothing at all over a light sky, whose every cell was lighter than all of them).
 fn dither(canvas: &mut Canvas, made: &Made<'_>) {
     const CELL: usize = 2;
+    let middle = made.want_on_the_whole();
     for row in 0..canvas.height.div_ceil(CELL) {
         for column in 0..canvas.width.div_ceil(CELL) {
             let Some((colour, alpha)) = made.read((column * CELL) as f32 + CELL as f32 / 2.0, (row * CELL) as f32 + CELL as f32 / 2.0) else { continue };
-            let level = (luma(colour) - 0.5) * 1.35 + 0.5;
-            let tone = if level > bayer(column, row) { lift(colour) } else { shade(colour) };
+            let level = (made.want(colour) - middle) * 1.35 + 0.5;
+            if level <= bayer(column, row) {
+                continue;
+            }
+            let tone = made.ink_tone(colour);
             for dy in 0..CELL {
                 for dx in 0..CELL {
                     canvas.put(column * CELL + dx, row * CELL + dy, tone, alpha);
@@ -287,14 +331,10 @@ fn halftone(canvas: &mut Canvas, made: &Made<'_>) {
                 continue;
             }
             let Some((colour, alpha)) = made.read(px, py) else { continue };
-            let want = match made.ink {
-                Ink::Light => luma(colour),
-                Ink::Dark => 1.0 - luma(colour),
-            };
             // The share of the cell that the dot covers: a dot that is no more than a speck is left out, and one never fills the cell.
-            let covers = 0.15 + 0.62 * want;
+            let covers = 0.15 + 0.62 * made.want(colour);
             let radius = PITCH * (covers / std::f32::consts::PI).sqrt();
-            let tone = if made.ink == Ink::Light { lift(colour) } else { shade(colour) };
+            let tone = made.ink_tone(colour);
             let (first_x, last_x) = ((px - radius - 1.0).floor().max(0.0) as usize, (px + radius + 1.0).ceil().max(0.0) as usize);
             let (first_y, last_y) = ((py - radius - 1.0).floor().max(0.0) as usize, (py + radius + 1.0).ceil().max(0.0) as usize);
             for y in first_y..=last_y.min(canvas.height.saturating_sub(1)) {
@@ -338,16 +378,12 @@ fn letters(canvas: &mut Canvas, made: &Made<'_>) {
     for row in 0..canvas.height / CELL.1 {
         for column in 0..canvas.width / CELL.0 {
             let Some((colour, alpha)) = made.read((column * CELL.0) as f32 + CELL.0 as f32 / 2.0, (row * CELL.1) as f32 + CELL.1 as f32 / 2.0) else { continue };
-            let want = match made.ink {
-                Ink::Light => luma(colour),
-                Ink::Dark => 1.0 - luma(colour),
-            };
-            let level = (want + FLICKER * ((moment + own(column, row)) * TAU).sin()).clamp(0.0, 1.0);
+            let level = (made.want(colour) + FLICKER * ((moment + own(column, row)) * TAU).sin()).clamp(0.0, 1.0);
             let step = (level * (RAMP.len() - 1) as f32 + 0.5) as usize;
             if step == 0 {
                 continue;
             }
-            let tone = if made.ink == Ink::Light { lift(colour) } else { shade(colour) };
+            let tone = made.ink_tone(colour);
             for (line, bits) in RAMP[step.min(RAMP.len() - 1)].iter().enumerate() {
                 for across in 0..5 {
                     if bits & (0b1_0000 >> across) != 0 {
@@ -480,9 +516,21 @@ mod tests {
     #[test]
     fn the_ink_is_the_one_that_shows_on_the_scene() {
         let (dark, light) = (flat([10, 12, 20, 255], 2), flat([240, 235, 225, 255], 2));
-        let on = |bgra: &[u8]| ink_of(&[Source { at: card(), bgra, size: (2, 2), opacity: 1.0 }], card());
+        let on = |bgra: &[u8]| ink_for(mean_luma(&[Source { at: card(), bgra, size: (2, 2), opacity: 1.0 }], card()));
         assert_eq!(on(&dark), Ink::Light);
         assert_eq!(on(&light), Ink::Dark);
-        assert_eq!(ink_of(&[], card()), Ink::Light, "a card with nothing in it takes the light ink");
+        assert_eq!(ink_for(mean_luma(&[], card())), Ink::Light, "a card with nothing in it takes the light ink");
+    }
+
+    #[test]
+    fn a_flat_scene_is_dithered_whether_it_is_light_or_dark() {
+        let (dark, light) = (flat([10, 12, 20, 255], 2), flat([240, 235, 225, 255], 2));
+        for bgra in [&dark, &light] {
+            let sources = [Source { at: card(), bgra, size: (2, 2), opacity: 1.0 }];
+            let made = overlay(look(Effect::Dither, Strength::Medium), room(), card(), &sources, 0).unwrap();
+            let cells = made.bgra.chunks_exact(4).filter(|pixel| pixel[3] > 0).count();
+            let share = cells as f32 / (made.width * made.height) as f32;
+            assert!((0.2..0.8).contains(&share), "about half of the cells of a flat scene carry the ink, not none and not all: {share}");
+        }
     }
 }
