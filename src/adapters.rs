@@ -6,7 +6,10 @@
 //! (`npx -y PACKAGE@VERSION`, fix153 t1: the one that was read and tried with the real agent): that one is installed, a newer one is never
 //! looked for, and a version moves with a release of Cursio (`docs/RELEASE.md`). Where a card names none, a newer one is looked for in the
 //! background, at most once a day, and is taken on the NEXT start. Whatever is not as expected (no node, no npm, an install that
-//! failed, an adapter command of the person's own) leaves today's `npx` line to run: nothing here ever stops a Thread from starting.
+//! failed, an adapter command of the person's own) leaves today's `npx` line to run. The one exception is an install that failed for a cause that `npx` would
+//! meet again in the same way, because it asks the same registry through the same network (a certificate that is not trusted, no network, a proxy that wants a
+//! sign-in, a registry that refuses: `Reason::npx_meets_it`): the start ends at once and says why (`Ready::Stopped`), where `npx` would have waited more than a
+//! minute to say the same, or to say nothing.
 //!
 //! The adapter is put on the computer BEFORE a first Thread asks for it, in three places (build81_thread_ready_start, `b4`): the welcome's Continue
 //! does it for each agent that it gives a Thread to (`install_in_background`), every window does it as it starts for each agent that the person has
@@ -27,7 +30,8 @@
 //!                              when it answers it becomes `current` (`proved`); the old folder is kept a day for what still runs from it
 //!   `claude.skip`              a folder that ended before it answered: it is not installed again
 //!   `claude.checked`           when a newer one was last looked for (seconds); only an adapter that has no pin asks the registry, so only it has one
-//!   `claude.failed`            when a move to the pinned version last failed (seconds): a start does not try again for `RETRY_AFTER`
+//!   `claude.failed`            when a move to the pinned version last failed (seconds), and, where npm's own words told why, the cause as a word beside the time
+//!                              (`1732912345 certificate`, `Reason::key`): a start does not try again for `RETRY_AFTER`, and a person's `Try again` takes it away
 //!   `claude.warmed`            the folder whose native program was run once after the folder was put in place (`warm_in_background`): macOS
 //!                              looks at a program that npm has just written the first time it runs, which costs seconds (Codex 10.0 s, Claude
 //!                              Code 7.6 s, then 0.05 s), so it is run once for each version, in the background, and not by the first Thread
@@ -59,17 +63,24 @@ pub const RETRY_AFTER: Duration = Duration::from_secs(30 * 60);
 /// How long the old folder is kept after a newer one has taken its place: an adapter that still runs from it may read one more file.
 pub const KEEP_OLD_FOR: Duration = Duration::from_secs(24 * 3600);
 
-/// An install that takes longer than this is given up on (npm waits for a bad network a long time).
-const INSTALL_WITHIN: Duration = Duration::from_secs(180);
+/// An install is given up on when nothing has been written to its folder for this long (npm waits for a bad network a long time): a slow line that brings the package
+/// a piece at a time is not given up on while pieces come (`Patience`), and one that brings nothing is, as it always was, after these 180 seconds.
+const INSTALL_QUIET_FOR: Duration = Duration::from_secs(180);
+
+/// The most that an install is given in all, however much it writes: a quarter of an hour, which brings a package of 130 MB at 150 KB/s.
+const INSTALL_MOST: Duration = Duration::from_secs(15 * 60);
+
+/// How often the folder of an install is looked at for what it holds (`folder_bytes`: a few thousand sizes, no file opened).
+const GROWTH_EVERY: Duration = Duration::from_secs(2);
 
 /// A look at the registry that takes longer than this is given up on.
 const LOOK_WITHIN: Duration = Duration::from_secs(30);
 
-/// A lock older than this is a crashed install's: the install itself is given up on after `INSTALL_WITHIN`.
-const LOCK_STALE_AFTER: Duration = Duration::from_secs(300);
+/// A lock older than this is a crashed install's: the longest that an install is let to go on (`INSTALL_MOST`) and two minutes more.
+const LOCK_STALE_AFTER: Duration = Duration::from_secs(INSTALL_MOST.as_secs() + 120);
 
-/// How long a start waits for another start that is installing the same adapter.
-const LOCK_WAIT: Duration = Duration::from_secs(190);
+/// How long a start waits for another start that is installing the same adapter: as long as that one may take, and a few seconds for its end to be seen.
+const LOCK_WAIT: Duration = Duration::from_secs(INSTALL_MOST.as_secs() + 10);
 
 /// A folder of an install under way that is older than this was left by a crash.
 const LEFTOVER_AFTER: Duration = Duration::from_secs(3600);
@@ -162,15 +173,28 @@ pub fn display_of(agent: &str) -> Option<&'static str> {
 /// picture of the line would depend on how fast a script ran. (The command line counts from it too: `acp::list::quiet`.)
 pub(crate) const COUNT_FROM: u32 = 3;
 
+/// The size of an install is told from this one on: a first megabyte is no news, and a line that said `0.3 MB` would only move.
+const SHOW_SIZE_FROM: u64 = 1 << 20;
+
 /// The line that says an agent's adapter is being put on this computer for the first time, with the time that has gone by once it is worth
-/// telling, in the ladder of `elapsed`. One place for the words, so that the Thread's start line, the card of a switch and the command line say
-/// the same.
+/// telling, in the ladder of `elapsed`, and how much of the package has come by then (`preparing_line_sized`; the size is the install's own folder, `fetched_for`).
+/// One place for the words, so that the Thread's start line, the card of a switch and the command line say the same.
 pub fn preparing_line(who: &str, secs: u32) -> String {
+    let bytes = if secs >= COUNT_FROM { fetched_for(who) } else { None };
+    preparing_line_sized(who, secs, bytes)
+}
+
+/// `preparing_line` with the size of what the install has written so far (`Getting Codex ready (first time only)... 41s, 220 MB`): a person who waits a minute
+/// or two for a first install can see that the line is alive, and how far it has come. No size is told below `SHOW_SIZE_FROM`, or before the count of seconds begins.
+pub fn preparing_line_sized(who: &str, secs: u32, bytes: Option<u64>) -> String {
     let who = if who.is_empty() { "the agent" } else { who };
-    if secs >= COUNT_FROM {
-        format!("Getting {who} ready (first time only)\u{2026} {}", crate::elapsed::span(secs))
-    } else {
-        format!("Getting {who} ready (first time only)\u{2026}")
+    if secs < COUNT_FROM {
+        return format!("Getting {who} ready (first time only)\u{2026}");
+    }
+    let span = crate::elapsed::span(secs);
+    match bytes.filter(|bytes| *bytes >= SHOW_SIZE_FROM) {
+        Some(bytes) => format!("Getting {who} ready (first time only)\u{2026} {span}, {}", crate::transfer::megabytes(bytes)),
+        None => format!("Getting {who} ready (first time only)\u{2026} {span}"),
     }
 }
 
@@ -205,19 +229,157 @@ pub fn adapter_for(command: &[String]) -> Option<(Adapter, Vec<String>)> {
     known().into_iter().find(|adapter| adapter.package == package && version.is_none_or(|version| adapter.pin.as_deref() == Some(version))).map(|adapter| (adapter, args))
 }
 
-/// The words of a failure, to be said as they are.
+/// Why npm could not put an adapter on this computer, for the causes that a person can do something about. Each is read from what npm itself printed (`reason_of`: its
+/// codes, `npm error code ENOTFOUND`, and where it printed none the words it uses), never from the words of an agent, and a Thread says it in plain words with what to do
+/// (`chat_states::adapter_words`). A failure that none of these fits has no reason of its own, and what npm said is told as it said it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reason {
+    /// The network re-signs what it carries with a certificate that this computer does not trust: a company's network, or a program that looks into the traffic
+    /// (`UNABLE_TO_VERIFY_LEAF_SIGNATURE`, `SELF_SIGNED_CERT_IN_CHAIN`, `CERT_HAS_EXPIRED`).
+    Certificate,
+    /// There is no way to the registry: no network, a name that has no address, a connection that was refused, dropped or never answered (`ENOTFOUND`,
+    /// `ECONNREFUSED`, `ETIMEDOUT`).
+    Offline,
+    /// A proxy between this computer and the registry wants a sign-in of its own first (`E407`).
+    ProxyLogin,
+    /// The registry answered, and not with the package: it refuses it, does not have it, or is down (`E401`, `E403`, `E404`, `E429`, `E5xx`).
+    Registry,
+    /// The disk has no room for it (`ENOSPC`).
+    DiskFull,
+    /// Cursio may not write to its own folder (`EACCES`, `EPERM`).
+    NoRight,
+    /// The install wrote nothing for too long, or went on for longer than any install is let to (`Patience`).
+    TooSlow,
+    /// Another start was installing it, and did not end in the time that was waited for it.
+    Busy,
+}
+
+impl Reason {
+    /// Every reason, in the order that `reason_of` prefers them where one text says more than one.
+    pub const ALL: [Reason; 8] =
+        [Reason::Certificate, Reason::ProxyLogin, Reason::DiskFull, Reason::NoRight, Reason::Registry, Reason::Offline, Reason::TooSlow, Reason::Busy];
+
+    /// The word that stands for it in `NAME.failed` and in the note that tells a Thread (`not_put_in_place_note`). Cursio's own words, the same in every language: a file that
+    /// a Cursio of another language wrote is read the same.
+    pub fn key(self) -> &'static str {
+        match self {
+            Reason::Certificate => "certificate",
+            Reason::Offline => "offline",
+            Reason::ProxyLogin => "proxy-login",
+            Reason::Registry => "registry",
+            Reason::DiskFull => "disk-full",
+            Reason::NoRight => "no-right",
+            Reason::TooSlow => "too-slow",
+            Reason::Busy => "busy",
+        }
+    }
+
+    /// The reason that a key stands for (`key`); none for any other word.
+    pub fn from_key(key: &str) -> Option<Reason> {
+        Reason::ALL.into_iter().find(|reason| reason.key() == key)
+    }
+
+    /// Whether `npx`, which a failed install leaves the start to, would meet the same thing: it asks the same registry through the same network and writes to the same disk, so a
+    /// start that goes on to it only waits (more than a minute, as npm tries again) to end the same way, or to say nothing. The causes that are this computer's own folder and this
+    /// start's (a folder that may not be written to, an install that was slow, another start that did not end) are not of the network or of the disk: `npx` keeps its files elsewhere
+    /// and goes on as it always did.
+    pub fn npx_meets_it(self) -> bool {
+        matches!(self, Reason::Certificate | Reason::Offline | Reason::ProxyLogin | Reason::Registry | Reason::DiskFull)
+    }
+}
+
+/// What a code that npm or the system printed stands for. Whole codes only, in capitals as npm prints them.
+fn reason_of_code(code: &str) -> Option<Reason> {
+    match code {
+        "UNABLE_TO_VERIFY_LEAF_SIGNATURE" | "SELF_SIGNED_CERT_IN_CHAIN" | "DEPTH_ZERO_SELF_SIGNED_CERT" | "UNABLE_TO_GET_ISSUER_CERT" | "UNABLE_TO_GET_ISSUER_CERT_LOCALLY" | "CERT_HAS_EXPIRED"
+        | "CERT_NOT_YET_VALID" | "CERT_UNTRUSTED" | "ERR_TLS_CERT_ALTNAME_INVALID" => Some(Reason::Certificate),
+        "E407" => Some(Reason::ProxyLogin),
+        "ENOSPC" | "EDQUOT" => Some(Reason::DiskFull),
+        "EACCES" | "EPERM" | "EROFS" => Some(Reason::NoRight),
+        "ENOTFOUND" | "EAI_AGAIN" | "ECONNREFUSED" | "ECONNRESET" | "ETIMEDOUT" | "ESOCKETTIMEDOUT" | "ENETUNREACH" | "EHOSTUNREACH" | "ECONNECTIONTIMEOUT" | "EIDLETIMEOUT"
+        | "ERESPONSETIMEOUT" | "ETRANSFERTIMEOUT" => Some(Reason::Offline),
+        _ if is_registry_status(code) => Some(Reason::Registry),
+        _ => None,
+    }
+}
+
+/// npm's code for an answer of the registry: `E` and the status, three digits, from 400 up (`E403`, `E404`, `E429`, `E503`). `E407` is the proxy's (`reason_of_code`).
+fn is_registry_status(code: &str) -> bool {
+    code.strip_prefix('E').is_some_and(|status| status.len() == 3 && status.bytes().all(|digit| digit.is_ascii_digit()) && matches!(status.as_bytes()[0], b'4' | b'5'))
+}
+
+/// The words that npm uses for each cause where its text has no code of its own (an older npm, a program that stands between, a code that is only in a sentence). Lower case.
+const PHRASES: [(&str, Reason); 11] = [
+    ("unable to verify the first certificate", Reason::Certificate),
+    ("self signed certificate", Reason::Certificate),
+    ("self-signed certificate", Reason::Certificate),
+    ("certificate has expired", Reason::Certificate),
+    ("unable to get local issuer certificate", Reason::Certificate),
+    ("proxy authentication required", Reason::ProxyLogin),
+    ("no space left on device", Reason::DiskFull),
+    ("permission denied", Reason::NoRight),
+    ("operation not permitted", Reason::NoRight),
+    ("getaddrinfo", Reason::Offline),
+    ("network is unreachable", Reason::Offline),
+];
+
+/// The code on a line that npm prints it on: `npm error code E403` (npm 10 and 11), `npm ERR! code E403` (before).
+fn code_on(line: &str) -> Option<&str> {
+    let line = line.trim();
+    let rest = line.strip_prefix("npm error ").or_else(|| line.strip_prefix("npm ERR! "))?;
+    rest.strip_prefix("code ")?.split_whitespace().next()
+}
+
+/// The cause that what npm printed names, or none. npm ends with the code of what it stopped for, so the last `code` line is the cause and the lines before it are what it
+/// met on the way (a retry of a timeout, then a refusal); a text with no such line is read for any code and any of npm's words, and where it names more than one the order of
+/// `Reason::ALL` decides, the cause that a person can mend before the one that only says the network is bad.
+pub(crate) fn reason_of(printed: &str) -> Option<Reason> {
+    if let Some(reason) = printed.lines().rev().find_map(code_on).and_then(reason_of_code) {
+        return Some(reason);
+    }
+    let mut seen: Vec<Reason> = printed.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter_map(reason_of_code).collect();
+    let lower = printed.to_ascii_lowercase();
+    seen.extend(PHRASES.iter().filter(|(phrase, _)| lower.contains(phrase)).map(|(_, reason)| *reason));
+    Reason::ALL.into_iter().find(|reason| seen.contains(reason))
+}
+
+/// The words of a failure, to be said as they are, and the cause where it is one that a person can do something about.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Failed(pub String);
+pub struct Failed {
+    /// What happened, in one line: for the command line, and for the technical note of a start that ended.
+    pub words: String,
+    /// Why, where npm's own words said one of the causes (`Reason`).
+    pub reason: Option<Reason>,
+    /// What npm printed of it, as it printed it, for `Details` (`printed_lines`); nothing where no npm ran.
+    pub printed: Vec<String>,
+}
+
+impl Failed {
+    /// A failure that is only words.
+    pub fn said(words: impl Into<String>) -> Failed {
+        Failed { words: words.into(), reason: None, printed: Vec::new() }
+    }
+
+    /// A failure of a cause that is known without reading anything of npm's.
+    fn because(reason: Reason, words: impl Into<String>) -> Failed {
+        Failed { reason: Some(reason), ..Failed::said(words) }
+    }
+}
 
 impl std::fmt::Display for Failed {
     fn fmt(&self, to: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        to.write_str(&self.0)
+        to.write_str(&self.words)
     }
 }
 
 impl From<io::Error> for Failed {
     fn from(error: io::Error) -> Failed {
-        Failed(crate::io_words::why(&error))
+        let reason = match error.kind() {
+            io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => Some(Reason::DiskFull),
+            io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => Some(Reason::NoRight),
+            _ => None,
+        };
+        Failed { reason, ..Failed::said(crate::io_words::why(&error)) }
     }
 }
 
@@ -240,12 +402,12 @@ pub struct Tools {
 }
 
 pub fn tools_in(path: &OsStr) -> Result<Tools, Failed> {
-    let npx = find_in(path, "npx").ok_or_else(|| Failed("npx was not found".into()))?;
-    let dir = npx.parent().ok_or_else(|| Failed("npx has no folder".into()))?;
+    let npx = find_in(path, "npx").ok_or_else(|| Failed::said("npx was not found"))?;
+    let dir = npx.parent().ok_or_else(|| Failed::said("npx has no folder"))?;
     let Some(npm) = crate::os_exec::program_in(dir, "npm") else {
-        return Err(Failed("npm was not found beside npx".into()));
+        return Err(Failed::said("npm was not found beside npx"));
     };
-    let node = crate::os_exec::program_in(dir, "node").or_else(|| find_in(path, "node")).ok_or_else(|| Failed("node was not found".into()))?;
+    let node = crate::os_exec::program_in(dir, "node").or_else(|| find_in(path, "node")).ok_or_else(|| Failed::said("node was not found"))?;
     Ok(Tools { node, npm })
 }
 
@@ -533,6 +695,132 @@ struct Ran {
     ok: bool,
 }
 
+/// How long a wait for npm lasts: until nothing has been written for `quiet`, and never more than `most` in all. An install that writes (a slow line brings the package a piece
+/// at a time) is let to go on, and one that has written nothing for `quiet` has stopped, whatever has gone by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Patience {
+    quiet: Duration,
+    most: Duration,
+}
+
+impl Patience {
+    /// A wait that ends at `within` however it goes: for a look at the registry, which writes nothing.
+    const fn flat(within: Duration) -> Patience {
+        Patience { quiet: within, most: within }
+    }
+
+    /// Whether the wait is over: `elapsed` is the time since npm was started, `quiet_for` the time since its folder was last seen to change.
+    fn is_over(&self, elapsed: Duration, quiet_for: Duration) -> bool {
+        elapsed > self.most || quiet_for > self.quiet
+    }
+
+    /// How often the folder is looked at: every `GROWTH_EVERY`, and oftener where the quiet allowed is short (a test's).
+    fn look_every(&self) -> Duration {
+        GROWTH_EVERY.min(self.quiet / 4).max(Duration::from_millis(50))
+    }
+}
+
+/// The patience of an install: a test gives a short one for the thread that runs it.
+fn install_patience() -> Patience {
+    given_by_a_test().unwrap_or(Patience { quiet: INSTALL_QUIET_FOR, most: INSTALL_MOST })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The patience that a test gives the installs of its own thread (`install_patience`).
+    static PATIENCE: Cell<Option<Patience>> = const { Cell::new(None) };
+}
+
+#[cfg(test)]
+fn given_by_a_test() -> Option<Patience> {
+    PATIENCE.with(Cell::get)
+}
+
+#[cfg(not(test))]
+fn given_by_a_test() -> Option<Patience> {
+    None
+}
+
+/// The most entries that a walk of an install's folder looks at: a package has thousands, and a folder that has more is not an install.
+const WALK_MOST: usize = 200_000;
+
+/// What the files under `dir` add up to: a walk of sizes alone, no file opened and no link followed, so it costs a few thousand `stat`s for a package that has come whole.
+fn folder_bytes(dir: &Path) -> u64 {
+    let (mut total, mut looked) = (0u64, 0usize);
+    let mut folders = vec![dir.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = fs::read_dir(&folder) else { continue };
+        for entry in entries.flatten() {
+            looked += 1;
+            if looked > WALK_MOST {
+                return total;
+            }
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_dir() {
+                folders.push(entry.path());
+            } else if kind.is_file() {
+                total += entry.metadata().map_or(0, |meta| meta.len());
+            }
+        }
+    }
+    total
+}
+
+/// What the installs of this adapter that go on write, in all: the folders `.NAME-installing-PID-N` of a process that is there (one that is gone left it behind, `tidy_at`).
+/// None where no install goes on.
+pub(crate) fn installing_bytes(home: &Path, adapter: &Adapter) -> Option<u64> {
+    let prefix = format!(".{}-installing-", adapter.name);
+    let mut found: Option<u64> = None;
+    for entry in fs::read_dir(home).ok()?.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(rest) = name.strip_prefix(&prefix) else { continue };
+        // The process that makes it is in its name (`PID-N`).
+        if rest.split('-').next().and_then(|pid| pid.parse::<i32>().ok()).is_some_and(|pid| crate::os_process::seen(pid) == Some(false)) {
+            continue;
+        }
+        found = Some(found.unwrap_or(0) + folder_bytes(&entry.path()));
+    }
+    found
+}
+
+/// What the last look at an install's size found, and for whom (`fetched_for`).
+struct Sized {
+    who: String,
+    at: Instant,
+    bytes: Option<u64>,
+    looking: bool,
+}
+
+/// How old a size may be before it is looked at again.
+const SIZE_FRESH_FOR: Duration = Duration::from_secs(1);
+
+/// The size of the install that goes on for the agent that `who` names (`Adapter::display`), as it was a second ago at the most. The walk of the folder is made on a thread of
+/// its own, one at a time, so that a window that draws the line (the Thread's, a switch's, a helper's row: they all say it) never stops for the disk; what is answered meanwhile
+/// is the last size that was found for the same agent. None for a name that is no adapter's, and where no install goes on on this computer.
+fn fetched_for(who: &str) -> Option<u64> {
+    static LAST: Mutex<Option<Sized>> = Mutex::new(None);
+    let mut last = LAST.lock().ok()?;
+    let fresh = last.as_ref().is_some_and(|sized| sized.who == who && sized.at.elapsed() < SIZE_FRESH_FOR);
+    let looking = last.as_ref().is_some_and(|sized| sized.looking);
+    if !fresh && !looking {
+        let adapter = known().into_iter().find(|adapter| adapter.display == who)?;
+        let (bytes, at) = last.as_ref().filter(|sized| sized.who == who).map_or((None, Instant::now()), |sized| (sized.bytes, sized.at));
+        *last = Some(Sized { who: who.to_string(), at, bytes, looking: true });
+        let name = who.to_string();
+        let walk = std::thread::Builder::new().name("adapters-size".into()).spawn(move || {
+            let bytes = installing_bytes(&home(), &adapter);
+            if let Ok(mut last) = LAST.lock() {
+                *last = Some(Sized { who: name, at: Instant::now(), bytes, looking: false });
+            }
+        });
+        // A thread that could not be made looks at nothing, and the next ask tries again.
+        if let (Err(_), Some(sized)) = (walk, last.as_mut()) {
+            sized.looking = false;
+        }
+    }
+    last.as_ref().filter(|sized| sized.who == who).and_then(|sized| sized.bytes)
+}
+
 /// The PATH that npm runs with: the folder of the node that belongs to it first, then the process's own (`path_with`). npm is a script that asks for `node` by its
 /// name (`#!/usr/bin/env node`), and a window that was opened from the Dock has a bare PATH with none in it: the npm that was found by the places of `Where` could
 /// not start the node that stands beside it.
@@ -554,9 +842,9 @@ fn npm_command(tools: &Tools, args: &[&OsStr], own: &dyn Fn(&str) -> bool) -> Co
     command
 }
 
-/// Runs the npm of `tools` in its own group and waits for it: `progress` is told the time that has gone by, and the program is
-/// ended when it takes longer than `within`.
-fn run_tool(tools: &Tools, args: &[&OsStr], home: &Path, within: Duration, progress: &mut dyn FnMut(Duration)) -> Result<Ran, Failed> {
+/// Runs the npm of `tools` in its own group and waits for it: `progress` is told the time that has gone by, and the program is ended when `patience` is over. Where `grows_in`
+/// is a folder (the place an install writes to), the wait goes on while its size changes, up to the most that `patience` allows; where it is none the wait ends at `patience.quiet`.
+fn run_tool(tools: &Tools, args: &[&OsStr], home: &Path, patience: Patience, grows_in: Option<&Path>, progress: &mut dyn FnMut(Duration)) -> Result<Ran, Failed> {
     let stem = format!(".npm-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
     let (out_file, err_file) = (home.join(format!("{stem}.out")), home.join(format!("{stem}.err")));
     let result = (|| {
@@ -567,17 +855,26 @@ fn run_tool(tools: &Tools, args: &[&OsStr], home: &Path, within: Duration, progr
             lower_priority(child.id());
         }
         let (begun, mut told) = (Instant::now(), Instant::now());
+        // What the folder held at the last look, when it was looked at, and when it was last seen to have changed.
+        let (mut size, mut looked, mut changed) = (grows_in.map_or(0, folder_bytes), Instant::now(), Instant::now());
         let status = loop {
             if let Some(status) = child.try_wait()? {
                 break status;
             }
-            if begun.elapsed() > within {
+            if let Some(folder) = grows_in.filter(|_| looked.elapsed() >= patience.look_every()) {
+                looked = Instant::now();
+                let now = folder_bytes(folder);
+                if now != size {
+                    (size, changed) = (now, Instant::now());
+                }
+            }
+            if patience.is_over(begun.elapsed(), changed.elapsed()) {
                 // The group is the one this made for the program.
                 let _ = crate::os_process::kill_hard_group(child.id() as crate::os_process::Pid);
                 #[cfg(windows)]
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(Failed("it took too long".into()));
+                return Err(Failed::because(Reason::TooSlow, "it took too long"));
             }
             if told.elapsed() >= TELL_EVERY {
                 told = Instant::now();
@@ -596,10 +893,49 @@ fn run_tool(tools: &Tools, args: &[&OsStr], home: &Path, within: Duration, progr
     result
 }
 
-/// What npm said last, in a line a person can read: its own last line of the error, cut.
-fn last_line(text: &str) -> String {
-    let line = text.lines().rev().map(str::trim).find(|line| !line.is_empty()).unwrap_or("it ended with no words");
+/// What npm printed on a line, without its own prefix (`npm error code E403` is `code E403`): a line that has none is as it was.
+fn npm_body(line: &str) -> &str {
+    let line = line.trim();
+    line.strip_prefix("npm error").or_else(|| line.strip_prefix("npm ERR!")).map_or(line, str::trim)
+}
+
+/// A line of npm's error that is no part of what went wrong: what is blank, a line of a stack, and the pointer to npm's own log, which is a path on this computer that a person
+/// cannot use and is what the LAST line of an npm error always is.
+fn is_noise_line(body: &str) -> bool {
+    body.is_empty() || body.starts_with("A complete log of this run") || body.starts_with("at ")
+}
+
+/// A line of npm's that only names a field of the error (`code`, `errno`, `syscall`, `path`, `dest`), and says nothing of why.
+fn is_name_line(body: &str) -> bool {
+    ["code ", "errno ", "syscall ", "path ", "dest "].iter().any(|name| body.starts_with(name))
+}
+
+/// What npm said of a failure, in one line that a person can read: its first line that is words, and not the names that every error opens with (`code`, `errno`, `syscall`)
+/// nor the pointer to its log, cut. Where all it said was names, the first of them; where it said nothing, that it did not.
+fn what_npm_said(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().map(npm_body).filter(|body| !is_noise_line(body)).collect();
+    let line = lines.iter().copied().find(|body| !is_name_line(body)).or_else(|| lines.first().copied()).unwrap_or("it ended with no words");
     crate::graphemes::head(line, 160).to_string()
+}
+
+/// The most lines of what npm printed that a Thread keeps for `Details`, and the most of each.
+const MOST_PRINTED: usize = 8;
+const PRINTED_LINE: usize = 200;
+
+/// What npm printed of a failure, as it printed it, for a person who wants to read all of it (`Details`): its own lines one by one, without the blank ones, the stack and the
+/// pointer to its log, no line twice, the first `MOST_PRINTED` of them, each cut.
+fn printed_lines(text: &str) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for line in text.lines().map(str::trim).filter(|line| !is_noise_line(npm_body(line))) {
+        let line = crate::graphemes::head(line, PRINTED_LINE).to_string();
+        if !lines.contains(&line) {
+            lines.push(line);
+        }
+        if lines.len() == MOST_PRINTED {
+            break;
+        }
+    }
+    lines
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -635,7 +971,7 @@ impl Lock {
                         }
                     }
                     if begun.elapsed() > wait {
-                        return Err(Failed("another start is still installing it".into()));
+                        return Err(Failed::because(Reason::Busy, "another start is still installing it"));
                     }
                     if told.elapsed() >= TELL_EVERY {
                         told = Instant::now();
@@ -682,18 +1018,37 @@ fn install_package(w: &Where, tools: &Tools, adapter: &Adapter, spec: &str, prog
     let _ = fs::remove_dir_all(&temp);
     fs::create_dir_all(&temp)?;
     let result = (|| {
+        // npm tries a request again twice, after 10 s and after a minute, for a refused connection, a reset, a timeout and a 5xx of the registry: a person who is told nothing
+        // for 70 s of that has waited as long as the `npx` that follows would make them. One try again, after two seconds at the least and ten at the most, ends such a start in
+        // seconds and says why (the options are npm's own, `fetch-retries` and `fetch-retry-*timeout`; they are one word each, `=` and all, as the stand-ins of the tests skip them).
         let ran = run_tool(
             tools,
-            &[OsStr::new("install"), OsStr::new("--prefix"), temp.as_os_str(), OsStr::new("--no-audit"), OsStr::new("--no-fund"), OsStr::new("--ignore-scripts"), OsStr::new(spec)],
+            &[
+                OsStr::new("install"),
+                OsStr::new("--prefix"),
+                temp.as_os_str(),
+                OsStr::new("--fetch-retries=1"),
+                OsStr::new("--fetch-retry-mintimeout=2000"),
+                OsStr::new("--fetch-retry-maxtimeout=10000"),
+                OsStr::new("--no-audit"),
+                OsStr::new("--no-fund"),
+                OsStr::new("--ignore-scripts"),
+                OsStr::new(spec),
+            ],
             &w.home,
-            INSTALL_WITHIN,
+            install_patience(),
+            Some(&temp),
             progress,
         )?;
         if !ran.ok {
-            return Err(Failed(format!("npm could not install {}: {}", adapter.package, last_line(&ran.err))));
+            return Err(Failed {
+                reason: reason_of(&ran.err),
+                printed: printed_lines(&ran.err),
+                ..Failed::said(format!("npm could not install {}: {}", adapter.package, what_npm_said(&ran.err)))
+            });
         }
-        let version = version_of(&temp, &adapter.package).ok_or_else(|| Failed(format!("npm finished and {} is not whole", adapter.package)))?;
-        bin_of(&temp, &adapter.package).ok_or_else(|| Failed(format!("npm finished and {} has no program to start", adapter.package)))?;
+        let version = version_of(&temp, &adapter.package).ok_or_else(|| Failed::said(format!("npm finished and {} is not whole", adapter.package)))?;
+        bin_of(&temp, &adapter.package).ok_or_else(|| Failed::said(format!("npm finished and {} has no program to start", adapter.package)))?;
         let folder = format!("{}-{}", adapter.name, version);
         let target = w.home.join(&folder);
         if bin_of(&target, &adapter.package).is_none() {
@@ -814,7 +1169,7 @@ pub fn ensure(w: &Where, adapter: &Adapter, progress: &mut dyn FnMut(Duration)) 
     }
     // What was installed and did not start is not installed again by a start: only the look for a newer one does it.
     if read_folder(&w.home, adapter.name, "skip").is_some() {
-        return Err(Failed(format!("the {} adapter that was installed did not start", adapter.display)));
+        return Err(Failed::said(format!("the {} adapter that was installed did not start", adapter.display)));
     }
     let tools = tools_in(&w.path)?;
     fs::create_dir_all(&w.home)?;
@@ -858,14 +1213,18 @@ pub fn update(w: &Where, adapter: &Adapter, now: SystemTime, force: bool, progre
     fs::create_dir_all(&w.home)?;
     // Said before the look: a network that is down is not asked again at every start of the day.
     write_pointer(&w.home, adapter.name, "checked", &unix_secs(now).to_string())?;
-    let ran = run_tool(&tools, &[OsStr::new("view"), OsStr::new(&adapter.package), OsStr::new("version")], &w.home, LOOK_WITHIN, progress)?;
+    let ran = run_tool(&tools, &[OsStr::new("view"), OsStr::new(&adapter.package), OsStr::new("version")], &w.home, Patience::flat(LOOK_WITHIN), None, progress)?;
     if !ran.ok {
-        return Err(Failed(format!("npm could not look for {}: {}", adapter.package, last_line(&ran.err))));
+        return Err(Failed {
+            reason: reason_of(&ran.err),
+            printed: printed_lines(&ran.err),
+            ..Failed::said(format!("npm could not look for {}: {}", adapter.package, what_npm_said(&ran.err)))
+        });
     }
     let latest = ran.out.trim().to_string();
     let wanted = format!("{}-{}", adapter.name, latest);
     if !is_folder_name(&wanted, adapter.name) {
-        return Err(Failed(format!("npm said a version of {} that is not one", adapter.package)));
+        return Err(Failed::said(format!("npm said a version of {} that is not one", adapter.package)));
     }
     let have = |kind: &str| read_folder(&w.home, adapter.name, kind).as_deref() == Some(wanted.as_str());
     if have("current") || have("next") || have("skip") {
@@ -891,7 +1250,7 @@ pub fn update(w: &Where, adapter: &Adapter, now: SystemTime, force: bool, progre
 fn put_the_pin_in_place(w: &Where, adapter: &Adapter, pin: &str, now: SystemTime, force: bool, progress: &mut dyn FnMut(Duration)) -> Result<Looked, Failed> {
     let wanted = format!("{}-{}", adapter.name, pin);
     if !is_folder_name(&wanted, adapter.name) {
-        return Err(Failed(format!("the card of {} names a version of {} that is not one", adapter.display, adapter.package)));
+        return Err(Failed::said(format!("the card of {} names a version of {} that is not one", adapter.display, adapter.package)));
     }
     // Nothing to do where the pinned folder is whole and is the one that starts or the one on trial, and where it was put in and did not start (`skip`: a start
     // does not put in again what did not start, and nor does a press: it says so).
@@ -918,11 +1277,42 @@ fn put_the_pin_in_place(w: &Where, adapter: &Adapter, pin: &str, now: SystemTime
     })();
     match &put {
         Ok(_) => remove_pointer(&w.home, adapter.name, "failed"),
-        Err(_) => {
-            let _ = write_pointer(&w.home, adapter.name, "failed", &unix_secs(now).to_string());
-        }
+        Err(failed) => stamp_failure(w, adapter, now, failed.reason),
     }
     put
+}
+
+/// Says on the disk that a try failed, when, and, where npm's words told it, why (`1732912345 certificate`): the time is what holds the quiet moves back (`failed_lately`), the
+/// word is what a person who looks at the file can tell from it without running npm again. A Cursio that wrote only the time (before the word) is read the same.
+fn stamp_failure(w: &Where, adapter: &Adapter, now: SystemTime, reason: Option<Reason>) {
+    let at = unix_secs(now);
+    let stamp = match reason {
+        Some(reason) => format!("{at} {}", reason.key()),
+        None => at.to_string(),
+    };
+    let _ = write_pointer(&w.home, adapter.name, "failed", &stamp);
+}
+
+/// The person pressed `Try again` on a Thread whose adapter could not be put in place: what held a start back is forgotten, so that the next one tries at once and says what it
+/// finds as if it were the first. That is the stamp of the failed try (`failed`, which keeps the quiet moves of a window from asking again for `RETRY_AFTER`) and the reason
+/// that was said (`said`, which keeps the same words from being said twice).
+pub fn forget_failure(w: &Where, adapter: &Adapter) {
+    remove_pointer(&w.home, adapter.name, "failed");
+    forget_said(w, adapter);
+}
+
+/// `forget_failure` for the agent that a command starts, where it is started through an adapter (`adapter_for`); nothing for any other.
+pub fn forget_failure_of(w: &Where, command: &[String]) {
+    if let Some((adapter, _)) = adapter_for(command) {
+        forget_failure(w, &adapter);
+    }
+}
+
+/// `forget_failure_of` for the line that a pane was started with (`cursio acp --name Codex -- npx -y PACKAGE`): the agent's own command is what follows the first ` -- `.
+pub fn forget_failure_of_pane(w: &Where, pane_command: &str) {
+    if let Some(agent) = crate::agents::acp_command_of(pane_command) {
+        forget_failure_of(w, &agent.split_whitespace().map(str::to_string).collect::<Vec<_>>());
+    }
 }
 
 /// Whether the folder `wanted` (`NAME-PIN`) is here whole and is what starts or what is on trial: a pointer to a folder that was taken away, or that npm left
@@ -933,7 +1323,8 @@ fn pin_is_in(home: &Path, adapter: &Adapter, wanted: &str) -> bool {
 
 /// Whether a move to the pin failed less than `RETRY_AFTER` before `now`. A stamp of a time that has not come yet (a clock that was put back) is no reason to wait.
 fn failed_lately(home: &Path, adapter: &Adapter, now: SystemTime) -> bool {
-    let at = fs::read_to_string(pointer(home, adapter.name, "failed")).ok().and_then(|text| text.trim().parse::<u64>().ok());
+    // The time is the first word; a stamp that an older Cursio wrote has no other.
+    let at = fs::read_to_string(pointer(home, adapter.name, "failed")).ok().and_then(|text| text.split_whitespace().next()?.parse::<u64>().ok());
     at.is_some_and(|at| unix_secs(now).checked_sub(at).is_some_and(|ago| ago < RETRY_AFTER.as_secs()))
 }
 
@@ -943,7 +1334,7 @@ fn failed_lately(home: &Path, adapter: &Adapter, now: SystemTime) -> bool {
 /// to be there.
 pub fn move_to_pin(w: &Where, adapter: &Adapter) -> Result<String, Failed> {
     let Some(pin) = adapter.pin.clone() else {
-        return Err(Failed(format!("the card of {} pins no version of its adapter", adapter.display)));
+        return Err(Failed::said(format!("the card of {} pins no version of its adapter", adapter.display)));
     };
     update(w, adapter, SystemTime::now(), true, &mut |_| {})?;
     let starts = match on_disk(&w.home, adapter) {
@@ -954,7 +1345,7 @@ pub fn move_to_pin(w: &Where, adapter: &Adapter) -> Result<String, Failed> {
         return Ok(pin);
     }
     let skipped = read_folder(&w.home, adapter.name, "skip").as_deref() == Some(format!("{}-{}", adapter.name, pin).as_str());
-    Err(Failed(match (skipped, starts) {
+    Err(Failed::said(match (skipped, starts) {
         (true, Some(version)) => format!("{pin} did not start on this computer before, so it is not put in again, and {} stays at {version}", adapter.display),
         (true, None) => format!("{pin} did not start on this computer before, so it is not put in again"),
         (false, Some(version)) => format!("the {} adapter on this computer says it is {version}, not {pin}", adapter.display),
@@ -1128,18 +1519,43 @@ pub enum Ready {
     Npx { why: Option<String> },
     /// Not an adapter from a package: the program is the agent's own.
     Own,
+    /// The install failed for a cause that `npx` would meet again (`Reason::npx_meets_it`): nothing is started, and the start ends at once with the reason.
+    Stopped(Stopped),
+}
+
+/// A start that ends at once because the adapter could not be put on this computer and `npx`, which would ask the same registry through the same network, would not do better:
+/// the reason, and what npm printed. The window says the reason in plain words and offers `Try again` (`chat_states::adapter_words`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stopped {
+    pub reason: Reason,
+    pub failed: Failed,
 }
 
 impl Ready {
     /// How the adapter is said to be started in the clock of the switch (`switch_timeline`): `direct`, or `npx` for an agent that has a
-    /// package; an agent that starts its own program has none to say.
+    /// package; an agent that starts its own program has none to say, and nor has one that did not start at all.
     pub fn how(&self) -> Option<&'static str> {
         match self {
             Ready::Direct(_) => Some("direct"),
             Ready::Npx { .. } => Some("npx"),
-            Ready::Own => None,
+            Ready::Own | Ready::Stopped(_) => None,
         }
     }
+}
+
+/// The first words of the note that tells a Thread that its adapter could not be put on this computer and that its start ended at once; the reason's key (`Reason::key`) follows.
+/// Like the engine's own notes of an end (`chat_states::ended`) it is Cursio's own English in every language: the window reads it back (`reason_in_note`) and says the reason in
+/// its own words.
+pub const NOT_PUT_IN_PLACE: &str = "the adapter could not be put in place: ";
+
+/// The note that tells a Thread why its start ended (`NOT_PUT_IN_PLACE` and the key).
+pub fn not_put_in_place_note(reason: Reason) -> String {
+    format!("{NOT_PUT_IN_PLACE}{}", reason.key())
+}
+
+/// The reason that a note tells, where it is that note (`not_put_in_place_note`); none for any other text.
+pub fn reason_in_note(text: &str) -> Option<Reason> {
+    Reason::from_key(text.trim().strip_prefix(NOT_PUT_IN_PLACE)?.trim())
 }
 
 /// Makes the adapter of this command ready, waiting for the first install when there is none (`progress` is told how long). Anything that
@@ -1167,7 +1583,15 @@ pub fn make_ready_in(w: &Where, command: &[String], progress: &mut dyn FnMut(&Ad
             Start::Direct { in_use, .. } => Ready::Direct(in_use),
             Start::AsGiven { why } => Ready::Npx { why },
         },
-        Err(failed) => Ready::Npx { why: Some(format!("{} starts through npx: {}", adapter.display, failed.0)) },
+        Err(failed) => match failed.reason.filter(|reason| reason.npx_meets_it()) {
+            // A cause that `npx` would meet again ends the start at once: it would ask the same registry through the same network, wait more than a minute for npm to try
+            // again, and say the same or nothing. The stamp (`failed`) keeps the quiet moves of the windows from asking again for `RETRY_AFTER`; `Try again` takes it away.
+            Some(reason) => {
+                stamp_failure(w, &adapter, SystemTime::now(), Some(reason));
+                Ready::Stopped(Stopped { reason, failed })
+            }
+            None => Ready::Npx { why: Some(format!("{} starts through npx: {}", adapter.display, failed.words)) },
+        },
     }
 }
 
@@ -1326,7 +1750,7 @@ pub fn command(args: &[String]) -> i32 {
                 match done {
                     Ok(line) => println!("{line}"),
                     Err(failed) => {
-                        eprintln!("cursio adapters: {}: {}", adapter.display, failed.0);
+                        eprintln!("cursio adapters: {}: {}", adapter.display, failed.words);
                         code = 1;
                     }
                 }
@@ -1381,3 +1805,7 @@ mod pin_tests;
 #[cfg(test)]
 #[path = "adapters_lock_tests.rs"]
 mod lock_tests;
+
+#[cfg(test)]
+#[path = "adapters_reason_tests.rs"]
+mod reason_tests;

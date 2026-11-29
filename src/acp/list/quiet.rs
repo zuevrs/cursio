@@ -108,6 +108,8 @@ pub(in crate::acp) fn make_ready_telling(w: &Where, command: &[String], err: &mu
         Ready::Direct(_) => quiet.over(true, None),
         Ready::Npx { why } => quiet.over(false, why.as_deref()),
         Ready::Own => quiet.over(false, None),
+        // The line says why the agent will not start, in the words of what failed; the list that this serves goes on to ask the agent, which says nothing of it.
+        Ready::Stopped(stopped) => quiet.over(false, Some(&stopped.failed.words)),
     }
     ready
 }

@@ -27,6 +27,7 @@ use gpui_kit::{
     IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div,
 };
 
+mod adapter_words;
 mod ended;
 pub use ended::{
     DeadEnd, DeadEndButton, Ended, NotBroughtBack, Why, action_here, ended_from_log, ended_reason, end_thread, install_line_of, install_note_of, install_probe_of, install_words_of,
@@ -511,7 +512,8 @@ fn detail_lines(words: &str, printed: &[String]) -> Vec<String> {
     let said = plain_error(words).details;
     let mut lines: Vec<String> = Vec::new();
     for line in said.lines().map(str::trim).filter(|line| !line.is_empty()).map(|line| crate::graphemes::head(line, DETAIL_LINE).to_string()).chain(printed.iter().cloned()) {
-        if !is_noise(&line) && !carries_a_path(&line) && !lines.contains(&line) {
+        // The note that tells the reason is Cursio's own and says the line above it in plain words: it is not what the program printed.
+        if !is_noise(&line) && !carries_a_path(&line) && !lines.contains(&line) && crate::adapters::reason_in_note(&line).is_none() {
             lines.push(line);
         }
     }
@@ -544,6 +546,10 @@ pub fn anew_line(who: &str) -> String {
 /// (`SESSION_GONE`, `NOT_LOADED`) or of its start (`DID_NOT_START`) the agent's name in the place of "The agent", as every line of a switch names the agent
 /// it is about.
 fn reason_line(who: &str, words: &str) -> String {
+    // The adapter of the agent could not be put on the computer, and the start ended at once with the reason (`adapters::reason_in_note`): the reason in plain words, and what to do.
+    if let Some(reason) = crate::adapters::reason_in_note(words) {
+        return adapter_words::line(who, reason);
+    }
     let line = plain_error(words).line;
     let who = who.trim();
     if !who.is_empty() && (line == tr!(words::SESSION_GONE) || line == tr!(words::NOT_LOADED) || line == tr!(words::DID_NOT_START)) {
@@ -1022,7 +1028,7 @@ impl States {
 
     /// Whether something is drawn here that is in the place of the greeting: a state, or the empty room that offers a start.
     pub fn covers(&self, cx: &App) -> bool {
-        !matches!(self.state(cx), State::Plain | State::Anew | State::Ended(Ended { why: Why::Stopped | Why::TimedOut, .. })) || self.fresh(cx)
+        !matches!(self.state(cx), State::Plain | State::Anew | State::Ended(Ended { why: Why::Stopped | Why::TimedOut | Why::NotReady(_), .. })) || self.fresh(cx)
     }
 
     /// Whether the conversation is empty and nothing else is told of it (see `is_fresh`): the room that is drawn here then.
@@ -2805,3 +2811,8 @@ mod finding_tests;
 // What a Thread that began anew says of the reason that the switch found (his A1137e).
 #[cfg(all(test, feature = "offscreen"))]
 mod anew_why_tests;
+// What a Thread says when the adapter of its agent could not be put on the computer for a cause that `npx` would meet again (`adapters::Reason`).
+#[cfg(test)]
+mod adapter_words_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod adapter_words_window_tests;

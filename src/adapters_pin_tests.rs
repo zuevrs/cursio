@@ -293,7 +293,7 @@ fn a_pinned_move_that_failed_is_not_tried_again_by_a_start_for_half_an_hour_and_
     let pin = pin_of(&codex);
     machine.set("fail", "npm ERR! 503 Service Unavailable");
     let begun = SystemTime::now();
-    assert!(matches!(update(&w, &codex, begun, false, &mut nothing()), Err(Failed(words)) if words.contains("503")));
+    assert!(matches!(update(&w, &codex, begun, false, &mut nothing()), Err(Failed { words, .. }) if words.contains("503")));
     let installs = machine.asked("install");
     // No network: the next start of a window or of a Thread does not ask npm again, as a look for the newest is not asked again at every start of the day.
     assert_eq!(update(&w, &codex, begun + Duration::from_secs(60), false, &mut nothing()), Ok(Looked::NotDue));
@@ -318,7 +318,7 @@ fn a_computer_that_has_no_npm_to_be_found_is_not_stamped_as_a_failed_try() {
     let machine = Machine::new("adapters_pin_no_npm");
     let (w, codex) = with_an_earlier_one(&machine, "1.0.0");
     let nowhere = Where { home: w.home.clone(), path: OsString::new() };
-    assert_eq!(update(&nowhere, &codex, SystemTime::now(), false, &mut nothing()), Err(Failed("npx was not found".into())));
+    assert_eq!(update(&nowhere, &codex, SystemTime::now(), false, &mut nothing()), Err(Failed::said("npx was not found")));
     assert!(!w.home.join("codex.failed").exists());
     assert_eq!(update(&w, &codex, SystemTime::now(), false, &mut nothing()), Ok(Looked::Installed(format!("codex-{}", pin_of(&codex)))));
 }
@@ -330,7 +330,7 @@ fn move_now_says_the_version_that_starts_next_or_why_the_pin_could_not_be_put_in
     let pin = pin_of(&codex);
     // The registry cannot be reached: the words are npm's own, and the old adapter is what starts.
     machine.set("fail", "npm ERR! 503 Service Unavailable");
-    assert!(matches!(move_to_pin(&w, &codex), Err(Failed(words)) if words.contains("npm could not install") && words.contains("503")));
+    assert!(matches!(move_to_pin(&w, &codex), Err(Failed { words, .. }) if words.contains("npm could not install") && words.contains("503")));
     assert_eq!(fs::read_to_string(w.home.join("codex.current")).unwrap().trim(), "codex-1.0.0");
     // It is reached: at once, though the failure is a minute old, and the answer is the version that the next Thread tries.
     machine.unset("fail");
@@ -338,7 +338,7 @@ fn move_now_says_the_version_that_starts_next_or_why_the_pin_could_not_be_put_in
     assert_eq!(fs::read_to_string(w.home.join("codex.next")).unwrap().trim(), format!("codex-{pin}"));
     assert_eq!(move_to_pin(&w, &codex), Ok(pin.clone()), "pressed again, it finds the pin in place and says so");
     // An adapter whose card names no version has nothing to move to.
-    assert!(matches!(move_to_pin(&w, &Adapter { pin: None, ..codex.clone() }), Err(Failed(words)) if words.contains("pins no version")));
+    assert!(matches!(move_to_pin(&w, &Adapter { pin: None, ..codex.clone() }), Err(Failed { words, .. }) if words.contains("pins no version")));
 
     // A pin that was installed and did not start is not put in again, and the answer is not a version that is not so.
     let machine = Machine::new("adapters_pin_move_now_skip");
@@ -346,7 +346,7 @@ fn move_now_says_the_version_that_starts_next_or_why_the_pin_could_not_be_put_in
     write_pointer(&w.home, "codex", "skip", &format!("codex-{}", pin_of(&codex))).unwrap();
     let installs = machine.asked("install");
     match move_to_pin(&w, &codex) {
-        Err(Failed(words)) => assert!(words.contains(&pin_of(&codex)) && words.contains("did not start") && words.contains("1.0.0"), "{words}"),
+        Err(Failed { words, .. }) => assert!(words.contains(&pin_of(&codex)) && words.contains("did not start") && words.contains("1.0.0"), "{words}"),
         other => panic!("{other:?}"),
     }
     assert_eq!(machine.asked("install"), installs, "nothing is put in again: {}", machine.log());

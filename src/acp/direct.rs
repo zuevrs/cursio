@@ -14,6 +14,8 @@ pub(super) struct Prepared {
     /// Whether the agent is started through `npx` as it was given, which fetches it when it is not on the computer yet: the Thread's wait for
     /// the first answer says so (`Engine::starts_by_npx`). An adapter that Cursio put on the computer itself is never started so.
     pub(super) by_npx: bool,
+    /// Set where the adapter could not be put on the computer for a cause that `npx` would meet again: the start ends here (`stopped_events`) and nothing is started.
+    pub(super) stopped: Option<adapters::Stopped>,
 }
 
 /// Makes the adapter of `command` ready. The first time it is installed, and the Thread is told the seconds that go by (`tell`, once for
@@ -32,15 +34,33 @@ pub(super) fn prepare(command: &[String], mut tell: impl FnMut(chat::Event)) -> 
         crate::switch_timeline::note_how(pane, how);
     }
     let w = Where::here();
+    let none = Prepared { in_use: None, say: None, by_npx: false, stopped: None };
     match ready {
-        Ready::Direct(in_use) => Prepared { in_use: Some(in_use), say: None, by_npx: false },
+        Ready::Direct(in_use) => Prepared { in_use: Some(in_use), ..none },
         Ready::Npx { why: Some(why) } => {
             let said = adapters::adapter_for(command).is_some_and(|(adapter, _)| adapters::said_once(&w, &adapter, &why));
-            Prepared { in_use: None, say: said.then_some(why), by_npx: true }
+            Prepared { say: said.then_some(why), by_npx: true, ..none }
         }
-        Ready::Npx { why: None } => Prepared { in_use: None, say: None, by_npx: true },
-        Ready::Own => Prepared { in_use: None, say: None, by_npx: false },
+        Ready::Npx { why: None } => Prepared { by_npx: true, ..none },
+        Ready::Own => none,
+        Ready::Stopped(stopped) => Prepared { stopped: Some(stopped), ..none },
     }
+}
+
+/// What `cursio acp` tells the window when the adapter of its agent could not be put on this computer for a cause that `npx` would meet again (`Ready::Stopped`), in the shape of
+/// any start that ends before the agent is up (`cli::spawn_failure_events`): who the Thread is with, the failure in a note of its own (`adapters::not_put_in_place_note`: the window
+/// says the reason in its own words and its own language), what npm printed as the quiet note under it, which the band keeps behind `Details`, and the end. The exit code is 1,
+/// and the technical line is for the pane's own screen and for `agent start`.
+pub(crate) fn stopped_events(options: &super::Options, stopped: &adapters::Stopped) -> (i32, String, [chat::Event; 4]) {
+    let technical = format!("cursio: acp: {}", stopped.failed.words);
+    let printed = if stopped.failed.printed.is_empty() { stopped.failed.words.clone() } else { stopped.failed.printed.join("\n") };
+    let events = [
+        super::cli::failed_hello(options),
+        chat::Event::Note { text: adapters::not_put_in_place_note(stopped.reason), bad: true },
+        chat::Event::Note { text: printed, bad: false },
+        chat::Event::Over,
+    ];
+    (1, technical, events)
 }
 
 /// The adapter answered `initialize` from the folder it was started from: a newer folder that was on trial is the one that starts from now,

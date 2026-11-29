@@ -1425,6 +1425,18 @@ pub(crate) fn exit_code_of(text: &str) -> Option<i32> {
 pub(crate) fn spawn_failure_events(options: &Options, program: &str, error: &std::io::Error) -> (i32, String, [chat::Event; 4]) {
     let code = if error.kind() == std::io::ErrorKind::NotFound { 127 } else { 126 };
     let technical = format!("cursio: acp: cannot run {program}: {}", why_not_run(program, error));
+    let events = [
+        failed_hello(options),
+        chat::Event::Note { text: format!("the agent ended (exit code {code})"), bad: true },
+        chat::Event::Note { text: technical.clone(), bad: false },
+        chat::Event::Over,
+    ];
+    (code, technical, events)
+}
+
+/// The `Hello` of a Thread whose start ended before its agent was up (`ready: false`): who it is with, the folder it works in, and the session that it was to go back to. The
+/// first of the events that say a failed start (`spawn_failure_events`, and `direct::stopped_events` for an adapter that could not be put on the computer).
+pub(crate) fn failed_hello(options: &Options) -> chat::Event {
     let who = options
         .name
         .clone()
@@ -1436,13 +1448,7 @@ pub(crate) fn spawn_failure_events(options: &Options, program: &str, error: &std
         None => options.cwd.to_string_lossy().into_owned(),
     };
     let session = options.resume.clone().or_else(|| options.fork.clone());
-    let events = [
-        chat::Event::Hello { who, cwd, ready: false, session },
-        chat::Event::Note { text: format!("the agent ended (exit code {code})"), bad: true },
-        chat::Event::Note { text: technical.clone(), bad: false },
-        chat::Event::Over,
-    ];
-    (code, technical, events)
+    chat::Event::Hello { who, cwd, ready: false, session }
 }
 
 /// What `cursio acp` writes where its agent's program could not be run (`spawn_failure_events`): the four events as frames on the
@@ -1560,6 +1566,14 @@ fn run(mut options: Options) -> i32 {
         }
     });
     quiet.over(prepared.in_use.is_some(), prepared.say.as_deref());
+    // An adapter that could not be put on the computer for a cause that `npx` would meet again ends the start here, at once and with the reason, where `npx` would wait more than
+    // a minute to say the same or nothing.
+    if let Some(stopped) = &prepared.stopped {
+        drop(raw);
+        let (code, technical, events) = super::direct::stopped_events(&options, stopped);
+        say_failed_start(&mut std::io::stdout(), &mut std::io::stderr(), key.as_ref(), &events, &technical);
+        return code;
+    }
     let by_npx = prepared.by_npx;
     let (mut direct, mut said) = (prepared.in_use, prepared.say);
     let first = match start_agent_mode(&command, &cwd, &tx, &backlog, omp_rpc) {
