@@ -1,9 +1,9 @@
 {
   "_facts": {
     "agent": "@agentclientprotocol/claude-agent-acp",
-    "version": "0.112.0",
-    "program": "claude 2.1.330",
-    "read": "2026-11-25, a free ACP probe: initialize and session/new, never a prompt",
+    "version": "0.113.0",
+    "program": "claude 2.1.332",
+    "read": "2026-11-29, a free ACP probe: initialize and session/new, never a prompt",
     "keeps": "ids and names only: no paths, no descriptions, no model names (the models are written model-a and model-b)"
   },
   "sessionId": "session-a",

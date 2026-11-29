@@ -156,7 +156,7 @@ fn recorded_hello(wire: &str) -> Value {
 fn a_signed_out_claude_code_is_signed_in_by_the_line_its_adapter_means_and_told_to_type_that_line() {
     // The real adapter's answer, recorded, says each way twice: the protocol's `args` to add to the line the agent is started with (`--cli auth login --claudeai`),
     // and in the meta a command of its own, `node` and the path of the adapter's script, which is a path of the computer that the adapter was recorded on.
-    let start: Vec<String> = ["npx", "-y", "@agentclientprotocol/claude-agent-acp@0.112.0"].iter().map(|word| word.to_string()).collect();
+    let start: Vec<String> = ["npx", "-y", "@agentclientprotocol/claude-agent-acp@0.113.0"].iter().map(|word| word.to_string()).collect();
     let mut talk = Talk::new(Options { command: start, auth: Some("claude-ai-login".into()), ..chatty() });
     talk.ev(Ev::Start);
     talk.hears(recorded_hello(include_str!("wires/claude-0.99.0-handshake.jsonl")));
@@ -171,8 +171,8 @@ fn a_signed_out_claude_code_is_signed_in_by_the_line_its_adapter_means_and_told_
     let screen = talk.plain();
     assert!(
         screen.contains(
-            "or by hand: `npx -y @agentclientprotocol/claude-agent-acp@0.112.0 --cli auth login --claudeai`, \
-             `npx -y @agentclientprotocol/claude-agent-acp@0.112.0 --cli auth login --console`"
+            "or by hand: `npx -y @agentclientprotocol/claude-agent-acp@0.113.0 --cli auth login --claudeai`, \
+             `npx -y @agentclientprotocol/claude-agent-acp@0.113.0 --cli auth login --console`"
         ),
         "{screen}"
     );

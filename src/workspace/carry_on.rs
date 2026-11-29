@@ -1102,13 +1102,13 @@ mod tests {
                 "sess-claude-1",
                 "claude --resume sess-claude-1",
                 // fix153 t1: the card pins the version of the adapter (`PACKAGE@VERSION`), so the line it starts with names it.
-                "\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume sess-claude-1 -- npx -y @agentclientprotocol/claude-agent-acp@0.112.0",
+                "\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume sess-claude-1 -- npx -y @agentclientprotocol/claude-agent-acp@0.113.0",
             ),
             (
                 Product::Codex,
                 "sess-codex-2",
                 "codex resume sess-codex-2",
-                "\"$CURSIO_BIN\" acp --name \"Codex\" --resume sess-codex-2 -- npx -y @agentclientprotocol/codex-acp@2.12.0",
+                "\"$CURSIO_BIN\" acp --name \"Codex\" --resume sess-codex-2 -- npx -y @agentclientprotocol/codex-acp@2.12.1",
             ),
             (
                 Product::Omp,
@@ -1332,7 +1332,7 @@ mod tests {
             assert_eq!(
                 t1.initial_command(),
                 // Mended to the new fact of fix153 t1: the adapter of Codex is named at the version that was tried (`PACKAGE@VERSION`).
-                Some("\"$CURSIO_BIN\" acp --name \"Codex\" --resume sess-chat-2 --tools panes -- npx -y @agentclientprotocol/codex-acp@2.12.0\r")
+                Some("\"$CURSIO_BIN\" acp --name \"Codex\" --resume sess-chat-2 --tools panes -- npx -y @agentclientprotocol/codex-acp@2.12.1\r")
             );
             assert_eq!(
                 t1.status.as_ref().and_then(|s| s.message.as_deref()),
@@ -1736,7 +1736,7 @@ mod tests {
         assert_eq!(
             fork_in_place_line(None, "Codex", Some("sess-9")),
             // Mended to the new fact of fix153 t1: the adapter of Codex is named at the version that was tried (`PACKAGE@VERSION`).
-            Some("\"$CURSIO_BIN\" acp --name \"Codex\" --fork sess-9 -- npx -y @agentclientprotocol/codex-acp@2.12.0".into())
+            Some("\"$CURSIO_BIN\" acp --name \"Codex\" --fork sess-9 -- npx -y @agentclientprotocol/codex-acp@2.12.1".into())
         );
         assert_eq!(fork_in_place_line(None, "Codex", None), None);
         assert_eq!(fork_in_place_line(None, "Codex", Some("bad id")), None);

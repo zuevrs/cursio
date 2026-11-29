@@ -196,7 +196,7 @@ fn an_agent_that_the_list_has_already_says_added_and_has_no_button(cx: &mut Test
     let dir = stand_in("added", Some(&registry_text()));
     let (_guard, handle, view) = the_page(cx, &dir);
     let boxes = open_the_card(cx, handle, &view);
-    // Claude Code's own card pins `@agentclientprotocol/claude-agent-acp@0.112.0` and the registry names a newer one: it is the same agent.
+    // Claude Code's own card pins `@agentclientprotocol/claude-agent-acp@0.113.0` and the registry names a newer one: it is the same agent.
     assert!(boxes.has("agents-find-added-claude-acp") && !boxes.has("agents-find-add-claude-acp"), "Added and no button");
     assert!(boxes.has("agents-find-add-zeta") && !boxes.has("agents-find-added-zeta"), "an agent that is not in the list has the button");
     assert!(said(cx, &view).contains("  find row claude-acp: Claude Agent -- npx -y @agentclientprotocol/claude-agent-acp@1.0.0 [Added]\n"));
