@@ -74,11 +74,11 @@ fn the_gaps_of_the_bar_are_the_tables(cx: &mut TestAppContext) {
         let drawn = bar(cx, &scene);
         let near = |value: f32, want: f32| (value - want).abs() <= 0.5;
         // MENDED to the new fact (the capsule-size pack, his A1163b, rule 8): in a capsule the discs of a group touch (their pitch is their width, as Rex Beta's buttons') and the two groups meet
-        // across what the capsules have beyond their discs (the end room and the hairline of each) and the gap between two capsules (`reveal::BETWEEN`); bare on the bar the table's gaps stand.
+        // across what the capsules have beyond their discs (the end room and the hairline of each) and the gap between two capsules of the strip (`rhythm::BETWEEN_CAPSULES`); bare on the bar the table's gaps stand.
         let thick = crate::design::top_row().strip.capsule;
         let plate_end = rhythm::room_in(thick, rhythm::PLATE_DISC) + rhythm::RIM;
         let (apart, groups) = if drawn_in_capsules(cx, &scene) {
-            (0.0, 2.0 * plate_end + crate::sidebar::reveal::BETWEEN)
+            (0.0, 2.0 * plate_end + rhythm::BETWEEN_CAPSULES)
         } else {
             (rhythm::BETWEEN_BUTTONS, rhythm::BETWEEN_GROUPS)
         };

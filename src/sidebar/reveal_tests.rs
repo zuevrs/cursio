@@ -259,7 +259,7 @@ fn the_capsules_stand_clear_of_each_other_and_the_buttons_have_their_room() {
     // capsule-size pack: two pitches and the capsule's own thickness, so that the first button is as far from the end as from the top, whatever the system draws.
     assert_eq!((left, lights), (EDGE, 2.0 * LightsSize::USUAL.pitch + CAPSULE), "from the edge, two pitches and the capsule's thickness wide, at the usual scale");
     let (at, width) = one.buttons.expect("two buttons have a capsule");
-    assert_eq!(at, left + lights + BETWEEN, "the second capsule begins a gap after the first");
+    assert_eq!(at, left + lights + crate::design::rhythm::BETWEEN_PILL, "the second capsule begins a gap after the first");
     // Two buttons, each a disc of the plate, side by side, and the hairline round them (`rhythm::plate_width`).
     assert_eq!(width, crate::design::rhythm::plate_width(2, CAPSULE));
     assert_eq!(one.right, at + width);

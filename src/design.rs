@@ -196,6 +196,12 @@ pub mod rhythm {
     pub const BETWEEN_THINGS: f32 = SM;
     /// Between the two groups of the bar's right side: what is done at once, and then the panel and the menu.
     pub const BETWEEN_GROUPS: f32 = MD;
+    /// Between two capsules of a row along the top or at the foot (the groups of the bar's buttons, the project's chip, the tabs'): 8, as far as Rex Beta's strip stands them apart (its gap after a
+    /// capsule of the row, 0x1000c07ec, and in a picture of its bar the capsules are 8 apart).
+    pub const BETWEEN_CAPSULES: f32 = SM;
+    /// Between the two capsules of the row of the sidebar layout, the lights' and the buttons' beside it: 10, Rex Beta's gap after a capsule there (0x1000c07d8); in a picture of its window at two
+    /// pixels to the point the capsules stand 20 pixels apart.
+    pub const BETWEEN_PILL: f32 = 10.0;
     /// The disc of a button that stands in a plate (`Surface::plate`): 24 across, which is the box of an icon button (`controls::ICON_BUTTON`, so the hit is the disc and no room is added to
     /// it) and Rex Beta's toolbar button, whose pitch is the same 24 (0x1000f52d0, 0x1000f52f4). It is not `CONTROL`: that stays 28 for a field, for a button that stands bare on the bar and for a
     /// chip, and a disc that is smaller than a control has a name of its own.
@@ -204,7 +210,7 @@ pub mod rhythm {
     pub const RIM: f32 = 1.0;
     /// How thick a plate is where its row has no chips of its own (the title row of the window, the row at the foot, the pill that comes over the panes, the arrows of a page's head): a disc
     /// and its two hairlines, 26. It is Rex Beta's capsule in the row of its sidebar layout and in the row at the foot (0x1000c0740, 0x1000c0894). The row of the strip along the top has the
-    /// thicker capsule that its chips are (`TopRow::strip`, 34 or 32: 0x1000a218c), so a plate is as thick as the chips of its row and never thicker.
+    /// thicker capsule that its row's capsules are (`TopRow::strip`, 34 or 32: 0x1000a218c), so a plate is as thick as the capsules of its row and never thicker.
     pub const PLATE: f32 = PLATE_DISC + 2.0 * RIM;
 
     /// The room between the end of a plate `thick` across and what stands in it, `inside` across (a disc, or a chip): half of what the plate has inside its hairline over it, so that it is

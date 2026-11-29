@@ -1632,12 +1632,12 @@ impl Workspace {
                     .flex_none()
                     .flex()
                     .items_center()
-                    // In the one capsule of a strip that floats the two groups stand as buttons of one, discs that touch; in a capsule each they are as far apart as the capsules of the pill are
-                    // (`reveal::BETWEEN`), which is the gap that was between them when the capsules stood out over the room of the bar; bare on the bar they are a group's gap apart.
+                    // In the one capsule of a strip that floats the two groups stand as buttons of one, discs that touch; in a capsule each they are as far apart as two capsules of a row of the strip
+                    // are (`rhythm::BETWEEN_CAPSULES`); bare on the bar they are a group's gap apart.
                     .gap(px(if capsules {
                         0.0
                     } else if in_capsules {
-                        crate::sidebar::reveal::BETWEEN
+                        design::rhythm::BETWEEN_CAPSULES
                     } else {
                         design::rhythm::BETWEEN_GROUPS
                     }))
