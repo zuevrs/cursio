@@ -115,20 +115,20 @@ pub(super) fn check(manifest: &PluginManifest, raw: &str) -> Result<(), String> 
             if !layer.depth.is_finite() || !(0.0..=MAX_LAYER_DEPTH).contains(&layer.depth) {
                 return Err(format!("line {at}: background `{}`: depth {} must be from 0 to {MAX_LAYER_DEPTH}", spec.id, layer.depth));
             }
-            if let Some(opacity) = layer.opacity {
-                if !opacity.is_finite() || !(0.0..=1.0).contains(&opacity) {
-                    return Err(format!("line {at}: background `{}`: picture `{}` has an opacity of {opacity}, which must be from 0 to 1", spec.id, shown(&layer.picture, 60)));
-                }
+            if let Some(opacity) = layer.opacity
+                && (!opacity.is_finite() || !(0.0..=1.0).contains(&opacity))
+            {
+                return Err(format!("line {at}: background `{}`: picture `{}` has an opacity of {opacity}, which must be from 0 to 1", spec.id, shown(&layer.picture, 60)));
             }
-            if let Some(bleed) = layer.bleed {
-                if !bleed.is_finite() || !(0.0..=crate::plugin_proto::MAX_BLEED).contains(&bleed) {
-                    return Err(format!(
-                        "line {at}: background `{}`: picture `{}` has a bleed of {bleed}, which must be from 0 to {}",
-                        spec.id,
-                        shown(&layer.picture, 60),
-                        crate::plugin_proto::MAX_BLEED
-                    ));
-                }
+            if let Some(bleed) = layer.bleed
+                && (!bleed.is_finite() || !(0.0..=crate::plugin_proto::MAX_BLEED).contains(&bleed))
+            {
+                return Err(format!(
+                    "line {at}: background `{}`: picture `{}` has a bleed of {bleed}, which must be from 0 to {}",
+                    spec.id,
+                    shown(&layer.picture, 60),
+                    crate::plugin_proto::MAX_BLEED
+                ));
             }
             if let Some(problem) = layer.motion.as_ref().and_then(|motion| motion.problem(layer.opacity.unwrap_or(1.0))) {
                 return Err(format!("line {at}: background `{}`: the motion of picture `{}` {problem}", spec.id, shown(&layer.picture, 60)));

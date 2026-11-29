@@ -22,7 +22,10 @@ use std::path::{Path, PathBuf};
 pub mod motion;
 #[path = "plugin_scenes_steps.rs"]
 pub mod steps;
-pub use steps::{Answers, Density, Effect, Offer, Pace, Step, Strength};
+pub use steps::{Answers, Pace, Step};
+// Only the window's rows and its painter name these four, so a build with no window has no use for them.
+#[cfg(feature = "gui")]
+pub use steps::{Density, Effect, Offer, Strength};
 
 /// What a scene does when the window asks for less motion (the system's setting, and a scripted run): `still` draws the picture with its layers at rest, as the pictures of Cursio's own
 /// backgrounds do, and `off` draws nothing, as the field of letters does. A scene that says nothing is `still`.
