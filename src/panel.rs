@@ -261,6 +261,10 @@ pub fn open<V: Render>(
             &shapes,
             if dark { Appearance::Dark } else { Appearance::Light },
         );
+        // What the system draws round the window (a line, rounded corners, a shadow) is the window's, and a panel's window is larger than the plate it holds: the window's log says what the
+        // system has made of it, and `CURSIO_POPUP_FRAME` can take that off for a look (`backdrop::dress_popup`).
+        #[cfg(windows)]
+        crate::backdrop::dress_popup(window, dark, cx);
         build(window, cx)
     })
 }
