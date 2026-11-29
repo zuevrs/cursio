@@ -506,7 +506,14 @@ fn a_scene_that_wears_an_effect_has_one_picture_of_it_over_its_layers_moving_or_
     let _listed = Listed::new(vec![wearing(Effect::Dither, true)]);
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     let _chosen = Chosen::new(scene_setting(PALE));
-    let moving = drawn_at(cx, handle, &view, 1440.0, 900.0).expect("the scene is drawn");
+    key_to_the_field(cx, handle, &view);
+    drawn_at(cx, handle, &view, 1440.0, 900.0).expect("the scene is drawn");
+    // The scene comes in over 0.4 s from nothing, and an effect is worn only by what is shown.
+    let arrived = |cx: &mut TestAppContext| {
+        pass(cx, Duration::from_secs(2));
+        drawn_now(cx, handle, &view).expect("the scene is drawn")
+    };
+    let moving = arrived(cx);
     let (width, height) = moving.effect.expect("a scene that wears dither has a picture of it in its frame");
     assert!(width > 0 && height > 0, "the picture has a size");
     let (card_across, card_down) = (moving.card.w / moving.card.h, width as f32 / height as f32);
@@ -519,9 +526,9 @@ fn a_scene_that_wears_an_effect_has_one_picture_of_it_over_its_layers_moving_or_
     });
     // Another look of it is another picture of the same shape; a scene that says none, or whose plugin does not offer the choice, has no picture.
     backdrops::set_scenes(vec![wearing(Effect::Halftone, true)]);
-    assert_eq!(drawn_now(cx, handle, &view).expect("drawn").effect.map(|(w, h)| w * 100 / h), Some(width * 100 / height), "halftone covers the same card");
+    assert_eq!(arrived(cx).effect.map(|(w, h)| w * 100 / h), Some(width * 100 / height), "halftone covers the same card");
     backdrops::set_scenes(vec![wearing(Effect::None, true)]);
-    assert!(drawn_now(cx, handle, &view).expect("drawn").effect.is_none(), "none is no picture");
+    assert!(arrived(cx).effect.is_none(), "none is no picture");
     backdrops::set_scenes(vec![wearing(Effect::Dither, false)]);
-    assert!(drawn_now(cx, handle, &view).expect("drawn").effect.is_none(), "a plugin that does not offer the choice has no effect, whatever a file says");
+    assert!(arrived(cx).effect.is_none(), "a plugin that does not offer the choice has no effect, whatever a file says");
 }

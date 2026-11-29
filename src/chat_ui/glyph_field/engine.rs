@@ -77,12 +77,6 @@ const WANDER: f32 = 0.07;
 const WANDER_LENGTH: f32 = 520.0;
 const WANDER_PERIOD: f32 = 70.0;
 
-/// The room is quiet where the Thread's reading column stands, from the top of the pane to its foot and not only at the middle: half the column's width in points (at most four tenths of the pane), how far
-/// past its edge the quiet takes to be gone, and how much of the room's depth the column takes away at its middle (a column of letters of the full rim's density would be read through).
-const COLUMN_HALF: f32 = 390.0;
-const COLUMN_EDGE: f32 = 140.0;
-const COLUMN_HUSH: f32 = 0.7;
-
 /// The share of its ink that a letter of the neutral layer wears at the very middle of the room (the rim's is whole), and how many sizes of letter the
 /// room has between its middle and its rim (the first third of the way is the smallest, the last third the largest).
 const GAIN_MIDDLE: f32 = 0.55;
@@ -731,9 +725,7 @@ impl Field {
         let (width, height) = (self.size.0.max(1.0), self.size.1.max(1.0));
         let (across, down) = ((x - width * 0.5) / (width * DEPTH_REACH.0), (y - height * 0.5) / (height * DEPTH_REACH.1));
         let distance = (across * across + down * down).sqrt();
-        let depth = smooth((distance - DEPTH_HUSH) / (1.0 - DEPTH_HUSH));
-        let column = 1.0 - smooth(((x - width * 0.5).abs() - COLUMN_HALF.min(width * 0.4)) / COLUMN_EDGE);
-        (depth * (1.0 - COLUMN_HUSH * column), distance)
+        (smooth((distance - DEPTH_HUSH) / (1.0 - DEPTH_HUSH)), distance)
     }
 
     /// How far the room's density has wandered at the point `x`, in noise (`WANDER`): a wave that goes by to the left as the field's clock goes on.
@@ -1361,6 +1353,27 @@ mod tests {
         for size in [(560.0, 700.0), (1600.0, 900.0), (300.0, 400.0)] {
             assert_eq!(Field::new(1, rest, size).depth(size.0 / 2.0, size.1 / 2.0).0, 0.0, "{size:?}");
         }
+    }
+
+    #[test]
+    fn the_density_wanders_to_the_left_as_the_clock_goes_on_with_no_mean_and_never_by_more_than_its_amount() {
+        let at = |tick: u32| Field::new(1, Moment { tick, lit: 0.0 }, SIZE);
+        // The wave goes by to the left: what stood at `x` ten seconds ago stands where the wave has gone to since.
+        let (early, late) = (at(0), at(120));
+        let gone = WANDER_LENGTH * 10.0 / WANDER_PERIOD;
+        for x in [0.0, 100.0, 333.0, 700.0] {
+            assert!((late.wander(x - gone) - early.wander(x)).abs() < 1e-3, "the wave at {x} has not moved to {}: {} against {}", x - gone, late.wander(x - gone), early.wander(x));
+        }
+        // It has no mean over a wave and over a period, so the room is as dense as it was, and it never moves the noise by more than its amount.
+        let across: f32 = (0..520).map(|x| early.wander(x as f32)).sum::<f32>() / 520.0;
+        let along: f32 = (0..840).map(|tick| at(tick).wander(200.0)).sum::<f32>() / 840.0;
+        assert!(across.abs() < 1e-3 && along.abs() < 1e-3, "mean across a wave {across}, along a period {along}");
+        let most = (0..2000).map(|tick| at(tick).wander((tick % 700) as f32).abs()).fold(0.0, f32::max);
+        assert!(most <= WANDER + 1e-6 && most > 0.9 * WANDER, "the amount of the wandering is {WANDER}: {most}");
+        // Where a cell stands is then not the same at two moments of the clock with no ring of light between them, though every cell is what it was (the statics do not change).
+        let statics: Vec<Static> = (0..60).map(|col| static_of(1, col, 20)).collect();
+        let stands = |field: &Field| (0..60u32).filter(|col| field.cell(*col, 20, &statics[*col as usize]).glyph.is_some()).collect::<Vec<_>>();
+        assert_ne!(stands(&at(0)), stands(&at(480)), "a row of cells is not the same forty seconds on");
     }
 
     #[test]
