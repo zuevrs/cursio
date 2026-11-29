@@ -6,6 +6,7 @@
 use super::move_tab_tests::{heading_middle, headings, listed, open, row, row_at};
 use super::popover_kit as kit;
 use super::*;
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::TestAppContext;
 use crate::testkit::steps::{drag_to, press_at, release_at, settle};
 
@@ -75,6 +76,22 @@ fn the_heading_is_lit_while_a_tab_is_carried_over_it_and_is_not_over_the_heading
     assert_eq!(row(cx, &view), before, "let go over the heading of its own project the tab changes nothing");
     assert_eq!(kept(cx, &view), vec![Some("0".into()), Some("1".into()), Some("0".into()), Some("1".into())]);
     assert!(kit::drawn(cx, handle, "side-project-lit-").is_empty(), "nothing is lit once it is let go");
+}
+
+#[gpui_kit::test]
+fn the_pill_says_where_the_tab_goes_while_a_heading_is_lit_and_says_nothing_under_a_heading_that_is_not(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = open(cx, &TWO, 2, true);
+    let (start, own, other) = (at(row_at(cx, handle, 0, 0.5)), at(heading_middle(cx, handle, 0)), at(heading_middle(cx, handle, 1)));
+    let said = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).sidebar.says.borrow().words.clone().map(|words| words.to_string()));
+    press_at(cx, handle, start);
+    glide(cx, handle, start, own);
+    assert_eq!(said(cx), None, "over the heading of its own project nothing is lit and the pill has only the name");
+    glide(cx, handle, own, other);
+    assert_eq!(said(cx).as_deref(), Some("Move to move-project-1"), "over a lit heading the pill says which project the tab would go to, as `Move here` says it over rows");
+    glide(cx, handle, other, own);
+    assert_eq!(said(cx), None, "and says nothing once the light is gone");
+    release_at(cx, handle, own);
+    settle(cx, handle);
 }
 
 #[gpui_kit::test]

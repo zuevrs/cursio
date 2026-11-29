@@ -2352,7 +2352,14 @@ impl Workspace {
         let column = (f32::from(viewport.height) - head_h - FOOT - list_limits::height(limit_lines.len()) - if with_chip { CHIP_ROW } else { 0.0 }).max(0.0);
         // What a carried tab would do where the pointer rests: the pill says it, and the rows show it.
         let hook = self.hook_now(cx);
-        *self.sidebar.says.borrow_mut() = tab_hook::Says::of(hook.as_ref());
+        let mut says = tab_hook::Says::of(hook.as_ref());
+        // A heading that is lit under a carried tab takes the drop and no row is under the pointer, so the pill says where the tab goes, as it says `Move here` over a row (b4266).
+        if says.words.is_none() && self.sidebar.carry.is_some() {
+            if let Some(root) = self.sidebar.project_over.as_deref() {
+                says.words = Some(tr_f!("Move to {name}", name = self.config.project_label(root)).into());
+            }
+        }
+        *self.sidebar.says.borrow_mut() = says;
         let mut looks = self.hook_looks(hook.as_ref(), cx);
         // A pane carried over the list would have a tab of its own: the list holds a gap open before the row that the tab would stand before (`pane_place.rs`).
         self.forget_pane_place();
