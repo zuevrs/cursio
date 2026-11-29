@@ -45,6 +45,12 @@ const BLANK: &str = "<!doctype html><meta charset=utf-8><meta name=color-scheme 
 /// The version that a page's scripts are told the browser is, in the way that Safari says it: a site that tells browsers by this word takes the page for Safari's own.
 const SAFARI: &str = "Version/18.0 Safari/605.1.15";
 
+/// The application name that a web view puts at the end of its user agent: the version in the way Safari says it (above), then this program and its own version, so that the user agent names
+/// who is asking and not only a browser that it is not (`Version/18.0 Safari/605.1.15 Cursio/0.1.0`).
+fn application_name(version: &str) -> String {
+    format!("{SAFARI} Cursio/{version}")
+}
+
 // The system's WebKit, linked as the other frameworks of the program are (and only by the build that shows native pages: no other carries it, and no web view is made by the link alone).
 #[cfg(feature = "native-browser")]
 #[link(name = "WebKit", kind = "framework")]
@@ -1171,7 +1177,7 @@ impl Page {
         let web = unsafe {
             let configuration: Retained<AnyObject> = msg_send![class(c"WKWebViewConfiguration")?, new];
             let _: () = msg_send![&*configuration, setWebsiteDataStore: &*self.store];
-            let _: () = msg_send![&*configuration, setApplicationNameForUserAgent: &*ns(SAFARI)];
+            let _: () = msg_send![&*configuration, setApplicationNameForUserAgent: &*ns(&application_name(env!("CARGO_PKG_VERSION")))];
             let controller: Option<Retained<AnyObject>> = msg_send![&*configuration, userContentController];
             if let Some(controller) = controller {
                 let _: () = msg_send![&*controller, addScriptMessageHandler: &*wire, contentWorld: &*self.world, name: &*ns(super::pick::HANDLER)];
@@ -1523,6 +1529,19 @@ impl Host for Page {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A page is told who asks as well as what it draws like (b4418): Safari's word first, so that a site that tells browsers by it draws the page as it does for Safari, and `Cursio/` with
+    /// the version after it, which is how Cursio names itself in every user agent. Logic only: the string that is handed to WebKit.
+    #[test]
+    fn the_application_name_of_a_web_view_says_safari_first_and_cursio_with_its_version_last() {
+        let name = application_name("1.2.3-alpha.4");
+        assert!(name.starts_with(SAFARI), "{name}");
+        assert!(name.ends_with(" Cursio/1.2.3-alpha.4"), "{name}");
+        assert_eq!(name, format!("{SAFARI} Cursio/1.2.3-alpha.4"), "nothing else is in it");
+        let now = application_name(env!("CARGO_PKG_VERSION"));
+        assert!(now.ends_with(&format!(" Cursio/{}", env!("CARGO_PKG_VERSION"))), "the version of this build is what a page is told: {now}");
+        assert_eq!(now.split(' ').count(), 3, "three tokens, one for Safari's version, one for Safari and one for Cursio, as a user agent is read: {now}");
+    }
 
     #[test]
     fn nobody_has_the_keyboard_when_the_window_itself_has_it_or_the_page_that_has_it_is_hidden() {
