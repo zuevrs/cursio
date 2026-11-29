@@ -29,9 +29,10 @@ fn the_pairs_are_found_as_they_were_with_the_letters_as_typed() {
     pairs::run("find kit, letters as typed", golden, &deviations, |pair| found(PLAIN, pair));
 }
 
+/// MENDED (b4368): a letter written as a letter and its mark apart is the one letter here as under the first switch, so the two Korean pairs (a syllable and its three jamo) are found now.
 #[test]
 fn the_pairs_are_found_as_they_were_where_capitals_count() {
-    let golden = "---------Y--Y------------------Y-----------YY-YYYYYYY--YY--";
+    let golden = "---------Y--Y------------------YYY---------YY-YYYYYYY--YY--";
     let deviations = [
         "ru_capital_for_small",
         "ru_small_for_capital",
@@ -54,8 +55,6 @@ fn the_pairs_are_found_as_they_were_where_capitals_count() {
         "vi_stacked_capital",
         "vi_stacked_apart_in_text",
         "vi_stacked_apart_in_query",
-        "ko_jamo_query_for_syllables",
-        "ko_syllable_query_for_jamo",
         "fullwidth_case",
         "dz_capital_for_titlecase",
         "roman_numeral_case",
@@ -67,17 +66,14 @@ fn the_pairs_are_found_as_they_were_where_capitals_count() {
     pairs::run("find kit, capitals count", golden, &deviations, |pair| found(CASE, pair));
 }
 
+/// MENDED (b4368): a letter written as a letter and its mark apart is the one letter here as under the first switch, so the short i with its breve (both ways), the Vietnamese letter with its two marks
+/// apart (both ways) and a Korean word written in jamo are found now. A syllable that is only the first of a longer word is still no whole word.
 #[test]
 fn the_pairs_are_found_as_they_were_where_the_words_stand_by_themselves() {
-    let golden = "YYY--Y---YYYY--YYY--Y-YYYYYYY-----Y---YY-Y-YY-YYYYYYY--YY--";
+    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYYYYY--YY---YY-Y-YY-YYYYYYY--YY--";
     let deviations = [
-        "ru_short_i_two_in_text",
-        "ru_short_i_two_in_query",
-        "vi_stacked_apart_in_text",
-        "vi_stacked_apart_in_query",
         "ko_syllable_prefix",
         "ko_jamo_query_for_syllables",
-        "ko_syllable_query_for_jamo",
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",
@@ -164,6 +160,99 @@ fn the_pairs_that_are_said_and_have_no_place_are_the_ones_with_a_letter_and_its_
         .map(|pair| pair.name)
         .collect();
     assert_eq!(bare, ["ru_short_i_two_in_text", "vi_stacked_apart_in_text", "ko_syllable_query_for_jamo"]);
+}
+
+/// The three ways that read letters one for one, which a letter and its mark apart must be read the same under (b4368).
+const WAYS: [(&str, Options); 3] = [("letters as typed", PLAIN), ("capitals count", CASE), ("a whole word", WORD)];
+
+/// Whether every place that `matcher` gives for `text` begins and ends between whole letters.
+fn places_are_whole_letters(matcher: &Matcher, text: &str) -> bool {
+    matcher.spans(text).iter().all(|place| crate::graphemes::is_edge(text, place.start) && crate::graphemes::is_edge(text, place.end))
+}
+
+/// A letter that is one character and the same letter written as a letter and its mark are one letter under every switch, not only the first (b4368): the words in one spelling say the text in the other,
+/// with the capital of the letter, with two marks on it (in either order) and for the short i of Cyrillic.
+#[test]
+fn a_letter_and_its_mark_apart_are_one_letter_under_every_way_the_words_are_read() {
+    // (the text, the words): the same case in both, so that the switch for capitals has nothing to refuse.
+    let same_letters = [
+        ("Cafe\u{301} noir", "Caf\u{e9}"),
+        ("Caf\u{e9} noir", "Cafe\u{301}"),
+        // A capital with its mark: `É` is one character or `E` and an acute.
+        ("E\u{301}cole", "\u{c9}cole"),
+        ("\u{c9}cole", "E\u{301}cole"),
+        // Two marks on one letter, written in either order (Unicode puts them in the one order): the Vietnamese `ệ`.
+        ("Vie\u{323}\u{302}t Nam", "Vi\u{1ec7}t Nam"),
+        ("Vie\u{302}\u{323}t Nam", "Vi\u{1ec7}t Nam"),
+        ("Vi\u{1ec7}t Nam", "Vie\u{323}\u{302}t Nam"),
+        ("Vi\u{1ec7}t Nam", "Vie\u{302}\u{323}t Nam"),
+        ("Vie\u{302}\u{323}t Nam", "Vie\u{323}\u{302}t Nam"),
+        // The short i of Cyrillic, small and capital, both ways.
+        ("\u{439}од", "\u{438}\u{306}од"),
+        ("\u{438}\u{306}од", "\u{439}од"),
+        ("\u{419}од", "\u{418}\u{306}од"),
+        ("\u{418}\u{306}од", "\u{419}од"),
+    ];
+    for (way, options) in WAYS {
+        for (text, words) in same_letters {
+            let matcher = Matcher::new(words, options);
+            assert!(matcher.says(text), "{way}: {text:?} says {words:?}");
+            assert!(places_are_whole_letters(&matcher, text), "{way}: the places of {words:?} in {text:?} are {:?}", matcher.spans(text));
+        }
+    }
+}
+
+/// The switch for capitals still counts them when the letter has a mark written apart: `É` is not `é`, and neither is the letter with a capital that is not its own.
+#[test]
+fn a_capital_with_its_mark_apart_is_still_a_capital_where_capitals_count() {
+    for (text, words) in [("E\u{301}cole", "\u{e9}cole"), ("e\u{301}cole", "\u{c9}cole"), ("\u{419}од", "\u{439}од"), ("\u{418}\u{306}од", "\u{439}од")] {
+        assert!(!Matcher::new(words, CASE).says(text), "capitals count: {text:?} does not say {words:?}");
+        // The other two ways make both small first, so they read the same letter.
+        for options in [PLAIN, WORD] {
+            assert!(Matcher::new(words, options).says(text), "{options:?}: {text:?} says {words:?}");
+        }
+    }
+}
+
+/// A match that would end between a letter and its mark, or begin at a mark, is none under any of the ways (b4368): `cafe` is not the first four letters of `cafe` and an acute, the base letter
+/// is not the letter with its two marks, and a mark by itself is not found in the letter it is on, in either spelling.
+#[test]
+fn a_match_that_would_cut_a_letter_from_its_mark_is_no_match() {
+    let cut = [
+        ("Cafe\u{301} noir", "Cafe"),
+        ("Caf\u{e9} noir", "Cafe"),
+        ("cafe\u{301}", "cafe"),
+        ("cafe\u{301}", "\u{301}"),
+        ("caf\u{e9}", "\u{301}"),
+        // Two marks on the letter: neither the bare letter nor the letter with one of them is the letter.
+        ("Vie\u{323}\u{302}t Nam", "Vie"),
+        ("Vie\u{323}\u{302}t Nam", "Vie\u{323}"),
+        ("Vie\u{323}\u{302}t Nam", "Vie\u{302}"),
+        ("Vi\u{1ec7}t Nam", "Vie"),
+        // A capital with its mark is not the bare capital.
+        ("E\u{301}cole", "Ecole"),
+        // The short i of Cyrillic is not the plain i.
+        ("\u{438}\u{306}х", "\u{438}"),
+        ("\u{439}х", "\u{438}"),
+    ];
+    for (way, options) in WAYS {
+        for (text, words) in cut {
+            let matcher = Matcher::new(words, options);
+            assert!(!matcher.says(text), "{way}: {text:?} says {words:?}");
+            assert!(matcher.spans(text).is_empty(), "{way}: {words:?} has a place in {text:?}: {:?}", matcher.spans(text));
+        }
+    }
+}
+
+/// Where a letter and its mark are written apart in one place of a line and the words are in another, the place that is lit is the words, whole: the line is not lit by a place that begins or ends in the middle of a letter.
+#[test]
+fn a_place_in_a_line_with_a_letter_apart_is_still_the_words_and_whole_letters() {
+    let text = "cafe\u{301} and a cafe";
+    for (way, options) in WAYS {
+        let matcher = Matcher::new("cafe", options);
+        assert!(matcher.says(text), "{way}");
+        assert_eq!(matcher.spans(text), vec![text.len() - 4..text.len()], "{way}: only the plain `cafe` at the end is a place");
+    }
 }
 
 /// Ten thousand lines (`pairs::entries`: the table's texts, numbered, and four that are long and hostile) read for each of the queries of the time bound, under each way the words are read,
