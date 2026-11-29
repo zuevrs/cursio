@@ -8560,4 +8560,4 @@ Sign in to it in a browser, then try again	Войдите в него в бра�
 Try again in a few minutes, or ask whoever runs this network	Повторите через несколько минут или спросите того, кто настраивает сеть
 {agent} could not be installed: the disk is full	{agent} не удалось установить: диск заполнен
 {agent} could not be installed: npm may not write to its folder	{agent} не удалось установить: npm не может записывать в свою папку
-Details name it; fix its permissions, then try again	Какая это папка, сказано в «Подробностях»; поправьте права на неё и повторите
+Fix its permissions (see Details), then try again	Поправьте права на неё (см. «Подробности») и повторите

@@ -31,10 +31,11 @@ pub fn line(who: &str, reason: Reason) -> String {
             tr!("Try again in a few minutes, or ask whoever runs this network"),
         ),
         Reason::DiskFull => (tr_f!("{agent} could not be installed: the disk is full", agent = who), tr!(super::errors_form::say::FREE_SPACE)),
-        // The folder that npm may not write to: npm's own words say which one, and are under `Details`.
+        // The folder that npm may not write to: npm's own words about it are under `Details` (the start that went on through `npx` keeps only the last lines that npm printed, which
+        // may not name the folder, so the line does not promise that they do).
         Reason::NoRight => (
             tr_f!("{agent} could not be installed: npm may not write to its folder", agent = who),
-            tr!("Details name it; fix its permissions, then try again"),
+            tr!("Fix its permissions (see Details), then try again"),
         ),
         Reason::TooSlow | Reason::Busy => return did_not_start_line(who),
     };
