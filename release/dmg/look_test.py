@@ -109,6 +109,10 @@ class Icon(unittest.TestCase):
         info = fileicon.finder_info()
         self.assertEqual(len(info), 32)
         self.assertEqual(struct.unpack(">H", info[8:10])[0], 0x0400)
+        # Mended to the new fact: the readme is shown by its words alone, so its info can also say that the extension is hidden, and then only that bit is added.
+        hidden = fileicon.finder_info(hide_extension=True)
+        self.assertEqual(len(hidden), 32)
+        self.assertEqual(struct.unpack(">H", hidden[8:10])[0], 0x0400 | 0x0010)
 
     def test_the_icon_that_is_kept_in_the_repository_is_a_picture_to_macos(self):
         path = os.path.join(HERE, "readme_icon.icns")
@@ -180,7 +184,6 @@ class Look(unittest.TestCase):
         for name in ("background.png", "background@2x.png"):
             shutil.copy(os.path.join(HERE, name), os.path.join(self.mount, ".background", name))
         os.mkdir(os.path.join(self.mount, "Cursio.app"))
-        os.symlink("/Applications", os.path.join(self.mount, "Applications"))
         with open(os.path.join(self.mount, "Read me first.txt"), "w") as handle:
             handle.write("read me")
 
@@ -197,13 +200,23 @@ class Look(unittest.TestCase):
         self.write()
         self.assertEqual(write_look.problems(self.layout, self.mount, "Cursio", None), [])
 
+    @unittest.skipUnless(fileicon.available(), "attributes are written on macOS")
+    def test_the_readme_is_shown_by_its_words_without_its_extension(self):
+        self.write()
+        info = fileicon.get_attribute(os.path.join(self.mount, "Read me first.txt"), fileicon.FINDER_INFO)
+        flags = struct.unpack(">H", info[8:10])[0]
+        self.assertTrue(flags & fileicon.EXTENSION_IS_HIDDEN, "Finder would show Read me first.txt")
+        self.assertTrue(flags & fileicon.HAS_CUSTOM_ICON, "and the icon of its own would be lost")
+
     def test_it_says_what_finder_will_read(self):
         self.write()
         with open(os.path.join(self.mount, ".DS_Store"), "rb") as handle:
             look = write_look.read_look(handle.read())
         window = self.layout["window"]
         self.assertEqual(look["window"], "{{%d, %d}, {%d, %d}}" % (window["x"], window["y"], window["width"], window["height"] + window["title_bar"]))
-        self.assertEqual((look["icon_size"], look["text_size"], look["background_type"]), (128.0, 13.0, 2))
+        # Mended: this pinned the old sizes (128 and 13); the store must say what the layout says, whatever that is.
+        self.assertEqual((look["icon_size"], look["text_size"], look["background_type"]), (float(self.layout["icon_size"]), float(self.layout["text_size"]), 2))
+        self.assertEqual(look["ground"], write_look.ground_of(self.layout))
         self.assertEqual(look["picture"]["path"], "/.background/background.png")
         self.assertEqual(look["items"], {name: {"x": at["x"], "y": at["y"]} for name, at in self.layout["items"].items()})
 
@@ -238,8 +251,11 @@ class Look(unittest.TestCase):
         wider["window"]["width"] += 20
         cases["the window is"] = (wider, "Cursio", None)
         moved = copy.deepcopy(self.layout)
-        moved["items"]["Applications"]["x"] += 10
-        cases["Applications stands at"] = (moved, "Cursio", None)
+        moved["items"]["Cursio.app"]["x"] += 10
+        cases["Cursio.app stands at"] = (moved, "Cursio", None)
+        paler = copy.deepcopy(self.layout)
+        paler["ground"] = "f0f0f0" if self.layout["ground"] != "f0f0f0" else "e0e0e0"
+        cases["the ground colour is"] = (paler, "Cursio", None)
         bigger = copy.deepcopy(self.layout)
         bigger["icon_size"] = 96
         cases["the icons are"] = (bigger, "Cursio", None)
@@ -304,7 +320,8 @@ class Look(unittest.TestCase):
         with open(os.path.join(folder, "extra.png"), "wb") as handle:
             handle.write(b"x")
         found = write_look.problems(self.layout, self.mount, "Cursio", None)
-        self.assertTrue(any("background@2x.png is 10 x 10 and the window needs 1320 x 800" in line for line in found), found)
+        window = self.layout["window"]
+        self.assertTrue(any("background@2x.png is 10 x 10 and the window needs %d x %d" % (2 * window["width"], 2 * window["height"]) in line for line in found), found)
         self.assertTrue(any("extra.png is not one of the picture's files" in line for line in found), found)
         with open(os.path.join(folder, "background.png"), "wb") as handle:
             handle.write(b"not a png")
@@ -328,11 +345,20 @@ class Look(unittest.TestCase):
         self.assertTrue(any("Read me first.txt has no icon of its own" in line for line in found), found)
         self.assertEqual(write_look.problems(self.layout, self.mount, "Cursio", None, lenient=True), [])
 
-    def test_a_missing_app_or_link_is_found(self):
+    def test_a_missing_app_is_found(self):
         self.write()
-        os.remove(os.path.join(self.mount, "Applications"))
+        os.rmdir(os.path.join(self.mount, "Cursio.app"))
         found = write_look.problems(self.layout, self.mount, "Cursio", None)
-        self.assertTrue(any("Applications is not in the image" in line for line in found), found)
+        self.assertTrue(any("Cursio.app is not in the image" in line for line in found), found)
+
+    def test_the_image_has_one_icon_and_no_link_to_applications(self):
+        # The app puts itself into Applications, so a link or an alias to that folder, which asks for a drag, has no place in the image.
+        self.assertEqual(sorted(self.layout["items"]), ["Cursio.app", "Read me first.txt"])
+        self.write()
+        os.symlink("/Applications", os.path.join(self.mount, "Applications"))
+        found = write_look.problems(self.layout, self.mount, "Cursio", None)
+        self.assertTrue(any("Applications is in the image and the layout has no place for it" in line for line in found), found)
+        self.assertEqual(write_look.problems(self.layout, self.mount, "Cursio", None, lenient=True), [])
 
 
 if __name__ == "__main__":

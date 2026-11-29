@@ -37,13 +37,17 @@ PICTURES = (".background/background.tiff", ".background/background.png")
 # What may stand in the picture's folder, and the hidden things that a volume or the look itself puts at the top of the image.
 PICTURE_FILES = ("background.png", "background@2x.png", "background.tiff")
 HIDDEN_OK = (".background", ".DS_Store", ".VolumeIcon.icns", ".fseventsd", ".Trashes", ".Spotlight-V100", ".TemporaryItems", ".DocumentRevisions-V100")
-# The ground of the picture (Cursio Dark's 131313), as the colour Finder shows where no picture reaches.
-GROUND = 0x13 / 255.0
 
 
 def load_layout(path=LAYOUT):
     with open(path) as handle:
         return json.load(handle)
+
+
+def ground_of(layout):
+    """The layout's ground colour as the three floats of Finder's view options: what Finder shows where the picture does not reach."""
+    text = layout["ground"].lstrip("#")
+    return tuple(int(text[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
 
 
 def window_bounds(layout):
@@ -85,12 +89,13 @@ def records(layout, mount, volume, app):
         "SidebarWidth": 180,
         "WindowBounds": window_bounds(layout),
     }
+    red, green, blue = ground_of(layout)
     icvp = {
         "viewOptionsVersion": 1,
         "backgroundType": 2,
-        "backgroundColorRed": GROUND,
-        "backgroundColorGreen": GROUND,
-        "backgroundColorBlue": GROUND,
+        "backgroundColorRed": red,
+        "backgroundColorGreen": green,
+        "backgroundColorBlue": blue,
         "backgroundImageAlias": alias,
         "gridOffsetX": 0.0,
         "gridOffsetY": 0.0,
@@ -117,8 +122,8 @@ def records(layout, mount, volume, app):
 
 
 def set_icons(layout, mount):
-    """Gives each item that the layout has an icon for (`icons`) that icon; returns a line for each one that could not be given, which are
-    not a reason to stop: the item then shows Finder's own icon."""
+    """Gives each item that the layout has an icon for (`icons`) that icon, and has it shown by its words alone (`Read me first`, not `Read me first.txt`);
+    returns a line for each one that could not be given, which are not a reason to stop: the item then shows Finder's own icon."""
     failed = []
     if not fileicon.available():
         return failed
@@ -128,7 +133,7 @@ def set_icons(layout, mount):
             continue
         try:
             with open(os.path.join(HERE, file), "rb") as handle:
-                fileicon.set_custom_icon(target, handle.read())
+                fileicon.set_custom_icon(target, handle.read(), hide_extension=True)
         except OSError as why:
             failed.append("%s keeps Finder's own icon: %s" % (name, why))
     return failed
@@ -146,6 +151,7 @@ def read_look(data):
         out["icon_size"] = view.get("iconSize")
         out["text_size"] = view.get("textSize")
         out["background_type"] = view.get("backgroundType")
+        out["ground"] = (view.get("backgroundColorRed"), view.get("backgroundColorGreen"), view.get("backgroundColorBlue"))
         if "backgroundImageAlias" in view:
             alias = macalias.parse(view["backgroundImageAlias"])
             out["picture"] = {"name": alias.get("unicode_name") or alias["file_name"], "volume": alias["volume_name"],
@@ -177,6 +183,9 @@ def problems(layout, mount, volume, app, lenient=False):
     if look.get("icon_size") != float(layout["icon_size"]) or look.get("text_size") != float(layout["text_size"]):
         found.append("the icons are %s with text %s and should be %s with text %s"
                      % (look.get("icon_size"), look.get("text_size"), layout["icon_size"], layout["text_size"]))
+    ground = look.get("ground")
+    if ground is None or any(had is None or abs(had - want) > 1e-6 for had, want in zip(ground, ground_of(layout))):
+        found.append("the ground colour is %s and should be %s" % (ground, ground_of(layout)))
     if look.get("background_type") != 2 or "picture" not in look:
         found.append(".DS_Store names no background picture")
     else:
