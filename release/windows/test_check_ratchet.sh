@@ -220,13 +220,17 @@ log_lacks "check: headless has no stand-ins" "RC=/" "DA=true"
 case_ "check: its output ends with the line ratchet.sh reads" 0 "cargo-exit=101 errors=3 files=2" tail -n 1 "$tmp/win/windows-headless.txt"
 case_ "check: the output has what cargo printed" 0 "src/b.rs:30:9: error: cannot find macro" cat "$tmp/win/windows-headless.txt"
 
-case_ "check: window has neither --no-default-features nor --tests" 101 "window 3 2" fake_check window "$tmp/three.txt" 101
-log_has "check: window has no feature flag, runs with the resource stand-in and debug assertions" "ARGS check --locked --release --target x86_64-pc-windows-msvc --keep-going --message-format short" "RC=$stub " "DA=true"
+# Mended to the new fact (the window shapes leave the Luau engine out: it is a default feature, and a Mac has no C++ compiler for the target): the
+# defaults are off and the window is asked for by name, where the shape used to ask for no flag at all.
+case_ "check: window prints ONE line, SHAPE ERRORS FILES, and keeps cargo's status" 101 "window 3 2" fake_check window "$tmp/three.txt" 101
+log_has "check: window has no default features and no Luau engine (the window by name), runs with the resource stand-in and debug assertions" "ARGS check --locked --release --no-default-features --features gui --target x86_64-pc-windows-msvc --keep-going --message-format short" "RC=$stub " "DA=true"
+case_ "check: --dry-run of window says the same flags and runs nothing" 0 "command:    cargo check --locked --release --no-default-features --features gui --target x86_64-pc-windows-msvc" env CARGO_TARGET_DIR="$tmp/target" WIN_SYSROOT="$tmp/sysroot" "$check" --dry-run window
 case_ "check: tests" 101 "tests 3 2" fake_check tests "$tmp/three.txt" 101
 log_has "check: tests runs cargo with --no-default-features --tests" "ARGS check --locked --release --no-default-features --tests --target"
 log_lacks "check: tests has no stand-ins" "RC=/" "DA=true"
 case_ "check: offscreen" 101 "offscreen 3 2" fake_check offscreen "$tmp/three.txt" 101
-log_has "check: offscreen runs cargo with --features offscreen and the stand-ins" "ARGS check --locked --release --features offscreen --target" "RC=$stub " "DA=true"
+# Mended to the new fact, as the window above: offscreen is the window with the scripted harness, and has no Luau engine either.
+log_has "check: offscreen runs cargo with --no-default-features --features offscreen and the stand-ins" "ARGS check --locked --release --no-default-features --features offscreen --target" "RC=$stub " "DA=true"
 log_has "check: WIN_SYSROOT becomes the sysroot of rustc" "RF=--sysroot=$tmp/sysroot"
 
 case_ "check: a cargo that failed with no counted error says FAILED, not 0, and its status" 101 "headless FAILED 0" fake_check headless "$tmp/nolines.txt" 101
@@ -260,10 +264,10 @@ case_ "check: and the first target keeps the folder it always had, to the letter
 mkdir -p "$tmp/sysroot_arm/lib/rustlib/$arm/lib"
 case_ "check: a sysroot that holds only the x64 library is refused for Arm64 with the target's name" 2 "has no lib/rustlib/$arm" env WIN_TARGET=$arm CARGO_TARGET_DIR="$tmp/target" WIN_SYSROOT="$tmp/sysroot" "$check" window
 case_ "check: --dry-run for Arm64 names the target, the resource stand-in of that target and the command" 0 "RC_aarch64_pc_windows_msvc: $stub" env WIN_TARGET=$arm CARGO_TARGET_DIR="$tmp/target" WIN_SYSROOT="$tmp/sysroot_arm" "$check" --dry-run window
-case_ "check: and the command asks cargo for that target" 0 "command:    cargo check --locked --release --target $arm --keep-going --message-format short" env WIN_TARGET=$arm CARGO_TARGET_DIR="$tmp/target" WIN_SYSROOT="$tmp/sysroot_arm" "$check" --dry-run window
+case_ "check: and the command asks cargo for that target, with no Luau engine as the x64 window has none" 0 "command:    cargo check --locked --release --no-default-features --features gui --target $arm --keep-going --message-format short" env WIN_TARGET=$arm CARGO_TARGET_DIR="$tmp/target" WIN_SYSROOT="$tmp/sysroot_arm" "$check" --dry-run window
 case_ "check: and says the text goes to the folder of that target" 0 "output:     $tmp/target/windows-check-$arm/windows-window.txt" env -u WIN_OUT WIN_TARGET=$arm CARGO_TARGET_DIR="$tmp/target" WIN_SYSROOT="$tmp/sysroot_arm" "$check" --dry-run window
 case_ "check: Arm64 window with the stand-in cargo prints the one line and keeps cargo's status" 101 "window 3 2" fake_check window "$tmp/three.txt" 101 WIN_TARGET=$arm WIN_SYSROOT="$tmp/sysroot_arm"
-log_has "check: cargo is asked for Arm64, with the Arm64 resource stand-in and debug assertions" "ARGS check --locked --release --target $arm --keep-going --message-format short" "RCA=$stub" "DA=true"
+log_has "check: cargo is asked for Arm64, with the Arm64 resource stand-in and debug assertions" "ARGS check --locked --release --no-default-features --features gui --target $arm --keep-going --message-format short" "RCA=$stub" "DA=true"
 case_ "check: the output of Arm64 says its target in the last line" 0 "shape=window target=$arm cargo-exit=101 errors=3 files=2" tail -n 1 "$tmp/win/windows-window.txt"
 # ratchet.sh asks `check.sh out-dir` when it is not told where to read, so the same WIN_TARGET sends it to the Arm64 folder, with a numbers file of its own
 make_out "$tmp/target/windows-check-$arm" window 101 5

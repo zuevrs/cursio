@@ -17,7 +17,7 @@ Windows image's files (the zip, the installer's script, the scenes and the proof
 | `test_scan_scripts.py` | 12 cases of the tool above on made-up scripts: `python release/windows/test_scan_scripts.py` |
 | `rr.sh` | Runs scripts of the e2e suite on the PC from Git Bash, each in a throwaway home with stand-in agents and none of the person's variables, and copies the pictures and texts back (written, not run; see "The loop with the PC") |
 | `rc-stub.sh` | A stand-in resource compiler, so that the window shapes can be checked on a Mac (see below) |
-| `test_check_ratchet.sh` | 69 cases that try the three scripts above on made-up text and a stand-in `cargo`; run by hand, `bash release/windows/test_check_ratchet.sh` |
+| `test_check_ratchet.sh` | 70 cases that try the three scripts above on made-up text and a stand-in `cargo`; run by hand, `bash release/windows/test_check_ratchet.sh` |
 | `GATE.md` | How the Windows check runs in CI and by hand, how its numbers are lowered, and what each repository variable of the Windows CI does |
 | `setup_pc.ps1` | Makes the small Windows 11 PC ready; [../../docs/WINDOWS_PC.md](../../docs/WINDOWS_PC.md) says how |
 | `package.ps1` | Makes the unsigned zip of Cursio for Windows: `cursio-VERSION-windows-x64.zip` and its `.sha256` (see "The Windows image" below) |
@@ -38,9 +38,9 @@ The workflow is `.github/workflows/windows.yml`. The tables of places that build
 | Shape | Cargo flags | What it checks | In the ratchet |
 | --- | --- | --- | --- |
 | `headless` | `--no-default-features` | The session server that runs on a computer with no window | yes |
-| `window` | none | The app: the window and everything under it | yes |
+| `window` | `--no-default-features --features gui` | The app: the window and everything under it, but the Luau engine (below) | yes |
 | `tests` | `--no-default-features --tests` | The test code, which is built for Windows too: held at 0 errors since fix181 (the third number of the file counts ignored tests, not errors) | yes |
-| `offscreen` | `--features offscreen` | The app with the scripted harness and PNG output | no: by hand |
+| `offscreen` | `--no-default-features --features offscreen` | The app with the scripted harness and PNG output, but the Luau engine (below) | no: by hand |
 
 On the base these were measured (commit `1166987c2`, which is the base `2a0eb0cfa` and the new files of this folder, nothing of the
 app changed): `headless` 404 errors in 68 files, `window` 424 in 78, `tests` 843 in 196, `offscreen` 424 in the same 78 files as
@@ -66,6 +66,10 @@ expect a Windows machine, and without a stand-in the check would stop in a build
 
 Neither stand-in lets an error of ours pass. They only take away two failures that are the machine's and not the code's. Run them on
 a Windows host and neither is needed: the real tools are there.
+
+## Why the window shapes leave the Luau engine out
+
+The engine that runs the plugins of Luau code (`mlua`, the feature `luau`) is C++: its build script compiles Luau with the C++ compiler of the target, and for `x86_64-pc-windows-msvc` on a Mac or a Linux machine that compiler cannot find the standard headers (`string.h`, `algorithm`, `climits`), so a check from such a machine stopped in the build script with no error of ours to count (`cargo failed (exit 101)`, which `ratchet.sh` refuses to read as 0). `luau` is therefore a default feature and is not part of `gui`, and the two shapes with a window turn the defaults off and ask for the window by name, as the table above says. What these shapes no longer read is the engine's own code (`luau_host`, `luau_window`, the part of `plugin_check` that runs code) and the window's half that starts it (`src/workspace/luau_half.rs`, which in this build starts nothing); a Windows machine with the MSVC tools reads all of it with the default features (`cargo check --locked --release`, the step `Check, with the window` of the job `windows` in `.github/workflows/windows.yml`).
 
 ## Where the Windows standard library comes from
 
@@ -105,6 +109,7 @@ WIN_TARGET=aarch64-pc-windows-msvc WIN_SYSROOT=FOLDER CARGO_TARGET_DIR=/an/absol
 
 - What fails only at link time or at run time. `cargo check` stops after type checking.
 - Code that is under `cfg(not(windows))` or `cfg(unix)`. That code is skipped, and that is the point of the Windows work.
+- The Luau engine and the code that runs plugins of Luau: the window shapes are built without the feature `luau` ("Why the window shapes leave the Luau engine out" says why and where it is read).
 - What builds and is wrong on Windows without a word: a `/`, a read of `HOME`, a child with no console. That is
   `src/win_rules/tests.rs` for the thirteen kinds it counts, and the list in `docs/WINDOWS.md` for the rest.
 - A dependency that has no Windows version or needs a Windows host to build. Apart from the two above, this base had none.

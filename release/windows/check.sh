@@ -3,10 +3,12 @@
 # Windows machine. CI and a person's own run both run THIS script, so they all count the same lines.
 #
 #   release/windows/check.sh headless     the session server and every `cursio ...` verb (--no-default-features)
-#   release/windows/check.sh window       the app with its window (default features), with the two stand-ins of rc-stub.sh and README.md
+#   release/windows/check.sh window       the app with its window, and without the Luau engine (--no-default-features --features gui), with the
+#                                         two stand-ins of rc-stub.sh and README.md
 #   release/windows/check.sh tests        the test code of the headless shape (--no-default-features --tests)
-#   release/windows/check.sh offscreen    the shape the e2e scripts run on (--features offscreen), with the same stand-ins; it measures the
-#                                         same as `window` (README.md), so it is run by hand and is not a line of CI or of the ratchet
+#   release/windows/check.sh offscreen    the shape the e2e scripts run on, again without the Luau engine (--no-default-features --features
+#                                         offscreen), with the same stand-ins; it measures the same as `window` (README.md), so it is run by
+#                                         hand and is not a line of CI or of the ratchet
 #   release/windows/check.sh count FILE   count an output that was written before: prints `ERRORS FILES STATUS`
 #   release/windows/check.sh out-dir      print the folder where the outputs are written (ratchet.sh asks it)
 #   release/windows/check.sh --dry-run SHAPE   say what would run, run nothing
@@ -126,15 +128,21 @@ esac
 SHAPE=${1:-}
 [ $# -eq 1 ] || die 2 "usage: check.sh headless|window|tests|offscreen   (check.sh --help says the rest)"
 
-# The shape: cargo's features, and whether the two stand-ins are needed (the window's build scripts and its renderer).
+# The shape: cargo's features, and whether the two stand-ins are needed (the window's build scripts and its renderer). The two shapes with a
+# window leave the Luau engine out: `luau` is a default feature (Cargo.toml), so the defaults are off and the window is asked for by name. The
+# engine is C++, its build script asks the C++ compiler of the target for the headers of Windows, and a Mac or a Linux machine has none: the
+# check would stop there with no error of ours to count (README.md says what the shapes no longer read).
 features=()
 stubs=0
 case "$SHAPE" in
   headless) features=(--no-default-features) ;;
-  window) stubs=1 ;;
+  window)
+    features=(--no-default-features --features gui)
+    stubs=1
+    ;;
   tests) features=(--no-default-features --tests) ;;
   offscreen)
-    features=(--features offscreen)
+    features=(--no-default-features --features offscreen)
     stubs=1
     ;;
   *) die 2 "unknown shape '$SHAPE': it is headless, window, tests or offscreen" ;;
