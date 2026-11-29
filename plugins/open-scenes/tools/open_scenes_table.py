@@ -43,9 +43,9 @@ def scenes(e, frames_of):
 
         return Scene(id, name, "plotter-tide.ts", function, look, 14, [
             Part("paper", ~(ink | pen), 0.25),
-            Part("lines-a", ink & phased(None, 0.0, 1 / 3), 0.7, motion=drawn(104), kind="pulse", what="a third of the lines are drawn, held and rubbed out", anim=("ink-e", "ink-g")),
-            Part("lines-b", ink & phased(None, 1 / 3, 2 / 3), 0.7, motion=drawn(130), kind="pulse", what="the second third, on a longer loop, so the three are not in step", anim=("ink-w", "ink-f")),
-            Part("lines-c", ink & phased(None, 2 / 3, 1.01), 0.7, motion=drawn(150), kind="pulse", what="the last third, the longest loop", anim=("ink-i", "ink-j")),
+            Part("lines-a", ink & phased(None, 0.0, 1 / 3), 0.7, motion=drawn(104), kind="pulse", what="a third of the lines are drawn, held and rubbed out", anim=("plotter-tide.ts:300",)),
+            Part("lines-b", ink & phased(None, 1 / 3, 2 / 3), 0.7, motion=drawn(130), kind="pulse", what="the second third, on a longer loop, so the three are not in step", anim=("plotter-tide.ts:300",)),
+            Part("lines-c", ink & phased(None, 2 / 3, 1.01), 0.7, motion=drawn(150), kind="pulse", what="the last third, the longest loop", anim=("plotter-tide.ts:300",)),
         ], leave=pen, note="a line fades in and out as a whole and is not drawn along its length by the pen, whose dot is not shown; the tide's shift of 5 to 17 units is left out")
 
     out.append(plotter("plotter-tide", "Plotter Tide (light)", "plotterTideSvg", "light"))
@@ -202,8 +202,8 @@ def scenes(e, frames_of):
     out.append(Scene("koi-mosaic", "Koi Mosaic (light)", "koi-mosaic.ts", "koiMosaicSvg", "light", 69, [
         Part("water", tops(2, (4, 15)), 0.25),
         Part("swell", tops(3), 0.25, motion=sway(67, (-50.0, -16.0), (60.0, 22.0)), kind="drift", what="the broad swells of light on the water slide a hundred and ten units and back", anim=("swell",)),
-        Part("ripples-a", tops((16, 47)) & rings_a, 0.4, rest=0.0, css=".ring{opacity:1}", motion=stops_of(36, e.opacities(frames_of("koi-mosaic.ts", "koiMosaicSvg"), "slow0")), kind="pulse", what="the first rings of the ripples light and fade", anim=("slow0", "turn0")),
-        Part("ripples-b", tops((16, 47)) & rings_b, 0.4, rest=0.0, css=".ring{opacity:1}", motion=stops_of(36, e.opacities(frames_of("koi-mosaic.ts", "koiMosaicSvg"), "slow2")), kind="pulse", what="the outer rings, a little later", anim=("slow2", "turn2")),
+        Part("ripples-a", tops((16, 47)) & rings_a, 0.4, rest=0.0, css=".ring{opacity:1}", motion=stops_of(36, e.opacities(frames_of("koi-mosaic.ts", "koiMosaicSvg"), "slow0")), kind="pulse", what="the first rings of the ripples light and fade", anim=("koi-mosaic.ts:407",)),
+        Part("ripples-b", tops((16, 47)) & rings_b, 0.4, rest=0.0, css=".ring{opacity:1}", motion=stops_of(36, e.opacities(frames_of("koi-mosaic.ts", "koiMosaicSvg"), "slow2")), kind="pulse", what="the outer rings, a little later", anim=("koi-mosaic.ts:407",)),
         Part("koi-right", koi & e.delays(-90.0, -30.0), 0.7, motion=along(80, (-30.0, 300.0)), kind="crossing", what="the koi along the right edge swims down it, fading in and out at the ends", anim=("swim",)),
         Part("koi-left", koi & e.delays(-1000.0, -130.0), 0.7, motion=along(80, (-20.0, -300.0)), kind="crossing", what="the koi at the left edge swims up it, coming in from below", anim=("swim",)),
         Part("pads", tops((51, 65)), 0.7),
