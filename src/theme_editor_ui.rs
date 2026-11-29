@@ -114,6 +114,9 @@ const NOTE_HEIGHT: f32 = 16.0;
 /// The line over the buttons keeps its height too.
 const LINE_HEIGHT: f32 = 22.0;
 
+/// What the sheet asks when it is left with a change that was not saved (b4268).
+const LEAVE_QUESTION: &str = tr_const!("Discard unsaved theme changes?");
+
 pub struct ThemeEditorView {
     focus: FocusHandle,
     theme: Theme,
@@ -141,6 +144,8 @@ pub struct ThemeEditorView {
     /// The place of the walk of made-up names (`theme::names`) that the dice at the end of the name's field comes to at its next press.
     dice: usize,
     scroll: ScrollHandle,
+    /// Whether the sheet asks `Discard unsaved theme changes?`: a way out was pressed while there was a change that was not saved (b4268). Typing is the answer Keep editing.
+    asking: bool,
     _typing: Vec<Subscription>,
 }
 
@@ -182,6 +187,7 @@ impl ThemeEditorView {
             hold: Pick { l: 0.5, c: 0.0, h: 0.0 },
             seen: Default::default(),
             scroll: ScrollHandle::new(),
+            asking: false,
             _typing: typing,
         };
         window.focus(&view.focus, cx);
@@ -207,6 +213,8 @@ impl ThemeEditorView {
     /// Something was typed in a field: the draft reads every field again, and the window is asked to wear the colours when they are different.
     fn typed(&mut self, cx: &mut Context<Self>) {
         self.refusal = None;
+        // A person who types again has answered the question: Keep editing.
+        self.asking = false;
         let name = self.name.read(cx).text().to_string();
         if name != self.draft.name() {
             self.draft.set_name(&name);
@@ -374,9 +382,37 @@ impl ThemeEditorView {
         self.revert(window, cx);
     }
 
+    /// Every way out of the sheet (the cross, Close, Escape, the key that closes a pane) comes here: the sheet goes at once where nothing was changed since it opened, and asks first where
+    /// something was (b4268). A way out pressed again while the question is open is not an answer to it.
+    fn leave(&mut self, cx: &mut Context<Self>) {
+        if self.draft.changed() {
+            self.asking = true;
+            cx.notify();
+        } else {
+            cx.emit(ThemeEditorEvent::Close);
+        }
+    }
+
+    /// Keep editing: the question is put away and everything stays where it was.
+    fn keep_editing(&mut self, cx: &mut Context<Self>) {
+        self.asking = false;
+        cx.notify();
+    }
+
+    /// Discard: the sheet goes, and the window is put back in the look it wore (the shell does that on `Close`). Nothing was written.
+    fn discard(&mut self, cx: &mut Context<Self>) {
+        self.asking = false;
+        cx.emit(ThemeEditorEvent::Close);
+    }
+
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         if event.keystroke.key.as_str() == "escape" {
-            cx.emit(ThemeEditorEvent::Close);
+            // Escape on the question is Keep editing, as it is the way out of everything else that asks.
+            if self.asking {
+                self.keep_editing(cx);
+            } else {
+                self.leave(cx);
+            }
             cx.stop_propagation();
         }
     }
@@ -415,6 +451,9 @@ impl ThemeEditorView {
         out.push_str(&format!("  family: {}\n", self.draft.family().name().to_lowercase()));
         out.push_str(&format!("  hard to read: {}\n", if self.draft.hard_to_read() { "yes" } else { "no" }));
         out.push_str(&format!("  changed: {}\n", if self.draft.changed() { "yes" } else { "no" }));
+        if self.asking {
+            out.push_str(&format!("  asking: {}\n", tr!(LEAVE_QUESTION)));
+        }
         if let Some(refusal) = &self.refusal {
             out.push_str(&format!("  save says: {refusal}\n"));
         }
@@ -436,11 +475,12 @@ impl ThemeEditorView {
             .when_some(said, |note, (said, _)| note.child(said))
     }
 
-    /// The line over the buttons: why Save wrote nothing (in the colour of a refusal), or else that some text is hard to read (in the colour of a warning,
-    /// and Save still saves). It keeps its height when it has nothing to say, so that the buttons do not move as a colour is typed, and a refusal that
-    /// needs two lines makes it taller.
+    /// The line over the buttons: the question that the sheet asks before it goes with a change that was not saved (in the colour of the text, b4268), or why Save wrote nothing (in the
+    /// colour of a refusal), or else that some text is hard to read (in the colour of a warning, and Save still saves). It keeps its height when it has nothing to say, so that the
+    /// buttons do not move as a colour is typed, and a refusal that needs two lines makes it taller.
     fn footer_line(&self) -> Div {
         let (said, tone) = match &self.refusal {
+            _ if self.asking => (Some(SharedString::from(tr!(LEAVE_QUESTION))), self.theme.text),
             Some(refusal) => (Some(refusal.clone()), self.theme.danger),
             None if self.draft.hard_to_read() => (Some(SharedString::from(tr!(edit::HARD_TO_READ))), self.theme.warn),
             None => (None, self.theme.warn),
@@ -454,6 +494,47 @@ impl ThemeEditorView {
             .text_size(px(12.0))
             .text_color(tone)
             .when_some(said, |line, said| line.child(said))
+    }
+
+    /// The buttons of the footer at rest: Revert, Close and Save.
+    fn buttons(&self, changed: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = self.theme;
+        vec![
+            named(
+                widgets::button("theme-editor-revert", tr!("Revert"), Kind::Quiet, theme)
+                    .disabled(!changed)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.revert(window, cx))),
+                || "theme-editor-revert".to_string(),
+            )
+            .into_any_element(),
+            named(
+                widgets::button("theme-editor-close", tr!("Close"), Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.leave(cx))),
+                || "theme-editor-close".to_string(),
+            )
+            .into_any_element(),
+            named(
+                widgets::button("theme-editor-save", tr!("Save"), Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save(cx))),
+                || "theme-editor-save".to_string(),
+            )
+            .into_any_element(),
+        ]
+    }
+
+    /// The two answers to the question that is asked before the sheet goes with a change that was not saved (b4268): Discard, and Keep editing, which is the one that is lit.
+    fn leave_buttons(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = self.theme;
+        vec![
+            named(
+                controls::destructive_button("theme-editor-discard", tr!("Discard"), false, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.discard(cx))),
+                || "theme-editor-discard".to_string(),
+            )
+            .into_any_element(),
+            named(
+                widgets::button("theme-editor-keep", tr!("Keep editing"), Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keep_editing(cx))),
+                || "theme-editor-keep".to_string(),
+            )
+            .into_any_element(),
+        ]
     }
 
     /// A field in its well: a click puts the keyboard in it, and the keyboard being there is seen.
@@ -760,6 +841,11 @@ impl Render for ThemeEditorView {
             .pt(px(top))
             .px(px(MARGIN))
             .on_key_down(cx.listener(Self::key_down))
+            // The key that closes a pane is a way out of the sheet like the others: it asks where a change was not saved, and is no answer to the question (b4268).
+            .on_action(cx.listener(|this, _: &crate::actions::ClosePane, _, cx| {
+                this.leave(cx);
+                cx.stop_propagation();
+            }))
             .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
             .child(
                 widgets::card(theme)
@@ -805,8 +891,7 @@ impl Render for ThemeEditorView {
                                     ),
                             )
                             .child(named(
-                                round_button("theme-editor-x", assets::CLOSE, theme, 28.0)
-                                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ThemeEditorEvent::Close))),
+                                round_button("theme-editor-x", assets::CLOSE, theme, 28.0).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.leave(cx))),
                                 || "theme-editor-x".to_string(),
                             )),
                     )
@@ -823,22 +908,7 @@ impl Render for ThemeEditorView {
                             .items_center()
                             .justify_end()
                             .gap(px(10.0))
-                            .child(named(
-                                widgets::button("theme-editor-revert", tr!("Revert"), Kind::Quiet, theme)
-                                    .disabled(!changed)
-                                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.revert(window, cx))),
-                                || "theme-editor-revert".to_string(),
-                            ))
-                            .child(named(
-                                widgets::button("theme-editor-close", tr!("Close"), Kind::Secondary, theme)
-                                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ThemeEditorEvent::Close))),
-                                || "theme-editor-close".to_string(),
-                            ))
-                            .child(named(
-                                widgets::button("theme-editor-save", tr!("Save"), Kind::Primary, theme)
-                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save(cx))),
-                                || "theme-editor-save".to_string(),
-                            )),
+                            .children(if self.asking { self.leave_buttons(cx) } else { self.buttons(changed, cx) }),
                     ),
             )
     }
@@ -854,3 +924,6 @@ mod ansi_window_tests;
 mod picker_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod dice_window_tests;
+// Leaving the sheet with a change that was not saved asks first (b4268).
+#[cfg(all(test, feature = "offscreen"))]
+mod leave_window_tests;
