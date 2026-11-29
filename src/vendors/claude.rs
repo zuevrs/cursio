@@ -244,8 +244,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     // (`claude-0.99.0-handshake.jsonl`). No command of the program prints its models.
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::OneShot,
-    // The commands of Claude Code's own screen, as it spells them: the common list has `plugins` and `memories`, and its screen says `plugin` and `memory`. None runs in a Thread
-    // but `/btw`, which the window's own side answers first (`Builtin::Side`).
+    // The commands of Claude Code's own screen, as it spells them: the common list has `plugins` and `memories`, and its screen says `plugin` and `memory`. A name of this list that
+    // the adapter also advertises is the adapter's: it runs in a Thread and is a row of the `/` menu like any name it advertises (`Talk::has`). So it does for `color`, `focus` and
+    // `reload-plugins`, which it advertised before 0.113.0, and for `plugin`, which it advertises since (it answers `/plugin`, `/plugins` and `/marketplace` itself). Every other name
+    // here is a door to the screen once something is typed. `/btw` is not on the list: the window's own side answers it first (`Builtin::Side`).
     screen_only: &[
         "artifacts", "autofix-pr", "background", "brief", "bug", "cd", "cloud-plugins", "color", "copy", "daemon", "design-login", "desktop",
         "exit", "export", "feedback", "focus", "help", "ide", "install", "install-github-app", "loops", "memory", "mobile", "passes", "plugin",
