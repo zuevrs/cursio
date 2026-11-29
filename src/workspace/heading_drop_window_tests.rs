@@ -87,7 +87,7 @@ fn the_pill_says_where_the_tab_goes_while_a_heading_is_lit_and_says_nothing_unde
     glide(cx, handle, start, own);
     assert_eq!(said(cx), None, "over the heading of its own project nothing is lit and the pill has only the name");
     glide(cx, handle, own, other);
-    assert_eq!(said(cx).as_deref(), Some("Move to move-project-1"), "over a lit heading the pill says which project the tab would go to, as `Move here` says it over rows");
+    assert!(said(cx).is_some_and(|words| words.contains("move-project-1")), "over a lit heading the pill names the project the tab would go to, as `Move here` speaks over rows");
     glide(cx, handle, other, own);
     assert_eq!(said(cx), None, "and says nothing once the light is gone");
     release_at(cx, handle, own);

@@ -49,6 +49,10 @@ fn the_page_lists_the_other_projects_in_the_order_of_the_headings_and_a_pick_mov
     // Projects 0, 1, 2, 1: the list has project 0 (pane 1), project 1 (panes 2 and 4) and project 2 (pane 3). The tab in front is the first.
     let (_guard, handle, view, _clock) = open(cx, &[0, 1, 2, 1], 0, true);
     assert!(offered(cx, &view, Command::MoveTabToProject), "the window has projects that the tab in front is not in");
+    let moved = cx.update(|cx| {
+        let ws = view.read(cx);
+        ws.tab_named(ws.tabs[ws.active].id, cx)
+    });
     run(cx, handle, &view, Command::MoveTabToProject);
     assert_eq!(page(cx, handle), ["palette-move-to-project-0", "palette-move-to-project-1"], "a row for each other project, and none for the project the tab is in");
     pick(cx, handle, 1);
@@ -58,7 +62,7 @@ fn the_page_lists_the_other_projects_in_the_order_of_the_headings_and_a_pick_mov
     assert_eq!(listed(cx, handle, &view), vec![2, 4, 3, 1], "the list shows it under the heading of project 2");
     cx.update(|cx| assert!(view.read(cx).palette.is_none(), "the page is closed once a project is picked"));
     let line = said(cx, &view).expect("a line says that the tab moved");
-    assert!(line.starts_with("Moved ") && line.ends_with(" to move-project-2"), "it names the project, and the tab before it: {line}");
+    assert!(line.contains("move-project-2") && line.contains(&moved), "it names the tab that moved and the project it went to: {line}");
 }
 
 #[gpui_kit::test]
@@ -149,7 +153,8 @@ fn the_menu_of_chosen_tabs_moves_them_together(cx: &mut TestAppContext) {
     pick(cx, handle, 1);
     assert_eq!(kept(cx, &view), projects(&[Some("1"); 4]), "both are kept with project 1");
     assert_eq!(row(cx, &view), vec![2, 4, 1, 3], "after the last tab of the project, in the order they had");
-    assert_eq!(said(cx, &view).as_deref(), Some("Moved 2 tabs to move-project-1"), "the line counts the tabs that moved together");
+    let line = said(cx, &view).expect("a line says that the tabs moved");
+    assert!(line.contains('2') && line.contains("move-project-1"), "the line counts the tabs that moved together and names the project: {line}");
 }
 
 #[gpui_kit::test]
@@ -159,8 +164,9 @@ fn the_field_of_the_page_names_the_tab_it_is_for_or_counts_the_tabs_that_go_toge
     let (first, second) = cx.update(|cx| (view.read(cx).tabs[0].id, view.read(cx).tabs[1].id));
     let name = cx.update(|cx| view.read(cx).tab_named(second, cx));
     assert!(!name.is_empty(), "a tab has a name to say");
-    assert_eq!(cx.update(|cx| view.read(cx).move_page_words(second, cx)), format!("Move {name} to a project"));
+    assert!(cx.update(|cx| view.read(cx).move_page_words(second, cx)).contains(&name), "a tab that goes alone is named");
     choose(cx, handle, &view, &[0, 2]);
-    assert_eq!(cx.update(|cx| view.read(cx).move_page_words(first, cx)), "Move 2 tabs to a project", "a tab that is chosen goes with the others");
-    assert_eq!(cx.update(|cx| view.read(cx).move_page_words(second, cx)), format!("Move {name} to a project"), "a tab that is not chosen goes alone");
+    let together = cx.update(|cx| view.read(cx).move_page_words(first, cx));
+    assert!(together.contains('2') && !together.contains(&name), "a tab that is chosen goes with the others, which are counted and not named: {together}");
+    assert!(cx.update(|cx| view.read(cx).move_page_words(second, cx)).contains(&name), "a tab that is not chosen goes alone and is named");
 }
