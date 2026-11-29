@@ -211,6 +211,47 @@ fn is_note(paragraph: &str) -> bool {
     paragraph.split_once(": ").is_some_and(|(label, _)| !label.is_empty() && label.chars().all(char::is_alphabetic))
 }
 
+/// How the shell that types it words the program of Cursio's own start line.
+const START_PROGRAMS: [&str; 3] = ["$CURSIO_BIN", "$env:CURSIO_BIN", "%CURSIO_BIN%"];
+
+/// Whether a row of a pane's screen is the echo of a shell and not a word of the program that runs in the pane: the prompt of Windows PowerShell
+/// (`PS C:\folder>`) or of the Command Prompt (`C:\folder>`) with what was typed after it, or the line typed to start the agent (`"$CURSIO_BIN" acp ...`,
+/// worded for the shell that types it) alone on a row that the pane broke or after a prompt. Words of an agent that only name that line in the middle
+/// of a sentence are not an echo, and neither is a bare `$ command`, which a message may well show.
+pub fn is_shell_echo(row: &str) -> bool {
+    let row = row.trim_end();
+    is_windows_prompt(row) || is_start_line(row)
+}
+
+/// A Windows prompt: `PS ` and a place, or a drive and a folder, then the `>` that ends it.
+fn is_windows_prompt(row: &str) -> bool {
+    let Some((place, _typed)) = row.split_once('>') else {
+        return false;
+    };
+    if place.contains(['"', '<', '|', '?', '*']) {
+        return false;
+    }
+    match place.strip_prefix("PS ") {
+        Some(shown) => shown.contains(['\\', ':']),
+        None => {
+            let mut head = place.chars();
+            head.next().is_some_and(|ch| ch.is_ascii_alphabetic()) && head.next() == Some(':') && head.next() == Some('\\')
+        }
+    }
+}
+
+/// The line typed to start an agent: Cursio's own program, then `acp`, alone on its row or after a prompt (`&` is how PowerShell runs a quoted program).
+fn is_start_line(row: &str) -> bool {
+    START_PROGRAMS.iter().any(|&program| {
+        let Some(at) = row.find(program) else {
+            return false;
+        };
+        let before = row[..at].trim_end_matches('"').trim_end().trim_end_matches('&').trim_end();
+        let after = row[at + program.len()..].trim_start_matches('"');
+        (before.is_empty() || before.ends_with(['>', '$', '%', '#', '\u{276f}'])) && (after == " acp" || after.starts_with(" acp "))
+    })
+}
+
 /// The question a list answers: the nearest line above it that asks one and
 /// begins a paragraph, or else (a question that a pane wrapped has its mark
 /// on the end of its last line, which does not begin a paragraph) the nearest
@@ -218,7 +259,9 @@ fn is_note(paragraph: &str) -> bool {
 /// about the question (`Reason: Do you approve ...?`, which Codex puts between
 /// the question and the list) is taken only when nothing else asks, or else
 /// the top of the lines that stand together right above the list, which is a
-/// title if there is one.
+/// title if there is one, and none where those lines reach back to the echo of
+/// a shell (`is_shell_echo`): the shell's words are in them, and nothing says
+/// which of the lines is the title.
 fn question_above(lines: &[&str], before: usize) -> Option<String> {
     let near: Vec<(usize, &str)> = (before.saturating_sub(ABOVE)..before)
         .rev()
@@ -235,9 +278,13 @@ fn question_above(lines: &[&str], before: usize) -> Option<String> {
         return Some(whole_question(lines, *at));
     }
     let (mut top, mut line) = *near.first()?;
+    let nearest = top;
     while top > 0 && !inside(lines[top - 1]).is_empty() && !is_rule(inside(lines[top - 1])) {
         top -= 1;
         line = inside(lines[top]);
+    }
+    if lines[top..=nearest].iter().any(|row| is_shell_echo(row)) {
+        return None;
     }
     Some(line.to_string())
 }

@@ -710,6 +710,9 @@ impl Engine {
         let call = pending.ask.call.clone();
         let details: Vec<String> = glance(&pending.ask.details).iter().map(|detail| self.detail(detail)).collect();
         let lines = pending.choice.lines();
+        // A sign-in's question says a fact and has no question mark, so what reads the screen (`menu::find`) takes for its words the top of the lines that stand together right
+        // over the list: the details, the note of a way that failed, the echo of the line that began this program. It stands apart from them by an empty line.
+        let apart = matches!(pending.what, What::SignIn { .. });
         let asked = self.ask_event(pending);
         // What the card was not told of the ask is said once, where the card is first drawn.
         let whole = (pending.window.as_ref().map_or(pending.choice.options.len(), |(offers, _)| offers.len()), pending.ask.title.chars().count());
@@ -725,6 +728,9 @@ impl Engine {
         self.begin(out, Block::Tool, false);
         for line in details {
             self.put(out, &format!("{line}\n"));
+        }
+        if apart {
+            self.put(out, "\n");
         }
         // The question stands out; the hint after the list is not to.
         let last = lines.len() - 1;

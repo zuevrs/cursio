@@ -139,6 +139,8 @@ mod start_chatter;
 mod ask_second_answer;
 mod ask_same_words;
 mod ask_stale_step;
+// The sign-in card as the rail's card reads it off the pane's screen: its question is its own words, never the shell's echo of the line that started the agent.
+mod sign_in_screen;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
