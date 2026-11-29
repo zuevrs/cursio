@@ -45,8 +45,8 @@ fn settled(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Drawn {
     drawn(cx, handle)
 }
 
-/// "A computer is one row of one line": a dot, its name, and one state word at the right. What a ready computer says of itself (the
-/// meters, its build) is behind a press on the line, and a ready one has no sentence under its line.
+/// "A computer is one row of one line": its name, and where there is something to say of it a dot and one state word at the right (a computer that is ready says neither). What a ready
+/// computer says of itself (the meters, its build) is behind a press on the line, and a ready one has no sentence under its line.
 #[gpui_kit::test]
 fn a_computer_is_one_row_of_one_line_with_one_word_for_its_state(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Computers, &three_computers());
@@ -66,8 +66,15 @@ fn a_computer_is_one_row_of_one_line_with_one_word_for_its_state(cx: &mut TestAp
     });
     assert_eq!(words, ["Ready", "Needs a login", "Offline"], "one state word for each");
     for (ix, word) in words.iter().enumerate() {
-        let (row, state) = (boxes.at(&format!("machine-row-{ix}")), boxes.at(&format!("machine-state-{ix}")));
+        let row = boxes.at(&format!("machine-row-{ix}"));
         assert!(row.h <= LINE, "computer {ix} is one line, and its row is {} points high", row.h);
+        // MENDED to his decision (A1152g, «как у Rex: точка только когда нужно внимание или нет связи»): the word of a computer that is ready, like its dot, is no longer drawn on its line
+        // (it is told in `describe` below, as it was); the word of every other state stands at the right of the line as it did, and this Mac's line has none either.
+        if word == "Ready" {
+            assert!(!boxes.has(&format!("machine-state-{ix}")), "a computer that is ready says nothing on its line");
+            continue;
+        }
+        let state = boxes.at(&format!("machine-state-{ix}"));
         assert!(state.y >= row.y - 1.0 && state.bottom() <= row.bottom() + 1.0, "the word {word:?} is on the line {row:?}: {state:?}");
         assert!(state.h <= 20.0, "the word {word:?} is one line of words, not {} points high", state.h);
         assert!(word.split_whitespace().count() <= 3, "{word:?} is a word or two, not a sentence");
@@ -79,6 +86,7 @@ fn a_computer_is_one_row_of_one_line_with_one_word_for_its_state(cx: &mut TestAp
     }
     let step = boxes.at("machine-row-1").y - boxes.at("machine-row-0").y;
     assert!(step <= LINE + 2.0, "the next computer is under the ready one with no more than its own line between: {step}");
+    assert!(boxes.has("machine-row-this-mac") && !boxes.has("machine-state-this-mac"), "this Mac has its line and no word on it: it is always ready");
     // The words that said all this (the sentences, the notes, the build line) were moved, not dropped: the same ones are in `describe`.
     let told = said(cx, &view);
     assert!(told.contains("computer lines: studio: Ready;"), "{told}");
@@ -223,7 +231,7 @@ fn a_press_on_the_line_of_a_computer_opens_what_there_is_to_say_and_a_second_pre
         assert!(!shut.has(under), "{under} is behind the press on the line");
     }
     // This Mac's meters are behind its line as well.
-    assert!(!shut.has("computer-meters-this-mac"), "this Mac says only Ready until it is pressed");
+    assert!(!shut.has("computer-meters-this-mac"), "this Mac says nothing under its line until it is pressed");
     click(cx, handle, "machine-row-this-mac");
     assert!(drawn(cx, handle).has("computer-meters-this-mac"), "and are under it once it is pressed");
     click(cx, handle, "machine-row-this-mac");
@@ -236,11 +244,10 @@ fn a_press_on_the_line_of_a_computer_opens_what_there_is_to_say_and_a_second_pre
     let (line, meters) = (open.at("machine-row-0"), open.at("computer-meters-studio"));
     assert!(meters.y >= line.bottom() - 1.0, "the meters are under the line: {meters:?} {line:?}");
     assert!(meters.x >= line.x + 20.0 - 1.0, "and under the name, past the dot");
-    for what in ["row", "state"] {
-        let name = format!("machine-{what}-0");
-        let (before, after) = (shut.at(&name), open.at(&name));
-        assert!(same(before.x, after.x) && same(before.y, after.y) && same(before.w, after.w) && same(before.h, after.h), "{name} was {before:?} and is {after:?} with the line open: the line does not move");
-    }
+    // MENDED to his decision (A1152g): a computer that is ready draws no word on its line (it had `machine-state-0`), so the row is what is held to its place here.
+    let name = "machine-row-0";
+    let (before, after) = (shut.at(name), open.at(name));
+    assert!(same(before.x, after.x) && same(before.y, after.y) && same(before.w, after.w) && same(before.h, after.h), "{name} was {before:?} and is {after:?} with the line open: the line does not move");
     assert!(said(cx, &view).contains("studio: Ready | open"), "{}", said(cx, &view));
     click(cx, handle, "machine-row-0");
     assert!(!drawn(cx, handle).has("open-machine-0"), "the same press puts them away");

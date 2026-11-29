@@ -82,9 +82,18 @@ struct Line {
     name: String,
     /// Where ssh goes, when that is not the name already.
     host: Option<String>,
-    /// The one word of how it stands and the colour of the word; none for a computer that was never asked.
+    /// The one word of how it stands and the colour of the word; none for a computer that was never asked, and for one that needs nothing said (`says_how_it_stands`).
     state: Option<(String, Hsla)>,
-    dot: Hsla,
+    /// The colour of the dot before the name; none where the line says nothing of how it stands, and then the dot's room stays so that the name does not move.
+    dot: Option<Hsla>,
+}
+
+/// Whether the line of a computer says how it stands, with a dot before its name and a word at the right. A computer that answers (`Standing::Reached`) is fine, and a line that is fine says
+/// nothing, as the lines of Rex do (his A1152g, «точка только когда нужно внимание или нет связи»); the dot and the word are for what asks to be seen: a computer that is not reached or needs something
+/// done, one that is being asked or put right (it is on its way to one of those), and one that was disconnected, which holds nothing whatever it said when it was last asked. A computer that was
+/// never asked has no standing: its line is as it was, a quiet dot and its `Check`, and no word.
+fn says_how_it_stands(disconnected: bool, standing: Option<&Standing>) -> bool {
+    disconnected || !matches!(standing, Some(Standing::Reached(_)))
 }
 
 /// What the strip of a computer offers to do about what it says.
@@ -1896,10 +1905,11 @@ impl SettingsView {
         )
     }
 
-    /// The line of a computer in "Your computers", the same for this Mac and for the ones that were added: a dot that says how it
-    /// stands, its name and where ssh goes, and at the right the one word of its state and a chevron. A press on the line
-    /// (`machine-row-…`) opens what there is to say of the computer under it, and puts it away again; what stands beside the
-    /// press (the `Check` of a computer that was never asked) is not part of it. The line is as high as every line of a list.
+    /// The line of a computer in "Your computers", the same for this Mac and for the ones that were added: its name and where ssh goes,
+    /// and at the right a chevron; and where there is something to say of how it stands, a dot before the name and the one word of its
+    /// state at the right (a computer that is fine and this Mac say nothing: the room of the dot stays, so the name keeps its place). A
+    /// press on the line (`machine-row-…`) opens what there is to say of the computer under it, and puts it away again; what stands
+    /// beside the press (the `Check` of a computer that was never asked) is not part of it. The line is as high as every line of a list.
     fn computer_line(&self, line: Line, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let open = self.computers.unfolded.contains(&line.key);
@@ -1912,7 +1922,11 @@ impl SettingsView {
             self.press_area()
                 .id(id)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_computer(&key, cx)))
-                .child(widgets::dot(line.dot, 8.0))
+                .child(match line.dot {
+                    Some(color) => widgets::dot(color, 8.0),
+                    // The room of the dot is kept where there is no dot, so that a computer that goes from asking to fine does not move its name.
+                    None => div().size(px(8.0)).flex_none(),
+                })
                 .child(
                     div()
                         .flex_1()
@@ -1983,9 +1997,8 @@ impl SettingsView {
         }
     }
 
-    /// The row for this Mac in "Your computers": it is always ready, and what there is to say of it (the meters) is under the line.
+    /// The row for this Mac in "Your computers": it is always ready, and so its line says nothing of how it stands (his A1152g); what there is to say of it (the meters) is under the line.
     fn this_mac_row(&self, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
         // The line wears the name the person gave this Mac (`this_mac_name`); its probe names and the meter line's stay what they were, so a script
         // finds it by `this-mac` whatever it is called.
         let name = controls::Host::ThisMac.in_a_list().to_string();
@@ -1996,8 +2009,8 @@ impl SettingsView {
                 key: THIS_MAC_KEY.to_string(),
                 name: self.this_mac_shown(),
                 host: None,
-                state: Some((tr!("Ready").to_string(), theme.ok)),
-                dot: theme.ok,
+                state: None,
+                dot: None,
             },
             cx,
         );
@@ -2053,7 +2066,8 @@ impl SettingsView {
     }
 
     /// How a computer of the list stands, in a word, in what colour of the word and of the dot that says it before the word is read.
-    /// A computer that was never asked has neither: it has a `Check` where the word would be.
+    /// A computer that was never asked has neither: it has a `Check` where the word would be. The line draws them only where it has something to say (`says_how_it_stands`):
+    /// a computer that is ready is told here as `Ready` for the list that a script reads (`describe_computer_lines`), and its line shows neither the dot nor the word.
     pub(super) fn standing_of(&self, name: &str) -> Option<(String, Hsla, Hsla)> {
         let theme = self.theme;
         // A computer that was disconnected holds nothing, whatever it said when it was last asked.
@@ -2427,8 +2441,10 @@ impl SettingsView {
         let open = self.computers.unfolded.contains(&name);
         let told = self.computer_told(machine);
         let strip_tries = told.as_ref().is_some_and(|told| matches!(told.mend, Some(Mend::TryAgain)));
-        let state = self.standing_of(&name);
-        let dot = state.as_ref().map_or(theme.text_faint, |(_, _, dot)| *dot);
+        // A computer that answers says nothing on its line (his A1152g); the dot is there where the word is, and for a computer that was never asked a quiet one, with its `Check`.
+        let says = says_how_it_stands(disconnected, standing);
+        let state = self.standing_of(&name).filter(|_| says);
+        let dot = says.then(|| state.as_ref().map_or(theme.text_faint, |(_, _, dot)| *dot));
         let try_name = name.clone();
         let connect_name = name.clone();
         let line = self
@@ -2883,7 +2899,22 @@ mod base_name_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod tests {
-    use super::keeps_redrawing;
+    use super::{keeps_redrawing, says_how_it_stands, Standing};
+
+    /// His A1152g, «как у Rex»: a computer that answers shows neither the dot nor the word; every other standing keeps both, and a computer that was disconnected too.
+    #[test]
+    fn a_line_says_how_it_stands_unless_the_computer_answers() {
+        for reached in [Standing::Reached(None), Standing::Reached(Some("0.1.0".to_string()))] {
+            assert!(!says_how_it_stands(false, Some(&reached)), "{reached:?}: a computer that answers is fine and says nothing");
+            assert!(says_how_it_stands(true, Some(&reached)), "{reached:?}: a computer that was disconnected holds nothing, whatever it said when it was last asked");
+        }
+        for standing in [Standing::Trying, Standing::Installing, Standing::Failed("Connection refused".to_string())] {
+            assert!(says_how_it_stands(false, Some(&standing)), "{standing:?}: it asks to be seen");
+        }
+        // A computer that was never asked is drawn as it was, with a quiet dot and its `Check`; so is one that was disconnected before it was ever asked.
+        assert!(says_how_it_stands(false, None));
+        assert!(says_how_it_stands(true, None));
+    }
 
     #[test]
     fn the_computers_are_redrawn_while_a_block_is_open_or_something_runs_and_not_when_all_is_at_rest() {
