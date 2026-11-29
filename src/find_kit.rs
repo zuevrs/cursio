@@ -192,9 +192,9 @@ enum How {
     Invalid,
     /// The words made small, looked for in a text made small: capitals do not count, and a match may be inside a word.
     Folded(String),
-    /// The words as they are.
+    /// The words as they are, in the one form (`fold::form`), looked for in a text in the one form: a letter and its mark apart are the letter written as one (b4368).
     Exact(String),
-    /// The words as letters, looked for where they stand by themselves; `folded` where capitals do not count.
+    /// The words as letters (in the one form, as `Exact` has them), looked for where they stand by themselves; `folded` where capitals do not count.
     Whole { needle: Vec<char>, folded: bool },
     /// A regular expression; with `whole`, a hit counts where it stands by itself.
     Pattern { regex: Regex, whole: bool },
@@ -207,9 +207,9 @@ impl Matcher {
         } else if options.regex {
             pattern(query, options).map_or(How::Invalid, |regex| How::Pattern { regex, whole: options.word })
         } else if options.word {
-            How::Whole { needle: query.chars().map(|ch| if options.case { ch } else { fold(ch) }).collect(), folded: !options.case }
+            How::Whole { needle: crate::fold::form(query).chars().map(|ch| if options.case { ch } else { fold(ch) }).collect(), folded: !options.case }
         } else if options.case {
-            How::Exact(query.to_string())
+            How::Exact(crate::fold::form(query).into_owned())
         } else {
             How::Folded(crate::fold::lower(query))
         };
@@ -221,24 +221,34 @@ impl Matcher {
         matches!(self.how, How::Invalid)
     }
 
-    /// Whether `text` says the words.
+    /// Whether `text` says the words. Under the three ways that read letters (the letters as typed, capitals counting, a whole word) a letter written as one character and the same letter
+    /// written as a letter and its mark are one letter (b4368), and a match that would end between a letter and its mark, or begin at a mark, is none.
     pub fn says(&self, text: &str) -> bool {
         match &self.how {
             How::Nothing | How::Invalid => false,
-            How::Folded(needle) => contains_folded(text, needle),
-            How::Exact(needle) => text.contains(needle.as_str()),
-            How::Whole { needle, folded } => says_whole(text, needle, *folded),
+            How::Folded(needle) => says_folded(text, needle),
+            How::Exact(needle) => next_place(&crate::fold::form(text), needle, 0).is_some(),
+            How::Whole { needle, folded } => says_whole(&crate::fold::form(text), needle, *folded),
             How::Pattern { regex, whole } => regex.find_iter(text).any(|hit| !hit.is_empty() && (!*whole || stands_alone_in(text, hit.start(), hit.end()))),
         }
     }
 
     /// Where `text` says the words: the byte places of each match, in order, none inside another (the next is looked for after the last one ends). A bar that lights the
     /// words in a line asks this, where `says` only tells that the line has them. Letters are compared one for one, so a letter written as itself in the text and as a letter
-    /// and its mark in the words (`says` reads both as one) is said by `says` and may have no place here: the caller lights the whole line for such a text.
+    /// and its mark in the words (`says` reads both as one) is said by `says` and may have no place here: the caller lights the whole line for such a text. A place never begins at a mark that
+    /// belongs to the letter before it, and never ends before one that belongs to its own last letter (b4368).
     pub fn spans(&self, text: &str) -> Vec<Range<usize>> {
         match &self.how {
             How::Nothing | How::Invalid => Vec::new(),
-            How::Exact(needle) => text.match_indices(needle.as_str()).map(|(start, found)| start..start + found.len()).collect(),
+            How::Exact(needle) => {
+                let mut places = Vec::new();
+                let mut from = 0;
+                while let Some(place) = next_place(text, needle, from) {
+                    from = place.end;
+                    places.push(place);
+                }
+                places
+            }
             How::Folded(needle) => spans_of(text, &needle.chars().map(fold).collect::<Vec<char>>(), true, false),
             How::Whole { needle, folded } => spans_of(text, needle, *folded, true),
             How::Pattern { regex, whole } => regex
@@ -275,6 +285,9 @@ fn spans_of(text: &str, needle: &[char], folded: bool, whole: bool) -> Vec<Range
             continue;
         }
         let end = start + length;
+        if !between_letters(text, start, end) {
+            continue;
+        }
         if whole && !stands_alone(text[..start].chars().next_back(), first, last, text[end..].chars().next()) {
             continue;
         }
@@ -284,7 +297,8 @@ fn spans_of(text: &str, needle: &[char], folded: bool, whole: bool) -> Vec<Range
     spans
 }
 
-/// Whether `text` has `needle` in it where it stands by itself (`folded`: each letter of the text is made small before it is compared).
+/// Whether `text` has `needle` in it where it stands by itself (`folded`: each letter of the text is made small before it is compared). The text is in the one form (`fold::form`), as the
+/// needle is, and a match that begins at a mark or ends before one is none (`between_letters`).
 fn says_whole(text: &str, needle: &[char], folded: bool) -> bool {
     if needle.is_empty() {
         return false;
@@ -301,10 +315,52 @@ fn says_whole(text: &str, needle: &[char], folded: bool) -> bool {
             length += got.len_utf8();
         }
         let end = start + length;
+        if !between_letters(text, start, end) {
+            return false;
+        }
         let first = text[start..].chars().next().unwrap_or(' ');
         let last = text[..end].chars().next_back().unwrap_or(' ');
         stands_alone(text[..start].chars().next_back(), first, last, text[end..].chars().next())
     })
+}
+
+/// Whether the letters of the words under the first switch are in `text`: the text made small and in the one form holds them, and not where a match would cut a letter from its mark.
+/// Plain ASCII on both sides has no mark to cut and is looked at as it always was.
+fn says_folded(text: &str, needle_lower: &str) -> bool {
+    if text.is_ascii() && needle_lower.is_ascii() {
+        return contains_folded(text, needle_lower);
+    }
+    next_place(&crate::fold::lower(text), needle_lower, 0).is_some()
+}
+
+/// A mark that is put on the letter before it: a combining character of a canonical class other than 0 (the acute of `e` and an acute, the breve of `и` and a breve, the two marks of the
+/// Vietnamese `ệ`). Nothing under U+0300 is one. A letter and its marks are one letter, and what is not one (an emoji's joiner, a flag's halves) is left as it was.
+fn is_mark(ch: char) -> bool {
+    const CLASSES: icu_normalizer::properties::CanonicalCombiningClassMapBorrowed<'static> = icu_normalizer::properties::CanonicalCombiningClassMapBorrowed::new();
+    ch >= '\u{300}' && CLASSES.get_u8(ch) != 0
+}
+
+/// Whether a match at `start..end` of `text` (byte places on edges of characters) begins and ends between whole letters (b4368): it does not begin with a mark, which belongs to the letter before it,
+/// and no mark follows it, which would belong to its own last letter. `cafe` is not the first four letters of `cafe` and an acute, and an acute alone is not found in the letter that wears it.
+fn between_letters(text: &str, start: usize, end: usize) -> bool {
+    !text[start..].chars().next().is_some_and(is_mark) && !text[end..].chars().next().is_some_and(is_mark)
+}
+
+/// The first place of `needle` in `text` at or after `from` (a byte place on a character's edge) that begins and ends between whole letters: a match that would cut a letter from its mark is passed over
+/// and the search goes on from the next character. None where there is none (and for no words, which are no place).
+fn next_place(text: &str, needle: &str, mut from: usize) -> Option<Range<usize>> {
+    if needle.is_empty() {
+        return None;
+    }
+    while let Some(at) = text.get(from..)?.find(needle) {
+        let start = from + at;
+        let end = start + needle.len();
+        if between_letters(text, start, end) {
+            return Some(start..end);
+        }
+        from = start + text[start..].chars().next().map_or(1, char::len_utf8);
+    }
+    None
 }
 
 /// Which bar a control is in: the names that the tests and the scripts find it by are the bar's own.
