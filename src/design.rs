@@ -1803,13 +1803,16 @@ pub fn pane_head() -> PaneHead {
 
 // ---- the top row of the window ----------------------------------------------------------------------------------------
 
-/// A row of the window that holds the strip of tabs: how tall the row is and how tall the chips in it are. A chip stands in the middle of its row, so the room above it and below it is
-/// the same, half of what the chip leaves.
+/// A row of the window that holds the strip of tabs: how tall the row is, how thick the capsules in it are (the buttons' groups, the project's chip) and how thick a tab's chip is. Both stand in the
+/// middle of their row, so the room above one and below it is the same, half of what it leaves.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChipRow {
     /// How tall the row is.
     pub row: f32,
-    /// How tall a tab's chip is in it.
+    /// How thick a capsule of the row is: the groups of buttons and the chip of the project.
+    pub capsule: f32,
+    /// How thick a tab's chip is in it: along the top two points less at each side than the capsules beside it, as Rex Beta draws it (a picture of its bar has the chips of its tabs 30 where its
+    /// capsules are 34); at the foot as thick as the capsules, for no picture of its strip there has been read.
     pub chip: f32,
 }
 
@@ -1829,21 +1832,21 @@ pub struct TopRow {
     pub foot_lead: f32,
 }
 
-/// The comfortable look: the strip in the bar is 46 high with chips of 34 (6 above and below), the foot's row 42 with chips of 26 (8 above and below, 12 before the first piece), and the title
-/// row 42, which is the list's first row too. The bar of the window was 44 for every place, with chips of 28, before the places had each a height of their own.
+/// The comfortable look: the strip in the bar is 46 high with capsules of 34 (6 above and below) and chips of 30 (8), the foot's row 42 with capsules and chips of 26 (8 above and below, 12 before
+/// the first piece), and the title row 42, which is the list's first row too. The bar of the window was 44 for every place, with chips of 28, before the places had each a height of their own.
 pub const TOP_ROW_COMFORTABLE: TopRow = TopRow {
-    strip: ChipRow { row: 46.0, chip: 34.0 },
+    strip: ChipRow { row: 46.0, capsule: 34.0, chip: 30.0 },
     title: 42.0,
-    foot: ChipRow { row: 42.0, chip: 26.0 },
+    foot: ChipRow { row: 42.0, capsule: 26.0, chip: 26.0 },
     foot_lead: 12.0,
 };
 
-/// The compact look: the strip in the bar is 40 high with chips of 32 (4 above and below), the foot's row and the title row stay 42 with the same chips of 26 and only 6 before the first
-/// piece. The compact bar was 38 for every place before; the head that stands in the title row is still lower than the row (`PANE_HEAD_COMPACT`).
+/// The compact look: the strip in the bar is 40 high with capsules of 32 (4 above and below) and chips of 28 (6), the foot's row and the title row stay 42 with the same capsules and chips of 26
+/// and only 6 before the first piece. The compact bar was 38 for every place before; the head that stands in the title row is still lower than the row (`PANE_HEAD_COMPACT`).
 pub const TOP_ROW_COMPACT: TopRow = TopRow {
-    strip: ChipRow { row: 40.0, chip: 32.0 },
+    strip: ChipRow { row: 40.0, capsule: 32.0, chip: 28.0 },
     title: 42.0,
-    foot: ChipRow { row: 42.0, chip: 26.0 },
+    foot: ChipRow { row: 42.0, capsule: 26.0, chip: 26.0 },
     foot_lead: 6.0,
 };
 

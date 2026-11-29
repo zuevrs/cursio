@@ -601,7 +601,8 @@ impl Workspace {
         let agents = self.agents(cx);
         // The chip at the left of the strip: the project whose tabs the strip shows, or `All projects` (`strip_scope.rs`). A bar with no strip has none, and keeps the project's chip at the right.
         let scope_chip = draw_strip.then(|| self.scope_chip(window_width, &agents, cx));
-        // A strip that floats (`tabs_hide`) lays the row of the tabs, the chip of the project and the buttons each in a capsule as tall as the row's chips ask (`strip_capsules.rs`, b3314).
+        // A strip that floats (`tabs_hide`) lays the row of the tabs, the chip of the project and the buttons each in a capsule: the project's and the buttons' as thick as the row's capsules, the tabs' as
+        // thick as its chips (`strip_capsules.rs`, b3314).
         let capsules = draw_strip && self.strip_in_capsules();
         let capsule_h = self.capsule_height();
         let scope_chip = scope_chip.map(|chip| {
@@ -1485,7 +1486,7 @@ impl Workspace {
             };
             // The capsule of the tabs holds what the strip has but its free end, which stays outside it: the place to take the window by, and where a tab carried past the last goes.
             let this = if capsules && build_strip {
-                let tabs = tabs_part(strip_capsules::tabs_capsule(&theme, capsule_h, self.chip_height()).gap(px(design::rhythm::BETWEEN_THINGS)), cx);
+                let tabs = tabs_part(strip_capsules::tabs_capsule(&theme, self.chip_thickness(), self.chip_height()).gap(px(design::rhythm::BETWEEN_THINGS)), cx);
                 this.child(probe::named(tabs, || "strip-capsule-tabs".to_string()))
             } else {
                 tabs_part(this, cx)
@@ -1748,14 +1749,15 @@ impl Workspace {
                 || "bar-board-badge".to_string(),
             )
         });
-        // The same button as the others are (a disc of the plate where it stands in one), which grows by the width of its number when it has one.
+        // The same button as the others are (a disc of the plate where it stands in one), which grows by the width of its number when it has one: with no number it has no room of its own at its
+        // sides, or it would stand wider than the discs beside it and push them off their pitch.
         let side = if in_plate { design::rhythm::PLATE_DISC } else { design::rhythm::CONTROL };
         let board = div()
             .id("bar-board")
             .group("bar-board-box")
             .h(px(side))
             .min_w(px(side))
-            .px(px(5.0))
+            .px(px(if count.is_some() { 5.0 } else { 0.0 }))
             .flex()
             .flex_none()
             .items_center()
@@ -2131,14 +2133,13 @@ impl Workspace {
     }
 
     /// How tall a tab's chip is where the strip of this window stands: the foot's (`design::top_row().foot`) or the bar's (`strip`), and in a strip that floats the whole of what lies inside the
-    /// hairline of its capsule (`strip_capsules::whole_chip`), whose thickness is that of the row's chips (`capsule_height`). Everything else pressed in a row, a button or the project's chip,
+    /// hairline of its capsule (`strip_capsules::whole_chip`), whose thickness is that of the row's chips (`chip_thickness`). Everything else pressed in a row, a button or the project's chip,
     /// stays a control's height (`rhythm::CONTROL`) or a disc's in a plate (`rhythm::PLATE_DISC`), and stands on the same centre line as the chips.
     pub(super) fn chip_height(&self) -> f32 {
         if self.strip_in_capsules() {
-            return strip_capsules::whole_chip(self.capsule_height());
+            return strip_capsules::whole_chip(self.chip_thickness());
         }
-        let rows = design::top_row();
-        if self.strip_below() { rows.foot.chip } else { rows.strip.chip }
+        self.chip_thickness()
     }
 }
 

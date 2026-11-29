@@ -21,15 +21,18 @@ fn rows_above_the_card(bar: f32, head: PaneHead, head_in_the_row: bool) -> f32 {
 }
 
 #[test]
-fn a_chip_stands_in_the_middle_of_its_row_with_the_same_air_above_and_below_it() {
-    // The room above a chip and below it is half of what the chip leaves: 6 along the top, 4 in the compact look, 8 at the foot in both.
-    for (place, row, air) in [
-        ("strip, comfortable", TOP_ROW_COMFORTABLE.strip, 6.0),
-        ("strip, compact", TOP_ROW_COMPACT.strip, 4.0),
-        ("foot, comfortable", TOP_ROW_COMFORTABLE.foot, 8.0),
-        ("foot, compact", TOP_ROW_COMPACT.foot, 8.0),
+fn a_capsule_stands_in_the_middle_of_its_row_with_the_same_air_above_and_below_it_and_a_chip_in_the_middle_of_that() {
+    // MENDED to the new fact (the capsule-size pack, his A1163b, rule 8): the room above a capsule and below it is half of what the capsule leaves (6 along the top, 4 in the compact look, 8 at
+    // the foot in both), and a tab's chip stands in the middle of the same row, two points in from the capsules at each side along the top (a picture of Rex Beta's bar has its tab 30 where its
+    // lights, its project and its buttons are 34) and as thick as they are at the foot.
+    for (place, row, air, inset) in [
+        ("strip, comfortable", TOP_ROW_COMFORTABLE.strip, 6.0, 2.0),
+        ("strip, compact", TOP_ROW_COMPACT.strip, 4.0, 2.0),
+        ("foot, comfortable", TOP_ROW_COMFORTABLE.foot, 8.0, 0.0),
+        ("foot, compact", TOP_ROW_COMPACT.foot, 8.0, 0.0),
     ] {
-        assert_eq!((row.row - row.chip) / 2.0, air, "{place}: a chip of {} in a row of {}", row.chip, row.row);
+        assert_eq!((row.row - row.capsule) / 2.0, air, "{place}: a capsule of {} in a row of {}", row.capsule, row.row);
+        assert_eq!((row.capsule - row.chip) / 2.0, inset, "{place}: a chip of {} in a capsule of {}", row.chip, row.capsule);
     }
 }
 

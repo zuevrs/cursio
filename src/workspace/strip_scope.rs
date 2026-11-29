@@ -496,9 +496,10 @@ impl Workspace {
         let colour = if compact { None } else { self.project_mark(scope.as_deref(), "strip-scope-colour".to_string()) };
         let status = self.out_of_sight_status(agents, cx);
         let about = scope.clone().or_else(|| self.tab_root_at(self.active));
-        // In the bar the chip is a capsule at the height of the tabs it stands before, with the room before its words that a capsule's have (`CAPSULE_ROOM`); the list's head keeps the corner of a control.
-        // A strip that hides has the chip in a capsule of its own, which it fills to the rim: it is the whole of the capsule, and lights as it (`chip_height` is `strip_capsules::whole_chip` there).
-        let height = self.chip_height();
+        // In the bar the chip is a capsule as thick as the capsules of its row (Rex Beta's chip of the project is the thickness of its lights' capsule, a picture of its bar has both 34 where its tabs
+        // are 30), with the room before its words that a capsule's have (`CAPSULE_ROOM`); the list's head keeps the corner of a control. A strip that hides has the chip in a capsule of its own,
+        // which it fills to the rim: it is the whole of the capsule, and lights as it (`strip_capsules::whole_chip`).
+        let height = if self.strip_in_capsules() { strip_capsules::whole_chip(self.capsule_height()) } else { self.capsule_height() };
         let shaped = |chip: controls::Chip| {
             if hangs.is_some() { chip.boxed(design::rhythm::CONTROL) } else { chip.capsule(height).px(px(controls::CAPSULE_ROOM)) }
         };
