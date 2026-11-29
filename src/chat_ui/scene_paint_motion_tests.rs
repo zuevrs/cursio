@@ -131,10 +131,11 @@ fn the_scenes_that_ship_all_move_and_ask_for_thirty_frames_a_second_at_the_most_
     for plugin in ["open-scenes", "project-grounds"] {
         assert!(ours.iter().any(|scene| scene.plugin == plugin), "{plugin} gives scenes: {:?}", found.skipped);
     }
-    let minute = |scene: &SceneData, pace: Pace| {
+    // `across` is how many pixels a picture is across on the screen: 1920 for a window of 1920 points on an ordinary screen or of 960 on a screen of twice the pixels, and 3840 for the same picture twice as big.
+    let minute = |scene: &SceneData, pace: Pace, across: f32| {
         let mut scene = scene.clone();
         scene.answers.pace = pace;
-        let sizes: Vec<_> = scene.layers.iter().map(|_| Some((1920.0, 1080.0))).collect();
+        let sizes: Vec<_> = scene.layers.iter().map(|_| Some((across, across * 0.5625))).collect();
         let (mut now, mut frames) = (0.0_f64, 0_u32);
         while now < 60.0 {
             let Some(wait) = next_wait(&scene, now * f64::from(pace.factor()), true, &sizes) else { break };
@@ -144,11 +145,12 @@ fn the_scenes_that_ship_all_move_and_ask_for_thirty_frames_a_second_at_the_most_
         frames
     };
     for scene in ours {
-        let (normal, calm, off) = (minute(scene, Pace::Normal), minute(scene, Pace::Calm), minute(scene, Pace::Off));
-        eprintln!("frames in a minute {:<34} normal {normal:>5} calm {calm:>5} off {off}", scene.key());
+        let (normal, calm, off, twice) = (minute(scene, Pace::Normal, 1920.0), minute(scene, Pace::Calm, 1920.0), minute(scene, Pace::Off, 1920.0), minute(scene, Pace::Normal, 3840.0));
+        eprintln!("frames in a minute {:<34} normal {normal:>5} calm {calm:>5} off {off} twice the pixels {twice:>5}", scene.key());
         assert!(scene.moves(), "{} has a layer that moves", scene.key());
         assert!(normal >= 1 && f64::from(normal) <= 60.0 * f64::from(MOST_FRAMES), "{}: {normal} frames a minute is within thirty a second", scene.key());
         assert!(calm <= normal, "{}: a calm scene asks for no more ({calm} against {normal})", scene.key());
+        assert!(twice >= normal && f64::from(twice) <= 60.0 * f64::from(MOST_FRAMES), "{}: on a screen of twice the pixels a drift is a step away sooner, and still not more than thirty frames a second ({twice})", scene.key());
         assert_eq!(off, 0, "{}: a scene whose motion is off asks for nothing", scene.key());
     }
 }
