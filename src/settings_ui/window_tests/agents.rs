@@ -153,6 +153,10 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     // the Rail page; each part is named so that a test can read where it stands, and none takes a press. The rule of the hit box is not loosened for a control.
     ("tab-icons-preview-*", "the parts of the strip of three sample tabs over the rows of the tab switches (b3327, b4156): cards, the +N, the word, the x: a picture that is looked at and takes no press, not a control"),
     ("work-still-tab-icons-preview-mark-*", "the sign of work at the corner of the card of the sample tab at work, in the strip over the rows of the tab switches (b4156): the sample is the tab in front, where the sign stands still, a picture of 12 points that takes no press, not a control"),
+    // MENDED to the new fact (b4468, rule 8): the row `Thread background` is the picture of the background that stands, its name and the button `Choose...` (A1145); the name is a line of words, named after the
+    // background (`thread-background-name-glyphs`) for the tests that read which one the row holds, and the button beside it takes the press. It has a prefix of its own so that only the words are excused: the
+    // picture (`thread-background-thumb`) and the button (`thread-background-choose`) stay held to the rule, which a `thread-background-*` would not do. The rule is not loosened for a control.
+    ("thread-background-name-*", "the name of the background that stands, inside the row `Thread background`, named for the tests that read which one the row holds: words, not a control; its button is thread-background-choose"),
     // build172, C6: Customize is a sheet and has no row in the list of pages; the old name of the page, which scripts press, is a box of one point
     // that opens it in this frame on Skills. A person never meets it.
     ("page-library", "the alias of the page that was the Library and is Customize now: one point, no look, pressed by old scripts and never by a hand"),
