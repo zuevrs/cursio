@@ -262,13 +262,15 @@ struct Drawn {
     room: (f32, f32),
 }
 
-/// What the picture of an effect was made from: the look, the tick of the field's clock (which only the letters of the ascii look depend on), the card, and each layer's place (to half a point) and opacity.
+/// What the picture of an effect was made from: the look, the tick of the field's clock (which only the letters of the ascii look depend on), the card, each layer's place (to half a point) and opacity, and the
+/// veil it lies over (what it leaves in hundredths, how far the scene has come in in fiftieths, and the pane's colour).
 #[derive(Clone, Debug, PartialEq)]
 struct EffectKey {
     look: effect::Look,
     tick: u32,
     card: [i32; 4],
     layers: Vec<[i32; 4]>,
+    veil: [i32; 5],
 }
 
 /// The picture of the effect that is held, with what it was made from and when.
@@ -458,11 +460,15 @@ impl State {
         let tick = if look.effect == Effect::Ascii { effect::tick_of(self.clock.seconds) } else { 0 };
         let half_points = |value: f32| (value * 2.0).round() as i32;
         let opacity_of = |index: usize| self.poses.get(index).map_or(1.0, |pose| pose.opacity);
+        // The effect lies over the veil and is made of the colours the veil leaves: the pane, the share of the layers that the words bear, and how far the scene has come in and how calm it stands.
+        let ground = Rgba::from(pane(drawn.theme));
+        let veil = effect::Veil { pane: [ground.r, ground.g, ground.b], share: drawn.output.share, dynamic: backdrops::calmed(drawn.output.calm) * drawn.output.fade };
         let key = EffectKey {
             look,
             tick,
             card: [half_points(drawn.card.x), half_points(drawn.card.y), half_points(drawn.card.w), half_points(drawn.card.h)],
             layers: drawn.output.placed.iter().map(|placed| [placed.index as i32, half_points(placed.at.x), half_points(placed.at.y), (opacity_of(placed.index) * 50.0).round() as i32]).collect(),
+            veil: [(veil.share * 100.0).round() as i32, (veil.dynamic * 50.0).round() as i32, (ground.r * 255.0).round() as i32, (ground.g * 255.0).round() as i32, (ground.b * 255.0).round() as i32],
         };
         if let Some(held) = &self.effect {
             let due = drawn.output.settled || since(held.made, now) >= 1.0 / effect::TICKS_A_SECOND;
@@ -479,7 +485,7 @@ impl State {
                 Some(effect::Source { at: placed.at, bgra: placed.image.as_bytes(0)?, size: (usize::from(picture.width), usize::from(picture.height)), opacity: opacity_of(placed.index) })
             })
             .collect();
-        let made = effect::overlay(look, effect::Room { size: drawn.room, column: COLUMN }, drawn.card, &sources, tick)
+        let made = effect::overlay(look, effect::Room { size: drawn.room, column: COLUMN }, drawn.card, &sources, tick, veil)
             .and_then(|overlay| image::RgbaImage::from_raw(overlay.width as u32, overlay.height as u32, overlay.bgra))
             .map(|buffer| Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])));
         if let Some(old) = self.effect.take() {
@@ -754,7 +760,7 @@ fn moving_layer(index: usize, opacity: f32, state: Rc<RefCell<State>>) -> AnyEle
         .into_any_element()
 }
 
-/// The effect a scene wears, as one picture over all of its layers and under the veil (`State::effect_picture`): the card's whole area, with its corners. A scene that wears none, or whose layers are not shown, gives
+/// The effect a scene wears, as one picture over all of its layers and over the veil (`State::effect_picture`, made of the colours the veil leaves): the card's whole area, with its corners. A scene that wears none, or whose layers are not shown, gives
 /// up the picture it held.
 fn effect_layer(scene: Arc<SceneData>, state: Rc<RefCell<State>>) -> AnyElement {
     canvas(
@@ -839,10 +845,10 @@ pub fn layers(view: &mut ChatView, scene: Arc<SceneData>, on: bool, calm: Option
     let mut elements = vec![layer(frame, view.glyphs.heard(), state.clone(), cx.entity().downgrade())];
     if split {
         elements.extend(poses.iter().enumerate().filter(|(_, pose)| pose.opacity >= MIN_ALPHA).map(|(index, pose)| moving_layer(index, pose.opacity, state.clone())));
+        elements.push(veil(state.clone()));
         if wears || state.borrow().effect.is_some() {
-            elements.push(effect_layer(worn, state.clone()));
+            elements.push(effect_layer(worn, state));
         }
-        elements.push(veil(state));
     }
     elements
 }
