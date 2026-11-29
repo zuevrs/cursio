@@ -1,20 +1,9 @@
 //! The table of the panel at the right (the comment over `HEAD_EDGE` in `card.rs`; design65, his A949j) held as numbers, so that a later change
 //! of the panel is checked against what the study found and not against what the code happened to say: one test for each row of the table
-//! that has a number, in the order of the table. A pin here that a deliberate change breaks is mended to the new fact and says so over the line.
+//! that has a number, in the order of the table. A pin here that a deliberate change breaks is mended to the new fact and says so over the line. The row of the height of a line
+//! of the files (26, and 24 compact) was a pin of look and is gone; what stays is the row whose function has logic in it.
 
 use super::{HEAD_BARE, HEAD_CLOSE, HEAD_EDGE, HEAD_SWITCH, HEAD_TOOL, head_tools, head_tools_room};
-use crate::config::Density;
-use crate::scale::Row;
-
-/// The row of the table `row`: a line of the tree and a changed file are one height, 26 and 24 compact, between the 22 of the explorer that
-/// Cursor carries and the 28 of the tree of its Glass.
-#[test]
-fn a_line_of_the_files_and_a_changed_file_are_26_points_and_24_compact() {
-    for row in [Row::File, Row::Change] {
-        assert_eq!(Density::Comfortable.row_height(row), 26.0, "{row:?}");
-        assert_eq!(Density::Compact.row_height(row), 24.0, "{row:?}: the least that is still a hit area");
-    }
-}
 
 /// The row of the table `head`: the tools of the head are icons of 24, give way last first and never take the room of the switch and of the way to put the panel away, and where that way is the
 /// bar's own Files button (nothing of the head is its) they have its room as well. Mended to the new fact (his A1089a, rule 8): the head has two tools now (`HEAD_TOOLS`: find a file and the

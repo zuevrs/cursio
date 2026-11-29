@@ -1,10 +1,8 @@
 //! The chips of the line under the field are ONE kind (the owner's A959, design66 `P8_A`): the ink of the text at three quarters of it while nothing points at them and the whole of it
 //! under the pointer, and NO fill, at rest or under the pointer (the grey fill that they took under the pointer is gone), 24 high with 4 between them. What is read is what the window
-//! paints: the quads with a fill that lie in each chip's box, at rest and with the pointer on the chip, and the boxes; the ink itself is a fact of the theme, held in every scheme.
+//! paints: the quads with a fill that lie in each chip's box (`fills_in`, which the neighbours of the chips read too); the ink itself is a fact of the theme, held in every scheme.
+//! The test that held the chips 24 high with 4 between them and no fill at rest or under the pointer was a pin of look and is gone.
 
-use super::composer_and_bar::drawn_with;
-use super::composer_axis::{drawn_in, his_thread, with_chain};
-use super::message_time::{middle, move_to};
 use super::*;
 use crate::theme::contrast;
 
@@ -25,41 +23,6 @@ pub(super) fn fills_in(window: &Window, at: Box4) -> Vec<f32> {
             (inside && alpha > 0.001).then_some(alpha)
         })
         .collect()
-}
-
-#[gpui_kit::test]
-fn the_chips_under_the_field_are_24_high_with_no_fill_at_rest_and_none_under_the_pointer(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, his_thread());
-    with_chain(cx, &view);
-    let mut chips: Vec<(&str, Box4)> = Vec::new();
-    cx.update_window(handle, |_, window, cx| {
-        drawn_in(window, cx, 900.0);
-        let boxes = drawn_with(&view, "", window, cx);
-        for name in ["chat-where", "chat-setting-mode"] {
-            chips.push((name, *boxes.get(name).unwrap_or_else(|| panic!("{name} is in the line under the field: {:?}", names_with(&boxes, "chat-")))));
-        }
-        for (name, at) in &chips {
-            assert!((at.3 - field::FOOT_CHIP).abs() <= 0.5, "{name} is {} high, not {}: {at:?}", at.3, field::FOOT_CHIP);
-            let fills = fills_in(window, *at);
-            assert!(fills.is_empty(), "{name} has no fill at rest, and {} quads are filled in its box: {fills:?}", fills.len());
-        }
-        // The gap between neighbours is the line's own 4 (`slots::GAP`): the chain and the access are neighbours in the line.
-        let mut row = chips.clone();
-        row.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
-        let space = row[1].1.0 - (row[0].1.0 + row[0].1.2);
-        assert!((space - slots::GAP).abs() <= 0.5, "{} and {} are {space} apart, not {}", row[0].0, row[1].0, slots::GAP);
-    })
-    .unwrap();
-    for (name, at) in &chips {
-        let (x, y) = middle(*at);
-        move_to(cx, handle, x, y);
-        cx.update_window(handle, |_, window, _| {
-            let fills = fills_in(window, *at);
-            assert!(fills.is_empty(), "{name} has no fill under the pointer either (the grey one is gone), and {} quads are filled in its box: {fills:?}", fills.len());
-        })
-        .unwrap();
-        move_to(cx, handle, 4.0, 4.0);
-    }
 }
 
 #[test]

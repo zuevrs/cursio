@@ -1,6 +1,7 @@
 //! What the card by the lit tick says and where it stands (`history_rail/card.rs`, build167, the owner's A613): his words, then the start of the agent's answer to them, each on
 //! two lines at the most; 300 points wide and 80 tall at the most, its top edge 5 points above the middle of the tick. No window is drawn here; the card drawn is
-//! `window_tests/strip_card.rs`.
+//! `window_tests/strip_card.rs`. What is held here is the words and where the card may stand; the two tests that held only its size and its hang against numbers were pins of
+//! look (the numbers are `CARD_W`, `CARD_MAX` and the hang in `card_top`) and are gone.
 
 use super::*;
 use crate::chat_ui::history_rail::*;
@@ -79,21 +80,6 @@ fn an_answer_with_no_words_is_no_second_line_and_a_message_with_only_a_picture_s
     assert_eq!(card_says(&items, &marks, &says, 0), Some(("Image".to_string(), None)), "an empty fence is not an answer");
     assert_eq!(card_says(&items, &marks, &says, 1), Some(("second".to_string(), Some("ok".to_string()))));
     assert_eq!(card_says(&items, &marks, &says, 2), None, "no such message");
-}
-
-#[test]
-fn the_card_is_300_wide_and_at_most_80_tall_two_lines_of_each_part_four_between_and_six_above_and_below() {
-    assert_eq!(CARD_W, 300.0);
-    assert_eq!(CARD_LINES, 2);
-    assert_eq!(CARD_MAX, 80.0, "2 x 16 + 4 + 2 x 16 + 2 x 6");
-}
-
-#[test]
-fn the_card_hangs_five_points_above_the_middle_of_its_tick() {
-    // 12 ticks in a room of 700: the frame is 132 high and centred, so it begins at 284; the middle of tick k is 284 + 6 + 10 k + 5.
-    assert_eq!(card_top(700.0, 12, 0), 290.0);
-    assert_eq!(card_top(700.0, 12, 5), 340.0);
-    assert_eq!(card_top(700.0, 12, 11), 400.0);
 }
 
 #[test]

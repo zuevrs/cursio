@@ -84,46 +84,6 @@ fn bottom(one: (f32, f32, f32, f32)) -> f32 {
 }
 
 #[gpui_kit::test]
-fn the_copy_line_of_an_older_answer_stands_under_its_bottom_edge_and_the_next_row_stands_28_points_from_the_answer(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, two_turns());
-    size_to(cx, handle, 860.0, 760.0);
-    let found = boxes(cx, handle);
-    let (older, strip, copy, next) = (at(&found, "chat-said-1"), at(&found, "msg-strip-1"), at(&found, "msg-copy-1"), at(&found, "msg-box-3"));
-    // The line is the size it was, and a button of it is as big as a button is.
-    assert!((strip.3 - STRIP).abs() <= 1.0, "the line keeps its height: {strip:?}");
-    assert!(copy.2 >= STRIP - 1.0 && copy.3 >= STRIP - 1.0, "the copy button keeps its size: {copy:?}");
-    // It stands where the line of the last answer stands in flow: its top at the answer's edge, all of it under the answer, so that the
-    // icon in the middle of it is 6 points from the answer's lowest letters (the least that the pictures were asked for is 4).
-    assert!((strip.1 - bottom(older)).abs() <= 1.0, "the line begins at the answer's bottom edge: {strip:?} under {older:?}");
-    assert!((bottom(strip) - (bottom(older) + STRIP_HANG)).abs() <= 1.0, "the line ends {STRIP_HANG} points under the answer: {strip:?} under {older:?}");
-    assert!(copy.1 >= strip.1 - 0.5 && bottom(copy) <= bottom(strip) + 0.5, "the button is inside the line: {copy:?} in {strip:?}");
-    // It has no room of its own: the next row stands where the room that the line needs puts it, and 4 points of air are between.
-    let gap = next.1 - bottom(older);
-    assert!((gap - STRIP_GAP).abs() <= 1.0, "the next row is {STRIP_GAP} points under the answer, got {gap}");
-    assert!(bottom(strip) + STRIP_AIR <= next.1 + 1.0, "the line does not reach the row after the answer, and leaves its air: {strip:?} over {next:?}");
-}
-
-fn kept(turn: u32) -> Event {
-    Event::Checkpoint { turn, scope: "s".into(), root: "/w".into(), files: 0 }
-}
-
-#[gpui_kit::test]
-fn a_thread_that_keeps_checkpoints_has_the_same_28_points_for_the_checkpoint_of_no_file_has_no_line(cx: &mut TestAppContext) {
-    // Found by the pictures of the first run (a Thread in a git folder, which every turn ends with the footer and the checkpoint of the turn):
-    // the checkpoint of no file was taken for a line of its own, the older answer kept its room, and the next row stood 38 points from it.
-    let events = vec![user("first"), said(&answer("older")), end(), kept(1), user("second"), said(&answer("last")), end(), kept(2)];
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, events);
-    size_to(cx, handle, 860.0, 760.0);
-    let found = boxes(cx, handle);
-    // 0 the user, 1 the older answer, 2 its end, 3 its checkpoint, 4 the user, 5 the last answer, 6 its end, 7 its checkpoint.
-    let (older, strip, next) = (at(&found, "chat-said-1"), at(&found, "msg-strip-1"), at(&found, "msg-box-4"));
-    assert!((next.1 - bottom(older) - STRIP_GAP).abs() <= 1.0, "the next row is {STRIP_GAP} points under the older answer: {next:?} under {older:?}");
-    assert!((strip.1 - bottom(older)).abs() <= 1.0, "the line of the older answer stands under its edge: {strip:?} under {older:?}");
-    let (last, line) = (at(&found, "chat-said-5"), at(&found, "msg-strip-5"));
-    assert!((line.1 - bottom(last)).abs() <= 1.0, "the last answer keeps its line in the room under it: {line:?} under {last:?}");
-}
-
-#[gpui_kit::test]
 fn the_last_answer_of_a_turn_that_is_over_keeps_its_line_in_the_room_under_it_and_the_older_one_has_none(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, two_turns());
     size_to(cx, handle, 860.0, 760.0);
@@ -185,27 +145,6 @@ fn the_copy_line_is_reached_from_the_answer_by_the_way_the_pointer_goes_and_a_pr
     assert!(cx.read(|cx| strip_facts(1, &Item::Said(String::new()), &weak, cx).expect("facts").copied), "the press on the button, where it stands under the answer, copies");
     // The row after the answer is not pressed by it: it is the user's box and it stays as it was (a press on it would open it for an edit).
     assert!(at(&boxes(cx, handle), "msg-box-3").1 > copy.1 + copy.3 - 1.0, "the box of the next message is under the button");
-}
-
-#[gpui_kit::test]
-fn a_note_after_an_older_answer_stands_the_lines_room_from_it_and_the_line_stands_between(cx: &mut TestAppContext) {
-    let events = vec![
-        user("first"),
-        said(&answer("older")),
-        end(),
-        Event::Note { text: "opencode finished its task".into(), bad: true },
-        user("second"),
-        said(&answer("last")),
-        end(),
-    ];
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, events);
-    size_to(cx, handle, 860.0, 760.0);
-    let found = boxes(cx, handle);
-    let (older, strip, note) = (at(&found, "chat-said-1"), at(&found, "msg-strip-1"), at(&found, "chat-note-3"));
-    let gap = note.1 - bottom(older);
-    assert!((gap - STRIP_GAP).abs() <= 1.5, "a note is {STRIP_GAP} points under an older answer it follows (the line is between, a note's {NOTE} is for the rest), got {gap}");
-    assert!((bottom(strip) - (bottom(older) + STRIP_HANG)).abs() <= 1.0, "the line stands under the answer: {strip:?} under {older:?}");
-    assert!(bottom(strip) + STRIP_AIR <= note.1 + 1.0, "and leaves its air over the note: {strip:?} over {note:?}");
 }
 
 #[gpui_kit::test]

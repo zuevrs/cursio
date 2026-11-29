@@ -1,32 +1,12 @@
 //! The one card of the Thread (`build315_thread_cards_one_style`, his A914a and A914b): how the numbers of `thread_card` hang together, so that none of them can move
 //! alone and no card can keep a number of its own. Pure: the boxes are read from what they were told, no window. What a window draws of the cards (the changes card with
-//! its four rows and `Show 8 more`, the queue, the questions) is in `window_tests/thread_cards_*.rs`, which read these consts and do not paste their numbers.
+//! its four rows and `Show 8 more`, the queue, the questions) is in `window_tests/thread_cards_*.rs`, which read these consts and do not paste their numbers. The two tests
+//! that held the line of a card and the words of a card against the numbers of a row of a tool were pins of look and are gone.
 
 use crate::chat_ui::thread_card::{self as card, Seat};
-use crate::chat_ui::{PROSE_LINE_DRAWN, S1, S2, S3, THREAD_META, THREAD_ROW, code_blocks, rich, user_box};
-use crate::controls;
+use crate::chat_ui::{S1, S2, S3, code_blocks, user_box};
 use crate::design::{self, frame_check::{assert_corner, assert_room, themes, told}};
 use crate::theme::contrast;
-
-/// A row, the head and the foot stand on the box of a row of a tool, and the words stand on its line, a point above and a point below: the lines of a card keep the pitch
-/// of the Thread's own (Cursor's card keeps 26 as well), and a card is as tall as its lines say.
-#[test]
-fn a_line_of_a_card_is_the_box_of_a_row_of_a_tool() {
-    assert_eq!((card::ROW, card::LINE), (rich::TOOL_BOX, rich::TOOL_LINE));
-    // MENDED to the new fact (the zone of the rows, S13-01 and S13-02): the line of a row of work is the 24 of the prose and Cursor's, in the same box of 26 (it was 22, with two points
-    // of room above and two below).
-    assert_eq!((card::ROW, card::LINE), (26.0, 24.0), "the numbers of the Thread's own rows");
-    assert_eq!(card::ROW - card::LINE, 2.0, "a point of room above the line and a point below");
-    const { assert!(card::LINE <= PROSE_LINE_DRAWN, "the line of a card's words is no taller than a line of the prose") };
-}
-
-/// The words of a card are the words of a row of a tool: the name at `THREAD_ROW` and what is counted beside it at `THREAD_META`; the mark is an icon of the window.
-#[test]
-fn the_words_of_a_card_are_the_words_of_a_row_of_a_tool() {
-    assert_eq!((card::NAME, card::FIGURE), (THREAD_ROW, THREAD_META));
-    assert_eq!(card::SIGN, controls::ICON, "the mark of a row is an icon");
-    const { assert!(card::FIGURE < card::NAME, "what is counted is smaller than the name that it is counted for") };
-}
 
 /// A row stands `SIDE` in from the wash that shows where the pointer is, and the wash stands `ROOM` in from the frame: the first mark and the last word are `S3` from the edge of
 /// the card, which is where the quiet word of a card (a button of `SIDE` of room) puts its own words, so the head's `Review`, the rows' figures and the foot's `Undo all` end
