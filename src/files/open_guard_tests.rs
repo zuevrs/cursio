@@ -120,7 +120,7 @@ const NEEDLES: [&str; 5] = ["files::open(", "files::open_told(", "\"/usr/bin/ope
 
 /// Every place outside the tests that hands the Mac a path, with how many times and what the path is and how it is opened. A row says
 /// whether the Mac's `open` can RUN what it is given and what stops it.
-const FILE_DOORS: [(&str, &str, usize, &str); 18] = [
+const FILE_DOORS: [(&str, &str, usize, &str); 19] = [
     // MENDED to the new fact (agent_page_retire): the sheet of an agent's settings is gone, and its one row (three calls) with it; the page of an agent has the one call that it kept.
     (
         "files::open(",
@@ -205,6 +205,14 @@ const FILE_DOORS: [(&str, &str, usize, &str); 18] = [
          its argument; the app is one that was found installed and the path is only opened BY it as a document, so the Mac runs nothing that the path names",
     ),
     ("\"/usr/bin/open\"", "src/files.rs", 1, "`files::open`: the one door for a path of a person's folder; its arguments are `open_arguments`'s"),
+    (
+        "\"/usr/bin/open\"",
+        "src/install_from_image.rs",
+        1,
+        "the disk image that installs itself: starts the copy of Cursio that it has just made in Applications (`open -n APP --args ...`, or `open APP` when that copy runs already). \
+         These are the very bytes that the person has just allowed to run by opening them from the image (the copy is made with `ditto --noqtn` for that reason); no file of a clone \
+         or of a download is given to it, and the volume goes to the copy as an argument, never as something to open",
+    ),
     ("\"/usr/bin/open\"", "src/region.rs", 1, "the Screen Recording pane of System Settings: a fixed address, no path"),
     (
         "cx.open_with_system(",
