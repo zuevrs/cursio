@@ -160,7 +160,7 @@ fn a_start_that_went_on_through_npx_and_ended_with_npms_own_code_is_told_by_the_
     // The cause that npx met is told in the words of its reason, with `Try again`.
     let why = ended_from_log(&log, Some(CODEX)).why;
     assert!(why.is_a_start());
-    assert_eq!(ended_line("Codex", Some(1), why), adapter_words::line("Codex", Reason::NoRight));
+    assert_eq!(crate::chat_states::ended::ended_line("Codex", Some(1), why), adapter_words::line("Codex", Reason::NoRight));
 }
 
 #[test]
