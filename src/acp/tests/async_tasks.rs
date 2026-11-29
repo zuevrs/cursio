@@ -13,7 +13,7 @@ fn claude() -> Options {
 }
 
 /// A Thread with one turn behind it and nothing at work.
-fn quiet_thread() -> Talk {
+pub(super) fn quiet_thread() -> Talk {
     let mut talk = Talk::new(claude());
     up_with(&mut talk, json!({"loadSession": true}));
     talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
@@ -23,18 +23,18 @@ fn quiet_thread() -> Talk {
     talk
 }
 
-fn begin(talk: &mut Talk, text: &str) {
+pub(super) fn begin(talk: &mut Talk, text: &str) {
     talk.says(chat::Input::Say { text: text.into(), files: Vec::new() });
 }
 
-fn end(talk: &mut Talk) {
+pub(super) fn end(talk: &mut Talk) {
     let id = talk.sent.iter().rev().find(|value| value["method"] == "session/prompt").and_then(|value| value["id"].as_u64()).expect("a prompt was sent");
     talk.update(said("done"));
     talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
 }
 
 /// A command of Claude Code that was put in the background: the task has an id of its own, and the Bash call that began it is `call`.
-fn claude_spawn(task: &str, call: &str, description: &str) -> Value {
+pub(super) fn claude_spawn(task: &str, call: &str, description: &str) -> Value {
     json!({
         "sessionUpdate": "async_task_spawned", "asyncTaskId": task, "name": description, "taskType": "shell", "description": description,
         "showInTranscript": true, "canStop": true, "outputFilePath": format!("/tmp/claude/tasks/{task}.output"), "toolCallId": call,
@@ -52,7 +52,7 @@ fn progress(task: &str, fields: Value) -> Value {
     update
 }
 
-fn state(task: &str, state: &str, summary: Option<&str>) -> Value {
+pub(super) fn state(task: &str, state: &str, summary: Option<&str>) -> Value {
     let mut update = json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": task, "state": state});
     if let Some(summary) = summary {
         update["summary"] = json!(summary);

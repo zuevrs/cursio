@@ -246,6 +246,7 @@ impl Server {
         for (family, child, said) in to_tell {
             let name = helpers.iter().find(|helper| helper.id == child).map(|helper| helper.name.clone()).unwrap_or_default();
             let report = ChildReport {
+                background: 0,
                 child_pane: child,
                 child_name: clean_name(&name),
                 state: AgentState::Working,

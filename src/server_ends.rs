@@ -190,6 +190,7 @@ impl Server {
         // A Manager that is in `cursio wait` on the helper hears the end from the command itself: it is not typed to a second time.
         let waited = self.is_waiting_on(parent_id, child);
         let report = ChildReport {
+            background: 0,
             child_pane: child,
             child_name: named(who).to_string(),
             state: AgentState::Working,
@@ -206,6 +207,7 @@ impl Server {
                 return;
             }
             let wake = wire::SubagentWake {
+                background: 0,
                 parent_pane: parent_id,
                 child_pane: child,
                 child_name: Some(report.child_name.clone()),

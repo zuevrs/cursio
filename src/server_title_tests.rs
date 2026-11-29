@@ -36,6 +36,7 @@ fn seat() -> Seat {
 /// What the engine tells of a turn: a state, with the words of the turn or of a step.
 fn word(state: AgentState, task: Option<&str>, message: Option<&str>, activity: Option<&str>) -> Request {
     Request::Status {
+        background: None,
         pane: PANE,
         state: Some(state),
         message: message.map(str::to_string),
@@ -51,6 +52,7 @@ fn word(state: AgentState, task: Option<&str>, message: Option<&str>, activity: 
 /// What the engine tells of one helper of the agent.
 fn helper(id: &str, task: &str) -> Request {
     Request::Status {
+        background: None,
         pane: PANE,
         state: None,
         message: None,
@@ -66,6 +68,7 @@ fn helper(id: &str, task: &str) -> Request {
 /// What the engine tells when the agent names the session in the middle of a turn: the name, and nothing else.
 fn name(title: &str) -> Request {
     Request::Status {
+        background: None,
         pane: PANE,
         state: None,
         message: None,
@@ -80,7 +83,7 @@ fn name(title: &str) -> Request {
 
 /// What the engine tells when it has nothing to tell and what was is gone.
 fn nothing() -> Request {
-    Request::Status { pane: PANE, state: None, message: None, task: None, activity: None, agent: None, subagent: None, session: None, act: None }
+    Request::Status { pane: PANE, state: None, message: None, task: None, activity: None, agent: None, subagent: None, session: None, act: None, background: None }
 }
 
 impl Seat {

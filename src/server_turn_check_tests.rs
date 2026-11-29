@@ -84,6 +84,7 @@ fn seat(checkers: usize) -> Seat {
 /// What an agent says of itself, as the door of the server is given it.
 fn word(state: AgentState, message: Option<&str>) -> Request {
     Request::Status {
+        background: None,
         pane: PANE,
         state: Some(state),
         message: message.map(str::to_string),
@@ -356,6 +357,7 @@ fn a_helper_that_is_held_reaches_its_manager_as_an_ordinary_wait() {
     let _helper_typed = seat.server.add_test_pane(HELPER, Some(PANE), "claude", None);
     let helper = seat.server.pane(HELPER).expect("the helper");
     seat.say(Request::Status {
+        background: None,
         pane: HELPER,
         state: Some(AgentState::Working),
         message: None,
@@ -367,6 +369,7 @@ fn a_helper_that_is_held_reaches_its_manager_as_an_ordinary_wait() {
         act: None,
     });
     seat.say(Request::Status {
+        background: None,
         pane: HELPER,
         state: Some(AgentState::Done),
         message: Some("Done 1".to_string()),

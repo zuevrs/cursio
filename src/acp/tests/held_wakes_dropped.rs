@@ -14,6 +14,7 @@ fn report_of(child: u32) -> String {
 
 fn wake(child: u32) -> chat::Input {
     chat::Input::SubagentWake(crate::wire::SubagentWake {
+        background: 0,
         parent_pane: 1,
         child_pane: child,
         child_name: Some(format!("helper-{child}")),

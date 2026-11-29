@@ -364,6 +364,7 @@ fn what_an_older_window_reads_and_what_a_newer_one_reads_of_an_older_server() {
 #[test]
 fn a_report_with_its_own_sentence_is_told_as_it_stands_alone_and_among_others() {
     let report = |said: Option<&str>| ChildReport {
+        background: 0,
         child_pane: 2,
         child_name: "builder".into(),
         state: AgentState::Working,

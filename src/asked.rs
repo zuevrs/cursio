@@ -1982,6 +1982,7 @@ mod tests {
         use crate::wire::{AgentState, SubagentWake};
         let mut store = SubagentAskStore::new();
         let wake_ask = SubagentWake {
+            background: 0,
             parent_pane: 10,
             child_pane: 11,
             child_name: Some("worker-a".into()),
@@ -1998,6 +1999,7 @@ mod tests {
 
         // When the child finishes, the ask is cleared while the completion wake stays recorded.
         let wake_done = SubagentWake {
+            background: 0,
             parent_pane: 10,
             child_pane: 11,
             child_name: Some("worker-a".into()),
@@ -2021,6 +2023,7 @@ mod tests {
     fn the_question_of_a_pane_is_found_by_the_pane_whichever_pane_began_it() {
         use crate::wire::{AgentState, SubagentWake};
         let wake = |parent_pane, child_pane, state, ask: Option<&str>| SubagentWake {
+            background: 0,
             parent_pane,
             child_pane,
             child_name: None,

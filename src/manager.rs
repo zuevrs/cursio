@@ -422,7 +422,23 @@ pub fn wake_said(wake: &crate::wire::SubagentWake) -> Option<&str> {
 /// Manager's row while a helper asks. It is `wake_note`, and `builder is working` for a helper at work.
 pub fn wake_text(wake: &crate::wire::SubagentWake) -> String {
     let who = wake.child_name.as_deref().unwrap_or("subagent");
+    if wake.state == AgentState::Done && wake.background > 0 {
+        return background_note(who, wake.background);
+    }
     wake_note(who, wake.state, wake_said(wake)).unwrap_or_else(|| format!("{who} is working"))
+}
+
+/// What the Thread says of a helper that is done for now (`SubagentWake::background`): its turn ended, and background tasks of its own still run and
+/// will wake it, so it has not finished. The Manager's model is told the same in English (`server::background_clause`). The name is inside the
+/// sentence and the sentence is one text, so that a language can put the words in the order it likes.
+pub fn background_note(who: &str, tasks: u32) -> String {
+    let who = crate::graphemes::head(who, WAKE_WHO_MOST);
+    tr_n!(
+        tasks,
+        "{who} is done for now, {n} background task still runs and will wake it",
+        "{who} is done for now, {n} background tasks still run and will wake it",
+        who = who
+    )
 }
 
 /// What the window tells a manager's two views of its feed (the Sessions row, the strip over its chat): how its panes stand, and what
@@ -776,6 +792,7 @@ mod tests {
     #[test]
     fn the_notification_of_a_wake_and_the_row_of_the_manager_say_the_note_and_not_subagent_pane_needs_input() {
         let wake = |state, message: Option<&str>, ask: Option<&str>| crate::wire::SubagentWake {
+            background: 0,
             parent_pane: 1,
             child_pane: 2,
             child_name: Some("reviewer".to_string()),

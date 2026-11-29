@@ -75,6 +75,7 @@ fn status_of_hook(report: &Value) -> Request {
 
 fn status(state: AgentState, message: &str) -> Request {
     Request::Status {
+        background: None,
         pane: PANE,
         state: Some(state),
         message: Some(message.to_string()),

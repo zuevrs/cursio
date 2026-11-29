@@ -76,6 +76,7 @@ fn a_late_ask_that_held_back_a_report_leaves_the_rail_working_when_the_report_be
     // A child pane finishes while the question is open: its report is held, for a turn that began under the question would be answered by it.
     let report = "[cursio] pane 2 (alpha) finished in 1s. Its last answer: \"done a\"";
     talk.says(chat::Input::SubagentWake(crate::wire::SubagentWake {
+        background: 0,
         parent_pane: 1,
         child_pane: 2,
         child_name: Some("alpha".into()),

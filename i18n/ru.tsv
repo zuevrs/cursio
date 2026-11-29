@@ -8555,3 +8555,4 @@ Try again in a few minutes, or ask whoever runs this network	Повторите 
 {agent} could not be installed: the disk is full	{agent} не удалось установить: диск заполнен
 {agent} could not be installed: npm may not write to its folder	{agent} не удалось установить: npm не может записывать в свою папку
 Fix its permissions (see Details), then try again	Поправьте права на неё (см. «Подробности») и повторите
+{who} is done for now, {n} background task still runs and will wake it	{who}: пока готово, ещё идёт {n} фоновая задача, она разбудит агента	{who}: пока готово, ещё идут {n} фоновые задачи, они разбудят агента	{who}: пока готово, ещё идут {n} фоновых задач, они разбудят агента
