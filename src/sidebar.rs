@@ -2,6 +2,7 @@
 //! headings and in what order. The window draws it (`workspace/sidebar.rs`).
 
 use crate::config::{ListSort, TabsSide};
+use crate::fold::{order_key, OrderKey};
 use crate::rail::Look;
 use crate::widgets::Face;
 use std::path::PathBuf;
@@ -530,7 +531,7 @@ pub fn by_need_ranked(rows: &[Row], mut sections: Vec<Section>, rank: impl Fn(&R
 
 /// Where each row stands under the sort the person chose (`list_sort`), from 0: the places of all the rows in the order the sort puts them, where a row that the sort cannot tell from another
 /// keeps the place that the tabs give it. `updated` puts what changed last first, a minute being one step so that a row that nothing redraws is never out of its place; `created` puts the
-/// tab that was opened last first (a tab that was never noted comes after all that were); `title` goes by the names, A to Z whatever the case. With `tabs` the rows stand where the tabs do.
+/// tab that was opened last first (a tab that was never noted comes after all that were); `title` goes by the names as a dictionary has them, whatever the case (`fold::order_key`). With `tabs` the rows stand where the tabs do.
 /// What the sort has no word for (`updated` or `created` of a row that says none) comes last.
 pub fn places_by(rows: &[Row], sort: ListSort) -> Vec<u32> {
     use std::cmp::Reverse;
@@ -539,7 +540,7 @@ pub fn places_by(rows: &[Row], sort: ListSort) -> Vec<u32> {
         ListSort::Tabs => {}
         ListSort::Updated => order.sort_by_key(|at| (rows[*at].kept.updated.map_or((1_u8, 0_u64), |seconds| (0, seconds / 60)), *at)),
         ListSort::Created => order.sort_by_key(|at| (rows[*at].kept.opened.map_or((1_u8, Reverse(0_u64)), |when| (0, Reverse(when))), Reverse(rows[*at].tab))),
-        ListSort::Title => order.sort_by_cached_key(|at| (rows[*at].title.to_lowercase(), *at)),
+        ListSort::Title => order.sort_by_cached_key(|at| (order_key(&rows[*at].title), *at)),
     }
     let mut places = vec![0; rows.len()];
     for (place, at) in order.into_iter().enumerate() {
@@ -569,7 +570,7 @@ pub fn sorted(mut sections: Vec<Section>, sort: ListSort, rank: impl Fn(usize) -
         // The pinned group is the first and the sections of the person come next in the order that they were put in (`in_section_order`); then the projects, and what is in no project is the last.
         let kind = |group: &Group| if group.section.is_some() { 0_u8 } else if group.project.is_some() { 1 } else { 2 };
         if sort == ListSort::Title {
-            section.groups.sort_by_cached_key(|group| (!group.pinned, kind(group), if group.section.is_some() { String::new() } else { group.name.to_lowercase() }));
+            section.groups.sort_by_cached_key(|group| (!group.pinned, kind(group), if group.section.is_some() { OrderKey::default() } else { order_key(&group.name) }));
         } else {
             section.groups.sort_by_key(|group| (!group.pinned, kind(group), if group.section.is_some() { 0 } else { group.rows.first().map_or(u32::MAX, |at| rank(*at)) }));
         }

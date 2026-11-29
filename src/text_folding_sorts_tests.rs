@@ -3,9 +3,11 @@
 //! order is the same whatever order the names came in (not an accident of the disk or of a hash), and it is the order that is written here, which is
 //! what a person sees TODAY. No order is changed by this audit; where a Russian reader would expect another, the test says so and the report asks.
 //!
-//! What the lists do: the Files tree and the folders of a project sort by the name made small as a whole (`str::to_lowercase`) and compare it by
+//! What the lists do: the folders of a project sort by the name made small as a whole (`str::to_lowercase`) and compare it by
 //! code points, so `ё` (U+0451) comes after `я` (U+044F), a letter with an accent after `z`, and NFC `й` before `к` and NFD `й` before `ик` (it is `и`
 //! and a mark); the finder of files counts the length of a path in BYTES, so a Russian name is longer than a Latin one of as many letters.
+//! The Files tree is no longer one of those (his A1152g, «Да, как в словаре»): it stands in the order of `fold::order_key`, as the tab list under
+//! Title does, so `ё` is read as `е` for the first look and stands right after it, and `й` in either form is one letter.
 use crate::testkit::scratch::Scratch;
 
 /// Names that tell the orders apart: Latin and Cyrillic, small and capital, `ё` and `е`, an accent, and `й` in its two forms.
@@ -57,10 +59,16 @@ fn the_files_tree_lists_names_by_the_small_name_and_gives_one_order_on_every_cal
         let again: Vec<String> = crate::disk::list(&dir).entries.into_iter().map(|entry| entry.name).collect();
         assert_eq!(again, first, "one order on every call");
     }
-    let small: Vec<String> = first.iter().map(|name| name.to_lowercase()).collect();
-    let mut sorted = small.clone();
+    // MENDED to his decision (A1152g, «Да, как в словаре»): this pinned the rows in the order of the small names by code points, which put `ёж` and `Ёлка`
+    // after `Яблоко`. The Files tree has the order of `fold::order_key` now, as the tab list has it; what has no `ё` stands as it did.
+    let keys: Vec<crate::fold::OrderKey> = first.iter().map(|name| crate::fold::order_key(name)).collect();
+    let mut sorted = keys.clone();
     sorted.sort();
-    assert_eq!(small, sorted, "the rows are in the order of the small names, by code points");
+    assert_eq!(keys, sorted, "the rows are in the order of the dictionary key");
+    let at = |name: &str| first.iter().position(|one| one == name).expect("a row");
+    assert_eq!(at("ёж"), at("еж") + 1, "ёж stands right after еж, as a Russian dictionary has it");
+    assert!(at("елка") < at("Ёлка") && at("Ёлка") < at("иду"), "Ёлка stands after елка and before the next letter");
+    assert!(at("Ёлка") < at("Яблоко"), "ё is no longer after я");
     assert!(first.len() >= NAMES.len() - 2, "the disk kept the names that are different: {} of {}", first.len(), NAMES.len());
 }
 

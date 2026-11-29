@@ -413,7 +413,7 @@ pub fn scan(roots: &[PathBuf], home: Option<&Path>) -> Vec<PathBuf> {
     for root in roots {
         look_for_projects(root, home, 0, &mut looks, &mut found);
     }
-    found.sort_by_cached_key(|root| (name_of(root).to_lowercase(), root.clone()));
+    found.sort_by_cached_key(|root| (crate::fold::order_key(&name_of(root)), root.clone()));
     found.dedup();
     found
 }
@@ -1096,6 +1096,18 @@ mod tests {
         assert!(with_home.contains(&dir.join("alpha")));
         // A folder that is not there is no trouble.
         assert!(scan(&[dir.join("nowhere")], None).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_projects_of_a_folder_are_found_by_name_as_a_dictionary_has_the_names() {
+        // His A1152g: `Ёж` stands beside `еж`, between `ан` and `ела`, and not after `Яр`.
+        let dir = folder("scan-yo");
+        for project in ["\u{42f}\u{440}", "\u{401}\u{436}", "\u{435}\u{43b}\u{430}", "\u{430}\u{43d}"] {
+            fs::create_dir_all(dir.join(project).join(".git")).unwrap();
+        }
+        let names: Vec<String> = scan(std::slice::from_ref(&dir), None).iter().map(|root| crate::fold::form(&name_of(root)).into_owned()).collect();
+        assert_eq!(names, ["\u{430}\u{43d}", "\u{401}\u{436}", "\u{435}\u{43b}\u{430}", "\u{42f}\u{440}"], "{names:?}");
         let _ = fs::remove_dir_all(&dir);
     }
 
