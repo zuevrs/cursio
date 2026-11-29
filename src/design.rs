@@ -150,7 +150,7 @@ pub fn capsule_corner(height: f32) -> f32 {
     height / 2.0
 }
 
-/// The height of the line that stands in the gap between two tabs of the strip: 18 points, 1 wide (the reference window's is the same, on its chip of 34).
+/// The height of the line that stands in the gap between two tabs of the strip: 18 points, 1 wide (the reference window's is the same, on its chip of 30).
 pub const TAB_DIVIDER: f32 = 18.0;
 
 /// How much of the text's colour that line is: 13.5 per cent (the reference window's alpha between two tabs at rest). The reference window also draws a firmer line (18) beside the tab in front;
