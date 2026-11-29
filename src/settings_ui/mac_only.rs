@@ -100,7 +100,7 @@ impl MacOnly {
 /// to a person who looks for it; these are hidden, so that what a person looks for on Windows (`menu bar click`, `secure input`) is not found in a row that is not
 /// there. Each is `(the page, the title of the row)`, the title as the page says it. (The icon itself and the login item were here until
 /// `build300_win_long_tail_window_place`: Windows has both now, `tray.rs` and `login_item/run.rs`.)
-const ABSENT: [(Page, &str); 11] = [
+const ABSENT: [(Page, &str); 19] = [
     (Page::Terminal, tr_const!("Secure Keyboard Entry")),
     (Page::Terminal, tr_const!("Protect password prompts")),
     // The colour space of a window's layer is the Mac's own (`macos::set_display_p3`); a Windows window has no such choice to make (b3498).
@@ -120,6 +120,16 @@ const ABSENT: [(Page, &str); 11] = [
     (Page::General, tr_const!("App icon artwork")),
     // The fence is the Mac's own profile of `sandbox-exec` (`fence.rs`); a Windows computer starts every agent as it always did, so a switch there would change nothing.
     (Page::Agents, tr_const!("Fence OpenCode, omp and Pi")),
+    // The Quick Terminal is a panel of the Mac's own kind (`quick_terminal.rs`: a window of the system that floats over every app and over a full-screen one); a Windows window has none,
+    // so its switch and the rows under it (`quick_terminal_rows.rs`) are not drawn there and the search is not given them.
+    (Page::Shortcuts, tr_const!("Quick Terminal")),
+    (Page::Shortcuts, tr_const!("Show Quick Terminal")),
+    (Page::Shortcuts, tr_const!("Opens on")),
+    (Page::Shortcuts, tr_const!("Pinned to")),
+    (Page::Shortcuts, tr_const!("Width")),
+    (Page::Shortcuts, tr_const!("Height")),
+    (Page::Shortcuts, tr_const!("Hides when focus is lost")),
+    (Page::Shortcuts, tr_const!("Left out of screen sharing")),
 ];
 
 /// Whether the row titled `title` on `page` is one that a window of Windows (`windows`) has not, and so does not draw or look through. A title that the page asks for through `tr!` is
@@ -255,6 +265,16 @@ mod tests {
                 ("General", "App icon artwork"),
                 // Mended to the new fact (b1702): the fence is the Mac's own profile of `sandbox-exec`, and a PC starts every agent as it always did, so its row on the Agents page is hidden on Windows.
                 ("Agents", "Fence OpenCode, omp and Pi"),
+                // Mended to the new fact (the Quick Terminal): the panel is a Mac's own window over every app, so its switch and the seven rows that stand under it while it is on
+                // are hidden on Windows. The page is called `Keyboard`.
+                ("Keyboard", "Quick Terminal"),
+                ("Keyboard", "Show Quick Terminal"),
+                ("Keyboard", "Opens on"),
+                ("Keyboard", "Pinned to"),
+                ("Keyboard", "Width"),
+                ("Keyboard", "Height"),
+                ("Keyboard", "Hides when focus is lost"),
+                ("Keyboard", "Left out of screen sharing"),
             ]
         );
         assert_eq!(ABSENT[0].1, MacOnly::SecureKeyboardEntry.title(), "Secure Keyboard Entry is one of the six too, and is named as they are");

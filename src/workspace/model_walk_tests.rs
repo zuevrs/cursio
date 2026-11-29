@@ -291,13 +291,15 @@ fn part_of(command: Command) -> Part {
         AnswerAgents | PointAtScreen | QuickEntry | OpenSettings | OpenWelcome | AddComputer | ToolsForAgents | Quit | QuitAndEnd | NextWaiting
         | RailOverFullScreen | ZoomInterfaceIn | ZoomInterfaceOut | ZoomInterfaceReset | ToggleDensity | TogglePaneStyle | ToggleExtendedPalette | ShowScheduleRuns | AddChatAgent
         | TeachAgents | OpenPlugins | OpenSubscriptions | OpenCustomize | CustomizeSkills | CustomizeServers | CustomizeRules | CustomizeHooks | ToggleSecureKeyboardEntry | ForwardPort | UpdateThere | SendFile | FetchFile | CopyPaneNumber
-        | CopyVersionInfo | CopyDiagnostics | CopySettingsPath | ChangeOptionKeyBehavior | ChangeCursorBlinkInterval | ChangeCursorStyle | ToggleActivityIdle | ToggleEachProcess | ToggleListModel | ToggleFileIcons | HideTabListUntilNeeded | AlwaysShowTabList | TabsSide | TabsStripAt | ChromeOnHover | ToggleOnlyOnline | ToggleTabStatus | OpenDiagnostics | ImportThemeFile | NavButtons | ChooseScene => Part::Out(SHELL_ONLY),
+        | CopyVersionInfo | CopyDiagnostics | CopySettingsPath | ChangeOptionKeyBehavior | ChangeCursorBlinkInterval | ChangeCursorStyle | ToggleActivityIdle | ToggleEachProcess | ToggleListModel | ToggleFileIcons | HideTabListUntilNeeded | AlwaysShowTabList | TabsSide | TabsStripAt | ChromeOnHover | ToggleOnlyOnline | ToggleTabStatus | OpenDiagnostics | ImportThemeFile | NavButtons | ChooseScene
+        // The panel of the Quick Terminal is the shell's: the window says the word, and the setting that a press changes is written by the shell.
+        | ShowQuickTerminal | ChangeQuickTerminalDisplay | KeepQuickTerminalOnTop => Part::Out(SHELL_ONLY),
         // The list put away is the window's own memory (`SidebarState::away`), and the bar draws the way back for it: the walk takes it in.
         HideTabList | ShowTabList => Part::In(2),
         // The eye of the list is the window's own memory too (`SidebarState::activity`): the walk takes it in.
         ToggleActivity => Part::In(2),
         // Lists of the palette that read the disk.
-        GoToSession | History | FindFile | Projects | ChangeTheme | ChangeLightTheme | ChangeDarkTheme | InsertPrompt | InsertRecentPath | GoToRecentDirectory | OpenScreenLink | NewChatWith | NewThreadOnComputer | RunSchedule | ChangeKeybinding | JoinSession | SearchInFiles | GoToDirectory | ChangeLineHeight | ChangeFontWeight | ChangeSoundVolume | ChangeNoticePosition | ChangeFontStyle | SetUpdateChannel | SetUpdateAutomation | ShowKeyboardShortcuts | MovePutAwayWindows => Part::Out(PALETTE),
+        GoToSession | History | FindFile | Projects | ChangeTheme | ChangeLightTheme | ChangeDarkTheme | InsertPrompt | InsertRecentPath | GoToRecentDirectory | OpenScreenLink | NewChatWith | NewThreadOnComputer | RunSchedule | ChangeKeybinding | JoinSession | SearchInFiles | GoToDirectory | ChangeLineHeight | ChangeFontWeight | ChangeSoundVolume | ChangeNoticePosition | ChangeFontStyle | SetUpdateChannel | SetUpdateAutomation | ShowKeyboardShortcuts | MovePutAwayWindows | PinQuickTerminalTo => Part::Out(PALETTE),
         // The lines that a search of the files found.
         NextSearchResult | PreviousSearchResult => Part::Out(NEEDS_FOUND_LINES),
         // The pictures of a Thread, in a sheet.

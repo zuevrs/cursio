@@ -16,7 +16,10 @@ use super::*;
 /// `URL` joined the list for `Copy remote URL`: an initialism too, and the word that git hosts give a person for the address of a page; the pin is mended to that one new fact.
 /// `JSON` joined the list for `Format JSON output`: an initialism as `SSH` and `URL` are, the name of the text that the command lays out; the pin is mended to that one new fact,
 /// and stays a guard of sentence case for every other title.
-const KEEP: &[&str] = &["Cursio", "Cursio's", "Cursor", "Zed", "Zen", "VS", "Code", "Thread", "Threads", "Terminal", "ID", "PR", "Worktree", "MCP", "Manager", "Browser", "Look", "SSH", "URL", "JSON"];
+/// `Quick` joined the list for `Show Quick Terminal`, `Pin Quick Terminal to...` and the two others of the panel: Quick Terminal is the name of the feature, written with both capitals as the
+/// page of Settings writes it (and as `Quick Look` is, above), so the pin is mended to that one new fact and every other Title Case word in a title still fails here.
+const KEEP: &[&str] =
+    &["Cursio", "Cursio's", "Cursor", "Zed", "Zen", "VS", "Code", "Thread", "Threads", "Terminal", "ID", "PR", "Worktree", "MCP", "Manager", "Browser", "Look", "SSH", "URL", "JSON", "Quick"];
 
 /// The words of `title` after the first that begin with a capital and are not on the list above.
 fn capitals_in(title: &str) -> Vec<&str> {

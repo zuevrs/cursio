@@ -288,15 +288,17 @@ mod tests {
         assert_ne!(first, second);
         // b3117, mended to the new fact (the line said: the key, the same key let go of, the other key, all under one number): the second keys are asked for while the first are held, under
         // the slot's other number (the system refuses held keys to a second asker, this program's too), and the first are let go of once the second are had.
-        assert_eq!(keys.os.calls, ["register 1 0x4003 0x43", "register 18 0x4003 0x57", "unregister 1"]);
+        // Mended to the NEW fact (the quick terminal's slot): the other number is `SPACE` above the slot's and `SPACE` grew by one with the new slot, so the line says the sum and not a 18.
+        let other = Slot::Window as usize + SPACE;
+        assert_eq!(keys.os.calls, ["register 1 0x4003 0x43".to_string(), format!("register {other} 0x4003 0x57"), "unregister 1".to_string()]);
         // The first registration is dropped late (the shell replaces a field and the old value goes after the new one is made): it leaves the second where it is.
         keys.release(Slot::Window, first);
-        assert!(keys.pressed(18), "the number that the keys are held under now is the slot's");
+        assert!(keys.pressed(other), "the number that the keys are held under now is the slot's");
         assert!(!keys.pressed(Slot::Window as usize), "and the number of the keys that were let go of is nobody's");
         assert_eq!(keys.os.calls.len(), 3, "nothing was asked of the system");
         keys.release(Slot::Window, second);
-        assert!(!keys.pressed(18), "the key is let go of once its own registration says so");
-        assert_eq!(keys.os.calls.last().map(String::as_str), Some("unregister 18"));
+        assert!(!keys.pressed(other), "the key is let go of once its own registration says so");
+        assert_eq!(keys.os.calls.last().map(String::as_str), Some(format!("unregister {other}").as_str()));
     }
 
     #[test]
@@ -332,6 +334,8 @@ mod tests {
         keys.os.refuse = Some(ALREADY_HELD);
         assert_eq!(keys.register(Slot::Window, parse("ctrl-alt-w").unwrap(), counted), Err("another program already uses that shortcut".to_string()));
         assert!(keys.pressed(Slot::Window as usize), "the old key was not let go of for a key that was not had: the slot holds it still");
-        assert_eq!(keys.os.calls, ["register 1 0x4003 0x43", "register 18 0x4003 0x57"], "and nothing was let go of");
+        // Mended to the NEW fact (the quick terminal's slot): the other number is `SPACE` above the slot's, and `SPACE` grew by one with the new slot.
+        let other = Slot::Window as usize + SPACE;
+        assert_eq!(keys.os.calls, ["register 1 0x4003 0x43".to_string(), format!("register {other} 0x4003 0x57")], "and nothing was let go of");
     }
 }

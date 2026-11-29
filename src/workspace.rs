@@ -2346,6 +2346,8 @@ pub enum WorkspaceEvent {
     SettingRow { page: crate::settings_ui::Page, title: &'static str, group: Option<&'static str> },
     /// The card that chooses what stands behind the Threads is to be opened over the window (the palette's `Scene...`, `shell/scene.rs`): every background as a live thumbnail, tried behind the card.
     Scene,
+    /// The quick terminal is to be shown over every app, or put away (the palette's `Show Quick Terminal`, which works with no key and turns the feature on).
+    QuickTerminal,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
@@ -4033,7 +4035,7 @@ impl Render for Workspace {
 
 /// Where the first shell starts: the directory the app was run from, or home
 /// when that is the root, as it is when launched from Finder.
-fn start_directory() -> Option<PathBuf> {
+pub(crate) fn start_directory() -> Option<PathBuf> {
     let current = std::env::current_dir().ok();
     match current {
         Some(dir) if dir != std::path::Path::new("/") => Some(dir),

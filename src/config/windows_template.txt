@@ -32,6 +32,8 @@ leave table menubar
 leave table region
 leave table capture
 leave table voice
+# The quick terminal is a panel of a Mac for now (`quick_terminal.rs`): its table is not in the file of Windows, though the keys still read if a file has them.
+leave table quick_terminal
 
 # The keys that work from any program are Windows keys too, since `hotkey::win32` (b1929), so the tables of Show Cursio and of Quick Entry are in the file, said as a PC has them: off at the start, and
 # set by the switch of the Shortcuts page of Settings. What only a Mac has of them (the dropdown panel, an app that has the whole screen, the icon in the menu bar) is left out. `rail.key`, the key of

@@ -234,6 +234,10 @@ impl Workspace {
             Command::ToggleReplayBar => self.toggle_replay(cx),
             // The card that chooses what stands behind the Threads comes over the window; the shell holds it, as it holds the settings (`shell/scene.rs`).
             Command::ChooseScene => cx.emit(WorkspaceEvent::Scene),
+            // The Quick Terminal's panel is the shell's, as the settings window is: the window passes the word on, and what it changes in the file goes the way a press in Settings does.
+            Command::ShowQuickTerminal => cx.emit(WorkspaceEvent::QuickTerminal),
+            Command::ChangeQuickTerminalDisplay => cx.emit(WorkspaceEvent::Setting(Pick::QuickDisplay(self.config.quick_terminal.display.next()))),
+            Command::KeepQuickTerminalOnTop => cx.emit(WorkspaceEvent::Setting(Pick::QuickHideOnBlur(!self.config.quick_terminal.hide_on_blur))),
             Command::CopySettingsPath => self.copy_settings_path(cx),
             Command::CheckForUpdates => self.check_for_updates_now(cx),
             Command::ChangeOptionKeyBehavior => cx.emit(WorkspaceEvent::OptionKey),
@@ -274,7 +278,8 @@ impl Workspace {
             | Command::ChangeFontStyle
             | Command::SetUpdateChannel
             | Command::SetUpdateAutomation
-            | Command::MovePutAwayWindows => self.open_values(command, window, cx),
+            | Command::MovePutAwayWindows
+            | Command::PinQuickTerminalTo => self.open_values(command, window, cx),
             Command::FocusFilter => self.focus_filter(window, cx),
             Command::RefreshSessions => self.refresh_sessions(cx),
             Command::CopyDebugInfo => self.copy_debug_info(cx),

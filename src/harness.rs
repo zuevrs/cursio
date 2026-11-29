@@ -231,6 +231,13 @@
 //!                     of it (draft, whether the window is shown, who was sent to last)
 //! quickshot /tmp/q.png [backdrop] [all]   a picture of the bar: the card and the list under it, or the whole window with `all` (on Windows the
 //!                     scale is in the file's name)
+//! qterm open          the command of the quick terminal: its panel comes up over everything, or goes away when it is up (the shell in it lives on)
+//! qterm type TEXT     type into the quick terminal's shell (`\n` is Return)
+//! qterm key enter     press a key in the panel (`cmd-w` puts it away, `ctrl-c`, `up`)
+//! qterm blur          the keyboard left the panel, as a click on another window takes it (it goes when `hide_on_blur` is on and 300 ms have gone)
+//! qterm drag GRIP [done]   a side of the panel (`top`, `bottom`, `left`, `right`) is dragged to where `railpointer X Y up` put the pointer; `done` is the button coming up
+//! qterm report /tmp/t.txt  what the panel shows and keeps (up or away, its frame and shares, the shell and its screen, the switches)
+//! qtermshot /tmp/t.png [backdrop]   a picture of the panel's own window over a backdrop (an offscreen build; on Windows the scale is in the file's name)
 //! if TEXT => STEP    the step only when TEXT is on the screen of the pane in front (what a real agent
 //!                     asks, a key is not to answer blind: `if Update available => key esc`)
 //! ime TEXT [CURSOR]   what an input method does while a word is made up: TEXT is shown at the cursor of the
@@ -2236,6 +2243,98 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         }
                         _ => eprintln!("cursio: unknown quick command `{what}`"),
                     }
+                }
+                // The quick terminal's panel: a window of its own, so what is done in it is done there and not in the main one.
+                "qterm" => {
+                    let (what, tail) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+                    match what {
+                        "open" => {
+                            let _ = window.update(cx, |_, window, cx| {
+                                let _ = shell.update(cx, |shell, cx| shell.command(Command::ToggleQuickTerminal, window, cx));
+                            });
+                        }
+                        "blur" | "hide" | "drag" => {
+                            let mut words = tail.split_whitespace();
+                            let event = match what {
+                                "blur" => Some(crate::quick_terminal::host::QuickEvent::KeyboardLeft),
+                                "hide" => Some(crate::quick_terminal::host::QuickEvent::Hide),
+                                _ => {
+                                    let grip = match words.next() {
+                                        Some("top") => Some(crate::quick_terminal::Grip::Top),
+                                        Some("bottom") => Some(crate::quick_terminal::Grip::Bottom),
+                                        Some("left") => Some(crate::quick_terminal::Grip::Left),
+                                        Some("right") => Some(crate::quick_terminal::Grip::Right),
+                                        _ => None,
+                                    };
+                                    grip.map(|grip| crate::quick_terminal::host::QuickEvent::Drag { grip, done: words.next() == Some("done") })
+                                }
+                            };
+                            match event {
+                                Some(event) => {
+                                    let _ = window.update(cx, |_, window, cx| {
+                                        let _ = shell.update(cx, |shell, cx| shell.quick_terminal_hears(&event, window, cx));
+                                    });
+                                }
+                                None => eprintln!("cursio: qterm {what} wants a side: top, bottom, left or right: {tail}"),
+                            }
+                        }
+                        "report" => {
+                            if let Ok(text) = shell.read_with(cx, |shell, cx| shell.quick_terminal_report(cx)) {
+                                let _ = std::fs::write(tail.trim(), text);
+                            }
+                        }
+                        "type" => {
+                            let text = unescape(tail).replace('\n', "\r");
+                            if let Ok(Some(terminal)) = shell.read_with(cx, |shell, _| shell.quick_terminal_shell()) {
+                                let _ = terminal.read_with(cx, |terminal, _| terminal.input(text.into_bytes()));
+                            } else {
+                                eprintln!("cursio: no quick terminal to type in");
+                            }
+                        }
+                        "key" => {
+                            let Ok(Some(target)) = shell.read_with(cx, |shell, _| shell.quick_terminal_window()) else {
+                                eprintln!("cursio: no quick terminal panel to use");
+                                continue;
+                            };
+                            draw_now(&target, cx);
+                            match keystroke_of_words(tail.trim(), cx) {
+                                Ok(keystroke) => {
+                                    let _ = target.update(cx, |_, window, cx| {
+                                        window.dispatch_event(PlatformInput::KeyDown(KeyDownEvent { keystroke, is_held: false, prefer_character_input: false }), cx);
+                                    });
+                                }
+                                Err(_) => eprintln!("cursio: bad keystroke {tail:?}"),
+                            }
+                            draw_now(&target, cx);
+                        }
+                        _ => eprintln!("cursio: unknown qterm command `{what}`"),
+                    }
+                }
+                "qtermshot" => {
+                    #[cfg(feature = "offscreen")]
+                    {
+                        let mut parts = rest.split_whitespace();
+                        let path = parts.next().map_or_else(|| script_file("cursio-quick-terminal.png"), str::to_string);
+                        let backdrop = parts.next().and_then(|hex| u32::from_str_radix(hex.trim_start_matches('#'), 16).ok()).unwrap_or(0xd7dae0);
+                        match shell.read_with(cx, |shell, _| shell.quick_terminal_window()) {
+                            Ok(Some(target)) => {
+                                settle_for_picture(&target, cx).await;
+                                match target.update(cx, |_, window, _| (window.render_to_image(), window.scale_factor())) {
+                                    Ok((Ok(mut image), scale)) => {
+                                        over_backdrop(&mut image, backdrop);
+                                        let path = picture::picture_path(&path, scale);
+                                        if let Err(error) = image.save(&path) {
+                                            eprintln!("cursio: cannot write {path}: {error}");
+                                        }
+                                    }
+                                    _ => eprintln!("cursio: cannot render the quick terminal"),
+                                }
+                            }
+                            _ => eprintln!("cursio: no quick terminal to draw"),
+                        }
+                    }
+                    #[cfg(not(feature = "offscreen"))]
+                    eprintln!("cursio: qtermshot needs the offscreen build: {rest}");
                 }
                 "quickshot" => {
                     #[cfg(feature = "offscreen")]

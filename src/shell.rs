@@ -45,6 +45,11 @@ mod ssh_questions;
 mod board_answer;
 mod watching;
 mod quick;
+// The Quick Terminal: ONE terminal in a panel over any app, from the shell's side (`quick_terminal.rs`, `quick_terminal/host.rs`).
+mod quick_terminal;
+// The Quick Terminal as the shell holds it: off until it is switched on, the key and the same key, the keyboard leaving, a shell that ends, a drag that is kept.
+#[cfg(all(test, feature = "offscreen"))]
+mod quick_terminal_tests;
 mod point_words;
 mod sign_in_back;
 mod door;
@@ -376,6 +381,8 @@ pub struct Shell {
     region: Option<RegionPanel>,
     /// The quick-entry bar, when it is up, and what is kept of it from one time to the next (`shell/quick.rs`).
     quick: quick::Quick,
+    /// The Quick Terminal: its panel when it is up, the shell that lives in it, and the key that shows it (`shell/quick_terminal.rs`).
+    quick_terminal: quick_terminal::QuickTerminal,
     /// The picture that was taken last, and what was last said of the
     /// pointing, for a test to look at.
     region_last: Option<PathBuf>,
@@ -649,6 +656,7 @@ impl Shell {
             asks_refused: None,
             region: None,
             quick: quick::Quick::default(),
+            quick_terminal: quick_terminal::QuickTerminal::default(),
             region_last: None,
             region_note: None,
             region_count: 0,
@@ -1194,6 +1202,7 @@ impl Shell {
             WorkspaceEvent::ScheduleRuns => self.show_schedule_runs(window, cx),
             WorkspaceEvent::PointAtScreen => self.point_at_screen(window, cx),
             WorkspaceEvent::QuickEntry => self.toggle_quick_entry(window, cx),
+            WorkspaceEvent::QuickTerminal => self.quick_terminal_from_the_palette(window, cx),
             WorkspaceEvent::Settings => self.open_settings(window, cx),
             // The palette's `Scene...`: the card that chooses what stands behind the Threads, tried behind it (`shell/scene.rs`).
             WorkspaceEvent::Scene => self.open_scene_card(window, cx),
@@ -1925,6 +1934,7 @@ impl Shell {
             self.sync_watches(window, cx);
         }
         self.reset_shortcuts(&old, cx);
+        self.quick_terminal_follows(&old, window, cx);
         // Show app icon: the Dock icon comes or goes as the file now says, at once, and only when it moves, since a change of kind takes the keyboard away (`app_icon.rs`).
         #[cfg(target_os = "macos")]
         if !self.scripted && app_icon::dock_moved(old.menubar.app_icon(), new.menubar.app_icon(), self.over_fullscreen, self.window_is_shown()) {
@@ -1994,6 +2004,8 @@ impl Shell {
             || new.capture.key != old.capture.key
             || new.next_waiting != old.next_waiting
             || new.quick_entry.key != old.quick_entry.key
+            || new.quick_terminal.enabled != old.quick_terminal.enabled
+            || new.quick_terminal.key != old.quick_terminal.key
             || (new.rail.show == Show::Never) != (old.rail.show == Show::Never)
             || new.rail.tile_keys != old.rail.tile_keys
             || new.menubar.icon != old.menubar.icon
@@ -2267,6 +2279,7 @@ impl Shell {
         self.waiting_problem = None;
         self.capture_problem = None;
         self.register_quick_entry_key();
+        self.register_quick_terminal_key();
         if self.shortcuts_paused {
             self.keep_tile_keys(self.tiles_with_keys());
             return;
@@ -2398,6 +2411,7 @@ impl Shell {
             &self.capture_problem,
             &self.waiting_problem,
             &self.quick.problem,
+            &self.quick_terminal.problem,
         ]
         .into_iter()
         .flatten()
@@ -2506,6 +2520,8 @@ impl Shell {
             }
             Command::Quit => self.quit(window, cx),
             Command::QuickEntry => self.toggle_quick_entry(window, cx),
+            #[cfg(any(not(windows), test))]
+            Command::ToggleQuickTerminal => self.toggle_quick_terminal(window, cx),
             #[cfg(any(not(windows), test))]
             Command::SystemLook => self.system_look_changed(window, cx),
             #[cfg(any(not(windows), test))]
@@ -2767,8 +2783,15 @@ impl Shell {
         self.refresh_attention(window, cx);
         self.refresh_rail(window, cx);
         self.follow_secure_input(window, cx);
-        // The frame over the screen has the keyboard: that is not turning away.
-        if self.scripted || !self.visible || window.is_window_active() || self.region.is_some() || self.settings_window.is_some() {
+        // The frame over the screen has the keyboard: that is not turning away. Nor is the quick terminal's panel, which takes the keyboard from the window without coming forward:
+        // when it goes away it asks this again (`close_quick_terminal`), and the window leaves then if the keyboard went elsewhere.
+        if self.scripted
+            || !self.visible
+            || window.is_window_active()
+            || self.region.is_some()
+            || self.settings_window.is_some()
+            || self.quick_terminal.panel_is_up()
+        {
             return;
         }
         // The moments around being summoned are not the user turning away.

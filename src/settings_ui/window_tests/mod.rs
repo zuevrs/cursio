@@ -800,3 +800,5 @@ mod computers_disconnect;
 mod tab_strip;
 // Every page drawn in Russian has its controls under the names they have in English (the names are made of the English of the titles, `i18n::source`).
 mod russian_names;
+// The rows of the Quick Terminal on the page of the keys: the switch alone while it is off, the seven rows under it while it is on, what each picks, the key's refusal, the search, and none on a PC.
+mod quick_terminal_rows;

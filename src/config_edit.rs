@@ -196,6 +196,9 @@ pub enum Shortcut {
     /// Takes a picture of the window in front, of any app, onto the line of the Thread that has the focus (`[capture]`, b2604). Its well writes the key only: whether the
     /// capture is on is the switch's (`Pick::CaptureWindow`), and an empty key is no key.
     Capture,
+    /// Shows the Quick Terminal over whatever app is in front, and puts it away again (`[quick_terminal]`). Its well writes the key only: whether the panel is on is the switch's
+    /// (`Pick::QuickTerminal`), and an empty key is no key (the palette still shows it).
+    QuickTerminal,
 }
 
 /// What the settings window changes, one thing at a time, and what that is in
@@ -892,6 +895,20 @@ pub enum Pick {
     /// The word of one of the choices that the window answers for the scenes that the plugin `plugin` gives (`motion`, `effect`, `effect_strength` and `effect_characters` in `[plugin.ID]`, as `SceneFollow`
     /// does for `parallax`): this computer's own file, in the plugin's own table, and nothing of the plugin is asked.
     SceneSetting { plugin: String, key: String, word: String },
+    /// Whether the quick terminal is on (`[quick_terminal] enabled`): written both ways, as the other switches are.
+    QuickTerminal(bool),
+    /// Which display the quick terminal opens on (`[quick_terminal] display`).
+    QuickDisplay(config::QuickDisplay),
+    /// Where the quick terminal sits on its display (`[quick_terminal] edge`). The percents stay as the file has them: they are the person's own.
+    QuickEdge(config::QuickEdge),
+    /// How much of the display's width the quick terminal takes, in percent (`[quick_terminal] width`): held to `QUICK_SHARE_LEAST` to `QUICK_SHARE_MOST`.
+    QuickWidth(u32),
+    /// How much of the display's height it takes, in percent (`[quick_terminal] height`), held the same way.
+    QuickHeight(u32),
+    /// Whether it is put away when another window is clicked (`[quick_terminal] hide_on_blur`): written both ways.
+    QuickHideOnBlur(bool),
+    /// Whether it is left out of screen sharing, recordings and screenshots (`[quick_terminal] hide_during_sharing`): written both ways.
+    QuickHideDuringSharing(bool),
 }
 
 /// What the name or the logo of a project writes: the words, trimmed, in the table of the project; no words, or nothing but blanks, take the key out (the project is then as it was
@@ -1020,6 +1037,8 @@ impl Pick {
                     (Shortcut::QuickEntry, key) => vec![set("quick_entry", "key", Setting::Text(key.clone().unwrap_or_default()))],
                     // The key alone: the capture is switched on and off by its own switch, and a key that is crossed out is an empty one.
                     (Shortcut::Capture, key) => vec![set("capture", "key", Setting::Text(key.clone().unwrap_or_default()))],
+                    // The key alone, as the capture's: the panel is switched on and off by its own switch.
+                    (Shortcut::QuickTerminal, key) => vec![set("quick_terminal", "key", Setting::Text(key.clone().unwrap_or_default()))],
                 }
             }
             // Show Cursio has a switch of its own in the file (`enabled`), and keeps the key it has, as `Pick::Shortcut(Shortcut::Window, None)` does; the other two are on by a key
@@ -1483,6 +1502,13 @@ impl Pick {
             Pick::NavButtons(on) => one("", "nav_buttons", Setting::Bool(*on)),
             Pick::ComputersDisconnected(names) => one("", "computers_disconnected", Setting::List(names.clone())),
             Pick::SceneSetting { plugin, key, word } => vec![Change::SetPluginSetting { id: plugin.clone(), key: key.clone(), value: Setting::Text(word.clone()) }],
+            Pick::QuickTerminal(on) => one("quick_terminal", "enabled", Setting::Bool(*on)),
+            Pick::QuickDisplay(display) => one("quick_terminal", "display", Setting::Text(display.word().to_string())),
+            Pick::QuickEdge(edge) => one("quick_terminal", "edge", Setting::Text(edge.word().to_string())),
+            Pick::QuickWidth(percent) => one("quick_terminal", "width", Setting::Int(i64::from((*percent).clamp(config::QUICK_SHARE_LEAST, config::QUICK_SHARE_MOST)))),
+            Pick::QuickHeight(percent) => one("quick_terminal", "height", Setting::Int(i64::from((*percent).clamp(config::QUICK_SHARE_LEAST, config::QUICK_SHARE_MOST)))),
+            Pick::QuickHideOnBlur(on) => one("quick_terminal", "hide_on_blur", Setting::Bool(*on)),
+            Pick::QuickHideDuringSharing(on) => one("quick_terminal", "hide_during_sharing", Setting::Bool(*on)),
         }
     }
 

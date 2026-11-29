@@ -1417,6 +1417,9 @@ mod pc_setup;
 mod replay;
 #[cfg(feature = "gui")]
 mod replay_ui;
+// The quick terminal: ONE terminal in a panel over any app, with a key of its own (`quick_terminal.rs`).
+#[cfg(feature = "gui")]
+mod quick_terminal;
 
 #[cfg(test)]
 mod tests {

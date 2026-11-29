@@ -125,6 +125,30 @@ pub fn panel_plan(policy: Policy, everywhere: bool) -> PanelPlan {
     PanelPlan { level: LEVEL, behaviour, floating: true, hides_on_deactivate: false, can_hide: false, expect }
 }
 
+/// How high the quick terminal's panel sits: the floating level (`NSFloatingWindowLevel`), over ordinary windows and under the menu bar, where the rail's windows are over the menu bar.
+#[cfg(any(not(windows), test))]
+pub const QUICK_LEVEL: i64 = 3;
+
+/// What the quick terminal's panel is to ask of the system: the floating level, every Space, beside a full-screen window and out of the cycle of Command-`, and (as the rail's) it goes
+/// neither when the app is not in front nor when the app is hidden. The same is asked whatever the kind of the app; what is to be expected over another app's full screen is the
+/// rail's belief (`Expect`), and no test can see it.
+#[cfg(any(not(windows), test))]
+pub fn quick_plan(policy: Policy) -> PanelPlan {
+    let expect = match policy {
+        Policy::Accessory => Expect::Yes,
+        Policy::Regular => Expect::Doubtful,
+        Policy::Prohibited => Expect::No,
+    };
+    PanelPlan {
+        level: QUICK_LEVEL,
+        behaviour: space::ALL_SPACES | space::FULL_SCREEN_AUXILIARY | space::IGNORES_CYCLE,
+        floating: true,
+        hides_on_deactivate: false,
+        can_hide: false,
+        expect,
+    }
+}
+
 /// The names of the bits of `NSWindowCollectionBehavior`, as the system's own documentation spells them.
 const BEHAVIOURS: &[(u64, &str)] = &[
     (1 << 0, "canJoinAllSpaces"),
@@ -253,5 +277,24 @@ mod tests {
         assert_eq!(level_words(101), "101 (pop-up menu)");
         assert_eq!(level_words(7), "7");
         assert_eq!(level_words(-1), "-1");
+    }
+
+    #[test]
+    fn the_quick_terminals_panel_is_floating_on_every_space_beside_full_screen_windows_and_out_of_the_cycle() {
+        for policy in POLICIES {
+            let plan = quick_plan(policy);
+            assert_eq!(plan.level, 3, "the floating level");
+            assert_eq!(plan.behaviour, 0x141, "every Space, out of the cycle, beside a full-screen window");
+            assert_eq!(plan.behaviour, space::ALL_SPACES | space::IGNORES_CYCLE | space::FULL_SCREEN_AUXILIARY);
+            assert!(plan.floating && !plan.hides_on_deactivate && !plan.can_hide, "it stays when Cursio is not in front, and when Cursio is hidden");
+            assert!(plan.level < panel_plan(policy, true).level, "under the rail's windows");
+        }
+    }
+
+    #[test]
+    fn the_quick_terminal_is_expected_over_a_full_screen_only_where_the_app_has_no_dock_icon() {
+        assert_eq!(quick_plan(Policy::Accessory).expect, Expect::Yes);
+        assert_eq!(quick_plan(Policy::Regular).expect, Expect::Doubtful);
+        assert_eq!(quick_plan(Policy::Prohibited).expect, Expect::No);
     }
 }

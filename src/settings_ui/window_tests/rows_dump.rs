@@ -94,7 +94,9 @@ fn the_rows_of_every_page_are_listed_before_and_after_for_windows_and_for_the_sy
     // Mended to the NEW fact: the row `App icon artwork` (the Dock's artwork, `dock_icon.rs`) is a Mac's own too, so it is a ninth that a Windows page does not have.
     // Mended to the NEW fact (b3498): the row `Use Display P3` is a Mac's own too (the colour space of the window's layer is a Mac's to tag, `macos::set_display_p3`), so it is a tenth that a Windows page does not have.
     // Mended to the NEW fact (b4258): the row `Fence OpenCode, omp and Pi` is a Mac's own too (the fence is the profile of `sandbox-exec`, `fence.rs`, and `mac_only::ABSENT` holds the row since the row was added), so it is an eleventh that a Windows page does not have.
-    assert_eq!(gone.len(), 11, "the eleven rows that only a Mac has are the ones that go: {:?}", gone.iter().map(|row| &row.2).collect::<Vec<_>>());
+    // Mended to the NEW fact (the Quick Terminal): the switch `Quick Terminal` is a Mac's own too (the panel is a window of the system's own kind, `quick_terminal.rs`), so it is a twelfth that a Windows page does not
+    // have. The seven rows under it are drawn only while it is on, which the settings of this list never have, so they are not counted here (`mac_only_rows` has them).
+    assert_eq!(gone.len(), 12, "the twelve rows that only a Mac has are the ones that go: {:?}", gone.iter().map(|row| &row.2).collect::<Vec<_>>());
     assert!(after.iter().all(|row| before.contains(row)), "a row of Windows that was not there before");
     assert_ne!(text_of(&after), text_of(&mac), "a Windows window says some rows in its own words");
     if let Some(folder) = std::env::var_os("CURSIO_ROWS_DUMP") {

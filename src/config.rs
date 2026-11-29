@@ -1996,6 +1996,107 @@ impl Default for QuickEntryConfig {
     }
 }
 
+/// Which display the quick terminal opens on (`[quick_terminal] display`).
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum QuickDisplay {
+    /// The display the mouse pointer is on.
+    #[default]
+    Mouse,
+    /// The display the window of the app in front is on (the one that holds most of it).
+    Window,
+    /// The display that has the menu bar.
+    MenuBar,
+}
+
+impl QuickDisplay {
+    pub const ALL: [QuickDisplay; 3] = [QuickDisplay::Mouse, QuickDisplay::Window, QuickDisplay::MenuBar];
+
+    /// The word the file has for it, which the Settings write and `display` reads back.
+    pub fn word(self) -> &'static str {
+        match self {
+            QuickDisplay::Mouse => "mouse",
+            QuickDisplay::Window => "window",
+            QuickDisplay::MenuBar => "menubar",
+        }
+    }
+
+    /// The one after this in the list, and the first after the last: what the palette's line that changes the display does.
+    pub fn next(self) -> QuickDisplay {
+        let at = Self::ALL.iter().position(|one| *one == self).unwrap_or(0);
+        Self::ALL[(at + 1) % Self::ALL.len()]
+    }
+}
+
+/// Where the quick terminal sits on its display (`[quick_terminal] edge`): in the middle, or against one of the four edges.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum QuickEdge {
+    /// In the middle of the display, away from every edge.
+    #[default]
+    Off,
+    Top,
+    Left,
+    Right,
+    Bottom,
+}
+
+impl QuickEdge {
+    pub const ALL: [QuickEdge; 5] = [QuickEdge::Off, QuickEdge::Top, QuickEdge::Left, QuickEdge::Right, QuickEdge::Bottom];
+
+    /// The word the file has for it, which the Settings write and `edge` reads back.
+    pub fn word(self) -> &'static str {
+        match self {
+            QuickEdge::Off => "off",
+            QuickEdge::Top => "top",
+            QuickEdge::Left => "left",
+            QuickEdge::Right => "right",
+            QuickEdge::Bottom => "bottom",
+        }
+    }
+}
+
+/// The least and the most of a display's width or height that the quick terminal may take, in percent (`QuickTerminalConfig::width`, `height`): a number outside them is held to them
+/// wherever it comes from, the file, a row of Settings or a drag.
+pub const QUICK_SHARE_LEAST: u32 = 20;
+pub const QUICK_SHARE_MOST: u32 = 100;
+
+/// The quick terminal: ONE terminal in a panel that floats over whatever app is in front, with a key of its own (`quick_terminal.rs`). It is not the window's key (`[hotkey]`),
+/// which shows the whole window and is not touched by this.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct QuickTerminalConfig {
+    /// Off until a person turns it on: a terminal that comes over every app is not a thing to surprise anyone with.
+    pub enabled: bool,
+    /// The key that shows it and puts it away: modifiers and a key joined by dashes, as for the window. Empty (as it starts) is no key: the palette's line works without one.
+    pub key: String,
+    pub display: QuickDisplay,
+    pub edge: QuickEdge,
+    /// How much of the display's width and height it takes, in percent, held between 20 and 100 whatever the file says. Left out, each is what the edge starts with
+    /// (`quick_terminal::starting_shares`).
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// Put away when another window is clicked, and the focus given back to the app that was in front.
+    pub hide_on_blur: bool,
+    /// Left out of screen sharing, recordings and screenshots while it is up. Off: a person who records the screen is not surprised by a panel that is not there.
+    pub hide_during_sharing: bool,
+}
+
+impl Default for QuickTerminalConfig {
+    fn default() -> Self {
+        QuickTerminalConfig {
+            enabled: false,
+            key: String::new(),
+            display: QuickDisplay::default(),
+            edge: QuickEdge::default(),
+            width: None,
+            height: None,
+            hide_on_blur: true,
+            hide_during_sharing: false,
+        }
+    }
+}
+
 /// When Cursio speaks up through the system, while you are somewhere else.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
@@ -5228,6 +5329,8 @@ pub struct Config {
     pub menubar_click: MenubarClick,
     /// The quick-entry bar's own settings.
     pub quick_entry: QuickEntryConfig,
+    /// The quick terminal's own settings (`[quick_terminal]`): a terminal in a panel over any app.
+    pub quick_terminal: QuickTerminalConfig,
     /// Which plugins are enabled (`[plugins] enabled = ["id", ...]`).
     pub plugins: PluginsConfig,
     /// Per-plugin configuration (`[plugin.<id>]`).
@@ -5788,6 +5891,7 @@ impl Default for Config {
             orchestration: OrchestrationConfig::default(),
             menubar_click: MenubarClick::default(),
             quick_entry: QuickEntryConfig::default(),
+            quick_terminal: QuickTerminalConfig::default(),
             plugins: PluginsConfig::default(),
             plugin: std::collections::BTreeMap::new(),
             resume_agents: true,
@@ -7509,6 +7613,27 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # (Raycast, Spotlight, ChatGPT) has taken it.
 # [quick_entry]
 # key = "ctrl-alt-q"
+
+# The quick terminal: ONE terminal in a panel over whatever app is in front, a full-screen
+# one too, put away by the same key or a click on another window with its shell still alive.
+# It is off until you turn it on, and its key is its own (the window's, [hotkey], is another
+# thing): none until you set one, and the palette's "Show Quick Terminal" works without it.
+# display: where it opens, "mouse" (the display with the pointer), "window" (the display of
+# the app in front) or "menubar". edge: "off" (in the middle) or "top", "left", "right",
+# "bottom" (against that edge). width and height: percents of the display, 20 to 100; left
+# out, they are what the edge starts with (half each way in the middle, the whole width and a
+# fifth of the height at the top or bottom, a fifth of the width and the whole height at a
+# side). hide_on_blur puts it away when you click another window; hide_during_sharing leaves
+# it out of screen sharing, recordings and screenshots.
+# [quick_terminal]
+# enabled = false
+# key = ""
+# display = "mouse"
+# edge = "off"
+# width = 50
+# height = 50
+# hide_on_blur = true
+# hide_during_sharing = false
 
 # What the agents used, in the panel of the sessions: tokens a day and in each
 # project, over the last week. In money too, if you give the prices (per million
@@ -12341,3 +12466,7 @@ mod computers_disconnected_tests;
 // The names that a file lists once (`font.fallback`, `acp_agents`, `own_screen_agents`, `tsp_agents`) are told apart by `fold::lower`: a letter written as itself and as a letter and its mark apart is one letter.
 #[cfg(test)]
 mod names_folded_tests;
+
+// The quick terminal (`[quick_terminal]`): off until it is turned on, no key until one is set, its display, edge and percents, and what Settings writes for each.
+#[cfg(test)]
+mod quick_terminal_tests;

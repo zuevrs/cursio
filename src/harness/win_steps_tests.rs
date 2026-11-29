@@ -16,10 +16,11 @@ const HELD: &str = "a scripted run only sets the flag, as on a Mac: an adapter i
 const FLAG: &str = "a scripted run only sets the flag, as on a Mac, and the drop-down window and the Spaces that it is for are a Mac's: nothing on Windows moves";
 const ASKED: &str = "ssh is never asked through the window on Windows (BatchMode stays there), so no card of a question stands up to be typed in: the step says so and goes on";
 const GPU_CARD: &str = "the step runs, but the GPU card reads a Mac's own registry and says on Windows that this system does not tell which programs use the GPU, whatever the step gives";
+const QUICK_TERMINAL: &str = "the quick terminal is a panel of a Mac's alone so far: no panel, key or row of the settings of it exists on Windows, so there is none to drive or to draw";
 const FILE_ADDRESS: &str = "the step gives each path as the address `file://` and the path that a Mac's Services menu hands over, and a Windows path is not read in that form, so no file is found";
 
 /// Every step of the harness, in order of name, with `works` or why not.
-const STEPS: [(&str, &str); 126] = [
+const STEPS: [(&str, &str); 128] = [
     ("action", WORKS),
     ("active", WORKS),
     ("answer_paths", WORKS),
@@ -84,6 +85,9 @@ const STEPS: [(&str, &str); 126] = [
     ("pointshot", POINT),
     ("press", WORKS),
     ("procs", WORKS),
+    // Mended to the new fact (the quick terminal): the table is 128 rows, not 126, with the steps `qterm` and `qtermshot`, which drive and draw the panel of the quick terminal; it is a Mac's, so they are read from the code, not run on a Windows PC.
+    ("qterm", QUICK_TERMINAL),
+    ("qtermshot", QUICK_TERMINAL),
     ("quick", WORKS),
     ("quickshot", WORKS),
     ("quit", WORKS),

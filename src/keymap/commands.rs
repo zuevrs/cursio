@@ -45,10 +45,10 @@ pub(crate) fn has_a_row_written(command: Command) -> bool {
     ROWS.iter().any(|row| row.id == id || row.words == command.title())
 }
 
-/// The two commands that a key of the whole system runs as well (`Answer agents` and `Point at the screen`): Settings, Keyboard has a row of the same name for each, whose key works from any app. A
-/// row made for one would be a second row of one name on the page, and a search or a link that goes to the name would light both.
+/// The three commands that a key of the whole system runs as well (`Answer agents`, `Point at the screen` and `Show Quick Terminal`): Settings, Keyboard has a row of the same name for each, whose
+/// key works from any app. A row made for one would be a second row of one name on the page, and a search or a link that goes to the name would light both.
 pub(crate) fn has_a_system_key_row(command: Command) -> bool {
-    matches!(command, Command::AnswerAgents | Command::PointAtScreen)
+    matches!(command, Command::AnswerAgents | Command::PointAtScreen | Command::ShowQuickTerminal)
 }
 
 /// The command of a switch whose row stands on a page of Settings under the very same name (`Show activity in tabs`, b3179, and `Show back and forward buttons`, b4145: the palette and the
