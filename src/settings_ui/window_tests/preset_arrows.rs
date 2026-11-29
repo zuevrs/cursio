@@ -42,11 +42,16 @@ fn the_arrows_go_from_card_to_card_and_choose_in_the_theme_and_in_the_tabs(cx: &
     // (A choice is chosen again when the key comes up as well as when it goes down: the same choice twice is no harm.)
     assert!(!picked.borrow().is_empty() && picked.borrow().iter().all(|pick| *pick == Pick::Theme(ThemeChoice::Auto)), "{:?}", picked.borrow());
 
-    // The tabs: two cards, down also goes on.
+    // The tabs, MENDED to the new fact (his A1163d: the cards `tabs-layout-horizontal` and `tabs-layout-vertical` are gone, and where the tabs stand is the one row `Tab position`): four cards, Top, Bottom,
+    // Left and Right, each a place and not a layout; down also goes on and up goes back, and the last one is where `end` goes.
     picked.borrow_mut().clear();
-    assert!(tab_to(cx, handle, &view, "tabs-layout-horizontal", 60), "Tab comes to the first card of the tabs");
-    assert_eq!(press(cx, handle, &view, "down"), "tabs-layout-vertical");
-    assert_eq!(*picked.borrow(), [Pick::Tabs(config::TabsLayout::Vertical)]);
-    assert_eq!(press(cx, handle, &view, "up"), "tabs-layout-horizontal");
-    assert_eq!(*picked.borrow(), [Pick::Tabs(config::TabsLayout::Vertical), Pick::Tabs(config::TabsLayout::Horizontal)]);
+    assert!(tab_to(cx, handle, &view, "tabs-side-top", 60), "Tab comes to the first card of the tabs");
+    assert_eq!(press(cx, handle, &view, "down"), "tabs-side-bottom");
+    assert_eq!(*picked.borrow(), [Pick::TabsPlace(config::TabsPlace::Bottom)]);
+    assert_eq!(press(cx, handle, &view, "end"), "tabs-side-right");
+    assert_eq!(press(cx, handle, &view, "up"), "tabs-side-left");
+    assert_eq!(
+        *picked.borrow(),
+        [Pick::TabsPlace(config::TabsPlace::Bottom), Pick::TabsPlace(config::TabsPlace::Right), Pick::TabsPlace(config::TabsPlace::Left)]
+    );
 }

@@ -9,7 +9,8 @@ fn the_pictures_of_a_look_are_cards_of_one_size_side_by_side_inside_the_page(cx:
     let boxes = drawn(cx, handle);
     let body = boxes.at("settings-body");
     let theme = ["theme-dark", "theme-light", "theme-auto"].map(|name| boxes.at(name));
-    let tabs = ["tabs-layout-horizontal", "tabs-layout-vertical"].map(|name| boxes.at(name));
+    // MENDED to the new fact (his A1163d): where the tabs stand is the ONE row `Tab position`, four cards in the order of its words, and there is no second pair of cards for the layout.
+    let tabs = ["tabs-side-top", "tabs-side-bottom", "tabs-side-left", "tabs-side-right"].map(|name| boxes.at(name));
     for row in [&theme[..], &tabs[..]] {
         for pair in row.windows(2) {
             assert!(same(pair[0].w, pair[1].w) && same(pair[0].h, pair[1].h), "{pair:?}: not one size");
@@ -18,8 +19,8 @@ fn the_pictures_of_a_look_are_cards_of_one_size_side_by_side_inside_the_page(cx:
         }
         assert!(row.iter().all(|card| card.x >= body.x && card.right() <= body.right()), "{row:?}: outside of the page");
     }
-    // The pictures of the tabs are of the same size as those of the theme, and come after them.
-    assert!(same(tabs[0].w, theme[0].w) && same(tabs[0].h, theme[0].h));
+    // The pictures of the tabs come after those of the theme. (The pin that they are of the same size as those of the theme is DELETED, rule 8: it is a pin of look, and the four places are drawn
+    // smaller than the three modes of the theme so that all four stand in one line, `PLACE_PICTURE`.)
     assert!(tabs[0].y > theme[0].bottom());
     // A picture is a window that is wider than it is tall, with its word under it.
     assert!(theme[0].w > theme[0].h);
@@ -80,7 +81,8 @@ fn a_click_on_a_picture_is_the_choice_it_shows(cx: &mut TestAppContext) {
         })
     });
     drawn(cx, handle);
-    for name in ["theme-light", "theme-auto", "tabs-layout-vertical", "tabs-layout-horizontal", "theme-dark"] {
+    // MENDED to the new fact (his A1163d): the cards that said Vertical and Horizontal are gone; a place of the one row `Tab position` is the choice it shows, and the list at the left is the vertical layout.
+    for name in ["theme-light", "theme-auto", "tabs-side-left", "tabs-side-top", "theme-dark"] {
         click(cx, handle, name);
     }
     assert_eq!(
@@ -88,8 +90,8 @@ fn a_click_on_a_picture_is_the_choice_it_shows(cx: &mut TestAppContext) {
         [
             Pick::Theme(ThemeChoice::Light),
             Pick::Theme(ThemeChoice::Auto),
-            Pick::Tabs(config::TabsLayout::Vertical),
-            Pick::Tabs(config::TabsLayout::Horizontal),
+            Pick::TabsPlace(config::TabsPlace::Left),
+            Pick::TabsPlace(config::TabsPlace::Top),
             Pick::Theme(ThemeChoice::Dark),
         ]
     );

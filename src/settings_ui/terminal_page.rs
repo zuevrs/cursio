@@ -405,12 +405,10 @@ pub(super) fn swipe_heard_words(heard: Heard, now: std::time::Instant, side: con
     };
     tr_f!("Heard {age}: {what}", age = age, what = what)
 }
-/// The note under the card of the tab list: the layout of `Tabs` and the place of `Tab position` are one choice (a place writes the layout it belongs to), so a press on either is seen on the other.
-pub(super) const TABS_AND_PLACE_NOTE: &str = tr_const!("Tabs and Tab position are one choice, seen two ways");
-
-/// What the search is matched against for the row `Tab position` (`TabsPlace`: `tabs`, `strip_at` and `tabs_side`; it was `Tab list side`, `tabs_side`, build187), beside its title. The words of the old row stay.
+/// What the search is matched against for the row `Tab position` (`TabsPlace`: `tabs`, `strip_at` and `tabs_side`; it was `Tab list side`, `tabs_side`, build187), beside its title. It is the one row that says where the
+/// tabs stand, so it keeps the words of the two rows it took the place of: `Tab list side`, and `Tabs` (Horizontal | Vertical, which a place writes as the layout it belongs to).
 pub(super) const TABS_SIDE_WORDS: &str =
-    "tab position list side left right sidebar side column vertical tabs mirror flip move put place position where edge window other side of the window traffic lights drawer swipe top bottom strip horizontal foot under below along";
+    "tab position list side left right sidebar side column vertical tabs mirror flip move put place position where edge window other side of the window traffic lights drawer swipe top bottom strip horizontal foot under below along layout agents every tab says how its agent is";
 /// What the row says under its title: which edge, that the panel of Files and Changes goes to the other one (build314, his A914e: each edge has ONE sidebar), and for the strip, where it stands.
 pub(super) fn tabs_side_words(place: config::TabsPlace) -> &'static str {
     match place {
@@ -578,10 +576,9 @@ pub(super) const AGENT_ICON_LOOKS: [(&str, config::AgentIcons); 2] = [(tr_const!
 /// The word over the first card of the page, whose rows (the theme, its colours and the tabs) have no name of their own the way the groups under them
 /// have (`design51`, his A835: "everything neatly divided and described").
 pub(super) const FIRST_CARD: &str = tr_const!("Theme and tabs");
-/// What the rows `Tabs` and `Interface size` say under their titles: they were rows of the page with nothing under them (`design51`).
-/// One sentence each, no full stop, and short enough to stand on ONE line in the words' column of the row (292 points for `Tabs`, 418 for `Interface size`, where the app opens),
-/// so that a row keeps the 59 that a row with a line has; the page's rows and the search's table share them.
-pub(super) const TABS_ABOUT: &str = tr_const!("Along the top, or in a list at the side");
+/// What the row `Interface size` says under its title: it was a row of the page with nothing under it (`design51`).
+/// One sentence, no full stop, and short enough to stand on ONE line in the words' column of the row (418 points, where the app opens),
+/// so that a row keeps the 59 that a row with a line has; the page's row and the search's table share it.
 pub(super) const INTERFACE_SIZE_ABOUT: &str = tr_const!("Scales the whole window; panes keep their own text size");
 
 impl SettingsView {
@@ -851,12 +848,10 @@ impl SettingsView {
                 "dark light colours appearance auto system mode follows when Cursio opens",
                 self.theme_presets(cx),
             ),
-            self.row_tall(
-                tr!("Tabs"),
-                tr!(TABS_ABOUT),
-                "vertical horizontal sidebar side top strip list agents layout where every tab says how its agent is",
-                self.tabs_presets(cx),
-            ),
+            // Where the tabs stand (his A1039f, A1163d): ONE choice of four places, a strip along the top or the bottom, or the list at the left or the right edge (`TabsPlace`), drawn as a small window for each with its
+            // word under it (`tab_position_presets`: four words were a list under a chip, `controls::SELECT_FROM`, and the cards keep the names of the words, `tabs-side-top` ...). It stands where the row `Tabs`
+            // (Horizontal | Vertical) stood, under `Theme`: a place writes the layout it belongs to, so that row said the same thing again, and the rows below it are where they were.
+            self.row_tall(tr!("Tab position"), tabs_side_words(config::TabsPlace::of(config)), TABS_SIDE_WORDS, self.tab_position_presets(cx)),
             Item::Heading(tr!("Size and text")),
             self.row(
                 tr!("Interface size"),
@@ -899,15 +894,9 @@ impl SettingsView {
                 "tab details facts branch git dirty files changed ports localhost server last message agent said sidebar overview card",
                 details,
             ),
-            // The edge the list stands at, with the rows about the list and not straight under the `Tabs` pictures (a row there pushes Interface size and
-            // Density down past what the scripts click without scrolling): it is a choice of two beside the layout's two, a row after what a tab says of itself.
-            // Where the tabs stand (his A1039f): ONE choice of four places, a strip along the top or the bottom, or the list at the left or the right edge (`TabsPlace`), drawn as a small window for each with its
-            // word under it (`tab_position_presets`: four words were a list under a chip, `controls::SELECT_FROM`, and the cards keep the names of the words, `tabs-side-top` ...).
-            self.row_tall(tr!("Tab position"), tabs_side_words(config::TabsPlace::of(config)), TABS_SIDE_WORDS, self.tab_position_presets(cx)),
-            // How the list is shown, in the place of the two rows that were here (his A980b: `Sidebar swipe` and `Auto-hide the tab list`): after the edge it stands at and not straight under the `Tabs` pictures, as a row
-            // there would push Interface size and Density down past what the scripts of the suite click without scrolling (`what_the_scripts_click_on_the_appearance_page_...`). With the list at the side it may be
-            // hidden at the edge (`tabs_hide`); with the tabs along the top the row says it has nothing to hide. While it is hidden at the edge, a second line under its sentence says what the last gesture the window heard came
-            // to, once there was one (fix434, `swipe_readout`). Its words keep the names of both old rows, so a search for `swipe` or for `hide` finds it.
+            // How the list is shown, in the place of the two rows that were here (his A980b: `Sidebar swipe` and `Auto-hide the tab list`): after what a tab says of itself. The place the tabs stand at is the row `Tab position`
+            // of the first card, under `Theme`. With the list at the side it may be hidden at the edge (`tabs_hide`); with the tabs along the top the row says it has nothing to hide. While it is hidden at the edge, a second line under its
+            // sentence says what the last gesture the window heard came to, once there was one (fix434, `swipe_readout`). Its words keep the names of both old rows, so a search for `swipe` or for `hide` finds it.
             self.tab_list_row(tab_list),
             // Whether the window's width follows the list's (`window_follows_list`, his A1046a): right after the row of the list, whose words it is about. Off unless the person turns it on.
             self.row(tr!("Resize the window with the tab list"), window_follows_list_about(), WINDOW_FOLLOWS_LIST_WORDS, window_follows_list),
@@ -925,8 +914,6 @@ impl SettingsView {
             self.row(tr!("Sidebar text size"), tr!(SIDEBAR_TEXT_ABOUT), SIDEBAR_TEXT_WORDS, sidebar_text),
             // The two interface styles, a picture of each (build119): a tall row that stands AFTER every row that a script clicks without scrolling
             // in a window 700 high (`what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it`), as the row `Pane style` does.
-            // The line that says the two choices of where the tabs stand are one: under the card whose rows are about the list, so it moves no row that is above it.
-            Item::Note(tr!(TABS_AND_PLACE_NOTE)),
             Item::Heading(tr!("Window style")),
             self.row_chips(tr!("Interface style"), "", INTERFACE_STYLE_WORDS, interface_style),
             // How much of the desktop shows through the Glass (`glass_amount`): under the two cards that say what the Glass is, before the rows that open lists (a row above the cards would push

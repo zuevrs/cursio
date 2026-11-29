@@ -18,7 +18,7 @@ general	-	Ask before closing a running terminal
 general	-	Ask before unpinning a tab
 general	-	Hide emails and custom model names
 appearance	-	Theme
-appearance	-	Tabs
+appearance	-	Tab position
 appearance	-	Interface size
 appearance	-	Density
 appearance	-	Pane style
@@ -30,7 +30,6 @@ appearance	-	Show activity in tabs
 appearance	-	Tab icon tint
 appearance	-	Tab icon count
 appearance	-	Tab details
-appearance	-	Tab position
 appearance	-	Tab list
 appearance	-	Resize the window with the tab list
 appearance	-	Switch tabs with the wheel

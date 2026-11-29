@@ -89,20 +89,17 @@ fn the_first_card_of_three_pages_has_its_label_over_it_with_the_card_close_under
     }
 }
 
-/// The two rows of Appearance that had no line under their title say what they are for, and the search reads the same words.
+/// The row `Interface size` of Appearance, which had no line under its title, says what it is for, and the search reads the same words. It was one of two such rows: the other, `Tabs`, is gone
+/// (the one row that says where the tabs stand is `Tab position`, whose line says the place it is at).
 #[gpui_kit::test]
-fn the_two_rows_of_appearance_that_had_no_line_say_what_they_are_for_and_the_search_reads_it(cx: &mut TestAppContext) {
+fn the_row_of_appearance_that_had_no_line_says_what_it_is_for_and_the_search_reads_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     drawn(cx, handle);
-    for (title, said) in [
-        ("Tabs", terminal_page::TABS_ABOUT),
-        ("Interface size", terminal_page::INTERFACE_SIZE_ABOUT),
-    ] {
-        let found = cx.update(|cx| view.read(cx).found_rows(said));
-        assert!(
-            found.iter().any(|hit| hit.title == title && hit.detail == said),
-            "{said:?} finds `{title}` with the line that the row says; what it finds: {:?}",
-            found.iter().map(|hit| format!("{}/{}", hit.page.name(), hit.title)).collect::<Vec<_>>()
-        );
-    }
+    let (title, said) = ("Interface size", terminal_page::INTERFACE_SIZE_ABOUT);
+    let found = cx.update(|cx| view.read(cx).found_rows(said));
+    assert!(
+        found.iter().any(|hit| hit.title == title && hit.detail == said),
+        "{said:?} finds `{title}` with the line that the row says; what it finds: {:?}",
+        found.iter().map(|hit| format!("{}/{}", hit.page.name(), hit.title)).collect::<Vec<_>>()
+    );
 }

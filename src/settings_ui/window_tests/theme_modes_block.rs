@@ -62,8 +62,9 @@ fn the_block_stands_after_the_last_row_of_the_look_and_before_the_list_of_own_lo
     assert!(pane_head < block && block < import, "{pane_head} < {block} < {import}");
     assert_eq!(page.iter().filter(|item| matches!(item, Item::Block { label, .. } if *label == "Color schemes")).count(), 1, "the block is on the page once");
     // Nothing the scripts of the suite click without scrolling has moved down: the rows before the block are the first rows of the page, the theme's and the tabs'.
+    // MENDED to the new fact (his A1163d): the second of them is `Tab position`, the one row that says where the tabs stand, which took the place of the row `Tabs`.
     let titles: Vec<&str> = page.iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect();
-    assert_eq!(titles[..2], ["Theme", "Tabs"], "{titles:?}");
+    assert_eq!(titles[..2], ["Theme", "Tab position"], "{titles:?}");
     assert!(!titles.contains(&"Color scheme") && !titles.contains(&"Light") && !titles.contains(&"Dark"), "{titles:?}");
 }
 

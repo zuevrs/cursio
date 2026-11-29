@@ -1,9 +1,10 @@
 //! The row `Tab position` on the Appearance page (`TabsPlace`: the keys `tabs`, `strip_at` and `tabs_side`; the row was `Tab list side`, `tabs_side`, build187, b673, a choice of two, Left and Right). MENDED to the new fact
 //! (his A1039f, 2026-11-21, «у них можно даже снизу табы показывать»): it is ONE choice of four words, Top, Bottom, Left and Right, that writes the layout and the place of that layout and nothing more (a choice
-//! of four words is a list under a chip, as every choice of four is: `controls::SELECT_FROM`), the sentence under the title, the line `describe` gives a script, the place of the row (after `Tab details` and before
-//! `Tab list`, moving no row that a script clicks) and a search that finds it by the words a person has. The two rows about the tabs that name a place say the place the tabs stand at: `Tab position` and
+//! of four words is a list under a chip, as every choice of four is: `controls::SELECT_FROM`), the sentence under the title, the line `describe` gives a script, the place of the row and a search that finds it by the words
+//! a person has. The two rows about the tabs that name a place say the place the tabs stand at: `Tab position` and
 //! `Tab list` (MENDED to the new fact, his A980b: the second is the one row that took the place of `Sidebar swipe` and `Auto-hide the tab list`). MENDED again (his A1119, 2026-11-26): the four words
-//! are four cards, a small window for each place with the word under it, that stand on the page and are pressed where they stand; the chip and its list are gone.
+//! are four cards, a small window for each place with the word under it, that stand on the page and are pressed where they stand; the chip and its list are gone. MENDED again (his A1163d, 2026-11-29): the row is the
+//! second of the page, under `Theme`, where the row `Tabs` (Horizontal | Vertical) stood, and no second row says where the tabs stand (`tab_position_cards.rs` pins that).
 
 use super::cursor_rows::into_view;
 use super::*;
@@ -70,21 +71,21 @@ fn the_line_for_a_script_still_says_that_there_is_no_list_to_put_on_a_side_with_
     assert!(line.contains("tabs side: right (the tabs are along the top: no list to put on a side)"), "{line}");
 }
 
-/// The row stands in the group of the list, after `Tab details` and before `Tab list`, and not straight under the `Tabs` pictures: a row there pushes Density
-/// past the 543 points that the scripts of the suite click without scrolling (`tabs_hide_row.rs` pins the same for its row).
+/// The row stands under `Theme`, in the first card and in the place of the row `Tabs` (his A1163d), and Density, which the scripts of the suite click without scrolling, is no further down than the 543 points
+/// they were written for (`tabs_hide_row.rs` pins the same for its row; a row that stands there and is taller than the two cards it took the place of pushes Density past them).
 #[gpui_kit::test]
-fn the_row_stands_between_the_details_and_the_list_and_moves_no_row_that_a_script_clicks(cx: &mut TestAppContext) {
+fn the_row_stands_under_the_theme_where_the_tabs_row_stood_and_moves_no_row_that_a_script_clicks(cx: &mut TestAppContext) {
     let config = Config::parse("tabs = \"vertical\"\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
     let first = drawn(cx, handle);
     let (body, density) = (first.at("settings-body"), first.at("density-compact"));
     assert!(density.bottom() - body.y <= 543.0, "Density is where `scale_gui.sh` clicks it, in a page of 543: {density:?} in {body:?}");
     let boxes = into_view(cx, handle, &view, "tabs-side-top");
-    // MENDED to the new fact (his A980b): `Sidebar swipe` is not a row of the page any more, so the place follows `Tab details` with nothing between, and the row that was `Auto-hide the tab list` is the one row
-    // `Tab list`, so its title box is `settings-row-tab-list`. MENDED again (his A1039f): the row is `Tab position`, so its title box is `settings-row-tab-position`, and its choice is the four cards `tabs-side-*` (his A1119).
-    let (details, side, list) = (boxes.at("settings-row-tab-details"), boxes.at("settings-row-tab-position"), boxes.at("settings-row-tab-list"));
-    assert!(side.y > details.bottom() - 1.0, "the row is under Tab details: {details:?} {side:?}");
-    assert!(side.y < list.y && list.y > side.bottom() - 1.0, "and before Tab list: {side:?} {list:?}");
+    // MENDED to the new fact (his A1163d): it was the row that stood between `Tab details` and `Tab list` (his A980b, A1039f); the row `Tabs`, whose place it takes, is gone, so it follows `Theme` with nothing
+    // between and `Interface size` follows it. Its title box is `settings-row-tab-position`, and its choice is the four cards `tabs-side-*` (his A1119).
+    let (theme, side, size) = (boxes.at("settings-row-theme"), boxes.at("settings-row-tab-position"), boxes.at("settings-row-interface-size"));
+    assert!(side.y > theme.bottom() - 1.0, "the row is under Theme: {theme:?} {side:?}");
+    assert!(side.y < size.y && size.y > side.bottom() - 1.0, "and before Interface size: {side:?} {size:?}");
 }
 
 #[gpui_kit::test]

@@ -1,6 +1,6 @@
 //! The pictures on the cards of the Appearance page that choose how Cursio looks: a miniature window for each mode of the theme
-//! (dark, light, and auto, which is half of each) and one for each place the tabs can be (along the top, down the side), and
-//! the dots of the colour scheme that is in use.
+//! (dark, light, and auto, which is half of each) and one for each place the tabs can be (along the top or the bottom, down the
+//! left side or the right), and the dots of the colour scheme that is in use.
 //!
 //! What a miniature window is made of is plain numbers (`Block`: a part, and where it is as a fraction of the window), so that a
 //! test can read it; the divs are drawn from those numbers, in the colours of the theme that the window is shown in. The same
@@ -250,7 +250,7 @@ fn mode_theme(appearance: Appearance) -> Theme {
 impl SettingsView {
     /// One choice: a picture over the word for it, raised in its track when it is the one that is chosen. A click makes the choice.
     /// `id` and the word make its name to the scripts, as the choices of a bar of segments have theirs (`theme-dark`,
-    /// `tabs-layout-vertical`).
+    /// `tabs-side-left`).
     ///
     /// `group` is the whole row of cards, as the word of each and what choosing it does, and `at` is this card's place in it: the arrows
     /// go from card to card and choose, as they do in a row of segments (P2-9 of the second audit: they did nothing here, and the
@@ -383,16 +383,6 @@ impl SettingsView {
         // The cards give up the room that the button takes, and wrap inside what is left.
         let reset = super::row_reset::of_choice(&[Top, Bottom, Left, Right], &chosen, Pick::TabsPlace);
         self.with_reset("tabs-side", track, reset, cx).max_w_full().min_w_0()
-    }
-
-    /// Where the tabs are, as two small windows of the look that is in use: along the top, or down the left side.
-    pub(super) fn tabs_presets(&self, cx: &mut Context<Self>) -> Div {
-        let chosen = self.config.tabs;
-        let group = [(tr!("Horizontal"), Pick::Tabs(config::TabsLayout::Horizontal)), (tr!("Vertical"), Pick::Tabs(config::TabsLayout::Vertical))];
-        let card = |this: &Self, at: usize, layout: config::TabsLayout, cx: &mut Context<Self>| {
-            this.preset("tabs-layout", &group, at, chosen == layout, mock(&window(layout), &this.theme), cx)
-        };
-        controls::picture_track(&self.theme).children([card(self, 0, config::TabsLayout::Horizontal, cx), card(self, 1, config::TabsLayout::Vertical, cx)])
     }
 }
 

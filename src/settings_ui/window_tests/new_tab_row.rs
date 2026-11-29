@@ -36,7 +36,8 @@ fn the_row_is_the_first_of_general_with_the_key_of_the_other_kind_under_its_titl
         // Mended to the NEW fact (b4155): the card of the updates opens General, and the row is the first of the card after it.
         let card_ends = titles.iter().position(|title| *title == "Update channel").expect("the card of the updates is on General");
         assert_eq!(at[0], card_ends + 1, "{what}: it is the first row of General after the card of the updates: {titles:?}");
-        assert!(!titles.contains(&"Tabs") && !titles.contains(&"Tab details"), "{what}: and the rows of the tabs are not on this page: {titles:?}");
+        // MENDED to the new fact (his A1163d): the row that said where the tabs stand is `Tab position` now (the row `Tabs` is gone from every page).
+        assert!(!titles.contains(&"Tab position") && !titles.contains(&"Tab details"), "{what}: and the rows of the tabs are not on this page: {titles:?}");
         assert_eq!(rows[at[0]].1.as_deref(), Some(line), "{what}: the line under the title names the key of the other kind");
     }
 }

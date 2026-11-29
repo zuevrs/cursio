@@ -4740,7 +4740,13 @@ impl SettingsView {
             Page::Appearance => {
                 let mut rows = vec![
                 (tr!("Theme"), page_words::auto_follows().to_string(), "dark light colours appearance auto system mode follows when Cursio opens", None),
-                (tr!("Tabs"), tr!(terminal_page::TABS_ABOUT).to_string(), "vertical horizontal sidebar side top strip list agents layout where every tab says how its agent is", None),
+                // The one row that says where the tabs stand stands under `Theme`, where the row `Tabs` stood (the page's order, `terminal_page.rs`; his A1163d).
+                (
+                    tr!("Tab position"),
+                    terminal_page::tabs_side_words(crate::config::TabsPlace::of(&self.config)).to_string(),
+                    terminal_page::TABS_SIDE_WORDS,
+                    None,
+                ),
                 (
                     tr!("Interface size"),
                     tr!(terminal_page::INTERFACE_SIZE_ABOUT).to_string(),
@@ -4772,14 +4778,7 @@ impl SettingsView {
                     "tab details facts branch git dirty files changed ports localhost server last message agent said sidebar overview card",
                     None,
                 ),
-                // The row `Tab position` (it was `Tab list side`) stands right after `Tab details` and before `Tab list` (the page's order, `terminal_page.rs`).
-                (
-                    tr!("Tab position"),
-                    terminal_page::tabs_side_words(crate::config::TabsPlace::of(&self.config)).to_string(),
-                    terminal_page::TABS_SIDE_WORDS,
-                    None,
-                ),
-                // The row `Tab list` stands right after `Tab position`, then `Model under Threads` and the tall `Window style` row after it (the page's order, `terminal_page.rs`). It took the place of the rows
+                // The row `Tab list` stands right after `Tab details`, then `Model under Threads` and the tall `Window style` row after it (the page's order, `terminal_page.rs`). It took the place of the rows
                 // `Sidebar swipe` and `Auto-hide the tab list` (his A980b), and its words are those of both.
                 (
                     tr!("Tab list"),

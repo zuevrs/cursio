@@ -25,7 +25,8 @@ fn the_row_stands_right_after_density_and_a_press_picks_that_style_and_nothing_e
     // The third row was `Translucent window` (a switch); since build119, t3 the row `Interface style` (two tall cards) stands at the END of the
     // page instead (`Window style`, before the import), so that the rows a script clicks unscrolled stay where they were.
     // MENDED to the new fact: the row `Color scheme` is the block `Color schemes` now, which stands lower on the page (`theme_modes_block.rs` says where).
-    assert_eq!(rows[..2], ["Theme", "Tabs"], "{rows:?}");
+    // MENDED to the new fact (his A1163d): the second row is `Tab position`, the one row that says where the tabs stand, which took the place of the row `Tabs` under the theme.
+    assert_eq!(rows[..2], ["Theme", "Tab position"], "{rows:?}");
     // DELETED (b3521, b3478; a pin of the words of the window, which a change that breaks it deletes): the pin of the LAST rows of the page (`Interface style`, `Buttons`, `Scheme editor`, `Empty Thread
     // background`, `Pane glass`, `Text contrast`, the import) was mended by every row that was added to the page's end, and the rows `Color schemes` and `Import theme` broke it again. The rows a script
     // clicks without scrolling are the first ones, which stay pinned above.
