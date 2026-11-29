@@ -875,8 +875,9 @@ pub fn shared_server_holds(thread: &str) -> Result<bool, String> {
 }
 
 /// The command that runs the adapter, with what the bridge adds to its environment. An adapter that is started from its folder (`bin_dir`)
-/// has that folder first on its `PATH` and the compile cache of Node (`adapters::direct_env`, build89 s1: this is the start that Codex has,
-/// for its adapter goes through the bridge; `own` says whether the person has a cache of their own set); the line that was given gets neither.
+/// has that folder first on its `PATH`, the compile cache of Node and the roots of the system (`adapters::direct_env`, build89 s1: this is the start that Codex has,
+/// for its adapter goes through the bridge; `own` says whether the person has set the variable of their own); the line that was given gets no cache, and the roots of the system
+/// when its program is Node's (`npx`), as every other start of such a line gets them.
 ///
 /// The program is looked for as every other start of an agent looks for it (`agents::way_to`: a bare name in the folders of `search_dirs`, and in each of them a
 /// file that has an ending of a program). A name that is handed over as it stands finds `npx.exe` and no other file on Windows, where `npx` is `npx.cmd`, so the
@@ -895,6 +896,12 @@ fn adapter_command(argv: &[String], bin_dir: Option<&Path>, env: &[(&str, OsStri
     }
     for (name, value) in crate::adapters::direct_env(bin_dir.is_some(), cache_home, own) {
         run.env(name, value);
+    }
+    // The line that was given (`npx -y PACKAGE`, or the fall back from the folder) is no start from the folder, so `direct_env` gave it nothing. When its program is Node's it is given the roots of
+    // the system, as every other start of such a line is (`acp::cli::agent_env`): Node believes only the roots it carries otherwise, and refuses the certificate of a network that re-signs what
+    // it carries. What the person set is theirs, `0` as well, and a program that is not Node's has a way of its own to trust a network.
+    if bin_dir.is_none() && crate::adapters::runs_on_node(&argv[0]) && !own(crate::adapters::SYSTEM_CA_VAR) {
+        run.env(crate::adapters::SYSTEM_CA_VAR, "1");
     }
     run
 }
