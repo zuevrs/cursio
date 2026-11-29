@@ -559,9 +559,19 @@ impl Workspace {
             return None;
         }
         // The dot is how the news stands, as the dots of the rail are: the quiet green of news that is good (`update_notice::render_update_mark`). Its name starts as the mark's rows do, so
-        // that `forget_names` lets go of it with them when nothing is newer any more.
-        let dot = div().absolute().top(px(3.0)).right(px(3.0)).child(widgets::dot(self.theme.done, 6.0));
-        Some(probe::named(super::pane_view::with_head(dot, group, false), || "update-mark-dot".to_string()).into_any_element())
+        // that `forget_names` lets go of it with them when nothing is newer any more. It is drawn exactly when the door under it is: with the head under the pointer, and always where the
+        // door waits for no group (a menu or a card of the head is open, or the tools rest in sight), so the door is never drawn without the news it carries. A screen reader is told the
+        // words that the bar's mark gave it (`update_notice::mark_word`).
+        let words = SharedString::from(super::update_notice::mark_word(self.update_mark_count()));
+        let dot = div()
+            .id("update-mark-dot")
+            .role(gpui_kit::Role::Status)
+            .aria_label(words)
+            .absolute()
+            .top(px(2.0))
+            .right(px(2.0))
+            .child(widgets::dot(self.theme.done, 6.0));
+        Some(probe::named(super::pane_view::with_head(dot, group, group.is_empty()), || "update-mark-dot".to_string()).into_any_element())
     }
 }
 

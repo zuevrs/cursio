@@ -124,16 +124,22 @@ fn the_door_of_a_list_put_away_by_a_hand_still_brings_it_back_into_the_layout(cx
 #[gpui_kit::test]
 fn a_list_at_the_right_edge_a_narrow_window_and_a_window_of_windows_keep_the_bar_they_had(cx: &mut TestAppContext) {
     // A list that hides at the RIGHT edge keeps the bar: the panel of Files stands at the left of the panes only while the bar is drawn (`files_edge`), and one row would move it.
-    let (guard, handle, workspace) = out(cx, 1000.0, Out::Auto, |ws| ws.config.tabs_side = TabsSide::Right);
-    let seen = boxes(cx, handle);
-    let (one_row, put_away, top) = cx.update(|cx| {
-        let ws = workspace.read(cx);
-        (ws.one_row(1000.0), ws.list_put_away(1000.0), ws.cards_top(1000.0))
-    });
-    assert!(!one_row && !put_away, "a hiding list at the right edge is not the one answer");
-    assert!(seen.contains_key("tabs-list") && seen.contains_key("palette"), "its bar has the door and the search: {:?}", names(&seen));
-    assert!(top > crate::design::GLASS_GUTTER, "and the cards begin under that bar");
-    drop(guard);
+    // What a hand put away before the list began to hide (`SidebarState::away` stays) does not move it: at the right edge the setting decides.
+    for left_by_a_hand in [false, true] {
+        let (guard, handle, workspace) = out(cx, 1000.0, Out::Auto, move |ws| {
+            ws.config.tabs_side = TabsSide::Right;
+            ws.sidebar.away = left_by_a_hand;
+        });
+        let seen = boxes(cx, handle);
+        let (one_row, put_away, top) = cx.update(|cx| {
+            let ws = workspace.read(cx);
+            (ws.one_row(1000.0), ws.list_put_away(1000.0), ws.cards_top(1000.0))
+        });
+        assert!(!one_row && !put_away, "a hiding list at the right edge is not the one answer (put away before: {left_by_a_hand})");
+        assert!(seen.contains_key("tabs-list") && seen.contains_key("palette"), "its bar has the door and the search: {:?}", names(&seen));
+        assert!(top > crate::design::GLASS_GUTTER, "and the cards begin under that bar");
+        drop(guard);
+    }
     // A list that a hand put away at the right edge is one row as it was.
     let (guard, handle, workspace) = out(cx, 1000.0, Out::Hand, |ws| ws.config.tabs_side = TabsSide::Right);
     let seen = boxes(cx, handle);
