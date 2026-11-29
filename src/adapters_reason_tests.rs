@@ -2,7 +2,7 @@
 //! certificate, no network, a proxy that wants a sign-in, a registry that refuses, a disk that is full) ends the start at once with the reason and no `npx` wait of more than a
 //! minute; a cause that `npx` may not meet (a folder that may not be written, an install that was slow, another start that did not end) leaves the `npx` line as it always did. A
 //! slow install is not given up on while it writes. The texts are what npm 10 and 11 print (`npm error ...`) and npm 6 to 8 (`npm ERR! ...`), written from npm's own messages for each
-//! code; only the words of the certificate failure (`unable to verify the first certificate`) were seen on a real computer, the owner's Windows laptop (his A1159c). No real npm runs
+//! code; only the words of the certificate failure (`unable to verify the first certificate`) were seen on a real computer, a Windows laptop on a company network. No real npm runs
 //! here: a stand-in script prints them.
 
 use super::*;
