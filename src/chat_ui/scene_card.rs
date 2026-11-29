@@ -528,9 +528,11 @@ fn made_of(scene: &SceneData, window: &mut Window, cx: &mut App) -> Option<Made>
 pub fn thumbnail(entry: &Backdrop, theme: &Theme) -> AnyElement {
     let edge = || div().absolute().inset_0().shaped(Form::Mark).edged(design::edge(theme, Tone::Floating));
     let inside: Vec<AnyElement> = match &entry.draw {
+        // A layer that shows nothing at rest (the other phase of a pattern that breathes) is no part of the picture, and one that shows part of itself shows as much.
         Draw::Scene(scene) => scene
             .layers
             .iter()
+            .filter(|layer| layer.rest > 0.0)
             .map(|layer| {
                 img(picture_cache::layer_source(layer.file.clone()))
                     .absolute()
@@ -538,6 +540,7 @@ pub fn thumbnail(entry: &Backdrop, theme: &Theme) -> AnyElement {
                     .size_full()
                     .shaped(Form::Mark)
                     .object_fit(ObjectFit::Cover)
+                    .opacity(layer.rest)
                     .with_fallback(|| div().into_any_element())
                     .into_any_element()
             })

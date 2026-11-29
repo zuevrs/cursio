@@ -297,14 +297,20 @@ impl Heard {
     /// and is not yet due is the one that comes. The picture's own frame says again, if it is still not at rest. A run that steps motion by hand draws a frame at each step, and a timer of the
     /// wall clock would be nobody's time there.
     pub fn settle(self: &Rc<Self>, view: &WeakEntity<ChatView>, cx: &mut App) {
+        self.settle_in(view, cx, Duration::from_secs_f32(1.0 / FOLLOW_A_SECOND as f32));
+    }
+
+    /// The same, `wait` from now: a plugin's scene that moves by itself asks for its next frame when some layer's pose is due to show a step (`scene_paint`), which is a thirtieth of a second away at the
+    /// soonest and some seconds at the latest. One frame is asked for at a time, and the soonest asked for is the one that comes: a frame that is asked for later than the one that waits is not, and one
+    /// that is asked for sooner takes its place.
+    pub fn settle_in(self: &Rc<Self>, view: &WeakEntity<ChatView>, cx: &mut App, wait: Duration) {
         if widgets::step_mode() {
             return;
         }
         let now = clock(cx);
-        if self.settling.borrow().as_ref().is_some_and(|(due, _)| *due > now) {
+        if self.settling.borrow().as_ref().is_some_and(|(due, _)| *due > now && *due <= now + wait) {
             return;
         }
-        let wait = Duration::from_secs_f32(1.0 / FOLLOW_A_SECOND as f32);
         let view = view.clone();
         let task = cx.spawn(async move |cx| {
             cx.background_executor().timer(wait).await;

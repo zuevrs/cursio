@@ -889,6 +889,9 @@ pub enum Pick {
     /// The computers over ssh that were disconnected, by name (`computers_disconnected`, b4147): the whole list, so that a press of `Disconnect` writes the list with the name on it and a press of
     /// `Connect` the list without it. The entry of the computer is not touched.
     ComputersDisconnected(Vec<String>),
+    /// The word of one of the choices that the window answers for the scenes that the plugin `plugin` gives (`motion`, `effect`, `effect_strength` and `effect_characters` in `[plugin.ID]`, as `SceneFollow`
+    /// does for `parallax`): this computer's own file, in the plugin's own table, and nothing of the plugin is asked.
+    SceneSetting { plugin: String, key: String, word: String },
 }
 
 /// What the name or the logo of a project writes: the words, trimmed, in the table of the project; no words, or nothing but blanks, take the key out (the project is then as it was
@@ -1479,6 +1482,7 @@ impl Pick {
             Pick::PutAwayAt(at) => one("", "put_away_at", Setting::Text(at.word().to_string())),
             Pick::NavButtons(on) => one("", "nav_buttons", Setting::Bool(*on)),
             Pick::ComputersDisconnected(names) => one("", "computers_disconnected", Setting::List(names.clone())),
+            Pick::SceneSetting { plugin, key, word } => vec![Change::SetPluginSetting { id: plugin.clone(), key: key.clone(), value: Setting::Text(word.clone()) }],
         }
     }
 

@@ -69,6 +69,14 @@ pub const MAX_PARALLAX: f32 = 40.0;
 /// The most bytes of one picture file (2 MiB) and of all the pictures of one scene (8 MiB): the window reads them from the plugin's folder (`plugin_scenes`).
 pub const MAX_PICTURE_BYTES: u64 = 2 * 1024 * 1024;
 pub const MAX_SCENE_BYTES: u64 = 8 * 1024 * 1024;
+/// What a layer's motion table may hold (`LayerMotion`): the most keys, the shortest and the longest loop in seconds (a loop of a second is a flicker, and one of an hour a layer that is never seen
+/// to move), the furthest a key may take the picture from where it lies at rest in shares of the picture's own width and height (a layer that crosses the room goes from past one edge to past the
+/// other, which is a share and a half at the most), and the most steps between two keys.
+pub const MAX_MOTION_KEYS: usize = 16;
+pub const MIN_MOTION_PERIOD: f32 = 2.0;
+pub const MAX_MOTION_PERIOD: f32 = 3600.0;
+pub const MAX_MOTION_REACH: f32 = 1.5;
+pub const MAX_MOTION_STEPS: u32 = 240;
 /// The first Cursio that reads `[[backgrounds]]`. A manifest that has them names this build, or a newer, in `engines.cursio`, so that an older Cursio refuses the
 /// plugin at the turn-on in words that say which Cursio it needs (`plugin_host::backgrounds`).
 pub const BACKGROUNDS_SINCE: &str = "0.1.0-alpha.5";
@@ -643,6 +651,55 @@ pub struct PluginBackgroundLayer {
     pub picture: String,
     #[serde(default)]
     pub depth: f32,
+    /// How much of the layer shows at rest, in the still picture and for a window that asked for less motion: all of it by default, 0 for a layer that only a moving scene shows (the other phase of
+    /// a pattern that breathes), and no more than 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<f32>,
+    /// What the layer does while the scene moves (`[backgrounds.layers.motion]`): none by default, a layer that stays where it lies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<LayerMotion>,
+}
+
+/// What one layer does while its scene moves, as a loop of `period` seconds over a few KEYS: `at` runs from 0 to 1 along the loop, and each key says where the layer's picture is shifted to (`x`, `y`: shares
+/// of the picture's own width and height, positive to the right and down) and how much of it shows (`opacity`: the layer's opacity at rest where a key says none). Between two keys the pose goes by `ease`
+/// (`smooth`, the default, has no slope at a key; `linear`; `steps` jumps `steps` times between two keys, the last at the key). A loop that `alternate`s goes along the keys and back in one period; one that
+/// does not must end where it began, so that neither shows a seam. `phase` (0 to 1) is how far into the loop the layer is at second 0, as a negative delay in a stylesheet. A layer is shifted as a
+/// picture and nothing grows it: a layer that moves has nothing at its edges that the shift would show (a cut-out of clouds, stars or a fish on a see-through picture), and the base of a scene, which
+/// has, stays where it lies. The window works every pose out from one number, the scene's clock, so a layer is in the same place at the same second on every machine (`plugin_scenes::motion`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LayerMotion {
+    pub period: f32,
+    #[serde(default)]
+    pub ease: MotionEase,
+    #[serde(default)]
+    pub steps: u32,
+    #[serde(default)]
+    pub alternate: bool,
+    #[serde(default)]
+    pub phase: f32,
+    pub keys: Vec<MotionKey>,
+}
+
+/// How the pose goes from one key to the next.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MotionEase {
+    Linear,
+    #[default]
+    Smooth,
+    Steps,
+}
+
+/// One key of a motion table: the pose of the layer at `at` (0 to 1) of its loop. Where `opacity` is none the layer shows what it shows at rest.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MotionKey {
+    pub at: f32,
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<f32>,
 }
 
 /// The points that a layer one step deep follows the pointer across and down (`parallax = { x = 12, y = 6 }`), each from -`MAX_PARALLAX` to `MAX_PARALLAX`.

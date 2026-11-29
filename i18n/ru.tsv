@@ -605,6 +605,20 @@ Subtle	Слабо
 Deep	Глубоко
 Scene parallax	Параллакс сцены
 How far the layers of the scene follow the pointer	Насколько слои сцены следуют за указателем
+Scene motion	Движение сцены
+How fast the scene moves by itself	Как быстро сцена движется сама
+Scene effect	Эффект сцены
+A look laid over the picture of the scene	Вид, наложенный на картинку сцены
+Effect strength	Сила эффекта
+How much of the picture the effect takes over	Какую часть картинки занимает эффект
+Characters	Символы
+How many characters the ASCII effect draws	Сколько символов рисует эффект ASCII
+Dither	Дизеринг
+ASCII	ASCII
+Halftone	Полутона
+Scanlines	Строки развёртки
+Sparse	Редко
+Dense	Плотно
 The same choice as Thread background, under Appearance	Тот же выбор, что «Фон Треда» в разделе «Оформление»
 A scene from {plugin}; the plugin's card has this choice too	Сцена из плагина {plugin}; в карточке плагина тот же выбор
 Highlight the pane in front	Выделять панель впереди
