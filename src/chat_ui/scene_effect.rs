@@ -110,8 +110,10 @@ fn share(strength: Strength) -> f32 {
 }
 
 /// How much of its step a look keeps over a light scene. Dark ink on a light scene is the more seen of the two for the same alpha (the scene is nearly white, the lines nearly black), so the lines of a
-/// light scene are drawn at a third of it; the letters, dots and cells are not (their ink is already a tone of the scene's own colour, `shade`).
+/// light scene are drawn at a third of it, and a dither, which fills half the card with its cells where the letters and dots fill a tenth, at under a half; the letters and dots are not (their ink is already
+/// a tone of the scene's own colour, `shade`). Measured on the top of a light scene at the middle step, the four looks then change it by the same twelve levels of 255 on the average (`criticism.md`).
 const LIGHT_SCENE_LINES: f32 = 0.35;
+const LIGHT_SCENE_DITHER: f32 = 0.45;
 
 /// How many pixels of the picture there are to a point of the card: the scanlines are made at a pixel to a point, the letters at the size their number says, everything else at half that.
 fn per_point(look: Look) -> f32 {
@@ -309,7 +311,7 @@ fn dither(canvas: &mut Canvas, made: &Made<'_>) {
             if level <= bayer(column, row) {
                 continue;
             }
-            let tone = made.ink_tone(colour);
+            let (tone, alpha) = (made.ink_tone(colour), if made.ink == Ink::Dark { alpha * LIGHT_SCENE_DITHER } else { alpha });
             for dy in 0..CELL {
                 for dx in 0..CELL {
                     canvas.put(column * CELL + dx, row * CELL + dy, tone, alpha);
