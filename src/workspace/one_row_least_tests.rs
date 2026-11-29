@@ -77,12 +77,13 @@ fn the_first_card_needs_the_room_of_the_corner_the_least_head_and_its_two_border
     let pad = corner_padding(false, 1.0, head.left, GUTTER, PANE_EDGE);
     // The corner (the window's buttons beyond the head's own padding, then the way back and Sessions), the tile, the gaps, the `...` and the close button, and a border at each side: the first
     // head's least of 255 inside its borders, as the layout hunt measured it. Mended to the new fact (his A949k, rule 8): the first head has the button of the window's menu too (`bar-more`,
-    // 24 points and its gap of 4), so each of these is 28 more than it was (257, 221 and 192).
-    assert_eq!(corner_head_least(pad, 2), 257.0 + 28.0, "a window with its buttons at the left");
+    // 24 points and its gap of 4), so each of these is 28 more than it was (257, 221 and 192). Mended again to the new fact (the capsule-size pack, rule 8): the two buttons of the corner are
+    // the discs of a plate, 24 across where they were 28, each with its gap of 8, so the corner takes 8 less (277, and 245 and 212 where the person hid Sessions or the window is full screen).
+    assert_eq!(corner_head_least(pad, 2), 277.0, "a window with its buttons at the left");
     // Sessions hidden by the person: one button less in the corner, with its gap.
-    assert_eq!(corner_head_least(pad, 1), 257.0 + 28.0 - 36.0);
+    assert_eq!(corner_head_least(pad, 1), 277.0 - 32.0);
     // Full screen has no buttons to clear: only the head's own padding before the two buttons.
-    assert_eq!(corner_head_least(corner_padding(true, 1.0, head.left, GUTTER, PANE_EDGE), 2), 192.0 + 28.0);
+    assert_eq!(corner_head_least(corner_padding(true, 1.0, head.left, GUTTER, PANE_EDGE), 2), 212.0);
 }
 
 #[gpui_kit::test]

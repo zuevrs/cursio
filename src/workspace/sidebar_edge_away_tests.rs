@@ -637,11 +637,10 @@ fn in_the_compact_look_the_pills_strip_is_the_title_row_for_its_capsules_stand_i
     let strip = read(cx, &workspace, |ws| ws.chrome_zone().height);
     let row = crate::design::top_row().title;
     // MENDED to the new fact: the title row is 42 in the compact look as in the comfortable one (it was 38 here), and the capsules of the pill, which stand lower in this look because the head is 32,
-    // end at 40 (the gutter 8, half the head 16, half the capsule 16), inside the row. So the strip is the row and no more, as in the comfortable look; with the compact bar at 38 the capsules ended two
-    // points under it and the strip was 40.
+    // end inside the row. So the strip is the row and no more, as in the comfortable look; with the compact bar at 38 the capsules ended two points under it and the strip was 40. The pin of
+    // the number they end at (40) is DELETED by the capsule-size pack (a pin of a size, rule 8: the capsule is 26 thick now and they end at 37); that they stand inside the row stays.
     let foot = read(cx, &workspace, |ws| ws.chrome_middle()) + crate::sidebar::reveal::CAPSULE / 2.0;
-    assert_eq!(foot, 40.0, "the capsules of the pill end at 40 in this look");
-    assert!(foot <= row, "and stand inside the title row of {row}");
+    assert!(foot <= row, "the capsules of the pill stand inside the title row of {row}: they end at {foot}");
     assert_eq!(strip, row, "so the pill's strip is the title row high: {strip}");
     // The pointer at the edge in the strip brings the pill and not the list, and the list comes under the strip.
     point_at(cx, handle, OVER_THE_PANES, MIDDLE);

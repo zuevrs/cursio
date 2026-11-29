@@ -166,7 +166,14 @@ fn with_files_open_the_buttons_are_over_the_head_of_the_files_card_and_the_pane_
                 // the project's, and a card too narrow for any of them folds them all into the one menu (before, it folded the search alone and kept the menu's own button over it).
                 let group = group_of(&seen);
                 let want = dock.right() - design::pane_head().right - one_row::PANE_EDGE;
+                // Mended to the new fact (the capsule-size pack, rule 8): over the head of the card of Files the groups stand in capsules, and a capsule takes the width of its discs and its hairline in the
+                // row (it stood out round its buttons by a negative margin before), so it is the capsule that ends where a head's last button ends, and its last button is the hairline inside it.
+                let ends = ["bar-capsule-actions", "bar-capsule-window"].iter().filter_map(|name| seen.get(*name)).map(|spot| spot[0] + spot[2]).fold(f32::MIN, f32::max);
                 match group.last() {
+                    Some((name, last)) if ends > f32::MIN => {
+                        assert!((ends - want).abs() <= SAME, "{look}: the last capsule ends at {ends}; the last button of a head ends at {want}");
+                        assert!((ends - (last[0] + last[2]) - design::rhythm::RIM).abs() <= SAME, "{look}: the last button {name} ends at {}, the hairline inside the capsule that ends at {ends}", last[0] + last[2]);
+                    }
                     Some((name, last)) => assert!((last[0] + last[2] - want).abs() <= SAME, "{look}: the last button {name} ends at {}; the last button of a head ends at {want}", last[0] + last[2]),
                     None => assert!(away.contains(&"files"), "{look}: no button of the bar is over the head, and Files has its line in the one menu: {away:?}"),
                 }

@@ -277,7 +277,7 @@ fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_
     // What the dot costs the bar at each width of the sample, read after the loop (a window of 479 points tells nothing about one of 460, so the whole table is in the message).
     let mut costs: Vec<(f32, Vec<String>)> = Vec::new();
     // What the bar keeps at the width before (the sample is in falling order): a narrower window never keeps a button that the wider one took away, while the mark is the dot alone.
-    let mut wider: Option<(f32, Vec<String>)> = None;
+    let mut wider: Option<(f32, Vec<String>, bool)> = None;
     for (&width, kept) in widths.iter().zip(&without) {
         resize_to(cx, handle, width);
         let all = boxes(cx, handle);
@@ -312,10 +312,14 @@ fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_
         costs.push((width, lost.iter().map(|name| name.to_string()).collect()));
         // The board goes before the files (`chrome_buttons::BAR_ORDER`): the bar never keeps the board's button where it took the files' away.
         assert!(!now.iter().any(|name| name == "bar-board") || now.iter().any(|name| name == "files"), "{width}: the board is kept and the files are not: {now:?}, the costs so far {costs:?}");
-        if let Some((wider_width, wider_kept)) = wider.as_ref().filter(|(wider_width, _)| width < 480.0 && *wider_width < 480.0) {
+        // Mended to the new fact (the capsule-size pack, rule 8): the strip hands the plus to the one menu where it is folded to the chip of the tabs and the right side is still short (b4346), and
+        // the room of the plus goes to the right side then, so across that width a narrower window keeps a button that a wider one does not. With the buttons of the bar narrower the sample's 444
+        // and 460 stand on its two sides. The window that keeps no more than a wider one is judged between widths in which the plus is in the same state.
+        let plus = all.contains_key("new-tab");
+        if let Some((wider_width, wider_kept, _)) = wider.as_ref().filter(|(wider_width, _, wider_plus)| width < 480.0 && *wider_width < 480.0 && *wider_plus == plus) {
             assert!(now.iter().all(|name| wider_kept.contains(name)), "{width} keeps {now:?}, which {wider_width}, a wider window, does not: {wider_kept:?}");
         }
-        wider = Some((width, now.clone()));
+        wider = Some((width, now.clone(), plus));
         // A tab strip is drawn from the narrowest window to the widest: the mark never lies over what stands before it.
         if let Some(tabs_end) = all.get("tab-strip").map(|strip| strip[0] + strip[2]) {
             assert!(tabs_end <= mark[0] + 0.5, "{width}: the tabs end at {tabs_end}, the mark begins at {}", mark[0]);
