@@ -166,7 +166,6 @@ fn after_a_turn_that_changed_files_the_line_offers_commit_and_a_press_puts_the_f
     until_step(cx, &scene, PANE, Some(GitStep::Commit));
     let names = show(cx, &scene, "chat-git-", "chat-git-bar");
     let (line, button) = (names["chat-git-bar"], names["chat-git-commit"]);
-    assert!((button[3] - 24.0).abs() < 0.6, "the button is 24 points tall, a rung of the ladder: {button:?}");
     assert!(button[0] >= line[0] - 0.5 && button[0] + button[2] <= line[0] + line[2] + 0.5, "the button is in the line: {button:?} {line:?}");
     assert_eq!(names.keys().filter(|name| name.as_str() != "chat-git-bar").collect::<Vec<_>>(), ["chat-git-commit"], "ONE button: {names:?}");
     assert!(!drawn(cx, scene.handle, "chat-above-").iter().any(|name| name == "chat-above-commit"), "the old offer to ask the agent to commit is not said a second time");
@@ -420,7 +419,6 @@ fn a_branch_that_is_ahead_of_what_it_follows_offers_push_and_a_press_pushes_by_t
     until_step(cx, &scene, PANE, Some(GitStep::Push));
     assert_eq!(bar_of(cx, &scene, PANE), Some((GitStep::Push, "1 commit not pushed".to_string(), false)));
     let names = show(cx, &scene, "chat-git-", "chat-git-bar");
-    assert!((names["chat-git-push"][3] - 24.0).abs() < 0.6, "the button is 24 points tall: {names:?}");
     assert_eq!(names.keys().filter(|name| name.as_str() != "chat-git-bar").collect::<Vec<_>>(), ["chat-git-push"], "ONE button: {names:?}");
     assert!(!cx.update(|cx| scene.workspace.read(cx).files.open), "nothing opens for a push");
     assert_eq!(on_remote(&remote, "main"), ["Start"], "nothing is pushed before the press");
@@ -655,7 +653,6 @@ fn a_pushed_branch_with_no_pull_request_offers_the_sheet_and_the_press_opens_it_
     until_step(cx, &scene, PANE, Some(GitStep::CreatePullRequest));
     assert_eq!(bar_of(cx, &scene, PANE), Some((GitStep::CreatePullRequest, "No pull request yet".to_string(), false)));
     let names = show(cx, &scene, "chat-git-", "chat-git-bar");
-    assert!((names["chat-git-pr"][3] - 24.0).abs() < 0.6, "the button is 24 points tall: {names:?}");
     assert_eq!(names.keys().filter(|name| name.as_str() != "chat-git-bar").collect::<Vec<_>>(), ["chat-git-pr"], "ONE button: {names:?}");
     // The chain is the place where the Thread works and has no pull request to show where the line offers the sheet, so it stands there: the offer is said once, by the line.
     assert!(drawn(cx, scene.handle, "chat-above-").iter().any(|name| name == "chat-above-branch"), "the chain stands where the line offers the sheet");

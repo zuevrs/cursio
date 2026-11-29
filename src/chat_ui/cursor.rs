@@ -1716,18 +1716,8 @@ impl ChatView {
         let ground = field_ground(theme);
         let view = cx.entity().downgrade();
         if let Some(bar) = git.bar.as_ref() {
-            // The words of the line and its one button, in the frame of a pill of the row over the card (`foot_chips::pill_frame`): the height, the corner and the rim of the others, and the room before
-            // the words that they have; the button at the end brings the room that it has, so the frame holds no padding at that end.
-            let line = div()
-                .flex_none()
-                .h(px(super::foot_chips::POD))
-                .flex()
-                .items_center()
-                .pl(px(super::foot_row::SIDE))
-                .rounded(px(design::R_CONTROL))
-                .edged(super::foot_chips::pill_rim(theme))
-                .child(self.git_line(bar, cx));
-            acts.changes = Some((format!("{} {}", bar.words, bar.step.label()), line.into_any_element()));
+            // The words of the line and its one step are ONE pill of the row over the card, in the frame that the others have (`git_bar::git_line`, `foot_chips::pill_frame`).
+            acts.changes = Some((format!("{} {}", bar.words, bar.step.label()), self.git_line(bar, cx)));
         }
         if wants.commit {
             // An outline pill as the others of the row (`foot_chips`): no fill at rest, the one wash of a lit pill under the pointer and while it is pressed, the rim of the row, and the room of the
@@ -1795,8 +1785,8 @@ impl ChatView {
                     })
                     .child(glyph(assets::GLOBE, 12.0, theme.text_dim))
                     .child(SharedString::from(host_port.clone()))
-                    // accent: press — the Open word of a browser line
-                    .child(div().text_size(px(11.0)).text_color(theme.accent).font_weight(FontWeight::MEDIUM).child(tr!("Open"))),
+                    // accent: press — the Open word of a browser line, in the size and the weight of the words before it (a pill has one)
+                    .child(div().text_color(theme.accent).child(tr!("Open"))),
                 || "chat-above-localhost".to_string(),
             );
             acts.ports = Some((tr_f!("{host_port} Open", host_port = host_port), preview.into_any_element()));
