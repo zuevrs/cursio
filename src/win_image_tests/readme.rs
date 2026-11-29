@@ -179,7 +179,7 @@ fn the_readme_names_the_crash_file_as_the_code_names_it_and_says_what_is_in_it()
 }
 
 #[test]
-fn the_readme_says_that_windows_11_is_the_only_windows_it_has_run_on_and_does_not_promise_windows_10() {
+fn the_readme_says_that_windows_11_is_the_only_windows_with_a_run_written_down_and_does_not_promise_windows_10() {
     // Mended to the new place (A881): the first paragraph is that of `docs/WINDOWS.md`'s `## What does not work yet`, and the README's one sentence
     // about Windows is held below as the pointer.
     let page = unix(&read(WINDOWS_PAGE));
@@ -187,9 +187,11 @@ fn the_readme_says_that_windows_11_is_the_only_windows_it_has_run_on_and_does_no
     let first = windows.trim_start().split("\n\n").next().expect("the Windows part has a first paragraph");
     // What was run is Windows 11 (the build was tried on a Windows 11 PC). The floor of the code is named, and it is told not to be a promise: the README said "a first build for
     // 64-bit Windows 10 (version 1809 or newer) and Windows 11" while nothing had run on Windows 10 (the 1809 is what the pseudo-console of a pane needs).
+    // Mended to the new fact (b4370): the page said "It has been run on Windows 11 and on no other Windows" and "Nobody has run it on Windows 10", which no file of the repository can say;
+    // it says now what the page of the Windows image writes down, and that none is written down on another Windows.
     assert!(first.contains("There is a first build for 64-bit Windows 11."), "{first}");
-    assert!(first.contains("It has been run on Windows 11 and on no other Windows."), "{first}");
-    assert!(first.contains("Windows 10 version 1809 or newer") && first.contains("Nobody has run it on Windows 10"), "{first}");
+    assert!(first.contains("writes down were on Windows 11, and none is written down on another Windows."), "{first}");
+    assert!(first.contains("Windows 10 version 1809 or newer") && first.contains("No run on Windows 10 is written down"), "{first}");
     assert!(first.contains("not a promise that it works there"), "{first}");
     assert!(!first.contains("first build for 64-bit Windows 10") && !first.contains("Windows 10 (version 1809 or newer) and Windows 11"), "{first}");
     // The README's one sentence about Windows says the same in short, in the Install part. Mended to the new fact: the README has no Download part, and
@@ -197,7 +199,8 @@ fn the_readme_says_that_windows_11_is_the_only_windows_it_has_run_on_and_does_no
     let readme = unix(&read(ROOT_README));
     let install = part(&readme, "\n## Install\n");
     let pointer = install.lines().find(|line| line.starts_with("On a PC?")).expect("the Install part points a person on a PC to the Windows part");
-    assert!(pointer.contains("64-bit Windows 11") && pointer.contains("no other Windows") && !pointer.contains("Windows 10"), "{pointer}");
+    // Mended to the new fact (b4370): the pointer said "it has been run on no other Windows" and says now that the runs that are written down were on Windows 11.
+    assert!(pointer.contains("64-bit Windows 11") && pointer.contains("the runs that are written down were on Windows 11") && !pointer.contains("Windows 10"), "{pointer}");
     assert!(pointer.contains("](docs/WINDOWS.md#what-does-not-work-yet)"), "{pointer}");
     // The floor that the README names is the one that the installer and the doctor name (the README of the folder holds the same line).
     assert!(unix(&read("release/windows/cursio.iss")).contains("MinVersion=10.0.17763") && unix(&read("src/doctor/windows.rs")).contains("Windows 10 version 1809"));

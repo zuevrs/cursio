@@ -2,7 +2,7 @@
 
 **Run every coding agent side by side.**
 
-Cursio is a Mac terminal for Claude Code, Codex, Gemini CLI and the other coding agents you already use: it puts them in tabs and panes, and tells you when one needs an answer.
+Cursio is a terminal for Claude Code, Codex, Gemini CLI and the other coding agents you already use: it puts them in tabs and panes, and tells you when one needs an answer. It is an app for the Mac, and there is a first build for Windows 11.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/board-dark.png">
@@ -14,7 +14,7 @@ Cursio is a Mac terminal for Claude Code, Codex, Gemini CLI and the other coding
 
 ## Install
 
-Take `Cursio-<version>-arm64.dmg` from the [Releases page](https://github.com/zuevrs/cursio/releases), open it and drag **Cursio** onto **Applications**. You need a Mac with Apple silicon (M1 or newer) and macOS 15 or newer. The window itself has been looked at on macOS 26; on macOS 15 the checks ran without a window (offscreen).
+Take `Cursio-<version>-arm64.dmg` from the [Releases page](https://github.com/zuevrs/cursio/releases), open it and drag **Cursio** onto **Applications**. You need a Mac with Apple silicon (M1 or newer) and macOS 15 or newer. On macOS 15 the tests of a release run with the window drawn offscreen.
 
 There is a one-line installer too, `release/install.sh`. It fetches the release's own disk image, checks it against its checksum and puts **Cursio** in Applications. It asks for no password and changes no file of your shell. Nothing serves it from a web address yet, so for now it runs from a copy of this repository: `sh release/install.sh`.
 
@@ -24,7 +24,7 @@ Intel Mac or Windows on ARM? Open an issue on the [Issues page](https://github.c
 
 This is an alpha (`0.1.0-alpha.6`), free under the [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) licence, as you choose, and [NOTICES.md](NOTICES.md) has the licences of the software inside the app. It is not signed with an Apple developer account yet, so macOS stops the disk image once: [docs/INSTALL.md](docs/INSTALL.md) has the checksum and the steps. The coding agents are not in the app: install the ones you use, and Cursio finds them on your Mac.
 
-On a PC? There is a first build for 64-bit Windows 11, and it has been run on no other Windows: [what does not work yet](docs/WINDOWS.md#what-does-not-work-yet) has the steps and the list.
+On a PC? There is a first build for 64-bit Windows 11, and the runs that are written down were on Windows 11: [what does not work yet](docs/WINDOWS.md#what-does-not-work-yet) has the steps and the list.
 
 ## Never miss a question
 

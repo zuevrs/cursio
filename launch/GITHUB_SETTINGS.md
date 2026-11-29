@@ -5,10 +5,10 @@ commands at the end, and reads the two pinned texts and the ten issues before th
 
 ## The About box
 
-**Description** (the README's own sentence, 176 characters; the limit is 350):
+**Description** (the README's own two sentences, 241 characters; the limit is 350):
 
 ```
-Cursio is a Mac terminal for Claude Code, Codex, Gemini CLI and the other coding agents you already use: it puts them in tabs and panes, and tells you when one needs an answer.
+Cursio is a terminal for Claude Code, Codex, Gemini CLI and the other coding agents you already use: it puts them in tabs and panes, and tells you when one needs an answer. It is an app for the Mac, and there is a first build for Windows 11.
 ```
 
 **Website:** `https://cursio.dev`
@@ -245,7 +245,7 @@ Check the disk image with `shasum -a 256 -c Cursio-VERSION-arm64.dmg.sha256` in 
 
 ```sh
 gh repo edit zuevrs/cursio --homepage https://cursio.dev --enable-discussions \
-  --description "Cursio is a Mac terminal for Claude Code, Codex, Gemini CLI and the other coding agents you already use: it puts them in tabs and panes, and tells you when one needs an answer." \
+  --description "Cursio is a terminal for Claude Code, Codex, Gemini CLI and the other coding agents you already use: it puts them in tabs and panes, and tells you when one needs an answer. It is an app for the Mac, and there is a first build for Windows 11." \
   --add-topic rust --add-topic gpui --add-topic macos --add-topic terminal --add-topic terminal-multiplexer --add-topic coding-agents \
   --add-topic claude-code --add-topic codex --add-topic gemini-cli --add-topic opencode --add-topic cursor-agent --add-topic ai-agents \
   --add-topic agent-orchestration --add-topic developer-tools --add-topic native-app --add-topic agentic-coding --add-topic mcp --add-topic acp

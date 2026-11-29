@@ -6,7 +6,7 @@ You need no Windows machine to know whether the code compiles for Windows.
 
 ## What does not work yet
 
-There is a first build for 64-bit Windows 11. It is unsigned and it is a rough first look: what does not work yet is listed below. It has been run on Windows 11 and on no other Windows. The program asks for Windows 10 version 1809 or newer, the first with the pseudo-console that a pane runs its shell on, and `cursio doctor` says so when that is missing. Nobody has run it on Windows 10, so 1809 is the lowest version the code allows and not a promise that it works there. A release has a Windows build only when `cursio-<version>-windows-x64.zip` is on its page (the Windows files are put there by hand, after the Mac ones).
+There is a first build for 64-bit Windows 11. It is unsigned and it is a rough first look: what does not work yet is listed below. The runs that [release/windows/README.md](../release/windows/README.md) writes down were on Windows 11, and none is written down on another Windows. The program asks for Windows 10 version 1809 or newer, the first with the pseudo-console that a pane runs its shell on, and `cursio doctor` says so when that is missing. No run on Windows 10 is written down, so 1809 is the lowest version the code allows and not a promise that it works there. A release has a Windows build only when `cursio-<version>-windows-x64.zip` is on its page (the Windows files are put there by hand, after the Mac ones).
 
 1. Take the zip from the [Releases page](https://github.com/zuevrs/cursio/releases) and check it against its `.sha256` file: in PowerShell, `(Get-FileHash .\cursio-<version>-windows-x64.zip).Hash` is the number that the file holds. Unpack it.
 2. Double-click `cursio-launch.exe` (in a terminal, `cursio.cmd` starts it too). The first time, Windows stops it with "Windows protected your PC" (SmartScreen), because the build is not signed: click **More info**, then **Run anyway**. It asks once for each build.
@@ -32,7 +32,7 @@ What does not work on Windows yet:
 - Where Cursio makes a symbolic link, Windows allows it only with Developer Mode on; the tests of those places were not run there.
 - PowerShell, cmd, Git Bash and bash in WSL mark their prompts, but cmd cannot say where a command starts or ends. The marks of Git Bash and of WSL are written and tested without those shells, not seen. A line can be lost at the top of a pane that is resized while it prints.
 - Taking a custom look away puts its file in the Recycle Bin: written and tested without the Recycle Bin, not seen.
-- On GitHub only the check that the code compiles for Windows runs (on every push to `main`, on every pull request and once a week); the Windows job that runs the program waits for a machine. The whole test suite has never run to the end on Windows: some tests need Unix and fail there.
+- On GitHub only the check that the code compiles for Windows runs (on every push to `main`, on every pull request and once a week); the Windows job that runs the program waits for a machine. The tests that need Unix are left out on Windows, and `.github/windows-errors.txt` counts the tests that are ignored there, each with its reason.
 
 ## Removing
 

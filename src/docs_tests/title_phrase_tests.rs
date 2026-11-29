@@ -1,25 +1,31 @@
 //! What the product is called where a stranger first meets it (b1878). The word "Cursio" alone is used by other services and looks like Cursor, so every line that says what the product is
-//! calls it "a Mac terminal for coding agents": the package, the Homebrew formula, the install page, the README and the About box of the repository's page. A line that went back to
-//! another phrase fails here. The window and the command line are not read: the command line also runs on other systems, where "Mac" would be false.
+//! names what it is and for whom: the package, the Homebrew formula and the install page call it "a Mac terminal for coding agents", and the README and the About box of the repository's
+//! page say it in two sentences ("a terminal for ... coding agents", then "an app for the Mac"), since the page offers a first build for Windows 11 as well and "a Mac terminal" in its first
+//! line said the opposite of its own Install part (b4370). A line that went back to another phrase fails here. The window and the command line are not read: the command line also runs on other
+//! systems, where "Mac" would be false.
 
 use super::root;
 
 /// The phrase as the package says it, with the name.
 const PHRASE: &str = "Cursio, a Mac terminal for coding agents";
 
-/// The two parts of it that every one of those lines has, in lower case (a formula's line may not begin with the name or with an article, so it has no more).
+/// The two parts of it that a line with the phrase in one piece has, in lower case (a formula's line may not begin with the name or with an article, so it has no more).
 const PARTS: [&str; 2] = ["mac terminal for", "coding agents"];
+
+/// What the README and the About box have instead of the phrase in one piece: the same three facts in two sentences. Mended to the new fact (b4370): they had `PARTS`, and the first sentence no
+/// longer says "Mac", because the README itself says in its Install part that there is a build for Windows.
+const TWO_SENTENCES: [&str; 3] = ["terminal for", "coding agents", "app for the mac"];
 
 /// The old ways of saying it, which no line may use again.
 const OLD: [&str; 3] = ["terminal workspace", "cockpit", "(the mac app)"];
 
-/// The places that say what the product is, as `(file, how its line begins)`: the first line of the file that begins so is the one that is read.
-const PLACES: [(&str, &str); 5] = [
-    ("Cargo.toml", "description = "),
-    ("README.md", "Cursio is a"),
-    ("docs/INSTALL.md", "Cursio is a"),
-    ("release/homebrew/cursio.rb", "desc "),
-    ("launch/GITHUB_SETTINGS.md", "Cursio is a"),
+/// The places that say what the product is, as `(file, how its line begins, the parts that the line has)`: the first line of the file that begins so is the one that is read.
+const PLACES: [(&str, &str, &[&str]); 5] = [
+    ("Cargo.toml", "description = ", &PARTS),
+    ("README.md", "Cursio is a", &TWO_SENTENCES),
+    ("docs/INSTALL.md", "Cursio is a", &PARTS),
+    ("release/homebrew/cursio.rb", "desc ", &PARTS),
+    ("launch/GITHUB_SETTINGS.md", "Cursio is a", &TWO_SENTENCES),
 ];
 
 fn text(relative: &str) -> String {
@@ -32,10 +38,10 @@ fn line_of(file: &str, begins: &str) -> String {
 }
 
 #[test]
-fn every_line_that_says_what_the_product_is_calls_it_a_mac_terminal_for_coding_agents() {
-    for (file, begins) in PLACES {
+fn every_line_that_says_what_the_product_is_names_the_mac_and_the_coding_agents() {
+    for (file, begins, parts) in PLACES {
         let line = line_of(file, begins).to_lowercase();
-        for part in PARTS {
+        for part in parts {
             assert!(line.contains(part), "{file}: the line that says what the product is has no `{part}`: {line}");
         }
         for old in OLD {

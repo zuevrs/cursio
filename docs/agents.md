@@ -55,7 +55,7 @@ A Thread is given Cursio's own tools (panes, browser, screen, through MCP) at th
 
 omp needs nothing. It says how it is by itself, and `cursio hooks` has no settings of its to change. It is a Thread unless `own_screen_agents` has it.
 
-Besides that, when `TERM_PROGRAM` says `tern`, omp can describe its screen as a tree of nodes in the Tern Surface Protocol instead of printing it. A pane started for that (`tsp_agents`) has those messages cut out of the bytes before the emulator sees them, and what is not drawn natively is written as plain text, so that a pane is never blank. That is off by default and has only been tried against programs made to stand in for omp.
+Besides that, when `TERM_PROGRAM` says `tern`, omp can describe its screen as a tree of nodes in the Tern Surface Protocol instead of printing it. A pane started for that (`tsp_agents`) has those messages cut out of the bytes before the emulator sees them, and what is not drawn natively is written as plain text, so that a pane is never blank. That is off by default. Its tests feed it the messages as omp's source describes them, and not from a run of omp.
 
 ## Telling you: `cursio notify`
 
