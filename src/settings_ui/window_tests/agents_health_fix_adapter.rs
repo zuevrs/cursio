@@ -218,11 +218,11 @@ exit 3
         crate::settings_ui::window_tests::agents_calm::press_into(cx, handle, &view, &format!("agent-move-now-{id}"));
         cx.run_until_parked();
         let (seen, boxes) = (said(cx, &view), drawn(cx, handle));
-        // The old adapter is where it was, the line is the same and has its button again, and what stopped npm is said under it in npm's own words.
+        // The old adapter is where it was, the line is the same and has its button again, and what stopped npm is said under it in npm's own words, without the mark npm puts at the head of its lines.
         assert_eq!((pointer(&home, "current"), pointer(&home, "next")), (Some("codex-2.3.0".to_string()), None));
         assert!(seen.contains(&format!("  health {id}: adapter -- The adapter is 2.3.0, this Cursio uses {pin} [Move now]\n")), "{seen}");
         let failed = failed_under(&seen, &id).unwrap_or_else(|| panic!("the page says what failed: {seen}"));
-        assert_eq!(failed, "Codex: npm could not install @agentclientprotocol/codex-acp: npm ERR! 503 Service Unavailable");
+        assert_eq!(failed, "Codex: npm could not install @agentclientprotocol/codex-acp: 503 Service Unavailable");
         assert!(boxes.has("agent-page-health") && boxes.has(&format!("agent-move-now-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
         assert!(boxes.0.keys().any(|name| name.starts_with("agent-page-hooks-says")), "what failed is in the line of hooks and skill: {:?}", boxes.0.keys().collect::<Vec<_>>());
 
