@@ -15,6 +15,20 @@ pub const BACKDROP_MICA: u32 = 2;
 pub const BACKDROP_ACRYLIC: u32 = 3;
 pub const BACKDROP_MICA_ALT: u32 = 4;
 
+/// `DWMWA_WINDOW_CORNER_PREFERENCE` (Windows 11, build 22000): whether DWM rounds the corners of the window, and `DWMWCP_DONOTROUND`, the value that says never.
+pub const WINDOW_CORNER_PREFERENCE: u32 = 33;
+pub const CORNER_DO_NOT_ROUND: u32 = 1;
+/// `DWMWA_BORDER_COLOR` (Windows 11, build 22000): the colour of the line DWM draws round a window, and `DWMWA_COLOR_NONE`, the value that says no line at all.
+pub const BORDER_COLOR: u32 = 34;
+pub const BORDER_NONE: u32 = 0xFFFF_FFFE;
+/// `DWMWA_VISIBLE_FRAME_BORDER_THICKNESS` (Windows 11, build 22000): how many pixels thick the line is that DWM draws round the window now; read only.
+pub const BORDER_THICKNESS: u32 = 37;
+/// `DWMWA_NCRENDERING_ENABLED` (read only) and `DWMWA_NCRENDERING_POLICY`: whether DWM draws the frame of the window, and with it the shadow round the window, and the policy
+/// value `DWMNCRP_DISABLED`, which says it is not to. A window that has no frame styles has nothing of its own to lose by it.
+pub const NC_RENDERING_ENABLED: u32 = 1;
+pub const NC_RENDERING_POLICY: u32 = 2;
+pub const NC_RENDERING_OFF: u32 = 1;
+
 #[link(name = "dwmapi")]
 unsafe extern "system" {
     fn DwmSetWindowAttribute(window: isize, attribute: u32, value: *const c_void, size: u32) -> i32;
@@ -30,6 +44,13 @@ unsafe extern "system" {
 unsafe extern "system" {
     fn GetModuleHandleW(name: *const u16) -> *mut c_void;
     fn GetProcAddress(module: *mut c_void, name: *const u8) -> *const c_void;
+}
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn GetWindowLongPtrW(window: isize, index: i32) -> isize;
+    fn SetWindowLongPtrW(window: isize, index: i32, value: isize) -> isize;
+    fn SetWindowPos(window: isize, after: isize, x: i32, y: i32, width: i32, height: i32, flags: u32) -> i32;
 }
 
 /// `ACCENT_POLICY`, which `SetWindowCompositionAttribute` takes: the system's own windows have asked for their blur with it since 2018.
@@ -116,4 +137,29 @@ pub fn get(window: isize, attribute: u32) -> Option<u32> {
     // SAFETY: `value` is a 4-byte whole number that the call fills and does not keep.
     let answer = unsafe { DwmGetWindowAttribute(window, attribute, std::ptr::from_mut(&mut value).cast(), size_of::<u32>() as u32) };
     (answer == 0).then_some(value)
+}
+
+/// The window's style and extended style, as the system has them now (`GetWindowLongPtrW` with `GWL_STYLE` and `GWL_EXSTYLE`): what a window is made of, which is what decides
+/// what DWM draws round it. Only the low 32 bits of each are styles.
+pub fn styles(window: isize) -> (u32, u32) {
+    // SAFETY: both calls only read two words of the window's own record; a window that is not this process's or is gone is answered with 0.
+    unsafe { (GetWindowLongPtrW(window, -16) as u32, GetWindowLongPtrW(window, -20) as u32) }
+}
+
+/// Makes the window a popup in the system's sense: `WS_POPUP` added to its style and the raised edge (`WS_EX_WINDOWEDGE`) taken from its extended style, then the frame asked to
+/// be drawn again with the window left where it is. A window that GPUI makes with neither style is an overlapped one to DWM, which gives such a window its line, its rounded corners and
+/// its shadow; whether that is what ends them is what the word `CURSIO_POPUP_FRAME=popup` is for looking at (`backdrop::dress_popup`).
+pub fn make_popup(window: isize) {
+    const WS_POPUP: u32 = 0x8000_0000;
+    const WS_EX_WINDOWEDGE: u32 = 0x0000_0100;
+    // `SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED`.
+    const KEEP_IN_PLACE_AND_REDRAW_FRAME: u32 = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020;
+    let (style, extended) = styles(window);
+    // SAFETY: the two calls write the styles of the window's own record from its own current ones, as every program that turns a window into a popup does; `SetWindowPos` is given no
+    // size, place or order to change and no window to go after. A window that is not this process's or is gone is refused with an answer, not a crash.
+    unsafe {
+        SetWindowLongPtrW(window, -16, (style | WS_POPUP) as isize);
+        SetWindowLongPtrW(window, -20, (extended & !WS_EX_WINDOWEDGE) as isize);
+        SetWindowPos(window, 0, 0, 0, 0, 0, KEEP_IN_PLACE_AND_REDRAW_FRAME);
+    }
 }

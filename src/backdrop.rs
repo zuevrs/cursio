@@ -161,19 +161,89 @@ fn note_worn(worn: &mut Vec<Given>, handle: isize, asked: Asked, dark: bool, tin
     already
 }
 
+/// What a panel's window (the rail's: `panel::open`) is asked to take off what DWM draws round it, for looking at what the system does to it (`CURSIO_POPUP_FRAME`): any of three
+/// words, one or a list of them (`attributes,shadow`; commas, plus signs and spaces part the words). `attributes` tells DWM's own settings to draw no line, no rounded corners and no
+/// material; `shadow` tells DWM to stop drawing the frame of the window, and with it the shadow that goes round it; `popup` turns the window into a popup in the system's sense.
+/// The line, the corners and the shadow are DWM's, at the window's own edge, which is 10 points clear of the rail's plate (the plate stands in a window larger than itself); each word
+/// is there so that the person's own window can be tried with it, and the window's log says what the system had before and after.
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PopupFrame {
+    attributes: bool,
+    shadow: bool,
+    popup: bool,
+}
+
+#[cfg(any(windows, test))]
+impl PopupFrame {
+    /// What a panel is given when no word asks (`CURSIO_POPUP_FRAME` is not set): nothing, the window as GPUI made it. The ONE place that turns a cure on for every panel window.
+    const BY_DEFAULT: PopupFrame = PopupFrame { attributes: false, shadow: false, popup: false };
+
+    /// The frame a word asks for: no word at all is `BY_DEFAULT`; a word that names none (`untouched`, an empty one, one with a capital) asks for none, which is how a window as GPUI
+    /// made it is looked at again once a default has been turned on.
+    fn of_word(word: Option<&str>) -> PopupFrame {
+        let Some(word) = word else { return PopupFrame::BY_DEFAULT };
+        let mut frame = PopupFrame { attributes: false, shadow: false, popup: false };
+        for part in word.split(|letter: char| matches!(letter, ',' | '+') || letter.is_whitespace()) {
+            match part {
+                "attributes" => frame.attributes = true,
+                "shadow" => frame.shadow = true,
+                "popup" => frame.popup = true,
+                _ => {}
+            }
+        }
+        frame
+    }
+
+    /// Whether the window is asked to lose anything of what the system draws.
+    fn asks(self) -> bool {
+        self.attributes || self.shadow || self.popup
+    }
+
+    /// The words the window's log says it by: `untouched`, or the words that were asked for, in the order they are applied.
+    fn word(self) -> String {
+        let asked: Vec<&str> = [(self.popup, "popup"), (self.attributes, "attributes"), (self.shadow, "shadow")]
+            .into_iter()
+            .filter_map(|(on, word)| on.then_some(word))
+            .collect();
+        if asked.is_empty() { "untouched".to_string() } else { asked.join(",") }
+    }
+}
+
+/// How many of the panel windows' lines are kept to tell whether one was said already.
+#[cfg(any(windows, test))]
+const MOST_TOLD: usize = 8;
+
+/// Whether a line of the log is new: not one of the newest `MOST_TOLD` that were said. A panel's window that comes up again as the same kind of window has the same facts, and the log
+/// (which holds 256 KB, the older half going first) is not to be filled with them.
+#[cfg(any(windows, test))]
+fn note_told(told: &mut Vec<String>, line: &str) -> bool {
+    if told.iter().any(|said| said == line) {
+        return false;
+    }
+    if told.len() == MOST_TOLD {
+        told.remove(0);
+    }
+    told.push(line.to_string());
+    true
+}
+
 #[cfg(windows)]
-pub use worn::wear;
+pub use worn::{dress_popup, wear};
 
 #[cfg(windows)]
 mod worn {
-    use super::{Asked, Given, note_worn, win32};
-    use gpui_kit::{Window, WindowBackgroundAppearance};
+    use super::{Asked, Given, PopupFrame, note_worn, win32};
+    use gpui_kit::{App, Window, WindowBackgroundAppearance};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use std::sync::Mutex;
 
     /// What each window was last given, by its handle (the material, the tone, the tint of the blur), the newest `MOST_WORN` windows: the same word again is not said again,
     /// since asking DWM for the material that a window has already makes it draw that material afresh, which is seen as a blink.
     static WORN: Mutex<Vec<Given>> = Mutex::new(Vec::new());
+
+    /// The lines of the panel windows that the log has been told (`note_told`).
+    static TOLD: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
     /// The window's own handle, as the system has it.
     fn handle_of(window: &Window) -> Option<isize> {
@@ -230,6 +300,56 @@ mod worn {
             said(win32::get(handle, win32::DARK_MODE)),
             win32::build_number(),
         ));
+    }
+
+    /// What the system has made of a window, in words for the window's log: its style and extended style, which are what DWM reads to decide what to draw round it, and what DWM
+    /// has for its tone, its corners, the line round it, the material behind it and whether it draws the frame (and the shadow) at all.
+    fn frame_facts(handle: isize) -> String {
+        let said = |attribute: u32, hex: bool| {
+            win32::get(handle, attribute).map_or_else(|| "missing".to_string(), |value| if hex { format!("{value:#x}") } else { value.to_string() })
+        };
+        let (style, extended) = win32::styles(handle);
+        format!(
+            "style {style:#010x}, extended {extended:#010x}, dark {}, corners {}, line colour {}, line {} px, material {}, frame {}",
+            said(win32::DARK_MODE, false),
+            said(win32::WINDOW_CORNER_PREFERENCE, false),
+            said(win32::BORDER_COLOR, true),
+            said(win32::BORDER_THICKNESS, false),
+            said(win32::SYSTEM_BACKDROP_TYPE, false),
+            said(win32::NC_RENDERING_ENABLED, false),
+        )
+    }
+
+    /// Says in the window's log what the system has made of a panel's window, which is what the rail's plate stands in (a plate in a window that is larger than it, and what DWM draws
+    /// round the window is round the window and not round the plate), and, only where `CURSIO_POPUP_FRAME` asks (`PopupFrame`), takes from it what DWM would draw and says it again.
+    /// `dark` is the look's own tone, which DWM's line takes its own from where GPUI set the system's. A panel is left as GPUI made it unless a word asks (`PopupFrame::BY_DEFAULT`
+    /// for no word). The calls are made once the update that opens the window is over: a call that changes the frame sends the window its own messages at once, and the app is not to
+    /// be asked for anything while it is held.
+    pub fn dress_popup(window: &Window, dark: bool, cx: &mut App) {
+        let Some(handle) = handle_of(window) else { return };
+        let frame = PopupFrame::of_word(std::env::var("CURSIO_POPUP_FRAME").ok().as_deref());
+        cx.spawn(async move |_| {
+            let before = frame_facts(handle);
+            if frame.popup {
+                win32::make_popup(handle);
+            }
+            if frame.attributes {
+                win32::set(handle, win32::DARK_MODE, u32::from(dark));
+                win32::set(handle, win32::WINDOW_CORNER_PREFERENCE, win32::CORNER_DO_NOT_ROUND);
+                win32::set(handle, win32::BORDER_COLOR, win32::BORDER_NONE);
+                win32::set(handle, win32::SYSTEM_BACKDROP_TYPE, win32::BACKDROP_NONE);
+            }
+            if frame.shadow {
+                win32::set(handle, win32::NC_RENDERING_POLICY, win32::NC_RENDERING_OFF);
+            }
+            let after = if frame.asks() { format!(" -> {}", frame_facts(handle)) } else { String::new() };
+            let line = format!("panel window, {}: {before}{after}", frame.word());
+            // Each panel window the rail opens has the same facts as the one before it, and the log is told them once.
+            if TOLD.lock().is_ok_and(|mut told| super::note_told(&mut told, &line)) {
+                crate::window_log::note(&line);
+            }
+        })
+        .detach();
     }
 }
 #[cfg(test)]
@@ -378,5 +498,39 @@ mod tests {
         note_worn(&mut worn, 100, Asked::Mica, true, tint);
         assert!(note_worn(&mut worn, 1, Asked::Mica, true, tint), "the window that was asked again is held");
         assert!(!note_worn(&mut worn, 2, Asked::Mica, true, tint), "the one that was not is the one that went");
+    }
+
+    #[test]
+    fn a_panel_is_asked_for_the_cures_that_the_word_lists_and_for_none_by_a_word_that_names_none() {
+        let asking = |attributes, shadow, popup| PopupFrame { attributes, shadow, popup };
+        assert_eq!(PopupFrame::of_word(None), PopupFrame::BY_DEFAULT, "no word at all is what a panel is given when nothing asks");
+        for none in ["", "untouched", "system", "Popup", "popups"] {
+            assert_eq!(PopupFrame::of_word(Some(none)), asking(false, false, false), "{none:?} names no cure, so it asks for none, whatever the default is");
+        }
+        assert_eq!(PopupFrame::of_word(Some("attributes")), asking(true, false, false));
+        assert_eq!(PopupFrame::of_word(Some(" popup\n")), asking(false, false, true));
+        assert_eq!(PopupFrame::of_word(Some("attributes,shadow")), asking(true, true, false));
+        assert_eq!(PopupFrame::of_word(Some("shadow + popup")), asking(false, true, true), "a plus sign and spaces part the words as a comma does");
+        assert_eq!(PopupFrame::of_word(Some("attributes shadow popup")), asking(true, true, true));
+        assert_eq!(PopupFrame::of_word(Some("attributes,typo")), asking(true, false, false), "a word that is none of the three is passed over, not a reason to ask for nothing");
+        assert!(!asking(false, false, false).asks());
+        assert!([asking(true, false, false), asking(false, true, false), asking(false, false, true)].into_iter().all(PopupFrame::asks));
+        assert_eq!(asking(false, false, false).word(), "untouched");
+        assert_eq!(asking(true, true, false).word(), "attributes,shadow");
+        assert_eq!(asking(true, true, true).word(), "popup,attributes,shadow", "the words are told in the order the calls are made");
+    }
+
+    #[test]
+    fn a_line_of_a_panel_window_is_told_once_until_eight_others_have_been_told_after_it() {
+        let mut told = Vec::new();
+        assert!(note_told(&mut told, "a"), "the first time it is new");
+        assert!(!note_told(&mut told, "a"), "the same facts again are not told again");
+        for other in ["b", "c", "d", "e", "f", "g", "h"] {
+            assert!(note_told(&mut told, other), "{other} is new");
+        }
+        assert!(!note_told(&mut told, "a"), "seven others after it, and it is still the newest eight");
+        assert!(note_told(&mut told, "i"), "i is new and pushes the oldest out");
+        assert!(note_told(&mut told, "a"), "a went out with the eighth after it, so it is told again");
+        assert_eq!(told.len(), MOST_TOLD, "no more than the newest are kept");
     }
 }
