@@ -8,11 +8,17 @@
 //!   as those of a program, and a screen of code is closed with the plugin.
 //! - A plugin whose code failed, or that the half left out, stands `Failed` with the words in the list that the window shows, though the server counts it running: what the server cannot see, the
 //!   window says (`overlaid`).
+//!
+//! A build with no engine for Luau (the `luau` feature off: the window that the Windows check makes on a Mac, `release/windows/README.md`) has the same file with the half left out. It starts nothing:
+//! the server of such a build lists a plugin of code as `Failed`, so `overlaid` has nothing to lay over it, and the three calls that the window makes of the half do nothing.
 
 use super::*;
+#[cfg(feature = "luau")]
 use crate::luau_window::{Half, Order, Said, Wanted};
+#[cfg(feature = "luau")]
 use crate::plugin_host::EngineEffect;
 use crate::plugin_proto::{PluginKind, PluginStatus, PluginSummary};
+#[cfg(feature = "luau")]
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use std::collections::BTreeMap;
 
@@ -20,21 +26,26 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub(crate) struct LuauHalf {
     /// The thread that runs the code, made when something of this computer's that is Luau code is on, and kept after, so that what it ran is stopped when the plugin is turned off.
+    #[cfg(feature = "luau")]
     half: Option<Half>,
     /// Where the thread's words are put, and the task that hands them to the window.
+    #[cfg(feature = "luau")]
     wake: Option<UnboundedSender<Said>>,
+    #[cfg(feature = "luau")]
     _hears: Option<Task<()>>,
     /// How each plugin that is on stands, as the half last said.
     pub(super) standing: BTreeMap<String, PluginStatus>,
     /// The list as the server last said it, before `standing` is laid over it.
+    #[cfg(feature = "luau")]
     told: Vec<PluginSummary>,
     /// Where a test says this computer's folders are and which Cursio this is: the real ones come from the configuration and the build.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "luau"))]
     pub(super) here: Option<Wanted>,
 }
 
 impl LuauHalf {
     /// Keeps the list the server said, and whether it is another than the one kept before.
+    #[cfg(feature = "luau")]
     pub(super) fn hear(&mut self, list: &[PluginSummary]) -> bool {
         let changed = self.told != list;
         if changed {
@@ -43,8 +54,14 @@ impl LuauHalf {
         changed
     }
 
+    /// With no engine there is no half to tell the list to, so nothing is kept and a list is never another to follow.
+    #[cfg(not(feature = "luau"))]
+    pub(super) fn hear(&mut self, _list: &[PluginSummary]) -> bool {
+        false
+    }
+
     /// Whether a half is running: what a test reads.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "luau"))]
     pub(super) fn runs(&self) -> bool {
         self.half.is_some()
     }
@@ -67,6 +84,7 @@ pub(crate) fn overlaid(list: Vec<PluginSummary>, standing: &BTreeMap<String, Plu
         .collect()
 }
 
+#[cfg(feature = "luau")]
 impl Workspace {
     /// Starts to hear what the half says, for a window of this computer. The words are put on a channel by the thread and read here, as the news of the server is.
     pub(super) fn luau_listen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -147,12 +165,38 @@ impl Workspace {
     }
 }
 
+/// The same three calls in a build with no engine: there is no half to start, to tell or to ask for a command, and a command goes to the server as it does for a program (which lists the plugin failed).
+#[cfg(not(feature = "luau"))]
+impl Workspace {
+    pub(super) fn luau_listen(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
+
+    pub(super) fn luau_follow(&mut self) {}
+
+    pub(super) fn luau_command(&mut self, _plugin: &str, _command: &str, _pane: Option<PaneId>) -> bool {
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn plugin(id: &str, kind: PluginKind, status: PluginStatus) -> PluginSummary {
         PluginSummary { id: id.into(), kind, status, ..PluginSummary::default() }
+    }
+
+    /// The Windows check from a Mac builds the window with `--no-default-features --features gui`, as a Mac has no C++ compiler for the target and Luau is C++. A `luau` that came back into `gui` would
+    /// bring the engine's build script back into that check, and the check would stop there with no error of ours to count (`release/windows/README.md`); the builds that take the defaults keep the engine.
+    #[test]
+    fn the_engine_is_a_default_feature_beside_the_window_and_no_part_of_it() {
+        let manifest: toml::Table = toml::from_str(include_str!("../../Cargo.toml")).expect("the manifest reads");
+        let listed = |feature: &str| -> Vec<String> {
+            let names = manifest["features"][feature].as_array().unwrap_or_else(|| panic!("`{feature}` is a list of features"));
+            names.iter().filter_map(|name| name.as_str().map(str::to_string)).collect()
+        };
+        let defaults = listed("default");
+        assert!(defaults.contains(&"gui".to_string()) && defaults.contains(&"luau".to_string()), "the default features are the window and the engine: {defaults:?}");
+        assert!(!listed("gui").contains(&"luau".to_string()), "the window's own features have no engine, so that the Windows check can build the window without it");
     }
 
     #[test]

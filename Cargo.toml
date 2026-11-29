@@ -66,12 +66,12 @@ sha2 = "0.11"
 sys-locale = { version = "0.3", optional = true }
 # Luau, the language of the plugins that draw in the window with no program of their own (`src/luau_host.rs`): one VM for each plugin on a thread of its own,
 # with a cap on its memory and on its time, and with no file, network or program in it until the program binds one. Only the window runs plugin code, so only
-# its build has the engine (the `luau` feature, in `gui`): it is C++, and the session server, which is cross-built for other systems, would need a C++ compiler
+# its build has the engine (the `luau` feature, a default one beside `gui`): it is C++, and the session server, which is cross-built for other systems, would need a C++ compiler
 # for each of them. `luau-jit` is not asked for: native code generation needs memory that may be executed, which the program's signature does not give.
 mlua = { version = "0.12", default-features = false, features = ["luau"], optional = true }
 
 [features]
-default = ["gui"]
+default = ["gui", "luau"]
 # The window. Without it the program is only the session server, for a window
 # on another computer to show the shells of this one:
 # `cargo build --release --no-default-features`
@@ -92,9 +92,11 @@ gui = [
     "dep:objc2-av-foundation",
     "dep:raw-window-handle",
     "dep:sys-locale",
-    "luau",
 ]
-# The Luau engine that runs the window's plugins (`mlua`, above). It is in `gui` and nowhere else, so that `--no-default-features` stays what it was: Rust only.
+# The Luau engine that runs the window's plugins (`mlua`, above). It is a default feature beside `gui` and in no other feature, so that every build that takes the defaults (the app,
+# `--features offscreen`, `--features native-browser`) has it and `--no-default-features` stays what it was: Rust only. `--no-default-features --features gui` is the window with no
+# engine, where a plugin of Luau code stands failed: the Windows check from a Mac asks for that build, as Luau is C++ and a Mac has no C++ compiler with the headers of Windows
+# (release/windows/README.md).
 luau = ["dep:mlua"]
 # For testing: a scripted run can draw a frame straight to a PNG, which works
 # when the window is hidden, the display is asleep or the screen is locked.

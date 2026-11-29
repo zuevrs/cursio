@@ -1506,7 +1506,7 @@ mod tab_words_tests;
 mod tab_words_room_tests;
 // The window's own half of the plugins that are Luau code (b2711): started from this computer's folders, drawn as a program's chips and screens are, and no code of another Computer.
 mod luau_half;
-#[cfg(all(test, feature = "offscreen"))]
+#[cfg(all(test, feature = "offscreen", feature = "luau"))]
 mod luau_half_window_tests;
 // The questions that plugins ask the person (`ui.input`, `ui.pick`, b2918): drawn in the one search, answered once for all the windows, and closed on the others.
 mod plugin_prompt;

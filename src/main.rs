@@ -116,7 +116,7 @@ mod menu;
 mod osc;
 mod outside;
 mod pane_tape;
-// The Luau of the plugins that draw in the window: one VM for each plugin, on a thread of its own. The engine is in `gui` (the `luau` feature), not in the server.
+// The Luau of the plugins that draw in the window: one VM for each plugin, on a thread of its own. The engine is the `luau` feature, a default one beside `gui`, and not in the server.
 // `cursio plugin check` runs it (`plugin_check`), and so does the window (`luau_window`).
 #[cfg(feature = "luau")]
 mod luau_host;

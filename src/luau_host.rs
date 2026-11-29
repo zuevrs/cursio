@@ -1,7 +1,7 @@
 //! Luau, the language of the plugins that draw in the window with no program of their own.
 //!
 //! A plugin of that kind is a folder of `.luau` files. Each runs in a VM of its own on a thread of its own, so that the window never waits for a script and one
-//! plugin cannot reach another's state. The engine is `mlua` on Luau (the `luau` feature, which `gui` turns on and the session server does not: it is C++, and a
+//! plugin cannot reach another's state. The engine is `mlua` on Luau (the `luau` feature, which the default features turn on and the session server does not: it is C++, and a
 //! plugin runs in the window and nowhere else). There is no native code generation in it, so it needs no memory that may be executed. The callers are `cursio plugin check`
 //! (`plugin_check`, b2709) and the window's own half (`luau_window`, b2711), which starts each plugin from the code that it read once (`Spec::bundle`) and keeps it under the
 //! breaker (`runner`); what a thread that may wait does not use (`Pending::poll`, `Vm::is_gone`) is built for the tests only and is not left to `allow(dead_code)`. The VM is
