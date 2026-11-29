@@ -1,5 +1,5 @@
-//! What a scene wears over its picture: one of the four looks of the field of letters (`Effect`: dither, ascii, halftone, scanlines), made of the very pixels the scene shows and drawn as ONE picture between its
-//! layers and its veil. The window reads the layers where they lie (`composed`), a cell at a time, and makes the picture from those colours, so the effect follows what moves under it, and it is the same
+//! What a scene wears over its picture: one of the four looks of the field of letters (`Effect`: dither, ascii, halftone, scanlines), made of the very pixels the scene shows and drawn as ONE picture over its
+//! layers and its veil. The window reads the layers where they lie (`composed`), a cell at a time, and makes the picture from the colours that the veil leaves of them (`Veil`), so the effect follows what moves under it, reads as plainly on a scene that is shown quietly as on one that is shown whole, and it is the same
 //! picture at a still moment (a window that asked for less motion wears it over the scene as it was composed). A plugin that is data only gets it from its `[[settings]]` (`effect`, `effect_strength` and
 //! `effect_characters`): no program of the plugin is asked, and no picture of it is drawn again for each look.
 //!
@@ -54,6 +54,28 @@ pub struct Look {
 pub struct Room {
     pub size: (f32, f32),
     pub column: f32,
+}
+
+/// What lies over the layers when the effect is drawn over them: the pane's colour (red, green and blue, 0 to 1), how much of the layers the veil leaves (what the words of the Thread bear of them) and how far
+/// the scene has come in (its arrival and the calm of a conversation behind it, 0 to 1). The effect is made from the colours the person sees, so a scene that is shown quietly wears it as plainly as one that is
+/// shown whole: made of the scene's own colours and drawn under the veil, it was dimmed with the scene (a pale scene in a dark window wore a dither at a fifth of what a dark one did).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Veil {
+    pub pane: [f32; 3],
+    pub share: f32,
+    pub dynamic: f32,
+}
+
+impl Veil {
+    /// No veil: the layers as they are composed, shown whole (the tests' layers).
+    #[cfg(test)]
+    pub const NONE: Veil = Veil { pane: [0.0; 3], share: 1.0, dynamic: 1.0 };
+
+    /// The colour the person sees where the layers make `colour` and cover `cover` (0 to 1) of the pane: the pane with `share` of the layers on it.
+    fn seen(&self, colour: [f32; 3], cover: f32) -> [f32; 3] {
+        let part = self.share.clamp(0.0, 1.0) * cover.clamp(0.0, 1.0);
+        [0, 1, 2].map(|at| self.pane[at] + part * (colour[at] - self.pane[at]))
+    }
 }
 
 /// The picture of an effect: pixels, blue, green, red and alpha, the colour not multiplied by the alpha, as the window holds the pictures it draws.
@@ -164,14 +186,15 @@ pub fn composed(sources: &[Source<'_>], x: f32, y: f32) -> [f32; 4] {
     if alpha <= 1e-4 { [0.0; 4] } else { [red / alpha, green / alpha, blue / alpha, alpha] }
 }
 
-/// How light the scene is over the card, 0 to 1, taken at a few dozen places of it and weighted by how much of the picture is there; none where the layers draw nothing over the card.
-fn mean_luma(sources: &[Source<'_>], card: Rect) -> Option<f32> {
+/// How light the scene is over the card as the person sees it (with the veil's share of it on the pane), 0 to 1, taken at a few dozen places of it and weighted by how much of the picture is there; none where
+/// the layers draw nothing over the card.
+fn mean_luma(sources: &[Source<'_>], card: Rect, veil: &Veil) -> Option<f32> {
     let (mut sum, mut weight) = (0.0f32, 0.0f32);
     for row in 0..8 {
         for column in 0..12 {
             let (x, y) = (card.x + card.w * (column as f32 + 0.5) / 12.0, card.y + card.h * (row as f32 + 0.5) / 8.0);
             let [r, g, b, a] = composed(sources, x, y);
-            sum += luma([r, g, b]) * a;
+            sum += luma(veil.seen([r, g, b], a)) * a;
             weight += a;
         }
     }
@@ -208,7 +231,7 @@ impl Canvas {
     }
 }
 
-/// What a look is made from: the layers, the card and the room, how many pixels there are to a point each way, the strength, the ink, how light the scene is on the whole and the tick.
+/// What a look is made from: the layers, the card and the room, how many pixels there are to a point each way, the strength, the ink, how light the scene is on the whole, the tick and the veil.
 struct Made<'a> {
     sources: &'a [Source<'a>],
     room: Room,
@@ -218,6 +241,7 @@ struct Made<'a> {
     ink: Ink,
     mean: f32,
     tick: u32,
+    veil: Veil,
 }
 
 impl Made<'_> {
@@ -245,30 +269,30 @@ impl Made<'_> {
         }
     }
 
-    /// The colour of the scene at the pixel `px`, `py` (the middle of it, in pixels from the picture's corner) and how much of the effect stands there: none where no layer covers the card or the effect has
-    /// given way.
+    /// The colour the person sees at the pixel `px`, `py` (the middle of it, in pixels from the picture's corner: the layers there with the veil's share of them on the pane) and how much of the effect stands
+    /// there: none where no layer covers the card, the effect has given way or the scene has not come in.
     fn read(&self, px: f32, py: f32) -> Option<([f32; 3], f32)> {
         let (x, y) = (self.card.x + px / self.scale.0, self.card.y + py / self.scale.1);
         let [r, g, b, a] = composed(self.sources, x, y);
         if a < MIN_COVER {
             return None;
         }
-        let alpha = self.share * a * clearing(self.room, x, y);
-        (alpha >= MIN_ALPHA).then_some(([r, g, b], alpha))
+        let alpha = self.share * a * clearing(self.room, x, y) * self.veil.dynamic;
+        (alpha >= MIN_ALPHA).then(|| (self.veil.seen([r, g, b], a), alpha))
     }
 }
 
 /// The effect over the card as one picture: none for `Effect::None` or a card with no size. The layers are read where they lie in the room (`sources`, from the back), and `tick` is the moment of the
-/// field's clock (`tick_of`), which moves the letters of the ascii look and nothing else.
-pub fn overlay(look: Look, room: Room, card: Rect, sources: &[Source<'_>], tick: u32) -> Option<Overlay> {
+/// field's clock (`tick_of`), which moves the letters of the ascii look and nothing else. `veil` is what lies over the layers when the picture is drawn over them.
+pub fn overlay(look: Look, room: Room, card: Rect, sources: &[Source<'_>], tick: u32, veil: Veil) -> Option<Overlay> {
     if look.effect == Effect::None || card.w < 1.0 || card.h < 1.0 {
         return None;
     }
     let per = per_point(look);
     let width = if look.effect == Effect::Scanlines { 1 } else { ((card.w * per).ceil() as usize).clamp(1, MOST_SIDE) };
     let height = ((card.h * per).ceil() as usize).clamp(1, MOST_SIDE);
-    let mean = mean_luma(sources, card);
-    let made = Made { sources, room, card, scale: (width as f32 / card.w, height as f32 / card.h), share: share(look.strength), ink: ink_for(mean), mean: mean.unwrap_or(0.5), tick };
+    let mean = mean_luma(sources, card, &veil);
+    let made = Made { sources, room, card, scale: (width as f32 / card.w, height as f32 / card.h), share: share(look.strength), ink: ink_for(mean), mean: mean.unwrap_or(0.5), tick, veil };
     let mut canvas = Canvas { width, height, bgra: vec![0; width * height * 4] };
     match look.effect {
         Effect::None => return None,
@@ -444,8 +468,8 @@ mod tests {
     fn no_effect_and_no_card_make_no_picture() {
         let grey = flat([128, 128, 128, 255], 4);
         let sources = [Source { at: card(), bgra: &grey, size: (4, 4), opacity: 1.0 }];
-        assert!(overlay(look(Effect::None, Strength::Strong), room(), card(), &sources, 0).is_none());
-        assert!(overlay(look(Effect::Ascii, Strength::Strong), room(), Rect::new(0.0, 0.0, 0.0, 600.0), &sources, 0).is_none());
+        assert!(overlay(look(Effect::None, Strength::Strong), room(), card(), &sources, 0, Veil::NONE).is_none());
+        assert!(overlay(look(Effect::Ascii, Strength::Strong), room(), Rect::new(0.0, 0.0, 0.0, 600.0), &sources, 0, Veil::NONE).is_none());
     }
 
     #[test]
@@ -453,14 +477,14 @@ mod tests {
         let grey = flat([128, 128, 128, 255], 4);
         let sources = [Source { at: card(), bgra: &grey, size: (4, 4), opacity: 1.0 }];
         for effect in [Effect::Dither, Effect::Ascii, Effect::Halftone, Effect::Scanlines] {
-            let first = overlay(look(effect, Strength::Medium), room(), card(), &sources, 7).expect("a picture");
-            let again = overlay(look(effect, Strength::Medium), room(), card(), &sources, 7).expect("a picture");
+            let first = overlay(look(effect, Strength::Medium), room(), card(), &sources, 7, Veil::NONE).expect("a picture");
+            let again = overlay(look(effect, Strength::Medium), room(), card(), &sources, 7, Veil::NONE).expect("a picture");
             assert_eq!(first, again, "{effect:?}: a moment is made one way");
             assert!(weight(&first) > 0, "{effect:?}: something is drawn over a scene that covers the card");
         }
-        let (now, later) = (overlay(look(Effect::Ascii, Strength::Medium), room(), card(), &sources, 7).unwrap(), overlay(look(Effect::Ascii, Strength::Medium), room(), card(), &sources, 25).unwrap());
+        let (now, later) = (overlay(look(Effect::Ascii, Strength::Medium), room(), card(), &sources, 7, Veil::NONE).unwrap(), overlay(look(Effect::Ascii, Strength::Medium), room(), card(), &sources, 25, Veil::NONE).unwrap());
         assert_ne!(now, later, "the letters change as the field's do");
-        let (dots, later_dots) = (overlay(look(Effect::Halftone, Strength::Medium), room(), card(), &sources, 7).unwrap(), overlay(look(Effect::Halftone, Strength::Medium), room(), card(), &sources, 25).unwrap());
+        let (dots, later_dots) = (overlay(look(Effect::Halftone, Strength::Medium), room(), card(), &sources, 7, Veil::NONE).unwrap(), overlay(look(Effect::Halftone, Strength::Medium), room(), card(), &sources, 25, Veil::NONE).unwrap());
         assert_eq!(dots, later_dots, "only the letters move with the clock");
     }
 
@@ -469,7 +493,7 @@ mod tests {
         let grey = flat([90, 120, 200, 255], 4);
         let sources = [Source { at: card(), bgra: &grey, size: (4, 4), opacity: 1.0 }];
         for effect in [Effect::Dither, Effect::Ascii, Effect::Halftone, Effect::Scanlines] {
-            let at = |strength| weight(&overlay(look(effect, strength), room(), card(), &sources, 3).unwrap());
+            let at = |strength| weight(&overlay(look(effect, strength), room(), card(), &sources, 3, Veil::NONE).unwrap());
             assert!(at(Strength::Subtle) < at(Strength::Medium) && at(Strength::Medium) < at(Strength::Strong), "{effect:?}: {} {} {}", at(Strength::Subtle), at(Strength::Medium), at(Strength::Strong));
         }
     }
@@ -479,7 +503,7 @@ mod tests {
         let clear = flat([200, 100, 50, 0], 4);
         let sources = [Source { at: card(), bgra: &clear, size: (4, 4), opacity: 1.0 }];
         for effect in [Effect::Dither, Effect::Ascii, Effect::Halftone] {
-            assert_eq!(weight(&overlay(look(effect, Strength::Strong), room(), card(), &sources, 0).unwrap()), 0, "{effect:?}");
+            assert_eq!(weight(&overlay(look(effect, Strength::Strong), room(), card(), &sources, 0, Veil::NONE).unwrap()), 0, "{effect:?}");
         }
     }
 
@@ -506,22 +530,22 @@ mod tests {
         let grey = flat([128, 128, 128, 255], 2);
         let huge = Rect::new(0.0, 0.0, 20_000.0, 12_000.0);
         let sources = [Source { at: huge, bgra: &grey, size: (2, 2), opacity: 1.0 }];
-        let big = overlay(Look { effect: Effect::Ascii, strength: Strength::Medium, density: Density::Sparse }, Room { size: (20_000.0, 12_000.0), column: 780.0 }, huge, &sources, 0).unwrap();
+        let big = overlay(Look { effect: Effect::Ascii, strength: Strength::Medium, density: Density::Sparse }, Room { size: (20_000.0, 12_000.0), column: 780.0 }, huge, &sources, 0, Veil::NONE).unwrap();
         assert!(big.width <= MOST_SIDE && big.height <= MOST_SIDE && big.bgra.len() == big.width * big.height * 4);
         let sources = [Source { at: card(), bgra: &grey, size: (2, 2), opacity: 1.0 }];
-        let width = |density| overlay(Look { effect: Effect::Ascii, strength: Strength::Medium, density }, room(), card(), &sources, 0).unwrap().width;
+        let width = |density| overlay(Look { effect: Effect::Ascii, strength: Strength::Medium, density }, room(), card(), &sources, 0, Veil::NONE).unwrap().width;
         assert!(width(Density::Sparse) < width(Density::Medium) && width(Density::Medium) < width(Density::Dense));
-        let lines = overlay(look(Effect::Scanlines, Strength::Medium), room(), card(), &sources, 0).unwrap();
+        let lines = overlay(look(Effect::Scanlines, Strength::Medium), room(), card(), &sources, 0, Veil::NONE).unwrap();
         assert_eq!(lines.width, 1, "the lines are one pixel wide and the window stretches them");
     }
 
     #[test]
     fn the_ink_is_the_one_that_shows_on_the_scene() {
         let (dark, light) = (flat([10, 12, 20, 255], 2), flat([240, 235, 225, 255], 2));
-        let on = |bgra: &[u8]| ink_for(mean_luma(&[Source { at: card(), bgra, size: (2, 2), opacity: 1.0 }], card()));
+        let on = |bgra: &[u8]| ink_for(mean_luma(&[Source { at: card(), bgra, size: (2, 2), opacity: 1.0 }], card(), &Veil::NONE));
         assert_eq!(on(&dark), Ink::Light);
         assert_eq!(on(&light), Ink::Dark);
-        assert_eq!(ink_for(mean_luma(&[], card())), Ink::Light, "a card with nothing in it takes the light ink");
+        assert_eq!(ink_for(mean_luma(&[], card(), &Veil::NONE)), Ink::Light, "a card with nothing in it takes the light ink");
     }
 
     #[test]
@@ -529,10 +553,35 @@ mod tests {
         let (dark, light) = (flat([10, 12, 20, 255], 2), flat([240, 235, 225, 255], 2));
         for bgra in [&dark, &light] {
             let sources = [Source { at: card(), bgra, size: (2, 2), opacity: 1.0 }];
-            let made = overlay(look(Effect::Dither, Strength::Medium), room(), card(), &sources, 0).unwrap();
+            let made = overlay(look(Effect::Dither, Strength::Medium), room(), card(), &sources, 0, Veil::NONE).unwrap();
             let cells = made.bgra.chunks_exact(4).filter(|pixel| pixel[3] > 0).count();
             let share = cells as f32 / (made.width * made.height) as f32;
             assert!((0.2..0.8).contains(&share), "about half of the cells of a flat scene carry the ink, not none and not all: {share}");
         }
+    }
+
+    #[test]
+    fn a_scene_that_the_veil_dims_is_worn_in_the_ink_of_what_is_seen_and_as_plainly_as_one_shown_whole() {
+        // A pale scene in a dark window: the veil leaves a third of it on a dark pane, so what is seen is dark and wears the light ink, where the same scene shown whole is light and wears the dark one.
+        let pale = flat([235, 232, 225, 255], 2);
+        let sources = [Source { at: card(), bgra: &pale, size: (2, 2), opacity: 1.0 }];
+        let veil = Veil { pane: [0.06, 0.06, 0.08], share: 0.3, dynamic: 1.0 };
+        assert_eq!(ink_for(mean_luma(&sources, card(), &veil)), Ink::Light, "what the person sees is dark");
+        assert_eq!(ink_for(mean_luma(&sources, card(), &Veil::NONE)), Ink::Dark, "the same scene shown whole is light");
+        // The dither of the veiled scene is the dither of a dark scene shown whole, not a fifth of it.
+        let seen = flat([86, 85, 84, 255], 2);
+        let dark = [Source { at: card(), bgra: &seen, size: (2, 2), opacity: 1.0 }];
+        let veiled = overlay(look(Effect::Dither, Strength::Medium), room(), card(), &sources, 0, veil).unwrap();
+        let whole = overlay(look(Effect::Dither, Strength::Medium), room(), card(), &dark, 0, Veil::NONE).unwrap();
+        assert!(weight(&veiled) > 0 && weight(&veiled) == weight(&whole), "{} against {}", weight(&veiled), weight(&whole));
+    }
+
+    #[test]
+    fn the_effect_comes_in_and_goes_with_the_scene() {
+        let grey = flat([128, 128, 128, 255], 4);
+        let sources = [Source { at: card(), bgra: &grey, size: (4, 4), opacity: 1.0 }];
+        let at = |dynamic: f32| weight(&overlay(look(Effect::Dither, Strength::Strong), room(), card(), &sources, 0, Veil { dynamic, ..Veil::NONE }).unwrap());
+        assert_eq!(at(0.0), 0, "a scene that has not come in wears nothing");
+        assert!(at(0.0) < at(0.5) && at(0.5) < at(1.0), "{} {} {}", at(0.0), at(0.5), at(1.0));
     }
 }
