@@ -17,7 +17,7 @@ Windows image's files (the zip, the installer's script, the scenes and the proof
 | `test_scan_scripts.py` | 12 cases of the tool above on made-up scripts: `python release/windows/test_scan_scripts.py` |
 | `rr.sh` | Runs scripts of the e2e suite on the PC from Git Bash, each in a throwaway home with stand-in agents and none of the person's variables, and copies the pictures and texts back (written, not run; see "The loop with the PC") |
 | `rc-stub.sh` | A stand-in resource compiler, so that the window shapes can be checked on a Mac (see below) |
-| `test_check_ratchet.sh` | 70 cases that try the three scripts above on made-up text and a stand-in `cargo`; run by hand, `bash release/windows/test_check_ratchet.sh` |
+| `test_check_ratchet.sh` | 81 cases that try the three scripts above on made-up text and a stand-in `cargo`; run by hand, `bash release/windows/test_check_ratchet.sh` |
 | `GATE.md` | How the Windows check runs in CI and by hand, how its numbers are lowered, and what each repository variable of the Windows CI does |
 | `setup_pc.ps1` | Makes the small Windows 11 PC ready; [../../docs/WINDOWS_PC.md](../../docs/WINDOWS_PC.md) says how |
 | `package.ps1` | Makes the unsigned zip of Cursio for Windows: `cursio-VERSION-windows-x64.zip` and its `.sha256` (see "The Windows image" below) |
