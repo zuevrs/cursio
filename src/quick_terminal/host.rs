@@ -6,7 +6,7 @@
 //! on the edge it is pinned to, with the one rim of what floats on the sides that show.
 
 use crate::config::QuickEdge;
-use crate::design::{self, Tone};
+use crate::design::{self, Shaped, Tone};
 use crate::quick_terminal::{self, Grip};
 use crate::scale::px;
 use crate::terminal::Terminal;
@@ -172,25 +172,20 @@ impl QuickTerminalView {
 impl Render for QuickTerminalView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let radius = px(design::Form::Panel.corner().points());
         let rim = design::edge(&theme, Tone::Floating);
         // The corners that are free of the screen's edge are round; the side that sits on the edge is square and has no rim, since the screen's edge is its own.
         let (top, left, right, bottom) = (self.edge != QuickEdge::Top, self.edge != QuickEdge::Left, self.edge != QuickEdge::Right, self.edge != QuickEdge::Bottom);
         // On the Glass the panel is the see-through tone, with the glass of the system behind it (`panel::open_quick` shapes); in a solid look it is the pane's own.
         let tone = if theme.glass { Tone::Panel } else { Tone::Raised };
         let mut body = div().size_full().relative().overflow_hidden().bg(design::fill(&theme, tone));
-        if top && left {
-            body = body.rounded_tl(radius);
-        }
-        if top && right {
-            body = body.rounded_tr(radius);
-        }
-        if bottom && left {
-            body = body.rounded_bl(radius);
-        }
-        if bottom && right {
-            body = body.rounded_br(radius);
-        }
+        // The panel sits on one edge or on none, so the round corners are all four or the two on the side that is away from the edge: the form of a panel says the corner for each.
+        body = match self.edge {
+            QuickEdge::Off => body.shaped(design::Form::Panel),
+            QuickEdge::Top => body.shaped_bottom(design::Form::Panel),
+            QuickEdge::Left => body.shaped_right(design::Form::Panel),
+            QuickEdge::Right => body.shaped_left(design::Form::Panel),
+            QuickEdge::Bottom => body.shaped_top(design::Form::Panel),
+        };
         body = body.border_color(rim);
         if top {
             body = body.border_t_1();
