@@ -162,9 +162,13 @@ impl Workspace {
     /// follows (`one_row`, `cards_top`, the corner of the first head): a window looks the same at the top whether the list is beside the panes, was put away or hides itself, and
     /// then it has no bar row over its cards. The two ways differ only below the top: the door of a list that hides brings its drawer and the list stays out (`list_door`), the door of a
     /// list that a hand put away brings it back into the layout. A list that hides at the RIGHT edge is not in this answer: it keeps the bar it has (the panel of Files stands at the left
-    /// of the panes only while a bar is drawn, `files_edge`), and so does a window under 480 points, which has no list at all. A window of Windows keeps its bar whatever this says (`one_row_allowed`).
+    /// of the panes only while a bar is drawn, `files_edge`), whatever `SidebarState::away` still says from the time the list was in the layout, and so does a window under 480 points,
+    /// which has no list at all. A window of Windows keeps its bar whatever this says (`one_row_allowed`).
     pub(super) fn list_put_away(&self, window_width: f32) -> bool {
-        self.vertical() && self.list_room(window_width) > 0.0 && (self.sidebar.away || (self.tabs_hide_on() && !self.list_at_right()))
+        if !self.vertical() || self.list_room(window_width) <= 0.0 {
+            return false;
+        }
+        if self.tabs_hide_on() { !self.list_at_right() } else { self.sidebar.away }
     }
 
     /// The whole list is put away: the button of the head, the palette's command and the View menu's line all come here. The file's `tabs` key and the

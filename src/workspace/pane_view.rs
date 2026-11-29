@@ -1781,7 +1781,11 @@ impl Workspace {
                     .chrome()
                     .shown_with(buttons.clone())
                     .opens_list(menu_open)
-                    .when(!menu_open, |btn| btn.tooltip(widgets::tip(tr!("Window menu"), None, None, theme)))
+                    .when(!menu_open, |btn| {
+                        // The dot that the door wears says what it is in the line under its label, since the one row has no chip for it.
+                        let update = self.update_mark_count() > 0;
+                        btn.tooltip(widgets::tip(tr!("Window menu"), update.then(|| tr!("Updates available")), None, theme))
+                    })
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.open_window_menu(id, event.position(), window, cx);
