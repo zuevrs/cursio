@@ -1,9 +1,9 @@
 {
   "_facts": {
     "agent": "@agentclientprotocol/codex-acp",
-    "version": "2.12.0",
-    "program": "codex-cli 0.166.0",
-    "read": "2026-11-25, a free ACP probe: initialize and session/new, never a prompt",
+    "version": "2.12.1",
+    "program": "codex-cli 0.172.0",
+    "read": "2026-11-29, a free ACP probe: initialize and session/new, never a prompt",
     "keeps": "ids and names only: no paths, no descriptions, no model names (the models are written model-a and model-b; the ids of `models.availableModels` are not kept)"
   },
   "sessionId": "session-a",

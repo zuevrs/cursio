@@ -17,6 +17,10 @@
 //! model, reasoning effort, Fast mode, mode, collaboration mode) and the category of Codex's Fast mode (`speed`, it was `model_config`), so nothing of the Thread
 //! may read an option by its place (`chat_options/place_tests.rs` makes both frames into a footer in their own order and in the reverse of it).
 //!
+//! The cards moved a third time and the two files were read again on 2026-11-29: `claude-agent-acp 0.113.0` (Claude Code 2.1.332) and `codex-acp 2.12.1`
+//! (codex-cli 0.172.0). Each frame is the one of 2026-11-25 key by key: only the `_facts` of the two files changed. What Claude's adapter does differently is
+//! outside the frame: its list of commands has `plugin` as well, which it now answers itself.
+//!
 //! What is tied: (1) the files hold ids and names only; (2) every mode that an agent offers has a row in its card, and an option that only looks
 //! like a mode is named in `NOT_POWER_MODES` with the reason it is none; (3) every row that a card has and its agent does not offer is named in
 //! `KEPT_FOR_OLDER_ADAPTERS`, so a row that nobody offers any more is seen and a new row goes in with its reason; (4) every option of an answer is
@@ -44,8 +48,8 @@ struct Real {
 }
 
 const REAL: [Real; 5] = [
-    Real { vendor: VendorId::Claude, who: "Claude", file: "claude.json", text: include_str!("fixtures/claude.json"), version: "0.112.0", program_has: "2.1.330", read_on: "2026-11-25" },
-    Real { vendor: VendorId::Codex, who: "Codex", file: "codex.json", text: include_str!("fixtures/codex.json"), version: "2.12.0", program_has: "0.166.0", read_on: "2026-11-25" },
+    Real { vendor: VendorId::Claude, who: "Claude", file: "claude.json", text: include_str!("fixtures/claude.json"), version: "0.113.0", program_has: "2.1.332", read_on: "2026-11-29" },
+    Real { vendor: VendorId::Codex, who: "Codex", file: "codex.json", text: include_str!("fixtures/codex.json"), version: "2.12.1", program_has: "0.172.0", read_on: "2026-11-29" },
     Real { vendor: VendorId::Omp, who: "omp", file: "omp.json", text: include_str!("fixtures/omp.json"), version: "18.13.3", program_has: "18.13.3", read_on: "2026-10-29" },
     Real { vendor: VendorId::Dsh, who: "dsh", file: "dsh.json", text: include_str!("fixtures/dsh.json"), version: "0.0.1", program_has: "0.1.5-rc.2", read_on: "2026-10-29" },
     Real { vendor: VendorId::Pi, who: "pi", file: "pi.json", text: include_str!("fixtures/pi.json"), version: "0.0.34", program_has: "pi", read_on: "2026-10-29" },
