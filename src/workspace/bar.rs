@@ -562,12 +562,14 @@ impl Workspace {
         // A window too narrow for the column has none (`sidebar::WINDOW_LEAST`): the tabs are along the top then, as when the setting says so.
         let window_width = f32::from(crate::scale::viewport(window).width);
         // A list that hides itself (`tabs_hide`) is not at the left, but the tabs are not in the strip either: the bar names the tab in front
-        // where the list was, and has the button that brings the drawer (`list_toggle`) where the strip has the layout button.
+        // where the list was, and has the button that brings the drawer (`list_toggle`) where the strip has the layout button. A Mac's window with the list at the LEFT draws no bar for it
+        // (one row, `list_put_away`): this is the bar of the list at the right edge and of a window of Windows.
         let hides = self.list_hides(window_width);
         // A list that was put away (its button, the palette's command or a swipe: `SidebarState::away`) is, as far as the bar goes, a list that is not at
         // the left: the tabs are not in the strip, the bar names the tab in front, and its first button brings the list back (`show_toggle`, where the
-        // head's hide button was). A window under 480 points has the strip, put away or not.
-        let put_away = self.list_put_away(window_width);
+        // head's hide button was). A window under 480 points has the strip, put away or not. A list that hides is not in this: `list_put_away` says so of it too (the window's top is one row
+        // on a Mac then), and the bar that is drawn for it here (a window of Windows, or a list at the right edge) has the list button of its own and the tab in front named, as it always had.
+        let put_away = self.list_put_away(window_width) && !hides;
         let vertical = self.vertical() && (listed || hides || put_away);
         let draw_strip = strip_is_drawn(vertical, self.gallery);
         // The strip at the window's foot (`strip_at = "bottom"`, `strip_bottom.rs`) is not part of this row, and a strip that hides (`tabs_hide = "auto"`, `strip_hide.rs`) is not made while it is down: its pieces are

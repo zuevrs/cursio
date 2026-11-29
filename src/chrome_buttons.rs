@@ -379,7 +379,8 @@ pub struct Plan {
     pub more: Home,
     /// The mark of a newer Cursio or agent: none while nothing is newer, else in the foot of the list (between the funnel and the one menu) while the list stands in the layout,
     /// and at the right end of the bar, before its buttons, everywhere else. Its probe names (`update-mark`, `update-mark-KEY`, `update-mark-arrow`, `update-mark-more`) are the
-    /// same in both places.
+    /// same in both places. A window in one row has no bar for the second home: there the mark is the dot on the first head's window menu and the first line of that menu
+    /// (`Workspace::window_door_dot`, `updates_line`), and the foot of the list's drawer still has the mark itself.
     pub update: Option<Home>,
     /// The Board's count: none while nothing waits. While the list stands in the layout and the person's bar has no Board button (the calm set, which is what they have where they
     /// never chose) it is a count by the funnel in the foot of the list, and the bar does not bring its button back; everywhere else it is the bar's Board button, which comes back

@@ -746,7 +746,9 @@ fn a_window_that_hides_its_list_and_remembers_a_put_away_one_has_one_drawer_and_
         cx.notify();
     });
     draw(cx, handle);
-    assert!(read(cx, &workspace, |ws| ws.drawer_on() && ws.list_hides(860.0) && !ws.list_put_away(860.0)), "the list hides: that is what the window is");
+    // Mended to the new fact (his A1156a, rule 8): `list_put_away` is the one answer for a list that is not in the layout, whether a hand put it away or the setting hides it, so it is true
+    // here, and it was `!list_put_away` when it meant a hand only; the window is still the setting's (it hides) and the drawer is still the one.
+    assert!(read(cx, &workspace, |ws| ws.drawer_on() && ws.list_hides(860.0) && ws.list_put_away(860.0)), "the list hides: that is what the window is");
     assert_eq!(panes_begin(cx, &workspace), begin, "the panes are where the setting has them");
     point_at(cx, handle, AT_THE_EDGE, MIDDLE);
     assert!(up(cx, &workspace));
