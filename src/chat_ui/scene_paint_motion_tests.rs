@@ -17,7 +17,7 @@ fn drift(period: f32, x: f32) -> LayerMotion {
 }
 
 fn layer(rest: f32, motion: Option<LayerMotion>) -> SceneLayer {
-    SceneLayer { file: PathBuf::from("/nowhere/layer.png"), depth: 0.0, bytes: 1, format: PictureFormat::Png, rest, motion }
+    SceneLayer { file: PathBuf::from("/nowhere/layer.png"), depth: 0.0, bytes: 1, format: PictureFormat::Png, rest, motion, bleed: 0.0 }
 }
 
 fn scene_of(layers: Vec<SceneLayer>) -> SceneData {
@@ -107,6 +107,50 @@ fn a_scene_asks_for_frames_only_where_its_clock_runs_and_a_calm_one_less_often()
     assert_eq!(next_wait(&scene, 3.0, true, &[None, None]), Some(LONGEST_WAIT), "a layer that was not placed (its picture is being read) asks for nothing, and the scene looks again later");
     let long = scene_of(vec![layer(1.0, Some(drift(3600.0, 0.001)))]);
     assert_eq!(next_wait(&long, 3.0, true, &sizes[..1]), Some(LONGEST_WAIT), "a drift of a hundredth of a pixel a second looks again after the longest wait and not sooner");
+}
+
+/// Every scene the two plugins ship, read the way the window reads them (the plugin folders as the app's own), and the frames each asks for in a minute of the window's clock at each pace. A frame is the window's
+/// drawing (a canvas for each layer and the veil), so what motion costs is the frames it asks for: thirty a second at the most (`MOST_FRAMES`), fewer at the calm pace and none where the motion is off. Run with
+/// `--nocapture` to read the counts.
+#[test]
+fn the_scenes_that_ship_all_move_and_ask_for_thirty_frames_a_second_at_the_most_a_calm_one_for_fewer_and_one_that_is_off_for_none() {
+    use crate::config::Config;
+    use crate::plugin_host::ApprovalStore;
+    use crate::plugin_included::{self, Roots};
+    use crate::plugin_scenes::scenes_in;
+
+    let scratch = crate::testkit::scratch::Scratch::new("scenes-budget");
+    let own = scratch.create().join("own");
+    std::fs::create_dir_all(&own).expect("the person's folder");
+    let plugins = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins");
+    let roots = Roots { own, included: Some(plugins.clone()) };
+    let approvals = ApprovalStore::default().with_included(Some(plugins.as_path()));
+    let on = plugin_included::on(&Config::parse("").expect("an empty file"), &roots);
+    let found = scenes_in(&roots, &on, &approvals, false, &|_| None);
+    let ours: Vec<&SceneData> = found.scenes.iter().filter(|scene| ["open-scenes", "project-grounds"].contains(&scene.plugin.as_str())).collect();
+    for plugin in ["open-scenes", "project-grounds"] {
+        assert!(ours.iter().any(|scene| scene.plugin == plugin), "{plugin} gives scenes: {:?}", found.skipped);
+    }
+    let minute = |scene: &SceneData, pace: Pace| {
+        let mut scene = scene.clone();
+        scene.answers.pace = pace;
+        let sizes: Vec<_> = scene.layers.iter().map(|_| Some((1920.0, 1080.0))).collect();
+        let (mut now, mut frames) = (0.0_f64, 0_u32);
+        while now < 60.0 {
+            let Some(wait) = next_wait(&scene, now * f64::from(pace.factor()), true, &sizes) else { break };
+            frames += 1;
+            now += f64::from(wait);
+        }
+        frames
+    };
+    for scene in ours {
+        let (normal, calm, off) = (minute(scene, Pace::Normal), minute(scene, Pace::Calm), minute(scene, Pace::Off));
+        eprintln!("frames in a minute {:<34} normal {normal:>5} calm {calm:>5} off {off}", scene.key());
+        assert!(scene.moves(), "{} has a layer that moves", scene.key());
+        assert!(normal >= 1 && f64::from(normal) <= 60.0 * f64::from(MOST_FRAMES), "{}: {normal} frames a minute is within thirty a second", scene.key());
+        assert!(calm <= normal, "{}: a calm scene asks for no more ({calm} against {normal})", scene.key());
+        assert_eq!(off, 0, "{}: a scene whose motion is off asks for nothing", scene.key());
+    }
 }
 
 #[test]

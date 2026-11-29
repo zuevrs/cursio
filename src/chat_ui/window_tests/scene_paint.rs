@@ -12,7 +12,7 @@ use crate::chat_ui::glyph_field::paint::{MARK as FIELD_MARK, MIN_WIDTH};
 use crate::chat_ui::glyph_field::rhythm::FOLLOWED;
 use crate::chat_ui::scene_paint::{LAST, Painted, pull};
 use crate::config::ThreadBackground;
-use crate::plugin_scenes::{Follow, ReducedMotion, SceneData};
+use crate::plugin_scenes::{Effect, Follow, Offer, ReducedMotion, SceneData, Step};
 use crate::testkit::scene_plugin::{self, Fixture, NIGHT, PALE, PLUGIN};
 use crate::widgets;
 use std::cell::Cell;
@@ -225,6 +225,7 @@ fn the_pointer_pulls_the_layers_on_a_spring_by_their_depth_and_they_settle_where
     let rest = drawn_now(cx, handle, &view).expect("it is painted");
     assert_eq!((rest.fade, rest.pointer, rest.spring, rest.still), (1.0, None, [0.0; 2], false), "arrived, no pointer, the layers at rest");
     assert!(rest.awake > 0.9, "the person is at the window: {}", rest.awake);
+    assert_eq!(rest.wait, None, "a scene whose layers have no table of motion asks the window for no frame of its own");
     let at_rest = rects(&rest);
     // The pointer comes over the lower right of the room.
     let target = pull(Some((1340.0, 800.0)), (1440.0, 900.0), 1.0);
@@ -489,4 +490,38 @@ fn a_scene_that_cannot_travel_asks_the_pointer_for_nothing_and_a_change_of_the_s
         assert!(frame(&view, window, cx).is_none() && box_of(MARK).is_none(), "none: the layer is gone with its name");
     })
     .unwrap();
+}
+
+// The effect a scene wears is ONE picture over its layers, made for the card's own area; the window that asked for less motion wears the same effect, still, and a scene that wears none makes none.
+#[gpui_kit::test]
+fn a_scene_that_wears_an_effect_has_one_picture_of_it_over_its_layers_moving_or_still_and_a_scene_that_wears_none_has_none(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let fixture = scene_plugin::install("scene-paint-effect");
+    let wearing = |effect: Effect, offered: bool| {
+        changed(&fixture, PALE, |scene| {
+            scene.answers.effects = offered.then(|| Offer { steps: Effect::ALL.to_vec(), begins_as: Effect::None });
+            scene.answers.effect = effect;
+        })
+    };
+    let _listed = Listed::new(vec![wearing(Effect::Dither, true)]);
+    let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
+    let _chosen = Chosen::new(scene_setting(PALE));
+    let moving = drawn_at(cx, handle, &view, 1440.0, 900.0).expect("the scene is drawn");
+    let (width, height) = moving.effect.expect("a scene that wears dither has a picture of it in its frame");
+    assert!(width > 0 && height > 0, "the picture has a size");
+    let (card_across, card_down) = (moving.card.w / moving.card.h, width as f32 / height as f32);
+    assert!((card_across - card_down).abs() < 0.03 * card_across, "and it is the card's own shape, so one picture covers all of it: {card_down} against {card_across}");
+    // A window that asked for less motion wears the same effect, with the layers at rest under it.
+    without_motion(cx, |cx| {
+        key_to_the_field(cx, handle, &view);
+        let still = drawn_at(cx, handle, &view, 1440.0, 900.0).expect("the still scene is drawn");
+        assert!(still.still && still.effect.is_some(), "the effect is worn still, not left out with the motion");
+    });
+    // Another look of it is another picture of the same shape; a scene that says none, or whose plugin does not offer the choice, has no picture.
+    backdrops::set_scenes(vec![wearing(Effect::Halftone, true)]);
+    assert_eq!(drawn_now(cx, handle, &view).expect("drawn").effect.map(|(w, h)| w * 100 / h), Some(width * 100 / height), "halftone covers the same card");
+    backdrops::set_scenes(vec![wearing(Effect::None, true)]);
+    assert!(drawn_now(cx, handle, &view).expect("drawn").effect.is_none(), "none is no picture");
+    backdrops::set_scenes(vec![wearing(Effect::Dither, false)]);
+    assert!(drawn_now(cx, handle, &view).expect("drawn").effect.is_none(), "a plugin that does not offer the choice has no effect, whatever a file says");
 }

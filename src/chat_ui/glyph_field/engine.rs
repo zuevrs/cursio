@@ -70,6 +70,19 @@ const SOFT: f32 = 0.05;
 const DEPTH_REACH: (f32, f32) = (0.62, 0.58);
 const DEPTH_HUSH: f32 = 0.12;
 
+/// How the density of the room WANDERS: the noise that lets a cell stand is moved up and down by `WANDER` along a wave that travels to the left, one wave in `WANDER_LENGTH` points, which goes by in
+/// `WANDER_PERIOD` seconds, so the regions in which letters gather drift across the room, thin out and come back as they go (the way the field of a terminal video drifts, a few cells a second, at the field's
+/// own twelve ticks a second). It has no mean, so the room is as dense as it was.
+const WANDER: f32 = 0.07;
+const WANDER_LENGTH: f32 = 520.0;
+const WANDER_PERIOD: f32 = 70.0;
+
+/// The room is quiet where the Thread's reading column stands, from the top of the pane to its foot and not only at the middle: half the column's width in points (at most four tenths of the pane), how far
+/// past its edge the quiet takes to be gone, and how much of the room's depth the column takes away at its middle (a column of letters of the full rim's density would be read through).
+const COLUMN_HALF: f32 = 390.0;
+const COLUMN_EDGE: f32 = 140.0;
+const COLUMN_HUSH: f32 = 0.7;
+
 /// The share of its ink that a letter of the neutral layer wears at the very middle of the room (the rim's is whole), and how many sizes of letter the
 /// room has between its middle and its rim (the first third of the way is the smallest, the last third the largest).
 const GAIN_MIDDLE: f32 = 0.55;
@@ -718,13 +731,20 @@ impl Field {
         let (width, height) = (self.size.0.max(1.0), self.size.1.max(1.0));
         let (across, down) = ((x - width * 0.5) / (width * DEPTH_REACH.0), (y - height * 0.5) / (height * DEPTH_REACH.1));
         let distance = (across * across + down * down).sqrt();
-        (smooth((distance - DEPTH_HUSH) / (1.0 - DEPTH_HUSH)), distance)
+        let depth = smooth((distance - DEPTH_HUSH) / (1.0 - DEPTH_HUSH));
+        let column = 1.0 - smooth(((x - width * 0.5).abs() - COLUMN_HALF.min(width * 0.4)) / COLUMN_EDGE);
+        (depth * (1.0 - COLUMN_HUSH * column), distance)
+    }
+
+    /// How far the room's density has wandered at the point `x`, in noise (`WANDER`): a wave that goes by to the left as the field's clock goes on.
+    fn wander(&self, x: f32) -> f32 {
+        WANDER * ((x / WANDER_LENGTH + self.time / WANDER_PERIOD) * std::f32::consts::TAU).sin()
     }
 
     /// Whether a cell with this noise and light stands at the point `x`, `y`, and then how much of it does, its depth and its distance from the middle. The
     /// bar is `PRESENT_MIDDLE` at the room's middle and `PRESENT_EDGE` at its rim, and the cell comes in over `SOFT` of the noise either side of it.
     fn standing(&self, own: &Static, light: f32, x: f32, y: f32) -> Option<(f32, f32, f32)> {
-        let noise = own.noise + light * LIGHT_PULL;
+        let noise = own.noise + light * LIGHT_PULL + self.wander(x);
         // The depth only ever raises the bar, so a cell under the rim's is out before the depth is asked.
         if noise < PRESENT_EDGE - SOFT {
             return None;
