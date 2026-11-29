@@ -114,7 +114,8 @@ pub fn build_number() -> u32 {
     }
     #[cfg(not(all(windows, not(test))))]
     {
-        0
+        // A scripted run that asks to be a Windows window (`caption::scripted_windows`) is the build that the pictures of that window are compared with: Windows 11 24H2.
+        if crate::caption::scripted_windows() { 26200 } else { 0 }
     }
 }
 

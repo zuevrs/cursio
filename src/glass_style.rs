@@ -147,9 +147,10 @@ pub enum Platform {
 impl Platform {
     /// The platform of this run: Windows in the program on Windows, a Mac with the glass of macOS 26 in the program on one (`macos::liquid_glass`, asked once), the other Mac's everywhere else. A test, and
     /// the offscreen build, which draws no blur, are the older Mac's on every system (a Windows machine that runs the tests of the look reads the numbers that the Mac's own read, and a Mac of macOS 26 reads the
-    /// same pictures as one of macOS 15), and what is Windows' or the tinted glass's is read through the `_on` forms below, which take the platform as an argument.
+    /// same pictures as one of macOS 15), and what is Windows' or the tinted glass's is read through the `_on` forms below, which take the platform as an argument. A scripted run of the
+    /// offscreen build that asks to be a Windows window (`caption::scripted_windows`) reads Windows' numbers, for the pictures of that look.
     pub fn here() -> Platform {
-        if cfg!(all(windows, not(test))) {
+        if cfg!(all(windows, not(test))) || crate::caption::scripted_windows() {
             Platform::Windows
         } else if system_tints_the_glass() {
             Platform::MacTinted
