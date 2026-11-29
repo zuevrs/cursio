@@ -91,9 +91,9 @@ pub fn with_cmd_on(system: System, unparsed: &str) -> String {
     out
 }
 
-/// The chord that stops the answer of a side card (`chat_ui/side/card.rs`): Control and C on a Mac, where the copy is Command and C. On Windows and Linux
-/// Control and C is the copy (`secondary("c")`), which the field in the card takes before the card is asked, so the stop has no chord of its own there and
-/// a test that is about it has nothing to press: None.
+/// The chord that stops the answer of a side card (`chat_ui/side/card.rs`): Control and C. On a Mac, where the copy is Command and C, it is the stop alone. On Windows and Linux Control and C
+/// is the copy (`secondary("c")`) too: the card asks before its field does and, with nothing selected, it is the stop (b4310), so the stop has the chord there as well, and a test that
+/// presses it has nothing selected. Always some chord; the `Option` is what the older test reads it as.
 pub fn stop_of_a_side() -> Option<&'static str> {
     stop_of_a_side_on(System::HERE)
 }
@@ -101,8 +101,7 @@ pub fn stop_of_a_side() -> Option<&'static str> {
 /// `stop_of_a_side` for a system that is named.
 pub fn stop_of_a_side_on(system: System) -> Option<&'static str> {
     match system {
-        System::Mac => Some("ctrl-c"),
-        System::Windows | System::Linux => None,
+        System::Mac | System::Windows | System::Linux => Some("ctrl-c"),
     }
 }
 
@@ -147,12 +146,14 @@ mod tests {
         }
     }
 
+    /// MENDED to the new fact (b4310), and renamed: it said that a side is stopped by Control and C on a Mac only, for on the other two the key is the copy and the field takes it first. The card now
+    /// asks before the field, and with nothing selected the copy key is the stop, so the chord stops a side on every system and is the copy too where Control is the key of the copy.
     #[test]
-    fn control_and_c_stops_a_side_on_a_mac_only_for_it_is_the_copy_on_the_other_two() {
-        assert_eq!(stop_of_a_side_on(System::Mac), Some("ctrl-c"));
-        assert_eq!(stop_of_a_side_on(System::Windows), None);
-        assert_eq!(stop_of_a_side_on(System::Linux), None);
-        // Where there is no stop of its own, Control and C is what the copy is.
+    fn control_and_c_stops_a_side_on_every_system_and_is_also_the_copy_where_control_is_the_key_of_the_copy() {
+        for system in [System::Mac, System::Windows, System::Linux] {
+            assert_eq!(stop_of_a_side_on(system), Some("ctrl-c"), "{system:?}");
+        }
+        // Where Control and C is the copy, the stop is the same chord: what it does is the card's to say from what is selected.
         assert_eq!(secondary_on(System::Windows, "c"), "ctrl-c");
         assert_eq!(secondary_on(System::Linux, "c"), "ctrl-c");
         assert_ne!(secondary_on(System::Mac, "c"), stop_of_a_side_on(System::Mac).unwrap(), "on a Mac they are two chords");

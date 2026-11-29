@@ -27,6 +27,8 @@ use super::*;
 mod add_to_thread;
 mod body;
 mod card;
+// What Control and C does in the card: the copy of what is selected on a PC, the stop of the answer where nothing is (b4310).
+mod copy_key;
 // What a Thread remembers of its side's earlier questions, listed in the card that is asked for again (b2432).
 mod earlier;
 // The person's hand on the card: its head carries it, its left and bottom edges and the corner size it (`build279_side_card_moves_and_resizes`). The panel of omp's own
@@ -73,6 +75,8 @@ mod words_tests;
 mod flags_tests;
 #[cfg(test)]
 mod says_tests;
+#[cfg(test)]
+mod copy_key_tests;
 #[cfg(test)]
 mod grips_tests;
 // How a side is answered: by a fork, or by the agent itself over its own protocol (b2428).
