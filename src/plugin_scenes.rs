@@ -9,7 +9,7 @@
 use crate::plugin_host::{ApprovalStore, discover_one, is_valid_plugin_id, places};
 use crate::plugin_included::Roots;
 use crate::plugin_proto::{
-    LayerMotion, MAX_BACKGROUND_LAYERS, MAX_LAYER_DEPTH, MAX_PARALLAX, MAX_PICTURE_BYTES, MAX_SCENE_BYTES, PluginBackgroundLayer, PluginBackgroundSpec, PluginManifest, PluginSettingSpec, SettingKind,
+    LayerMotion, MAX_BACKGROUND_LAYERS, MAX_BLEED, MAX_LAYER_DEPTH, MAX_PARALLAX, MAX_PICTURE_BYTES, MAX_SCENE_BYTES, PluginBackgroundLayer, PluginBackgroundSpec, PluginManifest, PluginSettingSpec, SettingKind,
 };
 use crate::plugin_proto::picture::MOST_PIXELS;
 use crate::term_images::{MAX_IMAGE_DIM, image_dimensions};
@@ -167,6 +167,9 @@ pub struct SceneLayer {
     pub rest: f32,
     /// What the layer does while the scene moves, where its table is one the window can work out (`LayerMotion::problem`); a layer with a table that is not stays where it lies.
     pub motion: Option<LayerMotion>,
+    /// How much more than the window shows the picture holds on each side, in shares of the window's width and height (0 for a picture that is the window's own): the window places the picture so that the part
+    /// it would have shown without the bleed is where it was, and what is more of it lies beyond, ready for the layer's shift.
+    pub bleed: f32,
 }
 
 /// A scene that a plugin gives: everything the window needs to draw it, and nothing that runs.
@@ -235,7 +238,7 @@ impl SceneData {
             plugin: plugin.to_string(),
             id: id.to_string(),
             name: name.to_string(),
-            layers: vec![SceneLayer { file: PathBuf::from("/nowhere/back.png"), depth: 0.0, bytes: 1, format: PictureFormat::Png, rest: 1.0, motion: None }],
+            layers: vec![SceneLayer { file: PathBuf::from("/nowhere/back.png"), depth: 0.0, bytes: 1, format: PictureFormat::Png, rest: 1.0, motion: None, bleed: 0.0 }],
             parallax: (14.0, 9.0),
             reduced_motion: ReducedMotion::Still,
             follow: Follow::Normal,
@@ -322,7 +325,8 @@ fn read_layer(root: &Path, layer: &PluginBackgroundLayer) -> Result<SceneLayer, 
     let rest = layer.opacity.map_or(1.0, |opacity| held(opacity, 0.0, 1.0));
     // A table that the window cannot work out is no motion: the manifest's check refuses it when the plugin is turned on, and a manifest that was built by hand is not trusted to have been checked.
     let motion = layer.motion.clone().filter(|motion| motion.problem(rest).is_none());
-    Ok(SceneLayer { file: real, depth: held(layer.depth, 0.0, MAX_LAYER_DEPTH), bytes: meta.len(), format, rest, motion })
+    let bleed = layer.bleed.map_or(0.0, |bleed| held(bleed, 0.0, MAX_BLEED));
+    Ok(SceneLayer { file: real, depth: held(layer.depth, 0.0, MAX_LAYER_DEPTH), bytes: meta.len(), format, rest, motion, bleed })
 }
 
 /// One scene, whole or not at all: its id and name are plain (the manifest's reader says so, and a manifest that was built by hand is asked again), every layer is a picture that

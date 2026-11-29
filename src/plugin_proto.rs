@@ -77,6 +77,8 @@ pub const MIN_MOTION_PERIOD: f32 = 2.0;
 pub const MAX_MOTION_PERIOD: f32 = 3600.0;
 pub const MAX_MOTION_REACH: f32 = 1.5;
 pub const MAX_MOTION_STEPS: u32 = 240;
+/// The most that a layer's picture may hold beyond what the window shows, on each side, in shares of the window's width and height (`PluginBackgroundLayer::bleed`).
+pub const MAX_BLEED: f32 = 0.5;
 /// The first Cursio that reads `[[backgrounds]]`. A manifest that has them names this build, or a newer, in `engines.cursio`, so that an older Cursio refuses the
 /// plugin at the turn-on in words that say which Cursio it needs (`plugin_host::backgrounds`).
 pub const BACKGROUNDS_SINCE: &str = "0.1.0-alpha.5";
@@ -658,14 +660,19 @@ pub struct PluginBackgroundLayer {
     /// What the layer does while the scene moves (`[backgrounds.layers.motion]`): none by default, a layer that stays where it lies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion: Option<LayerMotion>,
+    /// How much more than the window shows the picture holds on each side, in shares of the window's width (left and right) and of its height (above and below): nothing by default, a picture that is the window's own.
+    /// A layer that moves and has something at an edge is drawn with a bleed, and the window places the picture so that the part it shows is where it would be without one, so a shift of the layer never shows
+    /// the edge of its picture. From 0 to `MAX_BLEED`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bleed: Option<f32>,
 }
 
 /// What one layer does while its scene moves, as a loop of `period` seconds over a few KEYS: `at` runs from 0 to 1 along the loop, and each key says where the layer's picture is shifted to (`x`, `y`: shares
 /// of the picture's own width and height, positive to the right and down) and how much of it shows (`opacity`: the layer's opacity at rest where a key says none). Between two keys the pose goes by `ease`
 /// (`smooth`, the default, has no slope at a key; `linear`; `steps` jumps `steps` times between two keys, the last at the key). A loop that `alternate`s goes along the keys and back in one period; one that
 /// does not must end where it began, so that neither shows a seam. `phase` (0 to 1) is how far into the loop the layer is at second 0, as a negative delay in a stylesheet. A layer is shifted as a
-/// picture and nothing grows it: a layer that moves has nothing at its edges that the shift would show (a cut-out of clouds, stars or a fish on a see-through picture), and the base of a scene, which
-/// has, stays where it lies. The window works every pose out from one number, the scene's clock, so a layer is in the same place at the same second on every machine (`plugin_scenes::motion`).
+/// picture and nothing grows it: a layer that moves and has something at an edge that the shift would show is drawn with a `bleed` (the picture then holds more than the window does), and the base of a
+/// scene, which has, stays where it lies. The window works every pose out from one number, the scene's clock, so a layer is in the same place at the same second on every machine (`plugin_scenes::motion`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LayerMotion {
     pub period: f32,

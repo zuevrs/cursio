@@ -1,28 +1,38 @@
 #!/usr/bin/env python3
-"""Draws the pictures of the scenes of Open Scenes from the open scenes of the theme-examples plugin of Anthropic (Apache-2.0, see ../NOTICE).
+"""Draws the pictures of the scenes of Open Scenes, and the motion of their layers, from the open scenes of the theme-examples plugin of Anthropic (Apache-2.0, see ../NOTICE).
 
-Their scenes are TypeScript functions that return an SVG whose motion is CSS. The window paints pictures, so for each scene this script runs the function once with node (`svg_of.mjs`),
-makes what a browser would work out true by hand (the look of the window, `light-dark()`, the resting state that reduced motion gives, a few custom properties), draws the SVG with
-rsvg-convert at 1920 by 1080, cuts it into layers where it is clearly far and near, and writes each layer as a WebP. Their source stays where it is (`--src`): none of it is in this folder,
-only what the functions draw.
+Their scenes are TypeScript functions that return an SVG whose motion is CSS. The window paints pictures and moves them, so for each scene this script runs the function once with node (`svg_of.mjs`),
+makes what a browser would work out true by hand (the look of the window, `light-dark()`, the resting state that reduced motion gives, a few custom properties), draws the SVG with rsvg-convert at
+1920 by 1080, and cuts it into layers: a part of the picture that moves on its own (a cloud, a plant, a set of stars that wink together) is a layer, and the rest is a few still ones. Their source stays where
+it is (`--src`): none of it is in this folder, only what the functions draw and the tables of motion that `open_scenes_table.py` and this script write from what their stylesheets do (their keyframes are
+read when the script runs; the periods and the amounts of each table are written in `open_scenes_table.py`, each as that table says).
 
-A cut is a run of the SVG's top-level children, counting the `<style>` as child 0 and the `<defs>` as child 1, and every layer lies over the one before it as the children lay over one another,
-so that the layers laid back to front are the SVG as it was drawn; `--check` says how near (it is not exact where a child blends with what lies under it, as the halftone inks do). What does not
-draw (`<style>`, `<defs>`, a clip, a mask, a gradient) goes into every layer, and each cut says how many children the SVG has, so that a version of their files that moved a child is found here and
-not in a picture.
+A layer holds the drawing elements that its selector picks (the top-level child they stand under, a class, a part of an inline style, the phase of an animation delay). Every drawing element is in exactly
+one layer, or is left out on purpose (the pen of the plotter, which is not drawn at rest), and the script stops where one is in two or in none. What does not draw (`<style>`, `<defs>`, a clip, a mask, a
+gradient) goes into every layer. The layers laid back to front at rest are the SVG as it is drawn; `--check` says how near (it is not exact where an element blends with what lies under it, as the halftone
+inks do).
 
-    python3 render_open_scenes.py --src PATH/TO/theme-examples [--out DIR] [--manifest FILE] [--preview DIR] [--check] [--budget KiB] [SCENE ...]
+The motion of a layer is a table (`plugin_proto::LayerMotion`): a loop of `period` seconds through a few keys, each a shift of the picture and how much of it shows. Their numbers are in the units of the
+view box, 1600 across, and 900 down of the 1000 that the window shows (the picture covers it), and are written as shares of the picture. A loop starts where the picture lies at rest, so that a scene
+that begins to move does not jump. Two things are not reproduced and said so in `--motion`: what needs more than eight layers, and what is not a shift or a fade (a stroke that gets thicker, a limb, a
+turn about a point is worked out as the shift of the layer's own middle).
+A layer that travels far enough to uncover its own edge is drawn on a larger view box about the same centre and holds more picture than the window shows (`bleed`, in steps of a fortieth of the window's width and
+height, as many as its shift needs), so that no edge of it comes into the window; the part the window shows is the same drawing.
+
+    python3 render_open_scenes.py --src PATH/TO/theme-examples [--out DIR] [--manifest FILE] [--preview DIR] [--motion FILE] [--check] [--budget KiB] [SCENE ...]
 
 Needs node 22.18 or newer (it reads TypeScript), rsvg-convert (librsvg) and Python with Pillow that has WebP. Written for theme-examples 0.6.0.
 """
 import argparse
 import io
+import math
 import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable, Optional
 
 from PIL import Image, ImageChops, ImageStat
 
@@ -40,70 +50,90 @@ QUALITIES = (96, 92, 88, 84, 80, 76, 72, 68, 64, 60)
 
 # The children of the SVG that draw nothing by themselves: every layer keeps them, because a later child may use them.
 KEEP = {"style", "defs", "clipPath", "mask", "pattern", "linearGradient", "radialGradient", "filter", "symbol"}
+# What draws.
+LEAVES = {"path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "image", "use"}
 
-
-@dataclass(frozen=True)
-class Layer:
-    part: str  # the word of its file: img/ID-PART.webp
-    depth: float  # how far it follows the pointer, in steps
-    first: int  # the first and the last top-level child of the SVG that it holds
-    last: int
-
-
-@dataclass(frozen=True)
-class Cut:
-    children: int  # how many top-level children the SVG has, which a version of their files may change
-    layers: tuple
-
-
-@dataclass(frozen=True)
-class Scene:
-    id: str
-    name: str  # what the list of Settings calls it, with the look it is made for
-    file: str  # under hooks/scenes of their folder
-    function: str
-    look: str  # `light` or `dark`: the window that it is drawn for
-    cut: Cut
-
-
-# What each cut is, and why. Depth: 0.2 for the ground, 0.5 for the middle, 0.8 for what is nearest, as the layers of Project Grounds lie.
-HALFTONE = Cut(5, (Layer("paper", 0.25, 2, 3), Layer("ink", 0.7, 4, 4)))  # the paper and the warm ink (the sun); the blue ink in front of both
-PLOTTER = Cut(14, (Layer("paper", 0.25, 2, 5), Layer("lines", 0.7, 6, 13)))  # the paper and its pale shapes; all the pen lines over it
-GARDEN = Cut(14, (Layer("ground", 0.2, 2, 4), Layer("leaves", 0.5, 5, 9), Layer("corner", 0.8, 10, 13)))  # the paper, the leaves at the sides, the leaves at the corner
-DUNES = Cut(35, (Layer("sky", 0.2, 2, 5), Layer("far", 0.5, 6, 9), Layer("near", 0.8, 10, 34)))  # the sky and the sun, the two far dunes, the two near ones
-STARS = Cut(8, (Layer("sky", 0.2, 2, 4), Layer("far", 0.5, 5, 5), Layer("near", 0.8, 6, 7)))  # the sky, the far ridge, the near ridge
-RANGE = Cut(18, (Layer("sky", 0.25, 2, 8), Layer("range", 0.65, 9, 17)))  # the sky, the sun and the far mountains; the floor, the near mountains and the tube's glow
-BLUEPRINT = Cut(25, (Layer("sheet", 0.2, 2, 10), Layer("compass", 0.7, 11, 24)))  # the sheet and its grid; the compass at the corner
-AURORA = Cut(10, (Layer("sky", 0.2, 2, 4), Layer("ribbons", 0.5, 5, 7), Layer("ridge", 0.8, 8, 9)))  # the night, the ribbons, the black ridge with the veil that keeps the middle calm
-CLOUDS = Cut(35, (Layer("sky", 0.2, 2, 30), Layer("deck", 0.5, 31, 31), Layer("near", 0.8, 32, 34)))  # the sky with its stars and the moon, the cloud deck, the low cloud and the hills
-REEF = Cut(19, (Layer("water", 0.2, 2, 7), Layer("drift", 0.5, 8, 12), Layer("reef", 0.8, 13, 18)))  # the water and its light, what drifts in it, the ray and the turtle
-HONU = Cut(93, (Layer("water", 0.2, 2, 6), Layer("island", 0.5, 7, 81), Layer("turtle", 0.8, 82, 92)))  # the water, the island of tiles, the coral and the turtle
-KOI = Cut(69, (Layer("water", 0.25, 2, 3), Layer("pond", 0.7, 4, 68)))  # the water; the pads and the koi
-
-SCENES = (
-    Scene("halftone-dawn", "Halftone Dawn (light)", "halftone-dawn.ts", "halftoneDawnSvg", "light", HALFTONE),
-    Scene("halftone-dusk", "Halftone Dusk (dark)", "halftone-dawn.ts", "halftoneDuskSvg", "dark", HALFTONE),
-    Scene("plotter-tide", "Plotter Tide (light)", "plotter-tide.ts", "plotterTideSvg", "light", PLOTTER),
-    Scene("plotter-tide-night", "Plotter Tide Night (dark)", "plotter-tide.ts", "plotterTideNightSvg", "dark", PLOTTER),
-    Scene("paper-garden", "Paper Garden (light)", "paper-garden.ts", "paperGardenSvg", "light", GARDEN),
-    Scene("paper-garden-kraft", "Paper Garden Kraft (dark)", "paper-garden.ts", "paperGardenKraftSvg", "dark", GARDEN),
-    Scene("dither-dunes", "Dither Dunes (light)", "dither-dunes.ts", "ditherDunesSvg", "light", DUNES),
-    Scene("dither-dunes-night", "Dither Dunes Night (dark)", "dither-dunes.ts", "ditherDunesNightSvg", "dark", DUNES),
-    Scene("braille-stars", "Braille Stars (dark)", "braille-stars.ts", "brailleStarsSvg", "dark", STARS),
-    Scene("vector-range", "Vector Range (dark)", "vector-range.ts", "vectorRangeSvg", "dark", RANGE),
-    Scene("blueprint", "Blueprint (dark)", "blueprint.ts", "blueprintSvg", "dark", BLUEPRINT),
-    Scene("aurora", "Aurora (dark)", "classic.ts", "auroraSvg", "dark", AURORA),
-    Scene("block-clouds", "Block Clouds (dark)", "teletext-clouds.ts", "teletextCloudsSvg", "dark", CLOUDS),
-    Scene("night-reef", "Night Reef (dark)", "night-reef.ts", "nightReefSvg", "dark", REEF),
-    Scene("honu-lagoon", "Honu Lagoon (light)", "honu-lagoon.ts", "honuLagoonSvg", "light", HONU),
-    Scene("koi-mosaic", "Koi Mosaic (light)", "koi-mosaic.ts", "koiMosaicSvg", "light", KOI),
-)
-
+# The view box is 1600 by 1000 and the picture covers 1920 by 1080 of it (`slice`): 1.2 pixels to a unit, 1600 units across and 900 down, with 50 cut off above and below.
+ACROSS, DOWN, CUT_ABOVE, PIXELS = 1600.0, 900.0, 50.0, 1.2
+# The most layers that the host reads for a scene (`plugin_proto::MAX_BACKGROUND_LAYERS`), the most keys of a table, the shortest and longest period.
+MAX_LAYERS, MAX_KEYS, MIN_PERIOD, MAX_PERIOD = 8, 16, 2.0, 3600.0
 # How far a layer of depth 1 follows the pointer across and down, in points, for every scene: against it, as the view from a window does.
 PARALLAX = (-24, -12)
 
 
-# ---- making what a browser works out true ------------------------------------------------------------------------------------------------------------
+# ---- the tables of motion -----------------------------------------------------------------------------------------------------------------------------
+
+@dataclass
+class Motion:
+    """A table as the manifest has it, with the shifts in units of the view box (`emit` turns them into shares of the picture)."""
+    period: float
+    keys: list  # (at, dx, dy, opacity or None): the shift in units from where the layer lies at rest
+    ease: str = "smooth"  # linear, smooth or steps
+    steps: int = 0
+    alternate: bool = False  # goes along the keys and back again in one period
+    phase: Optional[float] = None  # None: the loop starts where the layer lies at rest
+
+
+def eased(ease, steps, local):
+    if ease == "linear":
+        return local
+    if ease == "smooth":
+        return local * local * (3.0 - 2.0 * local)
+    return 1.0 if local >= 1.0 else math.floor(local * max(steps, 1)) / max(steps, 1)
+
+
+def pose_at(m, p, rest):
+    """The shift and the opacity `p` of the way along the keys (0 to 1), as the window works them out."""
+    keys = m.keys
+    nxt = next((i for i, key in enumerate(keys) if key[0] >= p), len(keys) - 1)
+    nxt = min(max(nxt, 1), len(keys) - 1)
+    a, b = keys[nxt - 1], keys[nxt]
+    span = b[0] - a[0]
+    local = min(max((p - a[0]) / span, 0.0), 1.0) if span > 0 else 1.0
+    share = eased(m.ease, m.steps, local)
+    oa, ob = (rest if a[3] is None else a[3]), (rest if b[3] is None else b[3])
+    return a[1] + (b[1] - a[1]) * share, a[2] + (b[2] - a[2]) * share, oa + (ob - oa) * share
+
+
+def phase_of(m, rest):
+    """Where in the loop a scene that starts at second 0 should be so that the layer lies as it does at rest (the nearest the loop comes to the rest shift and opacity)."""
+    best, at = None, 0.0
+    for i in range(2001):
+        p = i / 2000
+        x, y, o = pose_at(m, p, rest)
+        cost = math.hypot(x, y) + abs(o - rest) * 400.0
+        if best is None or cost < best - 1e-9:
+            best, at = cost, p
+    return at / 2 if m.alternate else at
+
+
+def sway(one_way, a, b, ease="smooth", steps=0):
+    """Goes from the shift `a` to `b` (units, from rest) in `one_way` seconds and back, so a loop of twice that."""
+    return Motion(2 * one_way, [(0.0, a[0], a[1], None), (1.0, b[0], b[1], None)], ease, steps, True)
+
+
+def sampled(period, f, n=8, ease="linear"):
+    """A loop that goes through `f(at)` (an opacity, 0 to 1) at n + 1 points of the loop, which `f` must make the same at both ends."""
+    return Motion(period, [(i / n, 0.0, 0.0, round(min(max(f(i / n), 0.0), 1.0), 3)) for i in range(n + 1)], ease)
+
+
+def stops_of(period, stops, ease="smooth", steps=0, rest=None):
+    """A loop of opacities, from stops `(at, opacity)`, which begins and ends at the same one."""
+    return Motion(period, [(at, 0.0, 0.0, opacity) for at, opacity in stops], ease, steps)
+
+
+def rocked(origin, a_deg, b_deg, one_way, ease="smooth"):
+    """A turn about `origin` from `a_deg` to `b_deg` and back (0 is at rest), as the shift of the middle of the layer: a function of that middle, which is known once the layer is drawn."""
+    def make(middle):
+        def shift(deg):
+            x, y = middle[0] - origin[0], middle[1] - origin[1]
+            t = math.radians(deg)
+            return (math.cos(t) - 1) * x - math.sin(t) * y, math.sin(t) * x + (math.cos(t) - 1) * y
+        return sway(one_way, shift(a_deg), shift(b_deg), ease)
+    return make
+
+
+# ---- what their stylesheets say ----------------------------------------------------------------------------------------------------------------------
 
 def block_end(css, open_at):
     """The index just after the brace that closes the one at `open_at`."""
@@ -179,35 +209,338 @@ def settle(svg, dark):
     return svg
 
 
-def tree_of(svg):
-    """The settled SVG as a tree that draws 1920 by 1080 and covers it as a window does (`slice`)."""
-    root = ET.fromstring(svg)
-    root.set("width", str(SIZE[0]))
-    root.set("height", str(SIZE[1]))
-    root.set("preserveAspectRatio", "xMidYMid slice")
-    return root
+def keyframes(svg):
+    """Every `@keyframes` of the stylesheet as {name: [(at, {property: text})]}, `at` from 0 to 1, for the layers' tables to be read from rather than copied by hand."""
+    frames = {}
+    for match in re.finditer(r"@keyframes\s+([\w-]+)\s*\{", svg):
+        open_at = match.end() - 1
+        body = svg[open_at + 1:block_end(svg, open_at) - 1]
+        stops, at = [], 0
+        while True:
+            brace = body.find("{", at)
+            if brace < 0:
+                break
+            close = body.index("}", brace)
+            props = dict((p.split(":", 1)[0].strip(), p.split(":", 1)[1].strip()) for p in body[brace + 1:close].split(";") if ":" in p)
+            for word in body[at:brace].split(","):
+                word = word.strip()
+                stops.append((0.0 if word == "from" else 1.0 if word == "to" else float(word.rstrip("%")) / 100.0, props))
+            at = close + 1
+        frames[match.group(1)] = sorted(stops, key=lambda stop: stop[0])
+    return frames
 
 
-def draw(root):
-    """The tree drawn by rsvg-convert, with an alpha where nothing is."""
-    picture = subprocess.run(["rsvg-convert", "-f", "png"], input=ET.tostring(root, encoding="unicode").encode(), capture_output=True, check=True)
-    image = Image.open(io.BytesIO(picture.stdout)).convert("RGBA")
-    if image.size != SIZE:
-        sys.exit(f"render_open_scenes.py: rsvg-convert drew {image.size[0]} by {image.size[1]}, not {SIZE[0]} by {SIZE[1]}")
-    return image
+def shifts(frames, name):
+    """The `(at, x, y)` stops of one keyframes' `transform: translate(...)`, in units of the view box."""
+    out = []
+    for at, props in frames[name]:
+        x = y = 0.0
+        for fn, arg in re.findall(r"(translate[XY]?)\(([^)]*)\)", props.get("transform", "")):
+            nums = [float(v.replace("px", "")) for v in arg.replace(",", " ").split()]
+            if fn == "translate":
+                x, y = nums[0], (nums[1] if len(nums) > 1 else 0.0)
+            elif fn == "translateX":
+                x = nums[0]
+            else:
+                y = nums[0]
+        out.append((at, x, y))
+    return out
+
+
+def orbit(frames, name, rest, n=15):
+    """The shifts, from the place `rest` = (angle in degrees, radius), of a point that the keyframes `name` carry round as `rotate(angle) translateX(radius)`: n + 1 points of one round, which begins
+    where the point lies at rest (so that a scene that starts to move does not make it jump) and ends there."""
+    stops = []
+    for at, props in frames[name]:
+        found = re.search(r"rotate\(([-\d.]+)deg\)\s*translateX\(([-\d.]+)px\)", props.get("transform", ""))
+        if found:
+            stops.append((at, float(found.group(1)), float(found.group(2))))
+
+    def at_share(share):
+        share = share % 1.0
+        for (a0, r0, d0), (a1, r1, d1) in zip(stops, stops[1:]):
+            if a0 <= share <= a1:
+                local = (share - a0) / (a1 - a0) if a1 > a0 else 0.0
+                return r0 + (r1 - r0) * local, d0 + (d1 - d0) * local
+        return stops[-1][1], stops[-1][2]
+
+    def place(share):
+        angle, radius = at_share(share)
+        return radius * math.cos(math.radians(angle)), radius * math.sin(math.radians(angle))
+
+    home = (rest[1] * math.cos(math.radians(rest[0])), rest[1] * math.sin(math.radians(rest[0])))
+    begin = min((i / 2000 for i in range(2000)), key=lambda share: math.hypot(place(share)[0] - home[0], place(share)[1] - home[1]))
+    keys = []
+    for k in range(n + 1):
+        x, y = place(begin + k / n)
+        keys.append((k / n, x - home[0], y - home[1], None))
+    keys[0] = (0.0, 0.0, 0.0, None)
+    keys[-1] = (1.0, 0.0, 0.0, None)
+    return keys
+
+
+def opacities(frames, name, prop="opacity"):
+    """The `(at, opacity)` stops of one keyframes' property."""
+    return [(at, float(props[prop])) for at, props in frames[name] if prop in props]
+
+
+# ---- choosing what a layer holds ---------------------------------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Leaf:
+    n: int  # its number among the drawing elements
+    tag: str
+    top: int  # the top-level child it stands under
+    classes: frozenset  # its own classes and those of everything above it
+    styles: str  # the style attributes of it and of everything above it
+    delay: float  # the animation delay (seconds) of the nearest element that has one, 0 where there is none
+    family: str  # the nearest class of the plotter's families above it, or ""
+
+
+class Sel:
+    """A choice of drawing elements that can be joined (`|`), narrowed (`&`) and turned over (`~`)."""
+
+    def __init__(self, test):
+        self.test = test
+
+    def __call__(self, leaf):
+        return self.test(leaf)
+
+    def __or__(self, other):
+        return Sel(lambda leaf: self(leaf) or other(leaf))
+
+    def __and__(self, other):
+        return Sel(lambda leaf: self(leaf) and other(leaf))
+
+    def __invert__(self):
+        return Sel(lambda leaf: not self(leaf))
+
+
+def tops(*spec):
+    """The elements under the top-level children named: a number, or a pair `(first, last)` that takes both and all between."""
+    chosen = set()
+    for item in spec:
+        chosen.update(range(item[0], item[1] + 1) if isinstance(item, tuple) else [item])
+    return Sel(lambda leaf: leaf.top in chosen)
+
+
+def cls(*names):
+    """The elements that have one of these classes, or stand under an element that has."""
+    wanted = set(names)
+    return Sel(lambda leaf: bool(leaf.classes & wanted))
+
+
+def styled(text):
+    """The elements whose own style, or that of an element above them, has this text in it."""
+    return Sel(lambda leaf: text in leaf.styles)
+
+
+FAMILY_PERIOD = {"e": 136.0, "w": 126.0, "i": 150.0, "f": 118.0, "g": 104.0, "j": 140.0}
+
+
+def phased(period, low, high):
+    """The elements whose animation, of this period (or of the period of the plotter's family that they stand in), began between `low` and `high` of a loop before the scene's start."""
+    def test(leaf):
+        loop = FAMILY_PERIOD.get(leaf.family, 120.0) if period is None else period
+        return low <= ((-leaf.delay) % loop) / loop < high
+    return Sel(test)
+
+
+def delays(low, high):
+    """The elements whose animation delay, in seconds, lies between `low` and `high` (a delay is the negative of how far into its loop the animation was at the scene's start)."""
+    return Sel(lambda leaf: low <= leaf.delay <= high)
+
+
+NOTHING = Sel(lambda leaf: False)
+EVERYTHING = Sel(lambda leaf: True)
+
+
+@dataclass
+class Part:
+    name: str  # the word of its file: img/ID-NAME.webp
+    pick: Sel
+    depth: float  # how far it follows the pointer, in steps: 0.2 for the ground, 0.5 for the middle, 0.8 for what is nearest
+    rest: float = 1.0  # how much of it shows at rest: 0 for a picture that only a moving scene shows
+    motion: object = None  # a Motion, or a function of the middle of the drawn layer that makes one
+    css: str = ""  # rules added to the layer's stylesheet, to draw what the still hides
+    widen: float = 1.0  # the factor that the width of every stroke is multiplied by
+    kind: str = ""  # drift, sway, twinkle, pulse, steps or crossing: what the motion is, for the table `--motion` writes
+    what: str = ""  # what moves, in a few words
+    anim: tuple = ()  # the names of their keyframes (or of the rule) that the table follows, to find the line of their source
+    like: str = ""  # the name of another layer of the scene whose elements this one draws again, in its own way (wider strokes): it claims none of its own
+
+
+@dataclass
+class Scene:
+    id: str
+    name: str  # what the list of Settings calls it, with the look it is made for
+    file: str  # under hooks/scenes of their folder
+    function: str
+    look: str  # `light` or `dark`: the window that it is drawn for
+    children: int  # how many top-level children the SVG has, which a version of their files may change
+    parts: list
+    leave: Sel = NOTHING  # drawing elements that no layer holds because they do not draw at rest
+    note: str = ""  # what of their motion is not reproduced, and why
 
 
 def local(tag):
     return tag.rsplit("}", 1)[-1]
 
 
-def layer_tree(root, layer):
-    """A copy of the tree that holds the children of `layer` and what does not draw."""
+def annotate(root):
+    """The drawing elements of the tree, each marked with its number, and what a selector may ask of them."""
+    leaves = []
+
+    def walk(node, top, classes, styles, delay, family):
+        for child in node:
+            tag = local(child.tag)
+            if tag in KEEP:
+                continue
+            c = classes | frozenset(child.get("class", "").split())
+            s = styles + " " + child.get("style", "")
+            found = re.search(r"animation-delay:\s*(-?[\d.]+)s", child.get("style", ""))
+            d = float(found.group(1)) if found else delay
+            f = next((word for word in child.get("class", "").split() if word in FAMILY_PERIOD and len(word) == 1), family)
+            if tag in LEAVES:
+                child.set("data-leaf", str(len(leaves)))
+                leaves.append(Leaf(len(leaves), tag, top, c, s, d, f))
+            else:
+                walk(child, top, c, s, d, f)
+
+    for at, child in enumerate(root):
+        tag = local(child.tag)
+        if tag in KEEP:
+            continue
+        c = frozenset(child.get("class", "").split())
+        s = child.get("style", "")
+        found = re.search(r"animation-delay:\s*(-?[\d.]+)s", s)
+        d = float(found.group(1)) if found else 0.0
+        f = next((word for word in child.get("class", "").split() if word in FAMILY_PERIOD and len(word) == 1), "")
+        if tag in LEAVES:
+            child.set("data-leaf", str(len(leaves)))
+            leaves.append(Leaf(len(leaves), tag, at, c, s, d, f))
+        else:
+            walk(child, at, c, s, d, f)
+    return leaves
+
+
+# ---- drawing --------------------------------------------------------------------------------------------------------------------------------------------
+
+def tree_of(svg):
+    """The settled SVG as a tree that draws 1920 by 1080 and covers it as a window does (`slice`)."""
+    root = ET.fromstring(svg)
+    if root.get("viewBox", "").split() != ["0", "0", "1600", "1000"]:
+        sys.exit(f"render_open_scenes.py: the view box is {root.get('viewBox')!r}, not 0 0 1600 1000, which the numbers of the tables are made for")
+    root.set("width", str(SIZE[0]))
+    root.set("height", str(SIZE[1]))
+    root.set("preserveAspectRatio", "xMidYMid slice")
+    return root
+
+
+# A layer that moves and has something at an edge that its shift would uncover is drawn with a BLEED: the picture holds more than the window shows, `STEP_BLEED` of the window's width on the left and on
+# the right and of its height above and below for each step (`bleed = k * STEP_BLEED` in the manifest). The window's own share of it is 1920 by 1080 and the picture is that plus 96 by 54 pixels for each
+# step, so that the margins are whole pixels; the host reads at most `MOST_PIXELS` of one picture, which is eight steps.
+STEP_BLEED = 0.025
+MOST_STEPS = 8
+
+
+def size_of(steps):
+    """The size in pixels of a picture that holds `steps` of bleed."""
+    return SIZE[0] + 96 * steps, SIZE[1] + 54 * steps
+
+
+def draw(root, steps=0):
+    """The tree drawn by rsvg-convert, with an alpha where nothing is, and with `steps` of bleed: more of the scene is drawn round what the window shows."""
+    size = size_of(steps)
+    if steps:
+        root = ET.fromstring(ET.tostring(root))
+        bleed = steps * STEP_BLEED
+        root.set("viewBox", f"{-ACROSS * bleed:g} {CUT_ABOVE - DOWN * bleed:g} {ACROSS * (1 + 2 * bleed):g} {DOWN * (1 + 2 * bleed):g}")
+        root.set("width", str(size[0]))
+        root.set("height", str(size[1]))
+    picture = subprocess.run(["rsvg-convert", "-f", "png"], input=ET.tostring(root, encoding="unicode").encode(), capture_output=True, check=True)
+    image = Image.open(io.BytesIO(picture.stdout)).convert("RGBA")
+    if image.size != size:
+        sys.exit(f"render_open_scenes.py: rsvg-convert drew {image.size[0]} by {image.size[1]}, not {size[0]} by {size[1]}")
+    return image
+
+
+def core_of(image, steps):
+    """What the window shows of a picture that holds `steps` of bleed."""
+    if not steps:
+        return image
+    return image.crop((48 * steps, 27 * steps, 48 * steps + SIZE[0], 27 * steps + SIZE[1]))
+
+
+def bleed_for(image, motion):
+    """How many steps of bleed the layer needs: as many as its table shifts it by, where something of the layer lies in the strip that a shift would uncover at an edge of the window (a cloud in the
+    middle of the sky needs none, a band of ribbon that runs off the edge, or a fish that comes in from outside, does)."""
+    if motion is None:
+        return 0
+    xs, ys = [key[1] for key in motion.keys] + [0.0], [key[2] for key in motion.keys] + [0.0]
+    alpha = image.getchannel("A")
+    width, height = alpha.size
+    need = 0.0
+
+    def lit(box):
+        left, top, right, bottom = box
+        if right <= left or bottom <= top:
+            return 0.0
+        region = alpha.crop(box)
+        return 1.0 - region.histogram()[0] / (region.size[0] * region.size[1])
+
+    for shift, box, whole in (
+        (max(xs), (0, 0, round(max(xs) / ACROSS * width), height), ACROSS),
+        (-min(xs), (width - round(-min(xs) / ACROSS * width), 0, width, height), ACROSS),
+        (max(ys), (0, 0, width, round(max(ys) / DOWN * height)), DOWN),
+        (-min(ys), (0, height - round(-min(ys) / DOWN * height), width, height), DOWN),
+    ):
+        if shift > 0 and lit(box) > 0.005:
+            need = max(need, shift / whole)
+    return min(MOST_STEPS, math.ceil(need / STEP_BLEED - 1e-6))
+
+
+def layer_tree(root, keep, part):
+    """A copy of the tree that holds the drawing elements numbered in `keep` and what does not draw, with the rules and the stroke factor of the part."""
     tree = ET.fromstring(ET.tostring(root))
-    for at, child in enumerate(list(tree)):
-        if local(child.tag) not in KEEP and not layer.first <= at <= layer.last:
-            tree.remove(child)
+
+    def prune(node):
+        for child in list(node):
+            tag = local(child.tag)
+            if tag in KEEP:
+                continue
+            if tag in LEAVES:
+                if int(child.get("data-leaf")) not in keep:
+                    node.remove(child)
+                elif part.widen != 1.0 and child.get("stroke-width"):
+                    child.set("stroke-width", f"{float(child.get('stroke-width')) * part.widen:g}")
+            else:
+                prune(child)
+                if len(child) == 0 and tag in ("g", "a", "switch"):
+                    node.remove(child)
+
+    prune(tree)
+    if part.css:
+        style = next(child for child in tree if local(child.tag) == "style")
+        style.text = (style.text or "") + part.css
     return tree
+
+
+def middle_of(image):
+    """The middle of what a layer draws, weighted by how much it covers, in units of the view box (what a turn about a point moves)."""
+    small = image.getchannel("A").resize((192, 108), Image.BOX)
+    data = small.load()
+    total = sx = sy = 0.0
+    for v in range(108):
+        for u in range(192):
+            a = data[u, v]
+            if a:
+                total += a
+                sx += a * (u + 0.5)
+                sy += a * (v + 0.5)
+    if total == 0:
+        return None
+    return sx / total * 10 / PIXELS, sy / total * 10 / PIXELS + CUT_ABOVE
 
 
 def svg_of(src, scene):
@@ -220,21 +553,66 @@ def svg_of(src, scene):
 
 
 def pictures_of(src, scene):
-    """The layers of a scene, back to front, and the whole of it drawn in one piece."""
-    svg = settle(svg_of(src, scene), scene.look == "dark")
+    """The layers of a scene, back to front, as images with their motions made; the whole of it drawn in one piece; and its keyframes."""
+    raw = svg_of(src, scene)
+    svg = settle(raw, scene.look == "dark")
     if "var(" in svg:
         sys.exit(f"render_open_scenes.py: {scene.id} still has a var() after it was settled, which rsvg-convert does not read: {svg[svg.index('var('):][:60]!r}")
     root = tree_of(svg)
-    if len(list(root)) != scene.cut.children:
-        sys.exit(f"render_open_scenes.py: {scene.id} has {len(list(root))} top-level children and its cut was made for {scene.cut.children}: the cut has to be looked at again")
-    return [draw(layer_tree(root, layer)) for layer in scene.cut.layers], root
+    if len(list(root)) != scene.children:
+        sys.exit(f"render_open_scenes.py: {scene.id} has {len(list(root))} top-level children and its cut was made for {scene.children}: the cut has to be looked at again")
+    seen = annotate(root)
+    leaves = annotate(ET.fromstring(raw))
+    if len(leaves) != len(seen):
+        sys.exit(f"render_open_scenes.py: {scene.id}: the settled SVG has {len(seen)} drawing elements and the one as it was written {len(leaves)}")
+    by_name = {part.name: part for part in scene.parts}
+
+    def pick_of(part):
+        return by_name[part.like].pick if part.like else part.pick
+
+    claims = {}
+    for part in scene.parts:
+        if part.like:
+            continue
+        for leaf in leaves:
+            if part.pick(leaf):
+                claims.setdefault(leaf.n, []).append(part.name)
+    for leaf in leaves:
+        if scene.leave(leaf):
+            claims.setdefault(leaf.n, []).append("(left out)")
+    twice = [(n, names) for n, names in claims.items() if len(names) > 1]
+    none = [leaf for leaf in leaves if leaf.n not in claims]
+    if twice or none:
+        what = ", ".join(f"#{n} in {names}" for n, names in twice[:4])
+        what2 = ", ".join(f"#{leaf.n} <{leaf.tag}> under child {leaf.top} classes {sorted(leaf.classes)}" for leaf in none[:4])
+        sys.exit(f"render_open_scenes.py: {scene.id}: {len(twice)} elements are in two layers ({what}) and {len(none)} in none ({what2})")
+    images, motions, bleeds = [], [], []
+    for part in scene.parts:
+        keep = {leaf.n for leaf in leaves if pick_of(part)(leaf)}
+        if not keep:
+            sys.exit(f"render_open_scenes.py: {scene.id}: the layer {part.name} holds no element")
+        tree = layer_tree(root, keep, part)
+        image = draw(tree)
+        motion = motion_of(scene, part, image)
+        steps = bleed_for(image, motion)
+        images.append(draw(tree, steps) if steps else image)
+        motions.append(motion)
+        bleeds.append(steps)
+    return images, motions, bleeds, root, keyframes(raw)
 
 
-def laid(layers):
-    """The layers laid over one another, back to front."""
-    image = layers[0]
-    for layer in layers[1:]:
-        image = Image.alpha_composite(image, layer)
+def laid(layers, scene=None, bleeds=None):
+    """The layers laid over one another, back to front, each as much as it shows at rest (what the window shows of each: a bleed is cut off)."""
+    image = None
+    for index, layer in enumerate(layers):
+        layer = core_of(layer, bleeds[index] if bleeds else 0)
+        rest = scene.parts[index].rest if scene else 1.0
+        if rest <= 0:
+            continue
+        if rest < 1.0:
+            layer = layer.copy()
+            layer.putalpha(layer.getchannel("A").point(lambda a, rest=rest: round(a * rest)))
+        image = layer if image is None else Image.alpha_composite(image, layer)
     return image
 
 
@@ -255,56 +633,180 @@ def encode(image, path, budget):
     return f"q{QUALITIES[-1]} (over the budget of {budget} bytes)"
 
 
-def manifest_of(scenes):
+def checked(scene, part, motion):
+    """The limits of the host, said here first, so that a table that it would refuse is found while the pictures are drawn."""
+    where = f"{scene.id}/{part.name}"
+    if not MIN_PERIOD <= motion.period <= MAX_PERIOD:
+        sys.exit(f"render_open_scenes.py: {where} has a period of {motion.period}")
+    if not 2 <= len(motion.keys) <= MAX_KEYS:
+        sys.exit(f"render_open_scenes.py: {where} has {len(motion.keys)} keys")
+    if motion.keys[0][0] != 0.0 or motion.keys[-1][0] != 1.0:
+        sys.exit(f"render_open_scenes.py: {where}: the keys must run from 0 to 1")
+    for before, after in zip(motion.keys, motion.keys[1:]):
+        if after[0] < before[0]:
+            sys.exit(f"render_open_scenes.py: {where}: the keys are not in order")
+    for key in motion.keys:
+        if abs(key[1]) / ACROSS > 1.5 or abs(key[2]) / DOWN > 1.5 or (key[3] is not None and not 0.0 <= key[3] <= 1.0):
+            sys.exit(f"render_open_scenes.py: {where}: a key is out of the limits {key}")
+    if not motion.alternate:
+        first, last = motion.keys[0], motion.keys[-1]
+        if abs(first[1] - last[1]) > 1e-6 or abs(first[2] - last[2]) > 1e-6 or abs((first[3] if first[3] is not None else part.rest) - (last[3] if last[3] is not None else part.rest)) > 1e-6:
+            sys.exit(f"render_open_scenes.py: {where}: a loop that does not alternate must end where it began: {first} {last}")
+
+
+def motion_of(scene, part, image):
+    """The part's table as a Motion, once the layer is drawn (a turn needs the middle of what is drawn), with its phase worked out."""
+    motion = part.motion
+    if motion is None:
+        return None
+    if callable(motion):
+        middle = middle_of(image)
+        if middle is None:
+            sys.exit(f"render_open_scenes.py: {scene.id}/{part.name} draws nothing")
+        motion = motion(middle)
+    if motion.phase is None:
+        motion = Motion(motion.period, motion.keys, motion.ease, motion.steps, motion.alternate, round(phase_of(motion, part.rest), 4))
+    checked(scene, part, motion)
+    return motion
+
+
+def number(value, places=5):
+    text = f"{value:.{places}f}".rstrip("0").rstrip(".")
+    return text if text not in ("", "-0") else "0"
+
+
+def toml_of(motion, steps=0):
+    """The table as the manifest has it: the shifts as shares of the picture, which is `1 + 2 * bleed` times what the window shows."""
+    keys = []
+    held = 1.0 + 2.0 * steps * STEP_BLEED
+    for at, dx, dy, opacity in motion.keys:
+        key = f"at = {number(at, 4)}"
+        if dx:
+            key += f", x = {number(dx / ACROSS / held)}"
+        if dy:
+            key += f", y = {number(dy / DOWN / held)}"
+        if opacity is not None:
+            key += f", opacity = {number(opacity, 3)}"
+        keys.append("{ " + key + " }")
+    out = f"period = {number(motion.period, 2)}, ease = \"{motion.ease}\""
+    if motion.ease == "steps":
+        out += f", steps = {motion.steps}"
+    if motion.alternate:
+        out += ", alternate = true"
+    if motion.phase:
+        out += f", phase = {number(motion.phase, 4)}"
+    return "{ " + out + ", keys = [ " + ", ".join(keys) + " ] }"
+
+
+def manifest_of(scenes, motions, bleeds):
     """The `[[backgrounds]]` of plugin.toml for these scenes, as it holds them."""
     out = []
     for scene in scenes:
         out.append(f'[[backgrounds]]\nid = "{scene.id}"\nname = "{scene.name}"\nparallax = {{ x = {PARALLAX[0]}, y = {PARALLAX[1]} }}\n')
-        for layer in scene.cut.layers:
-            out.append(f'[[backgrounds.layers]]\npicture = "img/{scene.id}-{layer.part}.webp"\ndepth = {layer.depth}\n')
+        for part in scene.parts:
+            text = f'[[backgrounds.layers]]\npicture = "img/{scene.id}-{part.name}.webp"\ndepth = {part.depth}\n'
+            if part.rest != 1.0:
+                text += f"opacity = {number(part.rest, 3)}\n"
+            steps = bleeds[(scene.id, part.name)]
+            if steps:
+                text += f"bleed = {number(steps * STEP_BLEED, 3)}\n"
+            motion = motions[(scene.id, part.name)]
+            if motion:
+                text += f"motion = {toml_of(motion, steps)}\n"
+            out.append(text)
     return "\n".join(out)
 
 
+def source_line(src, scene, names):
+    """`file:line` of the first of their keyframes (or rules) named, in the file of their scene, for the table that says where each motion comes from: the stylesheet's own words first, then
+    where the name is given to a wave or a rule in the TypeScript, then anywhere it stands."""
+    path = src / "hooks" / "scenes" / scene.file
+    lines = path.read_text().splitlines()
+    for name in names:
+        word = re.escape(name)
+        for pattern in (rf"@keyframes\s+{word}\b", rf"animation(-name)?\s*:\s*{word}\b", rf"name:\s*'{word}'", rf"\.{word}\b\s*\{{", rf"['\"`]{word}['\"`]", rf"\b{word}\b"):
+            for at, line in enumerate(lines, 1):
+                if re.search(pattern, line):
+                    return f"{scene.file}:{at}"
+    return "-"
+
+
+def motion_rows(src, scene, motions):
+    rows = []
+    for part in scene.parts:
+        motion = motions[(scene.id, part.name)]
+        if motion is None:
+            rows.append([scene.id, part.name, "still", "-", "-", "what lies at rest", "-"])
+            continue
+        ease = motion.ease + (f"({motion.steps})" if motion.ease == "steps" else "") + (", there and back" if motion.alternate else "")
+        rows.append([scene.id, part.name, part.kind, f"{number(motion.period, 1)} s", ease, part.what, source_line(src, scene, part.anim) if part.anim else "-"])
+    return rows
+
+
+# ---- the scenes ---------------------------------------------------------------------------------------------------------------------------------------
+
 def main():
-    parser = argparse.ArgumentParser(description="Draws the pictures of the scenes of Open Scenes from the scenes of theme-examples.")
+    parser = argparse.ArgumentParser(description="Draws the pictures and the motion of the scenes of Open Scenes from the scenes of theme-examples.")
     parser.add_argument("names", nargs="*", help="the scenes to draw (all of them when none is named)")
     parser.add_argument("--src", type=Path, required=True, help="their folder, the one that has hooks/scenes in it")
     parser.add_argument("--out", type=Path, default=HERE.parent / "img", help="the folder the pictures go into")
     parser.add_argument("--manifest", type=Path, help="also write the [[backgrounds]] of plugin.toml for the scenes drawn into this file")
     parser.add_argument("--preview", type=Path, help="also write ID.png (the layers laid at rest) into this folder")
+    parser.add_argument("--motion", type=Path, help="also write the table of what moves in each scene (a TSV) into this file")
     parser.add_argument("--check", action="store_true", help="say how far the layers laid back to front are from the SVG drawn whole")
     parser.add_argument("--budget", type=int, default=DEFAULT_BUDGET // 1024, help="the KiB that a picture may weigh before its quality is lowered (default %(default)s)")
     arguments = parser.parse_args()
-    known = {scene.id: scene for scene in SCENES}
+    if not (arguments.src / "hooks" / "scenes").is_dir():
+        sys.exit(f"render_open_scenes.py: {arguments.src} has no hooks/scenes: --src is the folder of the theme-examples plugin")
+    sys.path.insert(0, str(HERE))
+    from open_scenes_table import scenes as make_scenes
+    cache = {}
+
+    def frames_of(scene_file, function):
+        key = (scene_file, function)
+        if key not in cache:
+            cache[key] = keyframes(svg_of(arguments.src, Scene("", "", scene_file, function, "light", 0, [])))
+        return cache[key]
+
+    table = make_scenes(sys.modules[__name__], frames_of)
+    known = {scene.id: scene for scene in table}
     unknown = [name for name in arguments.names if name not in known]
     if unknown:
         sys.exit(f"render_open_scenes.py: no scene called {', '.join(unknown)}; the scenes are {', '.join(known)}")
-    if not (arguments.src / "hooks" / "scenes").is_dir():
-        sys.exit(f"render_open_scenes.py: {arguments.src} has no hooks/scenes: --src is the folder of the theme-examples plugin")
-    scenes = [known[name] for name in arguments.names] or list(SCENES)
+    scenes = [known[name] for name in arguments.names] or list(table)
     arguments.out.mkdir(parents=True, exist_ok=True)
     if arguments.preview:
         arguments.preview.mkdir(parents=True, exist_ok=True)
-    total = 0
+    total, motions, bleeds, rows = 0, {}, {}, []
     for scene in scenes:
-        layers, root = pictures_of(arguments.src, scene)
+        if len(scene.parts) > MAX_LAYERS:
+            sys.exit(f"render_open_scenes.py: {scene.id} has {len(scene.parts)} layers and the host reads {MAX_LAYERS}")
+        layers, moves, steps, root, _ = pictures_of(arguments.src, scene)
         made = []
-        for layer, image in zip(scene.cut.layers, layers):
-            path = arguments.out / f"{scene.id}-{layer.part}.webp"
+        for part, image, motion, held in zip(scene.parts, layers, moves, steps):
+            path = arguments.out / f"{scene.id}-{part.name}.webp"
             how = encode(image, path, arguments.budget * 1024)
-            made.append(f"{layer.part} {path.stat().st_size} ({how})")
+            motions[(scene.id, part.name)] = motion
+            bleeds[(scene.id, part.name)] = held
+            made.append(f"{part.name} {path.stat().st_size} ({how}{f', bleed {held * STEP_BLEED:g}' if held else ''})")
             total += path.stat().st_size
         line = f"{scene.id}: " + ", ".join(made)
-        whole = laid(layers)
+        whole = laid(layers, scene, steps)
         if arguments.preview:
             whole.convert("RGB").save(arguments.preview / f"{scene.id}.png")
         if arguments.check:
-            gap = ImageChops.difference(whole.convert("RGB"), draw(root).convert("RGB"))
+            full = tree_of(settle(svg_of(arguments.src, scene), scene.look == "dark"))
+            gap = ImageChops.difference(whole.convert("RGB"), draw(full).convert("RGB"))
             line += f"; against the whole: most {max(high for _, high in gap.getextrema())}, mean {sum(ImageStat.Stat(gap).mean) / 3:.3f} of 255"
         print(line)
-    print(f"{len(scenes)} scenes, {total} bytes of pictures")
+        rows.extend(motion_rows(arguments.src, scene, motions))
+    moving = sum(1 for motion in motions.values() if motion)
+    print(f"{len(scenes)} scenes, {len(motions)} layers of which {moving} move, {total} bytes of pictures")
     if arguments.manifest:
-        arguments.manifest.write_text(manifest_of(scenes))
+        arguments.manifest.write_text(manifest_of(scenes, motions, bleeds))
+    if arguments.motion:
+        head = ["scene", "part", "kind", "period", "easing", "what moves", "source"]
+        arguments.motion.write_text("\n".join("\t".join(row) for row in [head] + rows) + "\n")
 
 
 if __name__ == "__main__":

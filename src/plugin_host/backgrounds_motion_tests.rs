@@ -110,3 +110,20 @@ fn the_setting_of_the_motion_is_a_choice_of_some_of_its_steps_each_once() {
     // Some of the steps are a plugin's own narrowing: a scene that must not be slowed offers two.
     assert!(parse_manifest(&data_only(&scene(""), &choice("motion", "\"off\", \"normal\"", "normal")), "demo").is_ok());
 }
+
+#[test]
+fn a_layer_may_hold_more_than_the_window_shows_and_a_bleed_beyond_the_limits_is_refused() {
+    let manifest = parsed(&data_only(&scene(&format!("bleed = 0.1\n{}", drift("40.0"))), ""));
+    assert_eq!(manifest.backgrounds[0].layers[1].bleed, Some(0.1));
+    assert_eq!(manifest.backgrounds[0].layers[0].bleed, None, "a layer that says nothing holds what the window shows and no more");
+    for (bleed, ok) in [("0.0", true), ("0.5", true), ("0.51", false), ("-0.1", false)] {
+        let raw = data_only(&scene(&format!("bleed = {bleed}\n")), "");
+        match parse_manifest(&raw, "demo") {
+            Ok(_) => assert!(ok, "a bleed of {bleed} is refused"),
+            Err(why) => {
+                assert!(!ok, "a bleed of {bleed} is read: {why}");
+                assert!(why.contains("bleed") && why.contains("cloud.png") && why.contains("line "), "{why}");
+            }
+        }
+    }
+}

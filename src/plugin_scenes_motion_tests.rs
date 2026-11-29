@@ -33,7 +33,7 @@ fn read(opacity: Option<f32>, motion: Option<LayerMotion>) -> SceneLayer {
     fs::create_dir_all(&dir).expect("the plugin's folder");
     fs::write(dir.join("cloud.png"), png_of_one_pixel()).expect("the picture");
     let inside = fs::canonicalize(&dir).expect("the folder");
-    read_layer(&inside, &PluginBackgroundLayer { picture: "cloud.png".to_string(), depth: 1.0, opacity, motion }).expect("a layer that reads")
+    read_layer(&inside, &PluginBackgroundLayer { picture: "cloud.png".to_string(), depth: 1.0, opacity, motion, bleed: None }).expect("a layer that reads")
 }
 
 #[test]

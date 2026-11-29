@@ -125,7 +125,7 @@ fn what_was_read_of_a_scene_is_told_in_one_line_for_the_scripts() {
     let one = SceneData::sample("forest", "dawn", "Forest dawn");
     assert_eq!(one.dump_line(), "forest/dawn \"Forest dawn\" layers [back.png depth 0 png 1 bytes] parallax 14 9 reduced motion still");
     let mut two = SceneData::sample("forest", "dusk", "Forest dusk");
-    two.layers.push(SceneLayer { file: PathBuf::from("/nowhere/trees.webp"), depth: 1.5, bytes: 2048, format: PictureFormat::Webp, rest: 1.0, motion: None });
+    two.layers.push(SceneLayer { file: PathBuf::from("/nowhere/trees.webp"), depth: 1.5, bytes: 2048, format: PictureFormat::Webp, rest: 1.0, motion: None, bleed: 0.0 });
     two.parallax = (-12.5, 0.0);
     two.reduced_motion = ReducedMotion::Off;
     assert_eq!(two.dump_line(), "forest/dusk \"Forest dusk\" layers [back.png depth 0 png 1 bytes; trees.webp depth 1.5 webp 2048 bytes] parallax -12.5 0 reduced motion off");

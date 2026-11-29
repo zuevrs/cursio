@@ -172,10 +172,10 @@ impl SettingsView {
         if let Some((scene, kinds)) = self.scene_step_kinds() {
             for kind in kinds {
                 let item = match kind {
-                    Kind::Motion => scene.answers.paces.as_ref().map(|offer| self.step_item(&scene, offer, &MOTION, cx)),
-                    Kind::Effect => scene.answers.effects.as_ref().map(|offer| self.step_item(&scene, offer, &EFFECT, cx)),
-                    Kind::Strength => scene.answers.strengths.as_ref().map(|offer| self.step_item(&scene, offer, &STRENGTH, cx)),
-                    Kind::Characters => scene.answers.densities.as_ref().map(|offer| self.step_item(&scene, offer, &CHARACTERS, cx)),
+                    StepRow::Motion => scene.answers.paces.as_ref().map(|offer| self.step_item(&scene, offer, &MOTION, cx)),
+                    StepRow::Effect => scene.answers.effects.as_ref().map(|offer| self.step_item(&scene, offer, &EFFECT, cx)),
+                    StepRow::Strength => scene.answers.strengths.as_ref().map(|offer| self.step_item(&scene, offer, &STRENGTH, cx)),
+                    StepRow::Characters => scene.answers.densities.as_ref().map(|offer| self.step_item(&scene, offer, &CHARACTERS, cx)),
                 };
                 items.extend(item);
             }
@@ -209,10 +209,10 @@ impl SettingsView {
         if let Some((scene, kinds)) = self.scene_step_kinds() {
             for kind in kinds {
                 let line = match kind {
-                    Kind::Motion => self.step_account(&scene, "motion", scene.answers.paces.as_ref()),
-                    Kind::Effect => self.step_account(&scene, "effect", scene.answers.effects.as_ref()),
-                    Kind::Strength => self.step_account(&scene, "effect strength", scene.answers.strengths.as_ref()),
-                    Kind::Characters => self.step_account(&scene, "effect characters", scene.answers.densities.as_ref()),
+                    StepRow::Motion => self.step_account(&scene, "motion", scene.answers.paces.as_ref()),
+                    StepRow::Effect => self.step_account(&scene, "effect", scene.answers.effects.as_ref()),
+                    StepRow::Strength => self.step_account(&scene, "effect strength", scene.answers.strengths.as_ref()),
+                    StepRow::Characters => self.step_account(&scene, "effect characters", scene.answers.densities.as_ref()),
                 };
                 text.push_str(&line);
             }
@@ -222,20 +222,20 @@ impl SettingsView {
 
     /// The scene that the Thread draws now and the rows of the steps that stand for it, in the order of the page: `Scene motion` where its plugin offers the motion, `Scene effect` where it offers the effect,
     /// and under that `Effect strength` while an effect is chosen and `Characters` while it is ASCII, each where the plugin offers it. None while the background is no scene or none of its plugin's rows stand.
-    fn scene_step_kinds(&self) -> Option<(Arc<SceneData>, Vec<Kind>)> {
+    fn scene_step_kinds(&self) -> Option<(Arc<SceneData>, Vec<StepRow>)> {
         let Draw::Scene(scene) = backdrops::drawing(&self.config.thread_background) else { return None };
         let mut kinds = Vec::new();
         if scene.answers.paces.is_some() {
-            kinds.push(Kind::Motion);
+            kinds.push(StepRow::Motion);
         }
         if let Some(offer) = &scene.answers.effects {
-            kinds.push(Kind::Effect);
+            kinds.push(StepRow::Effect);
             let chosen = self.step_chosen(&scene, offer);
             if chosen != Effect::None && scene.answers.strengths.is_some() {
-                kinds.push(Kind::Strength);
+                kinds.push(StepRow::Strength);
             }
             if chosen == Effect::Ascii && scene.answers.densities.is_some() {
-                kinds.push(Kind::Characters);
+                kinds.push(StepRow::Characters);
             }
         }
         (!kinds.is_empty()).then_some((scene, kinds))
@@ -270,7 +270,7 @@ impl SettingsView {
 
 /// Which of the rows of the other steps stands (`scene_step_kinds`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
+enum StepRow {
     Motion,
     Effect,
     Strength,
@@ -313,13 +313,13 @@ const CHARACTERS: Words = Words {
     select: "scene-effect-characters",
 };
 
-impl Kind {
+impl StepRow {
     fn words(self) -> &'static Words {
         match self {
-            Kind::Motion => &MOTION,
-            Kind::Effect => &EFFECT,
-            Kind::Strength => &STRENGTH,
-            Kind::Characters => &CHARACTERS,
+            StepRow::Motion => &MOTION,
+            StepRow::Effect => &EFFECT,
+            StepRow::Strength => &STRENGTH,
+            StepRow::Characters => &CHARACTERS,
         }
     }
 }
