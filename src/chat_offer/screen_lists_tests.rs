@@ -164,6 +164,28 @@ fn a_name_that_claude_code_advertises_stays_its_own_though_its_screen_has_it_as_
     assert_eq!(said(&talk, &[], "/mobile"), Said::Away("mobile"), "a neighbour that it does not say it has is its screen's");
 }
 
+#[test]
+fn the_menu_of_a_claude_thread_has_a_row_for_plugin_where_the_adapter_advertises_it_and_none_where_it_does_not() {
+    // `plugin` is on the card's list of the screen's names, and the adapter advertises it since 0.113.0: an advertised name is a row of the menu all the same, and it is the
+    // adapter's, with no door to the screen beside it. Where the adapter does not advertise it the name is no row of a bare slash and no row of the agent's once it is typed.
+    let card = Product::Claude.spec();
+    assert!(card.screen_only.contains(&"plugin"), "the card lists /plugin as a command of the screen");
+    let the_row = |row: &Offer| matches!(row, Offer::Command(command) if command.name == "plugin");
+    let the_door = |row: &Offer| matches!(row, Offer::TerminalOnly(away) if away.name == "plugin");
+
+    let advertised = thread_of(card, &["plugin"]);
+    let bare = offers(&advertised, &[], "", usize::MAX);
+    assert!(bare.iter().any(the_row), "a bare slash lists the advertised /plugin: {bare:?}");
+    let typed = offers(&advertised, &[], "plugin", usize::MAX);
+    assert!(typed.iter().any(the_row) && !typed.iter().any(the_door), "typed, it is the adapter's row and not a door to the screen: {typed:?}");
+
+    let plain = thread_of(card, &ADVERTISED);
+    let bare = offers(&plain, &[], "", usize::MAX);
+    assert!(!bare.iter().any(the_row) && !bare.iter().any(the_door), "a bare slash lists none of it where the adapter does not advertise it: {bare:?}");
+    let typed = offers(&plain, &[], "plugin", usize::MAX);
+    assert!(!typed.iter().any(the_row) && typed.iter().any(the_door), "typed, it is a door to the screen and no row of the agent's: {typed:?}");
+}
+
 /// Codex's own screen (backlog b2388): the 49 entries of its `SlashCommand` enum less the 11 that its adapter answers, as the screen spells them, and less `side` and `btw`, which are
 /// commands of the window's own and are answered before a list is read (b2426, `side_door_tests`). None is on the common list.
 const CODEX_SCREEN: [&str; 36] = [
