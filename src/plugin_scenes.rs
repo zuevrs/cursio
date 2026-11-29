@@ -9,13 +9,20 @@
 use crate::plugin_host::{ApprovalStore, discover_one, is_valid_plugin_id, places};
 use crate::plugin_included::Roots;
 use crate::plugin_proto::{
-    MAX_BACKGROUND_LAYERS, MAX_LAYER_DEPTH, MAX_PARALLAX, MAX_PICTURE_BYTES, MAX_SCENE_BYTES, PluginBackgroundLayer, PluginBackgroundSpec, PluginManifest, PluginSettingSpec, SettingKind,
+    LayerMotion, MAX_BACKGROUND_LAYERS, MAX_LAYER_DEPTH, MAX_PARALLAX, MAX_PICTURE_BYTES, MAX_SCENE_BYTES, PluginBackgroundLayer, PluginBackgroundSpec, PluginManifest, PluginSettingSpec, SettingKind,
 };
 use crate::plugin_proto::picture::MOST_PIXELS;
 use crate::term_images::{MAX_IMAGE_DIM, image_dimensions};
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+
+// What a layer does while its scene moves, worked out from the scene's clock; and the choices that the window answers for a scene itself (how fast it moves, the effect it wears).
+#[path = "plugin_scenes_motion.rs"]
+pub mod motion;
+#[path = "plugin_scenes_steps.rs"]
+pub mod steps;
+pub use steps::{Answers, Density, Effect, Offer, Pace, Step, Strength};
 
 /// What a scene does when the window asks for less motion (the system's setting, and a scripted run): `still` draws the picture with its layers at rest, as the pictures of Cursio's own
 /// backgrounds do, and `off` draws nothing, as the field of letters does. A scene that says nothing is `still`.
@@ -156,6 +163,10 @@ pub struct SceneLayer {
     pub bytes: u64,
     /// What the file's own start said it is.
     pub format: PictureFormat,
+    /// How much of the layer shows at rest, 0 to 1: the whole of it where the manifest says nothing. A layer that shows nothing at rest is one that only a moving scene shows.
+    pub rest: f32,
+    /// What the layer does while the scene moves, where its table is one the window can work out (`LayerMotion::problem`); a layer with a table that is not stays where it lies.
+    pub motion: Option<LayerMotion>,
 }
 
 /// A scene that a plugin gives: everything the window needs to draw it, and nothing that runs.
@@ -176,9 +187,22 @@ pub struct SceneData {
     /// What the plugin's own `[[settings]]` offer for it (`FollowSetting`), where the plugin declares `parallax`: the steps that the row `Scene parallax` of Settings lists for this scene. None where it declares none,
     /// and the scene is then drawn as it was made.
     pub follow_setting: Option<FollowSetting>,
+    /// What the window answers for the scene besides that (`Answers`): the pace of its motion and the effect it wears, each with what the plugin offers for it.
+    pub answers: Answers,
 }
 
 impl SceneData {
+    /// Whether the scene moves at all: some layer has a table that changes its pose, and the person has not turned the motion off. A scene that does not has nothing to ask a frame for.
+    pub fn moves(&self) -> bool {
+        self.answers.pace != Pace::Off && self.layers.iter().any(|layer| layer.motion.as_ref().is_some_and(|motion| motion.is_alive(layer.rest)))
+    }
+
+    /// Whether some layer of the scene needs an element of its own: it has a table of motion, or it shows only part of itself at rest (an opacity between nothing and the whole). A scene that has none is
+    /// painted as one picture of its layers, as the scenes of the first plugins were.
+    pub fn blends(&self) -> bool {
+        self.layers.iter().any(|layer| layer.motion.is_some() || (layer.rest > 0.0 && layer.rest < 1.0))
+    }
+
     /// Whether any layer of the scene can move with the pointer at all: the scene has a shift, a layer that lies deeper than the first step of rest, and the person has not turned it off. A scene that
     /// cannot has no use for the pointer, so the pointer's going about over the room asks for no frame.
     pub fn travels(&self) -> bool {
@@ -211,11 +235,12 @@ impl SceneData {
             plugin: plugin.to_string(),
             id: id.to_string(),
             name: name.to_string(),
-            layers: vec![SceneLayer { file: PathBuf::from("/nowhere/back.png"), depth: 0.0, bytes: 1, format: PictureFormat::Png }],
+            layers: vec![SceneLayer { file: PathBuf::from("/nowhere/back.png"), depth: 0.0, bytes: 1, format: PictureFormat::Png, rest: 1.0, motion: None }],
             parallax: (14.0, 9.0),
             reduced_motion: ReducedMotion::Still,
             follow: Follow::Normal,
             follow_setting: None,
+            answers: Answers::default(),
         }
     }
 }
@@ -294,7 +319,10 @@ fn read_layer(root: &Path, layer: &PluginBackgroundLayer) -> Result<SceneLayer, 
     if u64::from(width) * u64::from(height) > MOST_PIXELS {
         return Err(format!("picture `{shown}` is {width} by {height} pixels (at most {MOST_PIXELS} allowed)"));
     }
-    Ok(SceneLayer { file: real, depth: held(layer.depth, 0.0, MAX_LAYER_DEPTH), bytes: meta.len(), format })
+    let rest = layer.opacity.map_or(1.0, |opacity| held(opacity, 0.0, 1.0));
+    // A table that the window cannot work out is no motion: the manifest's check refuses it when the plugin is turned on, and a manifest that was built by hand is not trusted to have been checked.
+    let motion = layer.motion.clone().filter(|motion| motion.problem(rest).is_none());
+    Ok(SceneLayer { file: real, depth: held(layer.depth, 0.0, MAX_LAYER_DEPTH), bytes: meta.len(), format, rest, motion })
 }
 
 /// One scene, whole or not at all: its id and name are plain (the manifest's reader says so, and a manifest that was built by hand is asked again), every layer is a picture that
@@ -328,6 +356,7 @@ fn read_scene(plugin: &str, spec: &PluginBackgroundSpec, root: &Path) -> Result<
         reduced_motion: spec.reduced_motion,
         follow: Follow::Normal,
         follow_setting: None,
+        answers: Answers::default(),
     })
 }
 
@@ -384,6 +413,13 @@ pub fn scenes_with(plugins_dir: &Path, enabled: &[String], approvals: &ApprovalS
 
 /// The same, from the two places that plugins are in: the person's own folder, and the app's after it (`plugin_included`), where a folder of the person's with the name of one of the app's is the plugin.
 pub fn scenes_in(roots: &Roots, enabled: &[String], approvals: &ApprovalStore, safe_mode: bool, chosen: &dyn Fn(&str) -> Option<String>) -> Found {
+    scenes_in_with(roots, enabled, approvals, safe_mode, &|plugin, key| if key == Follow::SETTING { chosen(plugin) } else { None })
+}
+
+/// The same, with every word of the person's file that the window answers for a scene itself: `words` says, for a plugin's id and the key of one of its settings (`parallax`, `motion`, `effect`, ...), the word that
+/// the file holds in `[plugin.ID]`, if it holds one. Where it holds none, or one that is no step the plugin offers, the plugin's own `[[settings]]` say where the setting begins, and a plugin that declares none
+/// has the scene as it was made.
+pub fn scenes_in_with(roots: &Roots, enabled: &[String], approvals: &ApprovalStore, safe_mode: bool, words: &dyn Fn(&str, &str) -> Option<String>) -> Found {
     let mut found = Found::default();
     if safe_mode {
         return found;
@@ -398,7 +434,8 @@ pub fn scenes_in(roots: &Roots, enabled: &[String], approvals: &ApprovalStore, s
             continue;
         }
         let offered = manifest.settings.iter().find_map(FollowSetting::of);
-        let word = chosen(id);
+        let word = words(id, Follow::SETTING);
+        let answers = Answers::read(&manifest.settings, &|key| words(id, key));
         let follow = match &offered {
             Some(setting) => setting.chosen(word.as_deref()),
             None => word.as_deref().and_then(Follow::from_word).unwrap_or_default(),
@@ -407,6 +444,7 @@ pub fn scenes_in(roots: &Roots, enabled: &[String], approvals: &ApprovalStore, s
         for scene in &mut pack.scenes {
             scene.follow = follow;
             scene.follow_setting = offered.clone();
+            scene.answers = answers.clone();
         }
         found.scenes.extend(pack.scenes);
         found.skipped.extend(pack.skipped);
@@ -416,7 +454,12 @@ pub fn scenes_in(roots: &Roots, enabled: &[String], approvals: &ApprovalStore, s
 
 /// The word of a plugin's `parallax` setting that the person's file holds (`[plugin.ID]`), if it holds one: the window reads it itself, as it reads the scenes, so that no program of the plugin is asked.
 pub fn parallax_word(config: &crate::config::Config, plugin: &str) -> Option<String> {
-    config.plugin.get(plugin)?.settings.get(Follow::SETTING)?.as_str().map(str::to_string)
+    setting_word(config, plugin, Follow::SETTING)
+}
+
+/// The word of one of a plugin's settings that the person's file holds (`[plugin.ID]`), if it holds one that is a word: `parallax`, `motion`, `effect` and the others that the window answers for a scene itself.
+pub fn setting_word(config: &crate::config::Config, plugin: &str, key: &str) -> Option<String> {
+    config.plugin.get(plugin)?.settings.get(key)?.as_str().map(str::to_string)
 }
 
 /// Whether what the window reads of the scenes can differ between two states of the person's file: the plugins that are on, or any plugin's own table, which is where the step of its `parallax` is kept.
@@ -436,7 +479,7 @@ pub fn here(config: &crate::config::Config) -> Vec<std::sync::Arc<SceneData>> {
         return Vec::new();
     }
     let approvals = ApprovalStore::load(&crate::config::data_dir());
-    let found = scenes_in(&roots, &on, &approvals, crate::plugin_host::is_safe_mode(), &|id| parallax_word(config, id));
+    let found = scenes_in_with(&roots, &on, &approvals, crate::plugin_host::is_safe_mode(), &|id, key| setting_word(config, id, key));
     // A scene that is left out says why for whoever runs with `CURSIO_LOG=1` (`logging`): a plugin's author has nowhere else to look.
     for left_out in &found.skipped {
         log::info!("the scene `{}/{}` is left out: {}", left_out.plugin, left_out.scene, left_out.why);
@@ -455,6 +498,11 @@ mod follow_tests;
 #[cfg(test)]
 #[path = "plugin_scenes_pixels_tests.rs"]
 mod pixel_tests;
+
+// The opacity at rest and the table of motion of a layer, as the window keeps them.
+#[cfg(test)]
+#[path = "plugin_scenes_motion_tests.rs"]
+mod motion_tests;
 
 #[cfg(all(test, windows))]
 #[path = "plugin_scenes_junction_tests.rs"]

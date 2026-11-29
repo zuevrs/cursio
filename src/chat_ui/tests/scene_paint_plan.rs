@@ -18,7 +18,7 @@ const CARD: Rect = Rect { x: -12.0, y: -36.0, w: 984.0, h: 712.0 };
 const PICTURE: (f32, f32) = (160.0, 100.0);
 
 fn layer(depth: f32) -> SceneLayer {
-    SceneLayer { file: PathBuf::from("/nowhere/layer.png"), depth, bytes: 1, format: PictureFormat::Png }
+    SceneLayer { file: PathBuf::from("/nowhere/layer.png"), depth, bytes: 1, format: PictureFormat::Png, rest: 1.0, motion: None }
 }
 
 /// A scene with the shift, the step the person lets it make and layers at the depths.

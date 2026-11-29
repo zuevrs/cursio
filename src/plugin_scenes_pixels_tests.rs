@@ -44,7 +44,7 @@ fn read(name: &str, bytes: &[u8]) -> Result<SceneLayer, String> {
     fs::create_dir_all(&dir).expect("the plugin's folder");
     fs::write(dir.join(name), bytes).expect("the picture");
     let inside = fs::canonicalize(&dir).expect("the folder");
-    read_layer(&inside, &PluginBackgroundLayer { picture: name.to_string(), depth: 0.0 })
+    read_layer(&inside, &PluginBackgroundLayer { picture: name.to_string(), depth: 0.0, ..PluginBackgroundLayer::default() })
 }
 
 #[test]

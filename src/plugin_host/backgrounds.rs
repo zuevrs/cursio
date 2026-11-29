@@ -2,8 +2,10 @@
 //!
 //! A scene is DATA ONLY. Its layers are pictures that lie in the plugin's own folder, from the back to the front, each with how deep it lies; the window moves them a little with the
 //! pointer and draws them itself, and no program of the plugin runs for it. So a plugin may have no `run`: it is then only data, and the manifest may hold nothing else that a program
-//! would have to answer. The one setting that the window answers itself is `parallax` (b2700): how far the layers follow the pointer, a choice among the four steps of `plugin_scenes::Follow`
-//! that the plugin may narrow to some of them, kept in the person's own file; a data-only plugin may declare it and no other. What the manifest says is checked here in the words of its other
+//! would have to answer. The settings that the window answers itself are `parallax` (b2700): how far the layers follow the pointer, a choice among the four steps of `plugin_scenes::Follow`
+//! that the plugin may narrow to some of them, kept in the person's own file; and, besides it, `motion` (how fast the scene's own motion goes), `effect`, `effect_strength` and `effect_characters` (the
+//! effect it wears), each a choice among the steps of `plugin_scenes::steps`; a data-only plugin may declare these and no other. What a layer does while its scene moves is a table of keys in the layer
+//! (`LayerMotion`, whose limits are `plugin_proto::MAX_MOTION_KEYS` and the others): it is checked here too. What the manifest says is checked here in the words of its other
 //! tables (`line N: ...`); the pictures themselves are looked at when the window reads them (`plugin_scenes`), not when the manifest is read.
 //!
 //! A manifest that has the table names, in `engines.cursio`, the Cursio that first reads it (`BACKGROUNDS_SINCE`). A Cursio that does not know the table would ignore the scenes of a plugin
@@ -12,6 +14,7 @@
 //! `backgrounds_tests`.
 
 use super::*;
+use crate::plugin_scenes::steps::{Density, Effect, Pace, Step, Strength};
 use crate::plugin_scenes::Follow;
 
 /// Whether `name` is a plain name for a scene: one to `MAX_BACKGROUND_NAME` letters once the blanks at its ends are taken off, and no control character and no mark that shows nothing
@@ -112,6 +115,14 @@ pub(super) fn check(manifest: &PluginManifest, raw: &str) -> Result<(), String> 
             if !layer.depth.is_finite() || !(0.0..=MAX_LAYER_DEPTH).contains(&layer.depth) {
                 return Err(format!("line {at}: background `{}`: depth {} must be from 0 to {MAX_LAYER_DEPTH}", spec.id, layer.depth));
             }
+            if let Some(opacity) = layer.opacity {
+                if !opacity.is_finite() || !(0.0..=1.0).contains(&opacity) {
+                    return Err(format!("line {at}: background `{}`: picture `{}` has an opacity of {opacity}, which must be from 0 to 1", spec.id, shown(&layer.picture, 60)));
+                }
+            }
+            if let Some(problem) = layer.motion.as_ref().and_then(|motion| motion.problem(layer.opacity.unwrap_or(1.0))) {
+                return Err(format!("line {at}: background `{}`: the motion of picture `{}` {problem}", spec.id, shown(&layer.picture, 60)));
+            }
         }
         for (axis, value) in [("x", spec.parallax.x), ("y", spec.parallax.y)] {
             if !value.is_finite() || value.abs() > MAX_PARALLAX {
@@ -119,7 +130,32 @@ pub(super) fn check(manifest: &PluginManifest, raw: &str) -> Result<(), String> 
             }
         }
     }
-    check_follow(manifest, raw)
+    check_follow(manifest, raw)?;
+    check_step::<Pace>(manifest, raw, "how fast the scene's own motion goes")?;
+    check_step::<Effect>(manifest, raw, "the effect the scene wears")?;
+    check_step::<Strength>(manifest, raw, "how strong that effect is")?;
+    check_step::<Density>(manifest, raw, "how many characters the ascii effect draws")
+}
+
+/// What the manifest of a plugin that gives scenes says for one of the other settings that the window answers itself (`plugin_scenes::steps`): a choice, whose every choice is one of the steps of that
+/// setting and each of them once. `about` says in a few words what the setting is, for the line of the refusal.
+fn check_step<T: Step>(manifest: &PluginManifest, raw: &str, about: &str) -> Result<(), String> {
+    let Some(spec) = manifest.settings.iter().find(|spec| spec.key == T::SETTING) else { return Ok(()) };
+    let line = line_of(raw, &format!("\"{}\"", T::SETTING));
+    let steps = T::ALL.iter().map(|step| step.word()).collect::<Vec<_>>().join(", ");
+    if spec.kind != SettingKind::Choice {
+        return Err(format!("line {line}: setting `{}` of a plugin that gives scenes is {about}, and the window reads it itself: it must be `kind = \"choice\"`", spec.key));
+    }
+    let mut seen = HashSet::new();
+    for choice in &spec.choices {
+        if T::from_word(choice).is_none() {
+            return Err(format!("line {line}: setting `{}` has the choice `{}`, which is no step: the choices are some of {steps}", spec.key, shown(choice, 40)));
+        }
+        if !seen.insert(choice.as_str()) {
+            return Err(format!("line {line}: setting `{}` has the choice `{choice}` more than once: each step is offered once", spec.key));
+        }
+    }
+    Ok(())
 }
 
 /// What the manifest of a plugin that gives scenes says for the setting that the window answers itself, `parallax` (b2700): a choice, whose every choice is one of the steps of
@@ -151,8 +187,8 @@ fn what_a_program_answers(manifest: &PluginManifest) -> Vec<&'static str> {
         ("rail", !manifest.rail.is_empty()),
         ("panels", !manifest.panels.is_empty()),
         ("fences", !manifest.fences.is_empty()),
-        // The window answers `parallax` itself (`check_follow`), so a plugin that holds that alone is still data only.
-        ("settings", manifest.settings.iter().any(|spec| spec.key != Follow::SETTING)),
+        // The window answers `parallax` and the settings of the motion and the effect itself (`check_follow`, `check_step`), so a plugin that holds those alone is still data only.
+        ("settings", manifest.settings.iter().any(|spec| ![Follow::SETTING, Pace::SETTING, Effect::SETTING, Strength::SETTING, Density::SETTING].contains(&spec.key.as_str()))),
         ("pane_actions", !manifest.pane_actions.is_empty()),
         ("composer_actions", !manifest.composer_actions.is_empty()),
         ("openers", !manifest.openers.is_empty()),
@@ -180,3 +216,8 @@ pub(super) fn check_without_run(manifest: &PluginManifest, raw: &str) -> Result<
     let names: Vec<String> = held.iter().map(|key| format!("`{key}`")).collect();
     Err(format!("line {first}: a plugin with no `run` is data only, and {} would need a program to answer them: add `run`, or take them out", names.join(", ")))
 }
+
+// What a layer's opacity and its table of motion may say, and the choices of the motion and the effect that the window answers itself.
+#[cfg(test)]
+#[path = "backgrounds_motion_tests.rs"]
+mod motion_tests;

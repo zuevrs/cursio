@@ -23,6 +23,15 @@
 //! the pointer only while the window is in front and this pane has the keyboard, and rests after twenty seconds without input with its layers where they lie. A window that asked for less motion and a
 //! scripted run (`widgets::moves()`) draw the still picture: every layer at rest with no depth, whole at once, the same in every frame; a scene that says `reduced_motion = "off"` draws nothing there, the
 //! plain ground. A picture that is still being read draws nothing yet (a scene never shows with only some of its layers), and one that cannot be decoded is left out and the others are drawn.
+//!
+//! THE SCENE'S OWN MOTION. A layer may have a table of keys that says what it does while the scene lives (`plugin_proto::LayerMotion`: it drifts, sways, winks, steps, crosses the room), and the person may
+//! slow it (`Pace`: normal, calm, off). The scene has a clock of its own that runs only while the room is the empty Thread and the pane may move (the window in front, the keyboard here), at the pace the person
+//! chose, so a window that is behind another, a Thread that has a conversation in it, a window that asked for less motion and a scene whose motion is off draw the scene as it was composed and ask for NO frame.
+//! Every layer's pose is a function of that one number (`plugin_scenes::motion`), so a layer is in the same place at the same second on every machine. The clock is moved on, and the poses are worked out,
+//! when the Thread is built (`layers`), and the layers are painted from them: a layer that shows only part of itself needs an element of its own whose opacity is the pose's (the painter cannot set one in a
+//! picture), so a scene that has such a layer is a canvas that works the frame out (`layer`) and one canvas for each layer and for the veil, and every other scene is the one canvas it was. The next frame is
+//! asked for only when some layer's pose would be a step away that shows (`LayerMotion::wait`): a cloud that goes three pixels a second is drawn every third of a second, a table of steps at the moment of the
+//! jump, and never more than thirty a second.
 
 use super::backdrops::{self, MARK};
 use super::glyph_field::paint::MIN_WIDTH;
@@ -31,18 +40,19 @@ use super::glyph_field::surface::{Reach, reach};
 use super::{ChatView, pane};
 use crate::layout::Rect;
 use crate::picture_cache::{self, Picture};
-use crate::plugin_scenes::{ReducedMotion, SceneData, SceneLayer};
+use crate::plugin_scenes::motion::{LONGEST_WAIT, MOST_FRAMES, Pose, Quantum};
+use crate::plugin_scenes::{Pace, ReducedMotion, SceneData, SceneLayer};
 use crate::probe;
 use crate::scale;
 use crate::theme::Theme;
 use crate::widgets;
-use gpui_kit::{AnyElement, Bounds, Context, Corners, Hsla, IntoElement, Pixels, RenderImage, Rgba, Styled, WeakEntity, Window, canvas, fill, point, px, size};
+use gpui_kit::{AnyElement, Bounds, Context, Corners, Hsla, IntoElement, ParentElement, Pixels, RenderImage, Rgba, Styled, WeakEntity, Window, canvas, div, fill, point, px, size};
 use std::cell::RefCell;
 #[cfg(test)]
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// How stiff the spring is that the layers hang on, and how hard it is damped: a little under the damping that would stop it without an overshoot, so that a layer settles softly. The numbers are of
 /// the second.
@@ -63,6 +73,8 @@ const FOLLOW_RISE: f32 = 3.0;
 const SWING: f32 = 1.03;
 /// The least alpha that is worth a quad: a veil that has less is not painted.
 const MIN_ALPHA: f32 = 0.0025;
+/// The most seconds one frame moves the scene's own clock by: a window that was not drawn for a minute while the scene ran (it was asked for nothing) does not jump a minute of its loops.
+const LONGEST_GAP: f32 = 30.0;
 /// How many blocks across and down a picture is looked at in (a picture with fewer pixels than that is looked at in the pixels it has), and how many points of each block are read.
 const BLOCKS: (usize, usize) = (16, 12);
 const READ_ACROSS: usize = 16;
@@ -122,6 +134,12 @@ pub fn pull(pointer: Option<(f32, f32)>, room: (f32, f32), follow: f32) -> [f32;
 /// its target (so that it covers `card` wherever the spring takes it), in the middle of the box, and moved by `at` (the spring, in halves of the room) times what the layer can travel. `picture` is
 /// the picture's size in pixels, which only its proportions are taken from. None for a picture that has no size.
 pub fn place(card: Rect, layer: &SceneLayer, scene: &SceneData, picture: (f32, f32), at: [f32; 2]) -> Option<Rect> {
+    place_posed(card, layer, scene, picture, at, Pose::at_rest(1.0))
+}
+
+/// The same, with the layer's own motion on top of the spring's: the picture is moved by the pose's shares of its own width and height, and nothing else about its place changes (it is not grown: a layer that
+/// moves has nothing at its edges that the shift would show).
+pub fn place_posed(card: Rect, layer: &SceneLayer, scene: &SceneData, picture: (f32, f32), at: [f32; 2], pose: Pose) -> Option<Rect> {
     if picture.0 <= 0.0 || picture.1 <= 0.0 {
         return None;
     }
@@ -131,7 +149,7 @@ pub fn place(card: Rect, layer: &SceneLayer, scene: &SceneData, picture: (f32, f
     let boxed = Rect::new(card.x - more_x, card.y - more_y, card.w + 2.0 * more_x, card.h + 2.0 * more_y);
     let fit = (boxed.w / picture.0).max(boxed.h / picture.1);
     let (width, height) = (picture.0 * fit, picture.1 * fit);
-    Some(Rect::new(boxed.x + (boxed.w - width) / 2.0 + travel.0 * at[0], boxed.y + (boxed.h - height) / 2.0 + travel.1 * at[1], width, height))
+    Some(Rect::new(boxed.x + (boxed.w - width) / 2.0 + travel.0 * at[0] + pose.x * width, boxed.y + (boxed.h - height) / 2.0 + travel.1 * at[1] + pose.y * height, width, height))
 }
 
 // ---- how much of a scene the words bear ------------------------------------------------------------------------
@@ -198,6 +216,44 @@ pub struct State {
     /// How calm the background of the Thread stands (`backdrops::Calm`): it belongs to the Thread and not to the scene, so a change of the scene does not start it over, and the pictures of
     /// `backdrops` that are drawn by code keep theirs here too.
     calm: backdrops::Calm,
+    /// The scene's own clock, the seconds of its motion that have gone.
+    clock: SceneClock,
+    /// The pose of each layer as `poses` worked it out when the Thread was last built; none (every layer at rest) before that.
+    poses: Vec<Pose>,
+    /// What the last frame of a scene whose layers are canvases of their own left to paint (`layer`, `moving_layer`, `veil`), with the card it was worked for.
+    drawn: Option<Rc<Drawn>>,
+}
+
+/// The scene's own clock: how many seconds of its motion have gone (at the pace the person chose: a calm scene's clock runs at half the window's) and when it was last moved on. A clock that did not run in
+/// the last frame has no moment, so that the time the scene did not run is not counted when it runs again.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SceneClock {
+    pub seconds: f64,
+    moved_at: Option<Instant>,
+}
+
+impl SceneClock {
+    /// Moves the clock on to `now`: by the time since it was last moved, at `factor` of the window's pace and by no more than `LONGEST_GAP`, where the scene `runs`; where it does not the clock stands, and
+    /// forgets when it was last moved. The seconds it has then.
+    pub fn advance(&mut self, runs: bool, factor: f32, now: Instant) -> f64 {
+        if runs {
+            if let Some(last) = self.moved_at {
+                self.seconds += f64::from(since(last, now).min(LONGEST_GAP) * factor.max(0.0));
+            }
+            self.moved_at = Some(now);
+        } else {
+            self.moved_at = None;
+        }
+        self.seconds
+    }
+}
+
+/// A frame as the canvases of the layers of a moving scene paint it: the frame itself and the card and the corners it was worked out for.
+struct Drawn {
+    output: Output,
+    card: Rect,
+    radius: f32,
+    theme: Theme,
 }
 
 /// The scene a state is of: the plugin's id and the scene's, and its layers as they were read.
@@ -220,6 +276,8 @@ impl Kept {
 
 /// One layer of a frame: where its picture lies and the picture (and, for the tests, the file it came from).
 struct Placed {
+    /// Which layer of the scene it is.
+    index: usize,
     #[cfg(test)]
     file: PathBuf,
     at: Rect,
@@ -244,6 +302,10 @@ struct Input<'a> {
     /// How calm the Thread asks the scene to stand: 0 in the empty room, 1 behind a conversation, none where it is on its way out and keeps what it had (`backdrops::calm_of`).
     calm: Option<f32>,
     now: Instant,
+    /// Whether the scene's clock runs in this frame (see `runs`): its next frame is asked for only then.
+    runs: bool,
+    /// How many device pixels a point is on this screen, which is what the step of a pose that shows is measured in.
+    pixels: f32,
 }
 
 /// What a frame paints: the layers, how much of the scene shows and how, and whether anything of it is still on its way (a frame is asked for then). For the tests it also says where the pointer pulled
@@ -259,6 +321,8 @@ struct Output {
     #[cfg(test)]
     spring: [f32; 2],
     settled: bool,
+    /// How long, in seconds of the window's clock, the scene's own motion may go before a frame shows it (`next_wait`); none where its clock does not run.
+    wait: Option<f32>,
 }
 
 fn since(from: Instant, to: Instant) -> f32 {
@@ -269,9 +333,7 @@ impl State {
     /// The frame: none while a picture of the scene is still being read or none can be read, else the layers where they lie and how much of them shows. The spring is worked by the time since the
     /// last frame, and the scene is measured when its pictures are first all there (or the look changed).
     fn frame(&mut self, input: &Input<'_>) -> Option<Output> {
-        if !self.pictures.as_ref().is_some_and(|held| held.is_of(input.scene)) {
-            *self = State { pictures: Some(Kept::of(input.scene)), calm: self.calm, ..State::default() };
-        }
+        self.keep_for(input.scene);
         if input.pictures.iter().any(|picture| matches!(picture, Picture::Reading)) {
             return None;
         }
@@ -286,7 +348,9 @@ impl State {
         if images.iter().all(Option::is_none) {
             return None;
         }
-        let share = self.share(input.theme, &images);
+        // The words are measured against what the scene shows at rest: a layer that only a moving scene shows (it has no opacity at rest) is no part of the picture they read against.
+        let at_rest: Vec<Option<&Arc<RenderImage>>> = images.iter().zip(&input.scene.layers).map(|(image, layer)| if layer.rest > 0.0 { *image } else { None }).collect();
+        let share = self.share(input.theme, &at_rest);
         let calm = self.calm.step(input.calm, input.now, input.still);
         let ready = *self.ready.get_or_insert(input.now);
         let arrived = if input.still { 1.0 } else { rhythm::arrival(since(ready, input.now)) };
@@ -300,23 +364,29 @@ impl State {
             }
             self.stepped = Some(input.now);
         }
-        let placed = input
-            .scene
-            .layers
-            .iter()
-            .zip(&images)
-            .filter_map(|(layer, image)| {
-                let image = (*image)?;
-                let picture = image.size(0);
-                let at = place(input.card, layer, input.scene, (usize::from(picture.width) as f32, usize::from(picture.height) as f32), self.spring.at())?;
-                Some(Placed {
-                    #[cfg(test)]
-                    file: layer.file.clone(),
-                    at,
-                    image: image.clone(),
-                })
-            })
-            .collect();
+        let layers = &input.scene.layers;
+        let poses: Vec<Pose> = if self.poses.len() == layers.len() { self.poses.clone() } else { layers.iter().map(|layer| Pose::at_rest(layer.rest)).collect() };
+        // How many device pixels each placed picture is across and down: what a step of its pose that shows is measured in.
+        let mut sizes: Vec<Option<(f32, f32)>> = vec![None; layers.len()];
+        let mut placed: Vec<Placed> = Vec::with_capacity(layers.len());
+        for (index, (layer, image)) in layers.iter().zip(&images).enumerate() {
+            // A layer that shows nothing in this pose is not placed.
+            let Some(image) = *image else { continue };
+            if poses[index].opacity < MIN_ALPHA {
+                continue;
+            }
+            let picture = image.size(0);
+            let Some(at) = place_posed(input.card, layer, input.scene, (usize::from(picture.width) as f32, usize::from(picture.height) as f32), self.spring.at(), poses[index]) else { continue };
+            sizes[index] = Some((at.w * scale::factor() * input.pixels, at.h * scale::factor() * input.pixels));
+            placed.push(Placed {
+                index,
+                #[cfg(test)]
+                file: layer.file.clone(),
+                at,
+                image: image.clone(),
+            });
+        }
+        let wait = next_wait(input.scene, self.clock.seconds, input.runs, &sizes);
         Some(Output {
             placed,
             share,
@@ -327,7 +397,34 @@ impl State {
             #[cfg(test)]
             spring: self.spring.at(),
             settled: self.spring.is_at(target) && arrived >= 1.0 && self.calm.is_at(input.now),
+            wait,
         })
+    }
+
+    /// Forgets what was kept of another scene (its spring, its clock, its arrival and what was measured of its pictures) where `scene` is not the one that was kept; the calm of the Thread stays, as it
+    /// belongs to the Thread.
+    fn keep_for(&mut self, scene: &SceneData) {
+        if !self.pictures.as_ref().is_some_and(|held| held.is_of(scene)) {
+            *self = State { pictures: Some(Kept::of(scene)), calm: self.calm, ..State::default() };
+        }
+    }
+
+    /// Where each layer of `scene` is at `now`, with the scene's clock moved on to it: a layer whose table says how it moves takes the pose of the clock where the scene `animated` (it has such a layer,
+    /// the person has not turned it off and the window may move), and every other layer is at rest. The clock itself runs only where `runs` (the scene is in the empty room and its pane may move), at the pace the
+    /// person chose. What is worked out here is what the frame is drawn from, and the opacity of each layer's own element is the pose's.
+    fn poses(&mut self, scene: &SceneData, animated: bool, runs: bool, now: Instant) -> Vec<Pose> {
+        self.keep_for(scene);
+        let seconds = self.clock.advance(runs, scene.answers.pace.factor(), now);
+        let poses: Vec<Pose> = scene
+            .layers
+            .iter()
+            .map(|layer| match &layer.motion {
+                Some(motion) if animated => motion.pose(seconds, layer.rest),
+                _ => Pose::at_rest(layer.rest),
+            })
+            .collect();
+        self.poses.clone_from(&poses);
+        poses
     }
 
     /// The calm of the Thread, which the pictures of `backdrops` that are drawn by code keep here as the scenes do.
@@ -356,28 +453,67 @@ impl State {
     }
 }
 
+/// How long, in seconds of the window's clock, the scene may go before some layer's pose is a step away that shows (`LayerMotion::wait`, in the pixels each picture has on this screen: `sizes`): the least over
+/// the layers, never less than a frame of thirty a second and never more than `LONGEST_WAIT`, which is when the scene looks again though nothing is due, since a layer at a still part of its loop starts on
+/// its own time. The scene's clock runs at the person's pace, so a calm scene is waited for twice as long. None where the clock does not run (`runs`), and the scene then asks for nothing.
+fn next_wait(scene: &SceneData, seconds: f64, runs: bool, sizes: &[Option<(f32, f32)>]) -> Option<f32> {
+    let factor = scene.answers.pace.factor();
+    if !runs || factor <= 0.0 {
+        return None;
+    }
+    let mut least = LONGEST_WAIT;
+    for (layer, size) in scene.layers.iter().zip(sizes) {
+        let (Some(motion), Some((width, height))) = (&layer.motion, size) else { continue };
+        if let Some(gap) = motion.wait(seconds, layer.rest, Quantum::of_picture(*width, *height)) {
+            least = least.min(gap / factor);
+        }
+    }
+    Some(least.max(1.0 / MOST_FRAMES))
+}
+
 // ---- the painter -----------------------------------------------------------------------------------------------
+
+/// How much of the scene a frame shows: what the words bear of it, what the calm leaves of that, and how far the clock has brought it in.
+fn shown_of(output: &Output) -> f32 {
+    output.share * backdrops::calmed(output.calm) * output.fade
+}
+
+/// Where a rectangle of the room lies in the window, from the bounds of the canvas that stands over the room.
+fn area_of(bounds: Bounds<Pixels>, at: Rect) -> Bounds<Pixels> {
+    let k = scale::factor();
+    Bounds::new(point(bounds.origin.x + px(at.x * k), bounds.origin.y + px(at.y * k)), size(px(at.w * k), px(at.h * k)))
+}
+
+/// Paints one layer's picture where the frame placed it, over the card (the visible part is the card, with its corners).
+fn paint_picture(placed: &Placed, card: Rect, radius: f32, bounds: Bounds<Pixels>, window: &mut Window) {
+    let corners = Corners::all(px(radius * scale::factor()));
+    // A picture that the graphics card cannot take is a layer left out, and the others are drawn.
+    let _ = window.paint_image(area_of(bounds, card), area_of(bounds, placed.at), corners, placed.image.clone(), 0, false);
+}
+
+/// Paints the veil in the pane's colour over the card, which leaves `shown_of` of the pictures under it. Nothing is painted where that is less than a quad is worth.
+fn paint_veil(output: &Output, card: Rect, radius: f32, theme: &Theme, bounds: Bounds<Pixels>, window: &mut Window) {
+    let shown = shown_of(output);
+    if shown < MIN_ALPHA {
+        return;
+    }
+    let veil = 1.0 - shown;
+    if veil >= MIN_ALPHA {
+        window.paint_quad(fill(area_of(bounds, card), Hsla { a: veil, ..pane(*theme) }).corner_radii(Corners::all(px(radius * scale::factor()))));
+    }
+}
 
 /// Paints a frame: the layers from the back to the front, each in the box of its own over the card (the visible part is the card, with its corners), and over them the veil in the pane's colour, which
 /// leaves `share` times `fade` of the pictures, and of that what the calm leaves (`backdrops::calmed`: less behind a conversation than in the empty room). Nothing is painted where that is less than a
 /// quad is worth.
 fn paint(output: &Output, card: Rect, radius: f32, theme: &Theme, bounds: Bounds<Pixels>, window: &mut Window) {
-    let shown = output.share * backdrops::calmed(output.calm) * output.fade;
-    if shown < MIN_ALPHA {
+    if shown_of(output) < MIN_ALPHA {
         return;
     }
-    let k = scale::factor();
-    let area = |at: Rect| Bounds::new(point(bounds.origin.x + px(at.x * k), bounds.origin.y + px(at.y * k)), size(px(at.w * k), px(at.h * k)));
-    let corners = Corners::all(px(radius * k));
-    let visible = area(card);
     for placed in &output.placed {
-        // A picture that the graphics card cannot take is a layer left out, and the others are drawn.
-        let _ = window.paint_image(visible, area(placed.at), corners, placed.image.clone(), 0, false);
+        paint_picture(placed, card, radius, bounds, window);
     }
-    let veil = 1.0 - shown;
-    if veil >= MIN_ALPHA {
-        window.paint_quad(fill(visible, Hsla { a: veil, ..pane(*theme) }).corner_radii(corners));
-    }
+    paint_veil(output, card, radius, theme, bounds, window);
 }
 
 /// What the last frame of the layer painted, for the window tests.
@@ -398,6 +534,8 @@ pub struct Painted {
     pub awake: f32,
     pub pointer: Option<(f32, f32)>,
     pub still: bool,
+    /// How long the scene's own motion may go before a frame shows it, none where its clock did not run.
+    pub wait: Option<f32>,
 }
 
 #[cfg(test)]
@@ -424,6 +562,10 @@ struct Frame {
     follows: bool,
     /// Whether this is the still picture (a window that asked for less motion, a scripted run).
     still: bool,
+    /// Whether the scene's clock runs in this frame: the scene moves, the room is the empty Thread and the pane may move.
+    runs: bool,
+    /// Whether the scene is painted by a canvas for each layer (it has a layer that moves or shows only part of itself, which needs an element of its own) and not by this one.
+    split: bool,
 }
 
 /// The layer: a canvas over the whole room that reads its pictures through the picture cache, works the spring, and paints the layers and the veil over the card the room stands in as far as the card lets
@@ -460,17 +602,21 @@ fn layer(frame: Frame, heard: Rc<Heard>, state: Rc<RefCell<State>>, view: WeakEn
                 still: frame.still,
                 calm: frame.calm,
                 now: rhythm::clock(cx),
+                runs: frame.runs,
+                pixels: window.scale_factor(),
             };
             let Some(output) = state.borrow_mut().frame(&input) else {
                 // Nothing to show yet: the pictures are being read (the window is told when they are), or none of them can be.
                 backdrops::forget();
                 return;
             };
-            paint(&output, card, radius, &frame.theme, bounds, window);
-            if !frame.still && !output.settled {
-                heard.settle(&view, cx);
-            }
             probe::note(MARK, bounds);
+            // The next frame: the spring's, a thirtieth of a second on while it is still on its way, and the scene's own motion's, where some layer's pose is due to show a step. None of either: none is asked for.
+            let spring = if frame.still || output.settled { None } else { Some(1.0 / rhythm::FOLLOW_A_SECOND as f32) };
+            let next = match (spring, output.wait) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
             #[cfg(test)]
             {
                 LAST.with(|last| {
@@ -486,9 +632,18 @@ fn layer(frame: Frame, heard: Rc<Heard>, state: Rc<RefCell<State>>, view: WeakEn
                         awake: frame.awake,
                         pointer,
                         still: frame.still,
+                        wait: output.wait,
                     })
                 });
                 backdrops::FRAMES.with(|frames| frames.set(frames.get() + 1));
+            }
+            if frame.split {
+                state.borrow_mut().drawn = Some(Rc::new(Drawn { output, card, radius, theme: frame.theme }));
+            } else {
+                paint(&output, card, radius, &frame.theme, bounds, window);
+            }
+            if let Some(wait) = next {
+                heard.settle_in(&view, cx, Duration::from_secs_f32(wait));
             }
         },
     )
@@ -497,6 +652,59 @@ fn layer(frame: Frame, heard: Rc<Heard>, state: Rc<RefCell<State>>, view: WeakEn
     .left_0()
     .size_full()
     .into_any_element()
+}
+
+/// The element of one layer of a scene that is painted by a canvas for each layer: its own opacity (the pose's, as the scene's clock gave it when the Thread was built) and a canvas that paints the
+/// picture where the last frame of `layer` placed it. It stands over the layers before it and under the ones after.
+fn moving_layer(index: usize, opacity: f32, state: Rc<RefCell<State>>) -> AnyElement {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .opacity(opacity)
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, (), window, _| {
+                    let Some(drawn) = state.borrow().drawn.clone() else { return };
+                    if shown_of(&drawn.output) < MIN_ALPHA {
+                        return;
+                    }
+                    if let Some(placed) = drawn.output.placed.iter().find(|placed| placed.index == index) {
+                        paint_picture(placed, drawn.card, drawn.radius, bounds, window);
+                    }
+                },
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
+        .into_any_element()
+}
+
+/// The veil of a scene that is painted by a canvas for each layer: over all the layers, in the pane's colour, as `paint` lays it.
+fn veil(state: Rc<RefCell<State>>) -> AnyElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| {
+            let Some(drawn) = state.borrow().drawn.clone() else { return };
+            paint_veil(&drawn.output, drawn.card, drawn.radius, &drawn.theme, bounds, window);
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
+/// Whether the scene's own clock runs in a frame, and so whether the scene asks for frames at all: the window may move (`still` is false), the scene has a layer that moves and the person has not turned it
+/// off, the pane may move (`keyed`: the window in front, the keyboard here) and the room is the empty Thread (`calm` is 0: a conversation, a state or a sheet over the pane, and a background on its way out stand
+/// the scene still). Where it does not run the scene is drawn as it was composed and nothing is asked of the window.
+pub fn clock_runs(scene: &SceneData, still: bool, keyed: bool, calm: Option<f32>) -> bool {
+    !still && keyed && scene.moves() && matches!(calm, Some(at) if at <= 0.0)
 }
 
 /// The layers of a plugin's scene for the frame the room's clock gave `shown` (none: the window may not move, so the picture is the still one, if the room is one that has it). `on` is whether this frame
@@ -511,6 +719,22 @@ pub fn layers(view: &mut ChatView, scene: Arc<SceneData>, on: bool, calm: Option
     }
     let Some((fade, moment)) = backdrops::clock_of(view, on, keyed, shown) else { return Vec::new() };
     let follows = keyed && !still && scene.travels();
-    let frame = Frame { scene, theme: view.theme, awake: moment.lit, fade, calm, follows, still };
-    vec![layer(frame, view.glyphs.heard(), view.glyphs.scene(), cx.entity().downgrade())]
+    // The scene's own motion: it runs where the window may move and the scene has a layer that does; its clock runs in the empty room while the pane may move (a conversation, or a window behind another,
+    // stands the scene still), and where it does not run nothing asks for a frame.
+    let animated = !still && scene.moves();
+    let runs = clock_runs(&scene, still, keyed, calm);
+    let split = scene.blends();
+    let state = view.glyphs.scene();
+    let poses = if split { state.borrow_mut().poses(&scene, animated, runs, rhythm::clock(cx)) } else { Vec::new() };
+    let frame = Frame { scene, theme: view.theme, awake: moment.lit, fade, calm, follows, still, runs, split };
+    let mut elements = vec![layer(frame, view.glyphs.heard(), state.clone(), cx.entity().downgrade())];
+    if split {
+        elements.extend(poses.iter().enumerate().filter(|(_, pose)| pose.opacity >= MIN_ALPHA).map(|(index, pose)| moving_layer(index, pose.opacity, state.clone())));
+        elements.push(veil(state));
+    }
+    elements
 }
+
+#[cfg(test)]
+#[path = "scene_paint_motion_tests.rs"]
+mod motion_tests;
