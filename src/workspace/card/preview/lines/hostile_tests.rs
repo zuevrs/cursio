@@ -4,16 +4,16 @@
 use super::*;
 use crate::testkit::hostile;
 
-/// The 23 languages that are told apart, by the words that a fence names them with.
+/// The 34 languages that are told apart, by the words that a fence names them with.
 fn languages() -> Vec<Lang> {
     let all: Vec<_> = [
         "rust", "js", "ts", "json", "toml", "yaml", "python", "sh", "console", "go", "c", "cpp", "java", "kotlin", "swift", "html", "css", "sql", "diff",
-        "dockerfile", "ruby", "lua", "md",
+        "dockerfile", "ruby", "lua", "md", "powershell", "protobuf", "scala", "groovy", "gradle", "cmake", "ini", "properties", "r", "perl", "latex",
     ]
     .into_iter()
     .filter_map(Lang::from_fence)
     .collect();
-    assert_eq!(all.len(), 23, "a language was left out");
+    assert_eq!(all.len(), 34, "a language was left out");
     all
 }
 

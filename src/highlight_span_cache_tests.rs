@@ -54,7 +54,7 @@ fn a_line_that_ends_in_plain_code_is_still_kept_and_given_to_both_callers() {
 }
 
 /// Every language that is told apart.
-const LANGS: [Lang; 23] = [
+const LANGS: [Lang; 34] = [
     Lang::Rust,
     Lang::JavaScript,
     Lang::TypeScript,
@@ -78,6 +78,17 @@ const LANGS: [Lang; 23] = [
     Lang::Ruby,
     Lang::Lua,
     Lang::Markdown,
+    Lang::PowerShell,
+    Lang::Protobuf,
+    Lang::Scala,
+    Lang::Groovy,
+    Lang::Gradle,
+    Lang::CMake,
+    Lang::Ini,
+    Lang::Properties,
+    Lang::R,
+    Lang::Perl,
+    Lang::Latex,
 ];
 
 #[test]
