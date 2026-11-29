@@ -108,16 +108,30 @@ pub(in crate::acp) fn make_ready_telling(w: &Where, command: &[String], err: &mu
         Ready::Direct(_) => quiet.over(true, None),
         Ready::Npx { why } => quiet.over(false, why.as_deref()),
         Ready::Own => quiet.over(false, None),
-        // The line says why the agent will not start, in the words of what failed; the list that this serves goes on to ask the agent, which says nothing of it.
-        Ready::Stopped(stopped) => quiet.over(false, Some(&stopped.failed.words)),
+        // The count ends here and says nothing more: the reason is a line of its own, said once by what ends on it (`ready_or_over`).
+        Ready::Stopped(_) => quiet.over(false, None),
     }
     ready
 }
 
+/// `make_ready_telling` for the list: `Some(code)` is the end of it. The install failed for a cause that `npx` would meet again (a network that re-signs what it carries, no network, a
+/// proxy that wants a sign-in, a registry that refuses, a disk that is full), and going on to the agent would only wait more than a minute for `npx` to say the same or nothing. The reason
+/// is on the error output, once, as a line of the list's own (`cursio: acp --list: `, which the window that asked takes off when it shows the last line of it as the reason) in the words
+/// that a Thread's own start ends with for it (`direct::stopped_events`), and nothing is started.
+pub(in crate::acp) fn ready_or_over(w: &Where, command: &[String], err: &mut dyn Write, tty: bool, from: u32) -> Option<i32> {
+    match make_ready_telling(w, command, err, tty, from) {
+        Ready::Stopped(stopped) => {
+            let _ = writeln!(err, "cursio: acp --list: {}", plain(&stopped.failed.words));
+            Some(1)
+        }
+        _ => None,
+    }
+}
+
 /// What `cursio acp --list` does before it starts the agent: the adapter that is not on this computer yet is put there, with the quiet line on
-/// the error output for the person who waits. The agent then starts from the adapter's folder, as it does for a Thread.
-pub(in crate::acp) fn make_ready_on_stderr(command: &[String]) {
-    make_ready_telling(&Where::here(), command, &mut std::io::stderr(), stderr_is_a_screen(), adapters::COUNT_FROM);
+/// the error output for the person who waits. The agent then starts from the adapter's folder, as it does for a Thread; `Some(code)` says that the list ends without it (`ready_or_over`).
+pub(in crate::acp) fn make_ready_on_stderr(command: &[String]) -> Option<i32> {
+    ready_or_over(&Where::here(), command, &mut std::io::stderr(), stderr_is_a_screen(), adapters::COUNT_FROM)
 }
 
 #[cfg(test)]
@@ -339,6 +353,70 @@ exit 3
         assert!(matches!(make_ready_telling(&w, &command, &mut again, false, adapters::COUNT_FROM), Ready::Direct(_)));
         assert!(again.is_empty(), "{:?}", said(&again));
         assert_eq!(std::fs::read_to_string(bin.join("log")).unwrap_or_default().lines().count(), asked);
+    }
+
+    /// A stand-in `npm` whose install ends in the lines that a real npm printed for a failure (without their `npm error ` prefix), and one line of `log` for each call.
+    #[cfg(unix)]
+    fn npm_that_fails(lines: &[&str]) -> String {
+        let said: String = lines.iter().map(|line| format!("echo 'npm error {line}' >&2\n")).collect();
+        format!("#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/log\"\n{said}exit 1\n")
+    }
+
+    /// A computer of stand-ins: one folder with `npx`, `node` and the `npm` that is given, and a folder of the adapters.
+    #[cfg(unix)]
+    fn machine(name: &str, npm: &str) -> (Scratch, Where) {
+        let root = Scratch::new(name);
+        root.create();
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        for program in ["npx", "node"] {
+            stage::executable(&bin.join(program), "#!/bin/sh\nexit 0\n");
+        }
+        stage::executable(&bin.join("npm"), npm);
+        let w = Where { home: root.join("adapters"), path: bin.into() };
+        (root, w)
+    }
+
+    #[cfg(unix)]
+    fn claude_line() -> Vec<String> {
+        ["npx", "-y", "@agentclientprotocol/claude-agent-acp"].map(str::to_string).to_vec()
+    }
+
+    /// Where the list went on from a failed install to the agent, `npx` met the same certificate, waited about 72 seconds, and said nothing of why.
+    #[cfg(unix)]
+    #[test]
+    fn an_install_that_fails_for_the_network_ends_the_list_at_once_with_the_reason_said_once() {
+        let certificate = ["code UNABLE_TO_VERIFY_LEAF_SIGNATURE", "errno UNABLE_TO_VERIFY_LEAF_SIGNATURE", "request to https://registry.npmjs.org/x failed, reason: unable to verify the first certificate"];
+        let (root, w) = machine("quiet-install-fails", &npm_that_fails(&certificate));
+        let mut err = Vec::new();
+        let begun = Instant::now();
+        let code = ready_or_over(&w, &claude_line(), &mut err, false, adapters::COUNT_FROM);
+        assert_eq!(code, Some(1), "the list ends here: the agent is not started to wait for an `npx` that meets the same thing ({:?})", said(&err));
+        assert!(begun.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "the end is at once");
+        let text = said(&err);
+        assert_eq!(text.lines().count(), 1, "the reason is said once: {text:?}");
+        assert!(text.starts_with("cursio: acp --list: npm could not install @agentclientprotocol/claude-agent-acp: "), "the list's own line, in the words of a Thread's own start that stops for it: {text:?}");
+        assert!(text.contains("unable to verify the first certificate"), "the reason is npm's own: {text:?}");
+        let log = std::fs::read_to_string(root.join("bin/log")).unwrap_or_default();
+        assert_eq!(log.lines().filter(|line| line.starts_with("install")).count(), 1, "one try and no second one: {log:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_install_that_worked_a_cause_npx_may_not_meet_and_a_program_that_is_no_adapter_go_on_to_the_agent() {
+        // An install that worked: the adapter is on this computer, and nothing is said of a quick one.
+        let (root, w) = machine("quiet-install-works", NPM);
+        std::fs::write(root.join("bin/go"), "").unwrap();
+        let mut err = Vec::new();
+        assert_eq!(ready_or_over(&w, &claude_line(), &mut err, false, adapters::COUNT_FROM), None);
+        assert!(err.is_empty(), "{:?}", said(&err));
+        // A folder that may not be written is no cause of the network or of the disk: the line stays as it was given, and the agent is started as it always was.
+        let (_root, w) = machine("quiet-install-no-right", &npm_that_fails(&["code EACCES", "syscall mkdir", "errno -13"]));
+        assert_eq!(ready_or_over(&w, &claude_line(), &mut Vec::new(), false, adapters::COUNT_FROM), None);
+        // Not an adapter from a package: the program is the agent's own, and npm is not asked.
+        let own: Vec<String> = ["sh", "-c", "exit 0"].map(str::to_string).to_vec();
+        assert_eq!(ready_or_over(&w, &own, &mut err, false, adapters::COUNT_FROM), None);
+        assert!(err.is_empty(), "{:?}", said(&err));
     }
 
     #[test]
