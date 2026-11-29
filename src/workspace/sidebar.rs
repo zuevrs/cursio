@@ -347,11 +347,29 @@ pub(super) struct Sway {
     /// the list is off. Where the window changes size in that frame, or is made to change by the list, the room the panes have goes with the window and is a width that they had neither before nor
     /// after (a Thread read half way up would lose its place in it), so those moves keep the route that asks nothing of their width.
     glides: bool,
+    /// How much of the list's column was in the window in the frame before the move began: all of it (1) where the list was in the layout, none (0) where it was away, and between the two where a
+    /// move that this one cuts short had taken it. The column goes from there to all of it (a list that comes) or to none of it (one that goes) on the panes' edge's own curve and time (`column_at`).
+    column_from: f32,
     serial: u64,
     since: Instant,
 }
 
-/// How far the contents of the sidebar slide as they come or go.
+impl Sway {
+    /// How far on its time the move is `now`, from 0 to 1.
+    fn done_at(&self, now: Instant) -> f32 {
+        (now.saturating_duration_since(self.since).as_secs_f32() / widgets::MOTION.as_secs_f32()).min(1.0)
+    }
+
+    /// How much of the list's column is in the window `now`: the share of its width that is on this side of the window's edge, 1 where all of it is. It goes from `column_from` to all of it
+    /// (a list that comes) or to none of it (one that goes) by `sway_offset`, as the left edge of the panes goes from `edge_from` to `edge_to` (`folding_area`), and counts the time from the
+    /// same moment (`since`), so that in every frame the column's right edge and that edge are at the same share of their ways: the rows are never past the ground that the list has.
+    fn column_at(&self, now: Instant) -> f32 {
+        let end = if self.to > 0.0 { 1.0 } else { 0.0 };
+        end + sway_offset(self.column_from, end, self.done_at(now))
+    }
+}
+
+/// How far the contents of a list at the right slide as it comes or goes (`sidebar_look`).
 const SLIDE: f32 = 12.0;
 
 /// How long after the move of the panes' edge the programs are still held back from a size: the grid of a pane takes a new width at most once in 140 ms while the edge is on its way, and the last
@@ -365,8 +383,9 @@ pub(super) fn sway_offset(from: f32, to: f32, done: f32) -> f32 {
     (from - to) * (1.0 - widgets::list_way(done))
 }
 
-/// How clear the contents of the sidebar are, and how far to the left of their place, when `done` of its time is done:
-/// they fade and slide a little, in as it comes and out as it goes, the fade and the slide on the list's one curve.
+/// How clear the contents of the sidebar are, and how far outside their place, when `done` of its time is done: they fade and slide a little, in as it comes and out as it goes, the fade and the
+/// slide on the list's one curve. Only a list at the RIGHT has this: it moves none of the panes' edges, so no ground goes with its rows. A list at the left slides its whole column with the
+/// panes' left edge instead (`Sway::column_at`), so that its rows and the ground that they lie on are one thing (his A1163g).
 pub(super) fn sidebar_look(coming: bool, done: f32) -> (f32, f32) {
     let way = widgets::list_way(if coming { done } else { 1.0 - done });
     // Natural's way goes a hair past the end: the contents slide by it, but they are never clearer than clear.
@@ -1163,9 +1182,12 @@ impl Workspace {
         let on_its_way = self.sidebar.sway.map_or(0.0, |sway| {
             sway_offset(sway.edge_from, sway.edge_to, (now.saturating_duration_since(sway.since).as_secs_f32() / widgets::MOTION.as_secs_f32()).min(1.0))
         });
+        // The same for the list's own column: how much of it the frame before drew (a move that is cut short has taken it as far as its own curve says now). A move that is over, or one of the
+        // other kind (the glide was off when the list last came or went), says nothing: the column was where the list was, all of it in the layout and none of it away.
+        let column_from = self.sidebar.sway.filter(|sway| (sway.to > 0.0) == (before > 0.0)).map_or(if before > 0.0 { 1.0 } else { 0.0 }, |sway| sway.column_at(now));
         self.sidebar.swayed += 1;
         let glides = !self.config.window_follows_list && (self.sidebar.window_now - window_before).abs() < 0.5;
-        self.sidebar.sway = Some(Sway { from: before, to: width, edge_from: edge_before + on_its_way, edge_to: panes_left, glides, serial: self.sidebar.swayed, since: now });
+        self.sidebar.sway = Some(Sway { from: before, to: width, edge_from: edge_before + on_its_way, edge_to: panes_left, glides, column_from, serial: self.sidebar.swayed, since: now });
         if self.panes_glide() {
             self.hold_program_sizes(true, cx);
         }
@@ -2229,15 +2251,29 @@ impl Workspace {
 
     /// The sidebar: the head over a list of the machines and their tabs, and under it the foot with the filter's funnel and the way to a new tab. It takes the
     /// left of the window from top to bottom, so that the traffic lights are on it.
+    ///
+    /// While a list at the left comes or goes, its column slides into or out of the window with the panes' left edge: its right edge is at the same share of its way as that edge is of its own in
+    /// every frame (`Sway::column_at`: the one curve of `sway_offset`, counted from the one moment `Sway::since`). So the ground that the list has, which is what lies at the left of the first card, and
+    /// its rows are one thing: no row is outside the ground, and the ground is not gone while a row shows (his A1163g). The contents used to fade on the curve turned round and slide twelve points
+    /// while the column stayed whole over the panes, so the card's edge went past them. A list at the right moves none of the panes' edges, so it has no ground to go with and keeps that fade.
     pub(super) fn render_sidebar(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let bar = self.side_column(width, false, window, cx);
-        match self.sidebar.sway.filter(|_| widgets::moves()) {
+        // A list is in the layout in this frame or only drawn for the moment that it takes to go. The move that tells where its column is is the one of that kind: an older one of the other kind
+        // (the glide was off when the list last came or went) has long been over, and the list stands where it is.
+        let in_layout = self.sidebar.laid.is_some_and(|laid| laid > 0.0);
+        let now = widgets::now();
+        match self.sidebar.sway.filter(|sway| widgets::moves() && (sway.to > 0.0) == in_layout) {
             Some(sway) => {
                 let right = self.list_at_right();
                 widgets::eased(true, bar, ("sidebar-fades", sway.serial), widgets::MOTION, move |bar, done| {
-                    let (clear, shift) = sidebar_look(sway.to > 0.0, done);
-                    // The shift is how far outside its own edge the contents are: to the left of the left edge, to the right of the right one.
-                    if right { bar.opacity(clear).right(px(shift)) } else { bar.opacity(clear).left(px(shift)) }
+                    if right {
+                        // The shift is how far outside its own edge the contents are, to the right of the right edge.
+                        let (clear, shift) = sidebar_look(sway.to > 0.0, done);
+                        bar.opacity(clear).right(px(shift))
+                    } else {
+                        // The part of the column that is not in the window is to the left of the window's edge, so its right edge is where the share that is in the window puts it.
+                        bar.left(px((sway.column_at(now) - 1.0) * width))
+                    }
                 })
             }
             None => bar.into_any_element(),
@@ -3856,6 +3892,28 @@ mod tests {
                 last = off;
             }
             assert!((sway_offset(from, to, 0.5).abs() - 240.0 * (1.0 - half)).abs() < 1e-3);
+        }
+    }
+
+    /// The column of a list at the left and the panes' left edge are at the same share of their ways at every step (his A1163g): the one curve, counted from the one moment, for a list that comes
+    /// or goes from rest and for one that cuts a move short, whatever the places at the two ends are (the panes begin the gutter from the window's edge where no list is, and after the panel of
+    /// the Sessions where one is open). The rows of the column are never past the ground that the list has because of this, which the window test reads.
+    #[test]
+    fn the_column_and_the_panes_edge_are_at_the_same_share_of_their_ways_at_every_step() {
+        // (the width the list goes to, how much of the column was in the window, where the panes' edge was and where it ends)
+        for (to, column_from, edge_from, edge_to) in [(0.0, 1.0, 260.0, 8.0), (260.0, 0.0, 8.0, 260.0), (0.0, 0.4, 150.0, 8.0), (260.0, 0.7, 120.0, 260.0), (0.0, 1.0, 560.0, 300.0)] {
+            let since = Instant::now();
+            let sway = Sway { from: 260.0 - to, to, edge_from, edge_to, glides: true, column_from, serial: 1, since };
+            let end = if to > 0.0 { 1.0 } else { 0.0 };
+            assert_eq!(sway.column_at(since), column_from, "the column begins where the frame before drew it");
+            assert_eq!(sway.column_at(since + widgets::MOTION), end, "and ends where the list is");
+            for step in 0..=20 {
+                let done = step as f32 / 20.0;
+                let now = since + Duration::from_secs_f32(widgets::MOTION.as_secs_f32() * done);
+                let column = (sway.column_at(now) - column_from) / (end - column_from);
+                let edge = 1.0 - sway_offset(edge_from, edge_to, done) / (edge_from - edge_to);
+                assert!((column - edge).abs() < 1e-3, "{edge_from} to {edge_to} at {done}: the column has done {column} of its way and the panes' edge {edge}");
+            }
         }
     }
 

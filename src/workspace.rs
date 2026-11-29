@@ -801,6 +801,9 @@ mod sidebar_edge_away_tests;
 // The same drawer on the Glass: it lays no fill, the layer under its strip is cut away, and the strip reads what the list reads over any desktop (his A1037c).
 #[cfg(all(test, feature = "offscreen"))]
 mod sidebar_hide_glass_tests;
+// The list's ground leaves with its rows and comes back with them: at seven moments of the move no row is outside the ground (his A1163g).
+#[cfg(all(test, feature = "offscreen"))]
+mod sidebar_glide_edges_tests;
 // The door of the `+` button: a right press on it ends with Customize view, under the other kind of new tab (`build129`, t1).
 #[cfg(all(test, feature = "offscreen"))]
 mod plus_door_tests;
