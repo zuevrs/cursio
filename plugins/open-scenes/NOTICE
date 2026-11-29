@@ -13,8 +13,9 @@ What was changed (section 4(b) of the licence):
 
   - Each of their scenes is a TypeScript function that returns an SVG whose motion is CSS. Here each function was run once, the SVG was settled at its first frame (at rest, in the colours
     of one look of the window), rendered at 1920 by 1080 and written as WebP pictures. None of their code is in this folder or runs in Cursio: the window moves the pictures.
-  - Each scene was cut into two or three layers where its parts are clearly far and near, so that the layers move against one another with the pointer. The cuts are in
-    tools/render_open_scenes.py, with what each layer holds.
+  - Each scene was cut into layers (at most eight) where its parts are far and near and where a part moves on its own, so that the layers move against one another with the pointer and each part that
+    moves has a table of motion: a loop of a few keys, each a shift and an opacity, of Cursio's own numbers, written from what their stylesheet does to the same elements. The cuts and the tables are in
+    tools/open_scenes_table.py, with what each layer holds.
   - The tool that does it, tools/render_open_scenes.py, is Cursio's own. It reads their files from a folder that is not part of this one, and it copies none of them.
 
 The licence text, as it came, is the file LICENSE. The scenes of this plugin stay under it; the rest of Cursio is under its own licence (see NOTICES.md at the root of the repository).

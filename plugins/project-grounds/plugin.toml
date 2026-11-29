@@ -1,7 +1,7 @@
 id = "project-grounds"
 name = "Project Grounds"
-version = "0.3.0"
-description = "Twelve painted scenes for behind the Thread, each in three layers that drift as the pointer moves"
+version = "0.4.0"
+description = "Twelve painted scenes for behind the Thread, each in three layers that drift slowly on their own and as the pointer moves; each can wear an effect of the field of letters"
 kind = "luau"
 capabilities = ["places"]
 
@@ -17,8 +17,42 @@ kind = "choice"
 default = "normal"
 choices = ["off", "subtle", "normal", "deep"]
 
+# The row `Scene motion`: how fast the far and the near layer drift on their own. Normal is the pace the tables of `motion` below give, Calm half of it (every loop twice as long), and Off leaves every layer
+# where it lies at rest, as a window that asked for less motion does. The window answers the row itself; this plugin has no program for it.
+[[settings]]
+key = "motion"
+label = "Scene Motion"
+kind = "choice"
+default = "normal"
+choices = ["off", "calm", "normal"]
+
+# The rows `Scene effect`, `Effect strength` and `Characters`: a look of the field of letters that the window draws over the picture of the scene, made of the picture itself and fading from the top, where
+# the reading column stands. The strength is how much of the effect is mixed into the picture, and the characters are how many letters the ascii look draws. The window answers them itself, too.
+[[settings]]
+key = "effect"
+label = "Scene Effect"
+kind = "choice"
+default = "none"
+choices = ["none", "dither", "ascii", "halftone", "scanlines"]
+
+[[settings]]
+key = "effect_strength"
+label = "Effect Strength"
+kind = "choice"
+default = "medium"
+choices = ["subtle", "medium", "strong"]
+
+[[settings]]
+key = "effect_characters"
+label = "Characters"
+kind = "choice"
+default = "medium"
+choices = ["sparse", "medium", "dense"]
+
 # Each scene is a sky, a far layer and a near one, from the back to the front. `parallax` is how far a layer of depth 1 would move, in points, with the pointer at the edge of the room,
 # and each layer moves its `depth` of that: the sky least and the near edge most. A number below zero moves them against the pointer, as the view from a window does.
+# The far and the near layer also drift by their own `motion`: a slow loop of a few minutes back and forth across the scene, a few tens of pixels in all. Each holds a `bleed` of a twentieth of the window more
+# picture on each side (the edge of the picture carried outward), so that the drift never shows an edge; the sky stands.
 
 [[backgrounds]]
 id = "dawn"
@@ -32,10 +66,14 @@ depth = 0.2
 [[backgrounds.layers]]
 picture = "img/dawn-far.png"
 depth = 0.5
+bleed = 0.05
+motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
 
 [[backgrounds.layers]]
 picture = "img/dawn-near.png"
 depth = 0.8
+bleed = 0.05
+motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
 
 [[backgrounds]]
 id = "dusk"
@@ -49,10 +87,14 @@ depth = 0.2
 [[backgrounds.layers]]
 picture = "img/dusk-far.png"
 depth = 0.5
+bleed = 0.05
+motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
 
 [[backgrounds.layers]]
 picture = "img/dusk-near.png"
 depth = 0.8
+bleed = 0.05
+motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
 
 [[backgrounds]]
 id = "night"
@@ -66,10 +108,14 @@ depth = 0.2
 [[backgrounds.layers]]
 picture = "img/night-far.png"
 depth = 0.5
+bleed = 0.05
+motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
 
 [[backgrounds.layers]]
 picture = "img/night-near.png"
 depth = 0.8
+bleed = 0.05
+motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
 
 [[backgrounds]]
 id = "paper"
@@ -83,10 +129,14 @@ depth = 0.2
 [[backgrounds.layers]]
 picture = "img/paper-far.webp"
 depth = 0.5
+bleed = 0.05
+motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
 
 [[backgrounds.layers]]
 picture = "img/paper-near.webp"
 depth = 0.8
+bleed = 0.05
+motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
 
 [[backgrounds]]
 id = "fjord"
@@ -100,10 +150,14 @@ depth = 0.2
 [[backgrounds.layers]]
 picture = "img/fjord-far.png"
 depth = 0.5
+bleed = 0.05
+motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
 
 [[backgrounds.layers]]
 picture = "img/fjord-near.png"
 depth = 0.8
+bleed = 0.05
+motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
 
 [[backgrounds]]
 id = "dunes"
@@ -117,10 +171,14 @@ depth = 0.2
 [[backgrounds.layers]]
 picture = "img/dunes-far.webp"
 depth = 0.5
+bleed = 0.05
+motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
 
 [[backgrounds.layers]]
 picture = "img/dunes-near.webp"
 depth = 0.8
+bleed = 0.05
+motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
 
 [[backgrounds]]
 id = "harbor"
@@ -134,10 +192,14 @@ depth = 0.2
 [[backgrounds.layers]]
 picture = "img/harbor-far.png"
 depth = 0.5
+bleed = 0.05
+motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
 
 [[backgrounds.layers]]
 picture = "img/harbor-near.png"
 depth = 0.8
+bleed = 0.05
+motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
 
 [[backgrounds]]
 id = "forest"
@@ -151,10 +213,14 @@ depth = 0.2
 [[backgrounds.layers]]
 picture = "img/forest-far.png"
 depth = 0.5
+bleed = 0.05
+motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
 
 [[backgrounds.layers]]
 picture = "img/forest-near.png"
 depth = 0.8
+bleed = 0.05
+motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
 
 [[backgrounds]]
 id = "inkwash"
@@ -168,10 +234,14 @@ depth = 0.2
 [[backgrounds.layers]]
 picture = "img/inkwash-far.webp"
 depth = 0.5
+bleed = 0.05
+motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
 
 [[backgrounds.layers]]
 picture = "img/inkwash-near.webp"
 depth = 0.8
+bleed = 0.05
+motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
 
 [[backgrounds]]
 id = "cloudsea"
@@ -185,10 +255,14 @@ depth = 0.2
 [[backgrounds.layers]]
 picture = "img/cloudsea-far.webp"
 depth = 0.5
+bleed = 0.05
+motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
 
 [[backgrounds.layers]]
 picture = "img/cloudsea-near.webp"
 depth = 0.8
+bleed = 0.05
+motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
 
 [[backgrounds]]
 id = "lanterns"
@@ -202,10 +276,14 @@ depth = 0.2
 [[backgrounds.layers]]
 picture = "img/lanterns-far.webp"
 depth = 0.5
+bleed = 0.05
+motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
 
 [[backgrounds.layers]]
 picture = "img/lanterns-near.webp"
 depth = 0.8
+bleed = 0.05
+motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
 
 [[backgrounds]]
 id = "city"
@@ -219,7 +297,11 @@ depth = 0.2
 [[backgrounds.layers]]
 picture = "img/city-far.webp"
 depth = 0.5
+bleed = 0.05
+motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
 
 [[backgrounds.layers]]
 picture = "img/city-near.webp"
 depth = 0.8
+bleed = 0.05
+motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }

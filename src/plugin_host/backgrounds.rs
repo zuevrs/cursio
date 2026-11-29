@@ -120,6 +120,16 @@ pub(super) fn check(manifest: &PluginManifest, raw: &str) -> Result<(), String> 
                     return Err(format!("line {at}: background `{}`: picture `{}` has an opacity of {opacity}, which must be from 0 to 1", spec.id, shown(&layer.picture, 60)));
                 }
             }
+            if let Some(bleed) = layer.bleed {
+                if !bleed.is_finite() || !(0.0..=crate::plugin_proto::MAX_BLEED).contains(&bleed) {
+                    return Err(format!(
+                        "line {at}: background `{}`: picture `{}` has a bleed of {bleed}, which must be from 0 to {}",
+                        spec.id,
+                        shown(&layer.picture, 60),
+                        crate::plugin_proto::MAX_BLEED
+                    ));
+                }
+            }
             if let Some(problem) = layer.motion.as_ref().and_then(|motion| motion.problem(layer.opacity.unwrap_or(1.0))) {
                 return Err(format!("line {at}: background `{}`: the motion of picture `{}` {problem}", spec.id, shown(&layer.picture, 60)));
             }
