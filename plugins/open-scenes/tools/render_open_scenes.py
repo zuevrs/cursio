@@ -366,7 +366,7 @@ class Part:
     widen: float = 1.0  # the factor that the width of every stroke is multiplied by
     kind: str = ""  # drift, sway, twinkle, pulse, steps or crossing: what the motion is, for the table `--motion` writes
     what: str = ""  # what moves, in a few words
-    anim: tuple = ()  # the names of their keyframes (or of the rule) that the table follows, to find the line of their source
+    anim: tuple = ()  # the names of their keyframes (or of the rule) that the table follows, to find the line of their source, or `file.ts:line` where the name is built by a template
     like: str = ""  # the name of another layer of the scene whose elements this one draws again, in its own way (wider strokes): it claims none of its own
 
 
@@ -723,6 +723,8 @@ def source_line(src, scene, names):
     path = src / "hooks" / "scenes" / scene.file
     lines = path.read_text().splitlines()
     for name in names:
+        if re.fullmatch(r"[\w.-]+\.ts:\d+", name):
+            return name  # a stylesheet that their TypeScript builds from a template has no name to look for: the table says the line
         word = re.escape(name)
         for pattern in (rf"@keyframes\s+{word}\b", rf"animation(-name)?\s*:\s*{word}\b", rf"name:\s*'{word}'", rf"\.{word}\b\s*\{{", rf"['\"`]{word}['\"`]", rf"\b{word}\b"):
             for at, line in enumerate(lines, 1):
