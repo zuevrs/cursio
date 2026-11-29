@@ -12,6 +12,8 @@
 //! it. A tab of an agent that told nothing and whose read gave none has no list to show and no list is made up: it has a quiet line that says why and what to do (`Entry::NoList`) over
 //! the one row `Continue with Codex`, and no field, there being nothing to search (`shows_field`; the owner's A986f: a field over one row read as models that did not load). The last tab
 //! is a `+`: the agents that wait for a sign-in, the Terminal and `Add an agent`, which are not tabs (the owner's A871: the row `All agents` said the tab row again and was the one door to them).
+//! Where the row has no room for a tab of every ready agent (`Tabs::fitted`: a tab is never narrower than its mark with a point of air at each side) the tail of the window's list has no tab and is
+//! the first rows of the `+` (`More::ready`), and a press on one goes on with that agent as a press on the row of its tab does (the owner's A1163f: with many agents ready the strip ran out of the card).
 
 use super::agent_list::{AgentList, AgentRow};
 use super::model_menu::{self, Part};
@@ -34,10 +36,29 @@ pub(super) const LIST_ROWS: usize = 7;
 pub(super) const LEAST_ROWS: usize = 3;
 /// How tall a tab is: a mark of a compact size with room for the pointer. `model_menu::tabs_view` draws the row with it and `newroom::menus::first_tabbed` counts it.
 pub(super) const TAB_BOX: f32 = 32.0;
+/// The mark that an agent's tab is drawn with (`model_menu::tabs_view`).
+pub(super) const TAB_MARK: f32 = 16.0;
+/// The gap between two tabs of the row.
+pub(super) const TAB_GAP: f32 = 2.0;
+/// The narrowest a tab is made where many agents are ready: its mark with a point of air at each side, so that the mark stays whole. A row never has more tabs than it holds at this width
+/// (`tabs_that_fit`): the agents that do not fit have no tab (`Tabs::fitted`).
+pub(super) const LEAST_TAB: f32 = TAB_MARK + 2.0;
 /// How tall a row of the list is with the gap that follows it (a row is `MENU_ROW`, and the gap of the list is 2).
 pub(super) const ROW_PITCH: f32 = crate::controls::MENU_ROW + 2.0;
 /// What the field's well takes of the head: its own height and the air over it and under it.
 pub(super) const WELL: f32 = model_search::FIELD + 2.0 * super::S1;
+
+/// How wide each of `count` tabs is drawn in a row `room` points wide: what the room has left after the gaps, shared by all of them, as wide as a tab is tall at most (`TAB_BOX`) and never
+/// narrower than `LEAST_TAB`. A row that has more tabs than `tabs_that_fit` says is wider than its room, and `Tabs::fitted` is what keeps the row to it.
+pub(super) fn tab_width(room: f32, count: usize) -> f32 {
+    let count = count.max(1) as f32;
+    ((room - TAB_GAP * (count - 1.0)) / count).clamp(LEAST_TAB, TAB_BOX)
+}
+
+/// How many tabs a row `room` points wide holds, every one of them at its narrowest (`LEAST_TAB`) with a gap between each two.
+fn tabs_that_fit(room: f32) -> usize {
+    ((room + TAB_GAP) / (LEAST_TAB + TAB_GAP)).floor().max(0.0) as usize
+}
 
 /// An agent of the row of tabs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,6 +98,9 @@ pub(super) enum Tab {
 /// What the `+` tab lists, from the window's list of agents.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct More {
+    /// The agents that are ready and have no tab because the row has no room for one (`Tabs::fitted`): the tail of the window's list, in its order. They are the first rows of the `+`, and a
+    /// press on one goes on with the agent as a press on its tab's row would (`Door::Ready`).
+    pub(super) ready: Vec<Who>,
     /// The agents that are here and have no tab because they are not ready: each with the quiet word that says why (`Sign in`, `Failed`).
     pub(super) waiting: Vec<(Who, String)>,
     /// The Thread has said nothing: the Terminal is a choice too (`AgentList::terminal`).
@@ -123,7 +147,7 @@ pub(super) fn tabs(list: &AgentList) -> Option<Tabs> {
     items.extend(agents.into_iter().map(Tab::Agent));
     items.push(Tab::More);
     let waiting = list.rows.iter().filter(|row| !(row.in_use || row.word.is_empty())).map(|row| (Who::of(row, false), row.word.clone())).collect();
-    let more = More { waiting, terminal: list.terminal, carries: list.carries.then(|| super::agent_list::foot_words(list.level)) };
+    let more = More { ready: Vec::new(), waiting, terminal: list.terminal, carries: list.carries.then(|| super::agent_list::foot_words(list.level)) };
     Some(Tabs { items, own: 1, more })
 }
 
@@ -137,9 +161,48 @@ impl Tabs {
         }
     }
 
-    /// The agents of the row, the Thread's own first.
+    /// The agents of the row, the Thread's own first, and then those that the row has no room for a tab of (`More::ready`): the star tab and the stars that stand frozen for an open menu
+    /// ask for every ready agent, whether or not it has a tab.
     pub(super) fn agents(&self) -> impl Iterator<Item = &Who> {
-        self.items.iter().filter_map(|tab| if let Tab::Agent(who) = tab { Some(who) } else { None })
+        self.items.iter().filter_map(|tab| if let Tab::Agent(who) = tab { Some(who) } else { None }).chain(self.more.ready.iter())
+    }
+
+    /// The row as it is drawn where it is `row` points wide, and where the tab that is lit (`lit`) stands in it. The row holds as many tabs as `tabs_that_fit` says, the star and the `+`
+    /// among them; where the ready agents are more than the places that are left, the TAIL of the window's list has no tab and is the first rows of the `+` (`More::ready`), in the order of the
+    /// list. The star, the `+`, the Thread's own agent and the lit tab never go (the tab that is lit is never the one that is cut) and the tabs that stay keep the order of the list. It is
+    /// asked of the plan with every agent (`tabs`); where all of them fit, the row is that plan as it is.
+    pub(super) fn fitted(&self, row: f32, lit: &Tab) -> (Tabs, usize) {
+        let lit_at = self.items.iter().position(|tab| tab == lit).unwrap_or(self.own);
+        let is_agent = |ix: usize| matches!(self.items.get(ix), Some(Tab::Agent(_)));
+        // The two that never go first, then the agents from the head of the list while the row has a place: the star's and the `+`'s are not among the places that agents have.
+        let mut stay: Vec<usize> = [self.own, lit_at].into_iter().filter(|&ix| is_agent(ix)).collect();
+        stay.dedup();
+        let places = tabs_that_fit(row).saturating_sub(2).max(stay.len());
+        for ix in (0..self.items.len()).filter(|&ix| is_agent(ix)) {
+            if stay.len() >= places {
+                break;
+            }
+            if !stay.contains(&ix) {
+                stay.push(ix);
+            }
+        }
+        let mut shown = Tabs { items: Vec::with_capacity(self.items.len()), own: self.own, more: self.more.clone() };
+        let mut at = lit_at;
+        for (ix, tab) in self.items.iter().enumerate() {
+            match tab {
+                Tab::Agent(who) if !stay.contains(&ix) => shown.more.ready.push(who.clone()),
+                _ => {
+                    if ix == self.own {
+                        shown.own = shown.items.len();
+                    }
+                    if ix == lit_at {
+                        at = shown.items.len();
+                    }
+                    shown.items.push(tab.clone());
+                }
+            }
+        }
+        (shown, at)
     }
 }
 
@@ -197,13 +260,16 @@ pub(super) enum Door {
     Terminal,
     /// The Agents page of Settings (`agent_list::ADD_AGENT`).
     Add,
+    /// An agent that is ready and has no tab because the row has no room for one (`More::ready`): a press goes on with it as a press on the row of its tab does (`Entry::Continue`), and not as
+    /// the door of an agent that waits for a sign-in does.
+    Ready(Who),
 }
 
 impl Door {
     /// What the window is told of a press on it (`ChatEvent::PickAgent`).
     pub(super) fn id(&self) -> String {
         match self {
-            Door::Agent { who, .. } => who.id.clone(),
+            Door::Agent { who, .. } | Door::Ready(who) => who.id.clone(),
             Door::Terminal => super::agent_list::TERMINAL.to_string(),
             Door::Add => super::agent_list::ADD_AGENT.to_string(),
         }
@@ -212,7 +278,7 @@ impl Door {
     /// The words a query is looked for in.
     fn words(&self) -> &str {
         match self {
-            Door::Agent { who, .. } => &who.name,
+            Door::Agent { who, .. } | Door::Ready(who) => &who.name,
             Door::Terminal => tr!("Terminal"),
             Door::Add => tr!("Add an agent"),
         }
@@ -315,11 +381,11 @@ fn other(who: &Who, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
     dated.into_iter().chain(first.into_iter().chain(rest).map(|row| Entry::Model(pick_of(who, row)))).collect()
 }
 
-/// What the `+` tab lists for `query`: the Terminal (for a Thread that has said nothing), the agents that wait for a sign-in, `Add an agent`, and under them the quiet line
-/// that says what a choice carries. A query keeps the rows whose words have all of its words.
+/// What the `+` tab lists for `query`: the ready agents that have no tab for want of room (first, in the order of the window's list), the Terminal (for a Thread that has said nothing), the
+/// agents that wait for a sign-in, `Add an agent`, and under them the quiet line that says what a choice carries. A query keeps the rows whose words have all of its words.
 fn doors(more: &More, query: &str) -> Vec<Entry> {
     let words = model_search::words_of(query);
-    let mut rows: Vec<Door> = Vec::new();
+    let mut rows: Vec<Door> = more.ready.iter().cloned().map(Door::Ready).collect();
     if more.terminal {
         rows.push(Door::Terminal);
     }
@@ -433,5 +499,7 @@ impl Wish {
     }
 }
 
+#[cfg(test)]
+mod fit_tests;
 #[cfg(test)]
 mod tests;
