@@ -976,12 +976,6 @@ impl Lock {
         Lock::take_with(home, name, progress, lock_patience())
     }
 
-    /// As `take`, and given up on after `wait` whatever the holder does (a test gives a short one).
-    #[cfg(test)]
-    fn take_within(home: &Path, name: &str, progress: &mut dyn FnMut(Duration), wait: Duration) -> Result<Lock, Failed> {
-        Lock::take_with(home, name, progress, Patience::flat(wait))
-    }
-
     /// As `take`, waiting as `patience` says: for the holder's install to end, while its folder grows (a slow line is waited for up to `patience.most`), and not for one that shows no
     /// sign of life for `patience.quiet`.
     fn take_with(home: &Path, name: &str, progress: &mut dyn FnMut(Duration), patience: Patience) -> Result<Lock, Failed> {
