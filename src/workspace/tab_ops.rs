@@ -956,10 +956,7 @@ impl Workspace {
         let said = if carried > 1 {
             tr_n!(carried, "Moved {n} tab to {name}", "Moved {n} tabs to {name}", name = name)
         } else {
-            let title = self.tabs.iter().position(|tab| tab.id == id).map(|ix| self.tab_label(ix, cx).0).unwrap_or_default();
-            let shown = crate::graphemes::head(&title, 28);
-            let tab = if shown.len() < title.len() { format!("{shown}\u{2026}") } else { title.clone() };
-            tr_f!("Moved {tab} to {name}", tab = tab, name = name)
+            tr_f!("Moved {tab} to {name}", tab = self.tab_named(id, cx), name = name)
         };
         self.drop_tab_on_project(id, root, cx);
         self.say_here(said, false, cx);
