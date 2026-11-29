@@ -3,22 +3,32 @@
 //! stand-in (`Stand`) that records what it was asked, so no test ends a real server, turns a real login item off or edits a real agent's file; the verbs that edit the agents'
 //! files are run for real against a home of their own by `agent_files_tests::removal_leaves_tests`. The step of the completions reads the environment (where `XDG_DATA_HOME`
 //! says the scripts are), so it is left out here and run there, in a child process that has a home of its own.
+//!
+//! For a Unix only, but the two tests of the words at the end of the file: the home that `world` makes holds the link of the command, which points at a program staged as a script
+//! (`#!/bin/sh`), and a Windows has no link of Cursio's (`the_command_link` says so and does nothing), so what these tests read is not there. What only they use goes out of a build
+//! for Windows with them, and `stays_tests` does the same for the two of its tests that are given their home by `world`.
 
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use std::cell::{Cell, RefCell};
+#[cfg(unix)]
 use std::io;
 
 /// A disk that is the real one for the folders of the test's home and has nothing else: `command_link::remove` looks in four places, and two of them are the machine's
 /// (`/usr/local/bin`, `/opt/homebrew/bin`), where a person's own link may stand.
+#[cfg(unix)]
 pub(super) struct Inside(pub PathBuf);
 
+#[cfg(unix)]
 impl Inside {
     fn inside(&self, path: &Path) -> bool {
         path.starts_with(&self.0)
     }
 }
 
+#[cfg(unix)]
 impl Disk for Inside {
     fn entry(&self, dir: &Path) -> Entry {
         if self.inside(dir) { RealDisk.entry(dir) } else { Entry::Nothing }
@@ -46,6 +56,7 @@ impl Disk for Inside {
 }
 
 /// What the stand-in of the machine was asked, and what it answers.
+#[cfg(unix)]
 pub(super) struct Stand {
     /// What happened, in order, each with whether the link of the command was there at that moment: the order of the steps is then told by what they saw.
     pub events: RefCell<Vec<String>>,
@@ -60,6 +71,7 @@ pub(super) struct Stand {
     pub end_fails: Option<&'static str>,
 }
 
+#[cfg(unix)]
 impl Stand {
     pub fn new(link: &Path) -> Stand {
         Stand {
@@ -85,6 +97,7 @@ impl Stand {
     }
 }
 
+#[cfg(unix)]
 impl Outside for Stand {
     fn zsh_folders(&self) -> Vec<PathBuf> {
         Vec::new()
@@ -126,6 +139,7 @@ impl Outside for Stand {
 
 /// A folder of the test with a home in it, the program of an app in `Applications` (a file that is never run), the link of the command in `~/.local/bin` that points to it, and
 /// the host that looks at these alone. Returns the folder (it is taken away when it is dropped), the host and the link.
+#[cfg(unix)]
 pub(super) fn world(name: &str) -> (Scratch, Host, PathBuf) {
     let scratch = Scratch::new(name);
     let folder = scratch.create().to_path_buf();
@@ -152,26 +166,33 @@ pub(super) fn world(name: &str) -> (Scratch, Host, PathBuf) {
 }
 
 /// The steps without the completions, which read the environment.
+#[cfg(unix)]
 fn steps() -> Vec<Step> {
     STEPS.iter().copied().filter(|step| step.how != "cursio completions uninstall").collect()
 }
 
+#[cfg(unix)]
 fn go(host: &Host, stand: &Stand, options: Options, input: &str) -> (i32, String) {
     let mut out = Vec::new();
     let code = run_steps(&steps(), host, stand, options, &mut input.as_bytes(), &mut out);
     (code, String::from_utf8(out).unwrap())
 }
 
+#[cfg(unix)]
 const DRY: Options = Options { dry: true, yes: false };
+#[cfg(unix)]
 const ASK: Options = Options { dry: false, yes: false };
+#[cfg(unix)]
 const YES: Options = Options { dry: false, yes: true };
 
+#[cfg(unix)]
 fn still_there(link: &Path) -> bool {
     std::fs::symlink_metadata(link).is_ok()
 }
 
 // ---- the plan, the question and the order -------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[test]
 fn the_plan_has_every_step_in_the_order_of_the_page_and_changes_nothing() {
     let (_scratch, host, link) = world("uninstall-plan");
@@ -206,6 +227,7 @@ fn the_plan_has_every_step_in_the_order_of_the_page_and_changes_nothing() {
     assert_eq!(first_run::read(&host.data), None, "a plan writes no mark");
 }
 
+#[cfg(unix)]
 #[test]
 fn without_yes_it_asks_once_and_anything_but_a_yes_changes_nothing() {
     for answer in ["n\n", "\n", "", "no\n", "maybe\n"] {
@@ -220,6 +242,7 @@ fn without_yes_it_asks_once_and_anything_but_a_yes_changes_nothing() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_plain_yes_goes_on_and_a_capital_one_too() {
     for answer in ["y\n", "yes\n", "Y\n", "YES\n"] {
@@ -232,6 +255,7 @@ fn a_plain_yes_goes_on_and_a_capital_one_too() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_yes_runs_the_steps_for_real_and_the_agents_come_before_the_link_the_login_item_and_the_server() {
     let (_scratch, host, link) = world("uninstall-order");
@@ -260,14 +284,17 @@ fn a_yes_runs_the_steps_for_real_and_the_agents_come_before_the_link_the_login_i
 }
 
 /// A reader that is never to be read: a script that says `--yes` is never asked a thing.
+#[cfg(unix)]
 struct Never;
 
+#[cfg(unix)]
 impl io::Read for Never {
     fn read(&mut self, _into: &mut [u8]) -> io::Result<usize> {
         panic!("`--yes` was asked a question");
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn yes_asks_nothing_and_shows_no_plan() {
     let (_scratch, host, link) = world("uninstall-script");
@@ -281,6 +308,7 @@ fn yes_asks_nothing_and_shows_no_plan() {
     assert!(!still_there(&link));
 }
 
+#[cfg(unix)]
 #[test]
 fn dry_run_wins_over_yes() {
     let (_scratch, host, link) = world("uninstall-dry-yes");
@@ -292,6 +320,7 @@ fn dry_run_wins_over_yes() {
 
 // ---- a step that cannot be done ---------------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[test]
 fn a_step_that_fails_says_why_and_every_other_step_still_runs() {
     let (_scratch, host, link) = world("uninstall-failed");
@@ -309,6 +338,7 @@ fn a_step_that_fails_says_why_and_every_other_step_still_runs() {
     assert!(said.contains("What stays."), "{said}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_that_goes_to_another_program_is_not_cursios_and_stays() {
     let (_scratch, host, link) = world("uninstall-stranger");
@@ -326,6 +356,7 @@ fn a_link_that_goes_to_another_program_is_not_cursios_and_stays() {
 
 // ---- the login item and the server -------------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[test]
 fn nothing_to_do_is_said_for_a_server_that_is_not_there_and_a_login_item_that_is_off() {
     let (_scratch, host, link) = world("uninstall-nothing");
@@ -342,6 +373,7 @@ fn nothing_to_do_is_said_for_a_server_that_is_not_there_and_a_login_item_that_is
     assert!(!stand.events.borrow().iter().any(|event| event.starts_with("end server") || event.starts_with("login item off")));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_login_item_that_macos_does_not_tell_of_is_left_to_the_person_with_the_place_to_look() {
     let (_scratch, host, link) = world("uninstall-login-unknown");
@@ -354,6 +386,7 @@ fn a_login_item_that_macos_does_not_tell_of_is_left_to_the_person_with_the_place
     assert!(!stand.events.borrow().iter().any(|event| event.starts_with("login item off")), "a login item that cannot be told of is not asked to change");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_login_item_that_is_waiting_for_approval_is_switched_off_like_one_that_is_on() {
     let (_scratch, host, link) = world("uninstall-login-approval");
@@ -365,6 +398,7 @@ fn a_login_item_that_is_waiting_for_approval_is_switched_off_like_one_that_is_on
     assert_eq!(stand.login.get(), Login::Off);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_login_item_that_stays_on_is_not_done_and_says_where_to_switch_it_off() {
     let (_scratch, host, link) = world("uninstall-login-stays");
@@ -377,6 +411,7 @@ fn a_login_item_that_stays_on_is_not_done_and_says_where_to_switch_it_off() {
     assert!(stand.events.borrow().iter().any(|event| event.starts_with("end server")));
 }
 
+#[cfg(unix)]
 #[test]
 fn in_a_pane_of_the_server_the_server_is_left_and_the_person_is_told_how_to_end_it() {
     let (_scratch, host, link) = world("uninstall-in-a-pane");
@@ -393,6 +428,7 @@ fn in_a_pane_of_the_server_the_server_is_left_and_the_person_is_told_how_to_end_
     assert!(said.contains("would cut this command off"), "{said}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_server_that_does_not_answer_as_the_server_is_not_done_and_is_not_ended() {
     let (_scratch, host, link) = world("uninstall-troubled");

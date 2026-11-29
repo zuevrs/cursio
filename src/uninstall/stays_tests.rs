@@ -1,6 +1,9 @@
 //! Tests only: the block `What stays` of `cursio uninstall`, from the one table `PLACES`: which rows are named, what a folder is measured as, and the line that takes it away. What
 //! section 8 of `docs/INSTALL.md` says of each row, and that every place a home really has left over is a row, is `agent_files_tests::removal_leaves_tests`.
+//!
+//! The two tests that are given their home by `steps_tests::world` are for a Unix only, as that is (it says why there).
 
+#[cfg(unix)]
 use super::steps_tests::world;
 use super::*;
 use crate::testkit::scratch::Scratch;
@@ -10,6 +13,7 @@ fn write_bytes(path: &Path, count: usize) {
     std::fs::write(path, vec![b'x'; count]).unwrap();
 }
 
+#[cfg(unix)]
 fn stays(host: &Host) -> String {
     let mut out = Vec::new();
     say_what_stays(host, &mut out);
@@ -64,6 +68,7 @@ fn a_folder_is_the_bytes_of_its_files_with_links_not_followed_and_a_walk_that_st
     assert_eq!(measure(&folder.join("nothing"), 10), (0, true));
 }
 
+#[cfg(unix)]
 #[test]
 fn what_stays_names_each_row_that_stays_with_the_size_of_each_folder_and_the_line_that_takes_it_away() {
     let (_scratch, host, _link) = world("uninstall-stays");
@@ -86,6 +91,7 @@ fn what_stays_names_each_row_that_stays_with_the_size_of_each_folder_and_the_lin
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_is_not_there_is_not_listed_and_what_the_command_takes_away_is_not_said_to_stay() {
     let (_scratch, host, _link) = world("uninstall-stays-absent");
