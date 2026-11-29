@@ -11,7 +11,7 @@ fn the_row_of_chrome_when_list_away_says_what_a_window_of_windows_does_with_its_
         ("minimize, maximize and close", "the three buttons by their names"),
         ("one pill", "that they come as one pill"),
         ("top right", "where the pill comes"),
-        ("maximized", "that a maximized window keeps them drawn"),
+        ("maximized", "that a maximized window is no exception"),
     ] {
         assert!(row.contains(words), "the row of chrome_when_list_away does not say {what} ({words:?}): {row}");
     }

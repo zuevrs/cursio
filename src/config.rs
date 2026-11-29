@@ -3164,9 +3164,10 @@ impl Drop for OwnWindow {
 /// Rex shows its chrome only while the pointer is over it). `always` is the one row as it was: the head of the first pane wears the room of the window's buttons,
 /// the way back for the list and Sessions. `hover` draws none of those buttons at rest, keeps their place clear at the left of the first head, and they come as a pill over the
 /// top left corner while the pointer is there (`workspace/chrome_pill.rs`). While the list is shown at the left edge, `hover` hides the list's own title row the same way (the window's own
-/// buttons, the button that puts the list away and the search: b3172), and the stack of the list stands at the window's top and goes down as they come (his A1117). A window that is full screen or under 700 points keeps `always`, and so does a list at the
+/// buttons, the button that puts the list away and the search: b3172), and the stack of the list stands at the window's top and goes down as they come (his A1117). On a Mac a window that is full screen or under 700 points keeps `always`, and so does a list at the
 /// right edge. On Windows the key means the three buttons of the window (minimize, maximize, close), whatever the tabs are: `hover` draws none of them at rest and they come as one pill over the top
-/// right corner while the pointer is there (`caption/pill.rs`), `always` draws them all the time, and a maximized window keeps them drawn as well.
+/// right corner while the pointer is there (`caption/pill.rs`), `always` draws them all the time, and so does a window under 700 points; a maximized window hides them like any other
+/// (his A1159e of 2026-11-28), and a window in full screen draws none of them whatever the key says, so it has no pill.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum ChromeWhenListAway {

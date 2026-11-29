@@ -291,22 +291,88 @@ fn on_windows_the_key_that_is_changed_puts_the_pill_away_at_once_and_back_to_hov
     assert!(!up(cx, &workspace), "the place of the pointer was forgotten while the key said always: no pill comes of it");
 }
 
-/// Whether a window hides its top buttons at rest is one rule (`chrome_pill::hides_at_rest`), read over every case it has, the maximized window of Windows too (the test platform has none).
+// ---- in every state of the window ---------------------------------------------------------------------------------------------------------------
+
+/// The window goes to full screen by the platform's own call. (GPUI's test platform has no maximized window, so what the rule says of one is read in `hides_at_rest` alone; the corner of a maximized
+/// window is the window's corner, since the pointer is measured from the right corner whatever the window is doing: `chrome_pill::chrome_place`.)
+fn go_full_screen(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.update_window(handle, |_, window, _| window.toggle_fullscreen()).expect("the window is open");
+    settle(cx);
+}
+
+/// How much of the right end of the top row the buttons, or their pill while it is shown, take now (`caption::room`): what the bar, the heads and the sheets keep clear of.
+fn room_now(cx: &mut TestAppContext, handle: AnyWindowHandle) -> f32 {
+    cx.update_window(handle, |_, window, _| crate::caption::room(window)).expect("the window is open")
+}
+
+/// The places of the pointer that are the corner: the corner itself, and the last pixel of the top edge of a window drawn at twice the size.
+const THE_CORNER: [(f32, f32); 2] = [(WIDTH, 0.0), (WIDTH - 0.25, 0.0)];
+
+/// A window in full screen has no pill: the bar draws none of the three buttons there (`caption::rules::room`), the platform has no caption to answer their presses, and they are all that the
+/// pill of a Windows window holds. So at rest and with the pointer on the corner nothing of the caption is drawn and the row keeps no room, as it was, and back in a window the pill comes again.
+#[gpui_kit::test]
+fn on_windows_in_full_screen_no_pill_comes_for_the_corner_and_the_row_keeps_no_room_and_back_in_a_window_it_comes_again(cx: &mut TestAppContext) {
+    let _windows = crate::caption::pretend_windows();
+    for place in PLACES {
+        let (_guard, handle, workspace) = open_in(cx, WIDTH, ChromeWhenListAway::Hover, place, &[100]);
+        go_full_screen(cx, handle);
+        for (what, at) in [("at rest", None), ("with the pointer in the band", Some(IN_THE_BAND)), ("with the pointer on the corner", Some(THE_CORNER[0]))] {
+            leave(cx, handle, (WIDTH, 300.0));
+            if let Some(at) = at {
+                point_at(cx, handle, at);
+            }
+            let seen = drawn(cx, handle);
+            for name in WITH_THE_PILL {
+                assert!(!seen.contains_key(name), "{place:?}: {name} is not drawn in full screen {what}: {:?}", keys(&seen));
+            }
+            assert!(!up(cx, &workspace), "{place:?}: no pill is up in full screen {what}");
+            assert_eq!(room_now(cx, handle), 0.0, "{place:?}: the row keeps no room for buttons that are not there {what}");
+        }
+        // The window comes back from full screen: the pill is the window's again.
+        go_full_screen(cx, handle);
+        leave(cx, handle, (WIDTH, 300.0));
+        point_at(cx, handle, IN_THE_BAND);
+        assert!(up(cx, &workspace), "{place:?}: back in a window the pointer in the band brings the pill");
+        let seen = drawn(cx, handle);
+        assert!(seen.contains_key("chrome-pill-caption"), "{place:?}: and it is drawn: {:?}", keys(&seen));
+        assert!(room_now(cx, handle) > 0.0, "{place:?}: and the row keeps room for it");
+    }
+}
+
+/// The pointer on the very edge of the window brings the pill: the band is measured from the right corner and holds the corner pixel (the window of a Windows machine that is maximized has the
+/// same corner, the screen's, and the same band, since the width it measures from is the window's own).
+#[gpui_kit::test]
+fn on_windows_the_pointer_on_the_corner_of_the_window_brings_the_pill(cx: &mut TestAppContext) {
+    let _windows = crate::caption::pretend_windows();
+    for place in PLACES {
+        let (_guard, handle, workspace) = open_in(cx, WIDTH, ChromeWhenListAway::Hover, place, &[100]);
+        for corner in THE_CORNER {
+            leave(cx, handle, (WIDTH, 300.0));
+            assert!(!up(cx, &workspace), "{place:?}: the pointer is out of the window, the pill is away");
+            point_at(cx, handle, corner);
+            assert!(up(cx, &workspace), "{place:?}: the pointer on the corner {corner:?} brings the pill (the band reaches the window's edge)");
+        }
+    }
+}
+
+/// Whether a window hides its top buttons at rest is one rule (`chrome_pill::hides_at_rest`), read over every case it has. A maximized window is not a case of its own: the rule no longer
+/// reads it (the test platform has no maximized window either, so what the window does about it is the pill's restore picture, in `caption::pill`).
+// Mended to the new fact over the line (his A1159e, rule 8: a pin of logic). It was `a_window_hides_its_buttons_at_rest_where_the_key_says_hover_it_is_wide_and_not_in_full_screen_and_on_windows_not_maximized_whatever_the_tabs_are`
+// and said `want = wide && !fullscreen && if windows { !maximized } else { one_row }`: a Windows window in full screen and a maximized one kept their buttons drawn with the key at `hover`, which he
+// saw and did not want. A Windows window now hides them whatever it is doing, so its `want` is the width alone; the Mac's two rules (one row, not in full screen) are as they were.
 #[test]
-fn a_window_hides_its_buttons_at_rest_where_the_key_says_hover_it_is_wide_and_not_in_full_screen_and_on_windows_not_maximized_whatever_the_tabs_are() {
+fn a_window_hides_its_buttons_at_rest_where_the_key_says_hover_it_is_wide_and_on_windows_in_every_state_of_the_window_and_on_a_mac_in_one_row_and_not_in_full_screen() {
     for windows in [false, true] {
         for width in [699.0, 700.0, 1400.0] {
             for fullscreen in [false, true] {
-                for maximized in [false, true] {
-                    for one_row in [false, true] {
-                        let hides = chrome_pill::hides_at_rest(ChromeWhenListAway::Hover, windows, width, fullscreen, maximized, one_row);
-                        let wide = width >= reveal::NARROW;
-                        // A Mac's is the window in one row; a Windows window hides its three buttons whatever the tabs are, and a maximized one keeps them.
-                        let want = wide && !fullscreen && if windows { !maximized } else { one_row };
-                        let what = format!("windows {windows}, {width} wide, full screen {fullscreen}, maximized {maximized}, one row {one_row}");
-                        assert_eq!(hides, want, "{what}");
-                        assert!(!chrome_pill::hides_at_rest(ChromeWhenListAway::Always, windows, width, fullscreen, maximized, one_row), "the key says always: {what}");
-                    }
+                for one_row in [false, true] {
+                    let hides = chrome_pill::hides_at_rest(ChromeWhenListAway::Hover, windows, width, fullscreen, one_row);
+                    let wide = width >= reveal::NARROW;
+                    // A Mac's is the window in one row and not in full screen (its menu bar hosts the lights); a Windows window hides its three buttons whatever the tabs are and whatever it is doing.
+                    let want = wide && if windows { true } else { !fullscreen && one_row };
+                    let what = format!("windows {windows}, {width} wide, full screen {fullscreen}, one row {one_row}");
+                    assert_eq!(hides, want, "{what}");
+                    assert!(!chrome_pill::hides_at_rest(ChromeWhenListAway::Always, windows, width, fullscreen, one_row), "the key says always: {what}");
                 }
             }
         }

@@ -24,7 +24,11 @@
 //! A window of Windows does the same at the other corner, with the same rule (his A979b of 2026-11-17: «светофор с другой стороны и его бы тоже как-то прятать»): the three buttons of its
 //! caption (minimize, maximize, close) are drawn by the app (`caption.rs`), so there are none to hide at rest and they come as ONE pill at the top RIGHT corner (`caption::pill`), while the
 //! pointer is there. The key means those three buttons there, whatever the tabs are (a list at the side or the strip along the top: the head's own buttons stand at the right edge in
-//! either), and the window that keeps them drawn is the one the key says `always` for, one under `reveal::NARROW`, one that is maximized, and one in full screen, which has none. At rest the
+//! either), and the window that keeps them drawn is the one the key says `always` for and one under `reveal::NARROW`. A window that is maximized is the same as a window (his A1159e of
+//! 2026-11-28: with the key at `hover` it kept the buttons drawn for ever): the three are away until the pointer reaches the top right corner, which is the corner of the screen, and the pill
+//! comes there as it does in a window. The pointer at the very edge counts, since the band is measured from the right corner and holds that pixel (Fitts: the corner is the easiest place
+//! to hit). A window in full screen has no buttons to hide or to bring: the bar draws none of the three there (`caption::rules::room`), the platform has no caption to answer their presses,
+//! and the pill holds nothing else, so it brings no pill and keeps no room (`chrome_hovers`). At rest the
 //! bar and the heads keep no room for them, so the head's own buttons stand at the edge; while the pill is shown they keep clear of it (`caption::room`: the pill's room, which the window
 //! says to the shell in each frame, `caption::pill::tell`). The strip that brings the pill is the free band along the top edge above the head's buttons (they are where the pointer
 //! goes for them, and must not give way when it only comes near); the strip that holds it is the pill and a margin round it. The pointer is measured from the right corner. It goes
@@ -64,6 +68,8 @@ pub(super) struct View {
     active: bool,
     /// How wide the window is, in design points: a Windows window measures the pointer from its right corner.
     width: f32,
+    /// The window is maximized: the maximize button of the pill shows the restore picture then, as the bar's would.
+    maximized: bool,
 }
 
 /// What one frame decided about the pill, for what draws it: how far in it is, and whether the rule has it up (it takes the presses of its place then).
@@ -247,17 +253,20 @@ impl Chrome {
 /// What the window says of itself to the ear. Whether it is in front is what `notify::window_active` says, which a script's `active yes` can turn on: a window of an
 /// offscreen run is never in front by itself.
 fn view_of(window: &Window) -> View {
-    View { active: crate::notify::window_active(window), width: f32::from(crate::scale::viewport(window).width) }
+    View { active: crate::notify::window_active(window), width: f32::from(crate::scale::viewport(window).width), maximized: window.is_maximized() }
 }
 
-/// Whether a window hides its top buttons at rest and brings them as a pill: the key says `hover`, the window is `window_width` design points wide (not under `reveal::NARROW`) and not in full
-/// screen, and then a Mac's is the window in one row (`one_row`: the list put away), while a Windows window (`windows`) hides its three buttons whatever the tabs are, unless it is maximized (a
-/// maximized window keeps them in the corner, where the system's own are).
-pub(super) fn hides_at_rest(key: ChromeWhenListAway, windows: bool, window_width: f32, fullscreen: bool, maximized: bool, one_row: bool) -> bool {
-    if key != ChromeWhenListAway::Hover || fullscreen || window_width < reveal::NARROW {
+/// Whether a window hides its top buttons at rest, to bring them as a pill: the key says `hover` and the window is `window_width` design points wide (not under `reveal::NARROW`), and then a
+/// Mac's is the window in one row (`one_row`: the list put away) that is not in full screen (its menu bar hosts the lights there, `fullscreen_host.rs`), while a Windows window (`windows`)
+/// hides its three buttons whatever the tabs are and whatever the window is doing: in a window, maximized and in full screen the top is the same at rest, the buttons away until the pointer
+/// reaches the top right corner (his A1159e of 2026-11-28; a maximized window was once left out, because the system's own buttons stand in its corner, and a window in full screen because
+/// it has none). So whether the window is maximized is not an input of the rule any more: it no longer keeps the buttons drawn. Whether the pill then comes is `chrome_hovers`: not in full
+/// screen, where the window has no buttons to bring.
+pub(super) fn hides_at_rest(key: ChromeWhenListAway, windows: bool, window_width: f32, fullscreen: bool, one_row: bool) -> bool {
+    if key != ChromeWhenListAway::Hover || window_width < reveal::NARROW {
         return false;
     }
-    if windows { !maximized } else { one_row }
+    windows || (one_row && !fullscreen)
 }
 
 /// Whether a window draws the title row of its list only under the pointer: the key says `hover`, the window is a Mac's (a Windows window's caption has its pill and its list's row has no
@@ -294,11 +303,14 @@ fn chrome_place(at: Point<Pixels>, view: View) -> (f32, f32) {
 }
 
 impl Workspace {
-    /// Whether the window draws its top buttons only under the pointer now, as a pill: the key says so, in a window that is wide enough and not in full screen. A Mac's is the window with the list
-    /// put away (one row); a Windows window hides its three buttons whatever the tabs are, unless it is maximized. Everything else, a window under `reveal::NARROW` points, the window in full
-    /// screen and a maximized window of Windows, keeps them drawn as they always were. A Mac's window with the list SHOWN has no pill: it hides the list's title row (`chrome_hides_list_head`).
-    pub(super) fn chrome_hovers(&self, window_width: f32, fullscreen: bool, maximized: bool) -> bool {
-        hides_at_rest(self.config.chrome_when_list_away(), crate::caption::windows_window(), window_width, fullscreen, maximized, self.one_row(window_width))
+    /// Whether the window draws its top buttons only under the pointer now, as a pill: the key says so (`hides_at_rest`), in a window that is wide enough, and the pill has buttons to hold. A Mac's
+    /// is the window with the list put away (one row) that is not in full screen; a Windows window hides its three buttons whatever the tabs are, in a window and maximized. Everything else, a
+    /// window under `reveal::NARROW` points and a Mac's window in full screen, keeps them drawn as they always were. A Windows window in full screen hides them too (there is nothing of the caption
+    /// to see) but has no pill: the bar draws none of the three there and the platform answers none of their presses, and they are all that the Windows pill holds. A Mac's window with the list
+    /// SHOWN has no pill: it hides the list's title row (`chrome_hides_list_head`).
+    pub(super) fn chrome_hovers(&self, window_width: f32, fullscreen: bool) -> bool {
+        let windows = crate::caption::windows_window();
+        hides_at_rest(self.config.chrome_when_list_away(), windows, window_width, fullscreen, self.one_row(window_width)) && !(windows && fullscreen)
     }
 
     /// Whether the window draws the title row of its list only under the pointer now: the key says `hover` and the list is shown at the left edge of a Mac's window that is wide enough and
@@ -548,7 +560,7 @@ impl Workspace {
         let width = f32::from(crate::scale::viewport(window).width);
         let active = crate::notify::window_active(window);
         let windows = crate::caption::windows_window();
-        self.sidebar.chrome.view = View { active, width };
+        self.sidebar.chrome.view = View { active, width, maximized: window.is_maximized() };
         let fullscreen = window.is_fullscreen();
         if !self.chrome_listens() {
             // Nobody hears the pointer now (the key says always, or the tabs are along the top): where it was last heard is no longer where it is.
@@ -558,7 +570,7 @@ impl Workspace {
         // The title row of a list that is shown has its own rule (b3172). A window hides the row or the corner, never both: the list is shown or it is put away.
         let head = self.chrome_hides_list_head(width, fullscreen);
         self.chrome_list_head_frame(head, active, window, cx);
-        if !self.chrome_hovers(width, fullscreen, window.is_maximized()) {
+        if !self.chrome_hovers(width, fullscreen) {
             // The buttons are where they always were: whatever the pill had is let go, and the window's own buttons are as clear as they are, unless the list's row has them.
             self.sidebar.chrome.corner.let_go();
             if windows {
@@ -630,8 +642,9 @@ impl Workspace {
         let theme = self.theme;
         let top = self.chrome_middle() - reveal::CAPSULE / 2.0;
         if crate::caption::windows_window() {
-            // The three buttons of the caption in one capsule at the top right, on the middle of the row of the head's own buttons.
-            return Some(crate::caption::pill::pill(theme, self.sidebar.chrome.view.active, top, frame.reveal, frame.up));
+            // The three buttons of the caption in one capsule at the top right, on the middle of the row of the head's own buttons; a maximized window's shows the restore picture, as its bar's would.
+            let view = self.sidebar.chrome.view;
+            return Some(crate::caption::pill::pill(theme, view.active, view.maximized, top, frame.reveal, frame.up));
         }
         let shape = self.chrome_shape();
         let up = frame.up;
@@ -698,7 +711,7 @@ impl Workspace {
                 chrome.corner.shown,
                 chrome.lights
             ),
-            (false, true) => dump_line("chrome: on hover, the caption buttons are shown (the window is narrow, maximized or full screen)\n".to_string()),
+            (false, true) => dump_line("chrome: on hover, the caption buttons are shown (the window is narrow or in full screen)\n".to_string()),
             // The list is shown and its title row is hidden at rest: the row's own line, in the shape of the pill's and written as a dump's line too (no person reads it).
             (false, false) if chrome.head.applies => dump_line(format!(
                 "chrome: on hover, list row {} ({:.2}), lights {:.2}\n",
