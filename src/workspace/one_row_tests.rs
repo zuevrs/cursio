@@ -110,6 +110,10 @@ mod least;
 #[path = "one_row_menu_tests.rs"]
 mod menu;
 
+/// A list that hides itself is one row as a list put away by a hand is (his A1156a): one top, a door that brings the drawer, a place for the update mark.
+#[path = "one_row_hidden_tests.rs"]
+mod hidden;
+
 #[gpui_kit::test]
 fn a_list_that_is_put_away_leaves_one_row_and_the_card_stays_the_gutter_below_the_top_as_it_was_with_the_list(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |_| {});

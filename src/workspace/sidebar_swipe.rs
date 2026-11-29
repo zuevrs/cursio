@@ -5,8 +5,8 @@
 //! a menu over the window, a program under the pointer that has the mouse) and does what the reader answers when the fingers lift.
 //!
 //! The list put away is the window's own memory (`SidebarState::away`): the file's `tabs` key is not changed, a restart has the list back, and
-//! while it is away the bar names the tab in front and has the button that brings the list back, as it has with a list that hides itself
-//! (`build130_tab_list_one_list`; a window under 480 points has the strip, as it always had). A swipe is one door to it; the first button of the
+//! while it is away the window's top is one row (`one_row`) and the corner of its first head has the door that brings the list back, as it has with a list that hides itself
+//! (its door brings the drawer: `list_door`; a window under 480 points has the strip, as it always had, and so has a window of Windows its bar). A swipe is one door to it; the first button of the
 //! list's head (`hide_toggle`), the palette's `Hide the tab list` and the View menu's line are the others, and `put_the_list_away` is their one
 //! rule. Every other door to the layout of the tabs (the button of the bar, the item of the View menu, the palette's two commands) brings the list
 //! back before it flips anything, so a person who put it away has a way back that says what it does. The width that was dragged is kept:
@@ -157,11 +157,14 @@ impl Workspace {
             .is_some_and(|pane| !pane.shows_chat() && pane.terminal.read(cx).mode().intersects(TermMode::MOUSE_MODE))
     }
 
-    /// Whether the list is away as the window sees it now: put away by its button, the palette or a swipe, in a window wide enough to have had it
-    /// (`model::width`), and not one that hides itself (that one has its drawer and its own way back). The bar draws what it draws for it. This says where the list is in the
-    /// layout: the pointer at the left edge brings a list that was put away out as a drawer over the window as it stands too (`drawer_on`, `sidebar_hide.rs`), and that moves nothing here.
+    /// Whether the list is NOT IN THE LAYOUT as the window sees it now, whatever took it out, in a window wide enough to have had it (`model::width`): put away by its button, the
+    /// palette or a swipe (`SidebarState::away`), or hidden at the edge by the setting (`tabs_hide` `auto` or `hidden`, `tabs_hide_on`). It is the ONE answer that the top of the window
+    /// follows (`one_row`, `cards_top`, the corner of the first head): a window looks the same at the top whether the list is beside the panes, was put away or hides itself, and
+    /// then it has no bar row over its cards. The two ways differ only below the top: the door of a list that hides brings its drawer and the list stays out (`list_door`), the door of a
+    /// list that a hand put away brings it back into the layout. A list that hides at the RIGHT edge is not in this answer: it keeps the bar it has (the panel of Files stands at the left
+    /// of the panes only while a bar is drawn, `files_edge`), and so does a window under 480 points, which has no list at all. A window of Windows keeps its bar whatever this says (`one_row_allowed`).
     pub(super) fn list_put_away(&self, window_width: f32) -> bool {
-        self.vertical() && self.sidebar.away && !self.list_hides(window_width) && self.list_room(window_width) > 0.0
+        self.vertical() && self.list_room(window_width) > 0.0 && (self.sidebar.away || (self.tabs_hide_on() && !self.list_at_right()))
     }
 
     /// The whole list is put away: the button of the head, the palette's command and the View menu's line all come here. The file's `tabs` key and the

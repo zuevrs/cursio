@@ -703,6 +703,14 @@ fn the_bar_draws_none_of_the_doors_that_the_drawer_has_while_it_is_drawn_and_has
     const OF_THE_BAR: [&str; 2] = ["palette", "bar-more"];
     const OF_THE_DRAWER: [&str; 2] = ["side-search", "side-more"];
     let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Auto);
+    // Mended to the new fact (his A1156a, rule 8): a list that hides at the LEFT edge is one row now, with no bar to hold the search and the window's menu, so this walk (a bar that draws them
+    // at rest and gives them up to the drawer) is read where a hiding list still has its bar: at the RIGHT edge, the drawer coming out at the right. Nothing else of the walk changes;
+    // `one_row_tests::hidden` reads that no door is drawn twice while the drawer lies over the one row.
+    edit(cx, &workspace, |ws, cx| {
+        let config = crate::config::Config { tabs_side: crate::config::TabsSide::Right, ..ws.config.clone() };
+        ws.apply_config(&config, cx);
+    });
+    settle(cx);
     assert!(motion(cx, true), "motion is wanted in this test");
     draw(cx, handle);
     let rest = spots(cx, handle, "");

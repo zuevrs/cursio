@@ -1,17 +1,19 @@
-//! One row at the top while the list of the tabs is put away (`build149_one_row_chrome`, the owner's A570: «в рексе если табы вертикальные - есть кнопка скрыть
-//! и тогда шапки вообще нет»). With the tabs in a list at the side and the list put away the window had two rows over the panes: the bar (44 points that held
-//! almost nothing) and the heads of the panes. Now the bar is not drawn: the heads are the one row, and the cards begin the gutter of 8 (`design::GLASS_GUTTER`) below the window's top
+//! One row at the top while the list of the tabs is not beside the panes (`build149_one_row_chrome`, the owner's A570: «в рексе если табы вертикальные - есть кнопка скрыть
+//! и тогда шапки вообще нет»; and his A1156a, the same wish for a list that hides itself at the edge: «переключился из горизонталки в вертикальные табы - а все равно все в шапке
+//! остается»). With the tabs in a list at the side and the list put away by a hand or hiding by the setting (`list_put_away`, the one answer) the window had two rows over the panes: the bar
+//! (44 points that held almost nothing) and the heads of the panes. Now the bar is not drawn: the heads are the one row, and the cards begin the gutter of 8 (`design::GLASS_GUTTER`) below the window's top
 //! edge, as they keep it at the left, the right and the bottom (the owner's A592, «криво окно лежит внутри приложения»: the gutter and a card's corner of `R_CONTROL` 10 make the
 //! system window's own corner of 18, so the four outer corners of a card are concentric with it; since design34 this is so in the Classic as in the Glass), and the head of the pane
-//! at the top left wears what the bar had first: the room of the window's buttons, the way back for the list (`side-show`) and Sessions. What else the bar held
+//! at the top left wears what the bar had first: the room of the window's buttons, the door of the list (`list_door`: the way back for a list that a hand put away, the drawer for one that
+//! hides) and Sessions. What else the bar held
 //! stays reachable: the search, a new tab and the files have their keys and lines in the menus, the folder and the branch are in the head's words, and the lines of
 //! the bar's one menu (Sessions, the automations, the usage and limits, the computers, the settings, and the buttons that the calm set or the person hid) and the list of
 //! notices are the menu of a button of its own in that first head, `bar-more` (`Window menu`, before the head's own buttons), and no line of the pane's is in it: the `...` of every
 //! head is the pane's menu, the first one too (his A949k: one sign, one menu), and the right button on a head opens the same (design59, his A886, «иначе дикий
-//! перегруз»). Tabs along the top and a window under 480 points (which has no list to put away) keep the bar's row over the cards; a list
-//! that is shown has no row of the bar on a Mac (its buttons stand over the heads, `head_row.rs`), so the cards' top does not move when the list goes.
+//! перегруз»). Tabs along the top, a window under 480 points (which has no list to put away), a window of Windows (its bar is its caption) and a list that hides at the RIGHT edge keep the
+//! bar's row over the cards; a list that is shown has no row of the bar on a Mac (its buttons stand over the heads, `head_row.rs`), so the cards' top does not move when the list goes.
 
-use super::bar_menu::{MoreLine, more_lines};
+use super::bar_menu::{MoreDo, MoreLine, more_lines};
 use super::menus::{LineDo, MenuLine, pictured};
 use super::pane_view::HeaderMenuDo;
 use super::*;
@@ -272,6 +274,14 @@ fn notices_line(unseen: usize) -> MenuLine {
     pictured(MenuLine::new(notices_list::menu_words(unseen), "notices", "", LineDo::Head(HeaderMenuDo::Notices)))
 }
 
+/// The line of the window's menu that opens the list of what has a newer version, `count` things: the update mark has no bar to stand in a window in one row, so the first head's menu
+/// holds it (the head's door wears a quiet dot while one waits, `Workspace::window_door_dot`), and the list stands in the foot of the list's drawer as it does of the list in the layout. The
+/// count is in the words as the notices' is.
+fn updates_line(count: usize) -> MenuLine {
+    let label = if count > 1 { format!("{} ({count})", tr!("Updates available")) } else { tr!("Updates available").to_string() };
+    MenuLine::new(label, "update-mark", "", LineDo::Bar(MoreDo::Updates)).with_icon(assets::ARROW_DOWN)
+}
+
 /// The window's menu as the groups of a menu of a pane: the lines of the bar's one menu with a hairline where that menu has one, and the list of notices at the end of the group
 /// that stands before the settings (what the window has no button for, and what happened in it).
 fn window_groups(lines: Vec<MoreLine>, notices: MenuLine) -> Vec<Vec<MenuLine>> {
@@ -292,8 +302,8 @@ fn window_groups(lines: Vec<MoreLine>, notices: MenuLine) -> Vec<Vec<MenuLine>> 
 }
 
 impl Workspace {
-    /// Whether the window is drawn in one row now: the tabs are in a list at the side and the list is put away (`list_put_away`: a window under 480 points and a list
-    /// that hides itself have their own ways).
+    /// Whether the window is drawn in one row now: the tabs are in a list at the side and the list is not in the layout (`list_put_away`: put away by a hand or hiding at the edge; a
+    /// window under 480 points and a list that hides at the right edge have their own ways).
     pub(super) fn one_row(&self, window_width: f32) -> bool {
         // Zen mode is drawn in one row whatever the tabs are (`zen.rs`): the bar is not drawn and the head of the pane wears the corner.
         one_row_allowed(crate::caption::windows_window()) && (self.zen_on() || self.list_put_away(window_width))
@@ -301,8 +311,8 @@ impl Workspace {
 
     /// Where the cards (the panes and the panels beside them) begin from the top: under the bar, or, where the window has no row over its cards (`one_surface.rs`: the heads are the
     /// row in one row, or the bar's buttons stand over the heads, `bar_over_the_heads`), the one gutter of 8 under the window's top edge, as the cards keep it at the other three sides.
-    /// That is every window, in either style, with the list at the left, and a Mac's with the list put away. A window of Windows never has one row (`one_row_allowed`): with its list put away it
-    /// keeps its bar's row, which holds the three buttons of its caption, and its cards begin under it.
+    /// That is every window, in either style, with the list at the left, and a Mac's with the list not in the layout (put away by a hand or hiding, `list_put_away`). A window of Windows never has one
+    /// row (`one_row_allowed`): with its list put away it keeps its bar's row, which holds the three buttons of its caption, and its cards begin under it.
     pub(super) fn cards_top(&self, window_width: f32) -> f32 {
         if self.one_row(window_width) || self.bar_goes_over_the_heads(window_width) || self.bar_is_a_host() { design::GLASS_GUTTER } else { self.bar_height() }
     }
@@ -357,15 +367,16 @@ impl Workspace {
         self.pill_buttons(cx)
     }
 
-    /// The way back for the list and the new tab's plus (unless the person hid it): what the corner holds, and what the second capsule of the pill holds. The Sessions button was the
-    /// second one until `build311_horizontal_project_chip` (his A914c) and is not any more: the clock is the button of the strip along the top (`build_horizontal_sessions_door`, his
-    /// A983c) and a list that is put away keeps its plus and its way back as they are, with the older sessions at ⇧⌘S, the palette and a line of the `...` menu.
+    /// The door of the list and the new tab's plus (unless the person hid it): what the corner holds, and what the second capsule of the pill holds. The door brings the list back where a
+    /// hand put it away and brings the drawer where the list hides itself (`list_door`); both stand in the same place and have the same sign, so the top of the window is one picture. The Sessions
+    /// button was the second one until `build311_horizontal_project_chip` (his A914c) and is not any more: the clock is the button of the strip along the top (`build_horizontal_sessions_door`,
+    /// his A983c) and a list that is put away keeps its plus and its door as they are, with the older sessions at ⇧⌘S, the palette and a line of the `...` menu.
     pub(super) fn pill_buttons(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         // The way out is the only button of the corner in Zen, and a Zen that nothing ends has none (`Zen::locked`).
         if self.zen_locked() {
             return Vec::new();
         }
-        let mut buttons = vec![self.show_toggle(true, cx).into_any_element()];
+        let mut buttons = vec![self.list_door(true, cx)];
         if !self.zen_on() && !self.config.bar_buttons().has("new-tab") {
             buttons.push(self.capsule_new_tab(true, cx));
         }
@@ -531,7 +542,26 @@ impl Workspace {
         if !self.carries_window_lines(id) {
             return Vec::new();
         }
-        window_groups(more_lines(&self.more_facts(cx)), notices_line(self.notices_unseen()))
+        let mut groups = window_groups(more_lines(&self.more_facts(cx)), notices_line(self.notices_unseen()));
+        // What waits for the person comes first: an update that nothing else in the one row can show (the bar that held its mark is not drawn).
+        let updates = self.update_mark_count();
+        if updates > 0 {
+            groups.insert(0, vec![updates_line(updates)]);
+        }
+        groups
+    }
+
+    /// The quiet dot on the window's door of the first head while something has a newer version: the way the one row says it, since its bar and the mark in it are not drawn (the list of
+    /// what is newer is the first line of the door's menu, and the list's drawer holds the mark in its foot). It is drawn with the head and clear with it, as the door's picture is. None
+    /// where nothing is newer or the head carries no door.
+    pub(super) fn window_door_dot(&self, id: PaneId, group: &SharedString) -> Option<gpui_kit::AnyElement> {
+        if !self.carries_window_lines(id) || self.update_mark_count() == 0 {
+            return None;
+        }
+        // The dot is how the news stands, as the dots of the rail are: the quiet green of news that is good (`update_notice::render_update_mark`). Its name starts as the mark's rows do, so
+        // that `forget_names` lets go of it with them when nothing is newer any more.
+        let dot = div().absolute().top(px(3.0)).right(px(3.0)).child(widgets::dot(self.theme.done, 6.0));
+        Some(probe::named(super::pane_view::with_head(dot, group, false), || "update-mark-dot".to_string()).into_any_element())
     }
 }
 

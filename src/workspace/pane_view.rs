@@ -1776,7 +1776,7 @@ impl Workspace {
         // in the group but for the door to Files and Changes (`files_door`; before the sign of Find), and the `...` of every head is the pane's menu (his A949k: one sign, one menu). It stands where the bar's `bar-more` stood and is
         // known to scripts by that name: the bar is not drawn in such a window, so the name is the head's alone.
         let window_door = self.carries_window_lines(id).then(|| {
-            probe::named(
+            let door = probe::named(
                 controls::icon_button(("bar-more", id), assets::LIST, theme)
                     .chrome()
                     .shown_with(buttons.clone())
@@ -1787,8 +1787,12 @@ impl Workspace {
                         this.open_window_menu(id, event.position(), window, cx);
                     })),
                 || "bar-more".to_string(),
-            )
-            .into_any_element()
+            );
+            // While something has a newer version the door wears a quiet dot: the one row has no bar to hold the update mark, and the first line of the door's menu opens its list.
+            match self.window_door_dot(id, &buttons) {
+                Some(dot) => div().relative().flex_none().child(door).child(dot).into_any_element(),
+                None => door.into_any_element(),
+            }
         });
         let files_door = files_door.then(|| self.files_door(id, buttons.clone(), menu_open, cx));
         let controls = div()

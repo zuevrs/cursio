@@ -82,10 +82,12 @@ fn a_row_of_the_sidebar_says_its_title_and_its_place_on_one_top(cx: &mut TestApp
 fn the_tab_in_front_that_the_bar_names_says_its_name_and_its_folder_on_one_top(cx: &mut TestAppContext) {
     // With the eye on the list has no row for a shell, and the bar names the tab in front instead (`sidebar::top`). Since design22_one_row_chrome the head of a pane stands in the
     // bar's row while the list is on the screen and says the name there (`head_row_tests`), so the bar names the tab only where the list is not drawn: here a list that hides
-    // itself (`tabs_hide`), where the name and its folder are read on one top now (they were read with the list drawn).
+    // itself (`tabs_hide`), where the name and its folder are read on one top now (they were read with the list drawn). Mended to the new fact (his A1156a, rule 8): a list that hides at
+    // the LEFT edge is one row now and has no bar to name a tab, so the bar that names it is the one a hiding list still has, the list's at the RIGHT edge.
     let (_guard, handle, view) = twin_tabs(cx, true, true, (1100.0, 700.0));
     view.update(cx, |ws, cx| {
         ws.config.tabs_hide = crate::config::TabsHide::Auto;
+        ws.config.tabs_side = crate::config::TabsSide::Right;
         cx.notify();
     });
     cx.update_window(handle, |_, window, cx| {

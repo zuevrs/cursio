@@ -20,6 +20,8 @@ pub(super) enum MoreDo {
     Button(&'static str),
     /// Opens the page of the settings that says what the agents' plans allow and what the agents used (`build280_subscriptions_place`; `Usage and limits` in words).
     Subscriptions,
+    /// Opens the list of what has a newer version (`toggle_update_list`): the line of the window's menu in one row, which has no bar to hold the update mark.
+    Updates,
 }
 
 /// What the lines are made from: how things stand in the window.
@@ -254,6 +256,7 @@ impl Workspace {
             }
             MoreDo::Settings => cx.emit(WorkspaceEvent::Settings),
             MoreDo::Subscriptions => cx.emit(WorkspaceEvent::Subscriptions),
+            MoreDo::Updates => self.toggle_update_list(window, cx),
         }
         cx.notify();
     }

@@ -3,9 +3,10 @@
 //! its answer asks.
 //!
 //! With the setting on and the tabs in the list, the list is not in the layout at all: `side_width` is 0, so the panes have its room and
-//! glide into it as they do when a swipe puts the list away (`follow_sidebar`), and the bar names the tab in front where the list was (the
-//! strip of tabs is not drawn). The drawer is the same column that the list is (`side_column`), laid over the panes at the width the person
-//! dragged: the panes do not move for it. It comes with the pointer at the left edge of the window, with the list button of the bar, with F6
+//! glide into it as they do when a swipe puts the list away (`follow_sidebar`), and the top of the window is ONE ROW as it is for a list that a hand put away (`one_row`, `list_put_away`, his
+//! A1156a): no bar over the cards, the head of the first pane is the row, and nothing in it names the tab in front or counts the tabs. (A list that hides at the RIGHT edge and a window of
+//! Windows keep the bar that names the tab in front, with the list's own button, `list_toggle`.) The drawer is the same column that the list is (`side_column`), laid over the panes at the width the person
+//! dragged: the panes do not move for it. It comes with the pointer at the left edge of the window, with the door in the corner of the first head (`list_door`), with F6
 //! and with the swipe; it goes 400 ms after the pointer has left it, at once on Escape or a press in a pane, and never while a menu of a tab,
 //! a rename, a tab that is carried or the card of a tab is open.
 //!
@@ -14,7 +15,7 @@
 //! the bar draws none of those at the same time and has them again when the drawer is gone. The past rows are in it too (his A1089a: the sessions have no panel beside the panes in
 //! any layout, so ⌥⌘S, the palette and the lines of the menus bring this drawer by hand with the rows on and the keyboard in its filter: `sessions_door.rs`; a drawer that the pointer
 //! brought is held while the filter has the keyboard, `drawer_is_held`). The first button of its head is the list's hide button where a hand put the list away (the panel sign, which brings
-//! the list back into the layout) and nothing where the list hides itself, for the bar's `tabs-list` is the only door of that drawer.
+//! the list back into the layout) and nothing where the list hides itself, for the `tabs-list` door (the corner's, `list_door`; the bar's where the bar stays) is the only door of that drawer.
 //!
 //! A list that a hand put away (`sidebar.away`: its own button, the palette, the View menu or the swipe) has this drawer at the left edge too (his A964b: the list
 //! comes out by itself when the pointer goes to the edge, for as long as it stays there). That is a SECOND REASON FOR THE DRAWER (`drawer_on`) and not a second
@@ -763,6 +764,26 @@ impl Workspace {
                 })),
             || "side-show".to_string(),
         )
+    }
+
+    /// The door of the list in the corner of a window in one row (the pill, or the first head where the buttons stay drawn): the panel sign at the list's edge, the same for both ways the list
+    /// can be out of the layout, so the top of the window is one picture. Where the list hides itself (`tabs_hide`) a press brings the DRAWER over the panes and the list stays out of the
+    /// layout (the probe name is `tabs-list`, the bar's old door); where a hand put the list away it brings the list back into the layout (`side-show`, `bring_back_the_list`); in Zen it is the
+    /// way out (`show_toggle`).
+    pub(super) fn list_door(&self, in_plate: bool, cx: &mut Context<Self>) -> AnyElement {
+        if !self.tabs_hide_on() || self.zen_on() {
+            return self.show_toggle(in_plate, cx).into_any_element();
+        }
+        let up = self.sidebar.hiding.drawer.is_up();
+        probe::named(
+            controls::bar_button("tabs-list", self.panel_sign(), self.theme)
+                .in_plate(in_plate)
+                .selected(up)
+                .tooltip(widgets::tip(if up { tr!("Put the tab list away") } else { tr!("Show the tab list") }, None, None, self.theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_the_drawer(cx))),
+            || "tabs-list".to_string(),
+        )
+        .into_any_element()
     }
 
     /// The card of a tab, counted while it is open (the pointer goes onto it, over the panes, and the drawer stays): the builder of the card
