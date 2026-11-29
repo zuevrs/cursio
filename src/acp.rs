@@ -100,6 +100,9 @@ pub(crate) use self::cli::exit_code_of;
 pub(crate) use self::transcript::is_subagent_wake_prompt;
 #[cfg(all(test, feature = "gui"))]
 pub(crate) use self::cli::spawn_failure_events;
+// The events of a start that ends because the adapter of its agent could not be put on the computer: the window's tests are told what the program would tell (`chat_states::adapter_words_tests`).
+#[cfg(test)]
+pub(crate) use self::direct::stopped_events;
 pub use self::dialect::subagent_args_of;
 // The one table of the internal addresses that omp's dialect knows: what a Thread reads as the speech of a device (`chat::quiet`).
 pub(crate) use self::dialect::is_omp_uri;

@@ -106,6 +106,8 @@ mod secret_asks;
 mod tray;
 mod traffic_log;
 mod adapter_env;
+// A start that ends because its adapter could not be put on the computer (`adapters::Ready::Stopped`): the events it tells.
+mod adapter_stopped;
 mod forced_level_respected;
 // A held adapter and the Thread that takes it (build226); it is held on a Unix socket.
 #[cfg(unix)]

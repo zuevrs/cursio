@@ -26,7 +26,7 @@ fn a_stale_lock_that_another_program_has_open_is_waited_for_and_then_given_up_on
     drop(held);
     assert_eq!(
         answer,
-        Ok(Err(Failed("another start is still installing it".to_string()))),
+        Ok(Err(Failed::because(Reason::Busy, "another start is still installing it"))),
         "a lock that is stale and cannot be taken away was asked for again at once, and not waited for"
     );
 }

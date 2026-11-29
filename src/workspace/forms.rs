@@ -841,6 +841,7 @@ impl Workspace {
     /// on from, and an agent asked for it would say that it does not know it and stop, which is what the Thread ended of. The agent begins
     /// a new Thread in the place and the Thread says so (`Terminal::begins_anew`), as the switch to a Thread does for a session it cannot find.
     fn resume_ended_thread(&mut self, id: PaneId, session: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.forget_adapter_failure(id, cx);
         if !self.ended_with_nothing_written(id, session.as_deref(), cx) {
             return self.resume_thread_here(id, session, window, cx);
         }
@@ -855,6 +856,25 @@ impl Workspace {
             && let Some(pane) = self.panes.get(&new)
         {
             pane.terminal.update(cx, |terminal, _| terminal.begins_anew());
+        }
+    }
+
+    /// `Try again` on a Thread whose start never came up (it took too long, or its adapter could not be put on this computer): what this computer kept of the failed install
+    /// of the agent's adapter and of the note that it began through `npx` is forgotten (`adapters::forget_failure_of_pane`), so that the press starts the install again and says
+    /// what happens as it did the first time, and not a start that is held off for half an hour with its note kept quiet. Nothing for any other end, and nothing for a
+    /// Thread on another computer, whose adapters are on that one.
+    fn forget_adapter_failure(&self, id: PaneId, cx: &gpui_kit::App) {
+        if self.machine.is_some() {
+            return;
+        }
+        let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.read(cx)) else {
+            return;
+        };
+        if !terminal.ended().is_some_and(|ended| ended.why.is_a_start()) {
+            return;
+        }
+        if let Some(command) = terminal.chat_command() {
+            crate::adapters::forget_failure_of_pane(&crate::adapters::Where::of_window(), command);
         }
     }
 

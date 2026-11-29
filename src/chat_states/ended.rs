@@ -9,6 +9,7 @@
 //! from what the engine said, and the rest is the band.
 
 use super::*;
+use crate::adapters::Reason;
 use crate::probe::forget_exact;
 use crate::welcome::Agent;
 
@@ -22,6 +23,17 @@ pub enum Why {
     /// It never came up: the engine gave up on its start for taking too long (`is_start_timeout`, build240, his A710). The band says that it did not start in
     /// time, and its button is `Try again`: there is nothing of the person's to resume, for no word was said in it.
     TimedOut,
+    /// It never came up: the adapter that it goes through could not be put on this computer, for a cause that `npx` would meet again (`adapters::Reason`: the certificate of the
+    /// network is not trusted, no network, a proxy that wants a sign-in, a registry that refuses), and the start ended at once with it (`adapters::reason_in_note`). The band says
+    /// why in plain words and what to do (`adapter_words`), and its button is `Try again`, as for a start that was given up on.
+    NotReady(Reason),
+}
+
+impl Why {
+    /// Whether the start never came up and there is nothing of the person's to resume, for no word was said in it: the band's button is `Try again`.
+    pub fn is_a_start(self) -> bool {
+        matches!(self, Why::TimedOut | Why::NotReady(_))
+    }
 }
 
 /// How the program behind a Thread ended.
@@ -49,6 +61,7 @@ pub fn ended_line(agent: &str, code: Option<i32>, why: Why) -> String {
     match why {
         Why::NotInstalled => tr_f!("{agent} is not installed", agent = agent),
         Why::TimedOut => did_not_start_line(agent),
+        Why::NotReady(reason) => adapter_words::line(agent, reason),
         Why::Stopped => match code.filter(|code| *code != 0) {
             Some(code) => tr_f!("{agent} stopped (exit code {code})", agent = agent, code = crate::acp::exit_words(code)),
             None => tr_f!("{agent} stopped", agent = agent),
@@ -130,9 +143,10 @@ pub fn is_ended_item(items: &[Item], at: usize) -> bool {
     }
 }
 
-/// Whether the engine's note says the end that the band says: the program ended, or its start was given up on (`is_start_timeout`).
+/// Whether the engine's note says the end that the band says: the program ended, its start was given up on (`is_start_timeout`), or its adapter could not be put on the
+/// computer (`adapters::reason_in_note`).
 fn says_the_end(text: &str) -> bool {
-    is_ended_note(text) || super::is_start_timeout(text)
+    is_ended_note(text) || super::is_start_timeout(text) || crate::adapters::reason_in_note(text).is_some()
 }
 
 /// The program's last words when an agent ended: the quiet technical note (`bad: false`) immediately after the last end-of-agent note
@@ -215,6 +229,8 @@ pub fn ended_from_log(log: &ChatLog, command: Option<&str>) -> Ended {
             || (code.is_none() && command.is_some_and(program_missing)));
     if missing {
         Ended { code, why: Why::NotInstalled }
+    } else if let Some(reason) = not_ready_in(log) {
+        Ended { code, why: Why::NotReady(reason) }
     } else if timed_out_in(log) {
         Ended { code, why: Why::TimedOut }
     } else {
@@ -225,6 +241,18 @@ pub fn ended_from_log(log: &ChatLog, command: Option<&str>) -> Ended {
 /// Whether the engine gave up on the start of this Thread's agent for taking too long: it was never up, and the engine said so (`is_start_timeout`).
 fn timed_out_in(log: &ChatLog) -> bool {
     !log.ready && log.items.iter().any(|item| matches!(item, Item::Note { text, bad: true } if super::is_start_timeout(text)))
+}
+
+/// Why the adapter of this Thread's agent could not be put on the computer, when the start ended for that: it was never up, and the last such note (`adapters::not_put_in_place_note`)
+/// names the reason.
+fn not_ready_in(log: &ChatLog) -> Option<Reason> {
+    if log.ready {
+        return None;
+    }
+    log.items.iter().rev().find_map(|item| match item {
+        Item::Note { text, bad: true } => crate::adapters::reason_in_note(text),
+        _ => None,
+    })
 }
 
 /// What becomes of a Thread when its program is gone and the pane goes on: nothing that was said is taken from it. It is told that it is
@@ -243,6 +271,8 @@ pub fn end_thread(log: &mut ChatLog, shell_exit: Option<i32>, heard: bool, comma
     }
     if missing {
         Ended { code, why: Why::NotInstalled }
+    } else if let Some(reason) = not_ready_in(log) {
+        Ended { code, why: Why::NotReady(reason) }
     } else if timed_out_in(log) {
         Ended { code, why: Why::TimedOut }
     } else {
@@ -484,15 +514,15 @@ impl States {
             Some(folder) => folder_gone_line(&folder),
             None => ended_line(&who, ended.code, ended.why),
         };
-        let alarming = ended.code.is_some_and(|code| code != 0) || ended.why == Why::TimedOut;
+        let alarming = ended.code.is_some_and(|code| code != 0) || ended.why.is_a_start();
         let missing = command.as_deref().is_some_and(program_missing);
         let said = terminal.chat().map(|log| super::failure_of(log).0).unwrap_or_default();
         let mut buttons: Vec<AnyElement> = Vec::new();
         for button in start_buttons(DeadEnd::Stopped, &who, &said, false, missing, false, self.local) {
             match button {
                 DeadEndButton::ResumeThread => {
-                    // A start that was given up on has nothing to resume: it is tried again (the same press, the same probe).
-                    let label = if ended.why == Why::TimedOut { tr!(words::TRY_AGAIN) } else { tr!("Resume Thread") };
+                    // A start that was given up on, or whose adapter could not be put on the computer, has nothing to resume: it is tried again (the same press, the same probe).
+                    let label = if ended.why.is_a_start() { tr!(words::TRY_AGAIN) } else { tr!("Resume Thread") };
                     buttons.push(self.button_of(Tone::Sunken, "chat-ended-resume", label, Way::Resume(session.clone()), cx));
                 }
                 DeadEndButton::OpenInTerminal => {

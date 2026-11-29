@@ -8550,3 +8550,12 @@ For a light theme	Для светлой темы
 Point at one to see it behind the Thread. Return chooses it, Escape puts the old one back	Наведите на сцену, чтобы увидеть её за Тредом. Return выбирает её, Escape возвращает прежнюю
 your own status line ({status}) looks written for bash, and Cursio found no Git Bash to run it in: it goes to the shell of a pane, which reads it differently, and the bar may print nothing	ваша строка состояния ({status}) похожа на написанную для bash, а Git Bash, чтобы запустить её, Cursio не нашёл: она уходит в оболочку панели, которая читает её иначе, и полоса может остаться пустой
 install Git for Windows, or set CLAUDE_CODE_GIT_BASH_PATH to the bash.exe of the Git you have	установите Git for Windows или задайте в CLAUDE_CODE_GIT_BASH_PATH путь к bash.exe вашего Git
+{agent} could not be downloaded: this network's certificate is not trusted	{agent} не удалось скачать: сертификат этой сети не принят
+Try another network, or ask whoever runs this one	Попробуйте другую сеть или спросите того, кто её настраивает
+{agent} could not be downloaded: the network did not answer	{agent} не удалось скачать: сеть не отвечает
+Check the connection, then try again	Проверьте соединение и повторите
+{agent} could not be downloaded: the proxy on your network wants a sign-in first	{agent} не удалось скачать: прокси в вашей сети требует сначала войти
+Sign in to it in a browser, then try again	Войдите в него в браузере и повторите
+{agent} could not be downloaded: the server did not give it	{agent} не удалось скачать: сервер не отдал файл
+Try again in a few minutes; if it stays, ask whoever runs this network	Повторите через несколько минут; если не поможет, спросите того, кто настраивает сеть
+{agent} could not be installed: the disk is full	{agent} не удалось установить: диск заполнен

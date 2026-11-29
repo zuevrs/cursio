@@ -387,7 +387,9 @@ fn a_failed_update_leaves_the_old_adapter_working_and_what_did_not_start_is_not_
     // The install fails: nothing is changed, and no folder of the failed work is left.
     machine.set("failinstall", "npm ERR! network request failed\nnpm ERR! ENOTFOUND registry.npmjs.org");
     let failed = update(&w, &codex, SystemTime::now(), true, &mut nothing());
-    assert!(matches!(&failed, Err(Failed(words)) if words.contains("ENOTFOUND")), "{failed:?}");
+    // Mended to the new fact: a failure carries its cause (`Failed::reason`, read from what npm printed), and its words are the first line of npm's that is words, not its last,
+    // which is the pointer to npm's log in every real error (this stand-in's last line happened to be the cause, and the old pin said so).
+    assert!(matches!(&failed, Err(Failed { words, reason: Some(Reason::Offline), .. }) if words.contains("network request failed")), "{failed:?}");
     assert!(!w.home.join("codex.next").exists());
     assert!(matches!(start_in(&w, &line), Start::Direct { in_use, .. } if in_use.folder == "codex-0.9.1" && !in_use.trial));
     assert!(fs::read_dir(&w.home).unwrap().flatten().all(|entry| !entry.file_name().to_string_lossy().contains("installing")));
@@ -449,7 +451,7 @@ fn what_cannot_be_done_leaves_the_npx_line_and_the_person_chooses_their_own() {
     // No npx at all.
     let empty = Where { home: machine.root.join("adapters"), path: OsString::new() };
     assert_eq!(make_ready_in(&empty, &line, &mut { none }), Ready::Npx { why: None });
-    assert!(matches!(ensure(&empty, &adapter("codex"), &mut nothing()), Err(Failed(words)) if words.contains("npx was not found")));
+    assert!(matches!(ensure(&empty, &adapter("codex"), &mut nothing()), Err(Failed { words, .. }) if words.contains("npx was not found")));
     // The install fails: the line is npx, and the reason is for the person.
     machine.set("fail", "npm ERR! 503");
     match make_ready_in(&machine.w(), &line, &mut { none }) {
@@ -534,7 +536,7 @@ fn a_newer_one_is_looked_for_once_a_day() {
     // A version that npm says in words that are no version is not trusted.
     machine.unset("fail");
     machine.set("latest", "1.0/../../x");
-    assert!(matches!(update(&w, &codex, failed_at, true, &mut nothing()), Err(Failed(words)) if words.contains("not one")));
+    assert!(matches!(update(&w, &codex, failed_at, true, &mut nothing()), Err(Failed { words, .. }) if words.contains("not one")));
 }
 
 #[test]

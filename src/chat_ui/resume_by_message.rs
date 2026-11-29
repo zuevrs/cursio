@@ -26,7 +26,7 @@ impl ChatView {
 
     /// What the empty field says while a message resumes the Thread: the band's button says `Try again` for a start that was given up on, and `Resume Thread` for a program that ran.
     pub(super) fn resume_field_words(&self, cx: &App) -> &'static str {
-        if self.terminal.read(cx).ended().is_some_and(|ended| ended.why == chat_states::Why::TimedOut) { tr!(TRY_AGAIN_FIELD) } else { tr!(RESUME_FIELD) }
+        if self.terminal.read(cx).ended().is_some_and(|ended| ended.why.is_a_start()) { tr!(TRY_AGAIN_FIELD) } else { tr!(RESUME_FIELD) }
     }
 
     /// Return, or the send button, in the field of a Thread that a message resumes: the words are held, the field is emptied, and the window is asked to begin the Thread again in
