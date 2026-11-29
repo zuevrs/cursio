@@ -10,6 +10,7 @@ use super::*;
 use crate::plugin_proto::{PluginSettingSummary, PluginStatus, PluginSummary, SettingKind};
 use crate::workspace::plugins as plugin_words;
 use serde_json::{Number, Value};
+use crate::design::{Form, Shaped};
 
 /// What the page, the strip and the one search ask of the window about a plugin.
 #[derive(Clone, Debug, PartialEq)]
@@ -474,7 +475,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .p(px(controls::LG))
-            .rounded(px(controls::RADIUS_CARD))
+            .shaped(Form::Card)
             .border_1()
             // accent: owed — the edge of the plugin card that is open (B6)
             .border_color(theme.accent.opacity(0.65))
@@ -592,7 +593,7 @@ impl SettingsView {
         let tile = div()
             .flex_none()
             .size(px(32.0))
-            .rounded(px(crate::design::R_SMALL))
+            .shaped(Form::Chip)
             .flex()
             .items_center()
             .justify_center()
@@ -607,7 +608,7 @@ impl SettingsView {
                 .flex_none()
                 .h(px(20.0))
                 .px(px(8.0))
-                .rounded_full()
+                .shaped(Form::Round)
                 .flex()
                 .items_center()
                 .text_size(px(11.5))
@@ -623,7 +624,7 @@ impl SettingsView {
                     .flex_none()
                     .h(px(20.0))
                     .px(px(8.0))
-                    .rounded(px(crate::design::R_SMALL))
+                    .shaped(Form::Chip)
                     .flex()
                     .items_center()
                     .text_size(px(11.5))
@@ -740,7 +741,7 @@ impl SettingsView {
         let mut card = controls::settings_group()
             .gap(px(controls::SM))
             .p(px(controls::MD))
-            .rounded(px(controls::RADIUS_CARD))
+            .shaped(Form::Card)
             .bg(design::fill(&theme, Tone::Raised))
             .border_1()
             .border_color(if failed { theme.danger.opacity(0.7) } else { gpui_kit::transparent_black() })
@@ -901,7 +902,7 @@ impl SettingsView {
                 // One stop of the Tab key for the row, and the arrows choose inside it by the one rule (`controls::walk`).
                 let stop = self.stop_of(
                     &probe_name,
-                    controls::RADIUS_CARD,
+                    Form::Control.corner(),
                     move |this, event, _, cx| {
                         let Some(to) = keys::choice_key(event.keystroke.key.as_str(), chosen.unwrap_or(0), keyed.len(), event.is_held) else { return false };
                         if let Some(value) = keyed.get(to).filter(|_| Some(to) != chosen) {

@@ -148,7 +148,7 @@ pub(crate) const KEPT: [Measured; 7] = [
 /// What lies inside the band and stands as it is: the difference is less than the step between two sizes of the window's own ladder.
 #[cfg(test)]
 pub(crate) const SAME: [Measured; 4] = [
-    Measured { what: "card radius", his: 13.6, ours: controls::RADIUS_SHEET, why: "14 is the panel's rung of the ladder of corners" },
+    Measured { what: "card radius", his: 13.6, ours: crate::design::Form::Panel.corner().points(), why: "14 is the panel's corner in the family of forms" },
     Measured { what: "row title, size", his: 13.0, ours: controls::SETTING_TITLE, why: "the same size" },
     Measured { what: "row line, size", his: 11.9, ours: 12.0, why: "the same size" },
     Measured { what: "row title's baseline to its line's", his: 22.0, ours: 21.0, why: "the same gap, within a point" },

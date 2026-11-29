@@ -14,6 +14,7 @@ use crate::design::{self, Surface as _, Tone};
 use crate::{asked, diff, family, gitops, limits, sessions};
 use std::collections::BTreeMap;
 use std::time::SystemTime;
+use crate::design::{Form, Shaped};
 
 pub(super) mod calm;
 mod family_rows;
@@ -856,7 +857,7 @@ fn middle(path: &str, most: usize) -> String {
 //                   Collapse as 16-pt icons on hover                                                             new file, new folder); no rim round the pair
 //   search          a find widget over the tree, on    none           a well always drawn, a rim at rest        an icon in the head; the field is a row only
 //                   typing                                                                                      while it has the keyboard or holds words
-//   row             28 (Glass) / 22 (explorer)         ~24            32 (28 compact)                           26 (24 compact), the corner of its height R_SMALL
+//   row             28 (Glass) / 22 (explorer)         ~24            32 (28 compact)                           26 (24 compact), the corner of its height (a chip's)
 //   indent          14 per level (Glass keylines)      20             8 + 14 per level                          8 + 14 per level, the root is level 0
 //   guides          keylines / on hover, 7.5% ink      always, 1 px   none                                      1 pt at 6% of the ink (`design::LINE_STEP`), always
 //   fills           hover and inactive pick 6.7%,      n/a            hover 6%, pick 10% on `Raised`            the same two steps (the library's `list_hover` and
@@ -949,7 +950,7 @@ pub(super) fn head_word(id: impl Into<gpui_kit::ElementId>, label: impl Into<Sha
         .items_center()
         .justify_center()
         .gap(px(design::XS))
-        .rounded(px(controls::RADIUS))
+        .shaped(Form::Chip)
         .cursor_pointer()
         .text_size(px(12.0))
         .font_weight(gpui_kit::FontWeight::MEDIUM)
@@ -1138,7 +1139,7 @@ pub(super) fn session_badge(
     ring: Option<Hsla>,
     theme: Theme,
 ) -> gpui_kit::Div {
-    widgets::brand_tile(calm::TILE, design::R_SMALL, tint, face, ring, theme)
+    widgets::brand_tile(calm::TILE, tint, face, ring, theme)
 }
 
 /// What a row of the Running list calls its session: the name the person gave its tab, else what it does or asks
@@ -1207,7 +1208,7 @@ fn small_action(id: impl Into<ElementId>, icon: &'static str, label: impl Into<S
         .flex()
         .items_center()
         .gap(px(design::XS))
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .cursor_pointer()
         .bg(quiet.fill)
         .text_size(px(11.0))
@@ -1235,7 +1236,7 @@ pub(super) fn small_button(id: impl Into<ElementId>, label: impl Into<SharedStri
         .flex_none()
         .flex()
         .items_center()
-        .rounded(px(crate::controls::RADIUS))
+        .shaped(Form::Chip)
         .cursor_pointer()
         .text_size(px(11.5))
         .font_weight(gpui_kit::FontWeight::MEDIUM);
@@ -2260,7 +2261,7 @@ impl Workspace {
             None => line.id((state, ix)),
         };
         let line = line
-            .rounded(px(design::R_CONTROL))
+            .shaped(Form::Control)
             .when(focused, |line| session_rows::ringed_stop(line, theme))
             .when(!asking, |line| {
                 line.cursor_pointer()
@@ -2402,13 +2403,13 @@ impl Workspace {
             .clone()
     }
 
-    /// A stop of the Tab key round `element`. `radius` is the corner of that element, because the ring of the key follows it:
-    /// `controls::RADIUS` for a segment or a small button, 999 for a round icon button.
+    /// A stop of the Tab key round `element`. `corner` is the corner of that element, because the ring of the key follows it:
+    /// A `Chip` for a segment or a small button, a `Press` for a round icon button.
     pub(super) fn card_stop<F>(
         &self,
         name: &str,
         element: impl IntoElement,
-        radius: f32,
+        corner: crate::design::Corner,
         window: &Window,
         cx: &mut Context<Self>,
         activate: F,
@@ -2420,7 +2421,7 @@ impl Workspace {
         let focus = self.card_stop_handle(name, cx);
         let theme = self.theme;
         controls::key_stop(
-            div().id(ElementId::Name(SharedString::from(format!("stop-{name}")))).rounded(px(radius)),
+            div().id(ElementId::Name(SharedString::from(format!("stop-{name}")))).rounded_by(corner),
             &focus,
             SharedString::from(name.to_string()),
             &theme,
@@ -2436,7 +2437,7 @@ impl Workspace {
         &self,
         name: &str,
         element: impl IntoElement,
-        radius: f32,
+        corner: crate::design::Corner,
         window: &Window,
         cx: &mut Context<Self>,
         activate: F,
@@ -2451,14 +2452,14 @@ impl Workspace {
         div()
             .id(ElementId::Name(SharedString::from(format!("stop-{name}"))))
             .relative()
-            .rounded(px(radius))
+            .rounded_by(corner)
             .track_focus(&focus)
             .tab_stop(true)
             .key_context(controls::stop_context(name.to_string()))
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .on_key_down(Self::stop_keys(cx, name, activate))
             .child(element)
-            .when(ringed, |stop| stop.child(div().absolute().top_0().left_0().size_full().rounded(px(radius)).shadow(design::focus_ring(&theme))))
+            .when(ringed, |stop| stop.child(div().absolute().top_0().left_0().size_full().rounded_by(corner).shadow(design::focus_ring(&theme))))
     }
 
     /// What a stop of the Tab key does with a key: Enter and Space press it, Esc gives the keyboard back to the pane. A stop of an overlay
@@ -2520,7 +2521,7 @@ impl Workspace {
                     self.card_stop(
                         &stop_name,
                         word,
-                        controls::RADIUS,
+                        Form::Chip.corner(),
                         window,
                         cx,
                         move |this, window, cx| this.card_show(view, window, cx),

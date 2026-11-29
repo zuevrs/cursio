@@ -17,8 +17,9 @@ use super::rich::{self, begins_a_helper};
 use super::thread_card;
 use super::*;
 use crate::chat_tools as tools;
-use crate::design::{self, Tone};
+use crate::design::Tone;
 use crate::work_motion::{self, Place};
+use crate::design::{Form, Shaped};
 
 /// The width of the room of the mark, before the title: Cursor's slot of the indicator, 20 points.
 const SLOT: f32 = 20.0;
@@ -497,7 +498,7 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
         .gap(px(S2))
         .px(px(S2))
         .py(px(1.0))
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .when(has_body, |this| {
             let line = this.cursor_pointer().hover_tone(&theme, Tone::Raised).on_click(move |_: &ClickEvent, _, cx| {
                 let (key, seen) = (press_key.clone(), seen_key.clone());

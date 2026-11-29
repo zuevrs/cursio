@@ -9,6 +9,7 @@
 use super::*;
 use gpui_kit::{ObjectFit, RenderOnce, StyledImage as _, img};
 use std::rc::Rc;
+use crate::design::{Form, Shaped};
 
 /// The side of a thumbnail, in points: as high as the card of a file (the kit's `Size::XSmall`), so that a row of thumbnails and a row of
 /// cards stand together, and the least that a picture can be told by (Cursor's own pictures in its field are 32, in its messages 40 to 60).
@@ -123,16 +124,16 @@ pub(super) fn thumbnail(path: &str, called: Option<&str>, size: Option<u64>, id:
     // A picture that is gone, or is not one that can be read, is the sign of a picture on the well: the thumbnail is still there to be taken off.
     let gone = move || div().size_full().flex().items_center().justify_center().child(glyph(assets::FILE_IMAGE, crate::controls::ICON, faint)).into_any_element();
     // The picture rounds its own corners: a box clips to a rectangle.
-    let picture = img(crate::picture_cache::source(path)).absolute().inset_0().size_full().rounded(px(design::R_SMALL)).object_fit(ObjectFit::Cover).with_fallback(gone);
+    let picture = img(crate::picture_cache::source(path)).absolute().inset_0().size_full().shaped(Form::Mark).object_fit(ObjectFit::Cover).with_fallback(gone);
     // The edge is laid over the picture (what comes later is in front), and takes no room.
-    let rim = div().absolute().inset_0().rounded(px(design::R_SMALL)).edged(design::edge_on(&theme, well));
+    let rim = div().absolute().inset_0().shaped(Form::Mark).edged(design::edge_on(&theme, well));
     let remove = removal.map(|removal| remove_button(removal, format!("{name}-remove"), pencil.map(|pencil| (pencil, format!("{name}-mark"))), theme));
     div()
         .id(id)
         .relative()
         .flex_none()
         .size(px(THUMB))
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .bg(well)
         .tooltip(picture_tip(PathBuf::from(path), Some(caption(&name_on_chip(path, called), size)), theme))
         // A press on a picture does nothing, and does not go on to the box of words that the thumbnail may stand in (a press there edits them);
@@ -178,7 +179,7 @@ fn corner_button(removal: Removal, name: String, icon: &'static str, corner: Cor
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
+        .shaped(Form::Press)
         .bg(fill)
         .edged(design::edge(&theme, Tone::Floating))
         .group_hover(face_group.clone(), move |style| style.bg(over))
@@ -193,7 +194,7 @@ fn corner_button(removal: Removal, name: String, icon: &'static str, corner: Cor
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
+        .shaped(Form::Round)
         .cursor_pointer()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(move |event: &ClickEvent, window, cx| {

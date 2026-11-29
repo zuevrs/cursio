@@ -36,7 +36,6 @@ use crate::probe;
 use crate::scale;
 use crate::theme::Theme;
 use crate::widgets;
-use crate::workspace::CARD_RADIUS;
 use gpui_kit::{AnyElement, Bounds, Context, Corners, Hsla, IntoElement, Pixels, RenderImage, Rgba, Styled, WeakEntity, Window, canvas, fill, point, px, size};
 use std::cell::RefCell;
 #[cfg(test)]
@@ -445,7 +444,7 @@ fn layer(frame: Frame, heard: Rc<Heard>, state: Rc<RefCell<State>>, view: WeakEn
             }
             let past = reach(bounds, window.content_mask().bounds);
             let card = Rect::new(-past.left, -past.top, room.0 + past.left + past.right, room.1 + past.top + past.bottom);
-            let radius = if past == Reach::default() { 0.0 } else { CARD_RADIUS - 1.0 };
+            let radius = if past == Reach::default() { 0.0 } else { crate::design::Form::Card.corner().points() - 1.0 };
             let pictures: Vec<Picture> = frame.scene.layers.iter().map(|layer| picture_cache::loaded_layer(&layer.file, window, cx)).collect();
             let pointer = if frame.follows { heard.pointer() } else { None };
             let input = Input {

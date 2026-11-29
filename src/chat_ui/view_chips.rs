@@ -10,9 +10,10 @@ use super::*;
 use gpui_kit::component::input::InlineTokenContext;
 use gpui_kit::svg;
 use std::ops::Range;
+use crate::design::{Form, Shaped};
 
 /// How big a chip is, in design points: the room round its words, the room between its picture and its name, the size of its words, and the most that its name is wide. Its corner
-/// is the ladder's small one (`design::R_SMALL`, a chip's) and its picture the small icon (`controls::ICON_SMALL`).
+/// is a chip's (`design::Form::Chip`) and its picture the small icon (`controls::ICON_SMALL`).
 const CHIP_PAD: f32 = 4.0;
 const CHIP_PAD_Y: f32 = 1.0;
 const CHIP_GAP: f32 = 3.0;
@@ -125,7 +126,7 @@ pub(super) fn chip_drawer(theme: Theme, view: WeakEntity<ChatView>, tips: Tips) 
             .px(px(CHIP_PAD))
             .py(px(CHIP_PAD_Y))
             .mr(px(if matches!(chip.kind, Kind::Command | Kind::Skill) { COMMAND_AFTER } else { CHIP_AFTER }))
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .bg(fill)
             .hover(move |style| style.bg(pointed))
             .text_size(px(CHIP_TEXT))

@@ -23,6 +23,7 @@ use crate::layout::Rect;
 use crate::sidebar as model;
 use std::cell::Cell;
 use std::time::Duration;
+use crate::design::{Form, Shaped};
 
 /// The areas of the window that the keyboard is moved between, in the order that the window shows them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -299,7 +300,6 @@ impl Workspace {
             return None;
         }
         let theme = self.theme;
-        let radius = if ring.area == Area::Panes || ring.area == Area::Files { CARD_RADIUS } else { design::R_CONTROL };
         // The ring is as round as the card it is round: every card is round at all four corners (`one_surface.rs`).
         let boxed = probe::named(
             div()
@@ -308,7 +308,7 @@ impl Workspace {
                 .top(px(rect.y))
                 .w(px(rect.w))
                 .h(px(rect.h))
-                .rounded(px(radius))
+                .shaped(Form::Card)
                 .shadow(design::focus_ring(&theme)),
             move || format!("focus-ring-{}", ring.area.slug()),
         );

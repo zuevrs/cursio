@@ -96,7 +96,6 @@ mod tests {
     #[test]
     fn the_gutter_and_the_cards_corner_make_the_curve_of_the_windows_own_corner() {
         // The window's corner is about 18; a card's is 10 and stands 8 in from it, so the two are concentric.
-        assert_eq!(crate::design::R_CONTROL + GLASS_GUTTER, 18.0);
-        assert_eq!(CARD_RADIUS, crate::design::R_CONTROL, "every card of the window has the one radius of a card on its own");
+        assert_eq!(crate::design::Form::Card.corner().points() + GLASS_GUTTER, 18.0);
     }
 }

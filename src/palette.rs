@@ -36,6 +36,7 @@ use search_words::{english_title, found_by, found_by_title};
 // The list that a plugin's question offers (`ui.pick`, b2918): its rows, its ticks and the answer it gives.
 mod plugin_pick;
 pub use plugin_pick::Pick;
+use crate::design::Shaped;
 // A key set on a command where it stands in the list: the `Set shortcut` chip and `⌘↵` (b2510).
 mod key_recorder;
 
@@ -5238,9 +5239,9 @@ impl Swatch {
             .content_center()
             .gap(px(2.0 * scale))
             .p(px(5.0 * scale))
-            .rounded(px(controls::RADIUS))
+            .shaped(crate::design::Form::Chip)
             .bg(self.ground)
-            .children(self.dots.map(|dot| div().size(px(5.0 * scale)).rounded_full().bg(dot)))
+            .children(self.dots.map(|dot| div().size(px(5.0 * scale)).shaped(crate::design::Form::Round).bg(dot)))
     }
 
     pub(crate) fn of(scheme: &Scheme) -> Swatch {
@@ -5485,7 +5486,7 @@ impl ListDelegate for Rows {
                                 .px(px(6.0))
                                 .flex()
                                 .items_center()
-                                .rounded(px(design::R_SMALL))
+                                .shaped(crate::design::Form::Chip)
                                 .bg(cap_fill)
                                 .text_size(px(11.0))
                                 .child(tr!("Yours")),
@@ -5507,7 +5508,7 @@ impl ListDelegate for Rows {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .rounded(px(controls::RADIUS))
+                                .shaped(crate::design::Form::Chip)
                                 .cursor_pointer()
                                 .hover_tone(&theme, Tone::Floating)
                                 .pressed_tone(&theme, Tone::Floating)
@@ -5553,7 +5554,7 @@ impl ListDelegate for Rows {
             .flex()
             .items_center()
             .gap(px(controls::MD))
-            .rounded(px(controls::RADIUS))
+            .shaped(crate::design::Form::Chip)
             .when(chosen, |content| content.bg(design::selected(&theme, Tone::Floating)))
             .child(match line.swatch {
                 Some(swatch) => swatch.tile(),
@@ -5565,7 +5566,7 @@ impl ListDelegate for Rows {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(controls::RADIUS))
+                    .shaped(crate::design::Form::Chip)
                     .bg(cap_fill)
                     .child(
                         svg()
@@ -5632,7 +5633,7 @@ impl ListDelegate for Rows {
                 .mx(px(controls::SM))
                 .px(px(0.0))
                 .py(px(0.0))
-                .rounded(px(controls::RADIUS))
+                .shaped(crate::design::Form::Chip)
                 .cursor_pointer()
                 // Pointing at a row chooses it, as the keys do.
                 .on_mouse_enter(move |_, _, cx| {
@@ -5856,7 +5857,7 @@ impl Render for Palette {
                             .flex()
                             .items_center()
                             .gap(px(controls::XS))
-                            .rounded(px(controls::RADIUS))
+                            .shaped(crate::design::Form::Chip)
                             .cursor_pointer()
                             .text_size(px(11.5))
                             .text_color(theme.text_faint)
@@ -5933,7 +5934,7 @@ impl Render for Palette {
                                         .flex()
                                         .flex_none()
                                         .items_center()
-                                        .rounded(px(controls::RADIUS))
+                                        .shaped(crate::design::Form::Chip)
                                         .bg(design::hover(&theme, Tone::Floating))
                                         .text_size(px(12.5))
                                         .font_weight(gpui_kit::FontWeight::MEDIUM)

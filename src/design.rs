@@ -8,16 +8,65 @@
 //! the ground is see-through: the pill of the picked tab on a dark scheme (`picked_look`), so that it takes the glass.
 //!
 //! The scale. Spacing is 4, 8, 12, 16 and 24 points (and the half-rung 6, `HALF`, for the room above and below the words of a tip, a pill or a
-//! note) and nothing in the frame is spaced by another number; corners are
-//! 6 for what is small (a chip, a tile, a key), 10 for what is clicked or typed in (a row, a button, a field, a menu), 14 for a
-//! panel or a card, and full for a pill, which says a state or a count and never holds a choice or a label that is a control (`look_rules/capsule_tests.rs`
-//! keeps the table of those that are left). Controls re-export these (`controls::XS`, `controls::RADIUS`).
+//! note) and nothing in the frame is spaced by another number; a corner is the one of the FORM of the frame (the family below, `shape`), never a number written where the frame is
+//! built. Controls re-export the spacing (`controls::XS`).
 //!
 //! Strokes. Only four are allowed anywhere: the ring of the control that has the keyboard (`focus_ring`: the writing fields of a
 //! Thread are the one place that has none, they say where the keyboard is by the caret and by ONE step of their own edge,
 //! `keyed_edge`), a divider of one point between two groups of one surface when space cannot do it (`divider`), the line round the
 //! focused pane (`Theme::pane_focus`), and, since the owner's word of 2026-10-18 (law 1, amended), the edge of one point round a card,
 //! a field and a floating thing, and round no other box (`edge`). A shadow is the one colour that is see-through, being a shadow.
+//!
+//! THE FAMILY OF SHAPES (the owner's A900d and A1152a, «все в разнобой по формам элементов»; `shape.rs` is the code of this table, `look_rules.rs` the lint that reads the sources). A frame is of one FORM
+//! and has the corner, the rim and the fill of its form wherever it stands, through one constructor (`.shaped(Form::Card)`): no call site writes a number, a rung or `rounded_full()`. A round frame is round
+//! because of what it is (a dot, a bar, a state, a count, a switch, a disc that has an icon and no word, the chip of a tab, a plate of discs) and never for the sake of looking soft: a button, a chip or a choice
+//! that holds words is a Chip or a Control by its height, in the Shell as in the work (his word of 2026-10-23, «много мест где пилюли такие еще прям круглые»).
+//!
+//! ```text
+//! form      corner         height        rim                      fill (Surface tone)          what it holds, how it nests
+//! Round     capsule        under 20      none                     what it says                 a dot, a bar, a ring, a track and its fill, a state or count pill
+//! Press     capsule        28 (24 dense) none                     none, hover and pressed      what is pressed and is round by decision: the chip of a tab, the disc of an icon-only button, the
+//!                                                                 steps, the lit one `picked`  rail's capsule; in a plate a disc (`within` the plate, which is a disc of its own height)
+//! Switch    capsule        20            none                     Sunken, `ok` when on         a disc of the track's height less 4 for the knob
+//! Plate     capsule        32 (PLATE)    `border_1` of the token  Floating                     discs of 28; the one rim drawn as a border, because its room is what its buttons are laid out in
+//! Chip      6              up to 26      none, a field the token  hover, selected steps        a chip, a button of words, an option, a text field, an icon button, a small row or a tip, wherever it stands
+//! Control   10             from 28       none, a field the token  hover, selected steps        the same from 28 tall (a text field is as round as the button beside it), a row of a list (32), a page of Settings
+//!                                        (keyed: one step firmer)                              a menu's row (`within` a Popup)
+//! Composer  20             40 and more   the token                Raised or Sunken             the writing field of a Thread, a capsule at its one row; its foot's chips are `within` it
+//! Mark      6              up to 24      none                     the mark's own               an agent's tile in a row, a tab or a head, a key, a swatch; inside a capsule it is `within` it
+//! Tile      10             over 24       none or the token        the tile's own               a thumbnail, a picture to choose by, the tile of an icon
+//! Card      10             any           the token                Card (Raised)                a block that stands in a surface: a card of the Thread or the Board, a code block, a box of a message
+//! Panel     14             any           the token                Panel or Floating            what holds rows or cards or comes over the window as a card: a group of rows of Settings, a sheet, the palette, a tray, an ask card
+//! Popup     16             any           the token, 12 per cent   Floating                     a menu or a list of ours, a popover, a toast; the rows in it are Controls `within` it (the library's own
+//!                                                                                              context menus are drawn by it from one corner, the Control's 10, and stay that)
+//! ```
+//!
+//! A frame that stands inside another one is concentric with it (`Form::within`): where the room between them is under 4 points it takes the holder's corner less that room, which is what keeps the
+//! line between them one width all the way round (a lit choice in the well of its track); from 4 up it takes the rung that `inner_radius` finds, and never below 6. A capsule in a capsule is a capsule.
+//! What a corner reads is its radius, not its curve: a frame drawn as a path (`skin`: the pane, a float, a sheet, the focus line) bends continuously at its rung (`continuous`), every other box is a circle of
+//! it, and at 16 points the two edges are 0.22 point apart at the same cut area. A row of a list, a Thread's row and a Sessions row are never paths.
+//!
+//! Where the numbers come from, by form (Rex Beta build 2077, function addresses; Cursor 3.31.11 Glass bundle, `tokens` and `components` tables by line; a picture is a number measured on the reference
+//! window at true scale). Both are read, never copied. The Shell (bar, tabs, rail, Settings, sheets, menus) follows Rex, the work with agents (the Thread, Sessions, Files, Changes, Board) follows Cursor.
+//! Where the two differ, the owner's own word decides: Rex rounds its buttons in Settings to a capsule, and his word of 2026-10-23 keeps ours rectangles.
+//!
+//! ```text
+//! form      Rex Beta                                                      Cursor
+//! Round     status dot 1.75 (0x100718830)                                 full 9999 (tokens 558), indicator dot 50% (components 298), progress bar 2 (271)
+//! Press     capsule, h/2: toolbar (0x1000f7864), footer (0x1005e90a4),    pill 9999 (components 235), icon button 9999 (112)
+//!           tab (0x1006f7f58)
+//! Switch    capsule (picture)                                             thumb radius is half of the track less 1 (tokens 1507)
+//! Plate     capsule, 26 tall (0x1000f7864)                                -
+//! Chip      row 4 to 6 (0x100138a6c, 0x100440050)                         control 4 and 6 (components 92-93), chrome control 6 (tokens 948)
+//! Control   lit row about 9 at 32 (picture), tab 11 (0x1006ecfec),        control 8 (components 94-95), row highlight 8 (components 412), menu row 4 or 8 (tokens 1421)
+//!           a field about 4.5 (picture)
+//! Composer  -                                                             prompt input 14 or 20 (tokens 1025), 16 over a dynamic island (1026)
+//! Mark      about 5 (picture)                                             icon tile 6 (components 319)
+//! Tile      -                                                             icon tile 8 and 12 (components 320-321)
+//! Card      group about 11 (picture), pane about 10 as a circle (picture) card 8 (components 251), surface 12 (tokens 96, components 297)
+//! Panel     side panel 16 to 18 (picture), palette 12 (0x100110d24)       window corner less the gutter (tokens 973), dialog 12 (components 348)
+//! Popup     16 (0x10034d2b8, 0x10010aee8)                                 menu 14 (components 386), surface 12 (components 217-220), tooltip 8
+//! ```
 
 use crate::scale::px;
 use crate::theme::{
@@ -29,6 +78,8 @@ use gpui_kit::{
 };
 
 pub mod gallery;
+pub mod shape;
+pub use shape::{Corner, Form, Shaped, in_plate};
 
 // ---- the scale --------------------------------------------------------------------------------------------------------
 
@@ -43,37 +94,25 @@ pub const XL: f32 = 24.0;
 /// by name when they take their step (`POP`).
 pub const HALF: f32 = 6.0;
 
-// The corners are four, and a shape takes the one of what it is and never a number of its own (`look_rules.rs` reads the sources and
-// fails on any other):
-//   a pill that says a state or a count, and any shape under 8 points on its smaller side (a bar, a dot, an underline, a track and its fill):
-//   `rounded_full()`; a choice, a button with words, a badge that names a kind and a banner are rectangles, never a pill;
-//   a chip, a key, a tile, and what sits inside a card or a menu (a row's own highlight, a field in a menu): `R_SMALL`, 6;
-//   what is clicked or typed in on its own, a card, a menu, a banner: `R_CONTROL`, 10;
-//   a panel, a tray that holds cards, a sheet, a window: `R_PANEL`, 14;
-//   and the writing field of a Thread, which has one of its own: `R_FIELD`, 20 (a capsule at its one row of 40, as Cursor's composer is, and no panel is).
-//   and a popup that Cursio draws beside what asked for it, a popover or a list of offers: `R_POPUP`, 16 (his A1065a-b, `b3307`: Rex Beta's popups round at 16).
-// A corner inside a box is the corner of the box minus the padding between them, taken down to the ladder: a tray of 14 round a card of
-// 10, a card of 10 round a chip of 6. It never goes below `R_SMALL`: under that the shape is a pill.
-// A rung says how big a corner is and not how it bends. The surfaces that are drawn as paths (`skin`: the card of a pane and what stands on the
-// panes) bend continuously at their rung (`continuous`); the rest are circles of it, since GPUI's box has no other corner.
+// ---- the rungs --------------------------------------------------------------------------------------------------------
+//
+// The corners that a form can have (`shape::Form::corner`), and nothing else writes them: a call site says what the frame IS (`.shaped(Form::Card)`) and `look_rules` fails on a corner
+// written at one. A rung says how big a corner is and not how it bends: the surfaces that are drawn as paths (`skin`: the card of a pane and what stands on the panes) bend continuously at
+// their rung (`continuous`), the rest are circles of it, since GPUI's box has no other corner.
 
-/// The corners of what is small: a chip, a glyph tile, a key.
-pub const R_SMALL: f32 = 6.0;
-/// The corners of what is clicked or typed in on its own: a button, a field, a card, a menu, a banner.
-pub const R_CONTROL: f32 = 10.0;
-/// The corners of a panel, a card, the sheet that comes down over the window.
-pub const R_PANEL: f32 = 14.0;
-/// The corners of the writing field of a Thread, which are its own and no panel's: 20 points, half of the one row's 40 (`chat_ui::field::ONE_ROW`), so the field at its one row is a capsule.
-/// Cursor's composer rounds all four corners of its input at `--prompt-input-border-radius`, 20px, and a circle fitted to the corner of the reference field reads 0.46 to 0.49 of its height, where
-/// the 14 of a panel reads 0.19. The stacked card and the field that grows keep these 20: the corner is a size and not a share of the height.
-pub const R_FIELD: f32 = 20.0;
-/// The corners of a popup that Cursio draws beside what asked for it: a popover, a menu of its own rows, the list of offers over a Thread's field. 16 points, Rex Beta's (his A1065a-b,
-/// `b3307`: its popovers round at 16, read from its code, where a menu here had a control's 10 and a sheet has a panel's 14). It is a rung of its own and not a panel's, so a card, a sheet, a tip
-/// and a pill keep theirs, and so does a menu that the component library draws (its corner is the library theme's one radius, `theme.radius`, which every control of the library shares).
-/// `Elevation::popup` takes it, and the corner lint knows it by the name only (`look_rules::POPUP_CORNER`).
-pub const R_POPUP: f32 = 16.0;
-/// The corners of a pill: more than half of any height there is. A pill says a state or a count; it holds no choice and no label that is a control.
-pub const R_FULL: f32 = 999.0;
+/// The corner of a chip, a mark, a key and what is lit up to 26 points tall.
+const R_SMALL: f32 = 6.0;
+/// The corner of a control, a tile and a card: what is pressed or lit from 28 points tall, and a block that stands in a surface.
+const R_CONTROL: f32 = 10.0;
+/// The corner of a panel: what holds rows or cards, the sheet that comes down over the window, a card that floats alone.
+const R_PANEL: f32 = 14.0;
+/// The corner of the writing field of a Thread: 20 points, half of the one row's 40 (`chat_ui::field::ONE_ROW`), so the field at its one row is a capsule, as Cursor's composer is (its input rounds at
+/// `--prompt-input-border-radius`, 20px). The stacked card and the field that grows keep these 20: the corner is a size and not a share of the height.
+const R_FIELD: f32 = 20.0;
+/// The corner of what comes up beside what asked for it: a menu, a popover, a list, a toast. 16 points, Rex Beta's (his A1065a-b: its popups round at 16, read from its code).
+const R_POPUP: f32 = 16.0;
+/// The corner of a capsule: more than half of any height there is. A capsule says a state or a count, or is a disc that has an icon and no word; it holds no choice and no label that is a control.
+const R_FULL: f32 = 999.0;
 
 /// The ground that a window of a Mac leaves round every card, in one number (`design33_glass_like_rex`; measured on a Rex Beta window, 8 points): at the window's top,
 /// right and foot, at the left where no list stands, and between two cards (two panes, a panel and the panes). Where a list stands its own column is the ground and the card
@@ -84,14 +123,12 @@ pub const GLASS_GUTTER: f32 = SM;
 
 // ---- one rounding ---------------------------------------------------------------------------------------------------------
 //
-// The ladder says which corners there are; these say which one a frame takes where it stands beside or inside another (the owner's A900d of 2026-11-15, from the
-// window's lights: «рамки одного раунда»). Three rules, each a function or a lint and none a number written at a call site (`look_rules/one_rounding_tests.rs`):
-//   by height, on the ladder only: a frame under 8 points on its smaller side is a dot; a pill that says a state or a count is a capsule; a PLATE, the frame that holds a
-//   group of round things (the window's lights, two icon buttons, a strip of marks), is a capsule too, of one height, with the one rim and fill of its neighbours
-//   (`Surface::plate`); what holds words or a control is a rectangle by its height (6 up to 26 points tall, 10 from 28); a tile of an agent takes `widgets::tile_corner`;
-//   a frame inside a padded frame is concentric with it (`inner_radius`);
-//   one rim: a neutral edge is the token (`edge`, `edge_on`, `Theme::outline_of`) in one point, never an alpha laid over the box (`Theme::card_border`), and never two lines
-//   where a box stands in a box.
+// The rungs say which corners there are; these say which one a frame takes where it stands beside or inside another (the owner's A900d of 2026-11-15, from the window's lights:
+// «рамки одного раунда»). Three rules, each a function or a lint and none a number written at a call site:
+//   by form, not by place: the table above; what holds words or a control is a rectangle by its height (6 up to 26 points tall, 10 from 28), a PLATE, the frame that holds a group of round things
+//   (the window's lights, two icon buttons), is a capsule of one height (`Surface::plate`);
+//   a frame inside a padded frame is concentric with it (`Form::within`, which takes `inner_radius` where the room is 4 points or more);
+//   one rim: a neutral edge is the token (`edge`, `edge_on`, `Theme::outline_of`) in one point, never an alpha laid over the box (`Theme::card_border`), and never two lines where a box stands in a box.
 
 /// The corner of a frame that stands inside another one, `pad` points from its edge: the outer corner less the padding, taken down to the rung of the ladder that is not more
 /// than that, and never below `R_SMALL` (under it the shape is a pill). A card of 10 in a tray of 14 with 4 between them, a chip of 6 in a card of 10, a button of 14 in a
@@ -438,7 +475,7 @@ pub trait Surface: Styled + Sized {
     fn elevated(self, theme: &Theme, step: Elevation) -> Self {
         let mut shadows = step.shadow.of(theme);
         shadows.push(edge_ring(step.edge(theme, crate::access::increase_contrast())));
-        self.rounded(px(step.radius)).bg(fill(theme, Tone::Floating)).px(px(step.pad.across)).py(px(step.pad.down)).shadow(shadows)
+        self.shaped(step.form).bg(fill(theme, Tone::Floating)).px(px(step.pad.across)).py(px(step.pad.down)).shadow(shadows)
     }
 
     /// The pill that marks the one picked among its neighbours on the bar or in the sidebar, painted as `picked_look` says: a fill
@@ -464,7 +501,7 @@ pub trait Surface: Styled + Sized {
     /// It used to cast what a menu casts (`SHADOW_POP`: three tight layers, the first a point below the box), and on the Glass that stood as a dark line outside the light rim: a double outline (his A1144f).
     fn plate(self, theme: &Theme) -> Self {
         self.h(px(rhythm::PLATE))
-            .rounded(px(capsule_corner(rhythm::PLATE)))
+            .shaped(Form::Plate)
             .bg(Hsla { a: 1.0, ..fill(theme, Tone::Floating) })
             .border_1()
             .border_color(edge(theme, Tone::Floating))
@@ -802,8 +839,8 @@ impl Pad {
 /// A step of what floats: everything a frame is made of but what it holds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Elevation {
-    /// The corner, a rung of the ladder.
-    pub radius: f32,
+    /// What the frame is: the corner comes from its form (`Popup` for what comes up beside what asked, `Panel` for a card or a sheet that stands alone).
+    pub form: Form,
     /// How much of the text's colour the ring is mixed into the fill (`EDGE_POP`); Increase contrast takes `EDGE_STEP_FIRM` in its place.
     pub edge_mix: f32,
     /// What the frame casts.
@@ -815,9 +852,19 @@ pub struct Elevation {
 }
 
 impl Elevation {
-    /// A tip of one line, a pill or a note up to 26 points tall: the step with the corner of what is small (`R_SMALL`) and nothing else changed.
+    /// The corner of a frame of this step: the one of its form.
+    pub const fn corner(&self) -> Corner {
+        self.form.corner()
+    }
+
+    /// A tip of one line, a pill or a note up to 26 points tall: the step as a `Chip` and nothing else changed.
     pub const fn small(self) -> Self {
-        Self { radius: R_SMALL, edge_mix: self.edge_mix, shadow: self.shadow, pad: self.pad, gap: self.gap }
+        self.of(Form::Chip)
+    }
+
+    /// The step as another form: a ghost that is the copy of a row that is carried (a `Control`), a bar of one line, a card that stands alone. Nothing but the corner changes.
+    pub const fn of(self, form: Form) -> Self {
+        Self { form, edge_mix: self.edge_mix, shadow: self.shadow, pad: self.pad, gap: self.gap }
     }
 
     /// The colour of the ring round a frame of this step: its share of the text's colour mixed into the solid fill of what floats, one opaque colour (law 3), and
@@ -830,28 +877,23 @@ impl Elevation {
 impl Elevation {
     /// A list of rows: the step with `XS` round the rows, which carry their own room across (a row stands 4 in from the side) and nothing else changed.
     pub const fn list(self) -> Self {
-        Self { radius: self.radius, edge_mix: self.edge_mix, shadow: self.shadow, pad: Pad::all(XS), gap: self.gap }
-    }
-
-    /// A popover or a list that Cursio draws: the step with the corner of a popup (`R_POPUP`) and nothing else changed. A card of text, a tip, a toast and a pill keep the corners they have.
-    pub const fn popup(self) -> Self {
-        Self { radius: R_POPUP, edge_mix: self.edge_mix, shadow: self.shadow, pad: self.pad, gap: self.gap }
+        Self { form: self.form, edge_mix: self.edge_mix, shadow: self.shadow, pad: Pad::all(XS), gap: self.gap }
     }
 }
 
-/// Step 1, what comes up beside the thing that asked for it: a menu, a list popover, a tip, a toast, a pill, a hint bar. The corner of what is clicked or typed in (10); a tip of
-/// one line takes `small`. A card of text has 12 across and `HALF` above and below, 4 between its parts; a list of rows takes `list`.
-pub const POP: Elevation = Elevation { radius: R_CONTROL, edge_mix: EDGE_POP, shadow: SHADOW_POP, pad: Pad { across: MD, down: HALF }, gap: XS };
+/// Step 1, what comes up beside the thing that asked for it: a menu, a list popover, a toast. The corner of a `Popup` (16); a tip of one line takes `small`, a ghost or a bar of one line `of(Form::Control)`.
+/// A card of text has 12 across and `HALF` above and below, 4 between its parts; a list of rows takes `list`.
+pub const POP: Elevation = Elevation { form: Form::Popup, edge_mix: EDGE_POP, shadow: SHADOW_POP, pad: Pad { across: MD, down: HALF }, gap: XS };
 
 /// Step 2, a card with a head and parts: usage, update, branch, the side card, a preview, the ask card, the rail's agent card, the welcome. The anatomy of `card`: its corner and
 /// padding, its parts `GAP` apart.
 pub const CARD: Elevation =
-    Elevation { radius: card::CORNER, edge_mix: EDGE_POP, shadow: SHADOW_POP, pad: Pad::all(card::PAD), gap: card::GAP };
+    Elevation { form: Form::Panel, edge_mix: EDGE_POP, shadow: SHADOW_POP, pad: Pad::all(card::PAD), gap: card::GAP };
 
 /// Step 3, what comes down over a scrim: the palette, the agent sheet, the questions of a task, the sheets of omp. A card with the room of a sheet and the shadow that keeps it apart from
 /// the window.
 pub const SHEET: Elevation =
-    Elevation { radius: card::CORNER, edge_mix: EDGE_POP, shadow: SHADOW_SHEET, pad: Pad::all(card::SHEET_PAD), gap: card::GAP };
+    Elevation { form: Form::Panel, edge_mix: EDGE_POP, shadow: SHADOW_SHEET, pad: Pad::all(card::SHEET_PAD), gap: card::GAP };
 
 // ---- the picked tab ---------------------------------------------------------------------------------------------------
 
@@ -1835,6 +1877,8 @@ mod pane_head_tests;
 mod elevation_tests;
 #[cfg(test)]
 mod halo_tests;
+#[cfg(test)]
+mod shape_tests;
 #[cfg(test)]
 pub(crate) mod frame_check;
 #[cfg(test)]

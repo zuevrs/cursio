@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use super::ship_view::{foot_button, notice};
 use crate::workspace::ship::{self, Do, Where, ask, field};
 use serde_json::Value;
+use crate::design::{Form, Shaped};
 
 /// How long a list that was read is believed when neither the commit nor the number of changed files has moved, on this computer and on another (where
 /// each look is a call over ssh).
@@ -188,7 +189,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(design::XS))
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .cursor_pointer()
                 .text_size(px(11.5))
                 .text_color(theme.text_dim)
@@ -217,7 +218,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap(px(design::SM))
-                        .rounded(px(design::R_SMALL))
+                        .shaped(Form::Chip)
                         .cursor_pointer()
                         .hover_tone(&theme, Tone::Raised)
                         .tooltip(widgets::tip_with(stash.title(), format!("{} {on}", stash.short), theme))

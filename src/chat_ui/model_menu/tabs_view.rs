@@ -11,6 +11,7 @@ use super::*;
 use crate::chat_ui::agent_tabs::{self, Door, Entry, Facts, LEAST_ROWS, ROW_PITCH, TAB_BOX, TAB_GAP, TAB_MARK, Tab, Tabs, Who};
 use gpui_kit::ScrollHandle;
 use gpui_kit::component::scroll::ScrollableElement as _;
+use crate::design::{Form, Shaped};
 
 /// The agent's mark in front of a row of the star tab.
 const ROW_MARK: f32 = 14.0;
@@ -423,7 +424,7 @@ impl AgentTabs {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(crate::design::R_SMALL))
+                .shaped(Form::Chip)
                 .cursor_pointer()
                 .opacity(if lit { 1.0 } else { 0.55 })
                 .hover(move |this| this.bg(wash).opacity(1.0))
@@ -452,7 +453,7 @@ impl AgentTabs {
             .flex()
             .items_center()
             .gap(px(S2 - 2.0))
-            .rounded(px(crate::design::R_SMALL))
+            .shaped(Form::Chip)
             .bg(theme.sunken)
             .edged(design::edge_on(theme, theme.sunken))
             .child(glyph(assets::SEARCH, crate::controls::ICON, theme.text_faint))
@@ -628,7 +629,7 @@ impl AgentTabs {
                 .w_full()
                 .min_h(px(MENU_ROW))
                 .px(px(8.0))
-                .rounded(px(crate::design::R_SMALL))
+                .shaped(Form::Chip)
                 .flex()
                 .items_center()
                 .gap(px(4.0))

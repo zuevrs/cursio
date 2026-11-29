@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use model_search::Line;
+use crate::design::{Form, Shaped};
 
 /// How big the place of a star is in the row of a model: the button of a row, so that a press has the size of any other small button.
 pub(super) const STAR_BOX: f32 = crate::controls::ICON_BUTTON;
@@ -157,7 +158,7 @@ pub(super) fn with_star(row: gpui::Stateful<Div>, stars: &StarList, value: &str,
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(crate::controls::RADIUS))
+        .shaped(Form::Chip)
         .ml_auto()
         .when(!on, |this| this.opacity(0.0).group_hover(group.clone(), |style| style.opacity(1.0)))
         .role(gpui_kit::Role::Button)

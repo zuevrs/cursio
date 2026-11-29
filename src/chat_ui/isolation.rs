@@ -17,6 +17,7 @@
 use super::*;
 use gpui_kit::component::Disableable as _;
 use std::rc::Rc;
+use crate::design::{Form, Shaped};
 
 /// The names of the two ways (the rows of the menu, and what a script reads), what the chip says of each (`Isolation::chip_words`), and the line under the
 /// field while a worktree is made.
@@ -404,8 +405,8 @@ impl ChatView {
             .h(px(if in_bar { field::FOOT_CHIP } else { crate::controls::HIT }))
             .px(px(if in_bar { S2 } else { newroom::PART_SIDE }))
             // In the bar the chip is 20 high, where the control's corner would be a capsule: it takes the ladder's small one (6); the row of the menu is 24 and keeps the control's.
-            .rounded(px(design::R_SMALL))
-            .when(!in_bar, |button| button.rounded(px(design::R_CONTROL)))
+            .shaped(Form::Chip)
+            .when(!in_bar, |button| button.shaped(Form::Control))
             .text_size(px(if in_bar { META } else { ROW }))
             .disabled(isolation.making.is_some())
             .dropdown_caret(true)
@@ -441,7 +442,7 @@ impl ChatView {
             .with_size(Size::XSmall)
             .h(px(CHIP))
             .px(px(S2))
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .text_size(px(THREAD_META))
             .tab_stop(true)
             .key_context(crate::controls::stop_context("chat-isolation-cancel".to_string()))

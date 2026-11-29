@@ -9,6 +9,7 @@
 
 use super::*;
 use crate::answer_files::{self, Offer};
+use crate::design::{Form, Shaped};
 
 /// What the window keeps of the files of the card that asks.
 #[derive(Default)]
@@ -149,7 +150,7 @@ impl ChatView {
                 .flex()
                 .items_center()
                 .gap(px(S1))
-                .rounded(px(crate::design::R_SMALL))
+                .shaped(Form::Chip)
                 .cursor_pointer()
                 .hover_tone(&theme, Tone::Sunken)
                 .tooltip(widgets::tip(tr!("Attach files"), Some(tr!("A picture or a file goes to the agent with your answer")), None, theme))

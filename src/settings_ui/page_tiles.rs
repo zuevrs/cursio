@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::theme::to_hsla;
+use crate::design::{Form, Shaped};
 
 /// How big the tile is: the glyph and two points of air at each side of it.
 const TILE: f32 = controls::ICON_SMALL + 8.0;
@@ -40,7 +41,7 @@ impl SettingsView {
         };
         let hue = to_hsla(theme.term.ansi[slot]);
         frame
-            .rounded(px(crate::widgets::tile_corner(TILE)))
+            .shaped(Form::of_side(TILE))
             .bg(Hsla { a: TINT, ..hue })
             .when(faint, |tile| tile.opacity(FAINT))
             .child(glyph(page.icon(), controls::ICON_SMALL, hue))

@@ -8,6 +8,7 @@
 
 use super::*;
 use std::cell::{Cell, RefCell};
+use crate::design::{Form, Shaped};
 
 /// What the way to the config file is called: the link at the foot of the list of pages.
 pub(super) const FILE_LINK: &str = tr_const!("Open config file");
@@ -38,8 +39,8 @@ pub(super) fn step_key(key: &str) -> Option<bool> {
 
 /// The ring over a control that has a fill of its own (a ring on the control itself would be under what it holds): a layer the size
 /// of its box, with the one ring of the app.
-pub(super) fn ring_over(theme: &Theme, radius: f32) -> Div {
-    div().absolute().top_0().left_0().size_full().rounded(px(radius)).shadow(controls::focus_ring(theme))
+pub(super) fn ring_over(theme: &Theme, corner: crate::design::Corner) -> Div {
+    div().absolute().top_0().left_0().size_full().rounded_by(corner).shadow(controls::focus_ring(theme))
 }
 
 /// The stops that Cursio makes, and where the keyboard was when the last frame was laid out.
@@ -109,7 +110,7 @@ impl SettingsView {
     pub(super) fn stop_of(
         &self,
         name: &str,
-        radius: f32,
+        corner: crate::design::Corner,
         on_key: impl Fn(&mut Self, &KeyDownEvent, &mut Window, &mut Context<Self>) -> bool + 'static,
         inner: impl IntoElement,
         cx: &mut Context<Self>,
@@ -129,7 +130,7 @@ impl SettingsView {
                 }
             }))
             .child(inner)
-            .when(ring, move |stop| stop.child(ring_over(&theme, radius)))
+            .when(ring, move |stop| stop.child(ring_over(&theme, corner)))
     }
 
     /// The press of a line that opens when it is pressed (a computer's line, an automation's line, a template to start from, `Name it`)
@@ -144,9 +145,9 @@ impl SettingsView {
         let ring = self.ringed(&stop);
         press
             .relative()
-            .rounded(px(controls::RADIUS_CARD))
+            .shaped(Form::Control)
             .track_focus(&stop.tab_stop(true))
-            .when(ring, move |line| line.child(ring_over(&theme, controls::RADIUS_CARD)))
+            .when(ring, move |line| line.child(ring_over(&theme, Form::Control.corner())))
     }
 
     /// The keys of the list of pages when it has the keyboard: the arrows, Home and End open the page they go to (the page that
@@ -217,7 +218,7 @@ impl SettingsView {
                 .flex()
                 .items_center()
                 .gap(px(controls::SM))
-                .rounded(px(controls::RADIUS_CARD))
+                .shaped(Form::Control)
                 .cursor_pointer()
                 .text_size(px(12.5))
                 .text_color(theme.text_dim)

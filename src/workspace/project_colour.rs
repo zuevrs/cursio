@@ -5,9 +5,10 @@
 //! look. It is kept for the project's folder (`State::project_colours`) whether or not a tab of the project is open, as the lock is.
 
 use super::*;
-use crate::design::{self, Surface, Tone};
+use crate::design::{Surface, Tone};
 use crate::theme::{PROJECT_COLOURS, PROJECT_NAMES};
 use std::collections::BTreeMap;
+use crate::design::{Form, Shaped};
 
 /// The colours the person gave, by the root folder of each project, as places in `Theme::project`.
 #[derive(Default)]
@@ -179,12 +180,12 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .cursor_pointer()
                     .border_2()
                     .border_color(if chosen { theme.text } else { gpui_kit::transparent_black() })
                     .when(!chosen, |this| this.hover(|style| style.bg(controls::hover_fill(&theme))))
-                    .child(div().size(px(SWATCH_INNER)).rounded(px(design::R_SMALL)).bg(theme.project[ix]))
+                    .child(div().size(px(SWATCH_INNER)).shaped(Form::Mark).bg(theme.project[ix]))
                     .tooltip(widgets::tip_of(words_of(ix).to_string(), None, theme))
                     .on_click(move |_, window, cx| {
                         cx.stop_propagation();
@@ -203,7 +204,7 @@ impl Workspace {
                     .px(px(controls::SM))
                     .flex()
                     .items_center()
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .cursor_pointer()
                     .text_size(px(11.5))
                     .text_color(if now.is_some() { theme.text_dim } else { theme.text_faint })

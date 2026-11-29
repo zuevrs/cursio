@@ -27,7 +27,7 @@ const SITES: &[Site] = &[
     // The cards docked over the Thread's field come up as `TRAY_IN` says (the pure steps are `tray_step`'s tests) and the list of offers, a popover, as `POP_IN` says (`pop_step`): the call that
     // wraps each of them is read here, since a window test never sees them move (the clock of a test stands still, so `tray_moves` is false there).
     Site { file: "chat_ui/ask_dock.rs", text: include_str!("../chat_ui/ask_dock.rs"), says: &[("motion::tray_in(super::motion::tray_moves(), dock,", 1)], no_more: &[] },
-    Site { file: "chat_ui/view_offers.rs", text: include_str!("../chat_ui/view_offers.rs"), says: &[("motion::pop_in(super::motion::tray_moves(), list,", 1), (".elevated(theme, design::POP.list().popup())", 1)], no_more: &[] },
+    Site { file: "chat_ui/view_offers.rs", text: include_str!("../chat_ui/view_offers.rs"), says: &[("motion::pop_in(super::motion::tray_moves(), list,", 1), (".elevated(theme, design::POP.list())", 1)], no_more: &[] },
     // The trays that a pill of the row opens (`foot_chips`): the ground of a tray (the soft shadow of step 2 round the corner of a panel) and the way each comes, a tray as `TRAY_IN` says and the offered files, the small
     // popover of `@`, as `POP_IN` says.
     Site {

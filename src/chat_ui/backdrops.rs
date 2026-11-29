@@ -40,7 +40,6 @@ use crate::probe;
 use crate::scale;
 use crate::theme::{FAINT_LEAST, PROJECT_NAMES, Theme, contrast, over};
 use crate::widgets;
-use crate::workspace::CARD_RADIUS;
 use gpui_kit::{AnyElement, Bounds, BoxShadow, Context, Corners, Hsla, IntoElement, Pixels, SharedString, Styled, WeakEntity, Window, canvas, fill, linear_color_stop, linear_gradient, point, px, size};
 use std::borrow::{Borrow, Cow};
 use std::f32::consts::TAU;
@@ -487,7 +486,7 @@ impl Plan {
     /// of the card's radius) where the card is more than the room at all, as the ground of the field does (`surface::Plan::on_card`).
     pub fn on_card(mut self, reach: Reach) -> Plan {
         self.card = Rect::new(-reach.left, -reach.top, self.size.0 + reach.left + reach.right, self.size.1 + reach.top + reach.bottom);
-        self.radius = if reach == Reach::default() { 0.0 } else { CARD_RADIUS - 1.0 };
+        self.radius = if reach == Reach::default() { 0.0 } else { crate::design::Form::Card.corner().points() - 1.0 };
         self
     }
 

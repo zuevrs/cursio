@@ -6,6 +6,7 @@
 //! check failed, what Set up could not do) wraps, for it must be read to the end.
 
 use super::*;
+use crate::design::{Form, Shaped};
 
 /// A help text: its size and the height of its line.
 const HELP: f32 = 12.5;
@@ -53,7 +54,7 @@ impl SettingsView {
                 .gap(px(4.0))
                 .px(px(controls::MD))
                 .py(px(controls::SM))
-                .rounded(px(controls::RADIUS_CARD))
+                .shaped(Form::Card)
                 .tone(&theme, Tone::Sunken)
                 .children(lines),
             move || probe,

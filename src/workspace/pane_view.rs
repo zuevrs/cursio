@@ -6,6 +6,7 @@ use super::roster_card::{HelperCount, ROSTER_BASE, ROSTER_LETTERS};
 use super::*;
 use crate::design;
 use crate::keymap::live::{keys_or, tip_keys};
+use crate::design::Shaped;
 
 /// How much of a chip in the header of a pane is drawn when the pane is narrow:
 /// its words in full, a word of it cut to an ellipsis, its icon alone with a
@@ -1263,7 +1264,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(5.0))
-                    .rounded_full()
+                    .shaped(crate::design::Form::Round)
                     .bg(quiet.fill)
                     .text_size(px(11.0))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
@@ -1303,7 +1304,7 @@ impl Workspace {
                     .px(px(8.0))
                     .flex()
                     .items_center()
-                    .rounded_full()
+                    .shaped(crate::design::Form::Round)
                     .cursor_pointer()
                     .bg(quiet.fill)
                     .hover(move |style| style.bg(quiet.hover))
@@ -1350,7 +1351,7 @@ impl Workspace {
                     .px(px(8.0))
                     .flex()
                     .items_center()
-                    .rounded_full()
+                    .shaped(crate::design::Form::Round)
                     .cursor_pointer()
                     .bg(quiet.fill)
                     .hover(move |style| style.bg(quiet.hover))
@@ -2130,7 +2131,7 @@ impl Workspace {
                                 .px(px(if fit.zoomed == ChipFit::Icon { 5.0 } else { 7.0 }))
                                 .flex()
                                 .items_center()
-                                .rounded_full()
+                                .shaped(crate::design::Form::Round)
                                 .cursor_pointer()
                                 .bg(quiet.fill)
                                 .hover(move |style| style.bg(quiet.hover))
@@ -2170,7 +2171,7 @@ impl Workspace {
                             .px(px(5.0))
                             .flex()
                             .items_center()
-                            .rounded_full()
+                            .shaped(crate::design::Form::Round)
                             .bg(quiet.fill)
                             .when(is_setup, |chip| {
                                 chip.cursor_pointer().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -2207,7 +2208,7 @@ impl Workspace {
                             .flex()
                             .items_center()
                             .gap(px(5.0))
-                            .rounded_full()
+                            .shaped(crate::design::Form::Round)
                             .bg(quiet.fill)
                             .text_size(px(11.0))
                             .font_weight(gpui_kit::FontWeight::MEDIUM)
@@ -2250,7 +2251,7 @@ impl Workspace {
                                 .px(px(5.0))
                                 .flex()
                                 .items_center()
-                                .rounded_full()
+                                .shaped(crate::design::Form::Round)
                                 .cursor_pointer()
                                 .bg(quiet.fill)
                                 .tooltip(widgets::tip(tr!("Looks like an agent"), Some(tr!("Track it")), None, theme))
@@ -2276,7 +2277,7 @@ impl Workspace {
                             .flex()
                             .items_center()
                             .gap(px(5.0))
-                            .rounded_full()
+                            .shaped(crate::design::Form::Round)
                             .bg(quiet.fill)
                             .text_size(px(11.0))
                             .font_weight(gpui_kit::FontWeight::MEDIUM)
@@ -2617,7 +2618,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .rounded(px(crate::design::R_CONTROL))
+            .shaped(crate::design::Form::Card)
             .bg(theme.overlay)
             .border_1()
             .border_color(color.opacity(0.6))

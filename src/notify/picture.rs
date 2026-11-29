@@ -113,7 +113,7 @@ fn fill(colour: gpui_kit::Hsla) -> String {
 pub fn tile_svg(look: &Look, dot: Option<Status>) -> Option<String> {
     let text = logo_text(&look.face)?;
     let logo = parts_of(&text)?;
-    let paint = widgets::card_painted(Place::square(DRAWING, widgets::tile_corner(DRAWING)), look.tint, &look.face, true, look.theme);
+    let paint = widgets::card_painted(Place::square(DRAWING), look.tint, &look.face, true, look.theme);
     let [x, y, width, height] = logo.view;
     let scale = DRAWING * LOGO_SHARE / width.max(height);
     let (left, top) = ((DRAWING - width * scale) / 2.0 - x * scale, (DRAWING - height * scale) / 2.0 - y * scale);

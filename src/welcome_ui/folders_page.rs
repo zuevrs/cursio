@@ -12,6 +12,7 @@ use super::*;
 use crate::welcome::folders::{self, Folder, Pick};
 use gpui_kit::Role;
 use std::path::PathBuf;
+use crate::design::{Form, Shaped};
 
 /// Which page of the card is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -290,7 +291,7 @@ impl WelcomeView {
             .w_full()
             .h(px(48.0))
             .px(px(10.0))
-            .rounded(px(controls::RADIUS_CARD))
+            .shaped(Form::Control)
             .flex()
             .items_center()
             .gap(px(10.0))
@@ -341,7 +342,7 @@ impl WelcomeView {
             .w_full()
             .h(px(40.0))
             .px(px(10.0))
-            .rounded(px(controls::RADIUS_CARD))
+            .shaped(Form::Control)
             .flex()
             .items_center()
             .gap(px(10.0))

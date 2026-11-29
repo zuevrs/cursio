@@ -10,6 +10,7 @@ use crate::sidebar as model;
 use model::Row;
 use model::morph::{Detail, Parts, Shape};
 use model::plate::{Plate, Spot};
+use crate::design::{Form, Shaped};
 
 // How tall a row is, with the second line and with the title alone, is `scale::row_height` (it follows the density).
 /// The heading of a project, and the heading of a machine: one height, 25, which is what Rex's own list gives both.
@@ -552,15 +553,15 @@ fn tab_color_row(tint: Option<usize>, tab: u64, this: gpui_kit::WeakEntity<Works
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_full()
+                .shaped(Form::Round)
                 .cursor_pointer()
                 .border_1()
                 .border_color(if chosen { theme.text } else { gpui_kit::transparent_black() })
                 .when(!chosen, |swatch| swatch.hover(|style| style.bg(controls::hover_fill(&theme))))
                 .child(match fill {
-                    Some(colour) => div().size(px(SWATCH)).rounded_full().bg(colour),
+                    Some(colour) => div().size(px(SWATCH)).shaped(Form::Press).bg(colour),
                     // None is an empty ring: the colour is the agent's own.
-                    None => div().size(px(SWATCH)).rounded_full().border_1().border_color(theme.text_faint),
+                    None => div().size(px(SWATCH)).shaped(Form::Press).border_1().border_color(theme.text_faint),
                 })
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
@@ -892,7 +893,7 @@ impl Workspace {
                 .left(px(SIDE))
                 .right(px(SIDE))
                 .h(px(spot.height))
-                .rounded(px(design::R_CONTROL))
+                .shaped(Form::Control)
                 .bg(design::selected(&theme, Tone::Ground))
                 .when(clear < 1.0, |plate| plate.opacity(clear)),
             || "side-plate".to_string(),
@@ -915,7 +916,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .rounded(px(design::R_CONTROL))
+            .shaped(Form::Control)
             // No fill of its own: the fill of the tab in front is the plate's (`side_plate`), which goes to the tab that takes its place.
             .child(self.side_face_small(row))
             .child(
@@ -1777,7 +1778,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .rounded(px(design::R_CONTROL))
+            .shaped(Form::Control)
             .cursor_pointer()
             // The rows chosen with the one in front: one flat step of the ground. The row in front has none of its own: its fill is the plate under the rows
             // (`side_plate`), which glides to it when another tab has come to the front.
@@ -1785,7 +1786,7 @@ impl Workspace {
         // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame (it comes before the children, which it is under). The row in front is not
         // lit for it, except while the plate is still on its way to it: the pointer that picked the row is on it, and it keeps the look it had until the plate has come.
         let still = selected || (picked && !self.sidebar.plate.flying());
-        let body = controls::lit_on(body, ElementId::from(("side-tab", id)), still, design::R_CONTROL, surface, &theme, window, cx);
+        let body = controls::lit_on(body, ElementId::from(("side-tab", id)), still, Form::Control.corner(), surface, &theme, window, cx);
         let body = body
             // The tab that the question of a close is about stands back while the card is up (`close_ask`, b3322).
             .when(self.close_ask_tab() == Some(id), |this| this.opacity(super::close_ask::DIM))
@@ -1847,7 +1848,7 @@ impl Workspace {
             .on_drag_move::<DraggedPane>(cx.listener(move |this, event: &gpui_kit::DragMoveEvent<DraggedPane>, window, cx| {
                 this.spring_over(id, event.bounds.contains(&event.event.position), window, cx);
             }))
-            .children(self.spring_layer(id, format!("side-spring-{ix}"), design::R_CONTROL))
+            .children(self.spring_layer(id, format!("side-spring-{ix}"), Form::Control.corner()))
             .when(layout::keep_zoom(self.tabs[ix].zoomed, &self.tabs[ix].root).is_some(), |this| this.child(self.zoom_dot(ix)))
             // What a script reads of the choice: a mark with no size, in the row of each chosen tab.
             .when(selected, |this| this.child(probe::named(div().absolute().size(px(0.0)), move || format!("tab-select-{ix}"))))
@@ -1867,7 +1868,7 @@ impl Workspace {
         };
         // The row that the keyboard has picked has the ring: the tab in front when the list has just got the keyboard, another after an arrow key.
         let body = body.when(!renaming && self.rail_ring_on(id, window, cx), |this| {
-            this.child(div().absolute().top_0().left_0().size_full().rounded(px(design::R_CONTROL)).shadow(design::focus_ring(&theme)))
+            this.child(div().absolute().top_0().left_0().size_full().shaped(Form::Control).shadow(design::focus_ring(&theme)))
         });
         let body = probe::named(body, move || format!("drop-tab-{ix}"));
         // A row that was just let go of (dropped, or sent home) comes into its place by a short fade, which begins again for every let-go (`list_gap.rs`).
@@ -1938,7 +1939,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(9.0))
-                .rounded(px(design::R_CONTROL))
+                .shaped(Form::Control)
                 .cursor_pointer()
                 .hover_tone(&theme, Tone::Ground)
                 .pressed_tone(&theme, Tone::Ground)
@@ -2084,7 +2085,7 @@ impl Workspace {
                 // The heading that the carried project would take the place of is lit; a script reads it as `side-project-lit-N`.
                 .when(lit, |heading| {
                     heading
-                        .rounded(px(design::R_CONTROL))
+                        .shaped(Form::Control)
                         .bg(design::selected(&theme, Tone::Ground))
                         .child(probe::named(div().absolute().size(px(0.0)), move || format!("side-project-lit-{at}")))
                 })
@@ -2142,7 +2143,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .cursor_pointer()
                 .hover(move |style| style.bg(controls::hover_fill(&theme)))
                 .tooltip(widgets::tip_of(tr_f!("New tab in {}", widgets::tip_words(name, 40)), None, theme))
@@ -2172,7 +2173,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .cursor_pointer()
                 .hover(move |style| style.bg(controls::hover_fill(&theme)))
                 .tooltip(widgets::tip_of(tr_f!("New tab on {name}", name = widgets::tip_words(name, 40)), None, theme))
@@ -3022,7 +3023,7 @@ impl Workspace {
                     div()
                         .w(px(2.0))
                         .h_full()
-                        .rounded_full()
+                        .shaped(Form::Round)
                         .bg(gpui_kit::transparent_black())
                         .group_hover(edge_group, |style| style.bg(design::selected(&theme, Tone::Ground))),
                 ),

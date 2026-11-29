@@ -8,6 +8,7 @@ use crate::agent_row;
 use crate::chat_tools as tools;
 use crate::design::card as anatomy;
 use crate::design::{self, Tone};
+use crate::design::{Form, Shaped};
 
 /// How tall a command card is at most (what is more is scrolled, as Cursor's shell card does). A well that holds more than `well::LINES` lines is
 /// not as tall as this but a whole number of lines (`well::cap`, a little under it): a box of 200 cut a line in half.
@@ -285,7 +286,7 @@ fn path_link(path: &str, look: &Look) -> AnyElement {
         .id(("tool-path", look.ix))
         .min_w_0()
         .flex()
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .cursor_pointer()
         .hover(move |style| style.bg(lit))
         .on_mouse_down(gpui_kit::MouseButton::Left, move |_, _, cx| {
@@ -639,7 +640,7 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
             // room, a line of the prose: Cursor's row (`fix7_thread_look`).
             .py(px((TOOL_BOX - TOOL_LINE) / 2.0))
             .my(px(-1.0))
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .when_some(press, |this, press| {
                 this.on_mouse_down(gpui_kit::MouseButton::Right, |_, _, cx| cx.stop_propagation()).on_mouse_up(gpui_kit::MouseButton::Right, move |event: &gpui_kit::MouseUpEvent, window, cx| {
                     cx.stop_propagation();
@@ -963,7 +964,7 @@ fn shell_card(command: &str, output: Option<AnyElement>, look: &Look) -> AnyElem
         .w_full()
         .flex()
         .flex_col()
-        .rounded(px(CARD))
+        .shaped(Form::Card)
         .overflow_hidden()
         .bg(well_ground(theme))
         .font_family(look.mono.clone())
@@ -1001,7 +1002,7 @@ fn tail_under(look: &Look) -> Option<AnyElement> {
 /// cannot move (`nested_scroll`). `rows` is how many rows the well holds at rest. Where lines lie under its edge the last of them fades into the ground
 /// of the well (b2031; not on a see-through window, which ends on the whole line and draws no gradient), and the fade goes when the box is at its end.
 fn scrolled(well: AnyElement, ix: usize, rows: usize, all_open: bool, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    let card = div().id(("tool-out", ix)).w_full().rounded(px(CARD)).child(well);
+    let card = div().id(("tool-out", ix)).w_full().shaped(Form::Card).child(well);
     if all_open {
         return card.into_any_element();
     }
@@ -1022,7 +1023,7 @@ fn scrolled(well: AnyElement, ix: usize, rows: usize, all_open: bool, theme: The
                         .right_0()
                         .bottom_0()
                         .h(px(well::fade_height()))
-                        .rounded_b(px(CARD))
+                        .shaped_bottom(Form::Card)
                         .bg(gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(crate::design::fade(ground, 0.0), 0.0), gpui_kit::linear_color_stop(ground, 1.0))),
                     move || format!("chat-well-fade-{ix}"),
                 )
@@ -1208,7 +1209,7 @@ fn hunk_cards(
                     .with_size(Size::XSmall)
                     .h(px(24.0))
                     .px(px(S2))
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .text_size(px(THREAD_META))
                     .text_color(if accept_active { green(theme) } else { theme.text })
                     .tab_stop(true)
@@ -1226,7 +1227,7 @@ fn hunk_cards(
                     .with_size(Size::XSmall)
                     .h(px(24.0))
                     .px(px(S2))
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .text_size(px(THREAD_META))
                     .text_color(if reject_active { red(theme) } else { dim })
                     .tab_stop(true)
@@ -1268,7 +1269,7 @@ fn hunk_cards(
                         div()
                             .px(px(6.0))
                             .py(px(1.0))
-                            .rounded(px(design::R_SMALL))
+                            .shaped(Form::Chip)
                             .bg(bg)
                             .text_size(px(THREAD_META))
                             .font_weight(FontWeight::MEDIUM)
@@ -1279,8 +1280,8 @@ fn hunk_cards(
                 .child(accept_btn)
                 .child(reject_btn);
             // A change that came with an exact patch has the line of each row beside it (`hunk.starts`); one that came as text has no place in its file and is as it was.
-            let body = details_placed(&hunk.lines, take, theme, &mono, None, None, hunk.starts).rounded(px(0.0));
-            div().w_full().flex().flex_col().rounded(px(CARD)).overflow_hidden().bg(well).child(bar).child(body)
+            let body = details_placed(&hunk.lines, take, theme, &mono, None, None, hunk.starts);
+            div().w_full().flex().flex_col().shaped(Form::Card).overflow_hidden().bg(well).child(bar).child(body)
         }))
         .into_any_element()
 }
@@ -1347,7 +1348,7 @@ fn place_chip(hit: &tools::Hit, theme: Theme, mono: &SharedString) -> Div {
         .flex()
         .items_center()
         .overflow_hidden()
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .bg(well_ground(theme))
         .font_family(mono.clone())
         .text_size(px(THREAD_META))
@@ -1407,7 +1408,7 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
                     .truncate()
                     .px(px(S2))
                     .py(px(S1))
-                    .rounded(px(crate::design::R_SMALL))
+                    .shaped(Form::Chip)
                     .cursor_pointer()
                     .text_size(px(THREAD_META))
                     // accent: press — the link of a tool to a place
@@ -1496,7 +1497,7 @@ fn web_place(hit: &tools::WebHit, ix: usize, at: usize, theme: Theme, door: &Wea
         .items_center()
         .gap(px(S2))
         .overflow_hidden()
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .cursor_pointer()
         .text_size(px(THREAD_ROW))
         .hover(|style| style.bg(theme.pill_hover))
@@ -1694,7 +1695,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     let said = turn::status_line(None, eff_state, aborted, calls, family.running, Some(told.as_str()));
     let mut chips: Vec<AnyElement> = Vec::new();
     if let Some(kind) = words.chip.clone() {
-        let chip = div().flex_none().px(px(S1)).py(px(1.0)).rounded(px(crate::design::R_SMALL)).bg(design::hover(&theme, Tone::Raised)).text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(kind));
+        let chip = div().flex_none().px(px(S1)).py(px(1.0)).shaped(Form::Chip).bg(design::hover(&theme, Tone::Raised)).text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(kind));
         chips.push(named(chip, move || format!("chat-subagent-kind-{ix}")).into_any_element());
     }
     // The one thing of the row that is done and not said: a child that runs can be stopped from here, where the agent takes the stop
@@ -1711,7 +1712,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
                     .id(("chat-subagent-tree-stop", ix))
                     .px(px(S1))
                     .py(px(1.0))
-                    .rounded(px(crate::design::R_SMALL))
+                    .shaped(Form::Chip)
                     .cursor_pointer()
                     .text_size(px(THREAD_ROW))
                     .text_color(dim)
@@ -1741,7 +1742,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
                     .id(("chat-subagent-tree-transcript", ix))
                     .px(px(S1))
                     .py(px(1.0))
-                    .rounded(px(crate::design::R_SMALL))
+                    .shaped(Form::Chip)
                     .cursor_pointer()
                     .text_size(px(THREAD_ROW))
                     .text_color(dim)
@@ -2079,7 +2080,7 @@ pub(super) fn goal_row(words: &strip::GoalWords, theme: Theme, mono: &SharedStri
             .flex_none()
             .px(px(S1))
             .py(px(1.0))
-            .rounded(px(crate::design::R_SMALL))
+            .shaped(Form::Chip)
             .cursor_pointer()
             .text_color(match way {
                 GoalWay::Resume => theme.text,
@@ -2102,7 +2103,7 @@ pub(super) fn goal_row(words: &strip::GoalWords, theme: Theme, mono: &SharedStri
             .flex_none()
             .px(px(S1))
             .py(px(1.0))
-            .rounded(px(crate::design::R_SMALL))
+            .shaped(Form::Chip)
             .cursor_pointer()
             .text_color(dim)
             .hover(|style| style.bg(theme.pill_hover).text_color(theme.text))
@@ -2297,7 +2298,7 @@ fn state_mark(state: State, theme: Theme, name: String) -> AnyElement {
         State::Doing => widgets::spinner(crate::controls::ICON_SMALL, theme.working(), SharedString::from(format!("{name}-spin"))),
         State::Blocked => glyph(assets::ALERT, 12.0, legible(theme.warn, theme)).into_any_element(),
         State::Dropped => glyph(assets::MINUS, 12.0, theme.text_faint).into_any_element(),
-        State::Pending => div().size(px(7.0)).rounded_full().border_1().border_color(theme.text_faint).into_any_element(),
+        State::Pending => div().size(px(7.0)).shaped(Form::Round).border_1().border_color(theme.text_faint).into_any_element(),
     };
     named(div().flex_none().size(px(thread_card::SIGN)).flex().items_center().justify_center().child(mark), move || name).into_any_element()
 }
@@ -2362,7 +2363,7 @@ fn phase_rows(phases: &[crate::acp::plan::Phase], theme: Theme, mono: &SharedStr
                         .flex_none()
                         .px(px(S1 + 2.0))
                         .py(px(1.0))
-                        .rounded(px(crate::design::R_SMALL))
+                        .shaped(Form::Chip)
                         .bg(mix(card_ground(theme), theme.danger, 0.16))
                         .text_size(px(META))
                         .font_weight(FontWeight::MEDIUM)
@@ -2429,7 +2430,7 @@ fn blocked_chip(blocked: usize, theme: Theme) -> Div {
             .gap(px(S1))
             .px(px(S1 + 2.0))
             .py(px(1.0))
-            .rounded(px(crate::design::R_SMALL))
+            .shaped(Form::Chip)
             .bg(mix(card_ground(theme), theme.danger, 0.14))
             .text_size(px(META))
             .font_weight(FontWeight::MEDIUM)
@@ -2539,7 +2540,7 @@ pub(super) fn todos_drawer(
         .flex()
         .flex_col()
         .overflow_hidden()
-        .rounded(px(design::R_CONTROL))
+        .shaped(Form::Control)
         .bg(card_ground(theme))
         .child(head)
         .child(line)
@@ -2704,7 +2705,7 @@ pub(super) fn subagents_roster(
                         .flex_none()
                         .px(px(S1 + 1.0))
                         .py(px(1.0))
-                        .rounded(px(crate::design::R_SMALL))
+                        .shaped(Form::Chip)
                         // accent: owed — the tint behind the tool that a sub-agent runs now (B6)
                         .bg(mix(field_ground(theme), theme.accent, 0.12))
                         .font_family(mono_font.clone())
@@ -2729,9 +2730,8 @@ pub(super) fn subagents_roster(
                             .flex_none()
                             .px(px(S1 + 2.0))
                             .py(px(1.0))
-                            .rounded(px(crate::design::R_SMALL))
-                            .border_1()
-                            .border_color(theme.outline_of(super::code_blocks::pane(theme)))
+                            .shaped(Form::Chip)
+                            .edged(theme.outline_of(super::code_blocks::pane(theme)))
                             .cursor_pointer()
                             .hover(move |s| s.bg(theme.pill_hover))
                             .text_size(px(META))
@@ -2750,9 +2750,8 @@ pub(super) fn subagents_roster(
                             .flex_none()
                             .px(px(S1 + 2.0))
                             .py(px(1.0))
-                            .rounded(px(crate::design::R_SMALL))
-                            .border_1()
-                            .border_color(theme.outline_of(super::code_blocks::pane(theme)))
+                            .shaped(Form::Chip)
+                            .edged(theme.outline_of(super::code_blocks::pane(theme)))
                             .cursor_pointer()
                             .hover(move |s| s.bg(theme.pill_hover))
                             .text_size(px(META))
@@ -2808,7 +2807,7 @@ pub(super) fn subagents_roster(
         .flex()
         .flex_col()
         .overflow_hidden()
-        .rounded(px(design::R_PANEL))
+        .shaped(Form::Panel)
         .bg(field_ground(theme))
         .gap(px(anatomy::GAP))
         .child(head)

@@ -11,6 +11,7 @@
 use super::*;
 use crate::agent_page::{Data, Hold, MOST_SESSIONS};
 use crate::vendors::customize::Kind as Thing;
+use crate::design::{Form, Shaped};
 
 /// How many names a line says before it says how many more there are. The line is one line, and its width cuts it where even these do not fit; the whole list is on the tip of the line.
 const MOST_NAMES: usize = 6;
@@ -60,7 +61,7 @@ impl SettingsView {
         let row = self
             .agent_page_line_div(&name, kind.title(), value, Some((says, theme.text_dim)))
             .id(SharedString::from(name.clone()))
-            .rounded(px(controls::RADIUS_CARD))
+            .shaped(Form::Control)
             .cursor_pointer()
             .hover_tone(&theme, Tone::Card)
             .pressed_tone(&theme, Tone::Card)

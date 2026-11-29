@@ -9,6 +9,7 @@
 
 use super::*;
 use crate::mark::Status;
+use crate::design::{Form, Shaped};
 
 /// How wide the disc is, in points: the landing's badge is 11 on a tile of 40, and the tile of the strip is 32 in a slot of 40.
 pub(super) const DISC: f32 = 11.0;
@@ -80,7 +81,7 @@ pub(super) fn view(status: Status, theme: Theme, plate: Hsla, working: impl FnOn
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
+        .shaped(Form::Round)
         .when(corner.ring, |ring| ring.shadow(vec![design::edge_ring(crate::theme::mix(plate, colour, RING_SHARE))]))
         .child(
             div()
@@ -89,7 +90,7 @@ pub(super) fn view(status: Status, theme: Theme, plate: Hsla, working: impl FnOn
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_full()
+                .shaped(Form::Round)
                 .bg(plate)
                 .child(inner),
         )
@@ -98,5 +99,5 @@ pub(super) fn view(status: Status, theme: Theme, plate: Hsla, working: impl FnOn
 /// The loader of work stood still: a ring `DISC` across and `STILL` thick, in the colour of work, with nothing inside it.
 fn still_ring(colour: Hsla) -> gpui_kit::Div {
     let ring = gpui_kit::BoxShadow { color: colour, offset: gpui_kit::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(STILL), inset: true };
-    div().size(px(DISC)).flex_none().rounded_full().shadow(vec![ring])
+    div().size(px(DISC)).flex_none().shaped(Form::Round).shadow(vec![ring])
 }

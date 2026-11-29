@@ -20,6 +20,7 @@
 use super::*;
 use crate::machines::Status;
 use std::sync::Arc;
+use crate::design::{Form, Shaped};
 
 /// How tall the one quiet line of a computer with nothing to list is, and the one under the last computer that says how many were left out.
 pub(super) const QUIET: f32 = 28.0;
@@ -533,7 +534,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(9.0))
-                .rounded(px(design::R_CONTROL))
+                .shaped(Form::Control)
                 .cursor_pointer()
                 .hover_tone(&theme, Tone::Ground)
                 .pressed_tone(&theme, Tone::Ground)
@@ -696,16 +697,16 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .rounded(px(design::R_CONTROL))
+            .shaped(Form::Control)
             .cursor_pointer();
-        let body = controls::lit_on(body, ElementId::from(("side-far-tab", unique)), false, design::R_CONTROL, Tone::Ground, &theme, window, cx);
+        let body = controls::lit_on(body, ElementId::from(("side-far-tab", unique)), false, Form::Control.corner(), Tone::Ground, &theme, window, cx);
         // The row that the keyboard has picked has the ring, as the rows of this computer do (`rail_ring_on`, b900).
         let ringed = self.rail_far_ring_on(ix, tab, window, cx);
         let body = body
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.far_row_pressed(ix, tab, cx)))
             .when(ringed, |this| {
                 this.child(probe::named(
-                    div().absolute().top_0().left_0().size_full().rounded(px(design::R_CONTROL)).shadow(design::focus_ring(&theme)),
+                    div().absolute().top_0().left_0().size_full().shaped(Form::Control).shadow(design::focus_ring(&theme)),
                     move || format!("side-far-ring-{ix}-{place}"),
                 ))
             })

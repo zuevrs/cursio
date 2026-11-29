@@ -19,6 +19,7 @@ use crate::widgets::{self, Kind};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{ClickEvent, Context, Div, InteractiveElement as _, ParentElement, SharedString, StatefulInteractiveElement as _, Styled, div, px, relative};
 use std::path::PathBuf;
+use crate::design::{Form, Shaped, Surface as _};
 
 /// The cell that holds their key: 124 points wide in a wide dialog, and no more than a third of the row in a narrow one, so that Cursio's command beside
 /// it keeps room to be read (the key itself wraps at its spaces).
@@ -425,10 +426,9 @@ impl ImportView {
                     .max_h(px(200.0))
                     .overflow_y_scroll()
                     .p(px(10.0))
-                    .rounded(px(crate::design::R_CONTROL))
-                    .border_1()
+                    .shaped(Form::Control)
                     // The brief has no fill of its own: it stands on the sheet, whose fill is what floats, so its edge is that fill's.
-                    .border_color(crate::design::edge_on(&theme, crate::design::fill(&theme, crate::design::Tone::Floating)))
+                    .edged(crate::design::edge_on(&theme, crate::design::fill(&theme, crate::design::Tone::Floating)))
                     .text_size(px(11.5))
                     .text_color(theme.text_dim)
                     .child(SharedString::from(brief)),

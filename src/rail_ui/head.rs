@@ -4,6 +4,7 @@
 //! else, and the head says it so now.
 
 use super::*;
+use crate::design::{Form, Shaped};
 
 /// How the agent stands: a dot of the state's colour (`tone`, `agent_row::STATE_DOT` across) and ONE word in the ink that reads as text on the card (`word_tone`, which is
 /// `Status::word_colour`: `warn` for what waits, `ok` for what is done, `danger` for what failed). The word of a loud state (what waits, what failed) is medium and the others
@@ -21,7 +22,7 @@ pub(super) fn state(agent: &Agent, theme: Theme) -> gpui_kit::Div {
         .line_height(px(design::card::SUB_LINE))
         .when(loud, |this| this.font_weight(FontWeight::MEDIUM))
         .text_color(word_tone(agent.look, &theme))
-        .child(div().size(px(agent_row::STATE_DOT)).flex_none().rounded_full().bg(tone(agent.look, &theme)))
+        .child(div().size(px(agent_row::STATE_DOT)).flex_none().shaped(Form::Round).bg(tone(agent.look, &theme)))
         .child(worded_in_head(agent, theme))
 }
 

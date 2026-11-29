@@ -17,6 +17,7 @@ use crate::design::{self, Tone};
 use crate::limits::{self, Part, Said};
 use crate::rail::Level;
 use crate::sessions::Product;
+use crate::design::{Form, Shaped};
 
 /// The two agents whose plans are read (`limits::Shown` holds these two), in the order the foot lists them when they press alike. The names are the catalogue's, which `limits::said_for` knows.
 fn agents() -> [&'static str; 2] {
@@ -149,7 +150,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(design::SM))
-                    .rounded(px(design::R_CONTROL))
+                    .shaped(Form::Control)
                     .cursor_pointer()
                     .hover(|style| style.bg(design::hover(&theme, Tone::Ground)))
                     .child(mark_of(line.who, theme))

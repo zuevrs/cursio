@@ -4,6 +4,7 @@
 //! least room a control keeps. Nothing is drawn round it and the strip has no line of its own.
 
 use super::*;
+use crate::design::{Form, Shaped};
 
 /// How tall a chip is, and the strip it stands in: the chip with `XS` above and below it.
 pub(super) const TAB_CHIP: f32 = 24.0;
@@ -54,7 +55,7 @@ pub(super) fn tab_chip(
         .flex()
         .items_center()
         .gap(px(design::XS))
-        .rounded(px(design::capsule_corner(TAB_CHIP)))
+        .shaped(Form::Press)
         .text_size(px(12.0))
         .cursor_pointer()
         .text_color(if front { theme.text } else { theme.text_dim })

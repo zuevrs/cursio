@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 // Drawing on the picture before it goes with a message: the sheet's second mode (`markup`).
 mod markup;
 pub use markup::Marked;
+use crate::design::{Form, Shaped};
 
 /// The most pixels along a side that the viewer decodes: well inside what the graphics card holds of one texture (16,384), so that a
 /// picture that is shown is a picture that can be drawn.
@@ -741,10 +742,9 @@ impl Render for PictureViewer {
                                 div()
                                     .px(px(design::SM))
                                     .py(px(design::XS))
-                                    .rounded(px(design::R_SMALL))
+                                    .shaped(Form::Chip)
                                     .bg(theme.overlay)
-                                    .border_1()
-                                    .border_color(design::edge(&theme, Tone::Floating))
+                                    .edge(&theme, Tone::Floating)
                                     .text_size(px(THREAD_META))
                                     .text_color(dim(theme))
                                     .child(tr!("This picture moves: the first frame is shown")),

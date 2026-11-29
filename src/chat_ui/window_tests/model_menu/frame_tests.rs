@@ -26,7 +26,7 @@ fn the_frame_of_the_first_menu_is_the_pop_step_of_a_list_with_the_one_ring_and_n
         let theme = Theme::from_scheme(scheme);
         let style = style_of(model_menu::frame(&theme));
         let corner = &style.corner_radii;
-        assert_eq!([corner.top_left, corner.top_right, corner.bottom_right, corner.bottom_left], [points(POP.radius); 4], "{}: the corner of a menu, in all four", scheme.name);
+        assert_eq!([corner.top_left, corner.top_right, corner.bottom_right, corner.bottom_left], [points(POP.corner().points()); 4], "{}: the corner of a menu, in all four", scheme.name);
         assert_eq!(style.background, Some(Fill::from(fill(&theme, Tone::Floating))), "{}: filled with what floats", scheme.name);
         let mut wanted = POP.shadow.of(&theme);
         wanted.push(edge_ring(POP.edge(&theme, crate::access::increase_contrast())));

@@ -12,6 +12,7 @@ use super::glide::{self, DROP_BOX, DROP_IN, LIFT_DIM, LIFT_OPACITY};
 use super::*;
 use crate::design;
 use crate::layout::{Side, edge_zones};
+use crate::design::{Form, Shaped};
 
 /// A place on a pane where a carried pane can be let go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,10 +58,9 @@ impl Zone {
 const SIDE_INSET: f32 = 6.0;
 /// How much of its width and height the box of a swap leaves on each side: 18 per cent.
 const SWAP_INSET: f32 = 0.18;
-/// The corners of the box of a half and of a swap: rungs of the ladder (`design::R_CONTROL`, `R_PANEL`), so a box of a half is a control and
-/// the box of a swap, which is nearly the pane, is a panel.
-const HALF_RADIUS: f32 = design::R_CONTROL;
-const SWAP_RADIUS: f32 = design::R_PANEL;
+/// The forms of the box of a half and of a swap: a box of a half is a control and the box of a swap, which is nearly the pane, is a panel.
+const HALF_FORM: Form = Form::Control;
+const SWAP_FORM: Form = Form::Panel;
 /// The word's own box: 24 points tall.
 pub(super) const WORD_HEIGHT: f32 = 24.0;
 
@@ -122,7 +122,7 @@ pub(super) fn landing(root: &Node, area: Rect, carried: PaneId, target: PaneId, 
 pub(super) fn half_box(lands: Rect) -> (Rect, f32) {
     (
         Rect::new(lands.x + SIDE_INSET, lands.y + SIDE_INSET, (lands.w - 2.0 * SIDE_INSET).max(0.0), (lands.h - 2.0 * SIDE_INSET).max(0.0)),
-        HALF_RADIUS,
+        HALF_FORM.corner().points(),
     )
 }
 
@@ -135,7 +135,7 @@ pub(super) fn swap_box(target: Rect) -> (Rect, f32) {
             target.w * (1.0 - 2.0 * SWAP_INSET),
             target.h * (1.0 - 2.0 * SWAP_INSET),
         ),
-        SWAP_RADIUS,
+        SWAP_FORM.corner().points(),
     )
 }
 
@@ -287,7 +287,7 @@ impl Workspace {
                 let area = area?;
                 let tab = self.tabs.get(self.active)?;
                 let size = self.float.get(tab.id, carried).and_then(|float| float.size);
-                Some((float_model::float_rect(area, float_model::tab_corner_for(area, rect, corner), size), design::R_PANEL))
+                Some((float_model::float_rect(area, float_model::tab_corner_for(area, rect, corner), size), Form::Panel.corner().points()))
             }
         });
         let moved = self.drop_look.over(at, shown, now, widgets::moves());
@@ -315,7 +315,7 @@ impl Workspace {
             .px(px(10.0))
             .flex()
             .items_center()
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .bg(design::drop_fill(&theme))
             .text_color(theme.on_fill)
             .text_size(px(12.0))
@@ -338,7 +338,7 @@ impl Workspace {
                     .items_center()
                     .justify_center()
                     // The corner is the ladder's rung that `half_box` or `swap_box` gave the box (`radius`), written where the corner lint reads it.
-                    .rounded(px(if matches!(zone, Zone::Swap | Zone::Float(_)) { design::R_PANEL } else { design::R_CONTROL }))
+                    .shaped(if matches!(zone, Zone::Swap | Zone::Float(_)) { Form::Panel } else { Form::Control })
                     .when(!floats, |box_| box_.bg(design::drop_wash(&theme, design::DROP_BOX_WASH)))
                     .shadow(vec![design::drop_ring(&theme, if floats { 1.5 } else { 1.0 })])
                     .opacity(clear)

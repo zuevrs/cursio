@@ -10,6 +10,7 @@ use crate::design::{self, Tone};
 use crate::gitops::{self, Oid, Tag};
 use crate::workspace::ship::{self, Do, ask, field};
 use serde_json::Value;
+use crate::design::{Form, Shaped};
 
 /// What the panel keeps of the tags: whether the section is open, the list that was read, the field of the name and the question that Delete asks.
 #[derive(Default)]
@@ -112,7 +113,7 @@ impl Workspace {
                             .flex()
                             .items_center()
                             .gap(px(design::SM))
-                            .rounded(px(design::R_SMALL))
+                            .shaped(Form::Chip)
                             .cursor_pointer()
                             .hover_tone(&theme, Tone::Raised)
                             .tooltip(widgets::tip_with(tag.name.clone(), hint, theme))

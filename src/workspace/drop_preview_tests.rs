@@ -121,7 +121,7 @@ fn the_box_is_where_the_carried_pane_would_be_after_the_drop() {
     assert_eq!(lands.x, AREA.x);
     assert!((lands.w - (AREA.w - GAP) / 2.0).abs() <= 1.0, "half of the room: {lands:?}");
     let (shown, radius) = half_box(lands);
-    assert_eq!((shown.x, shown.y, shown.w, shown.h, radius), (lands.x + 6.0, lands.y + 6.0, lands.w - 12.0, lands.h - 12.0, design::R_CONTROL));
+    assert_eq!((shown.x, shown.y, shown.w, shown.h, radius), (lands.x + 6.0, lands.y + 6.0, lands.w - 12.0, lands.h - 12.0, design::Form::Control.corner().points()));
 }
 
 #[test]
@@ -153,7 +153,7 @@ fn the_box_of_a_swap_is_the_other_pane_less_eighteen_per_cent_on_every_side() {
     let (shown, radius) = swap_box(pane);
     let near = |a: f32, b: f32| (a - b).abs() < 0.01;
     assert!(near(shown.x, 172.0) && near(shown.y, 86.0) && near(shown.w, 256.0) && near(shown.h, 128.0), "{shown:?}");
-    assert_eq!(radius, design::R_PANEL);
+    assert_eq!(radius, design::Form::Panel.corner().points());
     assert!(near(shown.x - pane.x, pane.right() - shown.right()), "the same room at the left and at the right");
     assert!(near(shown.y - pane.y, pane.bottom() - shown.bottom()), "the same room above and below");
 }

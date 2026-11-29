@@ -11,6 +11,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{App, ClickEvent, Div, InteractiveElement, Keystroke, MouseButton, ParentElement, Stateful, StatefulInteractiveElement, Styled, Window, div, svg};
 use regex::{Regex, RegexBuilder};
 use std::ops::Range;
+use crate::design::{Form, Shaped};
 
 /// How the words of a find bar are read: the three switches. The default is what a bar did before them: the letters as typed, a capital and its
 /// small letter alike, a match anywhere, even inside a longer word.
@@ -358,7 +359,7 @@ pub fn switch_button(bar: Bar, switch: Switch, options: Options, theme: Theme) -
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(crate::design::R_SMALL))
+        .shaped(Form::Chip)
         .cursor_pointer()
         .text_size(px(11.5))
         .text_color(if on { theme.text } else { theme.text_faint })
@@ -393,7 +394,7 @@ pub fn empty_button(bar: Bar, theme: Theme) -> Stateful<Div> {
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
+        .shaped(Form::Round)
         .cursor_pointer()
         .hover(|style| style.bg(theme.pill_hover))
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())

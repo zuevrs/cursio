@@ -14,6 +14,7 @@
 use super::*;
 use std::cell::Cell;
 use std::rc::Rc;
+use crate::design::{Form, Shaped};
 
 /// How high the well of the field is. Its corners are the small ones of the ladder, as every field inside a menu's own corner of 10.
 pub(super) const FIELD: f32 = 28.0;
@@ -190,7 +191,7 @@ fn field_item(field: &Entity<Field>, live: LiveTheme, walk: Rc<Cell<Option<usize
             .flex()
             .items_center()
             .gap(px(S2 - 2.0))
-            .rounded(px(crate::design::R_SMALL))
+            .shaped(Form::Chip)
             .bg(theme.sunken)
             .edged(design::edge_on(&theme, theme.sunken))
             .child(glyph(assets::SEARCH, crate::controls::ICON, theme.text_faint))

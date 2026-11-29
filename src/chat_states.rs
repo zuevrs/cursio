@@ -34,6 +34,7 @@ pub use ended::{
     is_ended_item, is_ended_note, not_brought_back_events, not_installed_reason, program_missing, start_buttons, who_of_command,
     NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN,
 };
+use crate::design::{Form, Shaped};
 #[cfg(test)]
 pub use ended::{ended_details_in, state_buttons_of};
 mod errors_form;
@@ -853,7 +854,6 @@ fn skeleton_phase() -> Option<f32> {
 /// as much as the painter allows (half its height), so the ramp asks for the pill's corner and gets the same.
 fn ramp_over(ramp: Ramp, light: gpui_kit::Hsla) -> Div {
     let Ramp { from, to, lit_from, lit_to } = ramp;
-    let end = px(design::R_FULL);
     div()
         .absolute()
         .top_0()
@@ -865,8 +865,8 @@ fn ramp_over(ramp: Ramp, light: gpui_kit::Hsla) -> Div {
             gpui_kit::linear_color_stop(design::fade(light, lit_from), 0.0),
             gpui_kit::linear_color_stop(design::fade(light, lit_to), 1.0),
         ))
-        .when(from <= 0.0, |ramp| ramp.rounded_l(end))
-        .when(to >= 1.0, |ramp| ramp.rounded_r(end))
+        .when(from <= 0.0, |ramp| ramp.shaped_left(Form::Round))
+        .when(to >= 1.0, |ramp| ramp.shaped_right(Form::Round))
 }
 
 /// The skeleton: a few quiet bars where the lines of the thread will be. Where motion is wanted (`phase` is where the shimmer is) a
@@ -882,7 +882,7 @@ fn skeleton(theme: Theme, phase: Option<f32>) -> Div {
             .flex_none()
             .h(px(SKELETON_BAR))
             .w(gpui_kit::relative(width))
-            .rounded_full()
+            .shaped(Form::Round)
             .bg(rest)
             .children(phase.into_iter().flat_map(band).flatten().map(|ramp| ramp_over(ramp, light)))
     };
@@ -1213,7 +1213,7 @@ impl States {
             .with_size(Size::Small)
             .h(px(BUTTON))
             .px(px(S3))
-            .rounded(px(design::R_CONTROL))
+            .shaped(Form::Control)
             .text_size(px(ROW))
             .font_weight(FontWeight::MEDIUM)
             .tab_stop(true)
@@ -1259,7 +1259,7 @@ impl States {
             .with_size(Size::XSmall)
             .h(px(24.0))
             .px(px(S2))
-            .rounded(px(design::R_CONTROL))
+            .shaped(Form::Chip)
             .text_size(px(ROW))
             .font_weight(FontWeight::MEDIUM)
             .tab_stop(true)
@@ -1397,7 +1397,7 @@ impl States {
                 div()
                     .w_full()
                     .p(px(S2))
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .tone(&theme, Tone::Sunken)
                     .child(crate::controls::said_words(&lines.join("\n"), self.mono.clone(), META - 0.5, 16.0, dim)),
                 || "chat-state-detail-lines".to_string(),
@@ -1484,7 +1484,7 @@ impl States {
             .flex_col()
             .gap(px(S2))
             .p(px(S4))
-            .rounded(px(design::R_PANEL))
+            .shaped(Form::Panel)
             // A card has the one line of a card (`Surface::edge`): the raised step is one step from the pane and, with no line, the card was a place on the page that nothing bounded.
             .tone(&theme, Tone::Raised)
             .edge(&theme, Tone::Raised)
@@ -1521,7 +1521,7 @@ impl States {
                         .min_w_0()
                         .px(px(S2))
                         .py(px(S1))
-                        .rounded(px(design::R_SMALL))
+                        .shaped(Form::Chip)
                         .tone(&theme, Tone::Sunken)
                         .font_family(self.mono.clone())
                         .text_size(px(META))

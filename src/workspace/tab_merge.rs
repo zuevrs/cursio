@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::design;
+use crate::design::{Form, Shaped};
 
 /// The least and the most of the room that the panes that were in front keep when another tab joins them: the share goes by how many panes each side has, and neither side is left a sliver.
 const LEAST_SHARE: f32 = 0.34;
@@ -73,7 +74,7 @@ impl Workspace {
             .px(px(10.0))
             .flex()
             .items_center()
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .bg(design::drop_fill(&theme))
             .text_color(theme.on_fill)
             .text_size(px(12.0))
@@ -94,7 +95,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(design::R_PANEL))
+                    .shaped(Form::Panel)
                     .drag_over::<DraggedTab>(move |style, _, _, _| tab_drop::lit_for_carried(style, &theme))
                     .on_drop(cx.listener(move |this, dropped: &DraggedTab, window, cx| {
                         cx.stop_propagation();

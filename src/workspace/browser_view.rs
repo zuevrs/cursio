@@ -18,6 +18,7 @@ use gpui_kit::{ImageSource, MouseUpEvent, ObjectFit, RenderImage, ScrollDelta, S
 use std::collections::VecDeque;
 use std::sync::{Mutex, mpsc};
 use std::time::SystemTime;
+use crate::design::{Form, Shaped};
 
 mod annotating;
 mod area;
@@ -728,7 +729,7 @@ fn browser_banner(id: &'static str, words: &'static str, theme: &Theme) -> gpui_
             .right(px(12.0))
             .px(px(12.0))
             .py(px(7.0))
-            .rounded(px(design::R_CONTROL))
+            .shaped(Form::Control)
             .tone(theme, Tone::Floating)
             .flex()
             .items_center()
@@ -2580,7 +2581,7 @@ impl Workspace {
                 .right(px(12.0))
                 .px(px(12.0))
                 .py(px(7.0))
-                .rounded(px(design::R_CONTROL))
+                .shaped(Form::Control)
                 .tone(&theme, Tone::Floating)
                 .flex()
                 .items_center()
@@ -2659,7 +2660,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(controls::RADIUS))
+                    .shaped(Form::Chip)
                     .cursor_pointer()
                     .hover_tone(&theme, Tone::Raised)
                     .pressed_tone(&theme, Tone::Raised)
@@ -2773,7 +2774,7 @@ impl Workspace {
                 .left(gpui_kit::px(x - 14.0))
                 .top(gpui_kit::px(y - 14.0))
                 .size(gpui_kit::px(28.0))
-                .rounded_full()
+                .shaped(Form::Round)
                 .border_2()
                 // accent: transient — the click ripple ring edge over the browser page
                 .border_color(theme.accent)
@@ -2808,7 +2809,7 @@ impl Workspace {
                                 .top(gpui_kit::px(by))
                                 .w(gpui_kit::px(bw))
                                 .h(gpui_kit::px(bh))
-                                .rounded(px(crate::design::R_SMALL))
+                                .shaped(Form::Chip)
                                 .border_2()
                                 // accent: transient — the box under the pointer in inspect mode (edge)
                                 .border_color(theme.accent)
@@ -2817,7 +2818,7 @@ impl Workspace {
                                 .child(
                                     div()
                                         .size_full()
-                                        .rounded(px(crate::design::R_SMALL))
+                                        .shaped(Form::Chip)
                                         .border_1()
                                         .border_color(theme.on_fill.opacity(0.75)),
                                 ),
@@ -2832,7 +2833,7 @@ impl Workspace {
                                 .max_w(gpui_kit::px((area_w - 12.0).max(120.0)))
                                 .px(px(6.0))
                                 .py(px(2.0))
-                                .rounded(px(crate::design::R_SMALL))
+                                .shaped(Form::Chip)
                                 .border_1()
                                 .border_color(theme.on_fill.opacity(0.35))
                                 // accent: transient — the label on the inspect box over the browser page
@@ -2994,7 +2995,7 @@ impl Workspace {
                     .id("browser-take-over")
                     .flex_none()
                     .px(px(6.0))
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .cursor_pointer()
                     .text_size(px(11.0))
                     .text_color(theme.text_dim)
@@ -3020,7 +3021,7 @@ impl Workspace {
                     .id("browser-hand-back")
                     .flex_none()
                     .px(px(6.0))
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .cursor_pointer()
                     .text_size(px(11.0))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
@@ -3183,7 +3184,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap(px(4.0))
-                        .rounded(px(design::R_SMALL))
+                        .shaped(Form::Chip)
                         .cursor_pointer()
                         // The red is in the words and the dot, not in a tile behind them.
                         .text_color(theme.danger)

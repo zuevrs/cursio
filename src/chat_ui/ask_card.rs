@@ -19,11 +19,12 @@ use super::*;
 use crate::controls;
 use crate::theme::{HOVER_STEP, PRESSED_STEP, SELECTED_STEP};
 use crate::design::card as anatomy;
-use crate::design::{self, R_CONTROL, R_PANEL, Tone};
+use crate::design::{self, Tone};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::{ElementId, Stateful};
 use std::rc::Rc;
 use widgets::Tempo;
+use crate::design::{Form, Shaped};
 
 /// The rows of a card that the keys reach by their own letter: `A` to `Z`, as the questionnaire of Cursor has them. The digits `1` to
 /// `9` reach the same rows.
@@ -141,7 +142,7 @@ pub(super) fn frame(theme: Theme, id: u64) -> Stateful<Div> {
         .flex_col()
         .gap(px(anatomy::GAP))
         .p(px(anatomy::PAD))
-        .rounded(px(anatomy::CORNER))
+        .shaped(Form::Panel)
         .bg(ground(theme))
         .shadow(design::CARD.shadow.of(&theme))
         .edged(ring(theme))
@@ -1150,8 +1151,8 @@ fn permit_buttons(always: Option<AnyElement>, others: Vec<AnyElement>, allow: Op
 /// reads 3 : 1 on the card, laid just OUTSIDE the button's own box. The three buttons have it alike. The primary button is filled in the
 /// text's own colour, which a ring on its fill is a fraction of and so is not seen (it used to be drawn in the card's ground, two points in,
 /// which looked like a thin dotted line and a button two points smaller), and a ring outside takes nothing from any of them: the box of a
-/// button is the same with the keyboard on it and without. The ring is a layer of its own, a panel's corner (`R_PANEL`) round a button's
-/// (`R_CONTROL`), as a tray is round a card, and a script finds it as `chat-ask-ID-ring`.
+/// button is the same with the keyboard on it and without. The ring is a layer of its own, a panel's corner round a button's
+/// (a `Control`), as a tray is round a card, and a script finds it as `chat-ask-ID-ring`.
 fn permit_ring(button: AnyElement, on: Option<u64>, theme: Theme) -> AnyElement {
     let width = ring_width(theme);
     div()
@@ -1159,7 +1160,7 @@ fn permit_ring(button: AnyElement, on: Option<u64>, theme: Theme) -> AnyElement 
         .flex_none()
         .child(button)
         .when_some(on, |wrap, id| {
-            let ring = div().absolute().top(-width).left(-width).right(-width).bottom(-width).rounded(px(R_PANEL)).shadow(controls::focus_ring(&theme));
+            let ring = div().absolute().top(-width).left(-width).right(-width).bottom(-width).shaped(Form::Panel).shadow(controls::focus_ring(&theme));
             wrap.child(named(ring, move || format!("chat-ask-{id}-ring")))
         })
         .into_any_element()
@@ -1196,7 +1197,7 @@ fn foot_button(Btn { id, name, label, weight, tip, off, key }: Btn, theme: Theme
         .px(px(BUTTON_PAD))
         .text_size(px(12.5))
         .font_weight(FontWeight::MEDIUM)
-        .rounded(px(R_CONTROL))
+        .shaped(Form::Control)
         .disabled(off)
         .map(|button| weighed(button, weight, theme, cx))
         .when_some(tip, |button, tip| button.tooltip(tip))
@@ -1252,7 +1253,7 @@ fn way_on_buttons(id: u64, label: &str, list: &super::agent_list::AgentList, off
         .h(px(controls::CONTROL))
         .w(px(controls::CONTROL))
         .px(px(0.0))
-        .rounded(px(R_CONTROL))
+        .shaped(Form::Control)
         .disabled(off)
         .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, dim(theme)));
     let pick: super::agent_list::PickAgent = Rc::new(move |agent: &str, alt: bool, _: &mut Window, cx: &mut App| {
@@ -1335,7 +1336,7 @@ fn code_block(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString) 
         .flex()
         .flex_col()
         .py(px(design::SM))
-        .rounded(px(R_CONTROL))
+        .shaped(Form::Card)
         .overflow_hidden()
         .tone(&theme, Tone::Sunken)
         .font_family(mono.clone())
@@ -1451,7 +1452,7 @@ fn row_of(frame: Frame, inside: impl IntoElement) -> AnyElement {
         .gap(px(design::MD))
         .px(px(thread_card::SIDE))
         .py(px((ROW_HEIGHT - LINE_HEIGHT) / 2.0))
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .text_size(px(THREAD_ROW))
         .when(!letter, |this| this.bg(lit(theme, HOVER_STEP)))
         .when(!off, |this| {
@@ -1606,7 +1607,7 @@ fn shut_button(id: u64, theme: Theme, on: On) -> AnyElement {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(R_CONTROL))
+        .shaped(Form::Control)
         .cursor_pointer()
         .hover(move |style| style.bg(lit(theme, HOVER_STEP)))
         .tooltip(widgets::tip(tr!(HIDE), None, Some(shut_key().to_string()), theme))
@@ -1649,7 +1650,7 @@ fn pager_arrow(id: u64, back: bool, live: bool, to: usize, theme: Theme, on: On)
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(R_CONTROL))
+        .shaped(Form::Control)
         .when(live, |button| {
             button
                 .cursor_pointer()
@@ -1683,7 +1684,7 @@ pub(crate) fn pill(spec: &Spec, look: &Look<'_>) -> AnyElement {
         .flex()
         .items_center()
         .gap(px(design::SM))
-        .rounded(px(anatomy::CORNER))
+        .shaped(Form::Panel)
         .bg(ground(theme))
         .edged(edge(theme))
         .hover(move |style| style.bg(lit(theme, HOVER_STEP)))
@@ -1778,7 +1779,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                 .flex_none()
                 .flex()
                 .items_center()
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .bg(design::fill(&theme, Tone::Sunken))
                 .text_size(px(11.0))
                 .text_color(dim(theme))

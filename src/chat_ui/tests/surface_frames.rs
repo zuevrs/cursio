@@ -14,7 +14,7 @@ use crate::theme::contrast;
 fn the_ask_card_has_a_ring_and_the_shadow_of_a_card_in_every_scheme() {
     for (name, theme) in themes() {
         let style = told(&mut ask_card::frame(theme, 7));
-        assert_corner(&style, design::card::CORNER, name);
+        assert_corner(&style, design::Form::Panel.corner().points(), name);
         assert_room(&style, (design::card::PAD, design::card::PAD, design::card::PAD, design::card::PAD), name);
         assert_eq!(style.background, Some(gpui_kit::Fill::from(ask_card::ground(theme))), "{name}: the fill is the field's, which is no rung of the ladder");
         let mut wanted = design::CARD.shadow.of(&theme);

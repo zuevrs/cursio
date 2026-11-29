@@ -15,6 +15,7 @@ use super::*;
 use gpui_kit::{ImageSource, ObjectFit, ScrollStrategy, StyledImage as _, UniformListScrollHandle, img, uniform_list};
 use std::cell::Cell;
 use std::rc::Rc;
+use crate::design::{Form, Shaped};
 
 /// The most pictures that the gallery lists: the newest of a Thread that holds more.
 pub(crate) const MOST: usize = 200;
@@ -256,10 +257,10 @@ fn tile(picture: &ThreadPicture, at: usize, lit: bool, theme: Theme, this: &Enti
         .relative()
         .w_full()
         .h(px(TILE_H))
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Mark)
         .bg(well)
-        .child(img(source).absolute().inset_0().size_full().rounded(px(design::R_SMALL)).object_fit(ObjectFit::Cover).with_fallback(gone))
-        .child(div().absolute().inset_0().rounded(px(design::R_SMALL)).edged(design::edge_on(&theme, well)));
+        .child(img(source).absolute().inset_0().size_full().shaped(Form::Mark).object_fit(ObjectFit::Cover).with_fallback(gone))
+        .child(div().absolute().inset_0().shaped(Form::Mark).edged(design::edge_on(&theme, well)));
     let words = PictureGallery::caption(picture);
     let tile = div()
         .id(("gallery-tile", at))
@@ -269,7 +270,7 @@ fn tile(picture: &ThreadPicture, at: usize, lit: bool, theme: Theme, this: &Enti
         .flex()
         .flex_col()
         .gap(px(design::XS))
-        .rounded(px(design::R_CONTROL))
+        .shaped(Form::Tile)
         .cursor_pointer()
         .hover_tone(&theme, Tone::Floating)
         .when(lit, |tile| tile.selected_tone(&theme, Tone::Floating))

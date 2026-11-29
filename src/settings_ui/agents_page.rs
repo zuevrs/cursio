@@ -638,7 +638,7 @@ impl SettingsView {
             .children(tabs);
         let choice = self.stop_of(
             &stem,
-            controls::RADIUS_CARD,
+            Form::Control.corner(),
             move |this, event, _, cx| {
                 let Some(to) = keys::choice_key(event.keystroke.key.as_str(), chosen, options.len(), event.is_held) else { return false };
                 if let Some((_, thread)) = options.get(to).filter(|_| to != chosen) {

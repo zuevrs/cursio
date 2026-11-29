@@ -1,4 +1,4 @@
-//! The mark that every row of the Tools page starts with has the corner that every mark of an agent has (`widgets::tile_corner`): a rounded
+//! The mark that every row of the Tools page starts with has the corner that every mark of an agent has (`Form::of_side`): a rounded
 //! square, and at the 28 points of this page a control's corner (10), not the 6 of a small chip. The rail, the tab chip and the marks of the
 //! Thread, Settings and the palette became rounded squares of that one rule (`build8_rail_shape`); this page kept 6 on all three of its ways
 //! to draw one (the tile of an agent that is here, the quiet tile of one that is not, and the tile of the Threads), and
@@ -6,8 +6,12 @@
 
 use super::tools_calm::tools_window;
 use super::*;
-use crate::design::{R_CONTROL, R_SMALL};
-use crate::widgets::tile_corner;
+use crate::design::Form;
+
+/// The corner of a mark of this side, by the rule of the family (`Form::of_side`).
+fn tile_corner(side: f32) -> f32 {
+    Form::of_side(side).corner().points()
+}
 
 /// The page taken down to a control, as a script would scroll (a row under the fold of the body is not painted at all), and the controls
 /// it drew.
@@ -55,13 +59,13 @@ fn corners_of_squares_in(cx: &mut TestAppContext, handle: AnyWindowHandle, row: 
 #[test]
 fn the_corner_of_a_mark_is_a_chips_up_to_24_points_and_a_controls_above() {
     for size in [14.0, 18.0, 20.0, 24.0] {
-        assert_eq!(tile_corner(size), R_SMALL, "{size} points");
+        assert_eq!(tile_corner(size), Form::Mark.corner().points(), "{size} points");
     }
     // The page's mark is 28: above the last rung of the small corner.
     for size in [24.5, 28.0, 36.0] {
-        assert_eq!(tile_corner(size), R_CONTROL, "{size} points");
+        assert_eq!(tile_corner(size), Form::Tile.corner().points(), "{size} points");
     }
-    assert_eq!(tile_corner(tools_page::MARK), R_CONTROL, "the Tools page's mark");
+    assert_eq!(tile_corner(tools_page::MARK), Form::Tile.corner().points(), "the Tools page's mark");
 }
 
 #[gpui_kit::test]

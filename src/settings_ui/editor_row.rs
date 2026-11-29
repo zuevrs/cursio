@@ -228,7 +228,7 @@ impl SettingsView {
             .flex_none()
             .child(self.stop_of(
                 "editor",
-                controls::RADIUS_CARD,
+                Form::Control.corner(),
                 move |this, event, _, cx| {
                     let Some(to) = keys::choice_key(event.keystroke.key.as_str(), lit, count, event.is_held) else { return false };
                     if to != lit

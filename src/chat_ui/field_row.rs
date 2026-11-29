@@ -7,6 +7,7 @@ use super::*;
 use field::Shape;
 use std::cell::Cell;
 use std::rc::Rc;
+use crate::design::{Form, Shaped};
 
 /// How the card goes from one shape to the other when what is written makes the change: the speed of what opens and shuts, 200 ms outStrong
 /// (`Tempo::OPEN`, as a tool's card or a thought opens). The layout is the new one in the first frame; only the height of the card (and the
@@ -190,7 +191,7 @@ impl ChatView {
     /// The field as it is drawn: its fill laid under it as a layer of its own, so that the card, which is a box with the words in it, keeps its own box and is not asked to change a colour that it does not hold.
     /// The fill is the field's ground in every state (his A1159b: Cursor's box has no working look, and stays as far off the ground as it is at rest). It has the card's corners, all four round.
     pub(super) fn field_filled(&self, field: AnyElement) -> AnyElement {
-        let plate = div().absolute().top_0().left_0().size_full().rounded(px(design::R_FIELD)).bg(field_ground(self.theme));
+        let plate = div().absolute().top_0().left_0().size_full().shaped(Form::Composer).bg(field_ground(self.theme));
         div().w_full().min_w_0().relative().child(plate).child(field).into_any_element()
     }
 

@@ -4,7 +4,7 @@
 //! line for the branch and for the cache; a strip for the dictation; a banner for an edit; a hairline over rows for the programs left running), with three gaps to the field and
 //! four ways to put a word.
 //!
-//! A card here is the field's own family (`thread_card::Seat::Field`: `R_PANEL`, the field's ground, its one edge), a head (a mark, the sentence that says what is needed in the text's
+//! A card here is the field's own family (`thread_card::Seat::Field`: a panel's corner, the field's ground, its one edge), a head (a mark, the sentence that says what is needed in the text's
 //! ink, a quiet note after it) with the card's ways at its right (quiet words, the main one last and in the text's ink: no card has a button of its own), and under the head a
 //! sentence or rows where there is more to say. Its place is one place: the card with `GAP` of room under it, over the field, in the flow, so that it takes room from the list and
 //! none from the field; where the Thread is too narrow for the head and the ways in one line the ways go under the head, at the right, and what is longer than a line is never cut

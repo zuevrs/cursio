@@ -19,6 +19,7 @@
 use super::pill::{AFTER_POINTER, Timer};
 use super::*;
 use crate::design::{self, Surface as _, Tone};
+use crate::design::{Form, Shaped};
 
 /// How high the line is, and how far above the foot of the window it stands: over the strip that the panes leave (`INSET`) and a little
 /// of the panes, below the row under a composer.
@@ -625,7 +626,7 @@ fn line(
             cx.stop_propagation();
             press(event, window, cx);
         });
-        div().flex_none().rounded(px(crate::controls::RADIUS)).tone(&theme, Tone::Sunken).child(probe::named(chip, || name.to_string()))
+        div().flex_none().shaped(Form::Chip).tone(&theme, Tone::Sunken).child(probe::named(chip, || name.to_string()))
     });
     let body = frame(&theme, button.is_some())
         .id("window-notice")

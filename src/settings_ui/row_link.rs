@@ -4,6 +4,7 @@
 //! Cursio) opens the page alone. The system hands such a link to the app when it is pressed in another program (`CFBundleURLTypes` of the bundle, `open_paths::hand_over_urls`).
 
 use super::*;
+use crate::design::{Form, Shaped};
 
 /// What every link of the settings begins with.
 pub(super) const SCHEME: &str = "cursio://settings/";
@@ -71,7 +72,7 @@ impl SettingsView {
                 .flex()
                 .items_center()
                 .gap(px(controls::SM))
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .text_size(px(12.5))
                 .text_color(theme.text)
                 .cursor_pointer()

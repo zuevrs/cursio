@@ -17,6 +17,7 @@ use crate::design::{self, Tone, card as anatomy};
 use crate::sidebar::morph::{Detail, Parts, Shape};
 use std::cell::Cell;
 use std::rc::Rc;
+use crate::design::{Form, Shaped};
 
 /// How wide the card is, at most.
 pub(super) const WIDTH: f32 = 340.0;
@@ -231,7 +232,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .when(front, |this| {
-                this.child(div().absolute().top_0().bottom_0().left(px(SIDE)).right(px(SIDE)).rounded(px(design::R_CONTROL)).bg(design::selected(&theme, Tone::Floating)))
+                this.child(div().absolute().top_0().bottom_0().left(px(SIDE)).right(px(SIDE)).shaped(Form::Control).bg(design::selected(&theme, Tone::Floating)))
             })
             .child(row);
         div()

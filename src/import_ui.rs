@@ -19,6 +19,7 @@ use gpui_kit::{
     Styled, Window, div, px,
 };
 use std::path::PathBuf;
+use crate::design::{Form, Shaped};
 
 /// What the dialog asks of the window.
 pub enum ImportEvent {
@@ -317,7 +318,7 @@ impl ImportView {
             div()
                 .flex_none()
                 .size(px(18.0))
-                .rounded(px(crate::design::R_SMALL))
+                .shaped(Form::Mark)
                 .border_1()
                 .border_color(theme.card_border)
                 .bg(gpui_kit::rgb(packed))

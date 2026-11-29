@@ -1,5 +1,5 @@
 //! The card that sticks to the top of the Thread keeps all of its paint inside its round corners (`b624`, `fix159` t1b; his screenshot of 2026-11-01, ledger row A542:
-//! «у него почему то острые углы», its corners are sharp). The card is a box rounded `R_CONTROL` with `overflow_hidden`, and an `overflow_hidden` in GPUI is a RECTANGULAR
+//! «у него почему то острые углы», its corners are sharp). The card is a box rounded to a card's corner (`Form::Card`) with `overflow_hidden`, and an `overflow_hidden` in GPUI is a RECTANGULAR
 //! mask: it does not round-clip its children. The fade at the foot of the card is a child that is a plain rectangle of a gradient, which ends in the card's own colour, so at
 //! the two lower corners it painted that colour OUTSIDE the arc, in the little square that a round corner leaves bare, and the card looked square at its foot.
 //!

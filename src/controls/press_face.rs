@@ -30,9 +30,9 @@ pub(super) fn take_painted() -> Vec<Painted> {
 }
 
 /// The child that lies over the whole box of a control and, while the button is down on the box, paints `colour` in a face that is `pad + squash` points in from the box on every side: `pad` is what
-/// the control does not draw of its box (a small button is drawn smaller than it is found), `squash` is the points that the press takes (`controls::press_inset`), with the corners of `radius`.
+/// the control does not draw of its box (a small button is drawn smaller than it is found), `squash` is the points that the press takes (`controls::press_inset`), with the corners of `corner`.
 /// It has a hitbox over the whole box, so that it is told where the pointer is, and it draws nothing while the button is up.
-pub(super) fn pressed_face(pad: f32, squash: f32, radius: f32, colour: Hsla) -> AnyElement {
+pub(super) fn pressed_face(pad: f32, squash: f32, corner: crate::design::Corner, colour: Hsla) -> AnyElement {
     canvas(
         move |bounds, window, cx| {
             let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
@@ -60,7 +60,9 @@ pub(super) fn pressed_face(pad: f32, squash: f32, radius: f32, colour: Hsla) -> 
             });
             if down.get() {
                 let drawn = bounds.inset(px(pad + squash));
-                let corners = gpui_kit::Corners::all(px(radius));
+                // A capsule is `Corner::CAPSULE`, which a painted quad does not clamp as a box does: half of the smaller side is the most.
+                let most = drawn.size.width.min(drawn.size.height) / 2.0;
+                let corners = gpui_kit::Corners::all(px(corner.points()).min(most));
                 let quad = fill(drawn, colour).corner_radii(corners);
                 window.paint_quad(quad);
                 #[cfg(all(test, feature = "offscreen"))]

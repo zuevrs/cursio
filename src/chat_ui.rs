@@ -31,6 +31,7 @@ use crate::highlight;
 use crate::probe::{forget_named, named};
 use crate::terminal::Terminal;
 use crate::theme::{Theme, mix};
+use crate::design::{Form, Shaped};
 // The looks are named only by the tests of this module and of its children (the code asks the theme, not the look).
 #[cfg(test)]
 use crate::theme::Appearance;
@@ -489,10 +490,6 @@ const PROSE_LINE: f32 = 1.6;
 /// The line of the prose as it is drawn, in whole points (`field::LINE` and the places that need a whole number read it). At 15 on 1.6 it is
 /// the line itself, 24; the rounding stays so that a size whose line has a fraction is still told as GPUI draws it.
 const PROSE_LINE_DRAWN: f32 = (PROSE * PROSE_LINE + 0.5) as i32 as f32;
-/// The corner of the box that holds what the user said: 12, as Cursor rounds the surface of its conversation (`--cursor-radius-xl`). It is the Thread's own and stays two over
-/// `CARD` and `design::R_CONTROL`, the corner of every card, which are 10 and are not moved with it; the box that edits, the pinned prompt and the files changed keep theirs.
-/// Cursor takes the corners where one box touches the next down to 6: a message here stands alone with room round it, so that is not taken.
-const USER_RADIUS: f32 = 12.0;
 /// The room between the blocks of what is said (a paragraph, a list, a heading's section, a code block) and between the paragraphs of a thought:
 /// Cursor's `--conversation-block-gap`, 16 px (it was 10 before r62), the same in its glass window as in its classic one, so it did not move
 /// with the type. The library sets it between the blocks that it sets itself (`prose_style`), and the rows that Cursio cuts an answer into
@@ -537,9 +534,7 @@ const ROW: f32 = 12.0;
 const META: f32 = 11.0;
 /// The smaller size of the Thread's small print, a point under `THREAD_META`: Cursor's `sm`, 12 on a line of 16, which it gives to the name that stands over a message.
 const THREAD_SMALL: f32 = 12.0;
-/// The radius of every card (a tool's lines, a plan, a question, a bubble, the field), and the height of the pill, which is the one
-/// shape of what is small (a chip, a status, a count).
-const CARD: f32 = 10.0;
+/// The height of the pill, which is the one shape of what is small (a chip, a status, a count).
 const PILL: f32 = 24.0;
 /// The height of a chip in the strip under the field, and of what is small beside it. The controls of the bar in the card are
 /// `slots::HEIGHT`, the Send button's.
@@ -953,13 +948,13 @@ impl Render for PicturePreview {
             )
             .into_any_element()
         } else {
-            img(crate::picture_cache::source(self.path.clone())).w(px(280.0)).h(px(200.0)).rounded(px(crate::design::R_SMALL)).object_fit(ObjectFit::Contain).into_any_element()
+            img(crate::picture_cache::source(self.path.clone())).w(px(280.0)).h(px(200.0)).shaped(Form::Chip).object_fit(ObjectFit::Contain).into_any_element()
         };
         // The gap from the pointer is part of what a tooltip is given (see `widgets::Tip`).
         div().p(px(12.0)).child(
             div()
                 .p(px(S1))
-                .rounded(px(CARD))
+                .shaped(Form::Card)
                 .tone(&self.theme, Tone::Floating)
                 .child(picture)
                 .children(self.caption.clone().map(|name| {

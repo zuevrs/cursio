@@ -6,6 +6,7 @@
 //! out of its order); the lines that wait for the agent are moved whole (`hold_move`).
 
 use super::*;
+use crate::design::{Form, Shaped};
 
 /// How tall the line that shows the landing is, and how wide the dot at its start: the weight of the drop line of the window's other lists.
 const LANDING: f32 = 2.0;
@@ -65,7 +66,7 @@ fn group_name(n: usize) -> SharedString {
 /// The grip: six small dots in two columns, the sign of a thing that is taken by hand.
 fn grip(ink: gpui_kit::Hsla) -> Div {
     // A dot is round whatever it is: the corner of the ladder is taken down to half of the box's side, as the pill's is.
-    let dot = move || div().size(px(DOT)).rounded(px(design::R_SMALL)).bg(ink);
+    let dot = move || div().size(px(DOT)).shaped(Form::Chip).bg(ink);
     div().flex_none().flex().flex_col().gap(px(DOT_GAP)).children((0..3).map(move |_| div().flex().gap(px(DOT_GAP)).child(dot()).child(dot())))
 }
 
@@ -127,7 +128,7 @@ impl Render for Ghost {
 /// The line that says where the carried line would land: over the edge of the line that the pointer is over, with a dot at its start.
 fn landing_line(landing: Landing, theme: Theme) -> AnyElement {
     let colour = design::drop_colour(&theme);
-    let line = div().absolute().left(px(0.0)).right(px(0.0)).h(px(LANDING)).bg(colour).child(div().absolute().left(px(0.0)).top(px((LANDING - LANDING_DOT) / 2.0)).size(px(LANDING_DOT)).rounded(px(design::R_SMALL)).bg(colour));
+    let line = div().absolute().left(px(0.0)).right(px(0.0)).h(px(LANDING)).bg(colour).child(div().absolute().left(px(0.0)).top(px((LANDING - LANDING_DOT) / 2.0)).size(px(LANDING_DOT)).shaped(Form::Chip).bg(colour));
     let line = if landing.after { line.bottom(px(-LANDING / 2.0)) } else { line.top(px(-LANDING / 2.0)) };
     named(line, || "chat-queue-landing".to_string()).into_any_element()
 }

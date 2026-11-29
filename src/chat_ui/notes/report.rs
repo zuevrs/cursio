@@ -8,6 +8,7 @@
 use super::*;
 use crate::agent_row;
 use crate::wire::AgentState;
+use crate::design::{Form, Shaped};
 
 /// The room between the name and the words after it: the width of the space that stood there as one string.
 const SPACE: f32 = 4.0;
@@ -127,7 +128,7 @@ fn name_button(ix: usize, pane: u32, name: &str, bad: bool, there: bool, theme: 
     let button = words
         .cursor_pointer()
         .underline()
-        .rounded(px(crate::design::R_SMALL))
+        .shaped(Form::Chip)
         .hover(move |style| style.text_color(lit))
         .tooltip(widgets::tip_of(tr_f!("Open {name}", name = name), None, theme))
         .on_click(move |_: &ClickEvent, _, cx| {
@@ -151,7 +152,7 @@ fn fold_button(ix: usize, open: bool, theme: Theme, view: &WeakEntity<ChatView>,
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .rounded(px(crate::design::R_SMALL))
+        .shaped(Form::Chip)
         .hover_tone(&theme, Tone::Raised)
         .child(rich::chevron(open, None, ("chat-report-chevron", ix), theme))
         .tooltip(widgets::tip_of(if open { tr!("Show less") } else { tr!("Show all of it") }.to_string(), None, theme))

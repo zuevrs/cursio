@@ -3928,8 +3928,8 @@ The folder is /tmp \u{b7} not a banner
         assert_eq!((DOT - TILE) / 2.0, 4.0);
         // The glyph on the tile is the 16 of a row (`controls::ICON`), not the 20 of a tile of 36 nor the 12 of one of 20.
         assert_eq!(crate::controls::in_tile(TILE as f32), crate::controls::ICON);
-        // A tile is the size of a control's corner, not of a small chip's: the plate round it keeps `R_CONTROL` and the tile has the same.
-        assert_eq!(crate::widgets::tile_corner(TILE as f32), crate::design::R_CONTROL);
+        // A tile is the size of a control's corner, not of a small chip's: the plate round it keeps a control's and the tile has the same.
+        assert_eq!(crate::design::Form::of_side(TILE as f32), crate::design::Form::Tile);
     }
 
     #[test]

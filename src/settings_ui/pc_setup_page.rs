@@ -13,6 +13,7 @@ use crate::controls::card_kit;
 use crate::pc_setup::{self, Facts, Mark, Say, Start, State, Step, Typing, Which, Who};
 use gpui_kit::ClipboardItem;
 use std::time::Duration;
+use crate::design::{Form, Shaped};
 
 /// How often the PC is looked at again while the page is open: a person who pastes the commands and comes back finds the step ready without pressing anything.
 const EVERY: Duration = Duration::from_secs(15);
@@ -328,7 +329,7 @@ impl SettingsView {
     /// The round mark at the head of a step: its number, or a check where it is ready and a sign where something is to be done.
     fn pc_setup_badge(&self, at: usize, state: State) -> Div {
         let theme = self.theme;
-        let badge = div().size(px(controls::ICON_LARGE)).flex_none().flex().items_center().justify_center().rounded_full().text_size(px(11.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD);
+        let badge = div().size(px(controls::ICON_LARGE)).flex_none().flex().items_center().justify_center().shaped(Form::Round).text_size(px(11.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD);
         match state {
             State::Ready => badge.bg(theme.ok).child(glyph(assets::CHECK, controls::ICON_SMALL, theme.on_fill)),
             State::Todo => badge.bg(theme.waiting).child(glyph(assets::ALERT, controls::ICON_SMALL, theme.on_fill)),

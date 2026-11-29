@@ -16,6 +16,7 @@ use super::*;
 use crate::controls::limits_card;
 use crate::limits::{Part, Said};
 use crate::rail::Level;
+use crate::design::{Form, Shaped};
 
 /// From how much of the most used window the line is there: none, so that it is always there. A line that came only from half used would come in the middle of a piece of work and move the
 /// field under the person's hands; the owner is asked which of the two he wants (`build280`), and this is the number that follows his word.
@@ -130,7 +131,7 @@ impl ChatView {
             .with_size(Size::XSmall)
             .h(px(CHIP))
             .px(px(S2))
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .text_size(px(META))
             .tab_stop(true)
             .key_context(crate::controls::stop_context("chat-limits"))

@@ -3,7 +3,7 @@
 //! `workspace::tab_facts::card_tests`), and the files that may not draw an edge by hand are `look_rules`' table of the cards.
 
 use super::*;
-use crate::design::{edge, edge_ring, fill, shadow};
+use crate::design::{Form, edge, edge_ring, fill, shadow};
 use crate::theme::{schemes, Appearance};
 use gpui_kit::{AbsoluteLength, AlignItems, DefiniteLength, Fill, FlexDirection, JustifyContent, StyleRefinement};
 
@@ -36,7 +36,7 @@ fn the_frame_is_the_corner_the_tones_fill_and_shadow_and_one_ring_and_no_border_
     for (name, theme) in themes() {
         for tone in Tone::ALL {
             let style = told(frame(&theme, tone));
-            assert_eq!(corners(&style), [points(CORNER); 4], "{name}: {tone:?} has the corner of a card that stands alone, in all four");
+            assert_eq!(corners(&style), [points(Form::Panel.corner().points()); 4], "{name}: {tone:?} has the corner of a card that stands alone, in all four");
             assert_eq!(style.background, Some(Fill::from(fill(&theme, tone))), "{name}: {tone:?} is filled with its tone");
             let mut wanted = shadow(&theme, tone);
             wanted.push(edge_ring(edge(&theme, tone)));

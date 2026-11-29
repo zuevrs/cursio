@@ -12,7 +12,7 @@ use super::super::float::model::INSET;
 use super::super::float::strip::CHIP_H as STRIP_H;
 use crate::layout::Rect;
 
-/// How tall the slot and a chip of the row are: a chip of the bar. At this height the ladder of corners gives the shape a control's (`R_CONTROL`).
+/// How tall the slot and a chip of the row are: a chip of the bar. At this height the family gives the shape a Control's corner (`Form::Control`).
 pub(in crate::workspace) const H: f32 = crate::design::rhythm::CONTROL;
 /// How wide a chip is. A name that is longer is cut with an ellipsis; the room is the mark, the name, and the dot of how the pane stands.
 pub(in crate::workspace) const CHIP_W: f32 = 148.0;

@@ -30,6 +30,7 @@ mod buttons_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod ground_tests;
 
+use crate::design::Shaped as _;
 use crate::scale::px;
 use crate::theme::Theme;
 use gpui_kit::{AnyElement, InteractiveElement, IntoElement, MouseButton, ParentElement as _, StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, WindowControlArea, div};
@@ -173,7 +174,7 @@ fn button_of(button: Button, theme: Theme, maximized: bool, active: bool, seat: 
         Seat::Bar => element.h_full(),
         Seat::Pill => element
             .h(px(crate::design::rhythm::CONTROL))
-            .rounded(px(crate::design::inner_radius(crate::design::capsule_corner(crate::design::rhythm::PLATE), crate::design::rhythm::PLATE_ROOM))),
+            .rounded_by(crate::design::in_plate()),
     };
     let element = element
         .window_control_area(button.area())

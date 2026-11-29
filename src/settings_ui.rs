@@ -114,6 +114,7 @@ mod visits;
 // What a person keeps of the settings from one opening to the next: where the page was scrolled to, the words of the search, the folds that were open, `This project`.
 mod memory;
 pub use memory::SettingsMemory;
+use crate::design::{Form, Shaped};
 mod terminal_command_row;
 // The rows `Links that open apps` and `Trusted links` of the Terminal page (build186, l1).
 mod trusted_links;
@@ -1837,7 +1838,7 @@ impl SettingsView {
                 .flex()
                 .items_center()
                 .gap(px(controls::XL))
-                .rounded(px(controls::RADIUS_CARD))
+                .shaped(Form::Control)
                 .cursor_pointer()
                 .eased_hover_press_tone(&theme, Tone::Card)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_advanced(id, window, cx)))
@@ -3297,7 +3298,7 @@ impl SettingsView {
             .children(tabs);
         let track = div().flex_none().child(self.stop_of(
             id,
-            controls::RADIUS_CARD,
+            Form::Control.corner(),
             move |this, event, _, cx| {
                 let Some(to) = keys::choice_key(event.keystroke.key.as_str(), chosen.unwrap_or(0), keyed.len(), event.is_held) else {
                     return false;
@@ -3377,7 +3378,7 @@ impl SettingsView {
             .child(button(1, assets::PLUS, up, cx));
         let stepper = div().flex_none().child(self.stop_of(
             id,
-            controls::RADIUS_CARD,
+            Form::Control.corner(),
             move |this, event, _, cx| {
                 let Some(goes_up) = keys::step_key(event.keystroke.key.as_str()) else { return false };
                 if let Some(pick) = if goes_up { up_key.clone() } else { down_key.clone() } {
@@ -3469,12 +3470,12 @@ impl SettingsView {
     }
 
     /// The wash that says which row a search went to: the tone of what is pressed on the page, which fades away where motion is
-    /// wanted and stays while the row is lit where it is not. `bleed` is how far it goes beyond what it is behind, and `radius`
+    /// wanted and stays while the row is lit where it is not. `bleed` is how far it goes beyond what it is behind, and `corner`
     /// how round its corners are.
-    fn wash(&self, bleed: f32, radius: f32) -> AnyElement {
+    fn wash(&self, bleed: f32, corner: crate::design::Corner) -> AnyElement {
         let epoch = self.flash.as_ref().map_or(self.flash_epoch, |flash| flash.epoch);
         let tone = design::pressed(&self.theme, Tone::Raised);
-        let wash = div().absolute().top(px(-bleed)).bottom(px(-bleed)).left(px(-bleed)).right(px(-bleed)).rounded(px(radius)).bg(tone);
+        let wash = div().absolute().top(px(-bleed)).bottom(px(-bleed)).left(px(-bleed)).right(px(-bleed)).rounded_by(corner).bg(tone);
         let wash = wash.children(self.lit_mark(bleed));
         widgets::eased(widgets::moves(), wash, ("settings-flash", epoch), FLASH, move |wash: Div, done| {
             wash.bg(design::fade(tone, widgets::Motion::clear(done, FLASH, widgets::Motion::FAST, widgets::Motion::SLOW)))
@@ -3520,7 +3521,7 @@ impl SettingsView {
             .w_full()
             .flex_none()
             .relative()
-            .when(lit, |line| line.child(self.wash(0.0, controls::RADIUS_CARD)))
+            .when(lit, |line| line.child(self.wash(0.0, Form::Control.corner())))
             .min_h(px(crate::scale::row_height(crate::scale::Row::Setting)))
             .px(px(controls::MD))
             .py(px(if row.fit == RowFit::Tall { controls::MD } else { crate::scale::row_pad(crate::scale::Row::Setting) }))
@@ -3652,7 +3653,7 @@ impl SettingsView {
                         .flex_none()
                         .relative()
                         .py(px(controls::MD))
-                        .when(lit, |block| block.child(self.wash(0.0, controls::RADIUS_CARD)))
+                        .when(lit, |block| block.child(self.wash(0.0, Form::Control.corner())))
                         .child(body)
                         .into_any_element()
                 }
@@ -3725,7 +3726,7 @@ impl SettingsView {
                             .flex_none()
                             .relative()
                             .mt(px(room_over(last, if last == Laid::Card { Laid::Heading } else { Laid::Card })))
-                            .when(lit, |block| block.child(self.wash(controls::SM, controls::RADIUS_CARD)))
+                            .when(lit, |block| block.child(self.wash(controls::SM, Form::Control.corner())))
                             .child(body)
                             .into_any_element(),
                     );
@@ -3740,7 +3741,7 @@ impl SettingsView {
                             .flex_none()
                             .relative()
                             .mt(px(room_over(last, Laid::Card)))
-                            .when(lit, |block| block.child(self.wash(controls::SM, controls::RADIUS_SHEET + controls::SM)))
+                            .when(lit, |block| block.child(self.wash(controls::SM, Form::Panel.around(controls::SM))))
                             .child(body)
                             .into_any_element(),
                     );
@@ -3960,7 +3961,7 @@ impl SettingsView {
             .min_h(px(crate::scale::row_height(crate::scale::Row::Listed)))
             .px(px(controls::MD))
             .py(px(crate::scale::row_pad(crate::scale::Row::Listed)))
-            .rounded(px(controls::RADIUS_CARD))
+            .shaped(Form::Control)
             .flex()
             .items_center()
             .gap(px(controls::MD))
@@ -3974,7 +3975,7 @@ impl SettingsView {
             .flex_none()
             .min_h(px(crate::scale::row_height(crate::scale::Row::Listed)))
             .px(px(controls::MD))
-            .rounded(px(controls::RADIUS_CARD))
+            .shaped(Form::Control)
             .flex()
             .items_stretch()
             .gap(px(controls::MD))
@@ -4009,7 +4010,7 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap(px(4.0))
-                    .rounded(px(controls::RADIUS))
+                    .shaped(Form::Control)
                     .tone(&theme, Tone::Sunken)
                     .text_size(px(12.5))
                     .text_color(theme.text)
@@ -4137,7 +4138,7 @@ impl SettingsView {
         );
         let well = self.stop_of(
             &format!("shortcut-{id}"),
-            controls::RADIUS_CARD,
+            Form::Control.corner(),
             move |this, event, window, cx| {
                 if !matches!(event.keystroke.key.as_str(), "enter" | "space") {
                     return false;
@@ -4163,7 +4164,7 @@ impl SettingsView {
                 );
                 self.stop_of(
                     &format!("shortcut-off-{id}"),
-                    controls::RADIUS,
+                    Form::Chip.corner(),
                     move |this, event, _, cx| {
                         if !matches!(event.keystroke.key.as_str(), "enter" | "space") {
                             return false;
@@ -5496,7 +5497,7 @@ impl SettingsView {
                 .flex_none()
                 .px(px(controls::MD))
                 .py(px(crate::scale::row_pad(crate::scale::Row::Setting) - 1.0))
-                .rounded(px(controls::RADIUS_CARD))
+                .shaped(Form::Control)
                 .flex()
                 .flex_col()
                 .gap(px(2.0))
@@ -5655,7 +5656,7 @@ impl SettingsView {
                         })),
                         move || format!("page-{}", page.name()),
                     ))
-                    .when(group_ring && lit, |chip| chip.child(keys::ring_over(&theme, controls::RADIUS)))
+                    .when(group_ring && lit, |chip| chip.child(keys::ring_over(&theme, Form::Chip.corner())))
             });
             // The first row of the strip is the one that the window's own buttons stand in the middle of (`LIGHTS_MIDDLE`): the room for them is at its left, and the search shares it
             // with the way to the file in a low window. The row over it is the top padding that puts its middle there.
@@ -5680,7 +5681,7 @@ impl SettingsView {
                     .px(px(controls::SM))
                     .pt(px(top))
                     .pb(px(controls::SM))
-                    .rounded(px(controls::RADIUS_BIG))
+                    .shaped(Form::Panel)
                     .bg(panel)
                     .children(crate::caption::drag_under_row())
                     .child(first(div().relative()).child(search.flex_1().min_w_0()).child(open_config))
@@ -5708,7 +5709,7 @@ impl SettingsView {
                 .px(px(controls::MD))
                 .pt(px(top))
                 .pb(px(controls::MD))
-                .rounded(px(controls::RADIUS_BIG))
+                .shaped(Form::Panel)
                 .bg(panel)
                 .children(crate::caption::drag_under_row())
                 .child(first(div().relative()).child(search.flex_1().min_w_0()))
@@ -5757,7 +5758,8 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap(px(controls::SM))
-                    .rounded(px(controls::RADIUS_CARD))
+                    // A row of 24 points is a Chip's: the corner of a Control on this height was nearly a capsule, and the tile in it, two points in from its end, ran against that curve.
+                    .shaped(Form::of_height(PAGE_ROW))
                     .cursor_pointer()
                     .text_size(px(13.0))
                     .text_color(ink)
@@ -5773,7 +5775,7 @@ impl SettingsView {
                         move || format!("page-{}-label", page.name()),
                     ))
                     .when(looks > 0, |row| row.child(named(count_badge::badge(looks, &theme).ml_auto(), move || format!("page-{}-badge", page.name()))))
-                    .when(group_ring && active, |row| row.child(keys::ring_over(&theme, controls::RADIUS_CARD)))
+                    .when(group_ring && active, |row| row.child(keys::ring_over(&theme, Form::of_height(PAGE_ROW).corner())))
                     .when(searching, |row| {
                         row.child(
                             div()
@@ -5814,7 +5816,7 @@ impl SettingsView {
             .flex_none()
             .flex()
             .flex_col()
-            .rounded(px(controls::RADIUS_BIG))
+            .shaped(Form::Panel)
             .bg(panel)
             .overflow_hidden()
             // The row that the window's own buttons stand in (a Mac's) and that takes the window by a press, as the bar of the first window does.
@@ -6155,7 +6157,7 @@ impl Render for SettingsView {
             .min_w_0()
             .min_h_0()
             .when(!in_rows, |column| column.h_full())
-            .rounded(px(controls::RADIUS_BIG))
+            .shaped(Form::Panel)
             .overflow_hidden()
             .flex()
             .flex_col()
@@ -6178,7 +6180,7 @@ impl Render for SettingsView {
                         .py(px(controls::SM))
                         .max_h(px(90.0))
                         .overflow_hidden()
-                        .rounded(px(controls::RADIUS_CARD))
+                        .shaped(Form::Control)
                         .bg(design::refused(&theme))
                         .text_size(px(12.0))
                         .text_color(theme.danger)
@@ -6290,7 +6292,7 @@ impl SettingsView {
             .child(widgets::arrive(
                 widgets::card(theme)
                     .relative()
-                    .rounded(px(controls::RADIUS_BIG))
+                    .shaped(Form::Panel)
                     .flex_row()
                     .w(px(WIDTH))
                     .max_w(gpui_kit::relative(SHARE_ACROSS))

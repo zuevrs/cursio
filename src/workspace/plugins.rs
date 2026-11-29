@@ -11,6 +11,7 @@ use crate::design::{Surface as _, Tone};
 use crate::plugin_proto::{PluginStatus, PluginSummary, ToastAction, Tone as PluginTone};
 use crate::settings_ui::plugins_page::PluginDo;
 use std::collections::VecDeque;
+use crate::design::{Form, Shaped};
 
 // ---- words ---------------------------------------------------------------------------------------------------------------
 
@@ -1220,7 +1221,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(10.0))
-                .rounded(px(crate::design::R_PANEL))
+                .shaped(Form::Panel)
                 .cursor_pointer()
                 .border_1()
                 .border_color(ink.opacity(if toast.level == Level::Error { 0.7 } else { 0.35 }))
@@ -1258,7 +1259,7 @@ impl Workspace {
                             .px(px(crate::design::SM))
                             .flex()
                             .items_center()
-                            .rounded(px(crate::design::R_SMALL))
+                            .shaped(Form::Chip)
                             .cursor_pointer()
                             .text_size(px(12.0))
                             .font_weight(gpui_kit::FontWeight::MEDIUM)

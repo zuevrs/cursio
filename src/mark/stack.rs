@@ -121,9 +121,22 @@ impl Slot {
     }
 }
 
+/// The corner of the front card of a stack of this shape: the mark's. The stack of the strip stands in the capsule of a tab (its chip, with the stack in the middle of it), so there the corner
+/// runs concentric with the end of that capsule (`Form::within_capsule`) and the card is not a rounded square in a capsule; the list's stack stands in a row, and is the mark's own.
+fn corner_of(shape: Shape) -> crate::design::Corner {
+    if shape == STRIP {
+        let chip = crate::design::top_row().strip.chip;
+        crate::design::Form::Mark.within_capsule(chip, (chip - shape.h) / 2.0)
+    } else {
+        crate::design::Form::of_side(shape.h).corner()
+    }
+}
+
 /// The cards of a stack of `panes` panes in the order they are painted: the one farthest behind first, the front one last (so that it lies over the rest).
 pub fn slots(shape: Shape, panes: usize) -> Vec<Slot> {
-    let radius = widgets::tile_corner(shape.h);
+    // Every card of a stack has the corner of the mark that its front card is: the ones behind are smaller by `SHRINK`, not another shape; where that corner is more than half of a smaller card's
+    // height the card is a capsule of its own height (`Corner::on`).
+    let corner = corner_of(shape);
     (0..shown(shape, panes))
         .rev()
         .map(|depth| {
@@ -132,7 +145,7 @@ pub fn slots(shape: Shape, panes: usize) -> Vec<Slot> {
             // The right edge of a card is `peek` past the one in front of it, so its left edge is that less its own width; its middle is the stack's.
             let x = shape.w + shape.peek * k - w;
             let y = (shape.h - h) / 2.0;
-            Slot { depth, x, y, place: Place { w, h, radius: radius.min(h / 3.0), depth, lifted: depth == 0, in_stack: true } }
+            Slot { depth, x, y, place: Place { w, h, corner: corner.on(h.min(w)), depth, lifted: depth == 0, in_stack: true } }
         })
         .collect()
 }
@@ -140,7 +153,7 @@ pub fn slots(shape: Shape, panes: usize) -> Vec<Slot> {
 /// The place of the card in front of a stack of any size: the one a lone pane's mark has where the strip has a stack (the head of the vertical list, the
 /// picture of a tab that is going). It is the front card of a stack, so it has the rim of one (m1).
 pub fn front(shape: Shape) -> Place {
-    Place { w: shape.w, h: shape.h, radius: widgets::tile_corner(shape.h), depth: 0, lifted: true, in_stack: true }
+    Place { w: shape.w, h: shape.h, corner: corner_of(shape).on(shape.h.min(shape.w)), depth: 0, lifted: true, in_stack: true }
 }
 
 /// A card behind where nothing is known of its pane but that it is there (the vertical list counts programs and keeps no faces): a card with no picture and the

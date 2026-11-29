@@ -112,7 +112,7 @@ impl SettingsView {
             .flex_none()
             .child(self.stop_of(
                 id,
-                controls::RADIUS_CARD,
+                Form::Control.corner(),
                 move |this, event, _, cx| {
                     let Some(to) = keys::choice_key(event.keystroke.key.as_str(), chosen, count, event.is_held) else {
                         return false;
@@ -179,7 +179,7 @@ impl SettingsView {
         let theme = self.theme;
         let word = chip.word;
         let tile = 18.0;
-        let mark = widgets::brand_tile(tile, widgets::tile_corner(tile), crate::mark::auto_rgb(&chip.name), crate::chat_ui::agent_list::face_of(&chip.name), None, theme);
+        let mark = widgets::brand_tile(tile, crate::mark::auto_rgb(&chip.name), crate::chat_ui::agent_list::face_of(&chip.name), None, theme);
         named(
             Button::new(("schedule-form-agent-chip", ix))
                 .with_size(Size::Small)

@@ -13,6 +13,7 @@ use crate::proc_list::{self, Lead, Names, ROW_HEIGHT, Said, word_button};
 use crate::running::{self, Left, StopState};
 use crate::words_running::PROCESSES;
 use std::cell::{Cell, RefCell};
+use crate::design::{Form, Shaped};
 
 /// How wide the card of a pane's programs is, at most.
 pub(super) const CARD_WIDTH: f32 = 320.0;
@@ -171,7 +172,7 @@ pub(super) fn row_element(row: &ProcRow, theme: Theme, id: impl Into<ElementId>,
         .id(id)
         .w_full()
         .px(px(design::SM))
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .child(body.build(&theme))
         .when(row.helper, |el| el.tooltip(widgets::tip(tr!("Includes Cursio's helper"), None, None, theme)))
 }
@@ -187,7 +188,7 @@ fn confirm_button(id: impl Into<ElementId>, label: &'static str, theme: Theme) -
         .flex()
         .flex_none()
         .items_center()
-        .rounded(px(design::R_CONTROL))
+        .shaped(Form::Control)
         .bg(theme.danger)
         .hover(move |style| style.bg(hover))
         .active(move |style| style.bg(pressed))
@@ -398,7 +399,7 @@ impl Workspace {
                 .min_h(px(ROW_HEIGHT))
                 .px(px(design::SM))
                 .py(px(design::XS))
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .flex()
                 .items_center()
                 .gap(px(design::SM))

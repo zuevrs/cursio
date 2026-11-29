@@ -62,7 +62,7 @@ impl Workspace {
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_panel_menu(rect, window, cx))),
             || "files-more".to_string(),
         );
-        self.card_stop("files-more", button, controls::RADIUS, window, cx, move |this, window, cx| this.open_panel_menu(rect, window, cx)).into_any_element()
+        self.card_stop("files-more", button, design::Form::Chip.corner(), window, cx, move |this, window, cx| this.open_panel_menu(rect, window, cx)).into_any_element()
     }
 
     /// Opens the menu under the head of the panel `rect`, its upper right corner at the head's right end (the window keeps it inside). A second press on the button puts it away, as the

@@ -28,7 +28,7 @@ pub(super) fn tab_card() -> Place {
 
 /// The head of a pane: one tile that is no card of a stack.
 fn head() -> Place {
-    Place::square(24.0, 6.0)
+    Place::square(24.0)
 }
 
 pub(super) fn paint(theme: Theme, tint: TabIconTint, shell: ShellIcons, place: Place, face: &Face, tile_tint: Tint, colour: bool) -> Painted {

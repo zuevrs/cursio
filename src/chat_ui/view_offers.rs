@@ -2,6 +2,7 @@ use super::field::offers_at;
 use super::*;
 use crate::widgets::TipBeside as _;
 use gpui_kit::{Bounds, Edges, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId, Pixels, anchored, deferred, point};
+use crate::design::{Form, Shaped};
 
 /// How many chips the row of suggestions has at the most: three files, or two files and the command that failed (`active_suggestions`).
 const CHIPS_MOST: usize = 3;
@@ -53,11 +54,11 @@ pub(super) const POPOVER_WIDTH: f32 = 300.0;
 /// How tall a head over a part of the list is: its small line and the room above it.
 const HEAD_ROW: f32 = S1 + 1.0 + super::newroom::SMALL_LINE;
 
-/// What the list of offers is made of: a list of step 1 with the corner of a popup (`design::POP.list().popup()`: `R_POPUP`, 16, the rung that his A1065a-b gave to the list of offers over a
+/// What the list of offers is made of: a list of step 1 with the corner of a popup (`design::POP.list()`: a `Popup`, 16, the rung that his A1065a-b gave to the list of offers over a
 /// Thread's field, where Cursor's typeahead has 12 and the ladder has no rung there), 4 round its rows, the tight shadow and the one ring, its rows in a column 1 point apart. It floats:
 /// nothing under it moves when it comes or goes.
 fn list_body(theme: &Theme) -> gpui_kit::Div {
-    named(div(), || "chat-offers".to_string()).flex().flex_col().gap(px(1.0)).elevated(theme, design::POP.list().popup())
+    named(div(), || "chat-offers".to_string()).flex().flex_col().gap(px(1.0)).elevated(theme, design::POP.list())
 }
 
 /// The list where the field has not drawn the word that is completed yet (the first frame of a word that was typed in it): `POPOVER_WIDTH` wide at the field's left edge, `S2` over the card
@@ -156,7 +157,7 @@ fn suggestion_row(
         .items_center()
         .gap(px(S2))
         .pl(px(S2))
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .cursor_pointer()
         .tooltip(widgets::tip_with(title.to_string(), tip, theme))
         .on_click(accept)
@@ -170,7 +171,7 @@ fn suggestion_row(
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .cursor_pointer()
             .hover_tone(&theme, Tone::Floating)
             .on_click(dismiss)
@@ -182,7 +183,7 @@ fn suggestion_row(
         },
     );
     named(
-        div().id((id, "row")).min_w_0().h(px(OFFER_ROW)).flex().items_center().rounded(px(design::R_SMALL)).hover_tone(&theme, Tone::Floating).child(body).child(cross),
+        div().id((id, "row")).min_w_0().h(px(OFFER_ROW)).flex().items_center().shaped(Form::Chip).hover_tone(&theme, Tone::Floating).child(body).child(cross),
         move || name.clone(),
     )
     .into_any_element()
@@ -828,7 +829,7 @@ impl ChatView {
                     .flex()
                     .items_center()
                     .gap(px(S2))
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .cursor_pointer()
                     .text_size(px(ROW))
                     .text_color(dim(theme))
@@ -897,7 +898,7 @@ impl ChatView {
                     .flex()
                     .items_center()
                     .gap(px(ROW_GAP))
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .cursor_pointer()
                     .when(chosen, |this| this.selected_tone(&theme, Tone::Floating))
                     .hover_tone(&theme, Tone::Floating)
@@ -1295,7 +1296,7 @@ impl ChatView {
                     .flex()
                     .items_center()
                     .gap(px(S2))
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .text_size(px(ROW))
                     .text_color(dim)
                     .cursor_pointer()
@@ -1380,7 +1381,7 @@ impl ChatView {
                 .flex()
                 .flex_col()
                 .gap(px(1.0))
-                .elevated(&theme, design::POP.list().popup())
+                .elevated(&theme, design::POP.list())
                 .children(file_rows)
                 .children(error_row)
                 .children(add_all)
@@ -1495,7 +1496,7 @@ impl ChatView {
                     .flex()
                     .items_center()
                     .gap(px(S1))
-                    .rounded(px(6.0))
+                    .shaped(Form::Chip)
                     .border_1()
                     .border_dashed()
                     .border_color(theme.card_border)
@@ -1521,7 +1522,7 @@ impl ChatView {
                     .flex()
                     .items_center()
                     .gap(px(S1))
-                    .rounded(px(6.0))
+                    .shaped(Form::Chip)
                     .cursor_pointer()
                     .hover_tone(&theme, Tone::Sunken)
                     .on_click(move |_: &ClickEvent, window, cx| {

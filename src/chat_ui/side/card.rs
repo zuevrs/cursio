@@ -8,13 +8,14 @@ use super::*;
 use crate::assets;
 use crate::controls;
 use crate::design::card as anatomy;
-use crate::design::{R_SMALL, Tone};
+use crate::design::Tone;
 use crate::scale;
 use gpui_kit::{ClickEvent, EventEmitter, FocusHandle, KeyDownEvent, Stateful, Task, canvas};
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use crate::design::{Form, Shaped};
 
 /// How many lines the field grows to before it scrolls.
 const FIELD_LINES: usize = 4;
@@ -491,7 +492,7 @@ impl SideCard {
                 gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
             })
         };
-        let round = |id: &'static str, fill| keeps_field(div().id(id).relative().size(px(SEND)).flex_none().flex().items_center().justify_center().rounded_full().bg(fill));
+        let round = |id: &'static str, fill| keeps_field(div().id(id).relative().size(px(SEND)).flex_none().flex().items_center().justify_center().shaped(Form::Round).bg(fill));
         let button = match button {
             says::Button::Send { lit } => {
                 let colours = send_colours(theme, lit, false);
@@ -544,7 +545,7 @@ impl SideCard {
             .flex()
             .items_end()
             .gap(px(S2))
-            .rounded(px(anatomy::CORNER_IN))
+            .shaped(Form::Control)
             .bg(field_ground(theme))
             .edged(edge)
             .pl(px(field::TEXT_INSET))
@@ -607,7 +608,7 @@ impl SideCard {
                     div()
                         .w_full()
                         .p(px(S2))
-                        .rounded(px(R_SMALL))
+                        .shaped(Form::Chip)
                         .tone(&theme, Tone::Raised)
                         .child(controls::said_words(&said.details, self.mono.clone(), THREAD_META - 1.0, 16.0, theme.text_dim)),
                     || "chat-side-detail-lines".to_string(),
@@ -622,7 +623,7 @@ impl SideCard {
             .flex_col()
             .gap(px(S2))
             .p(px(S3))
-            .rounded(px(anatomy::CORNER_IN))
+            .shaped(Form::Card)
             .tone(&theme, Tone::Sunken)
             .child(first)
             .child(ways)

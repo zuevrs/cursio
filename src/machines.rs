@@ -15,6 +15,7 @@ use gpui_kit::{
 };
 use std::collections::HashMap;
 use std::sync::Arc;
+use crate::design::{Form, Shaped};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -963,7 +964,7 @@ fn glyph(path: &'static str, size: f32, color: Hsla) -> gpui_kit::Svg {
 }
 
 fn dot(color: Hsla) -> gpui_kit::Div {
-    div().size(px(7.0)).flex_none().rounded_full().bg(color)
+    div().size(px(7.0)).flex_none().shaped(Form::Round).bg(color)
 }
 
 /// A small quiet button that asks for another try, with its word in the colour of what is wrong, as the chip in the header of a
@@ -983,7 +984,7 @@ pub fn again_button(
         .px(px(9.0))
         .flex()
         .items_center()
-        .rounded(px(design::R_CONTROL))
+        .shaped(Form::Control)
         .bg(quiet.fill)
         .text_size(px(11.0))
         .font_weight(gpui_kit::FontWeight::MEDIUM)
@@ -1055,7 +1056,7 @@ pub fn chips_in(machines: &Entity<Machines>, theme: Theme, words: bool, this_mac
                 .flex()
                 .items_center()
                 .gap(px(crate::controls::XS))
-                .rounded(px(crate::controls::RADIUS))
+                .shaped(Form::Chip)
                 .when(active, |this| this.selected_tone(&theme, Tone::Ground))
                 .child(glyph(
                     if remote { assets::SERVER } else { assets::LAPTOP },

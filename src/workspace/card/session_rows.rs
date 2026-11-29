@@ -18,6 +18,7 @@ use crate::session_notes::Notes;
 use super::session_tail::{only_in_archived, tail_of, Tail};
 use super::*;
 use std::collections::BTreeSet;
+use crate::design::{Form, Shaped};
 
 /// How many sessions are read of a project, and of all folders (the newest ones): more than the list shows at first, so that
 /// a pin or a filter has something to work on.
@@ -499,7 +500,7 @@ fn back_mark(ix: usize, theme: Theme) -> gpui_kit::AnyElement {
             .gap(px(design::XS))
             .text_size(px(11.5))
             .text_color(theme.text_faint)
-            .child(div().size(px(BACK_DOT)).flex_none().rounded(px(design::R_FULL)).bg(theme.text_faint))
+            .child(div().size(px(BACK_DOT)).flex_none().shaped(Form::Round).bg(theme.text_faint))
             .child(tr!(BACK_WORD)),
         move || format!("session-back-{ix}"),
     )
@@ -1100,7 +1101,7 @@ impl Workspace {
             self.card_stop(
                 "session-filter",
                 search,
-                controls::RADIUS,
+                Form::Chip.corner(),
                 window,
                 cx,
                 |this, window, cx| this.session_filter_focus(window, cx),
@@ -1127,7 +1128,7 @@ impl Workspace {
                     .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_filter_menu(event.position(), window, cx))),
                 || "sessions-filter".to_string(),
             ),
-            controls::RADIUS,
+            Form::Chip.corner(),
             window,
             cx,
             |this, window, cx| this.open_filter_menu(window.mouse_position(), window, cx),
@@ -1652,7 +1653,7 @@ impl Workspace {
             div()
                 .id("session-more")
                 .cursor_pointer()
-                .rounded(px(design::R_CONTROL))
+                .shaped(Form::Control)
                 .hover_tone(&theme, Tone::Raised)
                 .when(focused, |row| ringed_stop(row, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_tail(&Tail::More, cx)))
@@ -1669,7 +1670,7 @@ impl Workspace {
             div()
                 .id("session-fewer")
                 .cursor_pointer()
-                .rounded(px(design::R_CONTROL))
+                .shaped(Form::Control)
                 .hover_tone(&theme, Tone::Raised)
                 .when(focused, |row| ringed_stop(row, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_tail(&Tail::More, cx)))
@@ -1687,7 +1688,7 @@ impl Workspace {
             div()
                 .id("session-only-archived")
                 .cursor_pointer()
-                .rounded(px(design::R_CONTROL))
+                .shaped(Form::Control)
                 .hover_tone(&theme, Tone::Raised)
                 .when(focused, |row| ringed_stop(row, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_tail(&Tail::OnlyArchived, cx)))
@@ -1705,7 +1706,7 @@ impl Workspace {
             div()
                 .id("session-untitled")
                 .cursor_pointer()
-                .rounded(px(design::R_CONTROL))
+                .shaped(Form::Control)
                 .hover_tone(&theme, Tone::Raised)
                 .when(focused, |row| ringed_stop(row, theme))
                 .tooltip(widgets::tip(tr!("Sessions with no title"), Some(tr!(NO_TITLE_IS_NOT_LOST)), None, theme))

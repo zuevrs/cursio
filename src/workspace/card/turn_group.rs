@@ -15,6 +15,7 @@ use crate::checkpoint;
 use crate::workspace::ship::{Group, Row};
 use std::cell::OnceCell;
 use std::collections::HashSet;
+use crate::design::{Form, Shaped};
 
 /// A stretch of the list under one heading: a group of git, or the files that the last turn of a Thread changed, which are taken out
 /// of the groups that are not staged.
@@ -514,7 +515,7 @@ impl Workspace {
             );
             match to {
                 None => button.into_any_element(),
-                Some(n) => self.card_stop(id, button, 999.0, window, cx, move |this, window, cx| this.turn_pick(n, window, cx)).flex_none().into_any_element(),
+                Some(n) => self.card_stop(id, button, Form::Press.corner(), window, cx, move |this, window, cx| this.turn_pick(n, window, cx)).flex_none().into_any_element(),
             }
         };
         let older = arrow("turn-picker-older", assets::ARROW_LEFT, tr!("The turn before"), turn_pick::step(kept, picked, true), cx);
@@ -529,7 +530,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(design::XS))
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .cursor_pointer()
                     .hover_tone(&theme, Tone::Raised)
                     .pressed_tone(&theme, Tone::Raised)
@@ -542,7 +543,7 @@ impl Workspace {
                     .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_turn_menu(event.position(), window, cx))),
                 || "turn-picker".to_string(),
             ),
-            design::R_SMALL,
+            Form::Chip.corner(),
             window,
             cx,
             |this, window, cx| this.open_turn_menu(window.mouse_position(), window, cx),

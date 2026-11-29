@@ -17,6 +17,7 @@
 
 use super::*;
 use crate::design::{self, Surface, Tone};
+use crate::design::{Form, Shaped};
 
 /// The layer the chip's menu is drawn in, which is also its probe name (the one place that keeps a menu of the bar: `show_tab_menu`).
 pub(super) const LAYER: &str = "strip-scope-menu";
@@ -278,7 +279,7 @@ fn field_item(field: &Entity<Field>, theme: Theme) -> PopupMenuItem {
             .flex()
             .items_center()
             .gap(px(controls::SM - 2.0))
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .bg(theme.sunken)
             .edged(design::edge_on(&theme, theme.sunken))
             .child(glyph(assets::SEARCH, controls::ICON, theme.text_faint))

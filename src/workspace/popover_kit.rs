@@ -8,14 +8,15 @@
 use super::*;
 use crate::design::{self, Surface as _, Tone};
 use gpui_kit::{AnyElement, Div};
+use crate::design::{Form, Shaped};
 
 /// The room kept inside a popover or a menu, between its edge and its rows.
 pub(in crate::workspace) const PAD: f32 = 6.0;
 
-/// The surface of a popover or a menu: a floating tone, the corners of a popup (`design::R_POPUP`), the room inside it, and the edge of the design round
+/// The surface of a popover or a menu: a floating tone, the corners of a popup (`Form::Popup`), the room inside it, and the edge of the design round
 /// it (a point inside the outline that takes no room: the rows stand where they stood).
 pub(in crate::workspace) fn surface(theme: Theme) -> Div {
-    widgets::card(theme).rounded(px(design::R_POPUP)).edge(&theme, Tone::Floating).p(px(PAD))
+    widgets::card(theme).shaped(Form::Popup).edge(&theme, Tone::Floating).p(px(PAD))
 }
 
 /// A surface that mounts in its place (`design::motion::MENU_IN`: 100 ms `outQuint` and 2 points of slide). Where motion is not wanted it
@@ -43,7 +44,7 @@ pub(in crate::workspace) fn choice(id: impl Into<ElementId>, on: bool, theme: Th
         .flex()
         .items_center()
         .gap(px(design::SM))
-        .rounded(px(design::inner_radius(design::R_POPUP, PAD)))
+        .shaped_in(Form::Control, Form::Popup.corner().points(), PAD)
         .cursor_pointer()
         .eased_hover_press_tone(&theme, Tone::Floating)
         .when(on, |row| row.selected_tone(&theme, Tone::Floating))
@@ -52,7 +53,7 @@ pub(in crate::workspace) fn choice(id: impl Into<ElementId>, on: bool, theme: Th
 /// The well a popover is asked a line in: sunken in the surface, with the edge of the design round it as every field has. The field goes
 /// in it bare. Its corner is a row's (`choice`): concentric with the surface's.
 pub(in crate::workspace) fn well(theme: Theme) -> Div {
-    div().flex_none().px(px(design::SM)).py(px(design::XS)).rounded(px(design::inner_radius(design::R_POPUP, PAD))).tone(&theme, Tone::Sunken).edge(&theme, Tone::Sunken)
+    div().flex_none().px(px(design::SM)).py(px(design::XS)).shaped_in(Form::Control, Form::Popup.corner().points(), PAD).tone(&theme, Tone::Sunken).edge(&theme, Tone::Sunken)
 }
 
 /// A quiet heading inside a popover: a few words in the faintest ink.

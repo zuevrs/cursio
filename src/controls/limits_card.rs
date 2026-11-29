@@ -17,6 +17,7 @@ use crate::theme::Theme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::StatefulInteractiveElement as _;
 use gpui_kit::{AnyElement, Div, FontWeight, Hsla, IntoElement, ParentElement, SharedString, Styled, div};
+use crate::design::{Form, Shaped};
 
 /// How tall the bar of a window is: the thin one of the rail's meters, a little taller so that a block reads as a block.
 pub const BAR: f32 = 6.0;
@@ -142,9 +143,9 @@ pub fn meter(part: &Part, width: Option<f32>, height: f32, on: Tone, theme: &The
         .when_some(width, |this, width| this.w(px(width)).flex_none())
         .when(width.is_none(), |this| this.w_full())
         .h(px(height))
-        .rounded_full()
+        .shaped(Form::Round)
         .bg(design::pressed(theme, on))
-        .child(div().h_full().w(gpui_kit::relative(part.shown_fill().clamp(0.0, 1.0))).rounded_full().bg(tone))
+        .child(div().h_full().w(gpui_kit::relative(part.shown_fill().clamp(0.0, 1.0))).shaped(Form::Round).bg(tone))
 }
 
 /// The windows that the agent told, the most used first and no more than `most` of them, each with its short name for the quiet line under the field (`5h`, `Week`, `Month`).

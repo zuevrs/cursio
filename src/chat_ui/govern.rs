@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::acp::plan::Phase;
+use crate::design::{Form, Shaped};
 
 /// The most of a command line that can be remembered. The agent cuts what it shows of one at 160 characters, and a cut line is not the
 /// command that would run.
@@ -800,7 +801,7 @@ impl ChatView {
             .items_center()
             .gap(px(S1))
             // The small corner of the ladder, as the chips of the line have it (the chip is 20 high).
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .text_color(foot.rest)
             .cursor_pointer()
             .hover(|style| style.text_color(foot.pointed))
@@ -856,7 +857,7 @@ pub(super) fn drift_banner(ix: usize, strays: &Strays, theme: Theme, mono: &Shar
     let tone = theme.warn;
     let (accept, open, files) = (view.clone(), view.clone(), strays.pending.clone());
     let button = |id: &'static str, label: &'static str, tip: &'static str| {
-        Button::new((id, ix)).label(label).outline().compact().with_size(Size::XSmall).h(px(PILL)).px(px(S3)).rounded(px(crate::controls::RADIUS)).text_size(px(THREAD_META)).text_color(theme.text).tab_stop(true).key_context(crate::controls::stop_context(format!("chat-{id}-{ix}"))).tooltip(tip)
+        Button::new((id, ix)).label(label).outline().compact().with_size(Size::XSmall).h(px(PILL)).px(px(S3)).shaped(Form::Chip).text_size(px(THREAD_META)).text_color(theme.text).tab_stop(true).key_context(crate::controls::stop_context(format!("chat-{id}-{ix}"))).tooltip(tip)
     };
     Some(
         named(
@@ -870,10 +871,9 @@ pub(super) fn drift_banner(ix: usize, strays: &Strays, theme: Theme, mono: &Shar
                 .items_center()
                 .gap_x(px(S2))
                 .gap_y(px(S1))
-                .rounded(px(CARD))
+                .shaped(Form::Card)
                 .bg(tone.opacity(CARD_TINT))
-                .border_1()
-                .border_color(theme.outline_of(crate::theme::over(tone.opacity(CARD_TINT), super::code_blocks::pane(theme))))
+                .edged(theme.outline_of(crate::theme::over(tone.opacity(CARD_TINT), super::code_blocks::pane(theme))))
                 .child(glyph(assets::ALERT, crate::controls::ICON, legible(tone, theme)))
                 .child(
                     div()

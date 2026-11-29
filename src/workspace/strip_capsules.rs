@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::design::{self, Surface, Tone, rhythm};
+use crate::design::{Form, Shaped};
 
 impl Workspace {
     /// Whether the bar lays the strip, the project's chip and the buttons in capsules in this frame: while the strip hides, the way Rex lays its own. A strip that stays has none.
@@ -55,7 +56,7 @@ pub(super) fn capsule_fill(theme: &Theme) -> Hsla {
 /// A capsule `height` tall that holds a group of things of the bar, the tallest `inside` tall: what floats (`Surface::plate`: its fill, its rim and its shadow), as tall as the row's chips ask and a
 /// pill whatever that is. Its width is what it holds, and where it stands is the caller's.
 pub(super) fn capsule(theme: &Theme, height: f32, inside: f32) -> gpui_kit::Div {
-    div().plate(theme).h(px(height)).rounded(px(design::capsule_corner(height))).flex().items_center().px(px(end_room(height, inside)))
+    div().plate(theme).h(px(height)).shaped(Form::Plate).flex().items_center().px(px(end_room(height, inside)))
 }
 
 /// The capsule of the row of the tabs: the same as the other two, and made to give way when the room is short, as the strip inside it does. It has the fill of the others and not a tint of its own

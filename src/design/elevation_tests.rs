@@ -45,10 +45,10 @@ fn rows_cast(layers: &[Layer]) -> Vec<BoxShadow> {
 #[test]
 fn an_elevated_frame_is_the_corner_the_floating_fill_the_shadow_then_the_ring_and_the_room_and_no_border_in_every_scheme_and_step() {
     for (name, theme) in themes() {
-        for (what, step) in [("pop", POP), ("card", CARD), ("sheet", SHEET), ("a one-line tip", POP.small()), ("a list popover", POP.list()), ("a popup", POP.list().popup())] {
+        for (what, step) in [("pop", POP), ("card", CARD), ("sheet", SHEET), ("a one-line tip", POP.small()), ("a list popover", POP.list()), ("a one-line bar", POP.of(Form::Control))] {
             let style = told(div().elevated(&theme, step));
             let corner = &style.corner_radii;
-            assert_eq!([corner.top_left, corner.top_right, corner.bottom_right, corner.bottom_left], [points(step.radius); 4], "{name}: {what} has the corner of its step, in all four");
+            assert_eq!([corner.top_left, corner.top_right, corner.bottom_right, corner.bottom_left], [points(step.corner().points()); 4], "{name}: {what} has the corner of its step, in all four");
             assert_eq!(style.background, Some(Fill::from(fill(&theme, Tone::Floating))), "{name}: {what} is filled with what floats");
             let mut wanted = step.shadow.of(&theme);
             wanted.push(edge_ring(step.edge(&theme, crate::access::increase_contrast())));

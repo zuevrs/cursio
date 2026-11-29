@@ -84,7 +84,7 @@ pub(super) fn key_context(base: &str, bar_up: bool) -> gpui_kit::KeyContext {
 
 // ---- the room of the bar ------------------------------------------------------------------------------------------------------
 
-/// The measures of the bar, in design points: it is a card of the ladder (`R_CONTROL` corners) with `BAR_PAD` round its actions; an action is
+/// The measures of the bar, in design points: it is a card of the family (`Form::Popup` corners, a list) with `BAR_PAD` round its actions; an action is
 /// a box `ACTION_H` high with `ACTION_PAD` on both sides of what it says (its word, then `ACTION_GAP`, then its key caps `CAPS_GAP` apart); between
 /// two actions stands a hairline `HAIR_H` high with `HAIR_GAP` on both sides. `LIFT` is how far over the place where the pointer was let go
 /// the bottom of the bar is. The words come first: what a narrow pane takes away is the caps.
@@ -473,7 +473,7 @@ mod tests {
     /// it is better"): this said that the bar has no line round it, as the pill of two chips had none; it is now ONE card of the ladder, with
     /// the edge that the window's other floating cards have (`Surface::edge`, a ring that takes no room, still no border) and a corner of the ladder.
     /// Mended to the new fact on 2026-11-07 (build168, s9): the frame left the drawing for `bar_frame` and is a LIST of step 1 of the table
-    /// (`design::POP.list()`: `elevated` gives the tone, the tight shadow and the ring of 12 per cent, and the corner of a control, `R_CONTROL`), so the
+    /// (`design::POP.list()`: `elevated` gives the tone, the tight shadow and the ring of 12 per cent, and the corner of a list), so the
     /// drawing says that it takes the bar's frame and the frame says its step; the numbers themselves are read as data in `chat_ui::tests::surface_frames`.
     #[test]
     fn the_bar_is_one_card_of_the_ladder_with_the_tone_the_shadow_and_the_edge_of_what_floats() {
@@ -484,10 +484,10 @@ mod tests {
         let frame = &source[source.find("pub(super) fn bar_frame").expect("the bar's frame is in cursor.rs")..];
         let frame = &frame[..frame.find("\n}").expect("the frame ends")];
         assert!(drawn.contains("bar_frame(&theme)"), "it is drawn in the frame of the bar");
-        assert!(frame.contains("elevated(theme, design::POP.list())"), "it is what floats, a list of step 1: the tone, the tight shadow and the ring of the table, and a control's corner");
+        assert!(frame.contains("elevated(theme, design::POP.list())"), "it is what floats, a list of step 1: the tone, the tight shadow and the ring of the table, and a popup's corner");
         for part in [drawn, frame] {
             assert!(!part.contains(".border") && !part.contains("card_border"), "the edge is the ring of the ladder and takes no room: no border box");
-            assert!(!part.contains("R_FULL") && !part.contains("rounded_full"), "not a pill, and its actions are not chips");
+            assert!(!part.contains("Form::Press") && !part.contains("Form::Round"), "not a pill, and its actions are not chips");
             assert!(!part.contains("chat-selection-ask") && !part.contains("Explain this"), "the agent is not asked on the user's behalf");
         }
     }

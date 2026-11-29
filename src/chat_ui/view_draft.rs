@@ -1,4 +1,5 @@
 use super::*;
+use crate::design::{Form, Shaped};
 
 /// The key that the draft of the Thread in the pane `pane` of `machine` (`""` is this computer) is kept under, whatever session it is in.
 fn pane_draft_key(machine: &str, pane: u32) -> String {
@@ -1578,7 +1579,7 @@ impl ChatView {
             .flex()
             .items_center()
             .justify_center()
-            .rounded_full()
+            .shaped(Form::Press)
             .bg(colours.fill)
             .child(named(div().flex_none().child(crate::controls::stop_mark(ink)), || mark.to_string()));
         // A stop that is on its way has no wash under the pointer and no press.
@@ -1606,7 +1607,7 @@ impl ChatView {
             .flex()
             .items_center()
             .justify_center()
-            .rounded_full()
+            .shaped(Form::Round)
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();
                 gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);

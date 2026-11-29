@@ -13,6 +13,7 @@ use crate::handoff;
 /// The words that the quiet note ahead of the card begins with: `Continued with Codex · Summary` (they are `handoff`'s, which a seed of the
 /// conversation keeps the notes by: this file is only window).
 pub(crate) use crate::handoff::CONTINUED;
+use crate::design::{Form, Shaped};
 
 /// How far ahead of the card the note may stand: the new session puts a few notes of its own between the two.
 const NEAR: usize = 24;
@@ -146,7 +147,7 @@ pub(super) fn card(facts: &Facts, text: &str, ix: usize, theme: Theme, view: &We
         .flex_col()
         .px(px(user_box::TEXT_IN))
         .py(px(S2))
-        .rounded(px(design::R_CONTROL))
+        .shaped(Form::Control)
         .bg(user_box::ground(&theme))
         .edged(user_box::edge(&theme))
         .cursor_pointer()
@@ -172,7 +173,7 @@ fn open_brief(path: PathBuf, ix: usize, theme: Theme, view: &WeakEntity<ChatView
         .flex()
         .items_center()
         .cursor_pointer()
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .text_size(px(THREAD_META))
         .text_color(dim(theme))
         .hover(move |style| style.text_color(theme.text))

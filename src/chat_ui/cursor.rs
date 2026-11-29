@@ -9,6 +9,7 @@ use super::*;
 use crate::design::{self, Tone};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::{Pixels, Point, anchored, deferred, point};
+use crate::design::{Form, Shaped};
 
 // ---- the kind of a file ----------------------------------------------------------------------------------------------------
 
@@ -55,7 +56,7 @@ pub(super) fn file_badge(kind: Kind, theme: Theme, card: gpui_kit::Hsla) -> Div 
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(crate::design::R_SMALL))
+        .shaped(Form::Chip)
         .bg(ground)
         .text_size(px(9.0))
         .font_weight(FontWeight::BOLD)
@@ -517,7 +518,7 @@ impl ChatView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_full()
+                .shaped(Form::Press)
                 .cursor_pointer()
                 .hover(move |style| style.bg(pointed))
                 .tooltip(widgets::tip(Action::Revert.label(), Action::Revert.about(), None, theme))
@@ -535,7 +536,7 @@ impl ChatView {
             .w_full()
             .min_w_0()
             .overflow_hidden()
-            .rounded(px(design::R_CONTROL))
+            .shaped(Form::Control)
             .bg(ground)
             .edged(user_box::edge(&theme))
             .px(px(S3))
@@ -573,7 +574,7 @@ impl ChatView {
                     .right(px(design::EDGE_WIDTH))
                     .bottom(px(design::EDGE_WIDTH))
                     .h(px(22.0))
-                    .rounded_b(px(design::R_CONTROL))
+                    .shaped_bottom(Form::Card)
                     .bg(gpui_kit::linear_gradient(
                         180.0,
                         gpui_kit::linear_color_stop(design::fade(ground, 0.0), 0.0),
@@ -903,7 +904,7 @@ impl ChatView {
     }
 
     /// The bar that floats over the end of a selection of the conversation, with what it can do with it: quote it in the reply, copy it. It is
-    /// one list of step 1 (`bar_frame`: `R_CONTROL` corners, the tight shadow and the one ring of what floats), each
+    /// one list of step 1 (`bar_frame`: a control's corners, the tight shadow and the one ring of what floats), each
     /// action its word and its key as small key caps, a hairline between them. It stays inside the pane that the words are in: the caps are
     /// given up before the bar is cut. It goes when nothing is selected any more, when the list moves under it (the words are not where it
     /// was put), when a button was used and on Escape (`close_selection_bar`).
@@ -981,7 +982,7 @@ impl ChatView {
                     .flex_none()
                     .items_center()
                     .gap(px(selection::ACTION_GAP))
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .text_size(px(THREAD_ROW))
                     .text_color(theme.text)
                     .cursor_pointer()
@@ -1334,7 +1335,7 @@ pub(super) fn usage_breakdown_row(
                 div()
                     .w_full()
                     .h(px(6.0))
-                    .rounded_full()
+                    .shaped(Form::Round)
                     .bg(theme.pill_hover)
                     .overflow_hidden()
                     .flex()
@@ -1356,7 +1357,7 @@ pub(super) fn usage_breakdown_row(
                             .flex()
                             .items_center()
                             .gap(px(4.0))
-                            .child(div().size(px(6.0)).rounded_full().bg(theme.working()))
+                            .child(div().size(px(6.0)).shaped(Form::Round).bg(theme.working()))
                             .child(tr_f!("Messages {msg_pct}%", msg_pct = msg_pct)),
                     )
                     .child(
@@ -1364,7 +1365,7 @@ pub(super) fn usage_breakdown_row(
                             .flex()
                             .items_center()
                             .gap(px(4.0))
-                            .child(div().size(px(6.0)).rounded_full().bg(theme.warn))
+                            .child(div().size(px(6.0)).shaped(Form::Round).bg(theme.warn))
                             .child(tr_f!("Tools {tool_pct}%", tool_pct = tool_pct)),
                     )
                     .child(
@@ -1372,7 +1373,7 @@ pub(super) fn usage_breakdown_row(
                             .flex()
                             .items_center()
                             .gap(px(4.0))
-                            .child(div().size(px(6.0)).rounded_full().bg(theme.ok))
+                            .child(div().size(px(6.0)).shaped(Form::Round).bg(theme.ok))
                             .child(tr_f!("System {sys_pct}%", sys_pct = sys_pct)),
                     ),
             )
@@ -1495,7 +1496,7 @@ pub(super) fn usage_ring(
         .h(px(super::field::FOOT_CHIP))
         .min_w(px(super::field::FOOT_CHIP))
         // The small corner of the ladder, as the other chips of the line have it (this one is 20 high too).
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .when(bare, |this| this.p_0())
         .when(!bare, |this| this.px(px(S2)))
         .tab_stop(true)
@@ -1730,7 +1731,7 @@ impl ChatView {
                 .with_size(Size::XSmall)
                 .h(px(super::foot_chips::POD))
                 .px(px(super::foot_row::SIDE - 1.0))
-                .rounded(px(design::R_CONTROL))
+                .shaped(Form::Control)
                 .text_size(px(super::foot_row::LABEL))
                 .border_1()
                 .border_color(super::foot_chips::pill_rim(theme))
@@ -1846,7 +1847,7 @@ impl ChatView {
             .with_size(Size::XSmall)
             .h(px(field::FOOT_CHIP))
             .px(px(S2))
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .text_size(px(META))
             .tab_stop(true)
             .key_context(crate::controls::stop_context("chat-footer-tools"))
@@ -1900,13 +1901,13 @@ impl ChatView {
                     .flex()
                     .items_center()
                     .gap(px(S1))
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .bg(theme.chip)
                     .text_size(px(META))
                     .text_color(ink)
                     .child(glyph(assets::SERVER, crate::controls::ICON_SMALL, ink))
                     .child(div().min_w_0().truncate().child(SharedString::from(name)))
-                    .child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(dot_color).flex_none()),
+                    .child(div().w(px(6.0)).h(px(6.0)).shaped(Form::Round).bg(dot_color).flex_none()),
                 || "chat-footer-env".to_string(),
             );
             chips.push(chip.into_any_element());

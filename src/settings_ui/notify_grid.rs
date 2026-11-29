@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::config::grid::{STATES, State, WAYS, Way};
+use crate::design::{Form, Shaped};
 
 /// The word over the first card of the page: the two switches of the banners and of the badge and the choice of what the badge counts, which
 /// stand over the grid (`design51`, his A835). It names what the card holds without a word that is a Mac's alone.
@@ -225,7 +226,7 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .gap(px(controls::SM))
-                        .child(div().flex_none().size(px(DOT)).rounded_full().bg(dot))
+                        .child(div().flex_none().size(px(DOT)).shaped(Form::Round).bg(dot))
                         .child(
                             div()
                                 .text_size(px(controls::SETTING_TITLE))

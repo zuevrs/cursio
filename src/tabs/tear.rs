@@ -9,11 +9,12 @@
 //! hard and let go goes back, and a window is a decision.
 
 use super::band::Reach;
-use crate::design::{self, Surface as _};
+use crate::design::{self, Shaped as _, Surface as _};
 use crate::scale::px;
 use crate::theme::Theme;
 use gpui_kit::{AnyElement, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div};
 use std::time::Instant;
+use crate::design::Form;
 
 /// How far the pointer must be from the box of the row that a tab was taken from, in points, for the tab to be torn out of it.
 pub const AT: f32 = 80.0;
@@ -138,9 +139,10 @@ pub fn picture(label: SharedString, theme: &Theme, chip: Chip, size: (f32, f32),
     // A window that is small is no reason for the picture to shrink below the chip it comes from.
     let (width, height) = (lerp(chip.size.0, size.0.max(chip.size.0)), lerp(chip.size.1, size.1.max(chip.size.1)));
     let header = chip.size.1;
-    // The card's own step, with the corner it has at this moment: a step is what says a frame's corner (`design::Elevation`), and this one is between the chip's and a window's.
-    let step = design::Elevation { radius: lerp(chip.corner, WINDOW_CORNER), ..design::CARD };
-    let line = |share: f32| div().h(px(5.0)).w(gpui_kit::relative(share)).rounded_full().bg(theme.text_faint.opacity(0.4));
+    // The card's own step, with the corner it has at this moment (it is between the chip's and a window's, so no form has it: `Corner::following`).
+    let step = design::CARD;
+    let corner = design::Corner::following(lerp(chip.corner, WINDOW_CORNER));
+    let line = |share: f32| div().h(px(5.0)).w(gpui_kit::relative(share)).shaped(Form::Round).bg(theme.text_faint.opacity(0.4));
     let screen = div()
         .flex_1()
         .min_h_0()
@@ -161,6 +163,7 @@ pub fn picture(label: SharedString, theme: &Theme, chip: Chip, size: (f32, f32),
         .flex_col()
         .overflow_hidden()
         .elevated(theme, step)
+        .rounded_by(corner)
         .p_0()
         .child(
             div()

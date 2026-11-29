@@ -39,7 +39,7 @@ fn the_bubble_of_a_tip_is_a_tray_of_the_anatomy_with_what_its_tone_casts_and_the
         assert_eq!(style.box_shadow, Some(wanted), "{appearance:?}: the bubble casts what its tone casts, and the ring is the last of it");
         assert_eq!(style.background, Some(Fill::from(design::fill(&theme, Tone::Floating))), "{appearance:?}");
         let corner = &style.corner_radii;
-        let want = Some(AbsoluteLength::from(px(anatomy::CORNER_IN)));
+        let want = Some(AbsoluteLength::from(px(design::Form::Control.corner().points())));
         assert_eq!([corner.top_left, corner.top_right, corner.bottom_right, corner.bottom_left], [want; 4], "{appearance:?}: the corner of a tray");
         assert!(style.border_widths.top.is_none() && style.border_widths.left.is_none(), "{appearance:?}: a ring, not a border");
     }
@@ -52,7 +52,7 @@ fn the_row_of_a_run_in_the_automations_card_is_a_tray_one_step_in_from_the_card_
         let style = told(runs::row_ground(&theme));
         assert_eq!(style.background, Some(Fill::from(design::fill(&theme, Tone::Sunken))), "{appearance:?}: the sunken tone");
         let corner = &style.corner_radii;
-        let want = Some(AbsoluteLength::from(px(anatomy::CORNER_IN)));
+        let want = Some(AbsoluteLength::from(px(design::Form::Control.corner().points())));
         assert_eq!([corner.top_left, corner.top_right, corner.bottom_right, corner.bottom_left], [want; 4], "{appearance:?}: the corner of a tray, not of a card");
         assert!(style.border_widths.top.is_none() && style.border_widths.left.is_none(), "{appearance:?}: no border");
     }
@@ -61,7 +61,7 @@ fn the_row_of_a_run_in_the_automations_card_is_a_tray_one_step_in_from_the_card_
 #[test]
 fn the_card_keeps_the_numbers_of_the_anatomy_in_its_own_constants() {
     // The card's window counts its height with these (`rail.rs`), so they stay the names of the numbers and are held to the anatomy's here.
-    assert_eq!((INSET as f32, SECTION as f32, RADIUS as f32), (anatomy::PAD, anatomy::GAP, anatomy::CORNER));
+    assert_eq!((INSET as f32, SECTION as f32), (anatomy::PAD, anatomy::GAP));
 }
 
 // Mended to the NEW fact (build275, one plate on the edge): the card is a part of the plate (`rail::plate`, `plate_layer`), and the plate is the floating tone, the

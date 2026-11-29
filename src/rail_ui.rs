@@ -39,6 +39,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use crate::design::{Form, Shaped};
 
 mod chips;
 mod corner;
@@ -49,9 +50,6 @@ mod runs;
 mod word_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod reduce_motion_tests;
-
-/// How round the card's corners are: a panel's (`design::R_PANEL`).
-const RADIUS: f64 = design::R_PANEL as f64;
 
 /// The picture of the button that mutes an agent: the bell of the icon set (`assets::BELL`).
 const BELL: &str = crate::assets::BELL;
@@ -420,7 +418,7 @@ fn status_of(agent: &Agent) -> Option<crate::mark::Status> {
 fn rail_tile(agent: &Agent, size: f32, status: Option<crate::mark::Status>, theme: Theme, clock: Duration, bare: bool) -> gpui_kit::Div {
     use crate::theme::mix;
     if agent.gone.is_none() && agent.outside.is_none() {
-        let paint = widgets::card_painted(widgets::Place::square(size, widgets::tile_corner(size)), agent.tint(), &face_of(agent), true, theme);
+        let paint = widgets::card_painted(widgets::Place::square(size), agent.tint(), &face_of(agent), true, theme);
         // The tile of the strip wears the strip's own mark at its corner (`corner`: a disc cut out of the tile, and a ring where a person is wanted); the small
         // tiles of a list (a pane under another, a helper) keep the small dot that every tile has.
         let own = size >= TILE as f32;
@@ -464,7 +462,7 @@ fn rail_tile(agent: &Agent, size: f32, status: Option<crate::mark::Status>, them
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(widgets::tile_corner(size)))
+        .shaped(Form::of_side(size))
         .when(!bare, |tile| tile.bg(well))
         .text_size(px(size * 0.36))
         .font_weight(FontWeight::SEMIBOLD)
@@ -499,7 +497,7 @@ fn open_tile(
     use crate::mark::Status;
     let paint = widgets::Painted { plate: gpui_kit::hsla(0.0, 0.0, 0.0, 0.0), shaded: false, card: None, ..paint };
     let dot = status.filter(|status| *status != Status::Working).map(|status| status.colour(theme));
-    let tile = widgets::tile_painted(size, widgets::tile_corner(size), paint, face, dot);
+    let tile = widgets::tile_painted(size, paint, face, dot);
     match status {
         Some(Status::Working) => tile.child(div().absolute().top(px(-5.0)).right(px(-5.0)).child(crate::work_motion::rail_dots(theme, clock))),
         _ => tile,
@@ -579,7 +577,7 @@ fn item(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(crate::controls::RADIUS))
+                    .shaped(crate::design::Form::Chip)
                     .bg(theme.text_dim)
                     .text_size(px(8.0))
                     .line_height(px(10.0))
@@ -602,7 +600,7 @@ fn item(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
+                    .shaped(crate::design::Form::Round)
                     // accent: press — the number badge of the notch
                     .bg(theme.accent)
                     .text_size(px(9.5))
@@ -636,7 +634,7 @@ fn item(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(design::R_CONTROL))
+        .shaped(crate::design::Form::Control)
         .when(ground > 0.0, |this| this.group_hover(group.clone(), move |style| style.bg(hover)))
         .child(tile)
 }
@@ -672,7 +670,7 @@ fn lit_plate(top: f32, theme: Theme) -> gpui_kit::Div {
         .left(px(plate_left()))
         .top(px(top))
         .size(px(DOT as f32))
-        .rounded(px(design::R_CONTROL))
+        .shaped(crate::design::Form::Control)
         .selected_tone(&theme, Tone::Floating)
         .shadow(vec![design::edge_ring(open_ring(&theme))])
 }
@@ -751,7 +749,7 @@ fn sliver(dot: Option<crate::mark::Status>, side: Side, theme: Theme) -> gpui_ki
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(RADIUS as f32))
+        .shaped(crate::design::Form::Chip)
         .bg(design::fill(&theme, Tone::Floating));
     // The room for the dot is what is seen: the half at the edge is not.
     let tab = match side {
@@ -999,7 +997,7 @@ impl Render for Pill {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(design::R_CONTROL))
+                .shaped(crate::design::Form::Control)
                 .bg(design::hover(&theme, Tone::Floating))
                 .text_size(px(11.5))
                 .font_weight(FontWeight::MEDIUM)
@@ -1085,7 +1083,7 @@ fn plate_layer(theme: &Theme, parts: rail::plate::Parts, side: Side) -> gpui_kit
                 .top(px(body.y as f32))
                 .w(px(w as f32))
                 .h(px(body.h as f32))
-                .rounded(px(RADIUS as f32))
+                .shaped(crate::design::Form::Chip)
                 .shadow(design::shadow(theme, Tone::Floating)),
         )
         .child(canvas(|_, _, _| {}, move |bounds, (), window, _| paint_plate(bounds, &line, fill, ring, window)).absolute().size_full())
@@ -1411,7 +1409,7 @@ fn action(id: &'static str, icon: &'static str, text: &'static str, theme: Theme
         .flex()
         .items_center()
         .gap(px(6.0))
-        .rounded(px(design::R_CONTROL))
+        .shaped(crate::design::Form::Control)
         .cursor_pointer()
         .hover(move |style| style.bg(wash))
         .active(move |style| style.bg(press))
@@ -1444,7 +1442,7 @@ fn frame(theme: &Theme) -> gpui_kit::Div {
 /// (`CORNER_IN`): the floating tone with what it casts, which stays inside its window's margin, and the ring that every card has, said after
 /// the tone so that it does not replace the shadow.
 fn tray(theme: &Theme) -> gpui_kit::Div {
-    div().rounded(px(anatomy::CORNER_IN)).tone(theme, Tone::Floating).edge(theme, Tone::Floating)
+    div().shaped(crate::design::Form::Card).tone(theme, Tone::Floating).edge(theme, Tone::Floating)
 }
 
 /// The note on a card that says why Cursio does not know how the agent is, and
@@ -1476,7 +1474,7 @@ fn silence_note(silence: Silence, key: &Key, theme: Theme, pill: &Entity<RailSta
             .flex_none()
             .flex()
             .items_center()
-            .rounded(px(design::R_CONTROL))
+            .shaped(crate::design::Form::Chip)
             .bg(primary.fill)
             .text_size(px(12.0))
             .font_weight(FontWeight::SEMIBOLD)
@@ -1494,7 +1492,7 @@ fn silence_note(silence: Silence, key: &Key, theme: Theme, pill: &Entity<RailSta
         .flex()
         .items_center()
         .gap(px(10.0))
-        .rounded(px(design::R_CONTROL))
+        .shaped(crate::design::Form::Card)
         .tone(&theme, Tone::Sunken)
         .child(
             div()
@@ -1559,7 +1557,7 @@ fn limits_block(said: Option<&crate::limits::Said>, theme: Theme) -> gpui_kit::D
                             })),
                     )
                     .when(part.pace == crate::limits::Pace::Over, |this| {
-                        this.child(div().flex_none().size(px(5.0)).rounded_full().bg(theme.warn))
+                        this.child(div().flex_none().size(px(5.0)).shaped(crate::design::Form::Round).bg(theme.warn))
                     })
                     .child(div().flex_1())
                     .child(
@@ -1574,14 +1572,14 @@ fn limits_block(said: Option<&crate::limits::Said>, theme: Theme) -> gpui_kit::D
                 div()
                     .w_full()
                     .h(px(5.0))
-                    .rounded_full()
+                    .shaped(crate::design::Form::Round)
                     .bg(track)
                     .overflow_hidden()
                     .child(
                         div()
                             .h_full()
                             .w(relative(part.shown_fill().clamp(0.0, 1.0)))
-                            .rounded_full()
+                            .shaped(crate::design::Form::Round)
                             .bg(color),
                     ),
             )
@@ -1607,7 +1605,7 @@ fn card_beak(side: Side, theme: Theme) -> gpui_kit::Div {
         .mt(px(-8.0))
         .w(px(6.0))
         .h(px(16.0))
-        .rounded_full()
+        .shaped(crate::design::Form::Round)
         .bg(design::fill(&theme, Tone::Floating));
     match side {
         Side::Left => beak.left(px(PAD as f32 - 3.0)),
@@ -1635,7 +1633,7 @@ fn prose(text: String, theme: Theme, tone: Hsla, bar: bool) -> gpui_kit::Div {
         .flex()
         .gap(px(design::SM))
         .when(bar, |this| {
-            this.child(crate::probe::named(div().w(px(2.0)).h_full().flex_none().rounded_full().bg(tone), || "rail-card-bar".into()))
+            this.child(crate::probe::named(div().w(px(2.0)).h_full().flex_none().shaped(crate::design::Form::Round).bg(tone), || "rail-card-bar".into()))
         })
         .child(
             div()
@@ -1662,7 +1660,7 @@ fn asked(text: String, theme: Theme) -> gpui_kit::Div {
         .gap(px(design::SM))
         // The person's line is QUOTED, as a Thread sets what the other side said: a quiet bar at its side, the whole height of the words. (The bar of what the
         // agent asks, `prose`, is the colour of how it stands and only where the card waits for the person; this one is the same grey in every card.)
-        .child(crate::probe::named(div().w(px(2.0)).h_full().flex_none().rounded_full().bg(quote_bar(&theme)), || "rail-card-quote".into()))
+        .child(crate::probe::named(div().w(px(2.0)).h_full().flex_none().shaped(crate::design::Form::Round).bg(quote_bar(&theme)), || "rail-card-quote".into()))
         .child(
             div()
                 .flex_1()
@@ -1725,7 +1723,7 @@ fn options_view(menu: &crate::menu::Menu, card: &Card, tone: Hsla, pill: &Entity
                 .flex()
                 .items_center()
                 .gap(px(anatomy::GAP))
-                .rounded(px(design::R_CONTROL))
+                .shaped(crate::design::Form::Control)
                 // What is held to be sent is the one thing done here: the primary. The row the keys are on is the one lit a step.
                 .bg(if chosen { primary.fill } else if cursor { quiet.hover } else { quiet.fill })
                 .cursor_pointer()
@@ -1765,7 +1763,7 @@ fn options_view(menu: &crate::menu::Menu, card: &Card, tone: Hsla, pill: &Entity
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(design::R_SMALL))
+                        .shaped(crate::design::Form::Chip)
                         .bg(if on { tone } else { design::selected(&theme, Tone::Floating) })
                         .when(on, |this| this.child(glyph(assets::CHECK, crate::controls::ICON_SMALL, white())))
                 })),
@@ -1787,7 +1785,7 @@ fn screen_view(lines: &[String], mono: SharedString, theme: Theme) -> gpui_kit::
         .justify_end()
         .px(px(10.0))
         .py(px((TAIL_PAD / 2.0) as f32))
-        .rounded(px(design::R_CONTROL))
+        .shaped(crate::design::Form::Control)
         .tone(&theme, Tone::Sunken)
         .font_family(mono)
         .text_size(px(11.0))
@@ -1831,7 +1829,7 @@ fn stack_view(stack: &rail::Stack, pill: &Entity<RailState>, theme: Theme) -> gp
                 .flex()
                 .items_center()
                 .gap(px(anatomy::GAP))
-                .rounded(px(design::R_SMALL))
+                .shaped(crate::design::Form::Chip)
                 .cursor_pointer()
                 .hover_tone(&theme, Tone::Floating)
                 .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Pick(to.clone()), cx))
@@ -1842,7 +1840,7 @@ fn stack_view(stack: &rail::Stack, pill: &Entity<RailState>, theme: Theme) -> gp
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(div().size(px(agent_row::STATE_DOT)).flex_none().rounded_full().bg(dot)),
+                        .child(div().size(px(agent_row::STATE_DOT)).flex_none().shaped(crate::design::Form::Round).bg(dot)),
                 )
                 .child(div().flex_none().text_size(px(anatomy::SUB)).text_color(theme.text).child(row.kind.word()))
                 .child(
@@ -2144,7 +2142,7 @@ fn send_disc(theme: Theme, lit: bool) -> Stateful<gpui_kit::Div> {
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
+        .shaped(crate::design::Form::Round)
         .bg(look.fill)
         .hover(move |style| style.bg(look.hover))
         .active(move |style| style.bg(look.press))
@@ -2157,7 +2155,7 @@ fn send_disc(theme: Theme, lit: bool) -> Stateful<gpui_kit::Div> {
 /// the same box in place of the reply, as tall, so that the card does not change its height for it.
 fn capsule(theme: Theme) -> gpui_kit::Div {
     let ground = theme.field_ground();
-    div().h(px(REPLY as f32)).flex_none().flex().items_center().rounded(px(design::R_CONTROL)).bg(ground).edged(design::edge_on(&theme, ground))
+    div().h(px(REPLY as f32)).flex_none().flex().items_center().shaped(crate::design::Form::Control).bg(ground).edged(design::edge_on(&theme, ground))
 }
 
 impl CardView {
@@ -2184,7 +2182,7 @@ impl CardView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(design::R_SMALL))
+                    .shaped(crate::design::Form::Chip)
                     .when(pinned, |this| this.selected_tone(&theme, Tone::Floating))
                     .cursor_pointer()
                     .hover_tone(&theme, Tone::Floating)
@@ -2219,7 +2217,7 @@ impl CardView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(design::R_SMALL))
+                    .shaped(crate::design::Form::Chip)
                     .cursor_pointer()
                     .hover_tone(&theme, Tone::Floating)
                     .pressed_tone(&theme, Tone::Floating)
@@ -2267,7 +2265,7 @@ impl CardView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(design::R_SMALL))
+                    .shaped(crate::design::Form::Chip)
                     .text_size(px(11.0))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.text_dim)
@@ -2297,7 +2295,7 @@ impl CardView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(design::R_SMALL))
+                    .shaped(crate::design::Form::Chip)
                     .cursor_pointer()
                     .hover_tone(&theme, Tone::Floating)
                     .pressed_tone(&theme, Tone::Floating)
@@ -2515,8 +2513,8 @@ impl CardView {
                                 .child(SharedString::from(held.words(held.key == key))),
                         )
                         .child(
-                            div().w_full().h(px(3.0)).rounded_full().bg(design::selected(&theme, Tone::Sunken)).child(
-                                div().h_full().rounded_full().bg(tone).with_animation(
+                            div().w_full().h(px(3.0)).shaped(crate::design::Form::Round).bg(design::selected(&theme, Tone::Sunken)).child(
+                                div().h_full().shaped(crate::design::Form::Round).bg(tone).with_animation(
                                     ("hold", held.serial),
                                     Animation::new(Duration::from_secs_f32(held.hold.max(0.1))),
                                     |bar, delta| bar.w(relative(1.0 - delta)),
@@ -2856,7 +2854,7 @@ pub struct Host {
 
 /// The shape of the bubble's glass, in a window of this size: as round as a control is, for it is a small thing.
 pub fn tip_shapes(size: (f64, f64)) -> Vec<Shape> {
-    vec![Shape { x: PAD, y: PAD, w: size.0 - 2.0 * PAD, h: size.1 - 2.0 * PAD, radius: f64::from(design::R_CONTROL) }]
+    vec![Shape { x: PAD, y: PAD, w: size.0 - 2.0 * PAD, h: size.1 - 2.0 * PAD, radius: f64::from(Form::Control.corner().points()) }]
 }
 
 fn in_rect(rect: Frame, (x, y): (f64, f64)) -> bool {
@@ -4862,7 +4860,7 @@ mod tests {
                 // The glass is the window but for the margins, and as round as a control.
                 assert_eq!((glass.x, glass.y), (PAD, PAD));
                 assert_eq!((glass.w, glass.h), (size.0 - 2.0 * PAD, size.1 - 2.0 * PAD));
-                assert_eq!(glass.radius, f64::from(design::R_CONTROL));
+                assert_eq!(glass.radius, f64::from(Form::Control.corner().points()));
                 // The window, margins and all, covers no tile of the pill: a click on a tile is the pill's, bubble or none.
                 for other in 0..4 {
                     // Mended to the NEW fact (build275): the column stands against the edge with the window's margin on its inner side only, so its middle is no longer the window's.

@@ -14,6 +14,7 @@ use gpui_kit::{
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Render,
     SharedString, Styled, Window, black, div, px, svg, white,
 };
+use crate::design::{Form, Shaped, Surface as _};
 
 /// What the user did in the overlay.
 #[derive(Clone, Debug, PartialEq)]
@@ -155,7 +156,7 @@ impl Render for RegionView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(crate::design::R_CONTROL))
+                .shaped(Form::Control)
                 // accent: owed — the tile of the screen-permission card is tinted in the accent, which is decoration and not a press (B6)
                 .bg(theme.accent.opacity(0.14))
                 // accent: owed — the icon of the screen-permission card is drawn in the accent, which is decoration and not a press (B6)
@@ -232,10 +233,9 @@ impl Render for RegionView {
                     .flex()
                     .items_center()
                     .gap(px(10.0))
-                    .rounded(px(crate::controls::RADIUS_CARD))
+                    .shaped(Form::Control)
                     .bg(theme.card)
-                    .border_1()
-                    .border_color(crate::design::edge_on(&theme, theme.card))
+                    .edged(crate::design::edge_on(&theme, theme.card))
                     .text_size(px(13.0))
                     .text_color(theme.text)
                     .child(tr!("Drag round what you want to show"))
@@ -275,17 +275,16 @@ impl Render for RegionView {
                         bar(frame.x - 1.0, frame.y - 1.0, frame.w + 2.0, frame.h + 2.0)
                             .border_2()
                             .border_color(white().opacity(0.92))
-                            .rounded(px(crate::design::R_SMALL)),
+                            .shaped(Form::Chip),
                     )
                     .child(
                         bar(lx, ly, LABEL.0, LABEL.1)
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded_full()
+                            .shaped(Form::Round)
                             .bg(theme.card)
-                            .border_1()
-                            .border_color(crate::design::edge_on(&theme, theme.card))
+                            .edged(crate::design::edge_on(&theme, theme.card))
                             .text_size(px(12.0))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.text)

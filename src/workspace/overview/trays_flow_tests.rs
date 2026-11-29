@@ -126,7 +126,6 @@ fn a_card_has_no_line_across_it_and_is_its_parts_with_a_foot_as_high_as_a_button
 
 #[test]
 fn the_numbers_of_the_cards_of_the_board_are_those_of_the_anatomy_where_they_are_equal() {
-    assert_eq!((TRAY_CORNER, CARD_CORNER), (anatomy::CORNER, anatomy::CORNER_IN), "a lane has the corner of a card that stands alone, and a card in it one step inside");
     assert_eq!((CARD_PAD, TRAY_PAD, CARD_GAP_Y, BUTTONS_H), (anatomy::PAD, anatomy::PAD, anatomy::GAP, anatomy::ROW));
     // What is not equal is left as it was, and said: the card of a helper has 10 and not the 12 of a card, and a step in.
     assert_eq!((KID_PAD, KID_INDENT), (10.0, 12.0));

@@ -43,6 +43,7 @@ mod page_find;
 mod remote_link;
 mod table;
 use table::Form;
+use crate::design::Shaped;
 mod outline;
 mod pages;
 mod find;
@@ -1302,7 +1303,7 @@ impl Workspace {
                     .into_any_element(),
             }
         };
-        self.card_stop_over(id, button, design::R_SMALL, window, cx, |this, window, cx| this.preview_send(window, cx)).flex_none().into_any_element()
+        self.card_stop_over(id, button, crate::design::Form::Chip.corner(), window, cx, |this, window, cx| this.preview_send(window, cx)).flex_none().into_any_element()
     }
 
     /// `Open in editor`, next to the words that say the file was cut: the head has no button of its own for it (the three dots have the
@@ -1321,7 +1322,7 @@ impl Workspace {
         let act = cx.listener(|this, _: &ClickEvent, window, cx| this.preview_edit(window, cx));
         let button = probe::named(pill(id, assets::OPEN, tr!("Open in editor"), theme).tooltip(widgets::tip_with(title, hint, theme)).on_click(act), move || id.to_string())
             .into_any_element();
-        self.card_stop_over(id, button, design::R_SMALL, window, cx, |this, window, cx| this.preview_edit(window, cx)).flex_none().into_any_element()
+        self.card_stop_over(id, button, crate::design::Form::Chip.corner(), window, cx, |this, window, cx| this.preview_edit(window, cx)).flex_none().into_any_element()
     }
 
     /// The three dots of the head: the menu of the file, the one that a row of the tree has, without the lines that add its name to a
@@ -1339,7 +1340,7 @@ impl Workspace {
                 })),
             || "preview-more".to_string(),
         );
-        self.card_stop("preview-more", button, design::R_SMALL, window, cx, |this, window, cx| {
+        self.card_stop("preview-more", button, crate::design::Form::Chip.corner(), window, cx, |this, window, cx| {
             if let Some(path) = this.files.card.preview.as_ref().map(|preview| preview.path.clone()) {
                 let spot = probe::context_menu_at("preview-more", (600.0, 80.0), window);
                 this.open_files_menu_with(path, false, spot, false, window, cx);
@@ -1456,7 +1457,7 @@ impl Workspace {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.preview_close(window, cx))),
             || "preview-close".to_string(),
         );
-        let close = self.card_stop("preview-close", close, design::R_SMALL, window, cx, |this, window, cx| this.preview_close(window, cx)).flex_none();
+        let close = self.card_stop("preview-close", close, crate::design::Form::Chip.corner(), window, cx, |this, window, cx| this.preview_close(window, cx)).flex_none();
         // The buttons that act on the file in the folder are not for a file that is shown as it was at a revision: it is not that file.
         let header = if preview.at.is_some() {
             base.child(close)
@@ -1712,7 +1713,7 @@ fn pill(id: &'static str, icon: &'static str, label: impl Into<SharedString>, th
         .flex()
         .items_center()
         .gap(px(6.0))
-        .rounded(px(design::R_SMALL))
+        .shaped(crate::design::Form::Chip)
         .cursor_pointer()
         .bg(quiet.fill)
         .text_size(px(12.0))
@@ -1735,7 +1736,7 @@ fn lit_pill(id: &'static str, label: impl Into<SharedString>, theme: Theme) -> S
         .flex_none()
         .flex()
         .items_center()
-        .rounded(px(design::R_SMALL))
+        .shaped(crate::design::Form::Chip)
         .cursor_pointer()
         .bg(primary.fill)
         .text_size(px(12.0))

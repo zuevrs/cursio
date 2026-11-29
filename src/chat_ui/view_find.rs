@@ -1,5 +1,6 @@
 use super::*;
 use crate::find_kit::{self, Bar, Switch};
+use crate::design::{Form, Shaped};
 
 /// How far below the top of the list a message stands that a search has brought into sight, as a part of the list's height: a third, so that
 /// some of what led to the message is over it and the rest of what follows is under it, and it is not at the very edge where a person's eye
@@ -454,7 +455,7 @@ impl ChatView {
             .px(px(if small { S2 } else { S3 }))
             .flex()
             .flex_col()
-            .rounded(px(CARD))
+            .shaped(Form::Card)
             .bg(field_ground(theme))
             .border_1()
             .border_color(theme.outline_of(field_ground(theme)))

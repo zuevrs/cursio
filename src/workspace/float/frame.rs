@@ -11,6 +11,7 @@ use super::model::{self, Corner, Float, Grip, HEAD, SEE_THROUGH_MS, SNAP_MS, flo
 use super::*;
 use crate::design::skin::Skin;
 use crate::design::{self, Tone};
+use crate::design::{Form, Shaped};
 
 /// How thick a grip is along an inner edge of a float (8 points, as thick as the edge handles of a floating window of Rex Beta; it was 6), and how big the one
 /// at the inner corner is. They lie inside the frame, in the room the body keeps free at its sides (12 points), so they never cover a letter.
@@ -245,7 +246,7 @@ impl Workspace {
         let grips = self.float_grips(float, rect, cx);
         // The frame is a card and bends as a pane's card does: its fill (the first child) and its line (the last) are skins with continuous corners (`design::skin`), and the box keeps
         // its room, its clip, its lift and the hit box that blocks the pointer.
-        let skin = Skin::new(px(CARD_RADIUS)).over_the_border(gpui_kit::px(1.0));
+        let skin = Skin::new(px(Form::Card.corner().points())).over_the_border(gpui_kit::px(1.0));
         let frame = div()
             .id(("float", id))
             .group(group)
@@ -256,7 +257,7 @@ impl Workspace {
             .h(px(rect.h))
             .flex()
             .flex_col()
-            .rounded(px(CARD_RADIUS))
+            .shaped(Form::Card)
             .border_1()
             .shadow(design::shadow(&theme, Tone::Floating))
             .when(!carried, |frame| frame.occlude())
@@ -498,9 +499,9 @@ fn owner_ring(owner: PaneId, rect: Rect, theme: Theme) -> gpui_kit::AnyElement {
         .top(px(rect.y))
         .w(px(rect.w))
         .h(px(rect.h))
-        .rounded(px(CARD_RADIUS))
+        .shaped(Form::Control)
         .border_2()
-        .child(Skin::new(px(CARD_RADIUS)).over_the_border(gpui_kit::px(2.0)).ring(theme.pane_focus.opacity(OWNER_RING), gpui_kit::px(2.0)).element());
+        .child(Skin::new(px(Form::Card.corner().points())).over_the_border(gpui_kit::px(2.0)).ring(theme.pane_focus.opacity(OWNER_RING), gpui_kit::px(2.0)).element());
     probe::named(ring, move || format!("float-ring-{owner}")).into_any_element()
 }
 

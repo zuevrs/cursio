@@ -8,7 +8,7 @@
 
 use crate::assets;
 use crate::controls::{self, FieldState, MenuLook, Phase, Room, State};
-use crate::design::{self, LG, MD, R_CONTROL, R_PANEL, R_SMALL, SM, Surface as _, Tone, XL, XS};
+use crate::design::{self, LG, MD, SM, Surface as _, Tone, XL, XS};
 use crate::keymap::live::{keys_or, tip_keys};
 use crate::probe;
 use crate::scale::px;
@@ -22,6 +22,7 @@ use gpui_kit::{
     AnyElement, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement as _, Styled, div, transparent_black,
 };
+use crate::design::{Form, Shaped};
 
 /// Whether the gallery is to be offered: while a script runs, or when `CURSIO_DESIGN` says so.
 pub fn available() -> bool {
@@ -131,12 +132,11 @@ fn tile(theme: &Theme, product: Product, size: f32, mark: Mark) -> Div {
         Some(path) => Face::Logo(path),
         None => Face::Glyph(assets::BOT),
     };
-    let radius = if size <= 24.0 { R_SMALL } else { R_CONTROL };
     let ring = match mark {
         Mark::Dot(colour) => Some(colour),
         Mark::Spin(_) | Mark::None => None,
     };
-    let tile = widgets::brand_tile(size, radius, Tint::from(crate::mark::auto_rgb(key)), face, ring, *theme);
+    let tile = widgets::brand_tile(size, Tint::from(crate::mark::auto_rgb(key)), face, ring, *theme);
     match mark {
         Mark::Spin(colour) => tile.child(div().absolute().top(px(-5.0)).right(px(-5.0)).child(widgets::ring(33, 12.0, colour))),
         _ => tile,
@@ -158,7 +158,7 @@ fn tab(theme: &Theme, id: usize, product: Product, title: &'static str, state: S
         .flex_none()
         .items_center()
         .gap(px(SM))
-        .rounded(px(R_CONTROL))
+        .shaped(Form::Control)
         .when(front, |tab| tab.tone(theme, Tone::Raised))
         .when(state == State::Hover, |tab| tab.bg(design::hover(theme, Tone::Ground)))
         .child(tile(theme, product, 20.0, mark))
@@ -203,7 +203,7 @@ fn vertical_row(theme: &Theme, id: usize, product: Product, title: &'static str,
         .flex()
         .items_center()
         .gap(px(10.0))
-        .rounded(px(R_CONTROL))
+        .shaped(Form::Control)
         .when(front, |row| row.tone(theme, Tone::Raised))
         .when(state == State::Hover, |row| row.bg(design::hover(theme, Tone::Ground)))
         .child(tile(theme, product, 20.0, mark))
@@ -256,7 +256,7 @@ fn rail_item(theme: &Theme, product: Product, state: State, mark: Mark) -> Div {
         .flex_none()
         .items_center()
         .justify_center()
-        .rounded(px(R_CONTROL))
+        .shaped(Form::Control)
         .when_some(lit, |item, fill| item.bg(fill))
         .child(tile(theme, product, 24.0, mark).when_some(lit, |tile, fill| tile.bg(fill)))
 }
@@ -282,7 +282,7 @@ fn rail(theme: &Theme) -> Div {
                     .flex_none()
                     .gap(px(XS))
                     .p(px(6.0))
-                    .rounded(px(R_PANEL))
+                    .shaped(Form::Panel)
                     .tone(theme, Tone::Floating)
                     .children(items.into_iter().map(|(_, product, state, mark)| rail_item(theme, product, state, mark))),
             )
@@ -307,7 +307,7 @@ fn list_row(theme: &Theme, id: usize, product: Product, title: &'static str, met
         .flex()
         .items_center()
         .gap(px(10.0))
-        .rounded(px(R_CONTROL))
+        .shaped(Form::Control)
         .when(state == State::Hover, |row| row.bg(design::hover(theme, Tone::Raised)))
         .when(picked, |row| row.bg(design::selected(theme, Tone::Raised)))
         .child(tile(theme, product, 20.0, Mark::None))
@@ -338,7 +338,7 @@ fn list_rows(theme: &Theme) -> Div {
             .p(px(6.0))
             .flex()
             .flex_col()
-            .rounded(px(R_PANEL))
+            .shaped(Form::Panel)
             .tone(theme, Tone::Raised)
             .child(list_row(theme, 0, Product::Claude, tr!("Refactor the parser so it keeps going"), "2m", State::Rest))
             .child(list_row(theme, 1, Product::Codex, tr!("Add tests for the empty input"), "9m", State::Hover))
@@ -358,7 +358,7 @@ fn count(theme: &Theme, number: &'static str) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(R_SMALL))
+        .shaped(Form::Chip)
         .bg(design::hover(theme, Tone::Sunken))
         .text_size(px(11.0))
         .font_weight(FontWeight::MEDIUM)
@@ -378,7 +378,7 @@ fn card(theme: &Theme, product: Product, title: &'static str, summary: &'static 
         .flex_col()
         .gap(px(SM))
         .p(px(14.0))
-        .rounded(px(R_PANEL))
+        .shaped(Form::Panel)
         .tone(theme, Tone::Raised)
         .child(
             div()
@@ -452,7 +452,7 @@ fn tray(theme: &Theme, name: &'static str, number: &'static str, cards: Vec<Div>
         .w(px(TRAY))
         .gap(px(SM))
         .p(px(SM))
-        .rounded(px(R_PANEL))
+        .shaped(Form::Panel)
         .tone(theme, Tone::Sunken)
         .child(
             div()
@@ -531,7 +531,7 @@ fn button_in(theme: &Theme, look: Look, state: State, label: &'static str, small
         .flex_none()
         .items_center()
         .justify_center()
-        .rounded(px(R_CONTROL))
+        .shaped(Form::Control)
         .bg(fill)
         .text_color(ink)
         .text_size(px(if small { 12.0 } else { 12.5 }))
@@ -599,7 +599,7 @@ fn buttons(theme: &Theme) -> Div {
                 .gap(px(SM))
                 .child(div().w(px(LABEL)).flex_none().child(small(theme, tr!("Icon buttons"))))
                 .child(named(controls::icon_button("gallery-icon-rest", assets::SPLIT_RIGHT, *theme), "gallery-icon-rest"))
-                .child(div().rounded(px(R_SMALL)).bg(design::hover(theme, Tone::Ground)).child(controls::icon_button("gallery-icon-hover", assets::SEARCH, *theme)))
+                .child(div().shaped(Form::Mark).bg(design::hover(theme, Tone::Ground)).child(controls::icon_button("gallery-icon-hover", assets::SEARCH, *theme)))
                 .child(named(controls::icon_button("gallery-icon-picked", assets::PANEL_LEFT, *theme).selected(true), "gallery-icon-picked"))
                 .child(controls::icon_button("gallery-icon-off", assets::PLUS, *theme).disabled(true))
                 .child(controls::small_button("gallery-icon-small", assets::CLOSE, *theme)),
@@ -664,7 +664,7 @@ fn choices(theme: &Theme) -> Div {
 fn menu_row(theme: &Theme, label: &'static str, look: MenuLook, hover: bool) -> Div {
     div()
         .px(px(SM))
-        .rounded(px(R_SMALL))
+        .shaped(Form::Chip)
         .when(hover, |row| row.bg(design::hover(theme, Tone::Floating)))
         .child(controls::menu_line(label, look, true, *theme))
 }
@@ -676,7 +676,7 @@ fn menus(theme: &Theme) -> Div {
         .flex()
         .flex_col()
         .p(px(6.0))
-        .rounded(px(R_CONTROL))
+        .shaped(Form::Control)
         .tone(theme, Tone::Floating)
         .child(menu_row(theme, tr!("New Thread"), MenuLook { icon: Some(assets::CHAT), keys: tip_keys("new-thread", "\u{2318}N").map(Into::into), ..Default::default() }, false))
         .child(menu_row(theme, tr!("Split right"), MenuLook { icon: Some(assets::SPLIT_RIGHT), keys: tip_keys("split-right", "\u{2318}D").map(Into::into), ..Default::default() }, true))
@@ -689,7 +689,7 @@ fn menus(theme: &Theme) -> Div {
         .flex_col()
         .gap(px(SM))
         .p(px(MD))
-        .rounded(px(R_CONTROL))
+        .shaped(Form::Control)
         .tone(theme, Tone::Floating)
         .child(div().font_weight(FontWeight::MEDIUM).child(tr!("Archive this task?")))
         .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(tr!("Its worktree goes; the branch stays.")))
@@ -719,7 +719,7 @@ fn tooltips(theme: &Theme) -> Div {
                     .flex()
                     .items_center()
                     .gap(px(controls::LG))
-                    .child(div().rounded(px(R_SMALL)).bg(design::hover(theme, Tone::Ground)).child(named(controls::icon_button("gallery-tip-icon", assets::SPLIT_RIGHT, *theme).tip(tr!("Split right"), keys_or("split-right", "\u{2318}D")), "gallery-tip-icon")))
+                    .child(div().shaped(Form::Mark).bg(design::hover(theme, Tone::Ground)).child(named(controls::icon_button("gallery-tip-icon", assets::SPLIT_RIGHT, *theme).tip(tr!("Split right"), keys_or("split-right", "\u{2318}D")), "gallery-tip-icon")))
                     .child(tip(tr!("Split right"), keys_or("split-right", "\u{2318}D"))),
             )
             .child(small(theme, tr!("For an icon with no words, or a cut title. 600 ms; beside it, 12 points away."))),
@@ -786,10 +786,9 @@ const MARK_SIZES: [f32; 5] = [12.0, 14.0, 16.0, 20.0, 24.0];
 /// change of a colour is seen here before it is seen in the tabs.
 fn marks(theme: &Theme) -> Div {
     let cell = |spec: &crate::vendors::VendorSpec, size: f32, look: crate::config::AgentIcons| {
-        let radius = widgets::tile_corner(size);
         let tint = Tint::from(crate::mark::auto_rgb(spec.key));
         let ink = crate::mark::ink_of(&Face::Logo(spec.logo), tint);
-        widgets::tile_painted(size, radius, widgets::painted(look, ink, *theme), Face::Logo(spec.logo), None)
+        widgets::tile_painted(size, widgets::painted(look, ink, *theme), Face::Logo(spec.logo), None)
     };
     let sizes = |spec: &crate::vendors::VendorSpec, look: crate::config::AgentIcons| {
         div().flex().items_center().gap(px(LG)).children(MARK_SIZES.map(|size| cell(spec, size, look)))

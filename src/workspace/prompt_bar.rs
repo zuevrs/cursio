@@ -26,6 +26,7 @@ use gpui_kit::{
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use crate::design::{Form, Shaped};
 
 /// Whether the prompt bar executes the input in the terminal's shell (`$`) or adds it to an agent's prompt (`@`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -566,7 +567,7 @@ impl Render for PromptBar {
                     .id(("prompt-bar-mention", ix))
                     .px(px(design::SM))
                     .py(px(2.0))
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .cursor_pointer()
                     .text_size(px(11.5))
                     .when(ix == selected, |d| d.bg(rest).text_color(theme.text))
@@ -600,7 +601,7 @@ impl Render for PromptBar {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .cursor_pointer()
                 .text_size(px(13.0))
                 .font_weight(FontWeight::SEMIBOLD)
@@ -626,7 +627,7 @@ impl Render for PromptBar {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .cursor_pointer()
                     .bg(primary.fill)
                     .hover(move |s| s.bg(primary.hover))

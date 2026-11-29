@@ -12,6 +12,7 @@ use super::*;
 use crate::adapters::Reason;
 use crate::probe::forget_exact;
 use crate::welcome::Agent;
+use crate::design::{Form, Shaped};
 
 /// Why the program behind a Thread is not there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -569,7 +570,7 @@ impl States {
                 div()
                     .w_full()
                     .p(px(S2))
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .tone(&theme, Tone::Sunken)
                     // What the program said, as it said it, in one text that a drag selects: the same as the card's own Details.
                     .child(crate::controls::said_words(&details.join("\n"), self.mono.clone(), META - 0.5, 16.0, dim)),
@@ -595,7 +596,7 @@ impl States {
             .content_center()
             .gap_x(px(S3))
             .gap_y(px(S2))
-            .rounded(px(design::R_PANEL))
+            .shaped(Form::Panel)
             .bg(theme.field_ground())
             // The line that the field has, where the field was: the band is a card of the Thread like the others.
             .edged(theme.outline_of(theme.field_ground()))

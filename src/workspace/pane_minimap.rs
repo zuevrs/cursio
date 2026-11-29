@@ -4,6 +4,7 @@
 //! The geometry (`picture`) is a plain function of the places the panes have, so that it is tested with no window; the card is `widgets::tip_picture`.
 
 use super::*;
+use crate::design::{Form, Shaped};
 
 /// How wide the picture is, in points (Rex's `PaneMinimap` width).
 pub(super) const WIDTH: f32 = 76.0;
@@ -67,7 +68,7 @@ pub(super) fn view(map: &Minimap, this: PaneId, theme: &Theme) -> gpui_kit::AnyE
     probe::named(
         div().relative().flex_none().w(px(width)).h(px(height)).children(map.tiles.iter().map(|tile| {
             let strength = if tile.pane == this { LIT } else { QUIET };
-            div().absolute().left(px(tile.at.x)).top(px(tile.at.y)).w(px(tile.at.w)).h(px(tile.at.h)).rounded(px(crate::design::R_SMALL)).bg(theme.text.opacity(strength))
+            div().absolute().left(px(tile.at.x)).top(px(tile.at.y)).w(px(tile.at.w)).h(px(tile.at.h)).shaped(Form::Mark).bg(theme.text.opacity(strength))
         })),
         move || format!("pane-minimap-{this}"),
     )

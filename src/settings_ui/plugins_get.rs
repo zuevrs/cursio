@@ -6,6 +6,7 @@ use crate::plugin_install::{CatalogEntry, InstallOptions, load_all_catalogs};
 use crate::plugin_proto::PluginSummary;
 use crate::settings_ui::plugins_page::PluginDo;
 use crate::workspace::plugins::{self as plugin_words, PluginProgressState};
+use crate::design::{Form, Shaped};
 
 impl SettingsView {
     /// Updates the non-blocking install / update / rollback / check-updates progress shown on the Plugins page.
@@ -338,7 +339,7 @@ impl SettingsView {
         let mut card = controls::settings_group()
             .gap(px(controls::SM))
             .p(px(controls::MD))
-            .rounded(px(controls::RADIUS_CARD))
+            .shaped(Form::Card)
             .bg(design::fill(&theme, Tone::Raised))
             .child(
                 div()

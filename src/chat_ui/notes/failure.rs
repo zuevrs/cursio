@@ -11,6 +11,7 @@
 use super::*;
 use crate::chat::{Failure, FailureAction, FailureKind};
 use crate::sessions::Product;
+use crate::design::{Form, Shaped};
 
 /// The words of a record that a search and a copy read: its title, and the details when it has them.
 pub(in crate::chat_ui) fn words_of(failure: &Failure) -> String {
@@ -71,7 +72,7 @@ pub(in crate::chat_ui) fn row(ix: usize, failure: &Failure, theme: Theme, mono: 
             .flex()
             .items_center()
             .cursor_pointer()
-            .rounded(px(crate::design::R_SMALL))
+            .shaped(Form::Chip)
             .text_size(px(THREAD_META))
             .text_color(dim(theme))
             .hover(move |style| style.text_color(theme.text))

@@ -19,6 +19,7 @@ use super::*;
 use crate::workspace::ship::{self, Group, Row};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use crate::design::{Form, Shaped};
 
 /// The most ticks that are kept, of all folders together; past it the oldest go first. A tick is about a hundred bytes of the layout.
 /// The layout's own reader holds to the same number (`config::viewed_ticks`), so what a window keeps is what the file had.
@@ -866,7 +867,7 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .bg(box_fill(face, &theme))
             .when(on, |tick| tick.child(glyph(assets::CHECK, controls::ICON_SMALL, gpui_kit::white())));
         let (path, mark) = (path.to_string(), mark);

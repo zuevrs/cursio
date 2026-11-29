@@ -75,8 +75,6 @@ fn board_ground(theme: &Theme) -> Hsla {
 
 /// The room between the panel's edge and the cards.
 const PANEL_PAD: f32 = 24.0;
-/// The corner of a card of the Board: the corner of a card that stands in a tray of cards (`anatomy::CORNER_IN`).
-const CARD_CORNER: f32 = crate::design::card::CORNER_IN;
 
 /// Whether the overview is over by itself, asked before each frame: the palette is up (it has the keyboard), another tab is in front than the
 /// one it was opened over (a click on the strip), or the keyboard is somewhere that is not the overview, which means the person has moved on.
@@ -1084,7 +1082,7 @@ fn bar(window: &mut Window, at: Bounds<Pixels>, colour: Hsla) {
 /// The corners of a pane's quad in the picture, which is `width` wide: a small round, but where the pane is at a top
 /// corner of the card they are the card's own, so that the pane does not stand out of them.
 fn corners_of(rect: &Rect, width: f32) -> Corners<Pixels> {
-    let (small, big) = (px(design::R_SMALL), px(CARD_CORNER));
+    let (small, big) = (px(design::Form::Chip.corner().points()), px(design::Form::Card.corner().points()));
     let top = rect.y < 0.5;
     Corners {
         top_left: if top && rect.x < 0.5 { big } else { small },
@@ -1154,7 +1152,7 @@ mod tests {
 
     #[test]
     fn a_pane_has_the_cards_corner_only_where_it_meets_the_cards_top_corners() {
-        let (small, big) = (px(design::R_SMALL), px(CARD_CORNER));
+        let (small, big) = (px(design::Form::Chip.corner().points()), px(design::Form::Card.corner().points()));
         // The one pane of a tab fills the picture: round at the top as the card is, a small round below, where the title row is.
         let whole = corners_of(&Rect::new(0.0, 0.0, 200.0, 125.0), 200.0);
         assert_eq!((whole.top_left, whole.top_right, whole.bottom_left, whole.bottom_right), (big, big, small, small));

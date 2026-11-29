@@ -10,7 +10,6 @@ use crate::cmdblocks::{self, Part, Status, Tick, command_lens, tree_lens};
 use crate::cmdblocks::listing_lens;
 use crate::complete::{self, Candidate, Choices};
 use crate::compose;
-use crate::controls;
 use crate::design::{self, Surface as _, Tone};
 use crate::element::TerminalElement;
 use crate::findbar::{FindBar, FindEvent};
@@ -50,6 +49,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use crate::design::{Form, Shaped};
 
 mod alt_click;
 mod app_link;
@@ -1666,7 +1666,7 @@ impl TerminalView {
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .rounded(px(6.0))
+                .shaped(Form::Chip)
                 .cursor_pointer()
                 .when(chosen, |row| row.bg(design::selected(&theme, Tone::Floating)))
                 .when(!chosen, |row| row.hover(|style| style.bg(theme.pill_hover)))
@@ -1718,10 +1718,8 @@ impl TerminalView {
                 .p(px(PAD))
                 .flex()
                 .flex_col()
-                .rounded(px(10.0))
+                .shaped(Form::Popup)
                 .bg(theme.overlay)
-                .border_1()
-                .border_color(design::edge(&theme, design::Tone::Floating))
                 .shadow(vec![BoxShadow {
                     color: gpui_kit::black().opacity(0.16),
                     offset: point(px(0.0), px(6.0)),
@@ -1729,6 +1727,7 @@ impl TerminalView {
                     spread_radius: px(0.0),
                     inset: false,
                 }])
+                .edge(&theme, design::Tone::Floating)
                 // The pane behind is not for the mouse while it is over the list.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
@@ -1812,7 +1811,7 @@ impl TerminalView {
                     .id(("tsp-ask-tab", at))
                     .px(px(9.0))
                     .py(px(3.0))
-                    .rounded(px(crate::design::R_SMALL))
+                    .shaped(Form::Chip)
                     .cursor_pointer()
                     .text_size(px(11.5))
                     .when(tab.active, |chip| chip.bg(theme.pill_active).text_color(theme.text))
@@ -1835,7 +1834,7 @@ impl TerminalView {
                 .id(("tsp-ask-option", at))
                 .px(px(8.0))
                 .py(px(5.0))
-                .rounded(px(crate::design::R_SMALL))
+                .shaped(Form::Chip)
                 .flex()
                 .gap(px(8.0))
                 .cursor_pointer()
@@ -1878,7 +1877,7 @@ impl TerminalView {
                 .id(("tsp-ask-action", at))
                 .px(px(12.0))
                 .py(px(5.0))
-                .rounded(px(crate::design::R_SMALL))
+                .shaped(Form::Chip)
                 .flex()
                 .items_center()
                 .gap(px(6.0))
@@ -1905,7 +1904,7 @@ impl TerminalView {
             .flex()
             .flex_col()
             .gap(px(6.0))
-            .rounded(px(controls::RADIUS_CARD))
+            .shaped(Form::Control)
             .tone(&theme, Tone::Floating)
             .text_size(px(13.0))
             .text_color(theme.text)
@@ -2593,10 +2592,9 @@ impl TerminalView {
                 .id("paste-confirm-cancel")
                 .px(px(12.0))
                 .py(px(5.0))
-                .rounded(px(design::R_SMALL))
-                .border_1()
+                .shaped(Form::Chip)
                 // The button has no fill at rest: it stands on the card, which is what floats, so its edge is that fill's.
-                .border_color(design::edge_on(&theme, design::fill(&theme, Tone::Floating)))
+                .edged(design::edge_on(&theme, design::fill(&theme, Tone::Floating)))
                 .text_size(px(12.5))
                 .text_color(theme.text)
                 .cursor_pointer()
@@ -2616,7 +2614,7 @@ impl TerminalView {
                 .id("paste-confirm-ok")
                 .px(px(12.0))
                 .py(px(5.0))
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .bg(theme.pick)
                 .text_size(px(12.5))
                 .text_color(theme.on_pick)
@@ -2639,7 +2637,7 @@ impl TerminalView {
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .rounded(px(controls::RADIUS_CARD))
+            .shaped(Form::Panel)
             .tone(&theme, Tone::Floating)
             .text_size(px(13.0))
             .text_color(theme.text)
@@ -2659,7 +2657,7 @@ impl TerminalView {
                 div()
                     .px(px(8.0))
                     .py(px(6.0))
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .tone(&theme, Tone::Sunken)
                     .font_family(self.font_family.clone())
                     .text_size(px(11.5))
@@ -2975,7 +2973,7 @@ impl TerminalView {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .bg(design::hover(&theme, Tone::Raised))
                     .font_family(self.font_family.clone())
                     .text_size(self.font_size)
@@ -3025,7 +3023,7 @@ impl TerminalView {
                             .when(on_grid, |card| card.h(px(card_h)).overflow_hidden().whitespace_nowrap())
                             .p(px(8.0))
                             .when(on_grid, |card| card.py(px(0.0)).line_height(px(cell_h)))
-                            .rounded(px(design::R_SMALL))
+                            .shaped(Form::Chip)
                             .tone(&theme, Tone::Sunken)
                             .font_family(mono)
                             .text_size(self.font_size)
@@ -3080,7 +3078,7 @@ impl TerminalView {
                 .right(px(8.0))
                 .top(px(card_top))
                 .h(px(card_end - card_top))
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .tone(&theme, Tone::Sunken)
                 .into_any_element(),
         ];
@@ -3186,7 +3184,7 @@ impl TerminalView {
     fn strip(&self, block: BlockAt, tick: &Tick, top: f32, cell_h: f32, hovered: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let color = strip_tone(&theme, tick.status, hovered);
-        let mark = div().w(px(STRIP)).h(px((cell_h - 4.0).max(2.0))).rounded_full().bg(color);
+        let mark = div().w(px(STRIP)).h(px((cell_h - 4.0).max(2.0))).shaped(Form::Round).bg(color);
         let age = tick.started.map(|started| Duration::from_millis(crate::marks::now().saturating_sub(started)));
         let mark = match (tick.status, age) {
             // The breath is the tone going a part of the way to the ground and back; a run that is asked for less motion is still.
@@ -3240,7 +3238,7 @@ impl TerminalView {
             .px(px(design::SM))
             .flex()
             .items_center()
-            .rounded(px(design::R_CONTROL))
+            .shaped(Form::Card)
             .bg(fills.fill)
             .hover(move |style| style.bg(fills.hover))
             .active(move |style| style.bg(fills.pressed))
@@ -3485,7 +3483,7 @@ impl TerminalView {
                 .w(px(w))
                 .h(px(h))
                 .overflow_hidden()
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Mark)
                 .when_some(render_img, |d, ri| {
                     d.child(gpui_kit::img(gpui_kit::ImageSource::Render(ri)).w(px(w)).h(px(h)))
                 });
@@ -3636,7 +3634,7 @@ impl Render for TerminalView {
                         .max_w(gpui_kit::relative(0.8))
                         .px(px(9.0))
                         .py(px(4.0))
-                        .rounded(px(design::R_CONTROL))
+                        .shaped(Form::Control)
                         .tone(&theme, Tone::Floating)
                         .whitespace_nowrap()
                         .overflow_hidden()

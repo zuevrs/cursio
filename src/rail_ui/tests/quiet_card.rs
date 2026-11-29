@@ -150,7 +150,7 @@ fn the_field_of_the_reply_is_the_threads_field_with_the_radius_of_a_control() {
         let style = told(capsule(theme));
         assert_eq!(style.background, Some(Fill::from(theme.field_ground())), "{appearance:?}: the Thread's own field token, not the sunken tone");
         let corner = &style.corner_radii;
-        let want = Some(AbsoluteLength::from(px(design::R_CONTROL)));
+        let want = Some(AbsoluteLength::from(px(design::Form::Control.corner().points())));
         assert_eq!([corner.top_left, corner.top_right, corner.bottom_right, corner.bottom_left], [want; 4], "{appearance:?}: the radius of a control, not a capsule");
         // In Dark the field is a step lighter than the card; in Light the Thread's field is as white as the card and is told by its edge, as the Thread's is.
         if appearance == Appearance::Dark {

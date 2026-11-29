@@ -327,7 +327,7 @@ impl Workspace {
     }
 }
 
-/// What the note is made of: a frame of step 1 (`design::POP`: a control's corner, `MD` across, `HALF` above and below, the one ring and the tight shadow) that is `HEIGHT`
+/// What the note is made of: a frame of step 1 (`design::POP`: a popup's corner, which on 28 points is a capsule, `MD` across, `HALF` above and below, the one ring and the tight shadow) that is `HEIGHT`
 /// high, with 2 points at its right, where the Go button stands (build168, s8).
 fn frame(theme: &Theme) -> gpui_kit::Div {
     div()
@@ -341,7 +341,7 @@ fn frame(theme: &Theme) -> gpui_kit::Div {
         .text_color(theme.text)
 }
 
-/// The note as it is drawn: a floating banner of 28 points (a control's corner, 10) with the words and a Go button, at the foot of the middle of `area`, `lift`
+/// The note as it is drawn: a floating banner of 28 points (a capsule: the popup's 16 is more than half of it) with the words and a Go button, at the foot of the middle of `area`, `lift`
 /// points higher than that where the messages of plugins stand, and `foot` points from the window's foot, which is the ground the panes leave there. It takes the pointer
 /// where it is (what is under it is not clicked through it) and no keyboard: nothing in it can be focused. It comes in over `widgets::FADE` where motion is wanted.
 fn note(
@@ -354,7 +354,9 @@ fn note(
     pointed: impl Fn(&bool, &mut Window, &mut gpui_kit::App) + 'static,
 ) -> gpui_kit::AnyElement {
     let words = SharedString::from(pill_words(pill.who.as_deref(), &pill.tabs));
-    let button = probe::named(controls::chip("tab-pill-go", tr!("Go"), theme).on(Tone::Floating).bright(true).on_click(go), || "tab-pill-go".to_string());
+    // The banner is a capsule (its form asks for more than half of its 28 points), so the button in it, two points in from its end, is the capsule of its own height: concentric with the end it stands in.
+    let go_chip = controls::chip("tab-pill-go", tr!("Go"), theme).on(Tone::Floating).bright(true).capsule(controls::ICON_BUTTON).px(px(controls::CAPSULE_ROOM));
+    let button = probe::named(go_chip.on_click(go), || "tab-pill-go".to_string());
     let body = frame(&theme)
         .id("tab-pill")
         .max_w(px(WIDTH_MOST.min((area.w - 2.0 * design::MD).max(0.0))))
@@ -374,7 +376,7 @@ mod hostile_tests;
 mod tests {
     use super::*;
 
-    /// build168 s8: the note is a banner of step 1 (`design::POP`: a control's corner, `MD` across, `HALF` above and below, the one ring and the tight shadow), of the height
+    /// build168 s8: the note is a banner of step 1 (`design::POP`: a popup's corner, which on 28 points is a capsule, `MD` across, `HALF` above and below, the one ring and the tight shadow), of the height
     /// that it was, in every scheme; the Go button stands 2 points in from its right edge.
     #[test]
     fn the_note_is_a_step_one_banner_in_every_scheme() {

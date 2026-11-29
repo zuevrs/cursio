@@ -1,7 +1,7 @@
 //! A frame that floats comes from `elevated`, and a new one written by hand fails here.
 //!
 //! What floats (a menu, a card, a tip, a sheet) is one of three steps of `design.rs` (`POP`, `CARD`, `SHEET`), and `Surface::elevated` hands out the whole frame of a step: the corner,
-//! the fill of what floats, the shadow of the step, the one ring after it and the room inside. A box that says `.tone(.., Tone::Floating)` with a `.rounded(..)` within four lines of it
+//! the fill of what floats, the shadow of the step, the one ring after it and the room inside. A box that says `.tone(.., Tone::Floating)` with a corner of a form (`.shaped(..)`) within four lines of it
 //! writes that frame again by hand, and a frame written again drifts from the steps: a shadow said twice, a ring said in one place and left out
 //! in another, a room that stands off the ladder. This test reads the program for such boxes (`.sheet_tone(..)` counts as well: it is the same fill
 //! with the far shadow of a sheet). A file that still draws one has a row in `FRAMES` with how many and why it stays, a new one fails, and a row that says more than its file has fails
@@ -20,8 +20,11 @@ const HOME: &[&str] = &["src/design.rs", "src/design/card.rs"];
 /// How near a corner must stand to the tone, in lines, to be the same box's.
 const NEAR: usize = 4;
 
-/// The calls that give a box a corner. `.rounded_full()` is a pill and is read by `capsule_tests.rs`.
-const CORNER_CALLS: &[&str] = &[".rounded(", ".rounded_t(", ".rounded_b(", ".rounded_l(", ".rounded_r("];
+/// The calls that give a box the corner of a form. A capsule form is a pill and is read by `capsule_tests.rs`.
+const CORNER_CALLS: &[&str] = &[".shaped(", ".shaped_in(", ".shaped_top(", ".shaped_bottom(", ".shaped_left(", ".shaped_right(", ".rounded_by("];
+
+/// What a pill says in the place of a corner of the rungs: a line with one of these is a capsule, and is not read here.
+const CAPSULE_NAMES: &[&str] = &["Form::Round", "Form::Press", "Form::Switch", "Form::Plate", "Corner::CAPSULE", "in_plate()"];
 
 /// Every file that makes a floating frame by hand: its path, how many, and why it stays. A file has one row; a new frame is taken from its step instead (`.elevated(&theme, design::POP)`,
 /// `CARD` or `SHEET`), and a frame that is mended to one takes a number off its row.
@@ -31,7 +34,6 @@ const FRAMES: &[(&str, usize, &str)] = &[
     // Mended to the new fact of the rail's plate (build275 and build276): the capsule and the card are the plate's now, and only the bubble of the tip is made here.
     ("src/rail_ui.rs", 1, "the bubble of the rail's tip says its corner from the rail's own anatomy and takes no step"),
     ("src/settings_ui/customize.rs", 1, "the menu of scopes in the customize sheet says its ring and its shadow by hand beside the tone"),
-    ("src/tabs.rs", 1, "the chip that follows the pointer while a tab is carried has a height and a corner of its own"),
     ("src/tsp_view.rs", 3, "a sheet, a question and a toast that are drawn from the nodes a program's own screen sent, each with its own corner"),
     ("src/view.rs", 3, "the question, the paste confirmation and the notice of a link that stand over a pane say their corner by hand"),
     ("src/view/app_link.rs", 1, "the sheet that asks before a link opens another program says its corner and its room by hand"),
@@ -49,7 +51,7 @@ const FRAMES: &[(&str, usize, &str)] = &[
 fn hand_made_frames(text: &str) -> Vec<usize> {
     let lines: Vec<&str> = text.lines().collect();
     let in_code = |line: usize| !lines[line - 1].trim_start().starts_with("//");
-    let corners: Vec<usize> = (1..=lines.len()).filter(|&line| in_code(line) && CORNER_CALLS.iter().any(|call| lines[line - 1].contains(call))).collect();
+    let corners: Vec<usize> = (1..=lines.len()).filter(|&line| in_code(line) && CORNER_CALLS.iter().any(|call| lines[line - 1].contains(call)) && !CAPSULE_NAMES.iter().any(|name| lines[line - 1].contains(name))).collect();
     let mut tones = Vec::new();
     for (at, _) in text.match_indices(".tone(") {
         let line = line_of(text, at);
@@ -123,7 +125,7 @@ fn new_menu(theme: &Theme) -> Div {
         .flex()
         .flex_col()
         .p(px(6.0))
-        .rounded(px(design::R_CONTROL))
+        .shaped(Form::Control)
         .tone(&theme, Tone::Floating)
         .child(row)
 }
@@ -164,28 +166,28 @@ fn a_new_frame_written_by_hand_fails_the_table_and_one_taken_from_its_step_does_
 #[test]
 fn the_grep_for_frames_reads_a_tone_and_a_corner_within_four_lines_in_any_form_and_leaves_the_rest() {
     let frames = hand_made_frames;
-    assert_eq!(frames("div().rounded(px(R_CONTROL)).tone(&theme, Tone::Floating);"), vec![1], "a frame said in one line");
+    assert_eq!(frames("div().shaped(Form::Control).tone(&theme, Tone::Floating);"), vec![1], "a frame said in one line");
     assert_eq!(
-        frames("div()\n    .tone(\n        &theme,\n        design::Tone::Floating,\n    )\n    .rounded_b(px(CARD_RADIUS));"),
+        frames("div()\n    .tone(\n        &theme,\n        design::Tone::Floating,\n    )\n    .shaped_bottom(Form::Card);"),
         vec![2],
         "a call wrapped over four lines, the tone named by its path, a corner of the lower side only"
     );
-    assert_eq!(frames("div().rounded(px(R_PANEL)).sheet_tone(theme);"), vec![1], "the fill of a sheet is the same fill");
+    assert_eq!(frames("div().shaped(Form::Panel).sheet_tone(theme);"), vec![1], "the fill of a sheet is the same fill");
     // What is not a frame made by hand.
-    assert!(frames("div().rounded(px(R_CONTROL)).tone(&theme, Tone::Raised);").is_empty(), "not what floats");
-    assert!(frames("div().rounded(px(R_CONTROL)).hover_tone(&theme, Tone::Floating);").is_empty(), "a hover is no frame");
-    assert!(frames("div().rounded_full().tone(&theme, Tone::Floating);").is_empty(), "a pill is read by the table of capsules");
+    assert!(frames("div().shaped(Form::Control).tone(&theme, Tone::Raised);").is_empty(), "not what floats");
+    assert!(frames("div().shaped(Form::Control).hover_tone(&theme, Tone::Floating);").is_empty(), "a hover is no frame");
+    assert!(frames("div().shaped(Form::Press).tone(&theme, Tone::Floating);").is_empty(), "a pill is read by the table of capsules");
     assert!(
-        frames("// div().rounded(px(R_CONTROL)).tone(&theme, Tone::Floating) is said here in words\n/// and .rounded(px(R_CONTROL)) with .sheet_tone(theme)").is_empty(),
+        frames("// div().shaped(Form::Control).tone(&theme, Tone::Floating) is said here in words\n/// and .shaped(Form::Control) with .sheet_tone(theme)").is_empty(),
         "a comment"
     );
-    assert!(frames("div().elevated(&theme, design::POP).rounded(px(R_CONTROL));").is_empty(), "the call of the step itself");
+    assert!(frames("div().elevated(&theme, design::POP).shaped(Form::Control);").is_empty(), "the call of the step itself");
     assert!(frames("").is_empty());
     // How near: the tone is on line 6, and a corner four lines before it or after it is the same box; five is another.
     let corner_on = |line: usize| {
         let mut lines = ["    .flex()"; 11];
         lines[5] = "    .tone(&theme, Tone::Floating)";
-        lines[line - 1] = "    .rounded(px(R_CONTROL))";
+        lines[line - 1] = "    .shaped(Form::Control)";
         lines.join("\n")
     };
     assert_eq!(frames(&corner_on(2)), vec![6], "four lines before the tone");

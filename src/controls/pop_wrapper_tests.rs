@@ -46,7 +46,7 @@ fn the_wrapper_of_a_menu_of_the_library_carries_exactly_the_three_layers_of_the_
         assert_eq!(layers.len(), 3, "dark {dark}: the three tight layers of a step");
         assert_eq!(layers, SHADOW_POP.cast_in(dark), "dark {dark}: the layers of `SHADOW_POP` and nothing after them");
         assert!(layers.iter().all(|layer| layer.spread_radius == px(0.0) && !layer.inset), "dark {dark}: no ring and no spread: the library's menu draws its own ring");
-        let wanted: Option<AbsoluteLength> = Some(px(POP.radius).into());
+        let wanted: Option<AbsoluteLength> = Some(px(POP.corner().points()).into());
         assert_eq!(corners(&style), [wanted; 4], "dark {dark}: the corner of a menu, in all four");
         assert!(style.background.is_none(), "dark {dark}: no fill: the library's menu has its own, and a second one would show at the corners");
         assert_eq!(borders(&style), [None; 4], "dark {dark}: a Mac's menu has no line of the wrapper's own: the library's ring is its edge");

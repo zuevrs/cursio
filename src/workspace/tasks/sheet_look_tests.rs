@@ -90,7 +90,7 @@ fn the_panel_of_the_sheet_is_the_frame_of_a_floating_card_with_a_padding_of_16_a
         let corner = &style.corner_radii;
         assert_eq!(
             [corner.top_left, corner.top_right, corner.bottom_right, corner.bottom_left],
-            [points(anatomy::CORNER); 4],
+            [points(crate::design::Form::Panel.corner().points()); 4],
             "{}: the corner of a card that stands alone, in all four",
             scheme.name
         );

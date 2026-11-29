@@ -9,7 +9,7 @@
 //! the pane are what they always were), and a click here is turned into what the protocol says (a `pointer` event, when the
 //! program asked for those) or else into the keys that do the same in the program's own screen.
 
-use crate::design::{self, LG, MD, R_CONTROL, R_FULL, R_PANEL, R_SMALL, SM, Surface as _, Tone, XL, XS};
+use crate::design::{self, LG, MD, SM, Surface as _, Tone, XL, XS};
 use crate::keymap::chord::Mods;
 use crate::menu::Press;
 use crate::probe;
@@ -37,6 +37,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
+use crate::design::{Form, Shaped};
 
 /// A `col` with more children than this is not one row of the transcript but as many as it has: only the rows that are in sight
 /// are made, however long the column is.
@@ -900,7 +901,7 @@ impl Ctx<'_> {
             .flex_col()
             .gap(px(SM))
             .p(px(MD))
-            .rounded(px(R_PANEL))
+            .shaped(Form::Panel)
             .tone(&theme, tone)
             .when_some(head, |card, head| card.child(head))
             .children(children)
@@ -996,7 +997,7 @@ impl Ctx<'_> {
             .flex_col()
             .gap(px(XS))
             .p(px(MD))
-            .rounded(px(R_CONTROL))
+            .shaped(Form::Card)
             .tone(&theme, well)
             .when_some(path, |well, path| well.child(div().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(path.to_string()))))
             .child(
@@ -1027,7 +1028,7 @@ impl Ctx<'_> {
             .flex()
             .flex_col()
             .py(px(SM))
-            .rounded(px(R_CONTROL))
+            .shaped(Form::Card)
             .tone(&theme, well)
             .font_family(self.mono.clone())
             .text_size(px(CODE))
@@ -1067,7 +1068,7 @@ impl Ctx<'_> {
             .flex()
             .flex_col()
             .p(px(MD))
-            .rounded(px(R_CONTROL))
+            .shaped(Form::Card)
             .tone(&theme, well_tone(on))
             .font_family(self.mono.clone())
             .text_size(px(CODE))
@@ -1118,7 +1119,7 @@ impl Ctx<'_> {
             .px(px(SM))
             .flex()
             .items_center()
-            .rounded(px(R_SMALL))
+            .shaped(Form::Chip)
             .bg(fill)
             .font_weight(FontWeight::MEDIUM)
             .children(label)
@@ -1162,7 +1163,7 @@ impl Ctx<'_> {
                     .max_w_full()
                     .px(px(SM))
                     .py(px(XS))
-                    .rounded(px(R_SMALL))
+                    .shaped(Form::Mark)
                     .tone(&theme, well_tone(on))
                     .text_size(px(SMALL))
                     .text_color(theme.text_dim)
@@ -1182,7 +1183,7 @@ impl Ctx<'_> {
                 .w(px(w))
                 .h(px(h))
                 .max_w_full()
-                .child(img(crate::picture_cache::source(file.to_string())).size_full().rounded(px(R_SMALL)).object_fit(ObjectFit::Contain)),
+                .child(img(crate::picture_cache::source(file.to_string())).size_full().shaped(Form::Mark).object_fit(ObjectFit::Contain)),
             move || name.clone(),
         )
         .into_any_element()
@@ -1216,9 +1217,9 @@ impl Ctx<'_> {
                     .flex_1()
                     .min_w(px(96.0))
                     .h(px(4.0))
-                    .rounded(px(R_FULL))
+                    .shaped(Form::Round)
                     .tone(&theme, well_tone(on))
-                    .child(div().h_full().rounded(px(R_FULL)).bg(if value.unwrap_or(0.0) >= 1.0 { theme.ok } else { theme.text_dim }).w(relative(value.unwrap_or(0.0)))),
+                    .child(div().h_full().shaped(Form::Round).bg(if value.unwrap_or(0.0) >= 1.0 { theme.ok } else { theme.text_dim }).w(relative(value.unwrap_or(0.0)))),
             )
             .when_some(value, |row, value| {
                 row.child(div().text_size(px(SMALL)).text_color(theme.text_dim).child(SharedString::from(format!("{:.0}%", value * 100.0))))
@@ -1285,7 +1286,7 @@ impl Ctx<'_> {
             .flex()
             .items_center()
             .gap(px(SM))
-            .rounded(px(R_CONTROL))
+            .shaped(Form::Control)
             .cursor_pointer()
             .when(picked, |row| row.selected_tone(&theme, on))
             .when(!picked, |row| row.hover_tone(&theme, on))
@@ -1389,7 +1390,7 @@ impl Ctx<'_> {
             .flex_col()
             .gap(px(SM))
             .p(px(MD))
-            .rounded(px(R_PANEL))
+            .shaped(Form::Panel)
             .tone(&theme, Tone::Floating)
             .when_some(head, |sheet, head| sheet.child(head))
             .children(self.children(node, Tone::Floating));
@@ -1470,7 +1471,7 @@ impl Ctx<'_> {
             .flex()
             .items_start()
             .gap(px(SM))
-            .rounded(px(R_CONTROL))
+            .shaped(Form::Control)
             .tone(&theme, well)
             .when(focused, |this| this.keyed(&theme, well))
             .children(prompt.map(|prompt| div().flex_none().h(line).flex().items_center().child(prompt)))
@@ -1496,7 +1497,7 @@ impl Ctx<'_> {
             .flex_none()
             .flex()
             .items_center()
-            .rounded(px(crate::controls::RADIUS))
+            .shaped(Form::Chip)
             .text_size(px(11.5))
             .font_weight(FontWeight::MEDIUM);
         let look = if button.primary {
@@ -1583,7 +1584,7 @@ impl Ctx<'_> {
                 .flex()
                 .items_center()
                 .gap(px(SM))
-                .rounded(px(R_CONTROL))
+                .shaped(Form::Control)
                 .tone(&theme, well_tone(on))
                 .text_size(px(BODY))
                 .text_color(ink)
@@ -2306,7 +2307,7 @@ impl TspView {
                 .flex()
                 .items_center()
                 .gap(px(SM))
-                .rounded(px(R_CONTROL))
+                .shaped(Form::Control)
                 .cursor_pointer()
                 .when(here, |row| row.selected_tone(&theme, Tone::Floating))
                 .when(!here, |row| row.hover_tone(&theme, Tone::Floating))
@@ -2350,7 +2351,7 @@ impl TspView {
                 .flex()
                 .items_center()
                 .gap(px(SM))
-                .rounded(px(R_CONTROL))
+                .shaped(Form::Control)
                 .cursor_pointer()
                 .text_size(px(12.5))
                 .font_weight(FontWeight::MEDIUM)
@@ -2374,7 +2375,7 @@ impl TspView {
             .flex()
             .flex_col()
             .gap(px(SM))
-            .rounded(px(R_PANEL))
+            .shaped(Form::Panel)
             .tone(&theme, Tone::Floating)
             .text_size(px(BODY))
             .text_color(theme.text)
@@ -2546,7 +2547,7 @@ impl Render for TspView {
                         .bottom(px(88.0))
                         .flex()
                         .justify_center()
-                        .child(div().px(px(MD)).py(px(SM)).rounded(px(crate::controls::RADIUS_CARD)).tone(&theme, Tone::Floating).children(toast)),
+                        .child(div().px(px(MD)).py(px(SM)).shaped(Form::Control).tone(&theme, Tone::Floating).children(toast)),
                 )
             })
             .when_some(ask, |page, ask| page.child(self.ask_card(&ask, cx)))

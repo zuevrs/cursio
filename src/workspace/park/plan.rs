@@ -22,7 +22,7 @@ pub(in crate::workspace) const PILE_FOOT: f32 = 8.0;
 /// rest is a count, `+N`, that opens the hand.
 #[cfg(test)]
 pub(in crate::workspace) const PILE_SHOWN: usize = 6;
-/// A card of the pile: 70 by 138 points (its corners are the ladder's `R_CONTROL`, Tern's 8 made 10).
+/// A card of the pile: 70 by 138 points (its corner is a Control's, 10: Tern's 8 made 10).
 #[cfg(test)]
 pub(in crate::workspace) const CARD_W: f32 = 70.0;
 #[cfg(test)]

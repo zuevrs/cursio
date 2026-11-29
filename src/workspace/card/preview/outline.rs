@@ -7,6 +7,7 @@
 use super::*;
 use gpui_kit::component::text::TextViewState;
 use std::ops::Range;
+use crate::design::{Form, Shaped};
 
 /// The width of the list.
 pub(super) const WIDTH: f32 = 200.0;
@@ -235,7 +236,7 @@ impl Workspace {
                     .pl(px(6.0 + indent_of(heading.level, shallowest)))
                     .pr(px(6.0))
                     .py(px(3.0))
-                    .rounded(px(crate::design::R_SMALL))
+                    .shaped(Form::Chip)
                     .truncate()
                     .cursor_pointer()
                     .text_size(px(12.0))

@@ -53,7 +53,7 @@ fn the_cards_are_painted_from_the_farthest_to_the_front_and_each_peeks_out_to_th
                 assert!((mid - front_mid).abs() < 1e-4, "{shape:?} depth {}: the card shrinks about its middle: {mid} against {front_mid}", slot.depth);
                 assert_eq!(slot.place.depth, slot.depth);
                 assert_eq!(slot.place.lifted, slot.depth == 0, "only the card in front casts the lift");
-                assert!(slot.place.radius > 0.0 && slot.place.radius <= slot.place.h / 2.0, "a corner a card can have: {}", slot.place.radius);
+                assert!(slot.place.corner.points() > 0.0 && slot.place.corner.points() <= slot.place.h / 2.0, "a corner a card can have: {}", slot.place.corner.points());
             }
             let in_front = all.last().expect("a card");
             assert_eq!((in_front.x, in_front.y, in_front.place.w, in_front.place.h), (0.0, 0.0, shape.w, shape.h), "the card in front fills the box's left end whole");
@@ -100,7 +100,7 @@ fn the_front_place_is_the_place_of_the_card_in_front_of_any_stack() {
     }
     // MENDED to the new fact (b3483): a shape says the most cards its place has room for.
     let odd = Shape { w: 30.0, h: 12.0, peek: 3.0, room: 3 };
-    assert!(front(odd).radius <= 6.0 + 1e-4);
+    assert!(front(odd).corner.points() <= 6.0 + 1e-4);
 }
 
 #[test]

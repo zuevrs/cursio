@@ -115,8 +115,8 @@ impl Workspace {
         }
     }
 
-    /// The blink over the chip or the row of the tab `tab` while its turn is on (named `name` for a script); `radius` is the corner of what it lies on.
-    pub(super) fn spring_layer(&self, tab: u64, name: String, radius: f32) -> Option<gpui_kit::AnyElement> {
+    /// The blink over the chip or the row of the tab `tab` while its turn is on (named `name` for a script); `corner` is the corner of what it lies on.
+    pub(super) fn spring_layer(&self, tab: u64, name: String, corner: crate::design::Corner) -> Option<gpui_kit::AnyElement> {
         if !widgets::moves() {
             return None;
         }
@@ -126,7 +126,7 @@ impl Workspace {
         } else {
             gpui_kit::hsla(0.0, 0.0, 0.0, ON_LIGHT * share)
         };
-        Some(probe::named(div().absolute().top_0().left_0().size_full().rounded(px(radius)).bg(ink), move || name.clone()).into_any_element())
+        Some(probe::named(div().absolute().top_0().left_0().size_full().rounded_by(corner).bg(ink), move || name.clone()).into_any_element())
     }
 
     /// Asks for the next frame while a blink goes on (a window that draws only when something changes would stop in the middle of it).

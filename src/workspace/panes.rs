@@ -1,6 +1,7 @@
 use super::*;
 use crate::design::card as anatomy;
 use crate::design::{self, Surface as _, Tone};
+use crate::design::{Form, Shaped};
 
 /// The name of the lock that says Secure Keyboard Entry is on (`Workspace::secure_lock`).
 const SECURE_LOCK: &str = "pane-secure-lock";
@@ -1606,7 +1607,7 @@ impl Workspace {
                         .w_full()
                         .h(px(controls::MENU_PITCH))
                         .px(px(design::SM))
-                        .rounded(px(controls::RADIUS))
+                        .shaped(Form::Chip)
                         .flex()
                         .items_center()
                         .gap(px(design::SM))
@@ -1707,7 +1708,7 @@ impl Workspace {
                     .px(px(design::SM))
                     .flex()
                     .items_center()
-                    .rounded(px(controls::RADIUS))
+                    .shaped(Form::Chip)
                     .cursor_pointer()
                     .hover_tone(&theme, Tone::Floating)
                     .pressed_tone(&theme, Tone::Floating)
@@ -1727,7 +1728,7 @@ impl Workspace {
                 .top(px(top_y))
                 .right(px(14.0))
                 .p(px(design::XS))
-                .rounded(px(controls::RADIUS_CARD))
+                .shaped(Form::Control)
                 .tone(&theme, Tone::Floating)
                 .flex()
                 .items_center()

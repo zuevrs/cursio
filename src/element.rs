@@ -1653,7 +1653,7 @@ impl Element for TerminalElement {
             if let Some((cap, color)) = &layout.hint_cap {
                 window.paint_quad(quad(
                     *cap,
-                    px(crate::design::R_SMALL),
+                    px(crate::design::Form::Chip.corner().points()),
                     *color,
                     0.0,
                     gpui_kit::transparent_black(),

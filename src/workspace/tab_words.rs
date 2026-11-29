@@ -89,7 +89,6 @@ impl Workspace {
 
 /// The capsule: the word in the state's colour on a fill of that colour, a pill. A new word comes in over `SWAP` where motion is wanted; the capsule is `tab-words-IX` for a script.
 pub(super) fn capsule_of(capsule: &Capsule, ix: usize, tab: u64, theme: Theme) -> gpui_kit::AnyElement {
-    let corner = px(design::capsule_corner(HEIGHT));
     let pill = div()
         .flex_none()
         .flex()
@@ -97,7 +96,7 @@ pub(super) fn capsule_of(capsule: &Capsule, ix: usize, tab: u64, theme: Theme) -
         .h(px(HEIGHT))
         .px(px(SIDE))
         .whitespace_nowrap()
-        .rounded(corner)
+        .shaped(design::Form::Press)
         .bg(capsule.status.colour(theme).opacity(FILL))
         .text_size(px(SIZE))
         .font_weight(gpui_kit::FontWeight::MEDIUM)

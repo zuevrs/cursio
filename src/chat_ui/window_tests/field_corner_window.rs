@@ -1,6 +1,6 @@
 //! The corner of the writing field as it is painted (his A964e: Cursor's is 0.30 of its height, ours was 0.17 to 0.22 and the same working or at rest). One test reads the quads
 //! that the window painted where the field is, at the usual width (the one row of 40), at 300 points (the narrow row, whose words are cut), stacked, and at its tallest (a field of
-//! fourteen lines and more, over 250 points high; it grows to three quarters of its pane), at rest and while the agent works: in all of them the corner is the field's own `design::R_FIELD`, a size and not a share of the height, and never past a
+//! fourteen lines and more, over 250 points high; it grows to three quarters of its pane), at rest and while the agent works: in all of them the corner is the field's own (`design::Form::Composer`), a size and not a share of the height, and never past a
 //! capsule. The test platform draws no picture, so the corner is read from the quads and the field's box from the names the window gives.
 
 use super::composer_and_bar::drawn_with;
@@ -35,12 +35,12 @@ fn read(window: &Window, field: (f32, f32, f32, f32), when: &str, faults: &mut V
         faults.push(format!("{when}: nothing is painted where the field is: {field:?}"));
     }
     for (top, bottom) in corners {
-        if (top - design::R_FIELD).abs() > 0.5 || (bottom - design::R_FIELD).abs() > 0.5 {
-            faults.push(format!("{when}: the field's corner is {top} at the top and {bottom} at the bottom, and not {}: {field:?}", design::R_FIELD));
+        if (top - design::Form::Composer.corner().points()).abs() > 0.5 || (bottom - design::Form::Composer.corner().points()).abs() > 0.5 {
+            faults.push(format!("{when}: the field's corner is {top} at the top and {bottom} at the bottom, and not {}: {field:?}", design::Form::Composer.corner().points()));
         }
     }
-    if design::R_FIELD * 2.0 > field.3 + 0.5 {
-        faults.push(format!("{when}: the corner of {} is more than a capsule of the field's height {}", design::R_FIELD, field.3));
+    if design::Form::Composer.corner().points() * 2.0 > field.3 + 0.5 {
+        faults.push(format!("{when}: the corner of {} is more than a capsule of the field's height {}", design::Form::Composer.corner().points(), field.3));
     }
 }
 

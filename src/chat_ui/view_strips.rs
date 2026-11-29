@@ -1,4 +1,5 @@
 use super::*;
+use crate::design::{Form, Shaped};
 
 /// The lines that wait, taken by hand (b2065): the grip, the blue line of the landing, the move.
 pub(in crate::chat_ui) mod queue_drag;
@@ -516,7 +517,7 @@ impl ChatView {
             .flex()
             .items_center()
             .gap(px(S2))
-            .rounded_full()
+            .shaped(Form::Round)
             .bg(field_ground(theme))
             .text_size(px(META))
             .text_color(dim(theme));
@@ -696,7 +697,7 @@ impl ChatView {
             .with_size(Size::XSmall)
             .h(px(field::FOOT_CHIP))
             .px(px(S2))
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .text_size(px(META))
             .tab_stop(true)
             .key_context(crate::controls::stop_context(name.clone()))

@@ -47,9 +47,9 @@ fn the_strip_is_drawn_only_while_a_float_is_put_away_and_its_chips_stand_in_one_
     let seen = spots(cx, handle, "float-");
     let strip = seen["float-strip"];
     let chips = [2, 3, 4].map(|pane| seen[&format!("float-chip-{pane}")]);
-    // One row: one top and the height of one chip (a probe tells the box inside the hairline round a chip, a point on each side), one chip after the
+    // One row: one top and the height of one chip (the rim of a chip is the ring of its edge and takes no room, so a probe tells the chip's own box), one chip after the
     // other in the order the floats popped out, and the strip holds them.
-    assert!(chips.iter().all(|chip| (chip[1] - chips[0][1]).abs() < 0.5 && (chip[3] - (CHIP_H - 2.0)).abs() < 0.5), "{chips:?}");
+    assert!(chips.iter().all(|chip| (chip[1] - chips[0][1]).abs() < 0.5 && (chip[3] - CHIP_H).abs() < 0.5), "{chips:?}");
     assert!(chips.windows(2).all(|pair| pair[0][0] + pair[0][2] <= pair[1][0] + 0.5), "{chips:?}");
     assert!(chips.iter().all(|chip| chip[0] >= strip[0] - 0.5 && chip[0] + chip[2] <= strip[0] + strip[2] + 0.5), "{strip:?} holds {chips:?}");
     assert!((strip[3] - CHIP_H).abs() < 0.5, "the strip is one chip high: {strip:?}");
@@ -65,15 +65,15 @@ fn the_strip_is_drawn_only_while_a_float_is_put_away_and_its_chips_stand_in_one_
 
 #[gpui_kit::test]
 fn the_chips_drawn_are_30_high_and_8_apart_the_numbers_of_the_taskbar_of_rex_beta(cx: &mut TestAppContext) {
-    // His A1046d. Written out as numbers because the test above reads `CHIP_H` and would follow the constant to any value. The probe of a chip tells the box inside its hairline, one
-    // point in on each side: 28 high, and the origins of two chips are a width and a gap apart all the same.
+    // His A1046d. Written out as numbers because the test above reads `CHIP_H` and would follow the constant to any value. The rim of a chip is the ring of its edge and takes no room, so the
+    // probe of a chip tells its own box: 30 high, and the origins of two chips are a width and a gap apart.
     let (_guard, handle, _view) = three_put_away(cx);
     sized(cx, handle, 1000.0);
     let seen = spots(cx, handle, "float-");
     let strip = seen["float-strip"];
     let chips = [2, 3, 4].map(|pane| seen[&format!("float-chip-{pane}")]);
     assert!((strip[3] - 30.0).abs() < 0.5, "the strip is one chip of 30 points: {strip:?}");
-    assert!(chips.iter().all(|chip| (chip[3] - 28.0).abs() < 0.5), "28 inside the hairline of a chip of 30: {chips:?}");
+    assert!(chips.iter().all(|chip| (chip[3] - 30.0).abs() < 0.5), "a chip of 30 points: {chips:?}");
     for pair in chips.windows(2) {
         assert!((pair[1][0] - pair[0][0] - (CHIP_W + 8.0)).abs() < 0.5, "a chip, then a gap of 8 points, then the next: {chips:?}");
     }

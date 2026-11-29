@@ -7,6 +7,7 @@
 
 use super::*;
 use std::collections::BTreeMap;
+use crate::design::{Form, Shaped, Surface as _};
 
 /// What the field of the card says while it is empty and the pane had no name of its own.
 const NAME_ASKED: &str = tr_const!("Name this pane");
@@ -155,11 +156,10 @@ impl Workspace {
                             .px(px(10.0))
                             .flex()
                             .items_center()
-                            .rounded(px(crate::design::R_SMALL))
-                            .border_1()
-                            // The keyboard is in this field for as long as the card stands, so its line is the keyed edge (his A1085c), as every field that has the keyboard.
-                            .border_color(crate::design::keyed_edge(&theme, crate::theme::over(theme.chip, theme.overlay)))
+                            .shaped(Form::Control)
                             .bg(theme.chip)
+                            // The keyboard is in this field for as long as the card stands, so its line is the keyed edge (his A1085c), as every field that has the keyboard.
+                            .edged(crate::design::keyed_edge(&theme, crate::theme::over(theme.chip, theme.overlay)))
                             .child(field),
                     ),
                 move || format!("pane-naming-{id}"),

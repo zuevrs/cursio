@@ -216,7 +216,7 @@ impl Plate {
             fill: design::fill(theme, Tone::Floating),
             ring: Some(step.edge(theme, crate::access::increase_contrast())),
             shadows: step.shadow.of(theme),
-            radius: f32::from(crate::scale::px(step.radius)),
+            radius: f32::from(crate::scale::px(step.corner().points())),
         }
     }
 

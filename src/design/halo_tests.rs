@@ -7,6 +7,7 @@
 //! edge and under 10 within 6 points below and 3 at the side. A small Python model in the study `build166_surfaces_halo_menus` is the same arithmetic.
 
 use super::*;
+use crate::design::Form;
 use gpui_kit::{AbsoluteLength, StyleRefinement};
 
 /// What a part was told, to read it back.
@@ -98,7 +99,7 @@ fn what_floats_casts_the_tight_shadow_and_a_sheet_frame_still_carries_the_old_fa
         wanted.push(edge_ring(edge(&theme, Tone::Floating)));
         assert_eq!(frame.box_shadow, Some(wanted), "{name}: a sheet's frame carries the sheet's shadow and then the ring");
         let corner = &frame.corner_radii;
-        let radius: Option<AbsoluteLength> = Some(px(card::CORNER).into());
+        let radius: Option<AbsoluteLength> = Some(px(Form::Panel.corner().points()).into());
         assert_eq!([corner.top_left, corner.top_right, corner.bottom_right, corner.bottom_left], [radius; 4], "{name}: the card's corner, in all four");
         assert_eq!(frame.background, Some(gpui_kit::Fill::from(fill(&theme, Tone::Floating))), "{name}: filled with what floats");
 

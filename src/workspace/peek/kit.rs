@@ -12,6 +12,7 @@ use gpui_kit::component::diff::{
     Diff as KitDiff, DiffAnnotation, DiffEvent, DiffFile, DiffLinePosition, DiffLineRange, DiffMode, DiffParseError, DiffParseOptions, DiffSide, DiffState,
 };
 use std::rc::Rc;
+use crate::design::{Form, Shaped, Surface as _};
 
 /// The most lines of a selection that are handed to an agent; what is past them is said as a number.
 const MOST_SELECTED: usize = 400;
@@ -337,11 +338,10 @@ pub(super) fn note_row(
                 .gap(px(4.0))
                 .px(px(12.0))
                 .py(px(8.0))
-                .rounded(px(crate::design::R_CONTROL))
+                .shaped(Form::Control)
                 .bg(theme.card)
                 // The one rim token, mixed into the card's own fill: no alpha is laid over the box (`look_rules::one_rounding_tests`).
-                .border_1()
-                .border_color(theme.outline_of(theme.card))
+                .edged(theme.outline_of(theme.card))
                 .child(head)
                 .child(body),
         )
@@ -387,7 +387,7 @@ pub(super) fn composer_row(
                         .px(px(10.0))
                         .flex()
                         .items_center()
-                        .rounded(px(crate::design::R_SMALL))
+                        .shaped(Form::Chip)
                         .bg(theme.chip)
                         .border_1()
                         // accent: owed — the box a comment is written in has an accent edge (B6)
@@ -625,7 +625,7 @@ impl Workspace {
                     .on_click(cx.listener(move |this_one, _: &ClickEvent, _, cx| this_one.kit_view(this, cx))),
                 move || id.to_string(),
             );
-            self.card_stop(id, segment, controls::RADIUS, window, cx, move |this_one, _, cx| this_one.kit_view(this, cx))
+            self.card_stop(id, segment, Form::Chip.corner(), window, cx, move |this_one, _, cx| this_one.kit_view(this, cx))
         };
         probe::named(
             controls::segmented(theme)

@@ -10,6 +10,7 @@
 
 use super::*;
 use crate::design::springs::{self, Glide};
+use crate::design::{Form, Shaped};
 
 const ZOOM_DOT_TOP: f32 = 5.0;
 const ZOOM_DOT_RIGHT: f32 = 12.0;
@@ -159,7 +160,7 @@ impl Workspace {
                 .px(px(7.0))
                 .flex()
                 .items_center()
-                .rounded_full()
+                .shaped(Form::Round)
                 .cursor_pointer()
                 .bg(quiet.fill)
                 .hover(move |style| style.bg(quiet.hover))
@@ -178,7 +179,7 @@ impl Workspace {
     /// The mark of a tab that has a pane zoomed: a small dot at the corner of its chip, or of its row.
     pub(super) fn zoom_dot(&self, ix: usize) -> impl IntoElement {
         probe::named(
-            div().absolute().top(px(ZOOM_DOT_TOP)).right(px(ZOOM_DOT_RIGHT)).size(px(ZOOM_DOT_SIZE)).rounded_full().bg(self.theme.text),
+            div().absolute().top(px(ZOOM_DOT_TOP)).right(px(ZOOM_DOT_RIGHT)).size(px(ZOOM_DOT_SIZE)).shaped(Form::Round).bg(self.theme.text),
             move || format!("tab-zoom-{ix}"),
         )
     }

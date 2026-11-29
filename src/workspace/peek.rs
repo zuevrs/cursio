@@ -17,6 +17,7 @@ mod trim;
 mod select_all;
 use more::More;
 use kit::{Does, Kit, Mood, composer_row, note_facts, note_row};
+use crate::design::{Form, Shaped};
 
 /// How often a change that is looked at is read again, while it is.
 const PEEK_EVERY: Duration = Duration::from_secs(2);
@@ -1426,7 +1427,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(crate::design::R_SMALL))
+                    .shaped(Form::Mark)
                     .bg(tint.opacity(0.16))
                     .text_size(px(10.0))
                     .font_weight(gpui_kit::FontWeight::BOLD)
@@ -1479,7 +1480,7 @@ impl Workspace {
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_peek(window, cx))),
                         || "peek-close".to_string(),
                     ),
-                    999.0,
+                    crate::design::Corner::CAPSULE,
                     window,
                     cx,
                     |this, window, cx| this.close_peek(window, cx),
@@ -1537,7 +1538,7 @@ impl Workspace {
         if !on {
             return button.into_any_element();
         }
-        self.card_stop(id, button, 999.0, window, cx, move |this, window, cx| this.peek_file(forward, window, cx)).flex_none().into_any_element()
+        self.card_stop(id, button, Form::Press.corner(), window, cx, move |this, window, cx| this.peek_file(forward, window, cx)).flex_none().into_any_element()
     }
 
     /// The three dots of the head: the menu of the file that the change is of, the one that a row of the Changes list has on its right button, for an
@@ -1550,7 +1551,7 @@ impl Workspace {
                 .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.peek_menu(event.position(), window, cx))),
             || "peek-menu".to_string(),
         );
-        self.card_stop("peek-menu", button, 999.0, window, cx, |this, window, cx| {
+        self.card_stop("peek-menu", button, Form::Press.corner(), window, cx, |this, window, cx| {
             let spot = probe::context_menu_at("peek-menu", (600.0, 80.0), window);
             this.peek_menu(spot, window, cx);
         })
@@ -1680,7 +1681,7 @@ impl Workspace {
                 self.card_stop_over(
                     &format!("peek-send-{ix}"),
                     probe::named(button, move || format!("peek-send-{ix}")),
-                    controls::RADIUS,
+                    Form::Chip.corner(),
                     window,
                     cx,
                     move |this, window, cx| this.send_hunk(ix, window, cx),
@@ -1952,7 +1953,7 @@ impl Workspace {
                 .my(px(2.0))
                 .px(px(6.0))
                 .py(px(4.0))
-                .rounded(px(crate::design::R_CONTROL))
+                .shaped(Form::Card)
                 // accent: owed — the tint of a comment pill banner in the diff view (B6)
                 .bg(theme.accent.opacity(0.08))
                 .flex()
@@ -2251,7 +2252,7 @@ fn marker_track(ticks: &[Tick], theme: Theme) -> gpui_kit::Div {
         .bottom(px(0.0))
         .right(px(1.0))
         .w(px(MARKS))
-        .rounded_full()
+        .shaped(Form::Round)
         .bg(theme.text_faint.opacity(0.10));
     for tick in ticks {
         let (left, width) = match (tick.shared, tick.added) {

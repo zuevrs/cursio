@@ -28,6 +28,7 @@ use crate::theme::Theme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{AnyElement, Div, FontWeight, Hsla, IntoElement, ParentElement, SharedString, Styled, div};
 use gpui_kit::{ElementId, InteractiveElement as _, Stateful, StatefulInteractiveElement as _};
+use crate::design::{Form, Shaped};
 
 /// The box of a row's mark, in points: the card's plain glyph and the 16 point tile both fit it.
 pub const MARK: f32 = 16.0;
@@ -308,7 +309,7 @@ pub fn draw(row: &Row, room: f32, theme: Theme, parts: Parts) -> Div {
         .items_center()
         .gap(px(8.0))
         .min_h(px(anatomy::ROW))
-        .rounded(px(6.0))
+        .shaped(Form::Chip)
         .when(row.kid, |this| this.pl(px(KID)))
         .child(mark)
         .child(words)
@@ -344,7 +345,7 @@ pub fn action_button(id: impl Into<ElementId>, picture: fn(Hsla) -> gpui_kit::Sv
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(crate::design::R_SMALL))
+        .shaped(Form::Chip)
         .cursor_pointer()
         .hover_tone(&theme, crate::design::Tone::Sunken)
         .pressed_tone(&theme, crate::design::Tone::Sunken)

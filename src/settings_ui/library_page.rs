@@ -10,6 +10,7 @@ use crate::library::{self as store, Agent as Who, State as Has};
 use crate::library_cmd::{self, Said};
 use crate::{library_mcp, library_skills};
 use gpui_kit::App;
+use crate::design::{Form, Shaped};
 
 /// A prompt of the library, as its row says it.
 struct PromptRow {
@@ -686,7 +687,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(controls::SM))
             .p(px(controls::MD))
-            .rounded(px(controls::RADIUS_SHEET))
+            .shaped(Form::Panel)
             .tone(&theme, Tone::Card)
             .edge(&theme, Tone::Card)
             .child(div().text_size(px(13.0)).line_height(px(18.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(SharedString::from(caption.to_string())))

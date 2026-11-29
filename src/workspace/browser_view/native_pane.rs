@@ -24,6 +24,7 @@ use crate::browser::native::model::Refusal;
 use crate::browser::profile;
 use crate::config::BrowserView;
 use log::warn;
+use crate::design::{Form, Shaped};
 
 mod suggest;
 mod pick_elsewhere;
@@ -1241,7 +1242,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(design::XS))
-                .rounded(px(design::capsule_corner(tab_chip::TAB_CHIP)))
+                .shaped(Form::Press)
                 .text_size(px(12.0))
                 .cursor_pointer()
                 .text_color(theme.text_dim)
@@ -1277,7 +1278,7 @@ impl Workspace {
                         .px(px(8.0))
                         .flex()
                         .items_center()
-                        .rounded(px(design::R_SMALL))
+                        .shaped(Form::Chip)
                         .text_size(px(11.5))
                         .cursor_pointer()
                         .text_color(theme.text)
@@ -1315,7 +1316,7 @@ impl Workspace {
                         .px(px(9.0))
                         .flex()
                         .items_center()
-                        .rounded(px(design::R_SMALL))
+                        .shaped(Form::Chip)
                         .text_size(px(11.5))
                         .cursor_pointer()
                         .text_color(theme.text_dim)
@@ -1335,7 +1336,7 @@ impl Workspace {
                         .px(px(9.0))
                         .flex()
                         .items_center()
-                        .rounded(px(design::R_SMALL))
+                        .shaped(Form::Chip)
                         .text_size(px(11.5))
                         .text_color(theme.text)
                         .selected_tone(&theme, Tone::Raised)
@@ -1527,7 +1528,7 @@ impl Workspace {
                                 .flex()
                                 .items_center()
                                 .gap(px(8.0))
-                                .rounded(px(design::R_SMALL))
+                                .shaped(Form::Control)
                                 .cursor_pointer()
                                 .hover_tone(&theme, Tone::Raised)
                                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.native_navigate(go.clone(), window, cx)))

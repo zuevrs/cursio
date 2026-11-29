@@ -128,7 +128,7 @@ fn themed_paints_a_programs_picture_in_the_accent_of_the_look_and_leaves_what_wa
     use crate::theme::{Theme, contrast, schemes};
     use crate::widgets::{Place, READS, card_painted, quiet_tile};
     let _back = Drawn;
-    let place = Place::square(24.0, 6.0);
+    let place = Place::square(24.0);
     let program = Face::Glyph(programs::CRATE);
     let chosen = Tint { rgb: TINTS[0].1, chosen: true };
     let claude = Face::Logo("cursio/logo-claude.svg");

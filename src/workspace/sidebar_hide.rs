@@ -37,6 +37,7 @@ use crate::design::{self, Tone};
 use crate::sidebar::hide::{self, Drawer, Moment};
 use crate::sidebar::{self as model};
 use gpui_kit::{AnyElement, AnyView, MouseExitEvent, Pixels, Point};
+use crate::design::{Form, Shaped};
 
 /// How the drawer last came or went: where it was then (0 is away, 1 is all out), where it goes, and when it began. It is kept after the
 /// moment is over, and goes with the next one.
@@ -706,7 +707,7 @@ impl Workspace {
                     .top(px(bar_row() + 12.0))
                     .w(px(4.0))
                     .h(px(28.0))
-                    .rounded_full()
+                    .shaped(Form::Round)
                     // dot token: it says a tab waits, as the dots of the list do
                     .bg(self.theme.waiting),
                 || "tabs-hide-mark".to_string(),

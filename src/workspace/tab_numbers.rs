@@ -13,6 +13,7 @@
 use super::*;
 use gpui_kit::{Modifiers, ModifiersChangedEvent};
 use std::collections::HashMap;
+use crate::design::{Form, Shaped};
 
 /// How long Cmd has to be held, alone, before the numbers come: Rex Beta's own wait (b3335: the reveal task of its tab shortcut hints sleeps 7e17 attoseconds, 0.7 s, before it shows them;
 /// it was 0.4 s, a guess, until then).
@@ -136,7 +137,7 @@ pub(super) fn chip_named(name: String, id: u64, number: u8, press: u64, theme: T
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(crate::design::R_SMALL))
+        .shaped(Form::Chip)
         .bg(fill)
         .text_color(ink)
         .text_size(px(10.0))

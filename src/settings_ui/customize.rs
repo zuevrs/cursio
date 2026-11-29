@@ -29,6 +29,7 @@ mod sheet_tests;
 mod read_tests;
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) use tests::Stand;
+use crate::design::{Form, Shaped};
 
 /// What the page says of itself, at its head.
 const LEAD: &str = tr_const!("What your agents can use, in one place.");
@@ -639,7 +640,7 @@ impl SettingsView {
                 .flex()
                 .items_center()
                 .gap(px(controls::SM))
-                .rounded(px(controls::RADIUS))
+                .shaped(Form::Chip)
                 .cursor_pointer()
                 .hover_tone(&theme, Tone::Well)
                 .child(div().w(px(16.0)).flex_none().children(on.then(|| glyph(assets::CHECK, controls::ICON_SMALL, theme.text))))
@@ -661,7 +662,7 @@ impl SettingsView {
                 .p(px(controls::XS))
                 .flex()
                 .flex_col()
-                .rounded(px(controls::RADIUS_CARD))
+                .shaped(Form::Popup)
                 .tone(&theme, Tone::Floating)
                 .edge(&theme, Tone::Floating)
                 .shadow(crate::design::shadow(&theme, Tone::Floating))
@@ -956,7 +957,7 @@ impl SettingsView {
                 .w_full()
                 .mb(px(controls::SM))
                 .px(px(controls::XS))
-                .child(div().w_full().py(px(controls::XS)).rounded(px(controls::RADIUS_CARD)).tone(&theme, Tone::Well).children(lines).child(foot)),
+                .child(div().w_full().py(px(controls::XS)).shaped(Form::Card).tone(&theme, Tone::Well).children(lines).child(foot)),
             || "customize-detail".to_string(),
         )
     }
@@ -1004,7 +1005,7 @@ fn said_in(name: &str, about: &str, typed: &str) -> bool {
 
 /// The mark of an agent, as the rail has it.
 fn mark(card: &VendorSpec, size: f32, theme: Theme) -> Div {
-    widgets::brand_tile(size, crate::design::R_SMALL, crate::mark::auto_rgb(card.key), face_of(card.key), None, theme)
+    widgets::brand_tile(size, crate::mark::auto_rgb(card.key), face_of(card.key), None, theme)
 }
 
 /// A place as a script and the dump know it, and as the id of its row in the menu is made: the English word, whatever language the window speaks (`scope_word` is the one a person reads).

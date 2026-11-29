@@ -16,6 +16,7 @@
 use super::*;
 use crate::wire::TurnHold;
 use std::rc::Rc;
+use crate::design::{Form, Shaped};
 
 /// Where the window says which hold stands on this Thread's pane, asked in every frame (`Workspace::turn_hold_of`); none until the window has said:
 /// no hold is ever drawn.
@@ -116,7 +117,7 @@ fn question_el(hold: &TurnHold, theme: Theme, view: &WeakEntity<ChatView>, stack
         widgets::button(id, label, kind, theme)
             .h(px(LINE))
             .px(px(S3))
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .text_size(px(THREAD_META))
             .tab_stop(true)
             .key_context(crate::controls::stop_context(id.to_string()))

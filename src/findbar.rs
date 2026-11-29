@@ -21,6 +21,7 @@ use gpui_kit::{
 };
 use std::sync::OnceLock;
 use std::time::Duration;
+use crate::design::{Form, Shaped, Surface as _};
 
 /// How long the output has to pause before the matches are looked for again.
 const SETTLE: Duration = Duration::from_millis(150);
@@ -335,7 +336,7 @@ fn button(id: &'static str, icon: &'static str, theme: Theme) -> Stateful<gpui_k
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
+        .shaped(Form::Round)
         .cursor_pointer()
         .hover(|style| style.bg(theme.pill_hover))
         .child(svg().path(icon).size(px(crate::controls::ICON)).flex_none().text_color(theme.text_dim))
@@ -359,10 +360,8 @@ impl Render for FindBar {
             .gap(px(PAD))
             // Clicks on the bar are not clicks on the terminal under it.
             .occlude()
-            .rounded(px(crate::design::R_POPUP))
+            .shaped(Form::Popup)
             .bg(theme.overlay)
-            .border_1()
-            .border_color(crate::design::edge(&theme, crate::design::Tone::Floating))
             .shadow(vec![BoxShadow {
                 color: gpui_kit::black().opacity(0.16),
                 offset: point(px(0.0), px(6.0)),
@@ -370,6 +369,7 @@ impl Render for FindBar {
                 spread_radius: px(0.0),
                 inset: false,
             }])
+            .edge(&theme, crate::design::Tone::Floating)
             .on_key_down(cx.listener(Self::key_down))
             .child(
                 svg()

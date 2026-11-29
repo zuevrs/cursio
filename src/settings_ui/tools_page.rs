@@ -11,6 +11,7 @@ use super::*;
 use crate::mcp::Options;
 use crate::vendors::VendorId;
 use mcp_setup::Standing;
+use crate::design::{Form, Shaped};
 
 /// The page's one sentence: it says what to do with the two lists, since the page has no heading over either.
 pub(super) const WHAT_IT_IS: &str = tr_const!("Tools let an agent use Cursio itself. Pick how much it may do, then give the tools to the agents you want.");
@@ -24,7 +25,7 @@ pub(super) const ADVANCED_TOOLS: &str = "tools";
 const MORE: &str = tr_const!("More");
 const MORE_ABOUT: &str = tr_const!("Pointing at the screen, Claude Code\u{2019}s limits");
 
-/// The size of the mark that every row of the list starts with. Its corner is the one rule of every mark, `widgets::tile_corner`.
+/// The size of the mark that every row of the list starts with. Its corner is the one rule of every mark, `Form::of_side`.
 pub(super) const MARK: f32 = 28.0;
 
 /// The size of the ring that a level is chosen by: what stands under the words of the level is set in by it.
@@ -522,7 +523,7 @@ impl SettingsView {
             .flex_none()
             .child(self.stop_of(
                 "tools-set",
-                controls::RADIUS_SHEET,
+                Form::Panel.corner(),
                 move |this, event, _, cx| {
                     let Some(to) = keys::choice_key(event.keystroke.key.as_str(), at, sets.len(), event.is_held) else { return false };
                     if to != at {
@@ -555,7 +556,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .justify_center()
-            .rounded_full()
+            .shaped(crate::design::Form::Round)
             .tone(&theme, Tone::Sunken)
             // A ring, so that a choice that is not taken still reads as a choice in the light look, where the well is pale.
             .border_1()
@@ -567,7 +568,7 @@ impl SettingsView {
                 .flex_none()
                 .px(px(controls::MD))
                 .py(px(controls::SM))
-                .rounded(px(controls::RADIUS_CARD))
+                .shaped(crate::design::Form::Control)
                 .flex()
                 .items_start()
                 .gap(px(controls::MD))
@@ -688,7 +689,6 @@ impl SettingsView {
         let flip = switch.flip.clone();
         let tile = widgets::brand_tile(
             MARK,
-            widgets::tile_corner(MARK),
             crate::mark::auto_rgb("Threads"),
             widgets::Face::Glyph(assets::BOT),
             on.then_some(theme.ok),
@@ -756,7 +756,7 @@ impl SettingsView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(widgets::tile_corner(MARK)))
+                .shaped(Form::of_side(MARK))
                 .tone(&theme, Tone::Sunken)
                 .child(face)
                 .child(widgets::dot(theme.text_faint, 6.0).absolute().top(px(-2.0)).right(px(-2.0)));
@@ -769,7 +769,7 @@ impl SettingsView {
             Some(path) => widgets::Face::Logo(path),
             None => widgets::Face::Initials(crate::rail::monogram(name)),
         };
-        widgets::brand_tile(MARK, widgets::tile_corner(MARK), crate::mark::auto_rgb(name), face, ring, theme)
+        widgets::brand_tile(MARK, crate::mark::auto_rgb(name), face, ring, theme)
     }
 
     /// The colour of a state's word, and of the dot at the corner of the mark.
