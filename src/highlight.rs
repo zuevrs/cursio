@@ -33,11 +33,16 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 mod code;
 mod data;
+mod ini;
 mod markup;
+mod tex;
 #[cfg(feature = "gui")]
 mod colors;
 #[cfg(test)]
 mod tests;
+// What the eleven languages that came after the first twenty-three are read as (b4280).
+#[cfg(test)]
+mod eleven_tests;
 #[cfg(test)]
 #[path = "highlight_span_cache_tests.rs"]
 mod span_cache_tests;
@@ -130,6 +135,19 @@ pub enum Lang {
     Ruby,
     Lua,
     Markdown,
+    PowerShell,
+    Protobuf,
+    Scala,
+    Groovy,
+    /// A `build.gradle` (the Groovy of Gradle's own DSL): Groovy with the words of Gradle's.
+    Gradle,
+    CMake,
+    /// An INI file, and a `.properties` file (`Properties`): the two have one line lexer, which differs in the signs that begin a comment and end a key.
+    Ini,
+    Properties,
+    R,
+    Perl,
+    Latex,
 }
 
 impl Lang {
@@ -163,6 +181,17 @@ impl Lang {
             "ruby" | "rb" => Lang::Ruby,
             "lua" => Lang::Lua,
             "md" | "markdown" => Lang::Markdown,
+            "powershell" | "ps1" | "pwsh" | "psm1" => Lang::PowerShell,
+            "protobuf" | "proto" | "proto3" => Lang::Protobuf,
+            "scala" => Lang::Scala,
+            "groovy" | "gvy" => Lang::Groovy,
+            "gradle" => Lang::Gradle,
+            "cmake" => Lang::CMake,
+            "ini" => Lang::Ini,
+            "properties" => Lang::Properties,
+            "r" => Lang::R,
+            "perl" | "pl" | "pm" => Lang::Perl,
+            "latex" | "tex" => Lang::Latex,
             _ => return None,
         })
     }
@@ -483,6 +512,18 @@ impl Highlighter {
             Lang::Markdown => data::markdown(line, state, &mut tiler),
             Lang::Html => markup::html(line, state, &mut tiler),
             Lang::Css => markup::css(line, state, &mut tiler),
+            Lang::PowerShell => code::run(&code::POWERSHELL, line, state, &mut tiler),
+            Lang::Protobuf => code::run(&code::PROTOBUF, line, state, &mut tiler),
+            Lang::Scala => code::run(&code::SCALA, line, state, &mut tiler),
+            Lang::Groovy => code::run(&code::GROOVY, line, state, &mut tiler),
+            Lang::Gradle => code::run(&code::GRADLE, line, state, &mut tiler),
+            Lang::CMake => code::run(&code::CMAKE, line, state, &mut tiler),
+            Lang::R => code::run(&code::R, line, state, &mut tiler),
+            Lang::Perl => code::run(&code::PERL, line, state, &mut tiler),
+            // These three keep nothing from one line to the next: the state stays `Code`.
+            Lang::Ini => ini::run(false, line, &mut tiler),
+            Lang::Properties => ini::run(true, line, &mut tiler),
+            Lang::Latex => tex::run(line, &mut tiler),
         }
         tiler.finish(line.len())
     }

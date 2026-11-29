@@ -64,6 +64,12 @@ const DOLLAR_IDENT: u32 = 1 << 24;
 const F_LUA: u32 = 1 << 25;
 /// `:symbol`, `@ivar`, `$gvar` and `=begin` (Ruby).
 const F_RUBY: u32 = 1 << 26;
+/// `Get-ChildItem` is one name, a `-Name` after a space is a parameter and `-eq` an operator (PowerShell).
+const F_PS: u32 = 1 << 27;
+/// A `.` is a letter in a name (`read.csv`), and `%in%` is one operator (R).
+const F_R: u32 = 1 << 28;
+/// `@list` and `%hash` are variables, and a line that begins `=pod` (or any `=word`) is documentation up to `=cut` (Perl).
+const F_PERL: u32 = 1 << 29;
 
 /// What is known of a language: its words, how a comment and a string begin, and its switches.
 pub(super) struct Spec {
@@ -309,6 +315,129 @@ pub(super) static SQL: Spec = Spec {
     ..BASE
 };
 
+/// PowerShell: words in any case, `$name` variables (also inside double quotes), `<# #>` comments, and strings that go over lines and have no backslash (its escape is the backtick, which is
+/// not read: a `` `" `` ends the string here).
+pub(super) static POWERSHELL: Spec = Spec {
+    keywords: "begin class data dynamicparam end enum filter from function hidden in param process static using workflow parallel sequence",
+    control: "if elseif else switch for foreach while do until break continue return throw try catch finally trap exit",
+    types: "string int long bool byte char decimal double float array hashtable object pscustomobject datetime timespan guid regex xml scriptblock securestring void",
+    fn_intro: "function filter workflow",
+    type_intro: "class enum",
+    line_comments: &["#"],
+    block: Some(("<#", "#>")),
+    quotes: "\"'",
+    raw_quotes: "\"'",
+    more_lines: "\"'",
+    f: FOLD | DOLLAR | I_SHELL | F_PS,
+    ..BASE
+};
+
+/// Protocol Buffers: the `.proto` words, `message Name` and `rpc Name` as types and functions, field types, and CamelCase and SCREAMING names by shape.
+pub(super) static PROTOBUF: Spec = Spec {
+    keywords: "syntax edition package import option message enum service rpc returns stream extend extensions reserved oneof map optional required repeated group to max public weak",
+    types: "double float int32 int64 uint32 uint64 sint32 sint64 fixed32 fixed64 sfixed32 sfixed64 bool string bytes",
+    constants: "true false inf nan",
+    fn_intro: "rpc",
+    type_intro: "message enum service extend",
+    line_comments: &["//"],
+    block: C_COMMENTS,
+    doc_block: &["/**"],
+    f: CAPS,
+    ..BASE
+};
+
+// Scala, Groovy and Gradle are read by one lexer of the C family (`//` and `/* */`, `"` and `"""` strings with `$name` put in them, `@Annotations`, CamelCase names as types); each has its own words.
+const C_FAMILY: u32 = ANNOT | CAPS | TRIPLE | I_KOTLIN;
+
+// `Option` is not in the list of types on purpose: the CamelCase rule of the family colours it as a type all the same, and the table of Windows words (`win_rules`) allows that word once in this
+// file, for the list of Rust.
+pub(super) static SCALA: Spec = Spec {
+    keywords: "abstract case catch class def do else enum export extends extension final finally for forSome given if implicit import inline lazy match new object opaque override package private protected return sealed super then this throw trait transparent try type using val var while with yield end",
+    control: "if else match case for while do try catch finally return throw yield",
+    types: "Int Long Short Byte Float Double Boolean Char String Unit Any AnyVal AnyRef Nothing Null Either List Map Set Seq Vector Array Try Future",
+    constants: "true false null None Nil",
+    fn_intro: "def",
+    type_intro: "class trait object type enum",
+    line_comments: &["//"],
+    block: C_COMMENTS,
+    doc_block: &["/**"],
+    f: NESTED | C_FAMILY,
+    ..BASE
+};
+
+const GROOVY_KEYWORDS: &str = "abstract as assert class def enum extends final implements import in instanceof interface native new package private protected public static super synchronized this threadsafe throws trait transient volatile var";
+const GROOVY_CONTROL: &str = "if else for while do switch case default break continue return throw try catch finally";
+const GROOVY_TYPES: &str = "boolean byte char double float int long short void String Integer Long Double Boolean List Map Set Object Closure Date File";
+
+pub(super) static GROOVY: Spec = Spec {
+    keywords: GROOVY_KEYWORDS,
+    control: GROOVY_CONTROL,
+    types: GROOVY_TYPES,
+    constants: "true false null",
+    type_intro: "class interface enum trait",
+    line_comments: &["//"],
+    block: C_COMMENTS,
+    doc_block: &["/**"],
+    f: C_FAMILY,
+    ..BASE
+};
+
+/// A `build.gradle`: Groovy, with the words of the build (`plugins`, `dependencies`, the names of the configurations that a dependency is given to).
+pub(super) static GRADLE: Spec = Spec {
+    keywords: "abstract as assert class def enum extends final implements import in instanceof interface native new package private protected public static super synchronized this threadsafe throws trait transient volatile var plugins apply dependencies repositories allprojects subprojects buildscript task tasks sourceSets android configurations ext project include rootProject pluginManagement dependencyResolutionManagement implementation api compileOnly runtimeOnly testImplementation testRuntimeOnly annotationProcessor classpath id version",
+    control: GROOVY_CONTROL,
+    types: "boolean byte char double float int long short void String Integer Long Double Boolean List Map Set Object Closure Date File Copy Delete Exec Jar Test JavaCompile",
+    constants: "true false null",
+    type_intro: "class interface enum trait",
+    line_comments: &["//"],
+    block: C_COMMENTS,
+    doc_block: &["/**"],
+    f: C_FAMILY,
+    ..BASE
+};
+
+/// CMake: commands in any case (a word that a parenthesis follows is a command), `${VAR}` in and out of quotes, `#` comments at the start of a word, and the words that the arguments are made of.
+/// A `#[[ ]]` comment is read as a line comment: its next lines are not.
+pub(super) static CMAKE: Spec = Spec {
+    keywords: "private public interface static shared module object imported alias required components optional config quiet exact cache internal force parent_scope version languages destination target files programs directory name_we absolute realpath append prepend output_variable result_variable working_directory command depends comment verbatim and or not strequal equal less greater matches defined exists",
+    control: "if elseif else endif foreach endforeach while endwhile function endfunction macro endmacro return break continue block endblock",
+    constants: "on off true false yes no",
+    line_comments: &["#"],
+    quotes: "\"",
+    more_lines: "\"",
+    f: FOLD | DOLLAR | I_SHELL | WORD_HASH,
+    ..BASE
+};
+
+/// R: `<-` and `%in%`, names with dots in them, `NA` and `TRUE`, strings (a backtick makes a name, and is read as a string) and `#` comments.
+pub(super) static R: Spec = Spec {
+    keywords: "function library require requireNamespace source",
+    control: "if else for while repeat break next return switch in stop tryCatch",
+    constants: "TRUE FALSE NULL NA NA_integer_ NA_real_ NA_character_ NA_complex_ Inf NaN T F",
+    line_comments: &["#"],
+    quotes: "\"'`",
+    more_lines: "\"'",
+    f: F_R,
+    ..BASE
+};
+
+/// Perl: `$scalar`, `@list` and `%hash`, `=pod` to `=cut`, heredocs, strings with `$name` in them, the words of the language and of its first-line builtins. No regular expression is read: a `/` is a sign.
+pub(super) static PERL: Spec = Spec {
+    keywords: "my our local state use no package sub require eval do defined ref bless print printf say die warn exit open close binmode chomp push pop shift unshift splice keys values each delete exists scalar wantarray join split sort reverse map grep sprintf lc uc length substr index",
+    control: "if elsif else unless while until for foreach last next redo goto return given when default",
+    constants: "undef __PACKAGE__ __FILE__ __LINE__ STDIN STDOUT STDERR",
+    fn_intro: "sub",
+    type_intro: "package",
+    line_comments: &["#"],
+    raw_quotes: "'",
+    more_lines: "\"'",
+    f: DOLLAR | HEREDOC | I_SHELL | CAPS | F_PERL,
+    ..BASE
+};
+
+/// The words that PowerShell's comparison and logic are written in after a dash (`-eq`, `-and`, `-match`), with their case-sensitive and case-insensitive forms (`-ceq`, `-ieq`).
+const PS_OPERATORS: &str = "eq ne gt ge lt le like notlike match notmatch contains notcontains in notin is isnot as and or xor not band bor bxor bnot shl shr replace split join f ieq ine igt ige ilt ile ilike inotlike imatch inotmatch ireplace isplit ceq cne cgt cge clt cle clike cnotlike cmatch cnotmatch creplace csplit ccontains icontains cin iin";
+
 /// How a string ends.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Close {
@@ -398,6 +527,14 @@ pub(super) fn run_from(spec: &'static Spec, line: &str, from: usize, command: bo
     if goes_on && spec.f & F_RUBY != 0 && from == 0 && line.starts_with("=begin") {
         lexer.t.put(0, line.len(), Kind::Comment);
         lexer.next = State::Comment { depth: 0, doc: false };
+        goes_on = false;
+    }
+    // Perl's documentation: a line that begins `=` and a letter (`=pod`, `=head1`) and the lines after it, up to the one that begins `=cut`.
+    if goes_on && spec.f & F_PERL != 0 && from == 0 && line.as_bytes().first() == Some(&b'=') && line.as_bytes().get(1).is_some_and(u8::is_ascii_alphabetic) {
+        lexer.t.put(0, line.len(), Kind::Comment);
+        if !line.starts_with("=cut") {
+            lexer.next = State::Comment { depth: 0, doc: false };
+        }
         goes_on = false;
     }
     if goes_on {
@@ -569,12 +706,15 @@ impl<'a> Lexer<'a, '_> {
                 self.shell_word();
                 continue;
             }
-            if c.is_ascii_digit() || (c == b'.' && !self.value && self.b.get(at + 1).is_some_and(u8::is_ascii_digit)) {
+            // A dot that follows a dot is the second of a range (`1..3` of PowerShell, Groovy and Perl, `0..5` of Rust), never the start of the number `.3`.
+            let after_dot = at > 0 && self.b[at - 1] == b'.';
+            if c.is_ascii_digit() || (c == b'.' && !self.value && !after_dot && self.b.get(at + 1).is_some_and(u8::is_ascii_digit)) {
                 self.number();
                 continue;
             }
             let ch = self.char_at(at);
-            if is_ident_start(ch) || (c == b'$' && self.flag(DOLLAR_IDENT)) {
+            let r_dot = c == b'.' && self.flag(F_R) && self.b.get(at + 1).is_some_and(|byte| byte.is_ascii_alphabetic() || matches!(byte, b'_' | b'.'));
+            if is_ident_start(ch) || (c == b'$' && self.flag(DOLLAR_IDENT)) || r_dot {
                 self.word();
                 continue;
             }
@@ -664,7 +804,7 @@ impl<'a> Lexer<'a, '_> {
             let kind = if doc { Kind::DocComment } else { Kind::Comment };
             self.t.put(0, self.b.len(), kind);
             self.at = self.b.len();
-            if !self.s.starts_with("=end") {
+            if !(self.s.starts_with("=end") || (self.flag(F_PERL) && self.s.starts_with("=cut"))) {
                 self.next = State::Comment { depth: 0, doc };
             }
             return false;
@@ -1141,6 +1281,41 @@ impl<'a> Lexer<'a, '_> {
             }
             return true;
         }
+        // `-Path` of PowerShell is a parameter and `-eq` an operator; a dash after a name is a minus.
+        if c == b'-' && self.flag(F_PS) && next.is_some_and(|byte| byte.is_ascii_alphabetic()) && self.ps_dash_begins_a_word(at) {
+            let mut end = at + 1;
+            while end < self.b.len() && (self.b[end].is_ascii_alphanumeric() || self.b[end] == b'_') {
+                end += 1;
+            }
+            self.t.put(at, end, if has(PS_OPERATORS, &self.s[at + 1..end], true) { Kind::Operator } else { Kind::Property });
+            self.at = end;
+            self.value = false;
+            return true;
+        }
+        if c == b'%'
+            && self.flag(F_R)
+            && let Some(end) = self.percent_operator(at)
+        {
+            self.t.put(at, end, Kind::Operator);
+            self.at = end;
+            self.value = false;
+            return true;
+        }
+        if self.flag(F_PERL) && matches!(c, b'@' | b'%') {
+            // `%` is also the remainder: with a name right after it and no name or bracket right before it, it is a hash.
+            let after_value = at > 0 && (self.b[at - 1].is_ascii_alphanumeric() || matches!(self.b[at - 1], b'_' | b')' | b']' | b'}'));
+            let bracketed = c == b'@' && matches!(next, Some(b'{' | b'$'));
+            if (name_next || bracketed) && !(c == b'%' && after_value) {
+                let mut end = at + 1;
+                while !bracketed && end < self.b.len() && (self.b[end].is_ascii_alphanumeric() || self.b[end] == b'_') {
+                    end += 1;
+                }
+                self.t.put(at, end, Kind::Variable);
+                self.at = end;
+                self.value = true;
+                return true;
+            }
+        }
         if self.flag(F_RUBY) {
             let ruby_name = |lexer: &Self, from: usize| {
                 let mut end = from;
@@ -1183,6 +1358,35 @@ impl<'a> Lexer<'a, '_> {
             return true;
         }
         false
+    }
+
+    /// Where the name of a PowerShell cmdlet that begins at `at` ends (`end` is where its first word ended): `Get-ChildItem` and `ConvertTo-Json` are one name, a capital before each dash and after it.
+    /// None for a word that is no cmdlet's.
+    fn cmdlet_end(&self, at: usize, end: usize) -> Option<usize> {
+        if !self.b[at].is_ascii_uppercase() {
+            return None;
+        }
+        let (mut stop, mut parts) = (end, 0);
+        while self.b.get(stop) == Some(&b'-') && self.b.get(stop + 1).is_some_and(u8::is_ascii_uppercase) {
+            stop += 1;
+            while self.b.get(stop).is_some_and(u8::is_ascii_alphanumeric) {
+                stop += 1;
+            }
+            parts += 1;
+        }
+        (parts > 0).then_some(stop)
+    }
+
+    /// Whether a dash of PowerShell at `at` begins a parameter or an operator (`-Path`, `-eq`): it is not right behind a name, a number or a closing bracket, where it is a minus.
+    fn ps_dash_begins_a_word(&self, at: usize) -> bool {
+        at == 0 || !(self.b[at - 1].is_ascii_alphanumeric() || matches!(self.b[at - 1], b'_' | b')' | b']' | b'}' | b'$' | b'-'))
+    }
+
+    /// R's `%in%`, `%%`, `%o%` and `%>%`: from the percent sign to the one that ends the operator on this line (no space in it, and not far).
+    fn percent_operator(&self, at: usize) -> Option<usize> {
+        let rest = self.b.get(at + 1..)?;
+        let close = rest.iter().take(25).position(|byte| *byte == b'%')?;
+        rest[..close].iter().all(|byte| !byte.is_ascii_whitespace()).then_some(at + close + 2)
     }
 
     /// `$name`, `${name}`, `$(`, `$1`, `$?`: where the variable of a shell ends. `$(` ends after the parenthesis, the command inside it
@@ -1303,11 +1507,20 @@ impl<'a> Lexer<'a, '_> {
         let mut end = at;
         while end < self.b.len() {
             let ch = self.char_at(end);
-            if is_ident_char(ch) || (ch == '$' && self.flag(DOLLAR_IDENT)) {
+            if is_ident_char(ch) || (ch == '$' && self.flag(DOLLAR_IDENT)) || (ch == '.' && self.flag(F_R)) {
                 end += ch.len_utf8();
             } else {
                 break;
             }
+        }
+        if self.flag(F_PS)
+            && let Some(stop) = self.cmdlet_end(at, end)
+        {
+            self.t.put(at, stop, Kind::Function);
+            self.at = stop;
+            self.value = true;
+            self.intro = Intro::No;
+            return;
         }
         let word = &self.s[at..end];
         if self.flag(MACROS) && self.b.get(end) == Some(&b'!') && matches!(self.b.get(end + 1), Some(b'(' | b'[' | b'{')) {

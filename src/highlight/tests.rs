@@ -5,7 +5,7 @@
 use super::*;
 use std::time::{Duration, Instant};
 
-const LANGS: [Lang; 23] = [
+const LANGS: [Lang; 34] = [
     Lang::Rust,
     Lang::JavaScript,
     Lang::TypeScript,
@@ -29,11 +29,22 @@ const LANGS: [Lang; 23] = [
     Lang::Ruby,
     Lang::Lua,
     Lang::Markdown,
+    Lang::PowerShell,
+    Lang::Protobuf,
+    Lang::Scala,
+    Lang::Groovy,
+    Lang::Gradle,
+    Lang::CMake,
+    Lang::Ini,
+    Lang::Properties,
+    Lang::R,
+    Lang::Perl,
+    Lang::Latex,
 ];
 
 /// The coloured words of a text, in order, as `text/Kind`. Plain words are left out, and so are the signs (operators and
 /// brackets), which would fill the tables with what they do not test.
-fn show(lang: Lang, text: &str) -> String {
+pub(super) fn show(lang: Lang, text: &str) -> String {
     marks(lang, text, false)
 }
 
@@ -49,7 +60,7 @@ fn marks(lang: Lang, text: &str, signs: bool) -> String {
 }
 
 /// Each text of a table read as the language, and said as `show` says.
-fn golden(lang: Lang, cases: &[(&str, &str)]) {
+pub(super) fn golden(lang: Lang, cases: &[(&str, &str)]) {
     for (text, want) in cases {
         assert_eq!(&show(lang, text), want, "{lang:?}: {text:?}");
     }
@@ -127,7 +138,7 @@ fn corrupt(rng: &mut Rng, text: &str) -> String {
 
 /// That spans tile `0..len` of the text: from the start, each one beginning where the one before ended, none empty, each on the
 /// edges of characters, the last at the end.
-fn assert_tiles(spans: &[Span], text: &str, what: &str) {
+pub(super) fn assert_tiles(spans: &[Span], text: &str, what: &str) {
     let mut at = 0;
     for span in spans {
         assert_eq!(span.range.start, at, "{what}: a gap or an overlap at {at} in {text:?}: {spans:?}");
@@ -249,7 +260,7 @@ fn shell_golden() {
 }
 
 /// The class of the stretch of `text` that holds `word` (its first appearance): what the highlighter says it is.
-fn kind_at(lang: Lang, text: &str, word: &str) -> Kind {
+pub(super) fn kind_at(lang: Lang, text: &str, word: &str) -> Kind {
     let at = text.find(word).expect("the word is in the text");
     spans(lang, text).into_iter().find(|span| span.range.contains(&at)).map_or(Kind::Plain, |span| span.kind)
 }
