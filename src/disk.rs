@@ -74,7 +74,8 @@ pub fn list_with(dir: &Path, show_ignored: bool) -> Listing {
             Some(Entry { path: found.path(), name, dir: is_dir, link: kind.is_some_and(|kind| kind.is_symlink()) })
         })
         .collect();
-    entries.sort_by_cached_key(|a| (!a.dir, a.name.to_lowercase()));
+    // By name as a dictionary has the names, `ё` beside `е` (`fold::order_key`); what stands alike keeps the order the folder gave.
+    entries.sort_by_cached_key(|a| (!a.dir, crate::fold::order_key(&a.name)));
     let more = entries.len().saturating_sub(MOST);
     entries.truncate(MOST);
     Listing { entries, more }
@@ -1032,6 +1033,23 @@ mod tests {
         assert_eq!(names(&listing), ["src/", ".gitignore", "Cargo.toml", "README.md"]);
         assert_eq!(listing.more, 0);
         assert_eq!(listing.entries[0].path, dir.join("src"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn names_with_yo_stand_beside_the_same_names_with_ye_as_a_dictionary_has_them() {
+        // His A1152g: a Russian dictionary has `ёж` right after `еж`, and not after `я`. Folders: еж, ёж, ели, ёлки; files: арбуз, еж, ёж, Яблоко.
+        let dir = folder("yo");
+        for name in ["\u{451}\u{43b}\u{43a}\u{438}", "\u{435}\u{43b}\u{438}", "\u{451}\u{436}", "\u{435}\u{436}"] {
+            fs::create_dir_all(dir.join(name)).unwrap();
+        }
+        for name in ["\u{451}\u{436}.txt", "\u{42f}\u{431}\u{43b}\u{43e}\u{43a}\u{43e}.txt", "\u{435}\u{436}.txt", "\u{430}\u{440}\u{431}\u{443}\u{437}.txt"] {
+            fs::write(dir.join(name), "").unwrap();
+        }
+        // A disk that keeps a name in two parts (an older Mac volume) gives `ё` as `е` and a mark: put in the one form it is the name that was made.
+        let listed: Vec<String> = names(&list(&dir)).iter().map(|name| crate::fold::form(name).into_owned()).collect();
+        let want = ["\u{435}\u{436}/", "\u{451}\u{436}/", "\u{435}\u{43b}\u{438}/", "\u{451}\u{43b}\u{43a}\u{438}/", "\u{430}\u{440}\u{431}\u{443}\u{437}.txt", "\u{435}\u{436}.txt", "\u{451}\u{436}.txt", "\u{42f}\u{431}\u{43b}\u{43e}\u{43a}\u{43e}.txt"];
+        assert_eq!(listed, want);
         let _ = fs::remove_dir_all(&dir);
     }
 

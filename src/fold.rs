@@ -63,6 +63,31 @@ pub fn letter(ch: char) -> char {
     }
 }
 
+/// What a list that a person reads by names is put in order by, so that it stands as a Russian dictionary has it (his A1152g, «Да, как в словаре»; the tabs under `list_sort = "title"`, the heads
+/// of the projects, the Files tree, the folders found as projects). `plain` is the name small and in the one form with `ё` read as `е`, so that `ёж` stands beside `еж` and not past every
+/// word that starts with `я`; where two names read alike in `plain`, `exact` (the same name with its `ё` kept) puts the one without the `ё` first: `еж`, `ёж`, then `ела`, `ёлка`. Names that
+/// differ only in case, or in the two spellings of `й` (one letter, or `и` and a breve), have one key, and a list keeps what stands alike in the order it had. Keys go by code point.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct OrderKey {
+    plain: String,
+    exact: String,
+}
+
+/// The `OrderKey` of one name. The name is made small by `to_lowercase` and put in the one form by `form`, and not by `lower`: that one lets go of the dot of a Turkish `İ` (b2728) so that a
+/// search finds `İstanbul` by `istanbul`, and a list that goes by names would then stand it among the plain `i`s where it stood after all of them; the order of Latin, Turkish and German
+/// names is what it was (`sidebar::text_folding_tests` pins it) and only `ё` and the spellings of `й` moved.
+pub fn order_key(name: &str) -> OrderKey {
+    let small = name.to_lowercase();
+    // The change is taken first and `small` is moved after: the form that `form` gives borrows it until the match is over.
+    let changed = match form(&small) {
+        Cow::Borrowed(_) => None,
+        Cow::Owned(folded) => Some(folded),
+    };
+    let exact = changed.unwrap_or(small);
+    let plain = exact.replace('\u{451}', "\u{435}");
+    OrderKey { plain, exact }
+}
+
 /// Pairs of two spellings of one letter, for the tests of every place that matches text (the table of `testkit::text_folding_pairs` has the
 /// longer words and the clusters; these are the letters of the task, each alone): what it is, one spelling, the other. The first is the one
 /// character where there is one.
@@ -132,5 +157,29 @@ mod tests {
             assert_eq!(lower(one), lower(other), "{what}");
             assert_ne!(lower(one), lower("x"), "{what}: and nothing else is");
         }
+    }
+
+    /// His A1152g, «Да, как в словаре»: `ё` is read as `е` for the first look and stands right after it where the rest is the same; the case and the spellings of one letter are one key.
+    #[test]
+    fn the_order_key_reads_yo_as_ye_first_and_keeps_it_after_ye_where_the_rest_is_the_same() {
+        // еж, Еж, ёж, ела, ёлка
+        let (ye, ye_capital, yo, ela, yolka) = ("\u{435}\u{436}", "\u{415}\u{436}", "\u{451}\u{436}", "\u{435}\u{43b}\u{430}", "\u{451}\u{43b}\u{43a}\u{430}");
+        assert_eq!(order_key(ye), order_key(ye_capital), "the case is not part of the key");
+        assert!(order_key(ye) < order_key(yo), "`еж` stands before `ёж`");
+        assert!(order_key(yo) < order_key(ela), "`ёж` stands before `ела`: the first look reads it as `еж`");
+        assert!(order_key(ela) < order_key(yolka), "`ела` stands before `ёлка`");
+        for (what, one, other) in SPELLINGS {
+            assert_eq!(order_key(one), order_key(other), "{what}: the two spellings are one key");
+        }
+        assert_eq!(order_key(""), OrderKey::default(), "the empty name is the smallest, and the key of a heading that has no name of its own");
+    }
+
+    /// The order of what is not Russian is what it was: the small name by code point (`İ` is an `i` and a dot above, which stands after every plain `i`, as the sidebar pins it).
+    #[test]
+    fn the_order_key_of_a_name_with_no_yo_is_the_small_name_as_the_lists_always_had_it() {
+        for name in ["Istanbul", "\u{130}stanbul", "STRASSE", "Stra\u{df}e", "\u{1e9e}", "Zebra", "caf\u{e9}", "plain 123"] {
+            assert_eq!(order_key(name).plain, name.to_lowercase(), "{name:?}");
+        }
+        assert!(order_key("Izmir") < order_key("\u{130}stanbul"), "the dotted capital stands after every plain `i`");
     }
 }
