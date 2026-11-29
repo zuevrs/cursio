@@ -251,6 +251,8 @@ fn the_files_door_is_clear_at_rest_drawn_with_the_pointer_on_the_head_and_never_
 struct Head {
     /// How wide the first card is.
     card: f32,
+    /// How wide the pane is as the layout has it, which is what `doors_taken` is asked of (`render_pane`): the head stands inside it, a little narrower.
+    rect: f32,
     door: bool,
     window_door: bool,
     dots: bool,
@@ -269,12 +271,13 @@ fn read_the_head(cx: &mut TestAppContext, width: f32, panes: &[PaneId], card_ope
     let seen = boxes(cx, handle);
     let head = seen["pane-head-100"];
     let within = |name: &str| seen.get(name).is_some_and(|b| b[0] >= head[0] - 0.5 && b[0] + b[2] <= head[0] + head[2] + 0.5);
-    let corner = cx.update(|cx| {
+    let (corner, rect) = cx.update(|cx| {
         let ws = workspace.read(cx);
-        ws.corner_taken(ws.corner_of_pane(100))
+        (ws.corner_taken(ws.corner_of_pane(100)), ws.layout.rect_of(100).map_or(0.0, |rect| rect.w))
     });
     Head {
         card: head[2],
+        rect,
         door: within("files"),
         window_door: within("bar-more"),
         dots: within("pane-move-100"),
@@ -286,7 +289,7 @@ fn read_the_head(cx: &mut TestAppContext, width: f32, panes: &[PaneId], card_ope
 
 /// The door gives way first in a head that has not the room for it, and the head keeps what it cannot do without: its name, the window's door, its `...` and its cross. The scenes are windows
 /// the layout makes, and the first card of those is never narrower than the layout's own least, so at 1180, 700 and 560 points a head of one or two panes (the card of Files open or away) has the room,
-/// and the head of one of three panes at 700 points has it only where the corner leaves it (a Mac's corner takes 131 of its 336 points, so there the door gives way and the window's menu has the
+/// and the head of one of three panes at 700 points has it only where the corner leaves it (a Mac's corner takes 121 of its 336 points since its buttons are discs of 24, and took 131; where it leaves the head less than the door needs the door gives way and the window's menu has the
 /// line; the first run on a Mac showed that "every head has the room" had only been read on Windows): the window draws the door exactly where `files_door_fits` says, the door and the line `Files and changes` are the two ways to one thing (exactly one is there), and
 /// wherever the door is drawn the name of a Thread's head is drawn too. A head that has not the room (`head_row::HEAD_LEAST` beyond the two doors) is asked of the frames of a window of
 /// 700 and of 560 points (`doors_taken`, which `render_pane` asks of the card's own width): it keeps the window's door and has not the Files door.
@@ -313,7 +316,9 @@ fn a_narrow_first_head_gives_the_files_door_up_first_and_keeps_its_name_the_dots
         assert!(head.window_door && head.dots && head.close, "{what}: {head:?}");
         // The door and the line are the two ways to one thing: exactly one is there.
         assert_ne!(head.door, head.line, "{what}: the door is drawn or the window's menu has the line, never both and never neither: {head:?}");
-        assert_eq!(head.door, super::one_row::files_door_fits(head.card - head.corner), "{what}: the door is drawn where the head has the room for it: {head:?}");
+        // Mended to the new fact (the capsule-size pack, rule 8): the draw asks `files_door_fits` of the pane's own width (`doors_taken(id, rect.w)`) and not of the head's, which stands a few points
+        // inside it; the head of three panes at 700 points now has the corner's room less by what the two buttons of the pill lost, so the two widths fall on either side of the threshold.
+        assert_eq!(head.door, super::one_row::files_door_fits(head.rect - head.corner), "{what}: the door is drawn where the head has the room for it: {head:?}");
         if head.door {
             // With the door and the window's door out of the room, the head keeps its name.
             let fit = header_fit_with(head.card - head.corner - 2.0 * super::one_row::DOOR_ROOM, thread, 0);
@@ -323,7 +328,7 @@ fn a_narrow_first_head_gives_the_files_door_up_first_and_keeps_its_name_the_dots
         cards.push(head.card);
     }
     // A head of one or two panes has the room for the door at every width of the table but one. The head of one of three panes at 700 points is a third of the window: whether its card keeps the room
-    // beyond the corner depends on the corner (a Mac's takes 131 of its 336 points, a Windows window's is smaller), and what it has is already asserted above for each scene (the door where
+    // beyond the corner depends on the corner (a Mac's takes 121 of its 336 points, a Windows window's is smaller), and what it has is already asserted above for each scene (the door where
     // `files_door_fits` says, the line where it is not), so no claim is made about that one scene beyond the rule.
     // The work panel is half of the room (his A1089a, rule 8), so at 700 points with its card open the panel is 342 and the head is left 332. Whether that has the room for the door beyond the corner is the
     // corner's, as for the head of three panes: a Mac's corner leaves it none and the window's menu has the line (the door and the line are one thing, asserted above), a Windows window's corner is smaller and

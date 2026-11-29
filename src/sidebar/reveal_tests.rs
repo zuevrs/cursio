@@ -236,7 +236,9 @@ fn the_band_is_the_width_of_the_window_and_the_corners_is_never_narrower_than_th
     // Mended to the new fact (the capsule-size pack, rule 8): the capsule is two pitches and its own thickness wide, so the size of a button no longer adds to it (it added 2 more).
     let drawn = shape(1.0, 2, Some(LightsSize::square(14.0, 23.0).capsule()));
     assert_eq!(drawn.right, plain.right + 2.0 * (23.0 - 20.0), "the capsule is wider by the two pitches' difference and by nothing else");
-    assert_eq!(Zone::of(drawn.right, 44.0).width, drawn.right + ZONE_MARGIN, "{drawn:?} is past what the usual strip holds");
+    // Mended to the new fact (the capsule-size pack, rule 8): the pill is narrower now, and with the buttons of a Mac (142 across and its margin, 154) it still fits the usual strip of 160, so the strip
+    // is as wide as ever there and grows with the pill only past it.
+    assert_eq!(Zone::of(drawn.right, 44.0).width, ZONE_WIDTH.max(drawn.right + ZONE_MARGIN), "{drawn:?} is what the strip holds: the usual width, and more only for a pill that is wider");
     // A window drawn smaller (an interface scale of 0.8) has the window's own buttons wider in design points: the strip grows with the pill.
     let small = shape(0.8, 2, usual());
     let strip = Zone::of(small.right, 44.0);

@@ -119,12 +119,15 @@ fn the_card_of_a_chip_of_a_strip_that_is_scrolled_comes_for_the_chip_that_the_po
     wait(handle, 600, cx);
     let (scrolled, strip) = view.read_with(cx, |ws, _| (f32::from(ws.tab_scroll.offset().x), ws.tab_scroll.bounds()));
     assert!(scrolled <= -100.0, "the strip stands scrolled ({scrolled})");
-    // The chip that is drawn in the middle of what the strip shows.
+    // The chip that is drawn nearest the middle of what the strip shows. Mended to the new fact (the capsule-size pack, rule 8): the middle may fall in the gap between two chips (it does in a
+    // window of this width now that the chips are 30 high and the strip is laid out again), where no chip's box holds it, so the test takes the chip whose own middle is the nearest.
     let middle = f32::from(strip.center().x);
     let name = (0..30)
         .map(|n| format!("tab-{n}"))
-        .find(|name| probe::drawn_of(name).is_some_and(|(x, _, width, ..)| x <= middle && middle <= x + width))
-        .unwrap_or_else(|| panic!("no chip is drawn in the middle of the strip ({middle}); seen:\n{}", probe::all()));
+        .filter_map(|name| probe::drawn_of(&name).map(|(x, _, width, ..)| (name, (x + width / 2.0 - middle).abs())))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(name, _)| name)
+        .unwrap_or_else(|| panic!("no chip is drawn in the strip ({middle} is its middle); seen:\n{}", probe::all()));
     let card = name.replacen("tab-", "tab-card-", 1);
     rest_on(handle, &name, cx);
     assert!(probe::drawn_of(&card).is_some(), "the strip is scrolled by {scrolled} and the pointer rests on {name}, and {card} is not up; seen:\n{}", probe::all());
