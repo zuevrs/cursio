@@ -361,7 +361,7 @@ const OTHER_AGENT_WAYS: &[&str] = &["user_agent(", "applicationnameforuseragent"
 const OTHER_USER_AGENTS: &[(&str, usize, &str)] = &[(
     "browser/native/macos.rs",
     1,
-    "the in-app browser says the application name of Safari (`Version/18.0 Safari/605.1.15`) to the web pages that a person opens, so that they draw as they do in Safari; it is said to web pages, not to an agent's service, and it is the person's call whether it says `Cursio` instead",
+    "the in-app browser says the application name of a web view to the web pages that a person opens: Safari's version first (`Version/18.0 Safari/605.1.15`), so that they draw as they do in Safari, and `Cursio/VERSION` after it (`application_name`, b4418), so that the user agent names who is asking; it is said to web pages, not to an agent's service",
 )];
 
 /// What each `--user-agent` word of a `curl` command line says: the string that follows it, or the name of the constant that holds it, as `{NAME}`.
