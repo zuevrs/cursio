@@ -388,8 +388,11 @@ pub(super) fn run(options: Options) -> i32 {
     let backlog = std::sync::Arc::new(Backlog::new(MOST_QUEUED));
     let program = options.command[0].clone();
     // The adapter of an agent that goes through a package is put on this computer first, as a Thread's start does it, and a person at a
-    // terminal who waits for it is told on the error output (never on the output, which is the sessions as JSON).
-    quiet::make_ready_on_stderr(&options.command);
+    // terminal who waits for it is told on the error output (never on the output, which is the sessions as JSON). Where that install failed for
+    // a cause that `npx` would meet again, the list ends here with the reason and does not start the agent: it would wait for `npx` to say it.
+    if let Some(code) = quiet::make_ready_on_stderr(&options.command) {
+        return code;
+    }
     let agent = match start_agent(&options.command, &options.cwd, &tx, &backlog) {
         Ok(agent) => agent,
         Err(error) => {
