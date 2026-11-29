@@ -861,6 +861,10 @@ impl Workspace {
                         front.is_some_and(|tab| tab.kept_with.is_none() && self.tab_group(tab).is_some())
                     }
                     Command::LetGoOfProject => front.is_some_and(|tab| tab.kept_with.is_some()),
+                    // A project of the window that the tab in front, and the tabs chosen with it, are not all in already (b4266): the page needs one; the two neighbours need the project beside the tab's own, in the order of the headings.
+                    Command::MoveTabToProject => front.is_some_and(|tab| self.can_move_to_a_project(tab.id)),
+                    Command::MoveTabToPreviousProject => front.is_some_and(|tab| self.neighbour_project(tab.id, tab_to_project::Beside::Before, cx).is_some()),
+                    Command::MoveTabToNextProject => front.is_some_and(|tab| self.neighbour_project(tab.id, tab_to_project::Beside::After, cx).is_some()),
                     // The lock is of the project the tab in front is grouped under: offered to lock one that is not locked, to unlock one that is.
                     Command::LockProjectTabs => front.and_then(|tab| self.tab_group(tab)).is_some_and(|root| !self.is_project_locked(root)),
                     Command::UnlockProjectTabs => front.and_then(|tab| self.tab_group(tab)).is_some_and(|root| self.is_project_locked(root)),
@@ -1141,6 +1145,8 @@ impl Workspace {
             Choice::Prompt(name) => self.use_prompt(&name, window, cx),
             Choice::RecentPath(path) => self.insert_recent_path(&path, window, cx),
             Choice::GoToFolder(path) => self.go_to_folder(&path, window, cx),
+            // A project of the page that `Move tab to project...` and the line of a tab's menu open: the tab goes there as a drop on its heading does (`tab_to_project.rs`).
+            Choice::MoveTabTo { tab, root } => self.move_tab_to_project(tab, &root, cx),
             Choice::RecentDirectory(path) => self.go_to_recent_directory(&path, window, cx),
             // The link opens as a Command-click on it opens it, in the Terminal that had the keyboard (`screen_link_list.rs`, b3628).
             Choice::ScreenLink(found) => self.open_screen_link(&found, window, cx),

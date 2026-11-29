@@ -106,12 +106,58 @@ pub fn pin_after_drop(pinned: Option<&Path>, natural: Option<&Path>, target: Opt
     }
 }
 
-/// Where the tab `carried` goes when it is carried to the chip of the folded tabs of `project`, and not to a tab of
-/// it: after the last tab of that project among the others (the place it is moved to, as `move_item` has it).
-pub fn place_in(projects: &[Option<&Path>], carried: usize, project: &Path) -> usize {
-    let others: Vec<Option<&Path>> =
-        projects.iter().enumerate().filter(|(ix, _)| *ix != carried).map(|(_, project)| *project).collect();
-    place_for(&others, Some(project))
+/// What a drop on a project needs to know of a tab: whether it is pinned, whether the person put it in a section of their own (the list shows it there and not with its project), the project it is
+/// grouped under (`group_of`), the project its shell is in, and the one it was kept with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Standing<'a> {
+    pub pinned: bool,
+    pub sectioned: bool,
+    pub group: Option<&'a Path>,
+    pub natural: Option<&'a Path>,
+    pub kept: Option<&'a Path>,
+}
+
+/// What a drop on a project does to the tabs it brings in (`join_project`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Joining {
+    /// The order the tabs stand in afterwards: the old place of each, in the new order (`block_order`). The order they have when nothing moves.
+    pub order: Vec<usize>,
+    /// The tabs that come into the project, by their old place, in the order they stand in.
+    pub joined: Vec<usize>,
+    /// The tabs whose link with a project changes, by their old place, and what each is kept with from then on (`pin_after_drop`).
+    pub kept: Vec<(usize, Option<PathBuf>)>,
+}
+
+/// What a tab, or a block of tabs carried together (`carried`, their places), let go on a project does: the tabs that are not in that project join it, after its last tab that is not
+/// pinned, together and in the order they had, and each is kept with it as a tab dropped among its rows is (`pin_after_drop`). A tab that is in it already stays where it stands, so a
+/// block that holds one has the others come to it; a pinned tab stays among the pinned and takes no project from a heading, as one carried among the rest only moves. A tab that stands in
+/// a section of the person's own is not with its project as far as the list shows, so it joins even its own, and leaves the section as a tab dropped among the rows of a project does.
+/// None when nothing would change: that is how a heading knows it is no place for the tabs that are carried, and how the palette knows a project is no place to move a tab to.
+pub fn join_project(tabs: &[Standing], carried: &[usize], project: &Path) -> Option<Joining> {
+    let in_it = |tab: &Standing| tab.group == Some(project) && !tab.sectioned;
+    let mut joined: Vec<usize> = carried.iter().copied().filter(|at| tabs.get(*at).is_some_and(|tab| !tab.pinned && !in_it(tab))).collect();
+    joined.sort_unstable();
+    joined.dedup();
+    if joined.is_empty() {
+        return None;
+    }
+    let others: Vec<usize> = (0..tabs.len()).filter(|at| !joined.contains(at)).collect();
+    // With no tab of the project to stand after (it is a name that only the pinned tabs have, or none) the tabs keep their places and only take the link.
+    let order = match others.iter().rposition(|at| !tabs[*at].pinned && in_it(&tabs[*at])) {
+        Some(last) => block_order(tabs.len(), &joined, last + 1),
+        None => (0..tabs.len()).collect(),
+    };
+    let kept: Vec<(usize, Option<PathBuf>)> = joined
+        .iter()
+        .filter_map(|at| {
+            let tab = &tabs[*at];
+            let pin = pin_after_drop(tab.kept, tab.natural, Some(project));
+            (pin.as_deref() != tab.kept).then_some((*at, pin))
+        })
+        .collect();
+    let moves = order.iter().enumerate().any(|(now, was)| now != *was);
+    let leaves_a_section = joined.iter().any(|at| tabs[*at].sectioned);
+    (moves || !kept.is_empty() || leaves_a_section).then_some(Joining { order, joined, kept })
 }
 
 /// The order the tabs of these projects would have with the tabs of each
@@ -1218,22 +1264,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tab_carried_to_a_project_goes_after_its_last_tab() {
-        let tabs = paths(&["/a", "/b", "/a", "", "/b"]);
-        // The first tab, of /a, to /b: after the last of /b (the end), the others having closed the gap.
-        assert_eq!(place_in(&tabs, 0, Path::new("/b")), 4);
-        let mut moved: Vec<usize> = (0..tabs.len()).collect();
-        assert!(move_item(&mut moved, 0, 4));
-        assert_eq!(moved, [1, 2, 3, 4, 0]);
-        // The last one, of /b, to /a: after the last tab of /a.
-        assert_eq!(place_in(&tabs, 4, Path::new("/a")), 3);
-        // The other /b tab to /a, which stands before it: it is moved back to just after /a.
-        assert_eq!(place_in(&tabs, 1, Path::new("/a")), 2);
-        // A project that has no tab: the end.
-        assert_eq!(place_in(&tabs, 2, Path::new("/c")), 4);
-    }
-
-    #[test]
     fn a_new_tab_stands_with_its_project() {
         let tabs = paths(&["/a", "/a", "/b", "", "/b"]);
         assert_eq!(place_for(&tabs, Some(Path::new("/a"))), 2);
@@ -1942,3 +1972,6 @@ mod pane_drop_tests;
 // Tabs that are carried together as one block (the marked ones when one of them is dragged): where the block lands, and the order it makes (`b3347`).
 #[cfg(test)]
 mod block_tests;
+// What a drop on a project's heading, or the line of a menu that moves a tab to a project, does with the tabs it brings in (`join_project`, b4266).
+#[cfg(test)]
+mod join_tests;

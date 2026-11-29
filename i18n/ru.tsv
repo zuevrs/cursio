@@ -8635,3 +8635,21 @@ quick terminal quake dropdown drop-down panel floating pop-up popup over every a
 quick terminal quake dropdown display screen monitor mouse pointer active window menu bar primary change cycle	быстрый терминал quake dropdown экран монитор дисплей мышь указатель активное окно строка меню основной сменить переключить
 quick terminal quake dropdown pin edge top bottom left right side attach dock position floating centre center	быстрый терминал quake dropdown прикрепить закрепить край верх низ лево право сторона позиция положение плавающая по центру
 quick terminal quake dropdown keep top stay focus blur hide lost leave click away on top pinned	быстрый терминал quake dropdown держать поверх оставаться фокус потеря скрыть щелчок в сторону закреплена
+# Moving a tab to another project (b4266): src/workspace/tab_to_project.rs, src/workspace/tab_ops.rs, src/workspace/sidebar.rs, src/workspace/tab_group.rs, src/palette.rs
+Move tab to project...	Переместить вкладку в проект...
+Move tab to previous project	Переместить вкладку в предыдущий проект
+Move tab to next project	Переместить вкладку в следующий проект
+move tab project group session send put join change another other transfer drag heading	переместить перенести вкладка проект группа сессия отправить положить добавить сменить другой другая перетащить заголовок
+move tab project group session send put join change another other above up before back	переместить перенести вкладка проект группа сессия отправить положить добавить сменить другой другая выше вверх перед назад предыдущий
+move tab project group session send put join change another other below down after forward	переместить перенести вкладка проект группа сессия отправить положить добавить сменить другой другая ниже вниз после вперёд следующий
+Move tab to a project	Переместить вкладку в проект
+move here	переместить сюда
+{n} tab	{n} вкладка	{n} вкладки	{n} вкладок
+project folder group move tab put join send	проект папка группа переместить вкладка положить добавить отправить
+No other project in this window to move the tab to	В этом окне нет другого проекта, куда можно переместить вкладку
+The tab is in that project already	Вкладка уже в этом проекте
+Moved to {name}	Перемещено в {name}
+No project before this tab's project	Перед проектом этой вкладки нет проектов
+No project after this tab's project	После проекта этой вкладки нет проектов
+Move to project…	Переместить в проект…
+Move {n} tab to project…	Переместить {n} вкладку в проект…	Переместить {n} вкладки в проект…	Переместить {n} вкладок в проект…

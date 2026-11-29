@@ -165,6 +165,30 @@ impl Workspace {
         }
     }
 
+    /// The pointer moved while the tab `carried`, or the block it is carried in (`block_of`), is carried over the list, and `inside` says whether it is on the heading of `root`: that heading
+    /// is lit, as it is for a project that is carried, when a drop there would bring the tabs into that project (`can_join_project`): not on the heading of the project they are in
+    /// already, and not for pinned tabs. Every heading hears every move of a drag; the one that has the pointer says so, and the one that had it says that it has gone.
+    pub(super) fn heading_over_tab(&mut self, root: &Path, carried: u64, inside: bool, cx: &mut Context<Self>) {
+        if inside && self.can_join_project(carried, root) {
+            if self.sidebar.project_over.as_deref() != Some(root) {
+                self.sidebar.project_over = Some(root.to_path_buf());
+                cx.notify();
+            }
+        } else if self.sidebar.project_over.as_deref() == Some(root) {
+            self.sidebar.project_over = None;
+            cx.notify();
+        }
+    }
+
+    /// A tab, or the block it was carried in, was let go on the heading of `root`: it joins that project (`drop_tab_on_project`), after its last tab. What the pointer last said about a row
+    /// is forgotten: the heading took the drop and no row did.
+    pub(super) fn heading_tab_drop(&mut self, carried: &DraggedTab, root: &Path, cx: &mut Context<Self>) {
+        self.sidebar.project_over = None;
+        self.sidebar.carry = None;
+        self.drop_tab_on_project(carried.id, root, cx);
+        cx.notify();
+    }
+
     /// A project was let go on the heading of `root`.
     pub(super) fn project_drop(&mut self, carried: &DraggedProject, root: &Path, cx: &mut Context<Self>) {
         self.sidebar.project_over = None;

@@ -253,6 +253,13 @@ pub enum Command {
     KeepWithProject,
     /// The tab in front let go of the project it was kept with.
     LetGoOfProject,
+    /// The tab in front, or the tabs chosen with it, moved to another project of this window picked from a list of them (b4266, Rex Beta's `Move Tab to Session...`): they join it after its last tab and are kept with it, as a
+    /// drop on its heading does (`tab_ops.rs`, `join_project`). It is listed where the window has a project that the tab is not in. It has no key of its own.
+    MoveTabToProject,
+    /// The same to the project that stands before the tab's own in the list (the order the headings are in), with no list to pick from: it stops at the first and does not go round (b4266). It has no key of its own.
+    MoveTabToPreviousProject,
+    /// The same to the project that stands after it: it stops at the last, where the tabs of no project are (b4266). It has no key of its own.
+    MoveTabToNextProject,
     /// Every tab but the one in front is closed, the pinned ones left.
     CloseOtherTabs,
     /// The tabs after the one in front are closed, the pinned ones left.
@@ -856,6 +863,9 @@ impl Command {
         Command::MuteTab,
         Command::KeepWithProject,
         Command::LetGoOfProject,
+        Command::MoveTabToProject,
+        Command::MoveTabToPreviousProject,
+        Command::MoveTabToNextProject,
         Command::CloseOtherTabs,
         Command::CloseTabsToTheRight,
         Command::ReopenClosedTab,
@@ -1155,6 +1165,9 @@ impl Command {
             Command::MuteTab => tr_const!("Mute tab"),
             Command::KeepWithProject => tr_const!("Keep tab with project"),
             Command::LetGoOfProject => tr_const!("Let tab go of project"),
+            Command::MoveTabToProject => tr_const!("Move tab to project..."),
+            Command::MoveTabToPreviousProject => tr_const!("Move tab to previous project"),
+            Command::MoveTabToNextProject => tr_const!("Move tab to next project"),
             Command::CloseOtherTabs => tr_const!("Close other tabs"),
             Command::CloseTabsToTheRight => tr_const!("Close tabs to the right"),
             Command::ReopenClosedTab => tr_const!("Reopen closed tab"),
@@ -1624,6 +1637,9 @@ impl Command {
             | Command::UnfoldProjects
             | Command::KeepWithProject
             | Command::LetGoOfProject
+            | Command::MoveTabToProject
+            | Command::MoveTabToPreviousProject
+            | Command::MoveTabToNextProject
             | Command::MuteTab
             | Command::CloseOtherTabs
             | Command::CloseTabsToTheRight
@@ -1915,6 +1931,7 @@ impl Command {
                 | Command::FindFile
                 | Command::Projects
                 | Command::ReopenClosedTabs
+                | Command::MoveTabToProject
                 | Command::InsertPrompt
                 | Command::InsertRecentPath
                 | Command::GoToRecentDirectory
@@ -1981,6 +1998,9 @@ impl Command {
             Command::MuteTab => tr_const!("mute tab unmute silence quiet banner sound bell dock notification notifications speak"),
             Command::KeepWithProject => tr_const!("pin keep stay tab project group fixed lock anchor attach sticky cd away drift moves"),
             Command::LetGoOfProject => tr_const!("unpin release unlock detach free tab project group let go loose"),
+            Command::MoveTabToProject => tr_const!("move tab project group session send put join change another other transfer drag heading"),
+            Command::MoveTabToPreviousProject => tr_const!("move tab project group session send put join change another other above up before back"),
+            Command::MoveTabToNextProject => tr_const!("move tab project group session send put join change another other below down after forward"),
             Command::CloseOtherTabs => tr_const!("close tabs others rest all but except kill remove end"),
             Command::CloseTabsToTheRight => tr_const!("close tabs after right below following kill remove end"),
             Command::ReopenClosedTab => tr_const!("undo closed tab restore bring back last recent resume session accident"),
@@ -2459,6 +2479,9 @@ pub enum Choice {
     /// Disconnect the computer of this name (`computers_disconnected`, b4147): its panes are let go of as removing it lets them go, and its entry stays, with a `Connect` in the closed section at the
     /// foot of the list of the tabs. Found by the one search as a computer is, and never kept among what was picked lately (`key` is none): what a press does depends on how the link stands now.
     Disconnect(String),
+    /// A project of this window, in the list of `Move tab to project...` (b4266): the tab `tab`, with the tabs chosen with it, joins it (`Workspace::move_tab_to_project`). The tab is the one the list was opened
+    /// for (the tab in front for the palette's command, the tab that was pressed for the line of a tab's menu). Never found by the one search and never kept among what was picked lately (`key` is none).
+    MoveTabTo { tab: u64, root: PathBuf },
 }
 
 impl Choice {
@@ -2505,6 +2528,7 @@ impl Choice {
             | Choice::PromptDone
             | Choice::Pick { .. }
             | Choice::ThreadOn(_)
+            | Choice::MoveTabTo { .. }
             | Choice::KeyHelp(_) => return None,
         })
     }
@@ -3038,6 +3062,23 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: Some(crate::os_fs::said(root)),
+            logo: None,
+        }
+    }
+
+    /// A project of this window, as a place to move the tab `tab` to (b4266): its name, and where it is and how many tabs are in it, so that two projects of one name are told apart. `label` is what the
+    /// project is called where it is drawn (`Config::project_label`).
+    pub fn move_to_project(tab: u64, root: &Path, label: &str, home: Option<&Path>, tabs: usize) -> Entry {
+        let detail = format!("{} \u{b7} {}", crate::projects::shown(root, home), tr_n!(tabs, "{n} tab", "{n} tabs"));
+        Entry {
+            choice: Choice::MoveTabTo { tab, root: root.to_path_buf() },
+            title: label.to_string(),
+            detail: Some(detail),
+            keywords: found_by(tr_const!("project folder group move tab put join send")),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
             logo: None,
         }
     }
@@ -3757,6 +3798,12 @@ impl Palette {
     /// none, and why.
     pub fn folders_to_go_to(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::build(entries, tr!("Go to a folder"), None, Some(nothing), theme, window, cx)
+    }
+
+    /// A palette of the projects of this window, in the order the list puts their headings in, to pick the one that the tab (and the tabs chosen with it) is moved to (`Move tab to project...`, b4266).
+    /// `nothing` is what is said when there is no other project to go to.
+    pub fn move_to_project(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(entries, tr!("Move tab to a project"), None, Some(nothing), theme, window, cx)
     }
 
     /// A palette of the folders that the panes are in and that the last commands were run in or named, newest first, to pick one for the pane to go to. `nothing` is what is said
@@ -4885,6 +4932,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::RecentPath(_) => "recent-path",
         Choice::GoToFolder(_) => "go-to-folder",
         Choice::RecentDirectory(_) => "recent-directory",
+        // `ctl palette-move-to-project-0`: the rows of `Move tab to project...`, in the order the headings of the list are in.
+        Choice::MoveTabTo { .. } => "move-to-project",
         // `ctl palette-screen-link-0`: the rows of `Open a link on the screen...`, the one nearest the foot of the screen first.
         Choice::ScreenLink(_) => "screen-link",
         // `ctl palette-join-0`: the rows of `Join a session...`, in the order they are listed.
@@ -5182,6 +5231,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::RecentPath(_) => assets::FILE,
         Choice::GoToFolder(_) => assets::FOLDER,
         Choice::RecentDirectory(_) => assets::FOLDER,
+        Choice::MoveTabTo { .. } => assets::FOLDER,
         // A row of a plugin's list wears the picture that the plugin named for it (`Entry::logo`), and this one when it named none.
         Choice::PromptItem(_) => assets::CHEVRON_RIGHT,
         Choice::PromptOther => assets::PLUS,
@@ -5755,6 +5805,7 @@ impl Palette {
             Choice::Prompt(_) | Choice::RecentPath(_) => vec![(ENTER, tr_const!("insert"))],
             Choice::GoToFolder(_) => vec![(ENTER, tr_const!("go there"))],
             Choice::RecentDirectory(_) => vec![(ENTER, tr_const!("go"))],
+            Choice::MoveTabTo { .. } => vec![(ENTER, tr_const!("move here"))],
             // The page is for reading: the one key it has is the one that leaves it.
             Choice::KeyHelp(_) => vec![(ENTER, tr_const!("close"))],
             Choice::ScreenLink(_) => vec![(ENTER, tr_const!("open"))],
@@ -6606,7 +6657,8 @@ mod tests {
         // Mended to the new fact (his b4163): thirty, with `Set update channel...` and `Set update automation...`, two more settings that are a choice from a few values.
         // Thirty-one with `Move put-away windows...` (b4149): it shows the four corners of the panes that the strip of the windows that are put away may stand in, to pick one.
         // Thirty-two with `Pin Quick Terminal to...`: it shows the five places that the Quick Terminal may be pinned to, to pick one.
-        assert_eq!(lists.len(), 32);
+        // Thirty-three with `Move tab to project...` (b4266): it shows the projects of the window, to pick the one to move the tab to.
+        assert_eq!(lists.len(), 33);
         for command in [
             Command::PinQuickTerminalTo,
             Command::SetUpdateChannel,
@@ -6622,6 +6674,7 @@ mod tests {
             Command::ChangeLightTheme,
             Command::ChangeDarkTheme,
             Command::ReopenClosedTabs,
+            Command::MoveTabToProject,
             Command::InsertPrompt,
             Command::RunSchedule,
             Command::NewChatWith,
@@ -7504,6 +7557,9 @@ mod screen_links_tests;
 // The five lines in this window's own words, `Focus filter`, `Refresh sessions`, `Set update channel...`, `Set update automation...` and `Copy debug info` (his b4163).
 #[cfg(test)]
 mod five_commands_tests;
+// The three commands that move the tab in front to another project (b4266) and the words `Focus Tab Filter` (b4261) finding `Focus filter`.
+#[cfg(test)]
+mod move_tab_commands_tests;
 // The palette's one line for the capsule of Back and Forward (`Show back and forward buttons` and `Hide back and forward buttons`, b4145): its words in each state, that it has no key of its own and that it is in the list once.
 #[cfg(test)]
 mod nav_buttons_tests;

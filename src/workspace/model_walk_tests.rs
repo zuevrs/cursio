@@ -188,6 +188,7 @@ const THE_FOOT_FILTER: &str = "puts the keyboard in the filter at the foot of th
 const READS_THE_DISK_AGAIN: &str = "lets go of what was read of the earlier sessions and reads the person's own disk again, which is no part of the model";
 const THE_REPORT: &str = "looks at the computer (the session server, the agents' files and the log) in the background and puts a report on the clipboard: the walk asks no server and writes no clipboard";
 const A_RING_THAT_A_FILE_KEEPS: &str = "rings the pane that has the keyboard as an unread one and writes the mark to a file of the person's own: what rings is the window's drawing and the file is no part of the model, which arranges tabs and panes";
+const A_PAGE_OF_PROJECTS: &str = "opens a page of the palette that lists the window's projects to pick one: the page is no part of the model, and a pick runs what the two commands beside it run";
 const A_MUTE: &str = "mutes the tab in front or lets it speak again: what a muted tab holds back is told to the system (a banner, a sound, the Dock's number), which the walk has no ears for, and no check of it reads the arrangement";
 const A_BAR_UNDER_A_PANE: &str = "opens the bar under the Terminal pane in front that goes back through the tape of the session server: the bar is the pane view's own state, and the walk's stand-in session serves no tape to ask for";
 
@@ -226,6 +227,8 @@ fn part_of(command: Command) -> Part {
         MuteTab => Part::Out(A_MUTE),
         KeepWithProject => Part::In(3),
         LetGoOfProject => Part::In(3),
+        MoveTabToProject => Part::Out(A_PAGE_OF_PROJECTS),
+        MoveTabToPreviousProject | MoveTabToNextProject => Part::In(2),
         LockProjectTabs => Part::In(2),
         UnlockProjectTabs => Part::In(2),
         NextTab => Part::In(15),
