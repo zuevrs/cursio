@@ -2,7 +2,7 @@
 //! what a press does, `shell/quick_terminal.rs` opens and closes it): it tells the shell what the person did as a `QuickEvent`.
 //!
 //! The terminal itself is the same `TerminalView` that a pane of the window holds, so typing, the mouse, the input method, selecting, copying, links and the find bar are what they
-//! are in a pane. The panel is the rail's panels' family: no title bar, the corner of a panel (`design::R_PANEL`) where it is free of the screen's edge, and square where it sits
+//! are in a pane. The panel is the rail's panels' family: no title bar, the corner of a panel (`design::Form::Panel`) where it is free of the screen's edge, and square where it sits
 //! on the edge it is pinned to, with the one rim of what floats on the sides that show.
 
 use crate::config::QuickEdge;
@@ -172,7 +172,7 @@ impl QuickTerminalView {
 impl Render for QuickTerminalView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let radius = px(design::R_PANEL);
+        let radius = px(design::Form::Panel.corner().points());
         let rim = design::edge(&theme, Tone::Floating);
         // The corners that are free of the screen's edge are round; the side that sits on the edge is square and has no rim, since the screen's edge is its own.
         let (top, left, right, bottom) = (self.edge != QuickEdge::Top, self.edge != QuickEdge::Left, self.edge != QuickEdge::Right, self.edge != QuickEdge::Bottom);

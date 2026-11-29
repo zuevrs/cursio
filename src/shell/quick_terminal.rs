@@ -275,7 +275,7 @@ impl Shell {
         let settings = self.config.quick_terminal.clone();
         let dark = theme.appearance == theme::Appearance::Dark;
         let glass = theme.glass;
-        let shapes = if glass { vec![quick_terminal::glass_shape(frame.w, frame.h, settings.edge, f64::from(crate::design::R_PANEL))] } else { Vec::new() };
+        let shapes = if glass { vec![quick_terminal::glass_shape(frame.w, frame.h, settings.edge, f64::from(crate::design::Form::Panel.corner().points()))] } else { Vec::new() };
         let scripted = self.scripted;
         let edge = settings.edge;
         let opened = crate::panel::open_quick(options, &shapes, dark, settings.hide_during_sharing, cx, |window, cx| {
@@ -405,7 +405,7 @@ impl Shell {
         let Some(native) = panel.native.clone() else {
             return;
         };
-        let shapes = if panel.glass { vec![quick_terminal::glass_shape(frame.w, frame.h, panel.edge, f64::from(crate::design::R_PANEL))] } else { Vec::new() };
+        let shapes = if panel.glass { vec![quick_terminal::glass_shape(frame.w, frame.h, panel.edge, f64::from(crate::design::Form::Panel.corner().points()))] } else { Vec::new() };
         let look = crate::panel::Look { frame, shapes, parts: None };
         panel.motion = Some(cx.spawn(async move |_, _| native.show(&look)));
     }
