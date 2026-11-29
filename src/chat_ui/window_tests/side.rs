@@ -17,6 +17,8 @@ mod failed_words;
 mod omp_side;
 mod held_question;
 mod keyboard_back;
+// Control and C in the card, as a PC reads it: the copy of what is selected, the stop of the answer where nothing is (b4310).
+mod copy_key;
 mod sheet_above_field;
 mod hand;
 // The panel of omp's side question takes the same hand as the card of a fork (b2428).

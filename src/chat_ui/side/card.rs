@@ -4,6 +4,7 @@
 //! answer. Closing the card ends the program's pane, unless an answer is on its way: then the card is only put out of sight (`Hidden`) and the answer
 //! finishes; the card is also gone with the Thread's own end or the pane's.
 
+use super::copy_key::{self, ControlC};
 use super::*;
 use crate::assets;
 use crate::controls;
@@ -460,13 +461,38 @@ impl SideCard {
                 self.close(cx);
                 cx.stop_propagation();
             }
-            // Control and C stop the side's answer, as they stop the Thread's, and are not the Thread's.
+            // Control and C stop the side's answer, as they stop the Thread's, and are not the Thread's. On a PC it is also the copy: with words selected the card leaves the key to the
+            // copy and ends nothing (`copy_key`), and it still does not go on to the Thread under.
             "c" if keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt => {
-                self.stop(cx);
+                if self.control_c(window, cx) == ControlC::Stop {
+                    self.stop(cx);
+                }
                 cx.stop_propagation();
             }
             _ => {}
         }
+    }
+
+    /// Whether words are selected in the card: in its field, or in the rows that it draws (the bar over a selection, the words of his that a drag took, the window's own selection of the
+    /// answer), so that Control and C is the copy of them and not the stop.
+    fn has_selection(&self, window: &mut Window, cx: &mut App) -> bool {
+        let view = self.view.read(cx);
+        view.bar_is_up() || view.his_selects() || self.field.read(cx).is_copyable() || gpui_kit::base::TextSelection::has_selection(window, cx)
+    }
+
+    /// What Control and C is in the card now: `keymap::windows::windows_keys` says whether Control is the key of the copy here (a PC), and `has_selection` whether there is a copy to make.
+    fn control_c(&self, window: &mut Window, cx: &mut App) -> ControlC {
+        copy_key::control_c(crate::keymap::windows::windows_keys(), self.has_selection(window, cx))
+    }
+
+    /// Control and C where it is the copy (a PC), asked before the field takes it: the field has the keyboard and does nothing with the key when it has no selection of its own, so the
+    /// key would never be the stop. With nothing selected and an answer on its way it is the stop, and the key is taken. Whether it was.
+    fn stop_by_copy_key(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !crate::keymap::windows::windows_keys() || self.control_c(window, cx) != ControlC::Stop || !says::busy(&self.phase, &self.facts(cx)) {
+            return false;
+        }
+        self.stop(cx);
+        true
     }
 }
 
@@ -869,6 +895,13 @@ impl Render for SideCard {
             .left_0()
             .size_full()
             .on_key_down(cx.listener(Self::key_down))
+            // Control and C where it is also the copy (a PC): the field has the keyboard and takes the key as the copy before the card hears it, so the card asks first, and with
+            // nothing selected and an answer on its way the key is the stop (b4310).
+            .capture_action(cx.listener(|this, _: &gpui_kit::component::input::Copy, window, cx| {
+                if this.stop_by_copy_key(window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .child(measure)
             .child(frame)
             // The menu of an answer (a right-click on it, or the menu key on its stop) is the one of the view that draws the rows, which is never drawn as a Thread: its layer
