@@ -8551,7 +8551,7 @@ Point at one to see it behind the Thread. Return chooses it, Escape puts the old
 your own status line ({status}) looks written for bash, and Cursio found no Git Bash to run it in: it goes to the shell of a pane, which reads it differently, and the bar may print nothing	ваша строка состояния ({status}) похожа на написанную для bash, а Git Bash, чтобы запустить её, Cursio не нашёл: она уходит в оболочку панели, которая читает её иначе, и полоса может остаться пустой
 install Git for Windows, or set CLAUDE_CODE_GIT_BASH_PATH to the bash.exe of the Git you have	установите Git for Windows или задайте в CLAUDE_CODE_GIT_BASH_PATH путь к bash.exe вашего Git
 {agent} could not be downloaded: this network's certificate is not trusted	{agent} не удалось скачать: сертификат этой сети не принят
-Try another network, or ask whoever runs this one	Попробуйте другую сеть или спросите того, кто её настраивает
+Ask whoever runs it for its root certificate	Попросите корневой сертификат у того, кто настраивает сеть
 {agent} could not be downloaded: the network did not answer	{agent} не удалось скачать: сеть не отвечает
 Check the connection, then try again	Проверьте соединение и повторите
 {agent} could not be downloaded: the proxy on your network wants a sign-in first	{agent} не удалось скачать: прокси в вашей сети требует сначала войти

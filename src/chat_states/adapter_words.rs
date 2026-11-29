@@ -19,7 +19,7 @@ pub fn line(who: &str, reason: Reason) -> String {
     let (what, next) = match reason {
         Reason::Certificate => (
             tr_f!("{agent} could not be downloaded: this network's certificate is not trusted", agent = who),
-            tr!("Try another network, or ask whoever runs this one"),
+            tr!("Ask whoever runs it for its root certificate"),
         ),
         Reason::Offline => (tr_f!("{agent} could not be downloaded: the network did not answer", agent = who), tr!("Check the connection, then try again")),
         Reason::ProxyLogin => (
