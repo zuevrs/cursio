@@ -30,6 +30,15 @@ fn page(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle) -> Vec<Strin
     kit::drawn(cx, handle, "palette-move-to-project-")
 }
 
+/// The line that the pane of the tab in front says in its corner, if it says one: what a move tells the person it did.
+fn said(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Option<String> {
+    cx.update(|cx| {
+        let ws = view.read(cx);
+        let pane = ws.tabs.get(ws.active).map(|tab| tab.focused)?;
+        ws.panes.get(&pane).and_then(|pane| pane.note.as_ref().map(|note| note.text.clone()))
+    })
+}
+
 fn pick(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, row: usize) {
     kit::click(cx, handle, "palette-move-to-project-", &format!("palette-move-to-project-{row}"));
     settle(cx, handle);
@@ -45,9 +54,11 @@ fn the_page_lists_the_other_projects_in_the_order_of_the_headings_and_a_pick_mov
     pick(cx, handle, 1);
     // The second row is project 2: the tab stands after its only tab and is kept with it, and the page is gone.
     assert_eq!(row(cx, &view), vec![2, 3, 1, 4]);
-    assert_eq!(kept(cx, &view), projects(&[Some("2"), Some("1"), Some("2"), Some("1")]));
+    assert_eq!(kept(cx, &view), projects(&[Some("1"), Some("2"), Some("2"), Some("1")]), "by place now: panes 2, 3, 1 and 4, so the moved tab (third) is kept with project 2");
     assert_eq!(listed(cx, handle, &view), vec![2, 4, 3, 1], "the list shows it under the heading of project 2");
     cx.update(|cx| assert!(view.read(cx).palette.is_none(), "the page is closed once a project is picked"));
+    let line = said(cx, &view).expect("a line says that the tab moved");
+    assert!(line.starts_with("Moved ") && line.ends_with(" to move-project-2"), "it names the project, and the tab before it: {line}");
 }
 
 #[gpui_kit::test]
@@ -90,7 +101,7 @@ fn a_tab_of_no_project_stands_after_the_last_one_so_it_goes_up_and_not_down(cx: 
     assert!(!offered(cx, &view, Command::MoveTabToNextProject), "nothing is after the tabs of no project");
     assert!(offered(cx, &view, Command::MoveTabToPreviousProject), "the last project is before them");
     run(cx, handle, &view, Command::MoveTabToPreviousProject);
-    assert_eq!(kept(cx, &view), projects(&[Some("2"), Some("1"), Some("2")]), "it joined the last project, which is project 2");
+    assert_eq!(kept(cx, &view), projects(&[Some("1"), Some("2"), Some("2")]), "it joined the last project, which is project 2, and stands after its tab: the moved tab is the third");
 }
 
 #[gpui_kit::test]
@@ -104,7 +115,7 @@ fn the_line_of_the_menu_of_a_row_of_the_list_opens_the_page_and_the_pick_moves_t
     settle(cx, handle);
     assert_eq!(page(cx, handle), ["palette-move-to-project-0", "palette-move-to-project-1"], "the page of the palette: the projects 0 and 1, and not project 2, which the pressed tab is in");
     pick(cx, handle, 0);
-    assert_eq!(kept(cx, &view), projects(&[Some("0"), Some("1"), Some("0")]), "the tab that was pressed went to project 0; the tab in front did not move");
+    assert_eq!(kept(cx, &view), projects(&[Some("0"), Some("0"), Some("1")]), "the tab that was pressed went to project 0 (second by place now, after the tab in front); the tab in front did not move");
     assert_eq!(row(cx, &view), vec![1, 3, 2], "after the last tab of project 0, which is the one in front");
 }
 
@@ -138,4 +149,5 @@ fn the_menu_of_chosen_tabs_moves_them_together(cx: &mut TestAppContext) {
     pick(cx, handle, 1);
     assert_eq!(kept(cx, &view), projects(&[Some("1"); 4]), "both are kept with project 1");
     assert_eq!(row(cx, &view), vec![2, 4, 1, 3], "after the last tab of the project, in the order they had");
+    assert_eq!(said(cx, &view).as_deref(), Some("Moved 2 tabs to move-project-1"), "the line counts the tabs that moved together");
 }
