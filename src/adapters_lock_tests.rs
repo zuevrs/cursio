@@ -19,7 +19,7 @@ fn a_stale_lock_that_another_program_has_open_is_waited_for_and_then_given_up_on
     let held = OpenOptions::new().read(true).write(true).share_mode(1 | 2).open(&path).unwrap();
     let (told, listen) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let taken = Lock::take_within(&home, "claude", &mut |_| {}, Duration::from_millis(300));
+        let taken = Lock::take_with(&home, "claude", &mut |_| {}, Patience::flat(Duration::from_millis(300)));
         let _ = told.send(taken.map(|_| ()));
     });
     let answer = listen.recv_timeout(crate::testkit::slack_for(Duration::from_secs(10)));
