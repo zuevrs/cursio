@@ -37,16 +37,16 @@ use super::backdrops::{self, MARK};
 use super::glyph_field::paint::MIN_WIDTH;
 use super::glyph_field::rhythm::{self, Heard, Shown};
 use super::glyph_field::surface::{Reach, reach};
-use super::{ChatView, pane};
+use super::{COLUMN, ChatView, pane};
 use crate::layout::Rect;
 use crate::picture_cache::{self, Picture};
 use crate::plugin_scenes::motion::{LONGEST_WAIT, MOST_FRAMES, Pose, Quantum};
-use crate::plugin_scenes::{Pace, ReducedMotion, SceneData, SceneLayer};
+use crate::plugin_scenes::{Effect, Pace, ReducedMotion, SceneData, SceneLayer};
 use crate::probe;
 use crate::scale;
 use crate::theme::Theme;
 use crate::widgets;
-use gpui_kit::{AnyElement, Bounds, Context, Corners, Hsla, IntoElement, ParentElement, Pixels, RenderImage, Rgba, Styled, WeakEntity, Window, canvas, div, fill, point, px, size};
+use gpui_kit::{AnyElement, App, Bounds, Context, Corners, Hsla, IntoElement, ParentElement, Pixels, RenderImage, Rgba, Styled, WeakEntity, Window, canvas, div, fill, point, px, size};
 use std::cell::RefCell;
 #[cfg(test)]
 use std::path::PathBuf;
@@ -147,7 +147,9 @@ pub fn place_posed(card: Rect, layer: &SceneLayer, scene: &SceneData, picture: (
     let travel = (scene.parallax.0 * reach, scene.parallax.1 * reach);
     let (more_x, more_y) = (travel.0.abs() * SWING, travel.1.abs() * SWING);
     let boxed = Rect::new(card.x - more_x, card.y - more_y, card.w + 2.0 * more_x, card.h + 2.0 * more_y);
-    let fit = (boxed.w / picture.0).max(boxed.h / picture.1);
+    // A picture with a bleed holds more than the room shows, the same share of it on every side, so what is the room's is the picture's size over `1 + 2 * bleed`: that is what covers the box, and the rest lies beyond it.
+    let held = 1.0 + 2.0 * layer.bleed;
+    let fit = (boxed.w / (picture.0 / held)).max(boxed.h / (picture.1 / held));
     let (width, height) = (picture.0 * fit, picture.1 * fit);
     Some(Rect::new(boxed.x + (boxed.w - width) / 2.0 + travel.0 * at[0] + pose.x * width, boxed.y + (boxed.h - height) / 2.0 + travel.1 * at[1] + pose.y * height, width, height))
 }
@@ -222,6 +224,8 @@ pub struct State {
     poses: Vec<Pose>,
     /// What the last frame of a scene whose layers are canvases of their own left to paint (`layer`, `moving_layer`, `veil`), with the card it was worked for.
     drawn: Option<Rc<Drawn>>,
+    /// The picture of the effect the scene wears, with what it was made from; it stays when the scene changes, so that the next frame can give it up to the window's atlas.
+    effect: Option<Held>,
 }
 
 /// The scene's own clock: how many seconds of its motion have gone (at the pace the person chose: a calm scene's clock runs at half the window's) and when it was last moved on. A clock that did not run in
@@ -254,6 +258,24 @@ struct Drawn {
     card: Rect,
     radius: f32,
     theme: Theme,
+    /// The room's size, in points from its corner: what the reading column stands in, for the effect.
+    room: (f32, f32),
+}
+
+/// What the picture of an effect was made from: the look, the tick of the field's clock (which only the letters of the ascii look depend on), the card, and each layer's place (to half a point) and opacity.
+#[derive(Clone, Debug, PartialEq)]
+struct EffectKey {
+    look: effect::Look,
+    tick: u32,
+    card: [i32; 4],
+    layers: Vec<[i32; 4]>,
+}
+
+/// The picture of the effect that is held, with what it was made from and when.
+struct Held {
+    key: EffectKey,
+    made: Instant,
+    image: Arc<RenderImage>,
 }
 
 /// The scene a state is of: the plugin's id and the scene's, and its layers as they were read.
@@ -405,7 +427,7 @@ impl State {
     /// belongs to the Thread.
     fn keep_for(&mut self, scene: &SceneData) {
         if !self.pictures.as_ref().is_some_and(|held| held.is_of(scene)) {
-            *self = State { pictures: Some(Kept::of(scene)), calm: self.calm, ..State::default() };
+            *self = State { pictures: Some(Kept::of(scene)), calm: self.calm, effect: self.effect.take(), ..State::default() };
         }
     }
 
@@ -425,6 +447,47 @@ impl State {
             .collect();
         self.poses.clone_from(&poses);
         poses
+    }
+
+    /// The picture of the effect for the frame `drawn`: the one that is held while what it was made from stands, else a new one, and not more often than the field's own tick while the layers are still on their
+    /// way (a frame is no reason to make it again); once they have settled it is made at once, so that the picture that stays is made of the layers where they stand. The picture that was held is given up to
+    /// the window's atlas when it is replaced. None where no picture can be made.
+    fn effect_picture(&mut self, scene: &SceneData, drawn: &Drawn, now: Instant, window: &mut Window, cx: &mut App) -> Option<Arc<RenderImage>> {
+        let answers = &scene.answers;
+        let look = effect::Look { effect: answers.effect, strength: answers.strength, density: answers.density };
+        let tick = if look.effect == Effect::Ascii { effect::tick_of(self.clock.seconds) } else { 0 };
+        let half_points = |value: f32| (value * 2.0).round() as i32;
+        let opacity_of = |index: usize| self.poses.get(index).map_or(1.0, |pose| pose.opacity);
+        let key = EffectKey {
+            look,
+            tick,
+            card: [half_points(drawn.card.x), half_points(drawn.card.y), half_points(drawn.card.w), half_points(drawn.card.h)],
+            layers: drawn.output.placed.iter().map(|placed| [placed.index as i32, half_points(placed.at.x), half_points(placed.at.y), (opacity_of(placed.index) * 50.0).round() as i32]).collect(),
+        };
+        if let Some(held) = &self.effect {
+            let due = drawn.output.settled || since(held.made, now) >= 1.0 / effect::TICKS_A_SECOND;
+            if held.key == key || !due {
+                return Some(held.image.clone());
+            }
+        }
+        let sources: Vec<effect::Source<'_>> = drawn
+            .output
+            .placed
+            .iter()
+            .filter_map(|placed| {
+                let picture = placed.image.size(0);
+                Some(effect::Source { at: placed.at, bgra: placed.image.as_bytes(0)?, size: (usize::from(picture.width), usize::from(picture.height)), opacity: opacity_of(placed.index) })
+            })
+            .collect();
+        let made = effect::overlay(look, effect::Room { size: drawn.room, column: COLUMN }, drawn.card, &sources, tick)
+            .and_then(|overlay| image::RgbaImage::from_raw(overlay.width as u32, overlay.height as u32, overlay.bgra))
+            .map(|buffer| Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])));
+        if let Some(old) = self.effect.take() {
+            cx.drop_image(old.image, Some(window));
+        }
+        let image = made?;
+        self.effect = Some(Held { key, made: now, image: image.clone() });
+        Some(image)
     }
 
     /// The calm of the Thread, which the pictures of `backdrops` that are drawn by code keep here as the scenes do.
@@ -467,6 +530,10 @@ fn next_wait(scene: &SceneData, seconds: f64, runs: bool, sizes: &[Option<(f32, 
         if let Some(gap) = motion.wait(seconds, layer.rest, Quantum::of_picture(*width, *height)) {
             least = least.min(gap / factor);
         }
+    }
+    // The letters of the ascii look change at the field's own rate, so a scene that wears them is looked at as often.
+    if scene.answers.wears_effect() && scene.answers.effect == Effect::Ascii {
+        least = least.min(1.0 / effect::TICKS_A_SECOND / factor);
     }
     Some(least.max(1.0 / MOST_FRAMES))
 }
@@ -536,6 +603,8 @@ pub struct Painted {
     pub still: bool,
     /// How long the scene's own motion may go before a frame shows it, none where its clock did not run.
     pub wait: Option<f32>,
+    /// The size in pixels of the picture of the effect the scene wore in this frame, none where it wore none.
+    pub effect: Option<(usize, usize)>,
 }
 
 #[cfg(test)]
@@ -633,12 +702,13 @@ fn layer(frame: Frame, heard: Rc<Heard>, state: Rc<RefCell<State>>, view: WeakEn
                         pointer,
                         still: frame.still,
                         wait: output.wait,
+                        effect: None,
                     })
                 });
                 backdrops::FRAMES.with(|frames| frames.set(frames.get() + 1));
             }
             if frame.split {
-                state.borrow_mut().drawn = Some(Rc::new(Drawn { output, card, radius, theme: frame.theme }));
+                state.borrow_mut().drawn = Some(Rc::new(Drawn { output, card, radius, theme: frame.theme, room }));
             } else {
                 paint(&output, card, radius, &frame.theme, bounds, window);
             }
@@ -684,6 +754,43 @@ fn moving_layer(index: usize, opacity: f32, state: Rc<RefCell<State>>) -> AnyEle
         .into_any_element()
 }
 
+/// The effect a scene wears, as one picture over all of its layers and under the veil (`State::effect_picture`): the card's whole area, with its corners. A scene that wears none, or whose layers are not shown, gives
+/// up the picture it held.
+fn effect_layer(scene: Arc<SceneData>, state: Rc<RefCell<State>>) -> AnyElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, cx| {
+            let wears = scene.answers.wears_effect();
+            let drawn = state.borrow().drawn.clone().filter(|drawn| wears && shown_of(&drawn.output) >= MIN_ALPHA);
+            let Some(drawn) = drawn else {
+                let held = state.borrow_mut().effect.take();
+                if let Some(held) = held {
+                    cx.drop_image(held.image, Some(window));
+                }
+                return;
+            };
+            let now = rhythm::clock(cx);
+            let picture = state.borrow_mut().effect_picture(&scene, &drawn, now, window, cx);
+            if let Some(image) = picture {
+                #[cfg(test)]
+                LAST.with(|last| {
+                    if let Some(painted) = last.borrow_mut().as_mut() {
+                        let size = image.size(0);
+                        painted.effect = Some((size.width.0 as usize, size.height.0 as usize));
+                    }
+                });
+                let card = area_of(bounds, drawn.card);
+                let _ = window.paint_image(card, card, Corners::all(px(drawn.radius * scale::factor())), image, 0, false);
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
 /// The veil of a scene that is painted by a canvas for each layer: over all the layers, in the pane's colour, as `paint` lays it.
 fn veil(state: Rc<RefCell<State>>) -> AnyElement {
     canvas(
@@ -723,17 +830,25 @@ pub fn layers(view: &mut ChatView, scene: Arc<SceneData>, on: bool, calm: Option
     // stands the scene still), and where it does not run nothing asks for a frame.
     let animated = !still && scene.moves();
     let runs = clock_runs(&scene, still, keyed, calm);
-    let split = scene.blends();
+    let wears = scene.answers.wears_effect();
+    let split = scene.blends() || wears;
+    let worn = scene.clone();
     let state = view.glyphs.scene();
     let poses = if split { state.borrow_mut().poses(&scene, animated, runs, rhythm::clock(cx)) } else { Vec::new() };
     let frame = Frame { scene, theme: view.theme, awake: moment.lit, fade, calm, follows, still, runs, split };
     let mut elements = vec![layer(frame, view.glyphs.heard(), state.clone(), cx.entity().downgrade())];
     if split {
         elements.extend(poses.iter().enumerate().filter(|(_, pose)| pose.opacity >= MIN_ALPHA).map(|(index, pose)| moving_layer(index, pose.opacity, state.clone())));
+        if wears || state.borrow().effect.is_some() {
+            elements.push(effect_layer(worn, state.clone()));
+        }
         elements.push(veil(state));
     }
     elements
 }
+
+#[path = "scene_effect.rs"]
+mod effect;
 
 #[cfg(test)]
 #[path = "scene_paint_motion_tests.rs"]

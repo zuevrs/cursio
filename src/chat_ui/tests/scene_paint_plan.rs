@@ -18,7 +18,7 @@ const CARD: Rect = Rect { x: -12.0, y: -36.0, w: 984.0, h: 712.0 };
 const PICTURE: (f32, f32) = (160.0, 100.0);
 
 fn layer(depth: f32) -> SceneLayer {
-    SceneLayer { file: PathBuf::from("/nowhere/layer.png"), depth, bytes: 1, format: PictureFormat::Png, rest: 1.0, motion: None }
+    SceneLayer { file: PathBuf::from("/nowhere/layer.png"), depth, bytes: 1, format: PictureFormat::Png, rest: 1.0, motion: None, bleed: 0.0 }
 }
 
 /// A scene with the shift, the step the person lets it make and layers at the depths.
@@ -419,3 +419,24 @@ fn the_pictures_of_the_scenes_are_written_where_a_folder_is_named() {
     assert_eq!(written, 10, "five pictures in each of the two looks");
 }
 
+
+#[test]
+fn a_picture_with_a_bleed_is_placed_so_that_what_the_room_shows_of_it_lies_where_it_would_without_one() {
+    let plain = scene_of((0.0, 0.0), Follow::Normal, &[0.0]);
+    let bled = |bleed: f32, picture: (f32, f32)| {
+        let mut scene = scene_of((0.0, 0.0), Follow::Normal, &[0.0]);
+        scene.layers[0].bleed = bleed;
+        place(CARD, &scene.layers[0], &scene, picture, [0.0; 2]).expect("a picture with a size")
+    };
+    let without = place(CARD, &plain.layers[0], &plain, PICTURE, [0.0; 2]).expect("a picture with a size");
+    // The picture of a bleed of a tenth is a fifth wider and higher than the window's own, and its middle is where the window's would be.
+    let held = 1.2;
+    let with = bled(0.1, (PICTURE.0 * held, PICTURE.1 * held));
+    assert!((with.w - without.w * held).abs() < 0.01 && (with.h - without.h * held).abs() < 0.01, "{with:?} against {without:?}");
+    let (a, b) = ((with.x + with.w / 2.0, with.y + with.h / 2.0), (without.x + without.w / 2.0, without.y + without.h / 2.0));
+    assert!((a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01, "the middle stays: {a:?} {b:?}");
+    // What the window shows of it is the part that has the window's proportions: the margin is a tenth of that part on each side.
+    let (left, top) = ((without.x - with.x) / without.w, (without.y - with.y) / without.h);
+    assert!((left - 0.1).abs() < 1e-3 && (top - 0.1).abs() < 1e-3, "{left} {top}");
+    assert!(covers(with, without), "the picture with a bleed covers all that the one without did");
+}

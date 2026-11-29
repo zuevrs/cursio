@@ -1,0 +1,488 @@
+//! What a scene wears over its picture: one of the four looks of the field of letters (`Effect`: dither, ascii, halftone, scanlines), made of the very pixels the scene shows and drawn as ONE picture between its
+//! layers and its veil. The window reads the layers where they lie (`composed`), a cell at a time, and makes the picture from those colours, so the effect follows what moves under it, and it is the same
+//! picture at a still moment (a window that asked for less motion wears it over the scene as it was composed). A plugin that is data only gets it from its `[[settings]]` (`effect`, `effect_strength` and
+//! `effect_characters`): no program of the plugin is asked, and no picture of it is drawn again for each look.
+//!
+//! Nothing here knows a window: the card, the layers' pixels and a tick go in, the picture's pixels come out, so that the same moment is the same bytes. The picture is made at about two points to a pixel and the
+//! window stretches it over the card; it is made again at the field's own twelve a second (`TICKS_A_SECOND`), not for every frame that the layers are drawn in. The effect is strongest at the top of the room
+//! and gives way where the reading column stands (`clearing`), as the field of letters does, so that the words of a Thread are never read through it.
+
+use crate::layout::Rect;
+use crate::plugin_scenes::{Density, Effect, Strength};
+use std::f32::consts::{FRAC_1_SQRT_2, TAU};
+
+/// How many times a second the effect's picture is made again, and the most the letters of the ascii look change their step: the field's own rate.
+pub const TICKS_A_SECOND: f32 = 12.0;
+
+/// The most pixels the picture is across or down: a card wider than that is stretched more, so a very large screen does not make a picture of many millions of pixels twelve times a second.
+const MOST_SIDE: usize = 1400;
+
+/// The least covering of the layers (0 to 1) that a place of the card has to wear anything, and the least alpha that is worth a pixel.
+const MIN_COVER: f32 = 0.03;
+const MIN_ALPHA: f32 = 0.01;
+
+/// Where the effect gives way: how far past the column's edge it takes to come back, in points; how much of the room's height from the top stands whole; how far down it then gives way, as a share of the
+/// room; and how much of it is left in the column at the end of that.
+const COLUMN_EDGE: f32 = 140.0;
+const FULL_TOP: f32 = 0.14;
+const FADE_SPAN: f32 = 0.36;
+const LEAST: f32 = 0.10;
+
+/// How far a letter of the ascii look may be taken one step up or down the ramp by the slow wave of change that every cell has, so that no letter stands for ever.
+const FLICKER: f32 = 0.09;
+
+/// A layer of the scene as the effect reads it: where its picture lies in the room (points from the room's corner), its pixels as the window holds them (blue, green, red and alpha, the colour not multiplied
+/// by the alpha), their number across and down, and how much of the picture shows in this pose.
+#[derive(Clone, Copy, Debug)]
+pub struct Source<'a> {
+    pub at: Rect,
+    pub bgra: &'a [u8],
+    pub size: (usize, usize),
+    pub opacity: f32,
+}
+
+/// What the person chose: the look, how much of it, and how many letters it has.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    pub effect: Effect,
+    pub strength: Strength,
+    pub density: Density,
+}
+
+/// The room the effect is made for: its size, and how wide the Thread's reading column is, both in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Room {
+    pub size: (f32, f32),
+    pub column: f32,
+}
+
+/// The picture of an effect: pixels, blue, green, red and alpha, the colour not multiplied by the alpha, as the window holds the pictures it draws.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Overlay {
+    pub width: usize,
+    pub height: usize,
+    pub bgra: Vec<u8>,
+}
+
+/// Which of the two inks the effect is drawn in: the letters, the dots and the lines of a dark scene are light, of a light scene dark, so that the effect shows on either.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ink {
+    Light,
+    Dark,
+}
+
+/// The step of a tick of the field's clock that the scene's seconds come to.
+pub fn tick_of(seconds: f64) -> u32 {
+    (seconds.max(0.0) * f64::from(TICKS_A_SECOND)) as u32
+}
+
+fn smooth(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+fn luma(c: [f32; 3]) -> f32 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+
+/// A colour taken a part of the way up to white, and one taken down toward black: the two tones that a dark and a light ink are drawn in.
+fn lift(c: [f32; 3]) -> [f32; 3] {
+    [c[0] * 0.55 + 0.45, c[1] * 0.55 + 0.45, c[2] * 0.55 + 0.45]
+}
+
+fn shade(c: [f32; 3]) -> [f32; 3] {
+    [c[0] * 0.28, c[1] * 0.28, c[2] * 0.28]
+}
+
+fn byte(value: f32) -> u8 {
+    (value.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
+}
+
+/// What share of the picture's own colour the effect mixes in, for each step of its strength.
+fn share(strength: Strength) -> f32 {
+    match strength {
+        Strength::Subtle => 0.22,
+        Strength::Medium => 0.45,
+        Strength::Strong => 0.78,
+    }
+}
+
+/// How many pixels of the picture there are to a point of the card: the scanlines are made at a pixel to a point, the letters at the size their number says, everything else at half that.
+fn per_point(look: Look) -> f32 {
+    match (look.effect, look.density) {
+        (Effect::Scanlines, _) => 1.0,
+        (Effect::Ascii, Density::Sparse) => 0.35,
+        (Effect::Ascii, Density::Medium) => 0.5,
+        (Effect::Ascii, Density::Dense) => 0.7,
+        _ => 0.5,
+    }
+}
+
+/// How much of the effect stands at the point `x`, `y` of the room (points from its corner), 0 to 1: the whole of it at the top and beside the reading column, and, down from the top, less and less of it in
+/// the column and a little way beside it, down to `LEAST` of it.
+pub fn clearing(room: Room, x: f32, y: f32) -> f32 {
+    let half = (room.column / 2.0).clamp(1.0, room.size.0.max(2.0) * 0.45);
+    let in_column = 1.0 - smooth(((x - room.size.0 / 2.0).abs() - half) / COLUMN_EDGE);
+    let lower = smooth((y / room.size.1.max(1.0) - FULL_TOP) / FADE_SPAN);
+    1.0 - (1.0 - LEAST) * in_column * lower
+}
+
+/// The colour that the layers make at the point `x`, `y` of the room, laid on each other from the back to the front, each by its own alpha and the opacity of its pose: red, green and blue (0 to 1, not
+/// multiplied by the alpha) and the alpha they make together. A point that no layer covers is nothing.
+pub fn composed(sources: &[Source<'_>], x: f32, y: f32) -> [f32; 4] {
+    let (mut red, mut green, mut blue, mut alpha) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    for source in sources {
+        if source.opacity <= 0.0 || source.at.w <= 0.0 || source.at.h <= 0.0 || source.size.0 == 0 || source.size.1 == 0 {
+            continue;
+        }
+        let (u, v) = ((x - source.at.x) / source.at.w, (y - source.at.y) / source.at.h);
+        if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
+            continue;
+        }
+        let (across, down) = source.size;
+        let (column, row) = (((u * across as f32) as usize).min(across - 1), ((v * down as f32) as usize).min(down - 1));
+        let at = (row * across + column) * 4;
+        let Some(pixel) = source.bgra.get(at..at + 4) else { continue };
+        let own = f32::from(pixel[3]) / 255.0 * source.opacity.min(1.0);
+        if own <= 0.0 {
+            continue;
+        }
+        let keep = 1.0 - own;
+        blue = f32::from(pixel[0]) / 255.0 * own + blue * keep;
+        green = f32::from(pixel[1]) / 255.0 * own + green * keep;
+        red = f32::from(pixel[2]) / 255.0 * own + red * keep;
+        alpha = own + alpha * keep;
+    }
+    if alpha <= 1e-4 { [0.0; 4] } else { [red / alpha, green / alpha, blue / alpha, alpha] }
+}
+
+/// Which ink the scene takes: the one that shows on it, by how light the scene is over the card (a few dozen places of it).
+fn ink_of(sources: &[Source<'_>], card: Rect) -> Ink {
+    let (mut sum, mut weight) = (0.0f32, 0.0f32);
+    for row in 0..8 {
+        for column in 0..12 {
+            let (x, y) = (card.x + card.w * (column as f32 + 0.5) / 12.0, card.y + card.h * (row as f32 + 0.5) / 8.0);
+            let [r, g, b, a] = composed(sources, x, y);
+            sum += luma([r, g, b]) * a;
+            weight += a;
+        }
+    }
+    if weight > 0.0 && sum / weight >= 0.5 { Ink::Dark } else { Ink::Light }
+}
+
+/// The pixels of a picture being made.
+struct Canvas {
+    width: usize,
+    height: usize,
+    bgra: Vec<u8>,
+}
+
+impl Canvas {
+    /// Lays a pixel: where one is already, the stronger of the two stands, so that the dots of a halftone that meet are not drawn over each other.
+    fn put(&mut self, x: usize, y: usize, tone: [f32; 3], alpha: f32) {
+        if x >= self.width || y >= self.height {
+            return;
+        }
+        let at = (y * self.width + x) * 4;
+        let alpha = byte(alpha);
+        if alpha <= self.bgra[at + 3] {
+            return;
+        }
+        self.bgra[at] = byte(tone[2]);
+        self.bgra[at + 1] = byte(tone[1]);
+        self.bgra[at + 2] = byte(tone[0]);
+        self.bgra[at + 3] = alpha;
+    }
+}
+
+/// What a look is made from: the layers, the card and the room, how many pixels there are to a point each way, the strength, the ink and the tick.
+struct Made<'a> {
+    sources: &'a [Source<'a>],
+    room: Room,
+    card: Rect,
+    scale: (f32, f32),
+    share: f32,
+    ink: Ink,
+    tick: u32,
+}
+
+impl Made<'_> {
+    /// The colour of the scene at the pixel `px`, `py` (the middle of it, in pixels from the picture's corner) and how much of the effect stands there: none where no layer covers the card or the effect has
+    /// given way.
+    fn read(&self, px: f32, py: f32) -> Option<([f32; 3], f32)> {
+        let (x, y) = (self.card.x + px / self.scale.0, self.card.y + py / self.scale.1);
+        let [r, g, b, a] = composed(self.sources, x, y);
+        if a < MIN_COVER {
+            return None;
+        }
+        let alpha = self.share * a * clearing(self.room, x, y);
+        (alpha >= MIN_ALPHA).then_some(([r, g, b], alpha))
+    }
+}
+
+/// The effect over the card as one picture: none for `Effect::None` or a card with no size. The layers are read where they lie in the room (`sources`, from the back), and `tick` is the moment of the
+/// field's clock (`tick_of`), which moves the letters of the ascii look and nothing else.
+pub fn overlay(look: Look, room: Room, card: Rect, sources: &[Source<'_>], tick: u32) -> Option<Overlay> {
+    if look.effect == Effect::None || card.w < 1.0 || card.h < 1.0 {
+        return None;
+    }
+    let per = per_point(look);
+    let width = if look.effect == Effect::Scanlines { 1 } else { ((card.w * per).ceil() as usize).clamp(1, MOST_SIDE) };
+    let height = ((card.h * per).ceil() as usize).clamp(1, MOST_SIDE);
+    let made = Made { sources, room, card, scale: (width as f32 / card.w, height as f32 / card.h), share: share(look.strength), ink: ink_of(sources, card), tick };
+    let mut canvas = Canvas { width, height, bgra: vec![0; width * height * 4] };
+    match look.effect {
+        Effect::None => return None,
+        Effect::Scanlines => scanlines(&mut canvas, &made),
+        Effect::Dither => dither(&mut canvas, &made),
+        Effect::Halftone => halftone(&mut canvas, &made),
+        Effect::Ascii => letters(&mut canvas, &made),
+    }
+    Some(Overlay { width, height, bgra: canvas.bgra })
+}
+
+// ---- the four looks --------------------------------------------------------------------------------------------
+
+/// Dark lines across the card, one pixel of every three; the picture is one pixel wide and the window stretches it across the card, and the lines give way from the top as the rest do.
+fn scanlines(canvas: &mut Canvas, made: &Made<'_>) {
+    let across = made.room.size.0 / 2.0;
+    for row in (0..canvas.height).step_by(3) {
+        let y = made.card.y + (row as f32 + 0.5) / made.scale.1;
+        canvas.put(0, row, [0.0; 3], made.share * clearing(made.room, across, y));
+    }
+}
+
+/// The Bayer matrix of four by four, as a threshold from 0 to 1 for the cell at `column`, `row`.
+fn bayer(column: usize, row: usize) -> f32 {
+    const MATRIX: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+    (f32::from(MATRIX[row % 4][column % 4]) + 0.5) / 16.0
+}
+
+/// An ordered dither: the card in cells of two pixels, each one of two tones of the scene's own colour, the light one where the picture is lighter than the cell's threshold and the dark one where it is not.
+fn dither(canvas: &mut Canvas, made: &Made<'_>) {
+    const CELL: usize = 2;
+    for row in 0..canvas.height.div_ceil(CELL) {
+        for column in 0..canvas.width.div_ceil(CELL) {
+            let Some((colour, alpha)) = made.read((column * CELL) as f32 + CELL as f32 / 2.0, (row * CELL) as f32 + CELL as f32 / 2.0) else { continue };
+            let level = (luma(colour) - 0.5) * 1.35 + 0.5;
+            let tone = if level > bayer(column, row) { lift(colour) } else { shade(colour) };
+            for dy in 0..CELL {
+                for dx in 0..CELL {
+                    canvas.put(column * CELL + dx, row * CELL + dy, tone, alpha);
+                }
+            }
+        }
+    }
+}
+
+/// A halftone: dots on a lattice turned a quarter of a right angle, each as large as the picture asks of its ink at its middle (the lighter the scene's lights, or the darker its darks, the larger).
+fn halftone(canvas: &mut Canvas, made: &Made<'_>) {
+    const PITCH: f32 = 4.0;
+    let (width, height) = (canvas.width as f32, canvas.height as f32);
+    let reach = ((width + height) / PITCH).ceil() as i32 + 1;
+    for j in -reach..=reach {
+        for i in -reach..=reach {
+            let (px, py) = ((i as f32 - j as f32) * PITCH * FRAC_1_SQRT_2, (i as f32 + j as f32) * PITCH * FRAC_1_SQRT_2);
+            if px < -PITCH || py < -PITCH || px > width + PITCH || py > height + PITCH {
+                continue;
+            }
+            let Some((colour, alpha)) = made.read(px, py) else { continue };
+            let want = match made.ink {
+                Ink::Light => luma(colour),
+                Ink::Dark => 1.0 - luma(colour),
+            };
+            // The share of the cell that the dot covers: a dot that is no more than a speck is left out, and one never fills the cell.
+            let covers = 0.15 + 0.62 * want;
+            let radius = PITCH * (covers / std::f32::consts::PI).sqrt();
+            let tone = if made.ink == Ink::Light { lift(colour) } else { shade(colour) };
+            let (first_x, last_x) = ((px - radius - 1.0).floor().max(0.0) as usize, (px + radius + 1.0).ceil().max(0.0) as usize);
+            let (first_y, last_y) = ((py - radius - 1.0).floor().max(0.0) as usize, (py + radius + 1.0).ceil().max(0.0) as usize);
+            for y in first_y..=last_y.min(canvas.height.saturating_sub(1)) {
+                for x in first_x..=last_x.min(canvas.width.saturating_sub(1)) {
+                    let reach = (x as f32 + 0.5 - px).hypot(y as f32 + 0.5 - py);
+                    let cover = (radius + 0.5 - reach).clamp(0.0, 1.0);
+                    if cover > 0.0 {
+                        canvas.put(x, y, tone, alpha * cover);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The letters of the ascii look, from the faintest to the fullest, each of five by seven pixels, the top row first and the leftmost pixel of a row the highest bit; the first of them is the blank.
+const RAMP: [[u8; 7]; 10] = [
+    [0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0b01100, 0b01100],
+    [0, 0b01100, 0b01100, 0, 0b01100, 0b01100, 0],
+    [0, 0, 0, 0b11111, 0, 0, 0],
+    [0, 0, 0b11111, 0, 0b11111, 0, 0],
+    [0, 0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0],
+    [0, 0b10101, 0b01110, 0b11111, 0b01110, 0b10101, 0],
+    [0b01010, 0b01010, 0b11111, 0b01010, 0b11111, 0b01010, 0b01010],
+    [0b11001, 0b11010, 0b00010, 0b00100, 0b01000, 0b01011, 0b10011],
+    [0b01110, 0b10001, 0b10111, 0b10101, 0b10111, 0b10000, 0b01110],
+];
+
+/// A number from 0 up to but not including 1 that the cell has of its own, the same for the same cell.
+fn own(column: usize, row: usize) -> f32 {
+    let mixed = (column as u32).wrapping_mul(73_856_093) ^ (row as u32).wrapping_mul(19_349_663);
+    (mixed.wrapping_mul(2_654_435_761) >> 16) as f32 / 65_536.0
+}
+
+/// Letters in cells of six pixels by eight: the one of the ramp that the picture's ink asks for at the cell's middle, taken a step up or down and back by a slow wave of the cell's own, so that the letters of the
+/// field change as the field's do and none stands for ever.
+fn letters(canvas: &mut Canvas, made: &Made<'_>) {
+    const CELL: (usize, usize) = (6, 8);
+    let moment = made.tick as f32 / TICKS_A_SECOND * 0.35;
+    for row in 0..canvas.height / CELL.1 {
+        for column in 0..canvas.width / CELL.0 {
+            let Some((colour, alpha)) = made.read((column * CELL.0) as f32 + CELL.0 as f32 / 2.0, (row * CELL.1) as f32 + CELL.1 as f32 / 2.0) else { continue };
+            let want = match made.ink {
+                Ink::Light => luma(colour),
+                Ink::Dark => 1.0 - luma(colour),
+            };
+            let level = (want + FLICKER * ((moment + own(column, row)) * TAU).sin()).clamp(0.0, 1.0);
+            let step = (level * (RAMP.len() - 1) as f32 + 0.5) as usize;
+            if step == 0 {
+                continue;
+            }
+            let tone = if made.ink == Ink::Light { lift(colour) } else { shade(colour) };
+            for (line, bits) in RAMP[step.min(RAMP.len() - 1)].iter().enumerate() {
+                for across in 0..5 {
+                    if bits & (0b1_0000 >> across) != 0 {
+                        canvas.put(column * CELL.0 + across, row * CELL.1 + line, tone, alpha);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A picture of one colour, `size` pixels square, and its layer over the rectangle `at`.
+    fn flat(colour: [u8; 4], size: usize) -> Vec<u8> {
+        (0..size * size).flat_map(|_| colour).collect()
+    }
+
+    fn room() -> Room {
+        Room { size: (800.0, 600.0), column: 400.0 }
+    }
+
+    fn card() -> Rect {
+        Rect::new(0.0, 0.0, 800.0, 600.0)
+    }
+
+    fn look(effect: Effect, strength: Strength) -> Look {
+        Look { effect, strength, density: Density::Medium }
+    }
+
+    fn weight(overlay: &Overlay) -> u64 {
+        overlay.bgra.chunks_exact(4).map(|pixel| u64::from(pixel[3])).sum()
+    }
+
+    #[test]
+    fn the_layers_lie_on_each_other_by_their_alpha_and_the_opacity_of_their_pose() {
+        let (back, front) = (flat([0, 0, 255, 255], 2), flat([255, 0, 0, 255], 2));
+        let sources = [
+            Source { at: Rect::new(0.0, 0.0, 100.0, 100.0), bgra: &back, size: (2, 2), opacity: 1.0 },
+            Source { at: Rect::new(0.0, 0.0, 100.0, 50.0), bgra: &front, size: (2, 2), opacity: 0.5 },
+        ];
+        let [red, green, blue, alpha] = composed(&sources, 10.0, 10.0);
+        assert!((alpha - 1.0).abs() < 1e-4 && green.abs() < 1e-4);
+        assert!((red - 0.5).abs() < 0.01 && (blue - 0.5).abs() < 0.01, "half of each where the front layer stands at half: {red} {blue}");
+        let [red, _, blue, _] = composed(&sources, 10.0, 80.0);
+        assert!(red > 0.99 && blue < 0.01, "only the back layer below the front one: {red} {blue}");
+        assert_eq!(composed(&sources, 150.0, 10.0), [0.0; 4], "a point that no layer covers is nothing");
+        assert_eq!(composed(&[], 1.0, 1.0), [0.0; 4]);
+        let clear = flat([10, 20, 30, 0], 2);
+        assert_eq!(composed(&[Source { at: Rect::new(0.0, 0.0, 10.0, 10.0), bgra: &clear, size: (2, 2), opacity: 1.0 }], 5.0, 5.0), [0.0; 4], "a see-through pixel is nothing");
+    }
+
+    #[test]
+    fn no_effect_and_no_card_make_no_picture() {
+        let grey = flat([128, 128, 128, 255], 4);
+        let sources = [Source { at: card(), bgra: &grey, size: (4, 4), opacity: 1.0 }];
+        assert!(overlay(look(Effect::None, Strength::Strong), room(), card(), &sources, 0).is_none());
+        assert!(overlay(look(Effect::Ascii, Strength::Strong), room(), Rect::new(0.0, 0.0, 0.0, 600.0), &sources, 0).is_none());
+    }
+
+    #[test]
+    fn a_picture_is_the_same_for_the_same_moment_and_the_letters_change_with_the_moment() {
+        let grey = flat([128, 128, 128, 255], 4);
+        let sources = [Source { at: card(), bgra: &grey, size: (4, 4), opacity: 1.0 }];
+        for effect in [Effect::Dither, Effect::Ascii, Effect::Halftone, Effect::Scanlines] {
+            let first = overlay(look(effect, Strength::Medium), room(), card(), &sources, 7).expect("a picture");
+            let again = overlay(look(effect, Strength::Medium), room(), card(), &sources, 7).expect("a picture");
+            assert_eq!(first, again, "{effect:?}: a moment is made one way");
+            assert!(weight(&first) > 0, "{effect:?}: something is drawn over a scene that covers the card");
+        }
+        let (now, later) = (overlay(look(Effect::Ascii, Strength::Medium), room(), card(), &sources, 7).unwrap(), overlay(look(Effect::Ascii, Strength::Medium), room(), card(), &sources, 25).unwrap());
+        assert_ne!(now, later, "the letters change as the field's do");
+        let (dots, later_dots) = (overlay(look(Effect::Halftone, Strength::Medium), room(), card(), &sources, 7).unwrap(), overlay(look(Effect::Halftone, Strength::Medium), room(), card(), &sources, 25).unwrap());
+        assert_eq!(dots, later_dots, "only the letters move with the clock");
+    }
+
+    #[test]
+    fn a_stronger_step_wears_more_of_the_scene_than_a_weaker_one() {
+        let grey = flat([90, 120, 200, 255], 4);
+        let sources = [Source { at: card(), bgra: &grey, size: (4, 4), opacity: 1.0 }];
+        for effect in [Effect::Dither, Effect::Ascii, Effect::Halftone, Effect::Scanlines] {
+            let at = |strength| weight(&overlay(look(effect, strength), room(), card(), &sources, 3).unwrap());
+            assert!(at(Strength::Subtle) < at(Strength::Medium) && at(Strength::Medium) < at(Strength::Strong), "{effect:?}: {} {} {}", at(Strength::Subtle), at(Strength::Medium), at(Strength::Strong));
+        }
+    }
+
+    #[test]
+    fn nothing_is_worn_where_the_scene_draws_nothing() {
+        let clear = flat([200, 100, 50, 0], 4);
+        let sources = [Source { at: card(), bgra: &clear, size: (4, 4), opacity: 1.0 }];
+        for effect in [Effect::Dither, Effect::Ascii, Effect::Halftone] {
+            assert_eq!(weight(&overlay(look(effect, Strength::Strong), room(), card(), &sources, 0).unwrap()), 0, "{effect:?}");
+        }
+    }
+
+    #[test]
+    fn the_effect_gives_way_from_the_top_where_the_reading_column_stands_and_stays_beside_it() {
+        let room = room();
+        let top = clearing(room, 400.0, 0.0);
+        let middle_of_column = clearing(room, 400.0, 330.0);
+        let beside = clearing(room, 20.0, 330.0);
+        assert!((top - 1.0).abs() < 1e-4, "whole at the top of the room");
+        assert!(middle_of_column < top && middle_of_column > 0.0, "less in the column, and never none: {middle_of_column}");
+        assert!(beside > middle_of_column, "more beside the column than in it: {beside} {middle_of_column}");
+        assert!(clearing(room, 400.0, 560.0) <= clearing(room, 400.0, 200.0), "and lower down no more than higher up");
+        for x in [-50.0, 0.0, 400.0, 800.0, 900.0] {
+            for y in [-30.0, 0.0, 100.0, 300.0, 600.0, 700.0] {
+                let at = clearing(room, x, y);
+                assert!((0.0..=1.0).contains(&at), "{x} {y}: {at}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_picture_stays_small_on_a_card_as_large_as_a_screen_can_be_and_a_denser_look_has_more_pixels() {
+        let grey = flat([128, 128, 128, 255], 2);
+        let huge = Rect::new(0.0, 0.0, 20_000.0, 12_000.0);
+        let sources = [Source { at: huge, bgra: &grey, size: (2, 2), opacity: 1.0 }];
+        let big = overlay(Look { effect: Effect::Ascii, strength: Strength::Medium, density: Density::Sparse }, Room { size: (20_000.0, 12_000.0), column: 780.0 }, huge, &sources, 0).unwrap();
+        assert!(big.width <= MOST_SIDE && big.height <= MOST_SIDE && big.bgra.len() == big.width * big.height * 4);
+        let sources = [Source { at: card(), bgra: &grey, size: (2, 2), opacity: 1.0 }];
+        let width = |density| overlay(Look { effect: Effect::Ascii, strength: Strength::Medium, density }, room(), card(), &sources, 0).unwrap().width;
+        assert!(width(Density::Sparse) < width(Density::Medium) && width(Density::Medium) < width(Density::Dense));
+        let lines = overlay(look(Effect::Scanlines, Strength::Medium), room(), card(), &sources, 0).unwrap();
+        assert_eq!(lines.width, 1, "the lines are one pixel wide and the window stretches them");
+    }
+
+    #[test]
+    fn the_ink_is_the_one_that_shows_on_the_scene() {
+        let (dark, light) = (flat([10, 12, 20, 255], 2), flat([240, 235, 225, 255], 2));
+        let on = |bgra: &[u8]| ink_of(&[Source { at: card(), bgra, size: (2, 2), opacity: 1.0 }], card());
+        assert_eq!(on(&dark), Ink::Light);
+        assert_eq!(on(&light), Ink::Dark);
+        assert_eq!(ink_of(&[], card()), Ink::Light, "a card with nothing in it takes the light ink");
+    }
+}
