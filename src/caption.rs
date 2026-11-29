@@ -47,7 +47,51 @@ pub(crate) fn windows_window() -> bool {
     if pretending::on() {
         return true;
     }
-    cfg!(windows) && !cfg!(test)
+    scripted_windows() || (cfg!(windows) && !cfg!(test))
+}
+
+/// Whether a scripted run of the offscreen build asks to be drawn as a Windows window is (`CURSIO_PRETEND_WINDOWS` is `1`, or `maximized` for a window that fills the screen): the
+/// pictures of the Windows chrome (the three buttons, the pill, the rail on the acrylic) are taken on a Mac, where the window is otherwise the Mac's. The program that ships and a
+/// test never ask it.
+pub(crate) fn scripted_windows() -> bool {
+    #[cfg(all(feature = "offscreen", not(test)))]
+    {
+        scripted::asked().is_some()
+    }
+    #[cfg(not(all(feature = "offscreen", not(test))))]
+    {
+        false
+    }
+}
+
+/// Whether the window fills the screen: what the system says, or what a scripted run asked for (`scripted_windows`).
+pub(crate) fn maximized(window: &Window) -> bool {
+    #[cfg(all(feature = "offscreen", not(test)))]
+    if scripted::asked() == Some(scripted::Kind::Maximized) {
+        return true;
+    }
+    window.is_maximized()
+}
+
+#[cfg(all(feature = "offscreen", not(test)))]
+mod scripted {
+    use std::sync::OnceLock;
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(super) enum Kind {
+        Normal,
+        Maximized,
+    }
+
+    /// What the environment asks of a scripted run, read once: nothing, a Windows window, or one that fills the screen.
+    pub(super) fn asked() -> Option<Kind> {
+        static ASKED: OnceLock<Option<Kind>> = OnceLock::new();
+        *ASKED.get_or_init(|| match std::env::var("CURSIO_PRETEND_WINDOWS").ok().as_deref().map(str::trim) {
+            None | Some("") | Some("0") | Some("off") => None,
+            Some("maximized") => Some(Kind::Maximized),
+            Some(_) => Some(Kind::Normal),
+        })
+    }
 }
 
 /// The window's content, with the three buttons over it where the window is a Windows one: the content takes the whole window, and the buttons are drawn over everything
@@ -75,7 +119,7 @@ pub(crate) fn wrap_as(windows: bool, content: impl IntoElement, theme: Theme, co
         return ground.into_any_element();
     }
     let ground = if covered { ground.child(cover_strip(room)) } else { ground };
-    let (maximized, active) = (window.is_maximized(), crate::notify::window_active(window));
+    let (maximized, active) = (maximized(window), crate::notify::window_active(window));
     // The buttons are drawn unless the workspace has said, in this frame, that it hides them and has the pill for them (`late.rs`: it is asked when the layout reaches it, after the workspace).
     // Under a sheet of the shell the pill is not drawn, so they are.
     ground.child(Late::new(move |window: &Window| (covered || pill::taken(window).is_none()).then(|| buttons(theme, maximized, active).into_any_element()))).into_any_element()

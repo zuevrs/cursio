@@ -1660,7 +1660,9 @@ mod translations {
         // `CSSearchableItemAttributeSet`, `CSSearchableIndex`, `NSDate` and the application delegate of GPUI) and the key under which the system hands a press on a result over
         // (`kCSSearchableItemActivityIdentifier`) are the system's own names and no text of the window, so no `tr!` can hold them, as with the names of b3508 and b3789; what a result shows
         // is the Thread's own title and the names of its agent and project, and its keyword `Thread` is asked for through `tr!`: 472 to 479 (the scanner of this file said so).
-        ("Other window files", 479),
+        // Raised by 1 with the pictures of the Windows chrome (`caption.rs`): the name of the variable that asks a scripted run to be drawn as a Windows window (`CURSIO_PRETEND_WINDOWS`)
+        // is a name that a machine reads and no text of the window, so no `tr!` can hold it, as with the other variables of the environment that this row holds: 479 to 480 (the scanner of this file said so).
+        ("Other window files", 480),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the

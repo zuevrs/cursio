@@ -253,7 +253,7 @@ impl Chrome {
 /// What the window says of itself to the ear. Whether it is in front is what `notify::window_active` says, which a script's `active yes` can turn on: a window of an
 /// offscreen run is never in front by itself.
 fn view_of(window: &Window) -> View {
-    View { active: crate::notify::window_active(window), width: f32::from(crate::scale::viewport(window).width), maximized: window.is_maximized() }
+    View { active: crate::notify::window_active(window), width: f32::from(crate::scale::viewport(window).width), maximized: crate::caption::maximized(window) }
 }
 
 /// Whether a window hides its top buttons at rest, to bring them as a pill: the key says `hover` and the window is `window_width` design points wide (not under `reveal::NARROW`), and then a
@@ -560,7 +560,7 @@ impl Workspace {
         let width = f32::from(crate::scale::viewport(window).width);
         let active = crate::notify::window_active(window);
         let windows = crate::caption::windows_window();
-        self.sidebar.chrome.view = View { active, width, maximized: window.is_maximized() };
+        self.sidebar.chrome.view = View { active, width, maximized: crate::caption::maximized(window) };
         let fullscreen = window.is_fullscreen();
         if !self.chrome_listens() {
             // Nobody hears the pointer now (the key says always, or the tabs are along the top): where it was last heard is no longer where it is.
