@@ -269,6 +269,30 @@ pub fn open<V: Render>(
     })
 }
 
+/// Opens the quick terminal's panel: a panel as `open` makes it, with the plan of its own (`railplan::quick_plan`) and, while `out_of_sharing`, left out of what the system
+/// shares of the screen.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub fn open_quick<V: Render>(
+    options: WindowOptions,
+    shapes: &[Shape],
+    dark: bool,
+    out_of_sharing: bool,
+    cx: &mut App,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
+) -> Result<(AnyWindowHandle, Entity<V>)> {
+    let shapes = shapes.to_vec();
+    crate::theme::open_window(options, cx, move |window, cx| {
+        #[cfg(target_os = "macos")]
+        crate::macos::prepare_quick_panel(
+            window,
+            &shapes,
+            if dark { Appearance::Dark } else { Appearance::Light },
+            out_of_sharing,
+        );
+        build(window, cx)
+    })
+}
+
 /// A panel's system window, to be moved from between two updates of the app
 /// (see `macos::native` for why).
 pub struct Native {
@@ -316,6 +340,14 @@ impl Native {
         crate::macos::retint_panel(&self.window, if dark { Appearance::Dark } else { Appearance::Light });
         #[cfg(not(target_os = "macos"))]
         let _ = dark;
+    }
+
+    /// The panel is left out of what the system shares of the screen (a screen share, a recording, a screenshot), or put back in.
+    pub fn set_sharing(&self, out_of_sharing: bool) {
+        #[cfg(target_os = "macos")]
+        crate::macos::set_sharing(&self.window, out_of_sharing);
+        #[cfg(not(target_os = "macos"))]
+        let _ = out_of_sharing;
     }
 
     /// What the panel asks of the system (which Spaces, how high) is asked again, as when `rail_everywhere` was changed.

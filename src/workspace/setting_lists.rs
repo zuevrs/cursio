@@ -4,7 +4,7 @@
 //! nothing else: the page, the tick and the pick are the same for every list.
 
 use super::*;
-use crate::config::{BoldItalic, FontWeight, NoticePosition, PutAwayAt, SoundVolume, UpdateChannel};
+use crate::config::{BoldItalic, FontWeight, NoticePosition, PutAwayAt, QuickEdge, SoundVolume, UpdateChannel};
 use crate::palette::{Command, Entry, Palette};
 
 /// One value of a list.
@@ -88,6 +88,26 @@ pub(super) fn values_of(command: Command, config: &Config) -> Option<Vec<Value>>
                 (tr!("Bottom right"), PutAwayAt::BottomRight, tr_const!("bottom right corner foot")),
             ];
             Some(words.into_iter().map(|(label, value, words)| Value { label: label.to_string(), pick: Pick::PutAwayAt(value), on: at == value, words }).collect())
+        }
+        // The edge the Quick Terminal sits against (`[quick_terminal] edge`): the five of the row `Pinned to` of Settings, in its order.
+        Command::PinQuickTerminalTo => {
+            let edge = config.quick_terminal.edge;
+            let words = |value: QuickEdge| match value {
+                QuickEdge::Off => (tr!("Off"), tr_const!("off none floating centre center middle")),
+                QuickEdge::Top => (tr!("Top"), tr_const!("top dropdown quake")),
+                QuickEdge::Left => (tr!("Left"), tr_const!("left side")),
+                QuickEdge::Right => (tr!("Right"), tr_const!("right side")),
+                QuickEdge::Bottom => (tr!("Bottom"), tr_const!("bottom foot")),
+            };
+            Some(
+                QuickEdge::ALL
+                    .into_iter()
+                    .map(|value| {
+                        let (label, words) = words(value);
+                        Value { label: label.to_string(), pick: Pick::QuickEdge(value), on: edge == value, words }
+                    })
+                    .collect(),
+            )
         }
         _ => None,
     }

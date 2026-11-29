@@ -2187,6 +2187,11 @@ both bold italic all	оба жирный курсив все
 bold heavy no italic	жирный полужирный без курсива
 italic oblique slanted no bold	курсив наклонный без жирного
 neither none plain regular	ни один нет обычный без
+off none floating centre center middle	выкл нет плавающая по центру центр середина
+top dropdown quake	верх верхний выпадающая сверху квейк
+left side	лево левый слева сбоку
+right side	право правый справа сбоку
+bottom foot	низ нижний снизу внизу
 {setting}: {value}	{setting}: {value}
 # src/workspace/shell_tab.rs
 {name} was not found at {place}, so no tab was opened	{name} не найден в {place}, поэтому вкладка не открыта
@@ -8600,3 +8605,33 @@ macOS could not open it: {why}	macOS не удалось открыть его: 
 the path has a zero in it	в пути есть нулевой символ
 it is not an app	это не приложение
 the copy ended with the number {code}	копирование закончилось с номером {code}
+Quick Terminal	Быстрый терминал
+Show Quick Terminal	Показать быстрый терминал
+Opens on	Открывается на
+Pinned to	Прикреплена к
+Width	Ширина
+Height	Высота
+Hides when focus is lost	Скрывается при потере фокуса
+Left out of screen sharing	Не попадает в показ экрана
+A terminal in a panel over every app, put away with its shell still running	Терминал в панели поверх всех приложений: когда его убираешь, оболочка в нём продолжает работать
+Press it again to put the panel away	Нажмите ещё раз, чтобы убрать панель
+Set a key to show the panel from any app	Задайте сочетание клавиш, чтобы показывать панель из любого приложения
+The screen it comes up on	Экран, на котором она появляется
+The edge it sits against. Off leaves it floating in the middle	Край, к которому она прижата. «Выкл.» оставляет её посередине
+Not in a shared screen, a recording or a screenshot	Не видна при показе экрана, в записи и на снимке экрана
+Mouse	Мышь
+Active window	Активное окно
+Menu bar	Строка меню
+Change Quick Terminal display	Сменить экран быстрого терминала
+Pin Quick Terminal to...	Прикрепить быстрый терминал к...
+Keep Quick Terminal on top	Держать быстрый терминал поверх
+Let Quick Terminal hide when focus is lost	Скрывать быстрый терминал при потере фокуса
+Select Quick Terminal Edge...	Выбрать край для быстрого терминала...
+Edge	Край
+Quick Terminal edge	Край быстрого терминала
+Quick Terminal: {} is not available: {error}	Быстрый терминал: {} недоступно: {error}
+Quick Terminal: the shortcut in the settings is not valid: {why}	Быстрый терминал: сочетание клавиш в настройках недопустимо: {why}
+quick terminal quake dropdown drop-down panel floating pop-up popup over every app hotkey shell show hide toggle terminal window	быстрый терминал quake dropdown выпадающий панель плавающая поверх всех приложений горячая клавиша оболочка показать скрыть переключить терминал окно
+quick terminal quake dropdown display screen monitor mouse pointer active window menu bar primary change cycle	быстрый терминал quake dropdown экран монитор дисплей мышь указатель активное окно строка меню основной сменить переключить
+quick terminal quake dropdown pin edge top bottom left right side attach dock position floating centre center	быстрый терминал quake dropdown прикрепить закрепить край верх низ лево право сторона позиция положение плавающая по центру
+quick terminal quake dropdown keep top stay focus blur hide lost leave click away on top pinned	быстрый терминал quake dropdown держать поверх оставаться фокус потеря скрыть щелчок в сторону закреплена

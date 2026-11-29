@@ -59,6 +59,9 @@ pub enum Command {
     DictateCancel,
     /// `Send voice input` in the strip over a Thread's field: the talk ends, and its words are typed with Return after them (b3286).
     DictateSend,
+    /// The quick terminal over every app: ONE terminal in a panel that takes the keyboard and nothing else (`quick_terminal.rs`). Again, it goes, and its shell lives on.
+    #[cfg(any(not(windows), test))]
+    ToggleQuickTerminal,
 }
 
 impl Command {
@@ -87,6 +90,7 @@ impl Command {
             Command::CaptureWindow => 17,
             Command::DictateCancel => 18,
             Command::DictateSend => 19,
+            Command::ToggleQuickTerminal => 20,
         }
     }
 
@@ -112,6 +116,7 @@ impl Command {
             17 => Command::CaptureWindow,
             18 => Command::DictateCancel,
             19 => Command::DictateSend,
+            20 => Command::ToggleQuickTerminal,
             tag if (TILE_TAGS + 1..=TILE_TAGS + 9).contains(&tag) => Command::Tile((tag - TILE_TAGS) as u8),
             _ => return None,
         })
@@ -186,6 +191,15 @@ pub fn next_waiting_key(down: bool) {
 pub fn quick_entry_key(down: bool) {
     if down {
         send(Command::QuickEntry);
+    }
+}
+
+/// The shortcut for the quick terminal went down, or came up.
+#[cfg(any(not(windows), test))]
+#[cfg(unix)]
+pub fn quick_terminal_key(down: bool) {
+    if down {
+        send(Command::ToggleQuickTerminal);
     }
 }
 
@@ -424,6 +438,7 @@ mod tests {
             Command::CaptureWindow,
             Command::DictateCancel,
             Command::DictateSend,
+            Command::ToggleQuickTerminal,
         ] {
             assert_eq!(Command::from_tag(command.tag()), Some(command));
         }
@@ -432,7 +447,9 @@ mod tests {
         // window in front took 17, and 18 is the first now. Mended again (b3286): the two buttons of the strip over a Thread's field that end a dictation took 18 and 19, and 20 is the first now.
         assert_eq!(Command::CaptureWindow.tag(), 17);
         assert_eq!((Command::DictateCancel.tag(), Command::DictateSend.tag()), (18, 19));
-        assert_eq!(Command::from_tag(20), None);
+        // Mended to the NEW fact (the quick terminal): its key took 20, and 21 is the first number that no command has.
+        assert_eq!(Command::ToggleQuickTerminal.tag(), 20);
+        assert_eq!(Command::from_tag(21), None);
         // The tiles' keys have their own numbers, 101 to 109, and no tenth.
         assert_eq!((Command::Tile(1).tag(), Command::Tile(9).tag()), (101, 109));
         assert_eq!((Command::from_tag(100), Command::from_tag(110)), (None, None));

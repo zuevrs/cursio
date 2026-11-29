@@ -31,7 +31,18 @@ fn the_commands_that_only_a_mac_can_do_are_these_and_windows_lists_every_other_r
     // Mended to the NEW fact (build266): four rows are a Mac's alone, and not six. The two rows of the glass (`Enable translucent window`, `Change interface style...`) came off
     // the list once Windows could wear the glass (`build213`); they are held back on a Windows that cannot (`needs_the_glass`, counted by the test below).
     // Mended to the NEW fact (b3544): five. Quick Look is the Mac's own panel, so its row is not offered on Windows.
-    let expected = [Command::PointAtScreen, Command::RailOverFullScreen, Command::QuickEntry, Command::ToggleSecureKeyboardEntry, Command::QuickLook];
+    // Mended to the NEW fact (the Quick Terminal): nine. The panel is a window of the system's own kind that floats over every app, so its four lines are not offered on Windows.
+    let expected = [
+        Command::PointAtScreen,
+        Command::RailOverFullScreen,
+        Command::QuickEntry,
+        Command::ToggleSecureKeyboardEntry,
+        Command::QuickLook,
+        Command::ShowQuickTerminal,
+        Command::ChangeQuickTerminalDisplay,
+        Command::PinQuickTerminalTo,
+        Command::KeepQuickTerminalOnTop,
+    ];
     for command in expected {
         assert!(only.contains(&command), "{command:?} does nothing on Windows, and the table says so");
     }
@@ -88,8 +99,9 @@ fn the_palette_of_windows_counts_the_two_rows_of_the_glass_only_where_the_window
     let rows = |glass: bool| Command::ALL.iter().copied().filter(|command| command.listed_with(true, glass)).collect::<Vec<Command>>();
     let (with_glass, without_glass) = (rows(true), rows(false));
     // Mended to the NEW fact (b3544): a Mac's own rows are five now (Quick Look is the fifth), so the two counts are one lower.
-    assert_eq!(with_glass.len(), Command::ALL.len() - 5, "a Windows that can wear the glass lists every row but the five that only a Mac can do");
-    assert_eq!(without_glass.len(), Command::ALL.len() - 7, "one that cannot leaves out the two rows of the glass as well");
+    // Mended to the NEW fact (the Quick Terminal): a Mac's own rows are nine now, so the two counts are four lower again.
+    assert_eq!(with_glass.len(), Command::ALL.len() - 9, "a Windows that can wear the glass lists every row but the nine that only a Mac can do");
+    assert_eq!(without_glass.len(), Command::ALL.len() - 11, "one that cannot leaves out the two rows of the glass as well");
     for row in [Command::ToggleGlass, Command::ChangeInterfaceStyle] {
         assert!(with_glass.contains(&row), "{row:?} is offered where the glass can be worn");
         assert!(!without_glass.contains(&row), "{row:?} is not offered where it cannot");

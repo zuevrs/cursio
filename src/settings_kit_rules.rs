@@ -99,6 +99,9 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // Mended to the new fact (b3178): the row `Key sequence hints` stands under the prefix key, and the filter over both, so the card under `In the window` has three rows and is a card that is right: its line is out.
     // Mended to the new fact (b4004): the groups of keys that the table writes (`keymap::table::Group`) have no lines here, one for each by hand, whatever their length: each is a list of every key of the group, to scan and not
     // to count as a card, and `window_tests/kit_rules.rs` leaves them out by the table itself, so that a group that is added to it needs no line.
+    // The new fact (the Quick Terminal, rule 8): its switch is the ninth row of `From any app` at the default settings, one over the cap of eight; the rows that come under it (`quick_terminal_rows.rs`) are drawn only
+    // while the switch is on, so the default page has the one.
+    ("Shortcuts", "From any app", 9, "nine rows about the keys that work from any app under one head: eight on main and the switch of the Quick Terminal, whose seven rows come under it only while it is on; the page is to be cut into cards"),
     ("Shortcuts", "no head, from Restore all defaults", 1, "the act after the last group of keys, alone and with no word over it: the Shortcuts page's own item"),
     // Mended to the new fact (b3361): the row `Reversed selection` is the second row of the card under `Selection`, which is a card that is right with two rows, so its line is out.
     // Mended to the new fact (agent_page_retire): the pointer row `Customize` that stood alone at the top of the Agents page is gone with the old list; the page's one door to Customize is

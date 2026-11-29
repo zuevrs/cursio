@@ -828,6 +828,16 @@ pub enum Command {
     /// key is on worn by the Thread behind the card, Return or a click to choose it and Escape to put the old one back. It is the same card as the `Choose...` of the row `Thread background` of
     /// Settings, which steps aside while it is open. It has no key of its own.
     ChooseScene,
+    /// The Quick Terminal over every app: one terminal in a panel at the edge of the screen (`quick_terminal`), brought up, or brought to the keyboard when it is up already: a window of
+    /// Cursio has the keyboard when this runs, so it never puts the panel away (the key of the whole system does). It works with no key, and asked for by name while the panel is off it turns
+    /// the panel on. This Mac's: it is a window of the system's own kind.
+    ShowQuickTerminal,
+    /// The screen the Quick Terminal comes up on, the next of the three ways there are (where the mouse is, where the window in front is, the one with the menu bar). This Mac's.
+    ChangeQuickTerminalDisplay,
+    /// The five places the Quick Terminal may be pinned to (not at all, the top, the left, the right, the bottom), to pick one of: the row of Settings that writes the same. This Mac's.
+    PinQuickTerminalTo,
+    /// Whether the Quick Terminal stays up when the keyboard goes elsewhere: the one command, the state a press goes to in its title (`title_while_on`). This Mac's.
+    KeepQuickTerminalOnTop,
 }
 
 impl Command {
@@ -1119,6 +1129,10 @@ impl Command {
         Command::CopyModeCount,
         Command::CopyModeCopy,
         Command::ChooseScene,
+        Command::ShowQuickTerminal,
+        Command::ChangeQuickTerminalDisplay,
+        Command::PinQuickTerminalTo,
+        Command::KeepQuickTerminalOnTop,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1414,6 +1428,10 @@ impl Command {
             Command::CopyModeCount => tr_const!("Copy mode: type count"),
             Command::CopyModeCopy => tr_const!("Copy mode: copy"),
             Command::ChooseScene => tr_const!("Scene..."),
+            Command::ShowQuickTerminal => tr_const!("Show Quick Terminal"),
+            Command::ChangeQuickTerminalDisplay => tr_const!("Change Quick Terminal display"),
+            Command::PinQuickTerminalTo => tr_const!("Pin Quick Terminal to..."),
+            Command::KeepQuickTerminalOnTop => tr_const!("Keep Quick Terminal on top"),
         }
     }
 
@@ -1455,6 +1473,8 @@ impl Command {
             Command::MuteTab => tr!("Unmute tab"),
             // The capsule of Back and Forward is drawn: the one command offers to take it away (`nav_buttons`, b4145).
             Command::NavButtons => tr!("Hide back and forward buttons"),
+            // The panel stays up while the keyboard is elsewhere: the one command says the way back, which lets it hide again.
+            Command::KeepQuickTerminalOnTop => tr!("Let Quick Terminal hide when focus is lost"),
             _ => return None,
         })
     }
@@ -1632,6 +1652,10 @@ impl Command {
             | Command::CopyModeCount
             | Command::CopyModeCopy
             | Command::ChooseScene
+            | Command::ShowQuickTerminal
+            | Command::ChangeQuickTerminalDisplay
+            | Command::PinQuickTerminalTo
+            | Command::KeepQuickTerminalOnTop
             | Command::TogglePaneStyle
             | Command::ToggleExtendedPalette
             | Command::HideTabListUntilNeeded
@@ -1843,7 +1867,15 @@ impl Command {
     pub fn only_on_a_mac(self) -> bool {
         matches!(
             self,
-            Command::QuickEntry | Command::PointAtScreen | Command::RailOverFullScreen | Command::ToggleSecureKeyboardEntry | Command::QuickLook
+            Command::QuickEntry
+                | Command::PointAtScreen
+                | Command::RailOverFullScreen
+                | Command::ToggleSecureKeyboardEntry
+                | Command::QuickLook
+                | Command::ShowQuickTerminal
+                | Command::ChangeQuickTerminalDisplay
+                | Command::PinQuickTerminalTo
+                | Command::KeepQuickTerminalOnTop
         )
     }
 
@@ -1902,6 +1934,7 @@ impl Command {
                 | Command::ShowKeyboardShortcuts
                 | Command::NewThreadOnComputer
                 | Command::MovePutAwayWindows
+                | Command::PinQuickTerminalTo
         )
     }
 
@@ -1923,6 +1956,9 @@ impl Command {
             Command::SetUpdateAutomation => Some(ValuesPage { placeholder: tr_const!("Select Update Automation..."), chip: tr_const!("Updates"), setting: tr_const!("Update automation") }),
             Command::MovePutAwayWindows => {
                 Some(ValuesPage { placeholder: tr_const!("Select Corner for Put-away Windows..."), chip: tr_const!("Position"), setting: tr_const!("Put-away windows") })
+            }
+            Command::PinQuickTerminalTo => {
+                Some(ValuesPage { placeholder: tr_const!("Select Quick Terminal Edge..."), chip: tr_const!("Edge"), setting: tr_const!("Quick Terminal edge") })
             }
             _ => None,
         }
@@ -2239,6 +2275,10 @@ impl Command {
             | Command::CopyModeSwapEnds
             | Command::CopyModeCount
             | Command::CopyModeCopy => tr_const!("copy mode vim vi keyboard select selection visual yank mark cursor search find scrollback history tmux wezterm"),
+            Command::ShowQuickTerminal => tr_const!("quick terminal quake dropdown drop-down panel floating pop-up popup over every app hotkey shell show hide toggle terminal window"),
+            Command::ChangeQuickTerminalDisplay => tr_const!("quick terminal quake dropdown display screen monitor mouse pointer active window menu bar primary change cycle"),
+            Command::PinQuickTerminalTo => tr_const!("quick terminal quake dropdown pin edge top bottom left right side attach dock position floating centre center"),
+            Command::KeepQuickTerminalOnTop => tr_const!("quick terminal quake dropdown keep top stay focus blur hide lost leave click away on top pinned"),
             Command::ChooseScene => tr_const!("scene scenes background backdrop wallpaper picture image thread behind glyphs aurora dusk dots plain parallax plugin theme dark light choose pick preview"),
         }
     }
@@ -6565,8 +6605,10 @@ mod tests {
         // Twenty-eight with `Open a link on the screen...` (b3628): it shows the links of the Terminal in front, to pick one to open.
         // Mended to the new fact (his b4163): thirty, with `Set update channel...` and `Set update automation...`, two more settings that are a choice from a few values.
         // Thirty-one with `Move put-away windows...` (b4149): it shows the four corners of the panes that the strip of the windows that are put away may stand in, to pick one.
-        assert_eq!(lists.len(), 31);
+        // Thirty-two with `Pin Quick Terminal to...`: it shows the five places that the Quick Terminal may be pinned to, to pick one.
+        assert_eq!(lists.len(), 32);
         for command in [
+            Command::PinQuickTerminalTo,
             Command::SetUpdateChannel,
             Command::SetUpdateAutomation,
             Command::GoToTab,

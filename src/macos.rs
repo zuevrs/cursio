@@ -19,8 +19,8 @@ use objc2_app_kit::{
     NSApplication, NSApplicationActivationOptions, NSAutoresizingMaskOptions, NSColor, NSEvent,
     NSGlassEffectView, NSGlassEffectViewStyle, NSPanel, NSRunningApplication, NSScreen, NSStatusBar, NSView,
     NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
-    NSWindow, NSWindowButton, NSWindowCollectionBehavior, NSWindowOrderingMode, NSWindowStyleMask,
-    NSWindowTitleVisibility, NSWorkspace,
+    NSWindow, NSWindowAnimationBehavior, NSWindowButton, NSWindowCollectionBehavior, NSWindowOrderingMode, NSWindowSharingType,
+    NSWindowStyleMask, NSWindowTitleVisibility, NSWorkspace,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -685,6 +685,11 @@ pub fn panel_facts(native: &NSWindow, which: &str) -> PanelFacts {
 /// its own, which the window's margin would have outlined; and a blurred,
 /// rounded view sits behind each shape.
 pub fn prepare_panel(window: &Window, shapes: &[Shape], appearance: Appearance) {
+    prepare_panel_with(window, shapes, appearance, &rail_plan());
+}
+
+/// `prepare_panel` with the plan that the panel is to ask of the system given: the rail's own, or the quick terminal's.
+fn prepare_panel_with(window: &Window, shapes: &[Shape], appearance: Appearance, plan: &PanelPlan) {
     let Some(panel) = ns_window(window) else {
         return;
     };
@@ -710,7 +715,7 @@ pub fn prepare_panel(window: &Window, shapes: &[Shape], appearance: Appearance) 
     panel.setStyleMask(NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel);
     // How high it sits, which Spaces it is on and that it stays when another app is in front: `railplan` says, from
     // `rail_everywhere` and from the kind of app Cursio is. It is given after the style, which would undo some of it.
-    apply_plan(&panel, &rail_plan());
+    apply_plan(&panel, plan);
     apply_appearance(&panel, appearance);
 
     let height = content.bounds().size.height;
@@ -777,6 +782,56 @@ pub fn forget_panel(native: &NSWindow) {
     PANELS.with(|panels| {
         panels.borrow_mut().remove(&native.windowNumber());
     });
+}
+
+/// What the quick terminal's panel is to ask of the system now (`railplan::quick_plan`).
+pub fn quick_plan() -> PanelPlan {
+    railplan::quick_plan(policy().unwrap_or(Policy::Regular))
+}
+
+/// A panel of the quick terminal: the rail's panels' family (`prepare_panel`: no title bar, no shadow of the system's own, glass behind its shapes) with the plan of its own, no
+/// animation as it comes or goes, and, while `out_of_sharing` is on, left out of what the system shares of the screen.
+pub fn prepare_quick_panel(window: &Window, shapes: &[Shape], appearance: Appearance, out_of_sharing: bool) {
+    prepare_panel_with(window, shapes, appearance, &quick_plan());
+    if let Some(panel) = ns_window(window) {
+        panel.setAnimationBehavior(NSWindowAnimationBehavior::None);
+        set_sharing(&panel, out_of_sharing);
+    }
+}
+
+/// Leaves a window out of what the system shares of the screen (a screen share, a recording, a screenshot: `sharingType` none), or puts it back in.
+pub fn set_sharing(native: &NSWindow, out_of_sharing: bool) {
+    native.setSharingType(if out_of_sharing { NSWindowSharingType::None } else { NSWindowSharingType::ReadOnly });
+}
+
+/// Every display, as the quick terminal chooses among them: the one with the menu bar first, each with all of it and the part that windows may take.
+pub fn displays() -> Vec<crate::quick_terminal::Display> {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return Vec::new();
+    };
+    NSScreen::screens(mtm)
+        .iter()
+        .map(|screen| crate::quick_terminal::Display {
+            name: screen.localizedName().to_string(),
+            whole: frame_of(screen.frame()),
+            free: frame_of(screen.visibleFrame()),
+        })
+        .collect()
+}
+
+/// Where the top window of the app in front is, in the system's coordinates (up is higher), or none: Cursio itself is in front, or the app has no window on the screen.
+/// The system lists windows from the corner of the main display with down as higher, so it is turned over by the main display's height.
+pub fn front_window_frame() -> Option<Frame> {
+    let front = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+    let pid = front.processIdentifier();
+    if pid == own_pid() {
+        return None;
+    }
+    let mtm = MainThreadMarker::new()?;
+    let main_height = NSScreen::screens(mtm).iter().next()?.frame().size.height;
+    let listed = crate::screen::windows_on_screen().ok()?;
+    let window = listed.iter().find(|window| window.pid == pid && window.layer == 0 && window.alpha > 0.05 && window.width >= 4.0 && window.height >= 4.0)?;
+    Some(Frame { x: window.x, y: main_height - window.y - window.height, w: window.width, h: window.height })
 }
 
 /// The main screen's free part (not under the menu bar nor the Dock), and

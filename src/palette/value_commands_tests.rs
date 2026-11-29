@@ -17,6 +17,7 @@ fn each_is_listed_once_and_found_by_the_words_for_it_and_first_for_its_own() {
         (Command::ChangeNoticePosition, ["notification", "corner", "banner"]),
         (Command::ChangeFontStyle, ["italic", "bold", "style"]),
         (Command::ShowKeyboardShortcuts, ["keys", "cheat", "help"]),
+        (Command::PinQuickTerminalTo, ["edge", "quake", "dropdown"]),
     ] {
         assert_eq!(Command::ALL.iter().filter(|each| **each == command).count(), 1, "{command:?} is listed once");
         for query in words {
@@ -31,7 +32,7 @@ fn each_is_listed_once_and_found_by_the_words_for_it_and_first_for_its_own() {
 fn the_chevron_and_the_key_are_where_they_belong() {
     // It asks for a number and lists nothing, so its row has no chevron; the lists of values do, and none of them has a key of its own.
     assert!(!Command::ChangeLineHeight.opens_a_list());
-    let lists = [Command::ChangeFontWeight, Command::ChangeSoundVolume, Command::ChangeNoticePosition, Command::ChangeFontStyle];
+    let lists = [Command::ChangeFontWeight, Command::ChangeSoundVolume, Command::ChangeNoticePosition, Command::ChangeFontStyle, Command::PinQuickTerminalTo];
     assert!(lists.iter().all(|command| command.opens_a_list()));
     for command in lists.into_iter().chain([Command::ChangeLineHeight]) {
         assert_eq!(command.key_id(), None, "{command:?}");

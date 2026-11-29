@@ -162,6 +162,8 @@ mod theme_import;
 mod theme_carousel;
 // The settings that only a Mac can keep, and the one line that stands in place of their control on Windows (build177, t6).
 mod mac_only;
+// The rows of the Quick Terminal on the Keyboard page: the switch, the key, the screen, the edge and its size, and when it goes away (`quick_terminal.rs`).
+mod quick_terminal_rows;
 // The lines of Settings, Computers taken by hand and let go on another, which puts the computers in the order a person likes (`machine_order`).
 mod computer_order;
 // Calling a computer of the list by another name: `Rename` under its line, once the line is pressed open (`Pick::RenameMachine`).
@@ -2119,6 +2121,7 @@ impl SettingsView {
             + &self.login_item_describe()
             + &self.command_line_describe()
             + &self.describe_keyboard()
+            + &self.quick_terminal_describe()
             + &self.keys_describe()
             + &self.describe_cursor(cx)
             + &self.describe_scope()
@@ -2438,6 +2441,8 @@ impl SettingsView {
             (Shortcut::QuickEntry, !config.quick_entry.key.trim().is_empty(), &config.quick_entry.key),
             // The system is asked for the key of the capture only while it is on, so only then is the key somebody's (`Shell::register_shortcuts`).
             (Shortcut::Capture, config.capture.enabled && !config.capture.key.trim().is_empty(), &config.capture.key),
+            // The key of the Quick Terminal is the system's only while the panel is on, as the capture's is.
+            (Shortcut::QuickTerminal, config.quick_terminal.enabled && !config.quick_terminal.key.trim().is_empty(), &config.quick_terminal.key),
         ]
         .into_iter()
         .find(|(other, on, key)| *other != which && *on && hotkey::parse(key).ok() == Some(asked))
@@ -4125,6 +4130,7 @@ impl SettingsView {
             Shortcut::NextWaiting => (config.next_waiting.as_str(), !config.next_waiting.trim().is_empty(), 4),
             Shortcut::QuickEntry => (config.quick_entry.key.as_str(), !config.quick_entry.key.trim().is_empty(), 5),
             Shortcut::Capture => (config.capture.key.as_str(), !config.capture.key.trim().is_empty(), 6),
+            Shortcut::QuickTerminal => (config.quick_terminal.key.as_str(), !config.quick_terminal.key.trim().is_empty(), 7),
         };
         let recording = self.recording == Some(which);
         let valid = hotkey::parse(spec).is_ok();
@@ -4451,6 +4457,8 @@ impl SettingsView {
             "hotkey global rail jump next waiting agent asks finished failed longest cycle",
             self.shortcut(Shortcut::NextWaiting, cx),
         ));
+        // The panel with one terminal over every app is a key that works from anywhere too, with its few settings under it (`quick_terminal_rows`).
+        items.extend(self.quick_terminal_items(cx));
         // What the system said of the keys that work from anywhere comes before the long list under them.
         items.extend(self.trouble.iter().map(|line| Item::Trouble(SharedString::from(line.clone()))));
         // The presets choose every key of the groups at once, so they stand before the groups and not among them (build170 p4).
@@ -4951,6 +4959,7 @@ impl SettingsView {
                     "hotkey global rail jump next waiting agent asks finished failed longest cycle",
                     None,
                 ));
+                entries.extend(self.quick_terminal_searchable());
                 entries.extend(keyboard_page::entries());
                 entries.extend(keyboard_page::extra_entries(&self.config.keys));
                 entries
@@ -5975,6 +5984,7 @@ fn shortcut_name(which: Shortcut) -> &'static str {
         Shortcut::NextWaiting => tr!("Next agent that waits"),
         Shortcut::QuickEntry => tr!("Quick Entry"),
         Shortcut::Capture => tr!("Capture the window in front"),
+        Shortcut::QuickTerminal => tr!("Show Quick Terminal"),
     }
 }
 

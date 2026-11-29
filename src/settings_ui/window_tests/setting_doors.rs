@@ -32,10 +32,13 @@ const HEADER: &str = "# The rows of the settings pages that the palette opens Se
 # `window_tests/setting_doors.rs`; when a page gains or loses a row, `CURSIO_BLESS=1 cargo test --locked --release --features offscreen setting_doors` makes it again.\n\
 # One line for a row: the page, the group of advanced settings that it sits behind (a dash for none) and its title, with a tab between them.\n";
 
-/// The settings with everything turned on that makes a page list a row more (dictation, the frame of a screenshot, a computer in the list).
+/// The settings with everything turned on that makes a page list a row more (dictation, the frame of a screenshot, the Quick Terminal's key and its settings, a computer in the list).
+/// MENDED to the new fact (the Quick Terminal, rule 8): the panel's switch lists the seven rows under it, so the way with everything on has `[quick_terminal]` turned on too.
 fn everything_on() -> Config {
-    Config::parse("[notifications]\nenabled = true\n\n[voice]\nenabled = true\n\n[region]\nenabled = true\n\n[[machine]]\nname = \"box\"\nhost = \"box.example\"\n")
-        .expect("a config with everything on")
+    Config::parse(
+        "[notifications]\nenabled = true\n\n[voice]\nenabled = true\n\n[region]\nenabled = true\n\n[quick_terminal]\nenabled = true\n\n[[machine]]\nname = \"box\"\nhost = \"box.example\"\n",
+    )
+    .expect("a config with everything on")
 }
 
 /// What a page lists: the title of each row and the group of advanced settings that it sits behind.
