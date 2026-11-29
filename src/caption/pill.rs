@@ -1,7 +1,9 @@
 //! The three buttons as ONE pill at the top right, for a window of Windows that hides them at rest (`chrome_when_list_away = "hover"`, his A979b of 2026-11-17: «светофор с другой
 //! стороны и его бы тоже как-то прятать»). The Mac hides the buttons of its corner and brings them as a pill under the pointer (`workspace::chrome_pill`, `sidebar::reveal` is the one
 //! rule that says when); a Windows window does the same at the other corner, with the same rule, the same coming and going (120 ms, fading and sliding eight points toward the top edge,
-//! `reveal::lift`) and no wait, and the buttons are the three of the caption: minimize, maximize, close, in the order of Windows.
+//! `reveal::lift`) and no wait, and the buttons are the three of the caption: minimize, maximize, close, in the order of Windows. A window that is maximized is no exception (his A1159e of
+//! 2026-11-28): its top is the same at rest and the pill comes at the same corner, which is the corner of the screen there. A window in full screen has no pill: the bar draws none of the three
+//! there (`rules::room`) and they are all the pill holds.
 //!
 //! The pill is drawn by the workspace (it knows the pointer, the clock and what the window is doing); the shell draws the buttons of a window that does not hide them (`wrap`, which
 //! comes before the workspace in the frame). So the workspace says, in each frame it is drawn in, whether it hides the buttons now and how much of the right end of the top row the pill
@@ -79,7 +81,7 @@ pub(super) fn next_frame(window: &Window) {
 }
 
 /// The workspace of this window says, in the frame it is drawn in, how much of the right end of the top row the pill takes: `Some(ROOM)` while the pill is shown, `Some(0.0)` where the
-/// buttons are hidden and the pill is away, `None` where they are not hidden (the window is maximized, narrow, in full screen, or asked to show them always).
+/// buttons are hidden and the pill is away, `None` where they are not hidden (the window is narrow, in full screen where there is no pill, or asked to show them always).
 pub(crate) fn tell(window: &Window, room: Option<f32>) {
     with(window, |entry| entry.tell(room));
 }
@@ -91,8 +93,9 @@ pub(crate) fn taken(window: &Window) -> Option<f32> {
 
 /// The pill: the three buttons in a capsule at the top right, `top` design points below the window's top edge, as clear as `reveal` says (0 to 1) and raised toward that edge by
 /// `reveal::lift` while it is not all in. While `up` it takes the pointer from what is under it (the places that move the window are drawn before it), so that a press on the capsule is
-/// not a press on the head under it; one that is going has no hold on what is under it, though a button that can still be seen can still be pressed.
-pub(crate) fn pill(theme: Theme, active: bool, top: f32, reveal: f32, up: bool) -> AnyElement {
+/// not a press on the head under it; one that is going has no hold on what is under it, though a button that can still be seen can still be pressed. A window that is `maximized` has the
+/// restore picture on its maximize button, as the bar's would.
+pub(crate) fn pill(theme: Theme, active: bool, maximized: bool, top: f32, reveal: f32, up: bool) -> AnyElement {
     let capsule = div()
         .id("chrome-pill-caption")
         .absolute()
@@ -103,8 +106,8 @@ pub(crate) fn pill(theme: Theme, active: bool, top: f32, reveal: f32, up: bool) 
         .flex()
         .items_center()
         .px(px(design::rhythm::PLATE_ROOM))
-        // It is the system's buttons it is drawn for, never the maximized window's (a window that is maximized has its buttons in the bar).
-        .children(Button::ALL.into_iter().map(|button| button_of(button, theme, false, active, Seat::Pill)));
+        // The same buttons as the bar's, in the state of the window: a maximized window hides them at rest as a window does, so its pill is where its restore button is.
+        .children(Button::ALL.into_iter().map(|button| button_of(button, theme, maximized, active, Seat::Pill)));
     let capsule = if up { capsule.occlude() } else { capsule };
     crate::probe::named(
         div()
